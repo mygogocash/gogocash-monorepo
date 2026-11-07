@@ -212,6 +212,48 @@ describe("MemberActivityPage: an empty list and Clear filters (#5812 review M3, 
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1).
+  it.each([
+    [
+      "Type",
+      () =>
+        fireEvent.change(screen.getByLabelText("Type"), {
+          target: { value: "Rewards" },
+        }),
+    ],
+    [
+      "Date",
+      () =>
+        fireEvent.change(screen.getByLabelText("Date"), {
+          target: { value: "Last 7 days" },
+        }),
+    ],
+    [
+      "the search",
+      () =>
+        fireEvent.change(
+          screen.getByRole("searchbox", { name: "Search activity" }),
+          { target: { value: "shopee" } },
+        ),
+    ],
+  ])(
+    "empty with only %s changed > says nothing matches these filters, and offers Clear filters",
+    async (_label, pick) => {
+      renderPage();
+      await screen.findByRole("list");
+      h.getMemberActivity.mockResolvedValue(page([]));
+      pick();
+      expect(
+        await screen.findByText("No activity matches these filters."),
+      ).toBeTruthy();
+      expect(screen.queryByText("No activity in the last 30 days.")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
   it("Clear filters > puts Type, Date and the search back, reads the unfiltered list again, and keeps focus off the page body", async () => {
     renderPage();
     await screen.findByRole("list");

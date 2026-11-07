@@ -390,4 +390,17 @@ describe("StoreOrdersPage: Show on page 1 (#5707)", () => {
     expect(bodyRows()).toBe(50);
     expect(screen.getByText("GG-90049")).toBeTruthy();
   });
+
+  it("Show 50 that leaves one page keeps the pager, so 10 or 25 can be picked again (#5812 review r2, L4)", async () => {
+    api.getStoreOrders.mockResolvedValue(many.slice(0, 30));
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Store orders" });
+    await screen.findByText("GG-90000");
+    chooseShow(pagerNav(), 50);
+    const nav = pagerNav();
+    expect(pagerRange(nav)).toBe("Showing 1 to 30 of 30 results");
+    expect(within(table).getAllByRole("row").length - 1).toBe(30);
+    chooseShow(nav, 10);
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 10 of 30 results");
+  });
 });

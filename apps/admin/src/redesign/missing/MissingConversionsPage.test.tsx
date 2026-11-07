@@ -741,6 +741,92 @@ describe("Missing conversions: the claims list", () => {
     expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
   });
 
+  // One filter at a time: each one makes the list filtered, so the no-match
+  // line and Clear filters show, never "no claims yet" (#5812 review r2, M1).
+  it.each([
+    [
+      "only a Status picked",
+      () =>
+        fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+          target: { value: "rejected" },
+        }),
+    ],
+    [
+      "only a Filed range picked",
+      () => fireEvent.click(screen.getByRole("radio", { name: "30D" })),
+    ],
+  ])(
+    "given %s and no claims for it > then the no-match line and Clear filters",
+    async (_label, pick) => {
+      renderPage();
+      await screen.findByRole("table", { name: "Claims" });
+      api.getMissingOrders.mockResolvedValue(page([]));
+      pick();
+      expect(
+        await screen.findByText("No claims match these filters."),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText("No missing conversion claims yet."),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("given every filter set and no match > then Clear filters puts the search, Status, Partner and Filed range back, and the read after it carries none of them (#5812 review r2, M1)", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    api.getMissingOrders.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search claims" }), {
+      target: { value: "nothing" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "submitted" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "impact" },
+    });
+    fireEvent.click(screen.getByRole("radio", { name: "30D" }));
+    await waitFor(() =>
+      expect(lastListCall()).toMatchObject({
+        search: "nothing",
+        stage: "submitted",
+        partner: "impact",
+        from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      }),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    api.getMissingOrders.mockResolvedValue(
+      page([NEW, NONE, SENT, REJECTED], 41),
+    );
+    const readsBefore = api.getMissingOrders.mock.calls.length;
+    fireEvent.click(clear);
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search claims",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Partner" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(
+      screen.getByRole("radio", { name: "All" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    expect(api.getMissingOrders.mock.calls.length).toBeGreaterThan(readsBefore);
+    for (const [query] of api.getMissingOrders.mock.calls.slice(readsBefore)) {
+      expect(query).toEqual({ page: 1, limit: 25 });
+    }
+  });
+
   it("given filters that match nothing > then Clear filters empties the search and the Partner and lists again", async () => {
     renderPage();
     await screen.findByRole("table", { name: "Claims" });

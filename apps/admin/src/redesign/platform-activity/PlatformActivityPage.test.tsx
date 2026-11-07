@@ -192,6 +192,102 @@ describe("PlatformActivityPage: drawn states", () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
+  it("1D every filter set > Clear filters puts the search, Action, From, To, Person and Record ID back, and no read after it carries one (#5812 review r2, M1)", async () => {
+    api.getPlatformActivity.mockImplementation(
+      async (query: Record<string, unknown>) =>
+        query.search ||
+        query.action ||
+        query.actor_id ||
+        query.entity_id ||
+        query.from ||
+        query.to
+          ? reply([])
+          : reply(FIXTURE_LIST),
+    );
+    renderPage();
+    await screen.findByText("Changed the withdrawal fee");
+    fireEvent.click(screen.getByRole("button", { name: "More filters" }));
+    const action = screen.getByRole("combobox", {
+      name: "Action",
+    }) as HTMLSelectElement;
+    const firstAction = [...action.options].find((o) => o.value)?.value ?? "";
+    expect(firstAction).not.toBe("");
+    const fields = {
+      search: screen.getByRole("searchbox", { name: "Search activity" }),
+      from: screen.getByLabelText("From date"),
+      to: screen.getByLabelText("To date"),
+      person: screen.getByLabelText("Person who did it"),
+      record: screen.getByLabelText("Record ID"),
+    };
+    fireEvent.change(action, { target: { value: firstAction } });
+    fireEvent.change(fields.from, { target: { value: "2026-10-01" } });
+    fireEvent.change(fields.to, { target: { value: "2026-10-31" } });
+    fireEvent.change(fields.person, { target: { value: "admin-7" } });
+    fireEvent.change(fields.record, { target: { value: "rec-9" } });
+    fireEvent.change(fields.search, { target: { value: "fee" } });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          search: "fee",
+          action: firstAction,
+          actor_id: "admin-7",
+          entity_id: "rec-9",
+          from: "2026-10-01",
+          to: "2026-10-31",
+        }),
+      ),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    const readsBefore = api.getPlatformActivity.mock.calls.length;
+    fireEvent.click(clear);
+    expect(action).toHaveValue("");
+    for (const field of Object.values(fields)) expect(field).toHaveValue("");
+    expect(await screen.findByText("Changed the withdrawal fee")).toBeTruthy();
+    // The unfiltered list may come from the cache; no read after the click
+    // carries a filter, not even after the search's typing pause.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    for (const [query] of api.getPlatformActivity.mock.calls.slice(
+      readsBefore,
+    )) {
+      expect(query).toEqual({ page: 1, limit: 25 });
+    }
+  });
+
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1).
+  it.each([
+    ["the search", "Search activity", "fee"],
+    ["Action", "Action", null],
+    ["From", "From date", "2026-10-01"],
+    ["To", "To date", "2026-10-31"],
+    ["Person", "Person who did it", "admin-7"],
+    ["Record ID", "Record ID", "rec-9"],
+  ] as const)(
+    "1D only %s set and nothing found > No changes for these filters, with Clear filters",
+    async (_label, name, value) => {
+      api.getPlatformActivity.mockResolvedValue(reply([]));
+      renderPage();
+      await screen.findByText("Nothing recorded yet");
+      fireEvent.click(screen.getByRole("button", { name: "More filters" }));
+      const field = (
+        name === "Search activity"
+          ? screen.getByRole("searchbox", { name })
+          : screen.getByLabelText(name)
+      ) as HTMLInputElement | HTMLSelectElement;
+      const next =
+        value ??
+        [...(field as HTMLSelectElement).options].find((o) => o.value)?.value;
+      fireEvent.change(field, { target: { value: next } });
+      expect(
+        await screen.findByText("No changes for these filters"),
+      ).toBeTruthy();
+      expect(screen.queryByText("Nothing recorded yet")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
   it("1D with nothing filtered > says nothing is recorded yet, with no Clear filters that would change nothing (#5812 review M4)", async () => {
     api.getPlatformActivity.mockResolvedValue(reply([]));
     renderPage();
@@ -452,7 +548,8 @@ describe("PlatformActivityPage: the kit pager (#5707)", () => {
     expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
       expect.objectContaining({ page: 1, limit: 25 }),
     );
-    const nav = screen.getByRole("navigation", {
+    // The pager is drawn once the first read lands.
+    const nav = await screen.findByRole("navigation", {
       name: "Platform activity pages",
     });
     expect(within(nav).getByText("Showing 1 to 25 of 80 results")).toBeTruthy();
@@ -482,7 +579,8 @@ describe("PlatformActivityPage: the kit pager (#5707)", () => {
     expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
       expect.objectContaining({ page: 1, limit: 25 }),
     );
-    const nav = screen.getByRole("navigation", {
+    // The pager is drawn once the first read lands.
+    const nav = await screen.findByRole("navigation", {
       name: "Platform activity pages",
     });
     fireEvent.change(within(nav).getByLabelText("Show"), {
@@ -494,6 +592,46 @@ describe("PlatformActivityPage: the kit pager (#5707)", () => {
       ),
     );
     fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 10 }),
+      ),
+    );
+  });
+});
+
+describe("PlatformActivityPage: the pager after a bigger size (#5812 review r2, L4)", () => {
+  it("Show 50 that leaves one page keeps the pager, so 10 or 25 can be picked again", async () => {
+    api.getPlatformActivity.mockImplementation(
+      async (query: { limit: number }) => ({
+        ...reply(FIXTURE_LIST),
+        total: 30,
+        limit: query.limit,
+      }),
+    );
+    renderPage();
+    await loaded();
+    // The pager is drawn once the first read lands.
+    const nav = await screen.findByRole("navigation", {
+      name: "Platform activity pages",
+    });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    const after = await screen.findByRole("navigation", {
+      name: "Platform activity pages",
+    });
+    expect(
+      within(after).getByText("Showing 1 to 30 of 30 results"),
+    ).toBeTruthy();
+    fireEvent.change(within(after).getByLabelText("Show"), {
       target: { value: "10" },
     });
     await waitFor(() =>

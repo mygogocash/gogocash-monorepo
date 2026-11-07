@@ -6,6 +6,7 @@
 import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -278,6 +279,10 @@ describe("TrackingLinksPage: Clear filters (#5812 review M3)", () => {
     clear.focus();
     fireEvent.click(clear);
     expect(box).toHaveValue("");
+    // The applied search goes at once, not a typing pause later (#5812
+    // review r2, M1): the unfiltered list is already in the cache.
+    expect(screen.queryByText("No match")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
     expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 400));
     for (const [query] of api.getTrackingLinks.mock.calls.slice(readsBefore)) {
@@ -317,5 +322,89 @@ describe("TrackingLinksPage: Show on page 1 (#5707)", () => {
         expect.objectContaining({ page: 1, limit: 10 }),
       ),
     );
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("TrackingLinksPage: the pager keeps focus while the next read is out (#5812 review r2, L2)", () => {
+  const page80 = (limit: number) => ({
+    data: FIXTURE_TRACKING_LINKS,
+    total: 80,
+    page: 1,
+    limit,
+  });
+
+  it("Show stays focused, and the rows stay drawn, while the new size loads and after it lands", async () => {
+    api.getTrackingLinks.mockResolvedValue(page80(25));
+    renderPage();
+    const nav = await findPagerNav("User tracking links pages");
+    await screen.findByText("Banana IT TH - CPS");
+    const later = deferred<ReturnType<typeof page80>>();
+    api.getTrackingLinks.mockReturnValueOnce(later.promise);
+    const show = within(nav).getByLabelText("Show");
+    show.focus();
+    chooseShow(nav, 50);
+    await waitFor(() =>
+      expect(api.getTrackingLinks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    expect(show.isConnected).toBe(true);
+    expect(document.activeElement).toBe(show);
+    expect(screen.getByText("Banana IT TH - CPS")).toBeTruthy();
+    await act(async () => later.resolve(page80(50)));
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 80 results");
+    expect(document.activeElement).toBe(show);
+  });
+
+  it("a new search after one that found nothing loads, and never answers with the last search's empty list", async () => {
+    api.getTrackingLinks.mockImplementation(
+      async ({ search }: { search?: string }) =>
+        search ? { data: [], total: 0, page: 1, limit: 25 } : page80(25),
+    );
+    renderPage();
+    await screen.findByText("Banana IT TH - CPS");
+    const box = screen.getByRole("searchbox", { name: "Find a tracking link" });
+    fireEvent.change(box, { target: { value: "nobody" } });
+    expect(await screen.findByText("No match")).toBeTruthy();
+    const later = deferred<ReturnType<typeof page80>>();
+    api.getTrackingLinks.mockReturnValueOnce(later.promise);
+    fireEvent.change(box, { target: { value: "banana" } });
+    await waitFor(() =>
+      expect(api.getTrackingLinks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "banana" }),
+      ),
+    );
+    expect(screen.queryByText("No match")).toBeNull();
+    expect(screen.getByText("Loading user tracking links")).toBeTruthy();
+    await act(async () => later.resolve(page80(25)));
+    expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
+  });
+
+  it("Next stays focused while the next page loads", async () => {
+    api.getTrackingLinks.mockResolvedValue(page80(25));
+    renderPage();
+    const nav = await findPagerNav("User tracking links pages");
+    const later = deferred<ReturnType<typeof page80>>();
+    api.getTrackingLinks.mockReturnValueOnce(later.promise);
+    const next = within(nav).getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() =>
+      expect(api.getTrackingLinks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, limit: 25 }),
+      ),
+    );
+    expect(next.isConnected).toBe(true);
+    expect(document.activeElement).toBe(next);
+    await act(async () => later.resolve(page80(25)));
+    expect(document.activeElement).toBe(next);
   });
 });

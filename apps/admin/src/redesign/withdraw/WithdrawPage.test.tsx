@@ -339,15 +339,79 @@ describe("WithdrawPage: overview", () => {
     expect(h.replace).toHaveBeenCalledWith("/withdraw", { scroll: false });
   });
 
-  it("empty with a search > Clear filters empties the search box", async () => {
+  it("empty with a search > Clear filters empties the search box and the list reads with no search again (#5812 review r2, M1)", async () => {
     h.getWithdraws.mockResolvedValue(page([]));
     renderPage();
     const box = (await screen.findByRole("searchbox")) as HTMLInputElement;
     fireEvent.change(box, { target: { value: "nobody" } });
+    await waitFor(() =>
+      expect(h.getWithdraws).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "nobody" }),
+      ),
+    );
     fireEvent.click(
       await screen.findByRole("button", { name: "Clear filters" }),
     );
     expect(box.value).toBe("");
+    // The applied search goes too: the list is the unfiltered one again.
+    expect(await screen.findByText("No withdrawal requests yet.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    expect(h.getWithdraws.mock.calls.at(-1)?.[0]?.search).toBeUndefined();
+  });
+
+  // One filter at a time: each one the view uses makes the list filtered, so
+  // the words say so and Clear filters is offered (#5812 review r2, M1).
+  it.each([
+    [
+      "Status on the overview",
+      "status=returned",
+      "No requests match these filters.",
+    ],
+    [
+      "Payout method on the overview",
+      "method=crypto",
+      "No requests match these filters.",
+    ],
+    ["Market on the overview", "market=TH", "No requests match these filters."],
+    [
+      "Payout method on Pending",
+      "view=pending&tab=review&method=crypto",
+      "No requests match these filters.",
+    ],
+    [
+      "Market on Pending",
+      "view=pending&tab=review&market=TH",
+      "No requests match these filters.",
+    ],
+    [
+      "Market on Transferred",
+      "view=transferred&tab=all&market=TH",
+      "No transferred request matches these filters.",
+    ],
+  ])(
+    "empty with only %s > the filtered words and Clear filters",
+    async (_label, search, words) => {
+      h.search = search;
+      h.getWithdraws.mockResolvedValue(page([]));
+      renderPage();
+      expect(await screen.findByText(words)).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("empty with only a search > the filtered words and Clear filters (#5812 review r2, M1)", async () => {
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    await screen.findByText("No withdrawal requests yet.");
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "nobody" },
+    });
+    expect(
+      await screen.findByText("No requests match these filters."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
   });
 
   it("empty with no filter > keeps its own words, not the filter's, and offers no Clear filters (#5812 review L3)", async () => {

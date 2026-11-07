@@ -707,6 +707,39 @@ describe("FeeCouponsPage: a search that finds nothing", () => {
   );
 });
 
+describe("FeeCouponsPage: Clear filters lets go of the frame too (#5812 review r2, M1)", () => {
+  it("a search that finds nothing under a pressed frame > Clear filters empties the search, lets go of the frame and lists every coupon", async () => {
+    api.listFeeCoupons.mockImplementation(
+      async ({ search }: { search?: string }) => {
+        const rows = search ? [] : ALL_ROWS;
+        return { data: rows, total: rows.length, page: 1, limit: 100 };
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Twenty percent");
+    const ended = screen.getByRole("button", { name: /^Ended/ });
+    await user.click(ended);
+    expect(ended.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByText("Twenty percent")).toBeNull();
+    expect(screen.getByText("Ten baht off")).toBeTruthy();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Find a coupon" }),
+      "zzz",
+    );
+    await screen.findByText("No fee coupon matches");
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByText("Twenty percent");
+    expect(
+      screen
+        .getByRole("button", { name: /^Ended/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(screen.getByText("Half fee")).toBeTruthy();
+    expect(screen.getByText("Ten baht off")).toBeTruthy();
+  });
+});
+
 describe("FeeCouponsPage: what Add sends (#5158)", () => {
   // PT6
   it("an Admin's Add opens as a percent off with a total uses limit", async () => {

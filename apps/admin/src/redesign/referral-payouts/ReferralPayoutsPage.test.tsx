@@ -7,6 +7,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -417,6 +418,28 @@ describe("1A Referral payouts", () => {
       }),
     ).toBeTruthy();
     expect(screen.getByText("Showing 1 to 25 of 1032 results")).toBeTruthy();
+  });
+
+  it("Show on page 1 reads page 1 again at the size picked (#5812 review r2, L4)", async () => {
+    renderPage();
+    await table();
+    const nav = screen.getByRole("navigation", { name: "Paid bonuses pages" });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(h.getReferralPayouts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50, state: "paid" }),
+      ),
+    );
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(h.getReferralPayouts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 10, state: "paid" }),
+      ),
+    );
   });
 
   it("reads the paid rows of the last 30 Bangkok days, and the summary for the same window", async () => {

@@ -603,3 +603,83 @@ describe("MemberLoginPage below 768px (#5707 S12)", () => {
     expect(screen.queryByRole("list", { name: "User log" })).toBeNull();
   });
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("MemberLoginPage: a page or size change never drops focus to the page body (#5812 review r2, L2)", () => {
+  // Each read swaps its table, pager too, for "Loading…" (the user log is
+  // read once per page and never kept), so focus goes to the block's heading.
+  it("user log > Next and Show move focus to the User log heading, which keeps it after the read lands", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "User log" });
+    const heading = screen.getByRole("heading", { name: "User log" });
+    const later = deferred<typeof PAGE_ONE>();
+    h.getMemberSignIns.mockReturnValueOnce(later.promise);
+    const next = within(logPager()).getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() => expect(lastQuery()?.page).toBe(2));
+    expect(document.activeElement).toBe(heading);
+    await act(async () => later.resolve(PAGE_ONE));
+    await screen.findByRole("table", { name: "User log" });
+    expect(document.activeElement).toBe(heading);
+
+    const show = within(logPager()).getByLabelText("Show");
+    show.focus();
+    fireEvent.change(show, { target: { value: "50" } });
+    await waitFor(() => expect(lastQuery()?.limit).toBe(50));
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it("tracking > Show and Next move focus to the block's heading", async () => {
+    const links = (await h.getTrackingLinks()) as { data: unknown[] };
+    h.getTrackingLinks.mockResolvedValue({
+      ...links,
+      page: 1,
+      limit: 25,
+      total: 80,
+      totalPages: 4,
+    });
+    renderPage();
+    await screen.findByRole("table", {
+      name: "Tracking links from offers, shops & brands",
+    });
+    const heading = screen.getByRole("heading", {
+      name: "Tracking links from offers, shops & brands",
+    });
+    const pager = screen.getByRole("navigation", {
+      name: "Tracking links from offers, shops & brands pages",
+    });
+    const show = within(pager).getByLabelText("Show");
+    show.focus();
+    fireEvent.change(show, { target: { value: "50" } });
+    await waitFor(() =>
+      expect(h.getTrackingLinks).toHaveBeenLastCalledWith({
+        userId: "u1",
+        page: 1,
+        limit: 50,
+      }),
+    );
+    expect(document.activeElement).toBe(heading);
+    const again = await screen.findByRole("navigation", {
+      name: "Tracking links from offers, shops & brands pages",
+    });
+    const next = within(again).getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() =>
+      expect(h.getTrackingLinks).toHaveBeenLastCalledWith({
+        userId: "u1",
+        page: 2,
+        limit: 50,
+      }),
+    );
+    expect(document.activeElement).toBe(heading);
+  });
+});

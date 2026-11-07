@@ -245,6 +245,75 @@ describe("MemberWalletPage as board 4A draws it (owner, 25 Oct 2026)", () => {
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1).
+  const conversion = (id: number, offer: string, monthsAgo: number) => {
+    const at = new Date();
+    at.setMonth(at.getMonth() - monthsAgo);
+    return {
+      conversion_id: id,
+      offer_name: offer,
+      conversion_status: "approved",
+      sale_amount: 900,
+      payout: 30,
+      currency: "THB",
+      datetime_conversion: at.toISOString(),
+      affiliate_remarks: "",
+    };
+  };
+
+  it.each([
+    // A quest reward from 8 months back: its type alone, in the last 6
+    // months, finds nothing.
+    [
+      "Type",
+      [
+        conversion(40001, "Shopee", 1),
+        conversion(40002, "reward_conversion_quest", 8),
+      ],
+      "Type",
+      "GoGoQuest",
+    ],
+    ["Status", [conversion(40001, "Shopee", 1)], "Status", "Rejected"],
+    ["Date", [conversion(40001, "Shopee", 2)], "Date", "Last 30 days"],
+    ["the search", [conversion(40001, "Shopee", 1)], null, "no such order"],
+  ] as const)(
+    "all conversions > empty with only %s changed: the filtered words and Clear filters",
+    async (_label, rows, label, value) => {
+      api.fetcherPost.mockResolvedValue({
+        fee: { system: 20 },
+        allConversions: rows,
+      });
+      renderPage();
+      const table = await screen.findByRole("table", {
+        name: "All conversions",
+      });
+      await waitFor(() =>
+        expect(within(table).getByText("40001")).toBeTruthy(),
+      );
+      const filters = screen.getByRole("search", {
+        name: "Search all conversions",
+      });
+      fireEvent.change(
+        label
+          ? within(filters).getByLabelText(label)
+          : within(filters).getByRole("searchbox", {
+              name: "Search all conversions",
+            }),
+        { target: { value } },
+      );
+      expect(
+        await screen.findByText("No conversions match these filters."),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText("No conversions in the last 6 months."),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
   it("all conversions > Clear filters puts Type, Status, Date and the search back and draws every row again (#5812 review M3)", async () => {
     renderPage();
     const table = await screen.findByRole("table", { name: "All conversions" });

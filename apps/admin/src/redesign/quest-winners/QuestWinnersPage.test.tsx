@@ -13,6 +13,7 @@ import {
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -367,6 +368,25 @@ describe("1A Winners", () => {
     expect(within(tableEl).queryByText("Member 26")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(within(await table()).getByText("Member 26")).toBeTruthy();
+  });
+
+  it("Show on page 1 draws the rows the size picked says (#5812 review r2, L4)", async () => {
+    api.fetchQuestLeaderboard.mockResolvedValue(
+      leaderboardFor(FIXTURE_FINAL_QUEST, manyRows(30)),
+    );
+    renderPage();
+    await table();
+    const nav = screen.getByRole("navigation", { name: "Winners pages" });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    expect(screen.getByText("Showing 1 to 30 of 30 results")).toBeTruthy();
+    expect(within(await table()).getByText("Member 26")).toBeTruthy();
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    expect(screen.getByText("Showing 1 to 10 of 30 results")).toBeTruthy();
+    expect(within(await table()).queryByText("Member 11")).toBeNull();
   });
 
   it("given page 2 of one quest > then another quest opens on page 1", async () => {

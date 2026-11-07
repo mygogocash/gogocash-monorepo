@@ -583,6 +583,41 @@ describe("redesign brand page", () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1). Partner alone
+  // always finds a program: its choices are the partners on this page.
+  it("only a Status no program has > No programs match these filters, with Clear filters (#5812 review r2, M1)", async () => {
+    mocks.getBrandPage.mockResolvedValue(
+      view({ programmes: [MALL, KOL, APP, CPS, COUPONS] }),
+    );
+    renderPage();
+    await programsTable();
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "paused" },
+    });
+    expect(
+      screen.getByText("No programs match these filters"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Clear filters" }),
+    ).toBeInTheDocument();
+  });
+
+  it("only a search that matches nothing > No programs match these filters, with Clear filters (#5812 review r2, M1)", async () => {
+    renderPage();
+    await programsTable();
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search programs" }),
+      { target: { value: "no such offer" } },
+    );
+    expect(
+      screen.getByText("No programs match these filters"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Clear filters" }),
+    ).toBeInTheDocument();
+  });
+
   it("asks for a Primary where a country has none", async () => {
     mocks.getBrandPage.mockResolvedValue(
       view({

@@ -1293,6 +1293,81 @@ describe("redesign Brands list", () => {
     ).toContainElement(document.activeElement as HTMLElement);
   });
 
+  it("Clear filters puts the search, Status and Programs back, and the read after it carries none of them (#5812 review r2, M1)", async () => {
+    answer([], 0);
+    wrap(createElement(BrandsListPage));
+    await screen.findByText("No brands in Thailand yet");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search brands" }), {
+      target: { value: "zalora" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "inactive" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Programs" }), {
+      target: { value: "multi" },
+    });
+    await waitFor(() =>
+      expect(lastListCall()).toMatchObject({
+        status: "inactive",
+        multi: "true",
+        search: "zalora",
+      }),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    const readsBefore = listCalls().length;
+    fireEvent.click(clear);
+    expect(screen.getByRole("combobox", { name: "Programs" })).toHaveValue("");
+    expect(
+      await screen.findByText("No brands in Thailand yet"),
+    ).toBeInTheDocument();
+    // The unfiltered list may come from the cache; no read after the click
+    // carries a filter.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    for (const query of listCalls().slice(readsBefore)) {
+      expect(query).toEqual({ country: "TH", page: 1, limit: 25 });
+    }
+  });
+
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered, never Create brand (#5812 review r2, M1).
+  it.each([
+    [
+      "a search",
+      "searchbox",
+      "Search brands",
+      "zalora",
+      'No brands match "zalora" in Thailand',
+    ],
+    [
+      "a Status",
+      "combobox",
+      "Status",
+      "inactive",
+      "No brands match these filters in Thailand",
+    ],
+    [
+      "Programs",
+      "combobox",
+      "Programs",
+      "multi",
+      "No brands match these filters in Thailand",
+    ],
+  ] as const)(
+    "a list filtered only by %s that finds nothing offers Clear filters",
+    async (_label, role, name, value, words) => {
+      answer([], 0);
+      wrap(createElement(BrandsListPage));
+      await screen.findByText("No brands in Thailand yet");
+      fireEvent.change(screen.getByRole(role, { name }), {
+        target: { value },
+      });
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeInTheDocument();
+    },
+  );
+
   it("keeps the search row when a search finds nothing", async () => {
     answer([], 0);
     wrap(createElement(BrandsListPage));

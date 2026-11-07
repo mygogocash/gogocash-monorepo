@@ -67,6 +67,21 @@ describe("kit Pager", () => {
         expect(onPageChange).toHaveBeenCalledWith(1);
       });
 
+      it("draws Show, Previous and Next 36px high, the boxed-control size D1 gives pagers (#5812 review r2, L3)", () => {
+        renderPager(placement, { page: 2 });
+        const nav = screen.getByRole("navigation", { name: "Claims pages" });
+        const boxes = [
+          within(nav).getByLabelText("Show"),
+          within(nav).getByRole("button", { name: "Previous" }),
+          within(nav).getByRole("button", { name: "Next" }),
+        ];
+        for (const box of boxes) {
+          const classes = (box.getAttribute("class") ?? "").split(/\s+/);
+          expect(classes).toContain("h-9");
+          expect(classes).not.toContain("h-8");
+        }
+      });
+
       it("keeps a size the page chose that is off the list, sorted in", () => {
         renderPager(placement, { pageSize: 20 });
         const show = screen.getByLabelText("Show") as HTMLSelectElement;

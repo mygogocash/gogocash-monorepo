@@ -339,7 +339,48 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     expect(
       screen.queryByText("This member has not invited anyone yet."),
     ).toBeNull();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
   });
+
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1).
+  it.each([
+    ["Joined", "Joined", "Last 30 days"],
+    ["the search", null, "nobody"],
+  ] as const)(
+    "friends > only %s with no match says so, and offers Clear filters",
+    async (_label, label, value) => {
+      h.getUserReferralSummary.mockImplementation(
+        async (
+          _id: string,
+          params?: { search?: string; joined_from?: string },
+        ) =>
+          params?.search || params?.joined_from
+            ? { ...SUMMARY, data: [], total: 0 }
+            : SUMMARY,
+      );
+      renderPage();
+      await screen.findByRole("table", { name: "Invited friends" });
+      const filters = screen.getByRole("search", {
+        name: "Search invited friends",
+      });
+      fireEvent.change(
+        label
+          ? within(filters).getByLabelText(label)
+          : within(filters).getByRole("searchbox"),
+        { target: { value } },
+      );
+      expect(
+        await screen.findByText("No friends match the search or filters."),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText("This member has not invited anyone yet."),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
 
   it("friends > Clear filters puts the search, Conversions and Joined back, and no read after it carries a filter (#5812 review M3)", async () => {
     h.getUserReferralSummary.mockImplementation(
@@ -393,6 +434,36 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     }
     expect(unfiltered).toEqual(["u1", { page: 1, limit: 25 }]);
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("friends > Next and Show move focus to the Invited friends heading while the next read swaps the table, never the page body (#5812 review r2, L2)", async () => {
+    h.getUserReferralSummary.mockResolvedValue({ ...SUMMARY, total: 80 });
+    renderPage();
+    await screen.findByRole("table", { name: "Invited friends" });
+    const heading = screen.getByRole("heading", { name: "Invited friends" });
+    const pager = () =>
+      screen.getByRole("navigation", { name: "Invited friends pages" });
+    const next = within(pager()).getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() =>
+      expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
+        page: 2,
+        limit: 25,
+      }),
+    );
+    expect(document.activeElement).toBe(heading);
+    await screen.findByRole("table", { name: "Invited friends" });
+    const show = within(pager()).getByLabelText("Show");
+    show.focus();
+    fireEvent.change(show, { target: { value: "50" } });
+    await waitFor(() =>
+      expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
+        page: 1,
+        limit: 50,
+      }),
+    );
+    expect(document.activeElement).toBe(heading);
   });
 
   it("repair > preview first, then a reason, then Apply", async () => {

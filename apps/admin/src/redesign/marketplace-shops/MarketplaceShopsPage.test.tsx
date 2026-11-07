@@ -7,6 +7,7 @@ import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -262,6 +263,100 @@ describe("MarketplaceShopsPage: drawn states", () => {
       expect((query as { search?: string }).search).toBeUndefined();
     }
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("1E No shops match under a pressed frame > Clear filters lets go of the frame and lists every shop (#5812 review r2, M1)", async () => {
+    api.getShopLinks.mockImplementation(async (query: { search?: string }) =>
+      query.search ? listOf([]) : listOf(FIXTURE_SHOPS_1A),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Marketplace shops" });
+    await user.click(screen.getByRole("button", { name: /^Off/ }));
+    expect(
+      screen.getByRole("button", { name: /^Off/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.queryByText("Xiaomi Thailand")).toBeNull();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Find a shop" }),
+      "q",
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    const table = await screen.findByRole("table", {
+      name: "Marketplace shops",
+    });
+    expect(
+      screen.getByRole("button", { name: /^Off/ }).getAttribute("aria-pressed"),
+    ).toBe("false");
+    for (const shop of [
+      "Xiaomi Thailand",
+      "Uniqlo Official",
+      "Samsung Official Store",
+    ]) {
+      expect(within(table).getAllByText(shop).length).toBeGreaterThan(0);
+    }
+  });
+
+  // One filter at a time: with the server's list empty, each filter keeps the
+  // frames, the filter row and "No shops match" with Clear filters, never the
+  // unfiltered "No shops" that hides them (#5812 review r2, M1).
+  it.each([
+    ["Marketplace", "marketplace=shopee"],
+    ["Country", "country=TH"],
+  ])(
+    "1E only %s in the address and no shop for it > No shops match, with Clear filters",
+    async (_label, address) => {
+      nav.params = new URLSearchParams(address);
+      api.getShopLinks.mockResolvedValue(listOf([]));
+      renderPage();
+      expect(await screen.findByText("No shops match")).toBeTruthy();
+      expect(screen.queryByText("No shops")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("1E only a search and no shop for it > No shops match, with Clear filters and the search box kept (#5812 review r2, M1)", async () => {
+    api.getShopLinks.mockImplementation(async (query: { search?: string }) =>
+      query.search ? listOf([]) : listOf(FIXTURE_SHOPS_1A),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "Marketplace shops" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a shop" }), {
+      target: { value: "q" },
+    });
+    expect(await screen.findByText("No shops match")).toBeTruthy();
+    expect(screen.queryByText("No shops")).toBeNull();
+    expect(screen.getByRole("searchbox", { name: "Find a shop" })).toHaveValue(
+      "q",
+    );
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+
+  it("1E only a frame pressed when the next read comes back empty > No shops match, with Clear filters (#5812 review r2, M1)", async () => {
+    api.getShopLinks.mockImplementation(async (query: { limit: number }) =>
+      query.limit === 10
+        ? listOf([], { total: 0 })
+        : listOf(FIXTURE_SHOPS_1A, { total: 30 }),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "Marketplace shops" });
+    fireEvent.click(screen.getByRole("button", { name: /^Off/ }));
+    const nav10 = screen.getByRole("navigation", {
+      name: "Marketplace shops pages",
+    });
+    fireEvent.change(within(nav10).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    expect(await screen.findByText("No shops match")).toBeTruthy();
+    expect(screen.queryByText("No shops")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /^Off/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
   });
 
   it("Show 50 that leaves one page keeps the pager, so 10 or 25 can be picked again (#5812 review L1)", async () => {

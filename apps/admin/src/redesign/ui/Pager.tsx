@@ -61,8 +61,8 @@ function ShowSize({
         value={pageSize}
         onChange={(event) => onPageSizeChange?.(Number(event.target.value))}
         disabled={!onPageSizeChange}
-        // control-ok: the guide's 32px pager control (`control-height-sm`).
-        className={`${PAGER_BOX} bg-ggc-field text-ggc-ink h-8 px-2${touch ? ` ${TOUCH}` : ""}`}
+        // control-ok: the 36px pager control (`control-height-sm`, D1).
+        className={`${PAGER_BOX} bg-ggc-field text-ggc-ink h-9 px-2${touch ? ` ${TOUCH}` : ""}`}
         data-pager-control="size"
       >
         {options.map((size) => (
@@ -77,8 +77,9 @@ function ShowSize({
 
 /**
  * The Pager card, for every paged list: "Show 25", "Showing 1 to 25 of 80
- * results", Previous, "Page 1 of 4", Next. Controls are 32px with a `line`
- * border (44px with `touch`, the stacked cards below 768px).
+ * results", Previous, "Page 1 of 4", Next. Controls are 36px with a `line`
+ * border, the boxed-control size D1 gives pagers (44px with `touch`, the
+ * stacked cards below 768px).
  *
  * `placement="below"` (the default): its own row 10px under the table.
  * `placement="inside"` (the Withdraw board): the frame's last row, with a line
@@ -102,10 +103,10 @@ export default function Pager({
 }) {
   const { pages, current, first, last } = pageWindow(range);
   const inside = placement === "inside";
-  // control-ok: the guide's 32px pager control (`control-height-sm`).
+  // control-ok: the 36px pager control (`control-height-sm`, D1).
   const step = inside
-    ? `${PAGER_BOX} h-8 px-3 text-ggc-control-sm bg-ggc-surface-raised text-ggc-ink disabled:cursor-not-allowed disabled:bg-ggc-subtle disabled:text-ggc-ink-faint${touch ? ` ${TOUCH}` : ""}`
-    : `${PAGER_BOX} h-8 bg-ggc-surface-raised px-3 text-ggc-ink disabled:cursor-not-allowed disabled:text-ggc-ink-faint${touch ? ` ${TOUCH}` : ""}`;
+    ? `${PAGER_BOX} h-9 px-3 text-ggc-control-sm bg-ggc-surface-raised text-ggc-ink disabled:cursor-not-allowed disabled:bg-ggc-subtle disabled:text-ggc-ink-faint${touch ? ` ${TOUCH}` : ""}`
+    : `${PAGER_BOX} h-9 bg-ggc-surface-raised px-3 text-ggc-ink disabled:cursor-not-allowed disabled:text-ggc-ink-faint${touch ? ` ${TOUCH}` : ""}`;
 
   return (
     <nav

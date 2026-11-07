@@ -103,6 +103,9 @@ export default function FrameTopBar({
   return (
     <header
       ref={barRef}
+      // Frame chrome inside <main>: a page's Clear filters never hands focus
+      // to this bar's search (`focusFilterRow`, #5812 review r2 L1).
+      data-frame-chrome=""
       className="border-ggc-line bg-ggc-surface sticky top-0 z-40 flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:px-6"
     >
       <div className="min-w-0 flex-[1_1_220px]">{breadcrumb}</div>

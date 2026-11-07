@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { getTrackingLinks } from "@/lib/api/adminModulesApi";
 import { getMemberSignIns } from "@/lib/api/adminV2MembersQuestApi";
@@ -182,6 +182,11 @@ export default function MemberLoginPage({
   if (paging.filters !== filters) setPaging({ filters, page: 1 });
   const logPage = paging.page;
   const [logSize, setLogSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  // A page or size read swaps its table, pager too, for "Loading…" (the user
+  // log is read once per page and never kept), so focus goes to the block's
+  // heading, never the page body (#5812 review r2 L2).
+  const logTitleRef = useRef<HTMLHeadingElement>(null);
+  const trackingTitleRef = useRef<HTMLHeadingElement>(null);
   const logQuery = signInsQuery({
     from: periodStartDay(period, new Date()),
     ip,
@@ -253,10 +258,14 @@ export default function MemberLoginPage({
           page: logPage,
           pageSize: logSize,
           total,
-          onPageChange: (next) => setPaging({ filters, page: next }),
+          onPageChange: (next) => {
+            setPaging({ filters, page: next });
+            logTitleRef.current?.focus();
+          },
           onPageSizeChange: (size) => {
             setLogSize(size);
             setPaging({ filters, page: 1 });
+            logTitleRef.current?.focus();
           },
         }}
       />
@@ -303,10 +312,14 @@ export default function MemberLoginPage({
           page,
           pageSize,
           total: trackingQ.data?.total ?? tracking.length,
-          onPageChange: setPage,
+          onPageChange: (next) => {
+            setPage(next);
+            trackingTitleRef.current?.focus();
+          },
           onPageSizeChange: (size) => {
             setPageSize(size);
             setPage(1);
+            trackingTitleRef.current?.focus();
           },
         }}
       />
@@ -324,6 +337,7 @@ export default function MemberLoginPage({
       <div className="flex max-w-[1040px] flex-col gap-6">
         <DrillBlock
           title="User log"
+          titleRef={logTitleRef}
           chip={
             total > 0
               ? `${total} ${total === 1 ? "sign-in" : "sign-ins"}, newest first`
@@ -351,6 +365,7 @@ export default function MemberLoginPage({
         <hr className="border-ggc-line my-2 w-full border-0 border-t" />
         <DrillBlock
           title="Tracking links from offers, shops & brands"
+          titleRef={trackingTitleRef}
           big
           desc="Links this member opened from Shop Now, newest first."
         >

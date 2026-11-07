@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState, type ChangeEvent } from "react";
 
@@ -105,6 +110,10 @@ export default function TrackingLivenessPage() {
         hop_class: hopClass || undefined,
         search: search || undefined,
       }),
+    // A new frame, search, page or size keeps the frames, the search box and
+    // the table drawn while it loads, so focus stays where the admin was
+    // (#5812 review r2 L2).
+    placeholderData: keepPreviousData,
   });
 
   const runQuery = useQuery({
@@ -299,7 +308,15 @@ export default function TrackingLivenessPage() {
             setSearch(value);
           }}
         />
-        {rows.length === 0 && (hopClass || search) ? (
+        {rows.length === 0 && listQuery.isPlaceholderData ? (
+          // The last answer had no brands; it is not this read's answer.
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={5}
+            label="Loading tracking liveness"
+          />
+        ) : rows.length === 0 && (hopClass || search) ? (
           <StateBlock
             variant="empty"
             title="No brands match"

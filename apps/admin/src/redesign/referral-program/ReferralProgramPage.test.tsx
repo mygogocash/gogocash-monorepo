@@ -411,6 +411,32 @@ describe("Referral program (#4233)", () => {
     });
   });
 
+  it("1A: Show on page 1 reads page 1 again at the size picked (#5812 review r2, L4)", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Referrals" });
+    const nav = screen.getByRole("navigation", { name: "Referrals pages" });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(h.getReferrals).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 50,
+        search: "",
+      }),
+    );
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(h.getReferrals).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 10,
+        search: "",
+      }),
+    );
+  });
+
   it("1A: the search box and the time range reach the server", async () => {
     const user = userEvent.setup();
     renderPage();

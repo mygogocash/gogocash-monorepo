@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -227,6 +232,9 @@ export default function AdminUsersPage() {
       }),
     refetchOnMount: "always",
     staleTime: 0,
+    // A new page, size or search keeps the table and its pager drawn while it
+    // loads, so focus stays on Show or Next (#5812 review r2 L2).
+    placeholderData: keepPreviousData,
   });
 
   const roles: RoleDef[] = rolesQuery.data?.data ?? [];
@@ -744,6 +752,16 @@ export default function AdminUsersPage() {
           "the server did not answer.",
         )}
         onRetry={() => void usersQuery.refetch()}
+      />
+    );
+  } else if (rows.length === 0 && usersQuery.isPlaceholderData) {
+    // The last answer had no admins; it is not this read's answer.
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={5}
+        label="Loading admin users"
       />
     );
   } else if (rows.length === 0) {

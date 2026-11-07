@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
 import { getTrackingLinks } from "@/lib/api/adminModulesApi";
@@ -57,8 +57,14 @@ export default function TrackingLinksPage() {
     ],
     queryFn: () =>
       getTrackingLinks({ page, limit: pageSize, search: debounced }),
+    // A new page, size or search keeps the table and its pager drawn while it
+    // loads, so focus stays on Show, Next or the search (#5812 review r2 L2).
+    placeholderData: keepPreviousData,
     retry: false,
   });
+  // The last answer is not this read's: never say "No match" or "No tracking
+  // links yet" from it.
+  const settled = listQ.isSuccess && !listQ.isPlaceholderData;
 
   const rows = useMemo(
     () => (listQ.data?.data ?? []).map(buildTrackingLinkListRow),
@@ -139,7 +145,7 @@ export default function TrackingLinksPage() {
         onSearchChange={setSearch}
       />
 
-      {listQ.isLoading ? (
+      {listQ.isLoading || (listQ.isPlaceholderData && rows.length === 0) ? (
         <StateBlock
           variant="loading"
           shape="rows"
@@ -156,7 +162,7 @@ export default function TrackingLinksPage() {
         />
       ) : null}
 
-      {listQ.isSuccess && rows.length === 0 ? (
+      {settled && rows.length === 0 ? (
         <StateBlock
           variant="empty"
           title={debounced ? "No match" : "No tracking links yet"}

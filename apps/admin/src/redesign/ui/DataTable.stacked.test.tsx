@@ -688,14 +688,14 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     );
     for (const name of ["Previous", "Next"]) {
       expect(classes(within(pager).getByRole("button", { name }))).toEqual(
-        expect.arrayContaining(["min-h-11", "h-8"]),
+        expect.arrayContaining(["min-h-11", "h-9"]),
       );
     }
     fireEvent.click(within(pager).getByRole("button", { name: "Previous" }));
     expect(onPageChange).toHaveBeenCalledWith(1);
   });
 
-  it("given the table's pagers > then they keep their 32px controls", () => {
+  it("given the table's pagers > then they keep their 36px controls (D1)", () => {
     setViewport(1280);
     for (const pagerPlacement of ["below", "inside"] as const) {
       const { unmount } = renderTable({
@@ -705,7 +705,7 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
       });
       for (const name of ["Previous", "Next"]) {
         const step = screen.getByRole("button", { name });
-        expect(classes(step)).toContain("h-8");
+        expect(classes(step)).toContain("h-9");
         expect(classes(step)).not.toContain("min-h-11");
       }
       unmount();

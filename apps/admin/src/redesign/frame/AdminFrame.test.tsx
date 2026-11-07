@@ -73,8 +73,11 @@ vi.mock("@/context/ThemeContext", () => ({
 
 import { useIsFrameDrawn } from "@/components/theme/frameDrawn";
 
+import { useState } from "react";
+
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import StateBlock from "../ui/StateBlock";
 import AdminFrame from "./AdminFrame";
 import { useFramePageCrumbs, useFramePagePlace } from "./pageCrumbs";
 
@@ -422,6 +425,96 @@ describe("admin frame > the top search (#4354)", () => {
     expect(bar.getByRole("link", { name: "Profile" })).toBeTruthy();
     expect(bar.getByRole("link", { name: "Account settings" })).toBeTruthy();
     expect(bar.getByRole("button", { name: "Sign out" })).toBeTruthy();
+  });
+});
+
+describe("admin frame > Clear filters on a page inside the frame (#5812 review r2, L1)", () => {
+  // The top bar's "Find linked records" sits inside <main>, before the page.
+  // Clear filters hands focus to the page's own filter row, never to it.
+  function FramedList() {
+    const [frame, setFrame] = useState<string | null>(null);
+    return (
+      <section aria-label="Flash sales">
+        <button
+          type="button"
+          aria-pressed={frame === "live"}
+          onClick={() => setFrame(frame === "live" ? null : "live")}
+        >
+          Live now
+        </button>
+        {frame ? (
+          <StateBlock
+            variant="empty"
+            title="No flash sales match"
+            onClearFilters={() => setFrame(null)}
+          />
+        ) : (
+          <p>Every sale</p>
+        )}
+      </section>
+    );
+  }
+
+  function SearchedList() {
+    const [search, setSearch] = useState("");
+    return (
+      <section aria-label="Brands">
+        <div role="search" aria-label="Search brands">
+          <input
+            type="search"
+            aria-label="Search brands"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
+        {search ? (
+          <StateBlock
+            variant="empty"
+            title="No brands match"
+            onClearFilters={() => setSearch("")}
+          />
+        ) : (
+          <p>Every brand</p>
+        )}
+      </section>
+    );
+  }
+
+  it("given a list filtered by frames alone > then focus goes to its frame, not to Search linked records", () => {
+    render(
+      <AdminFrame>
+        <FramedList />
+      </AdminFrame>,
+    );
+    const live = screen.getByRole("button", { name: "Live now" });
+    fireEvent.click(live);
+    const clear = screen.getByRole("button", { name: "Clear filters" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(screen.getByText("Every sale")).toBeTruthy();
+    expect(document.activeElement).toBe(live);
+    expect(document.activeElement).not.toBe(
+      within(screen.getByRole("banner")).getByRole("searchbox", {
+        name: "Search linked records",
+      }),
+    );
+  });
+
+  it("given a list with its own search row > then focus goes to that search box", () => {
+    render(
+      <AdminFrame>
+        <SearchedList />
+      </AdminFrame>,
+    );
+    const box = within(
+      screen.getByRole("search", { name: "Search brands" }),
+    ).getByRole("searchbox");
+    fireEvent.change(box, { target: { value: "zalora" } });
+    const clear = screen.getByRole("button", { name: "Clear filters" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(screen.getByText("Every brand")).toBeTruthy();
+    expect(document.activeElement).toBe(box);
   });
 });
 

@@ -4,6 +4,7 @@
  */
 import React from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -2241,5 +2242,94 @@ describe("AdminUsersPage: Show on page 1 (#5707)", () => {
         expect.objectContaining({ page: 1, limit: 50 }),
       ),
     );
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("AdminUsersPage: the pager keeps focus while the next read is out (#5812 review r2, L2)", () => {
+  const page80 = (limit: number, page = 1) => ({
+    data: USERS,
+    pagination: { page, limit, total: 80, totalPages: Math.ceil(80 / limit) },
+  });
+
+  it("Show stays focused, and the rows stay drawn, while the new size loads and after it lands", async () => {
+    api.listAdminUsers.mockResolvedValue(page80(25));
+    renderPage();
+    const nav = await findPagerNav("Admin users pages");
+    const later = deferred<ReturnType<typeof page80>>();
+    api.listAdminUsers.mockReturnValueOnce(later.promise);
+    const show = within(nav).getByLabelText("Show");
+    show.focus();
+    chooseShow(nav, 50);
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    expect(show.isConnected).toBe(true);
+    expect(document.activeElement).toBe(show);
+    expect(screen.getByRole("table", { name: "Admin users" })).toBeTruthy();
+    await act(async () => later.resolve(page80(50)));
+    expect(
+      await within(nav).findByText("Showing 1 to 50 of 80 results"),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(show);
+  });
+
+  it("a new search after one that found nothing loads, and never answers with the last search's empty list", async () => {
+    api.listAdminUsers.mockImplementation(
+      async ({ search }: { search?: string }) =>
+        search
+          ? {
+              data: [],
+              pagination: { page: 1, limit: 25, total: 0, totalPages: 0 },
+            }
+          : page80(25),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "Admin users" });
+    const box = screen.getByRole("searchbox", { name: "Search admins" });
+    fireEvent.change(box, { target: { value: "nobody" } });
+    expect(await screen.findByText("No admins match this search")).toBeTruthy();
+    const later = deferred<ReturnType<typeof page80>>();
+    api.listAdminUsers.mockReturnValueOnce(later.promise);
+    fireEvent.change(box, { target: { value: "somchai" } });
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "somchai" }),
+      ),
+    );
+    expect(screen.queryByText("No admins match this search")).toBeNull();
+    expect(screen.getByText("Loading admin users")).toBeTruthy();
+    await act(async () => later.resolve(page80(25)));
+    expect(
+      await screen.findByRole("table", { name: "Admin users" }),
+    ).toBeTruthy();
+  });
+
+  it("Next stays focused while the next page loads", async () => {
+    api.listAdminUsers.mockResolvedValue(page80(25));
+    renderPage();
+    const nav = await findPagerNav("Admin users pages");
+    const later = deferred<ReturnType<typeof page80>>();
+    api.listAdminUsers.mockReturnValueOnce(later.promise);
+    const next = within(nav).getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, limit: 25 }),
+      ),
+    );
+    expect(document.activeElement).toBe(next);
+    await act(async () => later.resolve(page80(25, 2)));
+    expect(document.activeElement).toBe(next);
   });
 });

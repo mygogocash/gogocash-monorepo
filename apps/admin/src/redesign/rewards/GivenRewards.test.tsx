@@ -187,6 +187,45 @@ describe("GivenRewards filters (#4178)", () => {
     expect(await screen.findByText("Nothing yet")).toBeTruthy();
   });
 
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1).
+  it.each([
+    ["Type", "Type", "prize"],
+    ["Given by", "Given by", ADMIN_A],
+    ["Date", "Date", "7d"],
+    ["Status", "Status", "scheduled"],
+    ["the search", null, "TICKET-42"],
+  ] as const)(
+    "only %s set and nothing found > the filtered words and Clear filters",
+    async (_label, label, value) => {
+      api.getRewardHistory.mockResolvedValue({
+        data: [],
+        meta: { total: 0, page: 1, limit: 25, totalPages: 0 },
+      });
+      renderList();
+      expect(await screen.findByText("Nothing yet")).toBeTruthy();
+      const user = userEvent.setup();
+      if (label === "Status") {
+        await user.click(screen.getByRole("button", { name: /More filters/ }));
+      }
+      if (label) {
+        await user.selectOptions(screen.getByLabelText(label), value);
+      } else {
+        await user.type(
+          screen.getByPlaceholderText("Member, member ID, reason or reference"),
+          value,
+        );
+      }
+      expect(
+        await screen.findByText("No rewards match these filters"),
+      ).toBeTruthy();
+      expect(screen.queryByText("Nothing yet")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
   it("Show on page 1 reads page 1 again at the size picked (#5707)", async () => {
     api.getRewardHistory.mockResolvedValue({
       data: [ROW],

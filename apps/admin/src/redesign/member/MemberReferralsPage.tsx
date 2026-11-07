@@ -252,10 +252,16 @@ export default function MemberReferralsPage({
           page,
           pageSize,
           total,
-          onPageChange: setPage,
+          // A page or size read swaps the table, pager too, for "Loading…",
+          // so focus goes to the block's heading (#5812 review r2 L2).
+          onPageChange: (next) => {
+            setPage(next);
+            friendsTitleRef.current?.focus();
+          },
           onPageSizeChange: (size) => {
             setPageSize(size);
             setPage(1);
+            friendsTitleRef.current?.focus();
           },
         }}
       />
