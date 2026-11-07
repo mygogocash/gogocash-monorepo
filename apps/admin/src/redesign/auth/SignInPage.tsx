@@ -96,10 +96,7 @@ function SignInForm() {
   };
 
   return (
-    <AuthShell
-      title="Sign in"
-      subtitle="Enter your email and password to sign in!"
-    >
+    <AuthShell title="Sign in" subtitle="Use your email and password.">
       <div className="text-left">
         {showPasswordChanged ? (
           <div className="mb-4">
@@ -165,10 +162,7 @@ export default function SignInPage() {
   return (
     <Suspense
       fallback={
-        <AuthShell
-          title="Sign in"
-          subtitle="Enter your email and password to sign in!"
-        >
+        <AuthShell title="Sign in" subtitle="Use your email and password.">
           <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
         </AuthShell>
       }

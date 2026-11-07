@@ -73,6 +73,26 @@ describe("SignInForm", () => {
     ).toHaveAttribute("name", "remember");
   });
 
+  // #5705 (ux-audit P3-24): the old TailAdmin look is gone. Both themes come
+  // from the ggc tokens, so nothing here may name a gray, blue or white
+  // utility, and the copy is calm (no exclamation mark).
+  it("given the sign-in page > then it is drawn with ggc tokens only and says its line calmly", () => {
+    const { container } = render(<SignInForm />);
+    expect(screen.getByText("Use your email and password.")).toBeTruthy();
+    expect(container.textContent).not.toMatch(/sign in!/i);
+    const classes = Array.from(container.querySelectorAll("[class]"))
+      .map((el) => el.getAttribute("class") ?? "")
+      .join(" ");
+    expect(classes).not.toMatch(
+      /(^|\s)(dark:)?(bg|text|border)-(gray|blue|white|black)(-|\s|$)/,
+    );
+    expect(classes).not.toMatch(/bg-blue-|text-gray-|bg-gray-|border-gray-/);
+    expect(container.querySelector("input")?.className).toMatch(/ggc/);
+    expect(screen.getByRole("button", { name: "Sign in" }).className).toMatch(
+      /bg-ggc-accent/,
+    );
+  });
+
   // Sign in sits outside the frame, whose <main> every other page shares; with
   // the `auth` piece off (every lane today) this form is the page's only
   // content landmark (#5728 review, L3: the classic AuthShell's sibling).

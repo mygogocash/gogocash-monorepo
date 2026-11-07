@@ -60,8 +60,6 @@ const VIEW_ALL_HREF = "/conversion";
 const NO_ANSWER = "The server did not answer. Try again in a moment.";
 const PURPOSE =
   "How the business did over a period: sales, money paid back, members and risks.";
-const CUSTOM_RANGE_NOTE_ID = "exec-custom-range-note";
-const CUSTOM_RANGE_NOTE = "Custom range comes with the new period picker.";
 /** The UTF-8 byte-order mark, so a spreadsheet reads Thai and Vietnamese. */
 const BOM = "\uFEFF";
 
@@ -248,18 +246,6 @@ export default function ExecutiveOverview() {
               onChange={setPeriod}
               label="Period"
             />
-            {/* A free range waits for the period picker of #4350: drawn
-                greyed, its reason in words below (a disabled button takes
-                no focus, and a title shows on no touch screen). */}
-            <Button
-              variant="secondary"
-              size="header"
-              icon="calendar"
-              disabled
-              aria-describedby={CUSTOM_RANGE_NOTE_ID}
-            >
-              Custom range
-            </Button>
             <Button
               variant="secondary"
               size="header"
@@ -270,12 +256,6 @@ export default function ExecutiveOverview() {
               Export numbers (CSV)
             </Button>
           </div>
-          <p
-            id={CUSTOM_RANGE_NOTE_ID}
-            className="text-ggc-caption text-ggc-ink-muted m-0 basis-full text-right"
-          >
-            {CUSTOM_RANGE_NOTE}
-          </p>
         </div>
         {body}
       </section>

@@ -54,7 +54,7 @@ describe("SignInPage board states", () => {
       screen.getByRole("heading", { level: 1, name: "Sign in" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Enter your email and password to sign in!"),
+      screen.getByText("Use your email and password."),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/^email$/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();

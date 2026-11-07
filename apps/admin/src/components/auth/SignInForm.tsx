@@ -1,7 +1,4 @@
 "use client";
-import Checkbox from "@/components/form/input/Checkbox";
-import Input from "@/components/form/input/InputField";
-import Label from "@/components/form/Label";
 import { EyeCloseIcon, EyeIcon } from "@/icons";
 import Link from "next/link";
 import React, { useState } from "react";
@@ -17,6 +14,7 @@ import { isMockAdminPasswordAllowed } from "@/lib/mockAuthPolicy";
 import { isAdminDirectApiEnabled } from "@/lib/adminDirectApi";
 import { signInAdmin } from "@/lib/adminSignIn";
 import { apiClient } from "@/lib/api";
+import { SIGN_IN } from "@/redesign/auth/signInStyle";
 
 export default function SignInForm() {
   const emailInputId = "admin-signin-email";
@@ -119,7 +117,7 @@ export default function SignInForm() {
   return (
     // The page's one main landmark: sign in sits outside the frame, whose
     // <main> every other page shares (#5708, the agent contract).
-    <main className="flex w-full flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
+    <main className={SIGN_IN.main}>
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center pt-6 sm:pt-8">
         <div className="w-full text-center">
           <div className="mb-6 flex justify-center sm:mb-8">
@@ -130,36 +128,28 @@ export default function SignInForm() {
             />
           </div>
           <div className="mb-5 sm:mb-8">
-            <h1 className="text-title-sm sm:text-title-md mb-2 font-semibold text-gray-800 dark:text-white/90">
-              Sign In
-            </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Enter your email and password to sign in!
-            </p>
+            <h1 className={SIGN_IN.title}>Sign In</h1>
+            <p className={SIGN_IN.subtitle}>Use your email and password.</p>
           </div>
 
           {showMockQuickAccess && (
             <>
               {/* Quick access for internal use */}
-              <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50/80 p-4 dark:border-amber-700 dark:bg-amber-900/20">
-                <p className="mb-3 text-center text-xs font-medium tracking-wide text-amber-700 uppercase dark:text-amber-400">
-                  Quick access (internal use)
-                </p>
+              <div className={SIGN_IN.quickBox}>
+                <p className={SIGN_IN.quickHead}>Quick access (internal use)</p>
                 <button
                   type="button"
                   onClick={handleMockSignIn}
                   disabled={isLoading}
-                  className="w-full rounded-lg border border-amber-400 bg-amber-100 px-4 py-3 text-sm font-semibold text-amber-900 transition-colors hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-600 dark:bg-amber-800/50 dark:text-amber-100 dark:hover:bg-amber-800/70"
+                  className={SIGN_IN.quickButton}
                 >
                   Sign in with mock account
                 </button>
-                <p className="mt-2 text-center text-xs text-amber-600 dark:text-amber-500">
-                  admin@gogocash.co / 1234
-                </p>
+                <p className={SIGN_IN.quickNote}>admin@gogocash.co / 1234</p>
               </div>
 
-              <div className="border-t border-gray-200 pt-6 dark:border-gray-700">
-                <p className="mb-4 text-center text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+              <div className={SIGN_IN.divider}>
+                <p className={SIGN_IN.dividerText}>
                   Or sign in with credentials
                 </p>
               </div>
@@ -169,16 +159,17 @@ export default function SignInForm() {
           <div className="text-left">
             <form onSubmit={handleSignIn}>
               {error && (
-                <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
+                <div role="alert" className={SIGN_IN.error}>
                   {error}
                 </div>
               )}
               <div className="space-y-6">
                 <div>
-                  <Label htmlFor={emailInputId}>
-                    Email <span className="text-error-500">*</span>{" "}
-                  </Label>
-                  <Input
+                  <label htmlFor={emailInputId} className={SIGN_IN.label}>
+                    Email <span className={SIGN_IN.star}>*</span>{" "}
+                  </label>
+                  <input
+                    className={SIGN_IN.field}
                     id={emailInputId}
                     name="email"
                     placeholder="admin@gogocash.co"
@@ -190,11 +181,12 @@ export default function SignInForm() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor={passwordInputId}>
-                    Password <span className="text-error-500">*</span>{" "}
-                  </Label>
+                  <label htmlFor={passwordInputId} className={SIGN_IN.label}>
+                    Password <span className={SIGN_IN.star}>*</span>{" "}
+                  </label>
                   <div className="relative">
-                    <Input
+                    <input
+                      className={`${SIGN_IN.field} pr-12`}
                       id={passwordInputId}
                       name="password"
                       type={showPassword ? "text" : "password"}
@@ -209,36 +201,32 @@ export default function SignInForm() {
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute top-1/2 right-4 z-30 -translate-y-1/2 cursor-pointer"
+                      className={SIGN_IN.eyeButton}
                       aria-label={
                         showPassword ? "Hide password" : "Show password"
                       }
                     >
                       {showPassword ? (
-                        <EyeIcon className="fill-gray-500 dark:fill-gray-400" />
+                        <EyeIcon className={SIGN_IN.eye} />
                       ) : (
-                        <EyeCloseIcon className="fill-gray-500 dark:fill-gray-400" />
+                        <EyeCloseIcon className={SIGN_IN.eye} />
                       )}
                     </button>
                   </div>
                 </div>
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <Checkbox
+                  <label htmlFor={rememberInputId} className={SIGN_IN.remember}>
+                    <input
                       id={rememberInputId}
                       name="remember"
+                      type="checkbox"
                       checked={isChecked}
-                      onChange={setIsChecked}
-                      label="Keep me logged in"
+                      onChange={(e) => setIsChecked(e.target.checked)}
+                      className={SIGN_IN.tick}
                     />
-                    {/* <span className="text-theme-sm block font-normal text-gray-700 dark:text-gray-400">
-                      Keep me logged in
-                    </span> */}
-                  </div>
-                  <Link
-                    href="/forgot-password"
-                    className="text-brand-500 hover:text-brand-600 dark:text-brand-400 text-sm"
-                  >
+                    <span>Keep me logged in</span>
+                  </label>
+                  <Link href="/forgot-password" className={SIGN_IN.link}>
                     Forgot password?
                   </Link>
                 </div>
@@ -246,7 +234,7 @@ export default function SignInForm() {
                   <button
                     type="submit"
                     disabled={isLoading}
-                    className="w-full rounded-lg bg-blue-600 px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className={SIGN_IN.submit}
                   >
                     {isLoading ? "Signing in..." : "Sign in"}
                   </button>
