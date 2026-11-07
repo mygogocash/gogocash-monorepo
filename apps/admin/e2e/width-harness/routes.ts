@@ -347,14 +347,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/shops",
     heading: "Marketplace shops",
     pieces: ["marketplace-shops"],
-    panel: { name: /^Edit /, folder: "marketplace-shops", inTable: true },
+    panel: { name: /^Edit /, folder: "marketplace-shops" },
   },
   {
     route: "/brands",
     url: "/brands?tab=deeplink",
     heading: "User tracking links",
     pieces: ["tracking-links"],
-    panel: { name: /^View$/, folder: "tracking-links", inTable: true },
+    panel: { name: /^View$/, folder: "tracking-links" },
   },
   {
     route: "/stuck-reservations",
@@ -408,14 +408,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/coupon",
     heading: "Coupons",
     pieces: ["coupons"],
-    panel: { name: /^View /, folder: "coupons", inTable: true },
+    panel: { name: /^View /, folder: "coupons" },
   },
   {
     route: "/coupon/withdraw-fee",
     url: "/coupon/withdraw-fee",
     heading: "Withdraw fee coupons",
     pieces: ["fee-coupons"],
-    panel: { name: /^Edit$/, folder: "fee-coupons", inTable: true },
+    panel: { name: /^Edit$/, folder: "fee-coupons" },
   },
   {
     route: "/notifications",
@@ -575,7 +575,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/legal",
     heading: "Legal",
     pieces: ["legal"],
-    panel: { name: /^Open$/, folder: "legal", inTable: true },
+    panel: { name: /^Open$/, folder: "legal" },
   },
   {
     route: "/feature-status",

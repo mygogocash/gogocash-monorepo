@@ -362,3 +362,16 @@ export function resolveCampaignSponsorName(
 ): string {
   return names.get(idString(campaign.account_id)) || "—";
 }
+
+/**
+ * A campaign card's name below 768px (#5707 S12): the sponsor, the month and
+ * the package, "Shopee Thailand, 2026-10 Spark", never the sponsor alone, as
+ * a sponsor books many months.
+ */
+export function campaignCardTitle(
+  campaign: SponsorCampaignRow,
+  names: ReadonlyMap<string, string>,
+): string {
+  const pkg = packageUnderMonth(campaign.month, campaign.sku);
+  return `${resolveCampaignSponsorName(campaign, names)}, ${pkg.month} ${pkg.packageLabel}`;
+}

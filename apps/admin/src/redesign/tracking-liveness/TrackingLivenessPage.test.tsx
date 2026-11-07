@@ -13,6 +13,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 const api = vi.hoisted(() => ({
   getTrackingLivenessList: vi.fn(),
@@ -393,5 +398,52 @@ describe("TrackingLivenessPage: the classic page's three actions (#5474)", () =>
     expect(
       screen.queryByRole("button", { name: /Override unhide|Clear override/ }),
     ).toBeNull();
+  });
+});
+
+describe("TrackingLivenessPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each brand as an h2 card with where it lands, when it was tested and its row actions", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Tracking liveness" });
+    const cards = expectCards("Tracking liveness", "Double A", 2);
+    // Whether members see the brand is the card's status pill, not a fold.
+    expectCardParts(cards[0], {
+      status: "Hidden",
+      facts: ["Offer", "Where it lands", "Last tested"],
+      folded: ["Brand"],
+      action: "Test again Double A",
+    });
+    const text = cards.map((card) => card.textContent ?? "");
+    expect(text.some((t) => t.includes("Trip.com"))).toBe(true);
+    expect(text.some((t) => t.includes("AccessTrade"))).toBe(true);
+  });
+
+  it("given one brand name on two offers > then each card adds its offer ID", async () => {
+    const [trip] = FIXTURE_LIST.data;
+    api.getTrackingLivenessList.mockResolvedValue({
+      ...FIXTURE_LIST,
+      data: [
+        trip,
+        {
+          ...trip,
+          _id: "tl-merchant-involve-2",
+          offer_id: 4999,
+          provider_offer_id: null,
+        },
+      ],
+      total: 2,
+    });
+    renderPage();
+    await screen.findByRole("list", { name: "Tracking liveness" });
+    const cards = expectCards(
+      "Tracking liveness",
+      "Trip.com, offer 4216 → 5103",
+      2,
+    );
+    expect(within(cards[1]).getByRole("heading").textContent).toBe(
+      "Trip.com, offer 4999",
+    );
   });
 });
