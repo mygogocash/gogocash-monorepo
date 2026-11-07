@@ -9,6 +9,7 @@ import {
   audienceWords,
   bangkokLine,
   bangkokParts,
+  campaignCardTitle,
   campaignFrames,
   campaignInput,
   campaignPill,
@@ -91,6 +92,22 @@ describe("campaignsModel (#4239)", () => {
     });
     expect(bangkokLine("2026-10-31T18:00:00.000Z")).toBe("01/11/2026 · 01:00");
     expect(bangkokLine(null)).toBe(EMPTY_VALUE);
+  });
+
+  it("titles a phone card by the name and when it was made, so two campaigns with one name read apart (#5707 review round 1, L4)", () => {
+    expect(campaignCardTitle(campaign())).toBe(
+      "Campaign Songkran cashback week, created 01/11/2026 · 10:00",
+    );
+    expect(
+      campaignCardTitle(campaign({ created_at: "2026-11-02T03:00:00.000Z" })),
+    ).toBe("Campaign Songkran cashback week, created 02/11/2026 · 10:00");
+    // No creation time on a legacy row: its ID tells it apart instead.
+    expect(campaignCardTitle(campaign({ created_at: undefined }))).toBe(
+      "Campaign Songkran cashback week, ID cmp-0001-aaaaaaaa",
+    );
+    expect(campaignCardTitle(campaign({ name: " " }))).toBe(
+      "Campaign with no name, created 01/11/2026 · 10:00",
+    );
   });
 
   it("waits for a second admin only when the API says so for this campaign (D5), never by a rule of its own", () => {

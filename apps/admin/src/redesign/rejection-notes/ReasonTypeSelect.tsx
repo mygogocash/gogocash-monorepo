@@ -16,8 +16,11 @@ const OPTIONS = [
 
 /**
  * The reason type box in a list row: the kit's 36px select with the six types
- * in the team's words. The column header names it on screen, so its label
- * (which names the note) is for screen readers only.
+ * in the team's words. From 768px the column header names it on screen, so
+ * its "Reason type" label is for screen readers only. Below 768px the row is
+ * a stacked card whose action group draws no column header, so the label
+ * shows above the box (#5707), and the card's action group lifts it to 44px.
+ * Either way its accessible name is `label`, which names the note.
  */
 export default function ReasonTypeSelect({
   label,
@@ -31,8 +34,9 @@ export default function ReasonTypeSelect({
   return (
     <FormField
       as="select"
-      label={label}
-      hideLabel
+      label="Reason type"
+      hideLabel="from-md"
+      aria-label={label}
       className="flex-1"
       value={value}
       options={OPTIONS}

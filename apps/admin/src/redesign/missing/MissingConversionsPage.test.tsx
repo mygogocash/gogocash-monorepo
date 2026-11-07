@@ -12,6 +12,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import MissingConversionsRoute from "./MissingConversionsPage";
 
 const api = vi.hoisted(() => ({
@@ -1356,5 +1358,66 @@ describe("Missing conversions: a claimant with no username (D3, #3667)", () => {
     expect(
       within(panel).getByRole("button", { name: "Copy user ID" }),
     ).toBeTruthy();
+  });
+});
+
+describe("Missing conversions: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each claim is a card headed by its brand and order, with its status beside the heading, filed, member, order and sale amount as its facts, and Review in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Claims" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Claims")).toEqual([
+      "Shopee TH order 1234567890120001",
+      "Agoda order AGD-90031275",
+      "Lazada TH order LZ-5502987110",
+      "Lazada TH order LZ-5502011873",
+    ]);
+    const first = cardParts(
+      cardNamed(container, "Claims", "Shopee TH order 1234567890120001"),
+    );
+    // Under the list's h2 title.
+    expect(first.level).toBe(3);
+    expect(first.status?.textContent).toMatch(/\S/);
+    expect(first.facts).toEqual([
+      "Filed",
+      "Member",
+      "Brand and order",
+      "Sale amount",
+    ]);
+    expect(first.fact("Sale amount").textContent).toContain("1,290");
+    expect(first.more).toEqual([]);
+    expect(
+      first.action("Review claim for order 1234567890120001"),
+    ).toBeTruthy();
+  });
+
+  it("at 390px > two claims for one brand and order (a claim filed again after a rejection) get headings no other card has", async () => {
+    stubPhoneWidth(390);
+    api.getMissingOrders.mockResolvedValue(
+      page([
+        NEW,
+        claim({
+          id: REJECTED_ID,
+          status: "rejected",
+          rejectionReason: "Not match with advertiser report",
+        }),
+      ]),
+    );
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Claims" });
+    expect(cardHeadings(container, "Claims")).toEqual([
+      `Shopee TH order 1234567890120001, claim ${NEW_ID}`,
+      `Shopee TH order 1234567890120001, claim ${REJECTED_ID}`,
+    ]);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Claims" })).toBeNull();
   });
 });

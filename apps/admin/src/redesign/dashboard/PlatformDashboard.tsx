@@ -208,7 +208,7 @@ export default function PlatformDashboard() {
       <>
         <KpiFrames frames={buildKpiFrames(data.kpis, range, money)} />
         <ConversionsChart points={daily.points} average={daily.average} />
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(380px,1fr))] items-stretch gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] items-stretch gap-4">
           <ShareTable
             title="Top brands"
             first="Brand"

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { formatDateTimeLine } from "../format";
+
 import {
   FIXTURE_ENDED,
   FIXTURE_NOVEMBER,
@@ -10,6 +12,7 @@ import {
 import {
   enabledTaskCount,
   filterQuestListRows,
+  questCardTitle,
   questKindLabel,
   questListName,
   questListStatusWord,
@@ -23,6 +26,14 @@ describe("quest list model", () => {
     expect(questKindLabel(FIXTURE_OCTOBER)).toBe("Monthly");
     expect(questKindLabel(FIXTURE_SPONSOR)).toBe("Sponsor");
     expect(enabledTaskCount(FIXTURE_OCTOBER)).toBe(2);
+  });
+
+  it("titles a phone card by the name and its start, as the Runs column shows it, so two quests with one name read apart (#5707 review round 1, L4)", () => {
+    expect(questCardTitle(FIXTURE_OCTOBER)).toBe(
+      `Quest GGC October 2026, starts ${formatDateTimeLine(FIXTURE_OCTOBER.start_date)}`,
+    );
+    const again = { ...FIXTURE_SPONSOR, name: FIXTURE_OCTOBER.name };
+    expect(questCardTitle(again)).not.toBe(questCardTitle(FIXTURE_OCTOBER));
   });
 
   it("maps Running / Starts later / Ended", () => {

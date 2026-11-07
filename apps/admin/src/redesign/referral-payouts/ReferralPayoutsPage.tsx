@@ -19,7 +19,12 @@ import type { ReferralPayoutRow } from "@/types/adminModules";
 import { EMPTY_VALUE } from "../format";
 import PageHeader from "../PageHeader";
 import Button, { ButtonLink } from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
+import { distinctTitles } from "../ui/distinctTitles";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import IdCopy from "../ui/IdCopy";
@@ -134,6 +139,53 @@ function owedBonus(row: AdminV2ReferralUnpaidRow): OpenBonus {
     friendId: row.friend._id,
     friendName: row.friend.username,
     owed: { amount: row.owed, reason: row.reason },
+  };
+}
+
+/** The card heading names the bonus as the View button does (D3, #3667). */
+function bonusTitle(bonus: OpenBonus): string {
+  return bonus.conversionId
+    ? `Bonus for conversion ${bonus.conversionId}`
+    : `Bonus for ${memberWords(bonus.friendName, bonus.friendId)}`;
+}
+
+/**
+ * Below 768px a paid or waiting bonus is a card (#5707 S12): headed by its
+ * conversion, with the inviter, the friend, the conversion ID and the bonus,
+ * and View as its action. A bonus with no conversion ID is named by its friend
+ * (D3); two of them for one friend add the bonus ID, so two cards never share
+ * a heading.
+ */
+function ledgerStacked(
+  rows: readonly ReferralPayoutRow[],
+): DataTableStacked<ReferralPayoutRow> {
+  return {
+    title: distinctTitles(
+      rows,
+      (row) => bonusTitle(ledgerBonus(row)),
+      (row) => `ID ${row.id}`,
+    ),
+    facts: ["inviter", "friend", "conversion", "bonus"],
+    action: "action",
+  };
+}
+
+/**
+ * The Not paid list as cards: the inviter, the friend, the bonus owed and the
+ * reason in words. The conversion ID is in the heading and also under More
+ * details. Repeated headings add the bonus ID, as on the paid list.
+ */
+function owedStacked(
+  rows: readonly AdminV2ReferralUnpaidRow[],
+): DataTableStacked<AdminV2ReferralUnpaidRow> {
+  return {
+    title: distinctTitles(
+      rows,
+      (row) => bonusTitle(owedBonus(row)),
+      (row) => `ID ${row._id}`,
+    ),
+    facts: ["inviter", "friend", "owed", "why"],
+    action: "action",
   };
 }
 
@@ -555,6 +607,7 @@ export default function ReferralPayoutsPage() {
         rowKey={(row) => row._id}
         selectedKey={selected?.key ?? null}
         minWidth={960}
+        stacked={owedStacked(owedQ.data?.data ?? [])}
         pager={pager}
       />
     );
@@ -567,6 +620,7 @@ export default function ReferralPayoutsPage() {
         rowKey={(row) => row.id}
         selectedKey={selected?.key ?? null}
         minWidth={860}
+        stacked={ledgerStacked(ledgerQ.data?.data ?? [])}
         pager={pager}
       />
     );

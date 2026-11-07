@@ -2,9 +2,13 @@
 
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   useSyncExternalStore,
+  type FocusEvent,
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -47,9 +51,24 @@ export type DataTableStacked<Row> = {
    * The card's heading, in words that tell this record from every other row
    * ("Shopee TH order 1234567890120001", never the brand alone). It also names
    * the card's action group and its More details, so two cards with one title
-   * cannot be told apart by heading or landmark navigation.
+   * cannot be told apart by heading or landmark navigation: give the words
+   * that tell rows apart here or in `tieBreak`.
    */
   title: (row: Row) => string;
+  /**
+   * Words that tell two rows with the same title apart (a month, a time, a
+   * code), added after the title only on the rows whose title another row
+   * on the list shares (#5707 S12). Titles still shared after it are
+   * numbered in list order, so no two cards ever share a name.
+   */
+  tieBreak?: (row: Row) => string;
+  /**
+   * The column whose cell says only what the title says (a sponsor's name
+   * under a title that is that name). The card leaves it off, so More
+   * details never opens on a repeat of the heading (#5707 S12). Never name a
+   * column whose cell adds an ID, a caption or a control.
+   */
+  titleColumn?: string;
   /** The column whose cell is the row's status pill, beside the heading. */
   status?: string;
   /** Two to four columns, each shown under its header, in this order. */
@@ -132,11 +151,13 @@ type PagerControl = "previous" | "next" | "size";
 /**
  * Where focus sat in the table or the cards: the row, the column, and which
  * of the cell's controls (a cell can draw Approve and Reject); or the pager
- * control, since the inside pager changes parent between the modes.
+ * control, since the inside pager changes parent between the modes; or the
+ * list's own frame: the table's sideways scroll region, or the cards' list.
  */
 type FocusSpot =
   | { row: string; column: string | null; control: number | null }
-  | { pager: PagerControl };
+  | { pager: PagerControl }
+  | { frame: true };
 
 const FOCUSABLE =
   "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
@@ -169,13 +190,23 @@ function byData(
   );
 }
 
-/** Focus for one move only, so a later Tab never stops on the whole row. */
+/**
+ * Focus for one move only, so a later Tab never stops on the whole row. On
+ * blur it takes back only the `-1` it gave: a scroll region that has since
+ * become a tab stop of its own (`0`) keeps it.
+ */
 function focusableOnce(el: HTMLElement): HTMLElement {
   if (el.tabIndex < 0 && !el.hasAttribute("tabindex")) {
     el.tabIndex = -1;
-    el.addEventListener("blur", () => el.removeAttribute("tabindex"), {
-      once: true,
-    });
+    el.addEventListener(
+      "blur",
+      () => {
+        if (el.getAttribute("tabindex") === "-1") {
+          el.removeAttribute("tabindex");
+        }
+      },
+      { once: true },
+    );
   }
   return el;
 }
@@ -186,6 +217,7 @@ function focusSpot(root: HTMLElement | null): FocusSpot | null {
   if (!root || !(active instanceof HTMLElement) || !root.contains(active)) {
     return null;
   }
+  if (active.hasAttribute("data-list-frame")) return { frame: true };
   const pager = active.dataset.pagerControl;
   if (isPagerControl(pager)) return { pager };
   const row = active.closest<HTMLElement>("[data-row-key]");
@@ -243,6 +275,15 @@ function pagerTarget(
     enabled[0] ??
     (nav ? focusableOnce(nav) : null)
   );
+}
+
+/**
+ * The list's frame in the mode now drawn: the table's scroll region or the
+ * cards' list, focusable for this move only when it is not a tab stop.
+ */
+function frameTarget(root: HTMLElement): HTMLElement | null {
+  const frame = root.querySelector<HTMLElement>("[data-list-frame]");
+  return frame ? focusableOnce(frame) : null;
 }
 
 /**
@@ -305,6 +346,8 @@ function stackedColumns<Row>(
     }
     return column;
   };
+  // The title's own column: used, so it is neither drawn nor folded.
+  if (stacked.titleColumn !== undefined) pick(stacked.titleColumn);
   const status = stacked.status === undefined ? null : pick(stacked.status);
   const facts = stacked.facts.map(pick);
   const action = stacked.action === undefined ? null : pick(stacked.action);
@@ -312,11 +355,50 @@ function stackedColumns<Row>(
   return { status, facts, action, more };
 }
 
+/** How many times each name appears in `names`. */
+function counts(names: readonly string[]): Map<string, number> {
+  const seen = new Map<string, number>();
+  for (const name of names) seen.set(name, (seen.get(name) ?? 0) + 1);
+  return seen;
+}
+
+/**
+ * Each card's name, in row order. A title another row shares gets the
+ * tie-break after it; a name still shared then gets its place among its
+ * twins, "(1)", "(2)", so no two cards, action groups or More details on one
+ * list share a name (the `title` rule, #5707 S12).
+ */
+function cardNames<Row>(
+  rows: readonly Row[],
+  stacked: DataTableStacked<Row>,
+): string[] {
+  const titles = rows.map((row) => stacked.title(row));
+  const titleCounts = counts(titles);
+  const { tieBreak } = stacked;
+  const broken = titles.map((title, index) =>
+    tieBreak && (titleCounts.get(title) ?? 0) > 1
+      ? `${title}, ${tieBreak(rows[index])}`
+      : title,
+  );
+  const brokenCounts = counts(broken);
+  const place = new Map<string, number>();
+  return broken.map((name) => {
+    if ((brokenCounts.get(name) ?? 0) < 2) return name;
+    const next = (place.get(name) ?? 0) + 1;
+    place.set(name, next);
+    return `${name} (${next})`;
+  });
+}
+
 /**
  * The DataTable card: a `subtle` 36px header row, rows of stacked cells with
  * a hairline above, the selected row in `accent-tint`, a frame that scrolls
  * sideways, and the pager 10px under it. Real table elements with explicit
  * roles, because each row is laid out as a grid.
+ *
+ * While the table is wider than its frame, the frame is a tab stop, a region
+ * named "<title>, scrolls sideways" that the arrow keys, Home and End scroll,
+ * with a fade on each side that is cut off (#5705 S9).
  *
  * With `stacked`, below 768px the rows are drawn as cards instead (#5707 S11):
  * one mode at a time, never both in the page.
@@ -343,6 +425,7 @@ export default function DataTable<Row>({
   const parts = stacked ? stackedColumns(columns, stacked) : null;
   const tableMode = useTableMode(stacked !== undefined, rootRef, spotRef);
   const cards = !tableMode && stacked !== undefined && parts !== null;
+  const names = cards ? cardNames(rows, stacked) : [];
   const inside = pagerPlacement === "inside";
 
   useLayoutEffect(() => {
@@ -355,7 +438,11 @@ export default function DataTable<Row>({
     // it during the swap: leave it there.
     if (active && active !== root.ownerDocument.body) return;
     const target =
-      "pager" in spot ? pagerTarget(root, spot.pager) : rowTarget(root, spot);
+      "pager" in spot
+        ? pagerTarget(root, spot.pager)
+        : "frame" in spot
+          ? frameTarget(root)
+          : rowTarget(root, spot);
     target?.focus();
   }, [cards]);
 
@@ -376,9 +463,11 @@ export default function DataTable<Row>({
         <ul
           role="list"
           aria-label={title}
-          className="m-0 flex list-none flex-col gap-2.5 p-0"
+          // The swap's landing spot when focus sat on the table's region.
+          data-list-frame=""
+          className={`m-0 flex list-none flex-col gap-2.5 p-0 ${FOCUS_RING}`}
         >
-          {rows.map((row) => {
+          {rows.map((row, index) => {
             const key = rowKey(row);
             const selected = selectedKey !== null && key === selectedKey;
             return (
@@ -386,7 +475,7 @@ export default function DataTable<Row>({
                 key={key}
                 row={row}
                 rowId={key}
-                name={stacked.title(row)}
+                name={names[index]}
                 headingLevel={stacked.headingLevel ?? 3}
                 parts={parts}
                 selected={selected}
@@ -438,6 +527,126 @@ type TableFrameProps<Row> = Pick<
   insidePager?: DataTablePagerProps;
 };
 
+/**
+ * Whether the table is wider than its frame, and which sides are cut off.
+ * 1px of slack each way: a zoomed window can stop half a pixel short of an
+ * end, and a rounding gap is no reason to scroll.
+ */
+type Sideways = { scrolls: boolean; cutStart: boolean; cutEnd: boolean };
+
+const FITS: Sideways = { scrolls: false, cutStart: false, cutEnd: false };
+
+function measureSideways(el: HTMLElement): Sideways {
+  const max = el.scrollWidth - el.clientWidth;
+  if (max <= 1) return FITS;
+  return {
+    scrolls: true,
+    cutStart: el.scrollLeft >= 1,
+    cutEnd: el.scrollLeft <= max - 1,
+  };
+}
+
+/**
+ * The frame's sideways state (#5705 S9), read after every render (new rows,
+ * columns or a new minimum width), on every scroll, and whenever the frame
+ * or the table is resized. The server and the first paint draw a table that
+ * fits, so hydration matches; the browser measures straight after. State is
+ * set only when a value changes: even a same-value updater can schedule a
+ * render that bails out, and this runs after every render of every table.
+ */
+function useSideways() {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [state, setState] = useState<Sideways>(FITS);
+  const lastRef = useRef<Sideways>(FITS);
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const next = measureSideways(el);
+    const last = lastRef.current;
+    if (
+      last.scrolls === next.scrolls &&
+      last.cutStart === next.cutStart &&
+      last.cutEnd === next.cutEnd
+    ) {
+      return;
+    }
+    lastRef.current = next;
+    setState(next);
+  }, []);
+  useLayoutEffect(() => {
+    measure();
+  });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, [measure]);
+  return { scrollerRef: ref, measure, sideways: state };
+}
+
+/** ArrowLeft and ArrowRight move 40px, a browser's own arrow step. */
+const ARROW_STEP = 40;
+
+/**
+ * The keys a focused scroll region takes (#5705 S9): ArrowLeft and
+ * ArrowRight by a step, Home and End to either end. Only on the region
+ * itself, with no modifier (Alt+ArrowLeft is the browser's Back), and only
+ * while it scrolls: a control's own keys and every other key stay as they
+ * were. Set straight away, never smooth, so reduced motion needs nothing.
+ */
+function scrollByKey(event: KeyboardEvent<HTMLDivElement>) {
+  const el = event.currentTarget;
+  if (
+    event.target !== el ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  ) {
+    return;
+  }
+  const max = el.scrollWidth - el.clientWidth;
+  if (max <= 1) return;
+  let left: number;
+  switch (event.key) {
+    case "ArrowLeft":
+      left = el.scrollLeft - ARROW_STEP;
+      break;
+    case "ArrowRight":
+      left = el.scrollLeft + ARROW_STEP;
+      break;
+    case "Home":
+      left = 0;
+      break;
+    case "End":
+      left = max;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  el.scrollLeft = Math.min(max, Math.max(0, left));
+}
+
+/**
+ * A cut-off side's fade: 32px of the frame's own `surface` running out to
+ * transparent, so it matches the frame in light and dark. It shares the
+ * table's grid cell and sticks to its edge of the visible frame while the
+ * table scrolls under it. Hidden from screen readers; clicks pass through.
+ */
+const FADE =
+  "pointer-events-none sticky col-start-1 row-start-1 w-8 from-ggc-surface to-transparent";
+
+/** The scroller: one grid cell for the table and its fades, top-aligned. */
+const SCROLLER = "grid content-start overflow-x-auto";
+
+/** The board's card draws the ring for the region inside it (its child). */
+const CARD_RING =
+  "has-[>:focus-visible]:outline-2 has-[>:focus-visible]:outline-offset-2 has-[>:focus-visible]:outline-ggc-focus";
+
 /** The table in its frame, from 768px or when a page does not opt in. */
 function TableFrame<Row>({
   title,
@@ -454,11 +663,21 @@ function TableFrame<Row>({
   insidePager,
 }: TableFrameProps<Row>) {
   const tracks = columns.map((column) => column.width).join(" ");
+  const { scrollerRef, measure, sideways } = useSideways();
+  // The region holds focus: if the table comes to fit (a wider window), it
+  // stays focusable until focus leaves, so focus never drops to the page.
+  const [held, setHeld] = useState(false);
+  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) setHeld(true);
+  };
+  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) setHeld(false);
+  };
   const table = (
     <table
       role="table"
       aria-label={title}
-      className="font-ggc text-ggc-body text-ggc-ink block w-full border-collapse"
+      className="font-ggc text-ggc-body text-ggc-ink col-start-1 row-start-1 block w-full border-collapse"
       style={{ minWidth }}
     >
       <thead role="rowgroup" className="block">
@@ -517,20 +736,56 @@ function TableFrame<Row>({
       </tbody>
     </table>
   );
-  return (
+  const card = [FRAME, RADIUS[radius], fill ? "flex-auto" : null];
+  // While the table is wider than its frame, the frame is a tab stop, a
+  // region named for the table, that the keys scroll (#5705 S9).
+  const scroller = (
     <div
-      className={[
-        FRAME,
-        RADIUS[radius],
-        // With the pager inside, only the columns scroll sideways: the pager
-        // keeps the card's visible width, its line and range always in view.
-        inside ? "overflow-clip" : "overflow-x-auto",
-        fill ? "flex-auto" : null,
-      ]
+      ref={scrollerRef}
+      data-list-frame=""
+      role={sideways.scrolls ? "region" : undefined}
+      aria-label={sideways.scrolls ? `${title}, scrolls sideways` : undefined}
+      tabIndex={sideways.scrolls ? 0 : held ? -1 : undefined}
+      onScroll={measure}
+      onKeyDown={scrollByKey}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      className={(inside
+        ? [SCROLLER]
+        : // Without the pager inside, the scroller is the card itself: its
+          // ring sits outside the border, where no fade covers it.
+          [...card, SCROLLER, FOCUS_RING]
+      )
         .filter(Boolean)
         .join(" ")}
     >
-      {inside ? <div className="overflow-x-auto">{table}</div> : table}
+      {table}
+      {sideways.cutStart ? (
+        <div
+          aria-hidden="true"
+          data-edge-fade="start"
+          className={`${FADE} left-0 justify-self-start bg-linear-to-r`}
+        />
+      ) : null}
+      {sideways.cutEnd ? (
+        <div
+          aria-hidden="true"
+          data-edge-fade="end"
+          className={`${FADE} right-0 justify-self-end bg-linear-to-l`}
+        />
+      ) : null}
+    </div>
+  );
+  if (!inside) return scroller;
+  // With the pager inside, only the columns scroll sideways: the pager keeps
+  // the card's visible width, its line and range always in view.
+  return (
+    <div
+      className={[...card, "overflow-clip", CARD_RING]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {scroller}
       {insidePager ? <InsidePager title={title} {...insidePager} /> : null}
     </div>
   );
@@ -578,6 +833,15 @@ function drawCells<Row>(
   });
 }
 
+/**
+ * control-ok: phone touch targets of 44px or more (#5707 standard). An
+ * editor's input, select or textarea drawn as a fact (the fee editor's
+ * country, currency and amounts) grows from 36px to 44px on the card; the
+ * table keeps 36px. A checkbox or radio keeps its own size.
+ */
+const FACT_FIELD_TOUCH =
+  "[&_input:not([type=checkbox]):not([type=radio])]:min-h-11 [&_select]:min-h-11 [&_textarea]:min-h-11";
+
 /** Columns as label and value: each column's header over its own cell. */
 function Facts<Row>({ cells }: { cells: readonly DrawnCell<Row>[] }) {
   return (
@@ -598,7 +862,9 @@ function Facts<Row>({ cells }: { cells: readonly DrawnCell<Row>[] }) {
           <dt className="text-ggc-caption text-ggc-ink-faint shrink-0 grow-0 basis-22 pt-0.5 font-medium">
             {column.header}
           </dt>
-          <dd className={`m-0 grow basis-50 ${CELL}`}>{node}</dd>
+          <dd className={`m-0 grow basis-50 ${CELL} ${FACT_FIELD_TOUCH}`}>
+            {node}
+          </dd>
         </div>
       ))}
     </dl>
@@ -683,7 +949,8 @@ function StackedCard<Row>({
           // A component that returns null for a viewer leaves the group empty:
           // hidden, so no screen reader hears an empty "Actions for" group.
           // An icon-only control (a 32px More) is 44px wide as well (#5758).
-          className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden [&_a]:min-h-11 [&_a]:min-w-11 [&_button]:min-h-11 [&_button]:min-w-11 [&>*]:flex-auto"
+          // A select in the group (a row's type box) is lifted to 44px too.
+          className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden [&_a]:min-h-11 [&_a]:min-w-11 [&_button]:min-h-11 [&_button]:min-w-11 [&_select]:min-h-11 [&>*]:flex-auto"
         >
           {action.node}
         </div>
