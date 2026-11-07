@@ -442,11 +442,21 @@ describe("GET admin/activity", () => {
     expect(r?.body).toMatchObject({ total: 5, page: 1, limit: 20 });
   });
 
-  it("includes reads when asked: the read sits second", () => {
+  it("includes reads when asked: the page's read sits second, the browser agent's third", () => {
     const r = call("admin/activity", { include_reads: "true" });
-    expect(ids(r)).toHaveLength(6);
-    expect(ids(r)?.slice(0, 2)).toEqual(["act_fee", "act_read"]);
+    expect(ids(r)).toHaveLength(7);
+    expect(ids(r)?.slice(0, 3)).toEqual([
+      "act_fee",
+      "act_read",
+      "act_read_agent",
+    ]);
     expect(eventOf(r, "act_read")?.access_kind).toBe("read");
+    // #5706 S17: only the agent's read carries `via`, as the API stores it.
+    expect(eventOf(r, "act_read")).not.toHaveProperty("via");
+    expect(eventOf(r, "act_read_agent")).toMatchObject({
+      access_kind: "read",
+      via: "webmcp",
+    });
   });
 
   it("keeps the before and after of a fee change, with units", () => {

@@ -6,3 +6,5 @@ build
 coverage
 *.min.js
 package-lock.json
+# Playwright output (npm run test:e2e and test:e2e:width), gitignored at the root
+test-results

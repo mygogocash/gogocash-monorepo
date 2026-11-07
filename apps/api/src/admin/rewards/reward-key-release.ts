@@ -17,6 +17,7 @@ import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import {
   MEMBER_ACCOUNT_CLOSED,
+  MEMBER_ACCOUNT_DISABLED,
   MEMBER_WALLET_FROZEN,
 } from '../wallets/frozen-wallet-refusal';
 import {
@@ -74,12 +75,12 @@ function bodyOf(error: HttpException): Record<string, unknown> {
 /**
  * The refusal a grant records against its key, or null. Only refusals that
  * were answered after nothing was written and that stay true for the key:
- * the member's state (closed, merged, frozen, missing) and the rules on the
- * reward itself (the cap, a new compensation). Never a key conflict (the key
- * holds something), a released key, a refusal before the key is read (role,
- * actor header, head office, a switch, a malformed body), and never an error
- * that is not an HTTP refusal (a lost lock, a timeout, a commit whose result
- * is unknown), which may not be final.
+ * the member's state (closed, disabled, merged, frozen, missing) and the
+ * rules on the reward itself (the cap, a new compensation). Never a key
+ * conflict (the key holds something), a released key, a refusal before the
+ * key is read (role, actor header, head office, a switch, a malformed body),
+ * and never an error that is not an HTTP refusal (a lost lock, a timeout, a
+ * commit whose result is unknown), which may not be final.
  */
 export function rewardKeyRefusalCode(
   error: unknown,
@@ -89,6 +90,9 @@ export function rewardKeyRefusalCode(
   switch (body.code) {
     case MEMBER_ACCOUNT_CLOSED:
       return 'account_closed';
+    // #5376: the single give's disabled account.
+    case MEMBER_ACCOUNT_DISABLED:
+      return 'account_disabled';
     case MEMBER_WALLET_FROZEN:
       return 'wallet_frozen';
     // `mergedAccountRefusal` (#4336) and `assertRewardWithinCap` (#3504 S0)

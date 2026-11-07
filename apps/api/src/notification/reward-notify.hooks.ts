@@ -19,6 +19,17 @@ export interface NotificationDispatcher {
   ): Promise<NotificationDispatchResult>;
 }
 
+/**
+ * A money notice's amount: cut to 2 decimals on its digits, never rounded
+ * (#3106), and `toFixed(2)` only pads. An amount that is not a finite number
+ * is sent empty, like the other member money notices, so the copy says "your
+ * balance" or "the bonus" instead of a false "0.00" (#5722 review round 1):
+ * `cutMoney2(NaN)` is 0.
+ */
+function noticeAmount(amount: number): string {
+  return Number.isFinite(amount) ? cutMoney2(amount).toFixed(2) : '';
+}
+
 export function buildReferralBonusNotifyHook(
   notifications: NotificationDispatcher,
 ): ReferralBonusNotifyHook {
@@ -28,8 +39,13 @@ export function buildReferralBonusNotifyHook(
       event: 'referral.bonus_credited',
       occurrenceId: input.idempotencyKey,
       // Cash, with its currency. Sent as `points` until #2588, which is what
-      // made every locale describe a wallet credit as a points balance.
-      vars: { amount: String(input.amount), currency: input.currency },
+      // made every locale describe a wallet credit as a points balance. Cut to
+      // 2 decimals, never rounded, like every money notice (#3106, #5722):
+      // `String(amount)` sent a 12.3456 share as "12.3456".
+      vars: {
+        amount: noticeAmount(input.amount),
+        currency: input.currency,
+      },
     });
 }
 
@@ -52,7 +68,7 @@ export function buildReferralBonusClawbackNotifyHook(
           : 'referral.bonus_restored',
       occurrenceId: input.idempotencyKey,
       vars: {
-        amount: cutMoney2(input.amount).toFixed(2),
+        amount: noticeAmount(input.amount),
         currency: input.currency,
         reference: input.reference,
       },
