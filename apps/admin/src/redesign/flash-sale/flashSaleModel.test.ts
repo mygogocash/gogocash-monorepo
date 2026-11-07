@@ -11,6 +11,7 @@ import {
 import {
   appearanceFromLook,
   couponsInCampaign,
+  flashSaleCardTitle,
   filterFlashSalesByFrame,
   flashSaleFrameCounts,
   flashSaleMarketClock,
@@ -37,6 +38,22 @@ describe("flash sale redesign model", () => {
     );
     expect(formatFlashSaleWhen(FIXTURE_LIVE.endsAt, clock)).toBe(
       "28/10/2026 · 22:00",
+    );
+  });
+
+  it("titles a phone card by the sale and its start, so two sales with one title read apart, and never as an empty heading (#5707 review round 1, L4)", () => {
+    expect(flashSaleCardTitle(FIXTURE_LIVE, clock)).toBe(
+      `Flash sale ${FIXTURE_LIVE.title}, starts 28/10/2026 · 10:00`,
+    );
+    const later = {
+      ...FIXTURE_LIVE,
+      startsAt: "2026-10-29T03:00:00.000Z",
+    };
+    expect(flashSaleCardTitle(later, clock)).not.toBe(
+      flashSaleCardTitle(FIXTURE_LIVE, clock),
+    );
+    expect(flashSaleCardTitle({ ...FIXTURE_LIVE, title: "  " }, clock)).toBe(
+      "Flash sale with no title, starts 28/10/2026 · 10:00",
     );
   });
 

@@ -493,6 +493,12 @@ export default function ProgramsSection({
           rows={shown}
           rowKey={(p) => p.offer_id}
           minWidth={1000}
+          stacked={{
+            title: (p) => `${p.name}, ${p.partner}`,
+            status: "status",
+            facts: ["rate", "approval", "country"],
+            action: "actions",
+          }}
         />
       )}
       <ConfirmDialog

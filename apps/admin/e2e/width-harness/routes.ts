@@ -26,6 +26,13 @@ export type HarnessRoute = {
   /** Opens the page's DetailPanel on the mock data, when the page has one. */
   panel?: PanelOpener;
   /**
+   * The name of the page's list when it opts into the kit DataTable's stacked
+   * cards (#5707 S12): below 768 px the mock's rows are cards (a list of that
+   * name, no table), from 768 px they are the table. Set only where the mock
+   * draws rows on load.
+   */
+  stacked?: string;
+  /**
    * Reads the mock has no endpoint for (`GET /brand`), so that part of the
    * page draws an error in place of its data. The harness fails on any other
    * failed mock read, and on a gap listed here that the mock now answers; the
@@ -128,6 +135,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/withdraw",
     heading: "Withdrawal requests",
     pieces: ["withdraw"],
+    stacked: "All requests",
     panel: { name: /^Review request from /, folder: "withdraw" },
   },
   {
@@ -135,6 +143,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/referral-payouts",
     heading: "Referral payouts",
     pieces: ["referral-payouts"],
+    stacked: "Paid bonuses",
     panel: { name: /^View bonus for conversion /, folder: "referral-payouts" },
   },
   {
@@ -148,12 +157,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/users/mycashback/contested",
     heading: "MyCashback contested",
     pieces: ["contested"],
+    stacked: "MyCashback accounts",
   },
   {
     route: "/transactions",
     url: "/transactions",
     heading: "Transactions",
     pieces: ["transactions"],
+    stacked: "Transactions",
     panel: { name: /^View transaction /, folder: "transactions" },
     // The panel's detail read.
     mockGaps: ["GET /admin/transactions/665f0c0ffee0000000000c01"],
@@ -165,6 +176,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/conversion/held",
     heading: "Held conversions",
     pieces: ["held"],
+    stacked: "Held conversions",
     panel: { name: /^Review held conversion /, folder: "held" },
   },
   {
@@ -172,6 +184,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/missing-orders",
     heading: "Missing conversions",
     pieces: ["missing"],
+    stacked: "Claims",
     panel: { name: /^Review claim for order /, folder: "missing" },
   },
   {
@@ -193,6 +206,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/conversion",
     heading: "Conversion lists",
     pieces: ["conversions"],
+    stacked: "Conversions",
     panel: { name: /^View conversion /, folder: "conversions" },
   },
   {
@@ -200,6 +214,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/conversion?tab=created",
     heading: "Created conversions",
     pieces: ["created-conversions"],
+    stacked: "Created conversions",
   },
   {
     route: "/conversion/refresh",
@@ -219,6 +234,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/users/mycashback",
     heading: "MyCashback users",
     pieces: ["mycashback-users"],
+    stacked: "MyCashback users",
     panel: { name: /^View MyCashback account of /, folder: "mycashback-users" },
   },
   {
@@ -312,6 +328,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/brands?tab=commission",
     heading: "Commission",
     pieces: ["commission"],
+    stacked: "Partner networks",
   },
   {
     route: "/brands/programme-rules",
@@ -330,20 +347,21 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/shops",
     heading: "Marketplace shops",
     pieces: ["marketplace-shops"],
-    panel: { name: /^Edit /, folder: "marketplace-shops", inTable: true },
+    panel: { name: /^Edit /, folder: "marketplace-shops" },
   },
   {
     route: "/brands",
     url: "/brands?tab=deeplink",
     heading: "User tracking links",
     pieces: ["tracking-links"],
-    panel: { name: /^View$/, folder: "tracking-links", inTable: true },
+    panel: { name: /^View$/, folder: "tracking-links" },
   },
   {
     route: "/stuck-reservations",
     url: "/stuck-reservations",
     heading: "Stuck tracking links",
     pieces: ["stuck-links"],
+    stacked: "Stuck tracking links",
   },
   {
     route: "/brands/tracking-liveness",
@@ -390,14 +408,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/coupon",
     heading: "Coupons",
     pieces: ["coupons"],
-    panel: { name: /^View /, folder: "coupons", inTable: true },
+    panel: { name: /^View /, folder: "coupons" },
   },
   {
     route: "/coupon/withdraw-fee",
     url: "/coupon/withdraw-fee",
     heading: "Withdraw fee coupons",
     pieces: ["fee-coupons"],
-    panel: { name: /^Edit$/, folder: "fee-coupons", inTable: true },
+    panel: { name: /^Edit$/, folder: "fee-coupons" },
   },
   {
     route: "/notifications",
@@ -557,7 +575,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/legal",
     heading: "Legal",
     pieces: ["legal"],
-    panel: { name: /^Open$/, folder: "legal", inTable: true },
+    panel: { name: /^Open$/, folder: "legal" },
   },
   {
     route: "/feature-status",

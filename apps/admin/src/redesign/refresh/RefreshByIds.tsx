@@ -13,7 +13,10 @@ import { newIdempotencyKey } from "@/lib/api/moneyOperationsApi";
 
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
-import DataTable, { type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import FormField from "../ui/FormField";
 import IdCopy from "../ui/IdCopy";
 import StateBlock from "../ui/StateBlock";
@@ -69,6 +72,15 @@ const COLUMNS: readonly DataTableColumn<IdResultRow>[] = [
     ),
   },
 ];
+
+/**
+ * Below 768px an ID read again is a card (#5707 S12): headed by the
+ * conversion ID, with its ID (and Copy) and what happened to it as its facts.
+ */
+const RESULT_STACKED: DataTableStacked<IdResultRow> = {
+  title: (row) => `Conversion ${row.id}`,
+  facts: ["id", "result"],
+};
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, index) => id === b[index]);
@@ -362,6 +374,7 @@ export default function RefreshByIds({
           rowKey={(row) => row.id}
           minWidth={480}
           density="compact"
+          stacked={RESULT_STACKED}
         />
       ) : null}
       <ConfirmDialog

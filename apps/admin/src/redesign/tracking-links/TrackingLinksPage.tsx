@@ -170,6 +170,17 @@ export default function TrackingLinksPage() {
           density="list"
           minWidth={960}
           selectedKey={openId}
+          stacked={{
+            title: (row) => `${row.shop} link by ${row.userId}`,
+            // A member makes more than one link to a shop: when tells them apart.
+            tieBreak: (row) => `made ${row.madeLine}`,
+            // The shop cell says only what the title says.
+            titleColumn: "shop",
+            facts: ["member", "partner", "clicks", "made"],
+            action: "actions",
+            // The page's h1 is the only heading above the list.
+            headingLevel: 2,
+          }}
           pager={{
             page,
             pageSize: PAGE_SIZE,

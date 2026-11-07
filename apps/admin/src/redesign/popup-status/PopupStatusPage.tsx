@@ -192,6 +192,12 @@ export default function PopupStatusPage() {
               rows={snapshot.notShowing}
               rowKey={(row) => row.key}
               density="list"
+              stacked={{
+                title: (row) => `${row.placeLabel}, ${row.pageLabel}`,
+                status: "why",
+                facts: ["place", "opens"],
+                action: "fix",
+              }}
             />
           )}
         </div>

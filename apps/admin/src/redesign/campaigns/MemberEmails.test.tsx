@@ -62,6 +62,11 @@ vi.mock("next/link", () => ({
 }));
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import {
+  expectOnCardFace,
+  moreDetailsColumns,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 
 import CampaignsPage from "./CampaignsPage";
 
@@ -355,5 +360,78 @@ describe("Member emails: the cache, the classic tab and the pager (#5265)", () =
     await waitFor(() =>
       expect(h.members).toHaveBeenLastCalledWith("VN", 1, 50),
     );
+  });
+});
+
+describe("Member emails on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each member is a card with market, country and tier, the address still masked, and no table", async () => {
+    stubViewport(390);
+    const user = userEvent.setup();
+    renderPage();
+    const section = await openMemberEmails(user);
+    const list = await within(section).findByRole("list", {
+      name: "Member emails",
+    });
+    expect(within(section).queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    // An h3 under the section's h2 "Member emails".
+    expect(
+      within(items[1]).getByRole("heading", {
+        level: 3,
+        name: "Member 2, b***@example.test",
+      }),
+    ).toBeInTheDocument();
+    expect(within(items[1]).getByText("US")).toBeInTheDocument();
+    expect(
+      within(items[1]).getByText("GoGoPass Plus").closest("details"),
+    ).toBeNull();
+    // Every column on the face, the masked address too, so there is no More
+    // details that only repeats the heading (#5707 review round 1, L1, L5).
+    expectOnCardFace(items[1], {
+      email: "b***@example.test",
+      market: "TH",
+      country: "US",
+      tier: "GoGoPass Plus",
+    });
+    expect(moreDetailsColumns(items[1])).toEqual([]);
+    for (const address of FULL) {
+      expect(document.body.innerHTML.includes(address)).toBe(false);
+    }
+    expect(within(section).queryByRole("button", { name: /copy/i })).toBeNull();
+  });
+
+  it("two members whose masked addresses match get headings that read apart, numbered across pages (#5707 review round 1, L4)", async () => {
+    stubViewport(390);
+    h.members.mockResolvedValue({
+      members: [
+        { ...MEMBERS.members[1], id: "u51", email: "bob2@example.test" },
+        { ...MEMBERS.members[1], id: "u52", email: "bart@example.test" },
+      ],
+      pagination: { page: 2, limit: 50, total: 52 },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const section = await openMemberEmails(user);
+    const list = await within(section).findByRole("list", {
+      name: "Member emails",
+    });
+    // Page 1 of the server's list: the first two of 52.
+    const headings = within(list)
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(headings).toEqual([
+      "Member 1, b***@example.test",
+      "Member 2, b***@example.test",
+    ]);
+    await user.click(within(section).getByRole("button", { name: "Next" }));
+    const next = await within(section).findByRole("heading", {
+      level: 3,
+      name: "Member 51, b***@example.test",
+    });
+    expect(next).toBeInTheDocument();
+    expect(document.body.innerHTML.includes("bart@example.test")).toBe(false);
   });
 });
