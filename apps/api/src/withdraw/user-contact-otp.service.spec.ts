@@ -94,6 +94,8 @@ describe('UserContactOtpService (#424)', () => {
     expect(emailService.sendOtp).toHaveBeenCalledWith(
       'new.user@example.com',
       expect.stringMatching(/^\d{6}$/),
+      // #5722: this code lives 10 minutes, and the email must say so.
+      10,
     );
     expect(otpModel.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -918,7 +920,12 @@ describe('UserContactOtpService (#424)', () => {
         // Keyed on the new address so re-running the same change is idempotent
         // but a later change to a different address still notifies.
         occurrenceId: `email:${userId}:new@example.com`,
-        vars: { occurredAt: expect.any(String) },
+        // #5722: an ISO instant the copy catalog shows on the Bangkok clock.
+        vars: {
+          occurredAt: expect.stringMatching(
+            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+          ),
+        },
       });
     });
 

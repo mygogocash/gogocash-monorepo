@@ -575,6 +575,21 @@ describe('AuthController', () => {
       expect(res.status).toBe(201);
       expect(otpService.createOtp).toHaveBeenCalledWith('user@example.com');
     });
+
+    it('then the email states the 5 minutes this code lives (#5722)', async () => {
+      otpService.createOtp.mockResolvedValue('123456');
+      emailService.sendOtp.mockResolvedValue(undefined);
+
+      await request(app.getHttpServer())
+        .post('/auth/email/request-otp')
+        .send({ email: 'user@example.com' });
+
+      expect(emailService.sendOtp).toHaveBeenCalledWith(
+        'user@example.com',
+        '123456',
+        5,
+      );
+    });
   });
 
   describe('POST /auth/email/verify-otp (#2217 wrong vs expired)', () => {
@@ -917,7 +932,9 @@ describe('AuthController', () => {
         occurrenceId: 'user-1:firebase:2026-07-25',
         vars: {
           detail: 'Signed in with google',
-          occurredAt: '2026-07-25 05:12 UTC',
+          // #5722: one ISO instant; the copy catalog shows it per locale on
+          // the Bangkok clock, so the sender no longer writes a UTC label.
+          occurredAt: '2026-07-25T05:12:00.000Z',
         },
       });
     });

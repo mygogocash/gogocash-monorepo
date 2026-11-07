@@ -45,7 +45,9 @@ import type {
   AdminMyCashbackClaimVerifyDto,
 } from '../dto/admin-mycashback-claim.dto';
 
-const OTP_TTL_MS = 10 * 60_000;
+/** The link code's lifetime; the code email states the same minutes (#5722). */
+const OTP_TTL_MINUTES = 10;
+const OTP_TTL_MS = OTP_TTL_MINUTES * 60_000;
 const MAX_ATTEMPTS = 5;
 const CONSUMED_OTP_HASH = 'consumed';
 
@@ -166,6 +168,7 @@ export class AdminMyCashbackClaimService {
         to: deliveryEmail,
         otp,
         userHint: this.maskUserId(userId),
+        validForMinutes: OTP_TTL_MINUTES,
       });
     } catch (error) {
       await this.otpModel.deleteOne({ userId, channel, target }).exec();

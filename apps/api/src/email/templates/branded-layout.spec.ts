@@ -5,8 +5,18 @@ import type { BrandVariant, EmailLocale } from '../theme';
 
 const LOGO = 'https://cdn.example.test/gogocash-logo.png';
 
+/** The `lang` attribute on the root `<html>` element. */
+function documentLang(html: string): string | undefined {
+  return /<html\b[^>]*\blang="([^"]*)"/.exec(html)?.[1];
+}
+
 function renderLayout(
-  props: { variant?: BrandVariant; locale?: EmailLocale; tag?: string } = {},
+  props: {
+    variant?: BrandVariant;
+    locale?: EmailLocale;
+    lang?: 'en' | 'th' | 'vi';
+    tag?: string;
+  } = {},
 ): Promise<string> {
   return renderEmailHtml(
     createElement(BrandedLayout, {
@@ -46,4 +56,57 @@ describe('BrandedLayout', () => {
     const html = await renderLayout({ tag: 'Verify' });
     expect(html).toContain('Verify');
   });
+
+  /**
+   * #5722 slice 1.1: the document language is the language the BODY is in.
+   * The chrome (footer, font) only exists in en and th, so a Vietnamese email
+   * borrows the English chrome, and it used to declare lang="en" too, which
+   * makes a screen reader read Vietnamese words with English rules.
+   */
+  it('declares the chrome locale as the document language when no body language is given', async () => {
+    expect(documentLang(await renderLayout())).toBe('en');
+    expect(documentLang(await renderLayout({ locale: 'th' }))).toBe('th');
+  });
+
+  it('declares the body language when it differs from the chrome (vi body on en chrome)', async () => {
+    const html = await renderLayout({ locale: 'en', lang: 'vi' });
+    expect(documentLang(html)).toBe('vi');
+    // The chrome itself is unchanged: English footer, default font.
+    expect(html).toContain('Earn cash on every spend');
+  });
+
+  /**
+   * #5722 review round 1 (L4): in a Vietnamese document the borrowed English
+   * footer carries its own language mark, so a screen reader reads the body
+   * with Vietnamese rules and the footer with English ones.
+   */
+  it('marks the footer with the chrome language when the body is in another language', async () => {
+    const html = await renderLayout({ locale: 'en', lang: 'vi' });
+    expect(footerLang(html)).toBe('en');
+    expect(langMarks(html)).toEqual(['vi', 'en']);
+  });
+
+  it('adds no footer language mark when the body and the chrome share a language', async () => {
+    for (const props of [
+      {},
+      { locale: 'th' as const },
+      { locale: 'en' as const, lang: 'en' as const },
+    ]) {
+      const html = await renderLayout(props);
+      expect(footerLang(html)).toBeUndefined();
+      expect(langMarks(html)).toHaveLength(1);
+    }
+  });
 });
+
+/** Every `lang` attribute in the document, in order. */
+function langMarks(html: string): string[] {
+  return [...html.matchAll(/\blang="([^"]*)"/g)].map((match) => match[1]);
+}
+
+/** The `lang` on the footer's own table (the one with the footer background). */
+function footerLang(html: string): string | undefined {
+  const footer = /<table\b[^>]*#FCFDFC[^>]*>/.exec(html);
+  expect(footer).not.toBeNull();
+  return /\blang="([^"]*)"/.exec(footer?.[0] ?? '')?.[1];
+}
