@@ -56,7 +56,6 @@ import {
   maskQuarantineRef,
   QUARANTINE_EVIDENCE_BUCKETS,
   readQuarantineEvidence,
-  resolveQuarantineUserId,
   type QuarantineEvidence,
   type QuarantineEvidenceBucket,
   type QuarantineEvidenceCollection,
@@ -109,6 +108,14 @@ import {
   type AdminMoneyPreviewKind,
 } from './schemas/admin-money-operation.schema';
 import { isMyCashbackAdjudicationEnabled } from './mycashback-adjudication-enabled';
+import {
+  heldMemberId,
+  heldShopTarget,
+  logErrorText,
+  NO_SHOP,
+  readHeldShop,
+  type HeldShop,
+} from './held-click-proof-shop';
 import {
   HELD_CONVERSION_RULES,
   heldConversionRuleFor,
@@ -262,12 +269,6 @@ function previewedKeepOf(preview: { summary?: unknown }): {
 const CLICK_PROOF_WINDOW_DAYS = 30;
 const CLICK_PROOF_WINDOW_MS = CLICK_PROOF_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
-/** #5185: the hold's links for one member and shop, and its first link. */
-type HeldShop = { linkIds: Set<string>; firstLinkAt: Date | null };
-
-/** #5185: no shop to judge (the row names no member id, or no offer). */
-const NO_SHOP: HeldShop = { linkIds: new Set(), firstLinkAt: null };
-
 /**
  * #5185: the Review panel's facts for one held row, sent only when the caller
  * asks for them (`include_review`).
@@ -303,11 +304,6 @@ type HeldReviewLoad = {
   shops: Map<string, Promise<HeldShop>>;
   shopFailure: { conversionId: string; error: unknown; rows: number } | null;
 };
-
-/** An error for a log line: its message only, cut to 200 characters. */
-function logErrorText(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).slice(0, 200);
-}
 
 type ConfirmFields = {
   reason: string;
@@ -627,19 +623,6 @@ function isOpenHeldRow(row: Record<string, unknown>): boolean {
     isReleasableQuarantineReason(row.flag_reason) &&
     holdReleaseOf(row) === null
   );
-}
-
-/** A member id as the users collection stores it: 24 hex, lower case. */
-const MEMBER_ID = /^[0-9a-f]{24}$/;
-
-/**
- * #5185: the member a held row names, read as its click proof reads it
- * (`user_id`, else the `aff_sub1` tag), in lower case. Null when the row
- * names none, or names something that is not a member id.
- */
-function heldMemberId(row: Record<string, unknown>): string | null {
-  const id = (resolveQuarantineUserId(row) ?? '').trim().toLowerCase();
-  return MEMBER_ID.test(id) ? id : null;
 }
 
 /**
@@ -1066,6 +1049,9 @@ export class AdminMoneyOperationsService {
           };
           // The existing reviewed-release path (#1874): lifecycle transition,
           // its ten refusals, and the audit row committed with the release.
+          // #5185 (founder decision, 7 Nov 2026): it reads the click proof
+          // itself unless the caller's preview read it; this preview did
+          // (the check above), so it is not read twice.
           const result = (await this.adminService.releaseQuarantinedConversion(
             { conversion_id: conversionId, note: input.reason },
             actor,
@@ -1077,6 +1063,7 @@ export class AdminMoneyOperationsService {
               before,
               after,
             },
+            { clickProofReadByPreview: true },
           )) as Record<string, unknown>;
           if (result.released === true) {
             return { status: 'completed', result, before, after };
@@ -2936,39 +2923,17 @@ export class AdminMoneyOperationsService {
     memberId: string,
     load: HeldReviewLoad,
   ): Promise<HeldShop | null> {
-    const offerId = Number(row.offer_id);
-    if (!Number.isSafeInteger(offerId) || offerId <= 0) return NO_SHOP;
-    const source =
-      typeof row.source === 'string' && row.source !== ''
-        ? row.source
-        : 'involve';
-    const merchantId = Number(row.merchant_id);
-    const key = `${memberId}|${offerId}|${source}|${merchantId}`;
-    let read = load.shops.get(key);
+    const target = heldShopTarget(row, memberId);
+    if (target === null) return NO_SHOP;
+    let read = load.shops.get(target.key);
     if (!read && load.shopFailure !== null) {
       load.shopFailure.rows += 1;
       return null;
     }
     try {
       if (!read) {
-        read = Promise.all([
-          this.conversionIngest.issuedMintIds(
-            memberId,
-            offerId,
-            source,
-            merchantId,
-          ),
-          this.conversionIngest.earliestIssuedMintAt(
-            memberId,
-            offerId,
-            source,
-            merchantId,
-          ),
-        ]).then(([ids, firstLinkAt]) => ({
-          linkIds: new Set(ids),
-          firstLinkAt,
-        }));
-        load.shops.set(key, read);
+        read = readHeldShop(this.conversionIngest, target);
+        load.shops.set(target.key, read);
       }
       return await read;
     } catch (error) {
