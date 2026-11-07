@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -8,7 +9,11 @@ import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 import { OPS_ALERT_EVENT_KEYS } from './ops-alert-event.catalog';
 import { EmailService } from 'src/email/email.service';
 import { OpsAlertService } from './ops-alert.service';
-import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
+import { EmailDeliveryError } from 'src/email/email-delivery-error';
+import {
+  OpsAlertDelivery,
+  OpsAlertDeliverySchema,
+} from './schemas/ops-alert-delivery.schema';
 
 const OPS_MAILBOX = 'info@gogocash.co';
 
@@ -104,6 +109,11 @@ describe('OpsAlertService', () => {
         }),
       }),
     );
+    // #5722 slice 1.3: the ledger key is the transport's idempotency key, so a
+    // retry inside the send cannot page the mailbox twice.
+    expect(payload.idempotencyKey).toBe(
+      'ops.withdrawal.requested:email:withdrawal-1',
+    );
   });
 
   it('claims the ledger row BEFORE calling the provider, so a crash cannot double-send', async () => {
@@ -183,8 +193,60 @@ describe('OpsAlertService', () => {
       // The claim is retained on purpose: re-alerting is worse than losing one.
       expect(deliveryModel.updateOne).toHaveBeenCalledWith(
         { idempotency_key: 'ops.withdrawal.requested:email:withdrawal-5' },
-        { $set: { status: 'failed' } },
+        { $set: { status: 'failed', provider_error_kind: 'internal' } },
       );
+    });
+
+    // #5722 slice 1.3: the ops ledger records the failure kind too.
+    it('records the kind the transport gave when it fails', async () => {
+      const { service, emailService, deliveryModel } = await buildHarness();
+      emailService.sendEmail.mockRejectedValueOnce(
+        new EmailDeliveryError('rate_limited'),
+      );
+
+      const result = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-5r',
+      });
+
+      expect(result.status).toBe('failed');
+      expect(deliveryModel.updateOne).toHaveBeenCalledWith(
+        { idempotency_key: 'ops.withdrawal.requested:email:withdrawal-5r' },
+        { $set: { status: 'failed', provider_error_kind: 'rate_limited' } },
+      );
+      expect(OpsAlertDeliverySchema.path('provider_error_kind')).toBeDefined();
+    });
+
+    // #5722 review round 1: `failed` rows are the manual-replay signal, so an
+    // alert Resend took must never be recorded as one.
+    it('given Resend took the alert but the sent write fails > then the row is not marked failed, and the dispatch reports sent', async () => {
+      const { service, emailService, deliveryModel } = await buildHarness();
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      deliveryModel.updateOne.mockImplementation(
+        async (_filter: unknown, update: unknown) => {
+          const set = (update as { $set?: { status?: string } }).$set;
+          if (set?.status === 'sent') throw new Error('mongo blip');
+          return { modifiedCount: 1 };
+        },
+      );
+
+      const result = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-5s',
+      });
+
+      expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+      expect(result.status).toBe('sent');
+      expect(deliveryModel.updateOne).not.toHaveBeenCalledWith(
+        { idempotency_key: 'ops.withdrawal.requested:email:withdrawal-5s' },
+        { $set: expect.objectContaining({ status: 'failed' }) },
+      );
+      const logged = errors.mock.calls.flat().join('\n');
+      expect(logged).toContain('sent but not recorded');
+      expect(logged).not.toContain(OPS_MAILBOX);
+      errors.mockRestore();
     });
 
     it('resolves to failed when the ledger write itself explodes', async () => {
@@ -220,7 +282,7 @@ describe('OpsAlertService', () => {
       expect(result.status).toBe('failed');
       expect(deliveryModel.updateOne).toHaveBeenCalledWith(
         { idempotency_key: 'ops.withdrawal.requested:email:withdrawal-6b' },
-        { $set: { status: 'failed' } },
+        { $set: { status: 'failed', provider_error_kind: 'internal' } },
       );
     });
   });

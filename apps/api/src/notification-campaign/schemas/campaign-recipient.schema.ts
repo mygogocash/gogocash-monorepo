@@ -1,6 +1,8 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
+import type { EmailProviderErrorKind } from '../../email/email-delivery-error';
+
 export type CampaignRecipientDocument = HydratedDocument<CampaignRecipient>;
 
 /**
@@ -62,6 +64,16 @@ export class CampaignRecipient {
    */
   @Prop({ type: String, required: false })
   push_status?: string;
+
+  /**
+   * #5722 review round 1: why this member's campaign email was not sent, as
+   * one plain word (`rate_limited`, `network`, `rejected`, ...; see
+   * `EmailProviderErrorKind`). Set only when an email was attempted and
+   * failed; absent on every other row and on rows written before it existed.
+   * Expand-only.
+   */
+  @Prop({ type: String, required: false })
+  email_error_kind?: EmailProviderErrorKind;
 }
 
 export const CampaignRecipientSchema =
