@@ -138,12 +138,15 @@ export function languagesLine(languages: readonly string[]): string {
   );
 }
 
-/** The system emails the server sent, or none when it sent no list. */
+/**
+ * The system emails the server sent. `null` when it sent no list (an older
+ * API), which the page draws as waiting on the server, never as "none".
+ */
 export function systemEmailsOf(
   catalog: Partial<AdminV2EmailCatalogResponse> | null | undefined,
-): AdminV2EmailSystemEmail[] {
+): AdminV2EmailSystemEmail[] | null {
   const list = catalog?.system_emails;
-  return Array.isArray(list) ? list : [];
+  return Array.isArray(list) ? list : null;
 }
 
 /** Where ops alert emails are routed: tab 78, Alert routing. */

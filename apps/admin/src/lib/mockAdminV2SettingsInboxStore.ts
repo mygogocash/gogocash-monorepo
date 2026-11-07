@@ -1636,8 +1636,8 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     "money",
     EMAIL_PUSH_AND_LINE,
     true,
-    "Update your bank details to keep your withdrawal",
-    "อัปเดตข้อมูลบัญชีธนาคารสำหรับคำขอถอนเงินของคุณ",
+    "Update your bank details by 6 Aug 2026",
+    "อัปเดตข้อมูลบัญชีธนาคารภายในวันที่ 6 ส.ค. 2569",
     "Cập nhật thông tin ngân hàng chậm nhất vào ngày 6 thg 8, 2026",
   ),
   message(
@@ -1646,8 +1646,8 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     "money",
     EMAIL_PUSH_AND_LINE,
     true,
-    "Reminder: update your bank details for your withdrawal",
-    "เตือนความจำ: อัปเดตข้อมูลบัญชีธนาคารสำหรับคำขอถอนเงินของคุณ",
+    "Reminder: update your bank details by 6 Aug 2026",
+    "เตือนความจำ: อัปเดตข้อมูลบัญชีธนาคารภายในวันที่ 6 ส.ค. 2569",
     "Nhắc nhở: cập nhật thông tin ngân hàng chậm nhất vào ngày 6 thg 8, 2026",
   ),
   message(

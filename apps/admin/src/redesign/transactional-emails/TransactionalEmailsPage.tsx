@@ -49,15 +49,44 @@ function RowPills({
 const ROW =
   "flex w-full flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4";
 
+/** Greyed sample rows drawn while an older server sends no system list. */
+function WaitingSystemRows() {
+  return (
+    <StateBlock variant="waiting">
+      <ul className="rounded-ggc-xl border-ggc-line m-0 list-none border p-0">
+        {["Sample code email", "Sample invite email"].map((label, index) => (
+          <li
+            key={label}
+            className={index > 0 ? "border-ggc-line border-t" : ""}
+          >
+            <div className={ROW}>
+              <div className="min-w-0">
+                <p className="text-ggc-body text-ggc-ink m-0 font-medium">
+                  {label}
+                </p>
+                <p className="text-ggc-body text-ggc-ink-muted m-0 mt-0.5">
+                  When the server sends it.
+                </p>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </StateBlock>
+  );
+}
+
 /**
  * #5723: every email the server sends that is not a message above, then one
  * line for the ops alerts, which Alert routing lists. Rows are read only.
+ * `emails` is null when the server sent no list (an older API): that part
+ * waits on the server instead of reading as "there are none".
  */
 function SystemEmails({
   emails,
   opsAlertCount,
 }: {
-  emails: readonly AdminV2EmailSystemEmail[];
+  emails: readonly AdminV2EmailSystemEmail[] | null;
   opsAlertCount: number | undefined;
 }) {
   return (
@@ -69,8 +98,9 @@ function SystemEmails({
         Codes, invites and other emails the server sends by itself. Their words
         are set in the server.
       </p>
+      {emails === null ? <WaitingSystemRows /> : null}
       <ul className="rounded-ggc-xl border-ggc-line m-0 list-none border p-0">
-        {emails.map((email, index) => (
+        {(emails ?? []).map((email, index) => (
           <li
             key={email.key}
             className={index > 0 ? "border-ggc-line border-t" : ""}
@@ -91,7 +121,11 @@ function SystemEmails({
             </div>
           </li>
         ))}
-        <li className={emails.length > 0 ? "border-ggc-line border-t" : ""}>
+        <li
+          className={
+            emails && emails.length > 0 ? "border-ggc-line border-t" : ""
+          }
+        >
           <div className={ROW}>
             <div className="min-w-0">
               <p className="text-ggc-body text-ggc-ink m-0 font-medium">
@@ -167,7 +201,7 @@ export default function TransactionalEmailsPage() {
         }}
       />
     );
-  } else if (events.length === 0 && systemEmails.length === 0) {
+  } else if (events.length === 0 && (systemEmails ?? []).length === 0) {
     body = (
       <StateBlock
         variant="empty"

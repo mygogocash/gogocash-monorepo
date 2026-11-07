@@ -52,6 +52,9 @@ const API_EVENT_CATALOG = read(
   "apps/api/src/notification/notification-event.catalog.ts",
 );
 const API_SYSTEM_EMAILS = read("apps/api/src/email/system-email.catalog.ts");
+const API_ADMIN_EMAILS_SERVICE = read(
+  "apps/api/src/notification-campaign/admin-emails.service.ts",
+);
 const API_OPS_ALERT_CATALOG = read(
   "apps/api/src/ops-alert/ops-alert-event.catalog.ts",
 );
@@ -522,6 +525,59 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
     expect(body.ops_alert_count).toBe(
       [...opsKeys![1]!.matchAll(/'[a-z_.]+'/g)].length,
     );
+  });
+
+  it("message catalog (#5723 review L4): each subject, in every language, is what the API renders", async () => {
+    // The API's own copy catalog, run on the catalog's sample values. It
+    // imports nothing but `@gogocash/contracts`, so it runs here as it is.
+    const copy = (await import(
+      /* @vite-ignore */ resolve(
+        REPO_ROOT,
+        "apps/api/src/notification/notification-copy.catalog.ts",
+      )
+    )) as {
+      renderNotificationCopy: (
+        key: string,
+        vars: Record<string, string>,
+        locale: string,
+      ) => { locale: string; subject: string };
+    };
+    const varsBlock = API_ADMIN_EMAILS_SERVICE.match(
+      /const CATALOG_SAMPLE_VARS: NotificationEventVars = \{([\s\S]*?)\n\};/,
+    );
+    expect(varsBlock, "CATALOG_SAMPLE_VARS").toBeTruthy();
+    const vars = Object.fromEntries(
+      [...varsBlock![1]!.matchAll(/^\s*(\w+): '([^']*)',/gm)].map((m) => [
+        m[1]!,
+        m[2]!,
+      ]),
+    );
+    expect(Object.keys(vars).length, "sample values parsed").toBeGreaterThan(5);
+
+    const res = await call("GET", "admin/emails/catalog");
+    const events = (res.body as { events: Obj[] }).events;
+    expect(events.length).toBeGreaterThan(0);
+    const differences: string[] = [];
+    for (const event of events) {
+      const words = event.words as Record<string, Obj>;
+      for (const locale of ADMIN_V2_EMAIL_WORD_LOCALES) {
+        const rendered = copy.renderNotificationCopy(
+          String(event.key),
+          vars,
+          locale,
+        );
+        const mock = words[locale]!;
+        if (
+          mock.subject !== rendered.subject ||
+          mock.locale !== rendered.locale
+        ) {
+          differences.push(
+            `${String(event.key)} ${locale}: mock ${JSON.stringify([mock.locale, mock.subject])}, API ${JSON.stringify([rendered.locale, rendered.subject])}`,
+          );
+        }
+      }
+    }
+    expect(differences).toEqual([]);
   });
 
   it("reserved role ids cover the API's own role vocabulary", () => {

@@ -469,6 +469,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-07 — A "who sends this" source scan must parse, and must prove removing the sender goes red
+- Lesson: Scan the API's source with `apps/api/src/test-support/source-scan.ts` (swc, already a devDependency): `valueStrings` skips types, property names, `case` labels and comparisons, and `emailSendSites` ties each send to its method. Add a test that edits the real source in memory to remove the only sender and expects the scan to come back empty.
+- Why: A text regex counted the `withdrawal.*` type union as a sender and checked files, not sends, so removing the only `withdrawal.approved` sender or the admin password reset send left the catalog specs green while the admin page said "Sent".
+- Source: #5723 (review round 1, M1 and L5)
+
 ### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
 - Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.
 - Why: The Withdraw piece printed the payout-details deadline in the viewer's zone, and every existing test, run in Bangkok, UTC and LA, stayed green; only a viewer at UTC+8 or beyond sees the day after the one the member was told.

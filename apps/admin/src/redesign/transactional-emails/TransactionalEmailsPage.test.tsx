@@ -564,6 +564,37 @@ describe("TransactionalEmailsPage: catalog truth (#5723)", () => {
     }
   });
 
+  it("an empty catalog draws No transactional messages (review L1)", async () => {
+    api.getEmailCatalog.mockResolvedValue(catalog([], []));
+    renderPage();
+    expect(await screen.findByText("No transactional messages")).toBeTruthy();
+    expect(
+      screen.getByText("The server returned an empty catalog."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "System emails" })).toBeNull();
+  });
+
+  it("no events but system emails: the system rows draw, never the empty state (review L1)", async () => {
+    api.getEmailCatalog.mockResolvedValue(catalog([], SYSTEM));
+    renderPage();
+    const section = (
+      await screen.findByRole("heading", { name: "System emails" })
+    ).closest("section")!;
+    for (const email of SYSTEM) {
+      expect(within(section).getByText(email.label)).toBeTruthy();
+    }
+    expect(within(section).getByText("Ops alerts")).toBeTruthy();
+    expect(screen.queryByText("No transactional messages")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Money" })).toBeNull();
+  });
+
+  it("an older server with no events and no system list draws the empty state", async () => {
+    api.getEmailCatalog.mockResolvedValue({ events: [] });
+    renderPage();
+    expect(await screen.findByText("No transactional messages")).toBeTruthy();
+    expect(screen.queryByText("Waiting on the server")).toBeNull();
+  });
+
   it("an older server without the #5723 fields: no Not sent yet claim, no system rows, no count", async () => {
     const user = userEvent.setup();
     const older = TWELVE.map((event) => {
@@ -579,6 +610,15 @@ describe("TransactionalEmailsPage: catalog truth (#5723)", () => {
     await screen.findByText("Cashback confirmed");
     expect(screen.queryByText("Not sent yet")).toBeNull();
     expect(screen.queryByText("Email verification code")).toBeNull();
+    // The System emails part waits on the server instead of reading as "none"
+    // (review L2); the Ops alerts line still links to Alert routing.
+    const section = screen
+      .getByRole("heading", { name: "System emails" })
+      .closest("section")!;
+    expect(within(section).getByText("Waiting on the server")).toBeTruthy();
+    expect(
+      within(section).getByRole("link", { name: "Open Alert routing" }),
+    ).toBeTruthy();
     expect(screen.getByText(/^Ops alert emails go to admins\./)).toBeTruthy();
     await user.click(eventRow("Cashback confirmed"));
     const dialog = await screen.findByRole("dialog");

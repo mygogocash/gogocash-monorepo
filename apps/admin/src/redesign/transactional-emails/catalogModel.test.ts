@@ -153,7 +153,7 @@ describe("catalog truth (#5723)", () => {
     expect(languagesLine([])).toBe("No language listed");
   });
 
-  it("reads the system emails only when the server sent a list", () => {
+  it("reads the system emails only when the server sent a list; null means it sent none", () => {
     const row = {
       key: "admin.invite",
       label: "Admin invite",
@@ -163,9 +163,12 @@ describe("catalog truth (#5723)", () => {
       sent_by_code: true,
     };
     expect(systemEmailsOf({ system_emails: [row] })).toEqual([row]);
-    expect(systemEmailsOf({})).toEqual([]);
-    expect(systemEmailsOf({ system_emails: null } as never)).toEqual([]);
-    expect(systemEmailsOf(undefined)).toEqual([]);
+    // An empty list is the server saying there are none, not a missing part.
+    expect(systemEmailsOf({ system_emails: [] })).toEqual([]);
+    // An older server sends no list: waiting on the server, never "none".
+    expect(systemEmailsOf({})).toBeNull();
+    expect(systemEmailsOf({ system_emails: null } as never)).toBeNull();
+    expect(systemEmailsOf(undefined)).toBeNull();
   });
 
   it("counts the ops alert kinds only when the server sent a count", () => {

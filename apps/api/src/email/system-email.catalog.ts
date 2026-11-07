@@ -4,16 +4,27 @@
  * (`ops-alert/ops-alert-event.catalog.ts`), for the admin's Transactional
  * emails page (#5723, slice 2.1, from the email audit of 7 Nov 2026).
  *
- * Read only and dependency-free. `sentFrom` names the files that send each
- * email, relative to `apps/api/src`; it stays on the server.
- * `system-email.catalog.spec.ts` checks each of those files calls
- * `EmailService`, and that every file calling `EmailService` is listed here or
- * in one of the two catalogs above. Add a row with any new email.
+ * Read only and dependency-free. `sentFrom` names the code that sends each
+ * email: the file, relative to `apps/api/src`, and the method in it that calls
+ * `EmailService`. It stays on the server. `system-email.catalog.spec.ts`
+ * parses the source and checks each of those methods really calls
+ * `EmailService`, and that every method calling it is listed here or in one
+ * of the two catalogs above. So a new email with no row, or a row whose send
+ * is gone, turns it red, even when one file sends two emails (the admin invite
+ * and the admin password reset). Add a row with any new email.
  *
  * `languages` is what the sending code can write today, English first.
  */
 
 import type { AdminEmailSystemEmail } from '@gogocash/contracts';
+
+/** One method that sends the email through `EmailService`. */
+export interface SystemEmailSender {
+  /** Relative to `apps/api/src`. */
+  readonly file: string;
+  /** The class method or function around the `EmailService` call. */
+  readonly method: string;
+}
 
 export interface SystemEmailDefinition {
   readonly key: string;
@@ -21,7 +32,7 @@ export interface SystemEmailDefinition {
   readonly audience: AdminEmailSystemEmail['audience'];
   readonly when: string;
   readonly languages: readonly AdminEmailSystemEmail['languages'][number][];
-  readonly sentFrom: readonly string[];
+  readonly sentFrom: readonly SystemEmailSender[];
 }
 
 export const SYSTEM_EMAILS: readonly SystemEmailDefinition[] = [
@@ -31,7 +42,7 @@ export const SYSTEM_EMAILS: readonly SystemEmailDefinition[] = [
     audience: 'member',
     when: 'A member asks for a code to verify an email address, as LINE sign-up does.',
     languages: ['en'],
-    sentFrom: ['auth/auth.controller.ts'],
+    sentFrom: [{ file: 'auth/auth.controller.ts', method: 'requestOtp' }],
   },
   {
     key: 'otp.mycashback_claim',
@@ -39,7 +50,9 @@ export const SYSTEM_EMAILS: readonly SystemEmailDefinition[] = [
     audience: 'member',
     when: 'A member asks for a code to claim their MyCashback balance by email.',
     languages: ['en'],
-    sentFrom: ['user/mycashback-claim.service.ts'],
+    sentFrom: [
+      { file: 'user/mycashback-claim.service.ts', method: 'requestEmailClaim' },
+    ],
   },
   {
     key: 'otp.contact_change',
@@ -47,7 +60,9 @@ export const SYSTEM_EMAILS: readonly SystemEmailDefinition[] = [
     audience: 'member',
     when: "An approver starts a change to a member's email, and the member gets a code to confirm it.",
     languages: ['en'],
-    sentFrom: ['withdraw/user-contact-otp.service.ts'],
+    sentFrom: [
+      { file: 'withdraw/user-contact-otp.service.ts', method: 'sendOtp' },
+    ],
   },
   {
     key: 'otp.mycashback_link',
@@ -55,7 +70,12 @@ export const SYSTEM_EMAILS: readonly SystemEmailDefinition[] = [
     audience: 'member',
     when: "An operator links a MyCashback balance to a member's account, and the member gets a code to give that operator.",
     languages: ['en'],
-    sentFrom: ['admin/mycashback-claim/admin-mycashback-claim.service.ts'],
+    sentFrom: [
+      {
+        file: 'admin/mycashback-claim/admin-mycashback-claim.service.ts',
+        method: 'requestClaim',
+      },
+    ],
   },
   {
     key: 'campaign.email',
@@ -63,7 +83,12 @@ export const SYSTEM_EMAILS: readonly SystemEmailDefinition[] = [
     audience: 'member',
     when: 'An admin sends a campaign with email on; it reaches members who verified their email and turned email on.',
     languages: ['en', 'th', 'vi'],
-    sentFrom: ['notification-campaign/campaign-outbox-consumer.service.ts'],
+    sentFrom: [
+      {
+        file: 'notification-campaign/campaign-outbox-consumer.service.ts',
+        method: 'dispatchCampaignEmail',
+      },
+    ],
   },
   {
     key: 'pdpa.data_export',
@@ -71,7 +96,9 @@ export const SYSTEM_EMAILS: readonly SystemEmailDefinition[] = [
     audience: 'member',
     when: 'A member asks for a copy of their data; the email carries the file or a link to it.',
     languages: ['en', 'th'],
-    sentFrom: ['pdpa/pdpa-export.service.ts'],
+    sentFrom: [
+      { file: 'pdpa/pdpa-export.service.ts', method: 'requestDataExport' },
+    ],
   },
   {
     key: 'beta.invite',
@@ -79,7 +106,9 @@ export const SYSTEM_EMAILS: readonly SystemEmailDefinition[] = [
     audience: 'member',
     when: 'A Super Admin invites testers to the closed beta on Google Play.',
     languages: ['en', 'th'],
-    sentFrom: ['admin/closed-beta-invite.service.ts'],
+    sentFrom: [
+      { file: 'admin/closed-beta-invite.service.ts', method: 'sendInvites' },
+    ],
   },
   {
     key: 'admin.invite',
@@ -87,7 +116,7 @@ export const SYSTEM_EMAILS: readonly SystemEmailDefinition[] = [
     audience: 'admin',
     when: 'An approver or a higher role invites someone to GoGoCash Admin.',
     languages: ['en'],
-    sentFrom: ['admin/admin-invite.service.ts'],
+    sentFrom: [{ file: 'admin/admin-invite.service.ts', method: 'invite' }],
   },
   {
     key: 'admin.password_reset',
@@ -95,6 +124,8 @@ export const SYSTEM_EMAILS: readonly SystemEmailDefinition[] = [
     audience: 'admin',
     when: 'An admin asks to reset their GoGoCash Admin password from the sign-in page.',
     languages: ['en'],
-    sentFrom: ['admin/admin-invite.service.ts'],
+    sentFrom: [
+      { file: 'admin/admin-invite.service.ts', method: 'forgotPassword' },
+    ],
   },
 ];
