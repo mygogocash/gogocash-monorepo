@@ -164,14 +164,40 @@ const ROW_DENSITY = {
   comfortable: "items-start py-3.5",
 } as const;
 
-const CELL = "flex min-w-0 flex-col items-start gap-0.5";
-const CELL_END = "flex min-w-0 items-start justify-end gap-1";
+/**
+ * Every cell caps each child at its own width (#5707 review round 1, M2). A
+ * flex child is as wide as its longest word, which `break-words` does not
+ * count, so without the cap an email or an account number runs out of its
+ * column into the next one; with it, the word breaks inside the column.
+ */
+const CAP_CHILDREN = "[&>*]:max-w-full";
+const CELL = `flex min-w-0 flex-col items-start gap-0.5 ${CAP_CHILDREN}`;
+const CELL_END_BASE = `flex min-w-0 justify-end gap-1 ${CAP_CHILDREN}`;
+const CELL_END = `${CELL_END_BASE} items-start`;
 /**
  * A money cell (#5707 P2-9): at the right in tabular digits, the amount's own
  * lines (a TextCell's amount, caption and note) at the right as well.
  */
-const CELL_MONEY =
-  "flex min-w-0 flex-col items-end gap-0.5 text-right tabular-nums [&>*]:items-end";
+const CELL_MONEY = `flex min-w-0 flex-col items-end gap-0.5 text-right tabular-nums [&>*]:items-end ${CAP_CHILDREN}`;
+
+/**
+ * A cell's own classes. A pinned cell stretches to its row's height (see
+ * `pinClasses`), so in a compact row, which centres every other cell, its
+ * content is centred inside it as well.
+ */
+function cellClasses<Row>(
+  column: DataTableColumn<Row>,
+  density: "list" | "compact" | "comfortable",
+): string {
+  const centre = column.pin !== undefined && density === "compact";
+  if (column.type === "money") {
+    return centre ? `${CELL_MONEY} justify-center` : CELL_MONEY;
+  }
+  if (column.align === "end") {
+    return centre ? `${CELL_END_BASE} items-center` : CELL_END;
+  }
+  return centre ? `${CELL} justify-center` : CELL;
+}
 
 /** A row's `px-4` sides and `gap-3` between columns, in px. */
 const ROW_SIDES = 32;
@@ -258,6 +284,17 @@ const LOW_PRIORITY = "max-[1440px]:hidden";
  * that scroll under it, on its row's own ground. It reaches over the row's
  * 16px side when it is the row's first or last column, and over the 12px gap
  * otherwise, so nothing peeks between it and the frame's edge.
+ *
+ * From review round 1 (#5707):
+ * - it stretches to its row's full height, so a taller cell scrolling under
+ *   it never shows below it;
+ * - a sticky cell is its own stacking layer, so a menu opened inside it
+ *   (`absolute z-20`) would sit under the next rows' pinned cells and lose
+ *   their clicks (M1): while a control in it is expanded, the cell rises to
+ *   4, above the other pins (1), the header (2) and the fades (3), and still
+ *   under the side panel (10);
+ * - over the row's side it is opaque, so it draws the focused row's ring on
+ *   that edge itself (L1).
  */
 function pinClasses(
   pin: "start" | "end",
@@ -275,8 +312,16 @@ function pinClasses(
     "sticky",
     pin === "start" ? "left-0" : "right-0",
     "z-1",
+    "has-[[aria-expanded=true]]:z-4",
+    "self-stretch",
     ...reach,
     ground,
+    // The row's 2px focus ring (ROW_RING), on the side this cell covers.
+    outer
+      ? pin === "start"
+        ? "[tr:focus-visible>&]:inset-shadow-[2px_0_0_var(--color-ggc-focus)]"
+        : "[tr:focus-visible>&]:inset-shadow-[-2px_0_0_var(--color-ggc-focus)]"
+      : null,
     // The divider, only while columns scroll under this side.
     cut
       ? pin === "start"
@@ -659,6 +704,7 @@ export default function DataTable<Row>({
           radius={radius}
           inside={inside}
           insidePager={inside ? pager : undefined}
+          page={pager?.page}
         />
       )}
       {cards && pager && inside ? (
@@ -686,6 +732,8 @@ type TableFrameProps<Row> = Pick<
   inside: boolean;
   /** The board's pager, as the frame's last row. */
   insidePager?: DataTablePagerProps;
+  /** The pager's page, so a new page opens the region at its top. */
+  page?: number;
 };
 
 /**
@@ -721,11 +769,14 @@ function measureSideways(el: HTMLElement): Sideways {
 }
 
 /**
- * Scroll padding the width of each pinned column (#5707 P1-1), so a control
- * the keyboard reaches scrolls clear of the pinned cells instead of under
- * them. Read on every measure: a wider window widens a flexible pinned track.
+ * Scroll padding the width of each pinned column (#5707 P1-1), and the
+ * sticky header's height on top (#5707 review round 1, M3), so a control the
+ * keyboard reaches (Tab, or Shift+Tab back up the rows) scrolls clear of the
+ * pinned cells and the header instead of under them. Read on every measure:
+ * a wider window widens a flexible pinned track, a narrower one can wrap the
+ * header onto two lines.
  */
-function padForPins(el: HTMLElement) {
+function padForStickies(el: HTMLElement) {
   const width = (pin: "start" | "end") => {
     const head = el.querySelector<HTMLElement>(
       `[role="columnheader"][data-pin="${pin}"]`,
@@ -734,6 +785,9 @@ function padForPins(el: HTMLElement) {
   };
   el.style.scrollPaddingLeft = width("start");
   el.style.scrollPaddingRight = width("end");
+  const head = el.querySelector<HTMLElement>("thead");
+  el.style.scrollPaddingTop =
+    head && head.offsetHeight > 0 ? `${head.offsetHeight}px` : "";
 }
 
 /**
@@ -752,7 +806,7 @@ function useSideways() {
   const measure = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    padForPins(el);
+    padForStickies(el);
     const next = measureSideways(el);
     const last = lastRef.current;
     if (
@@ -778,6 +832,33 @@ function useSideways() {
     return () => observer.disconnect();
   }, [measure]);
   return { scrollerRef: ref, measure, sideways: state };
+}
+
+/**
+ * The region opens a new list at its top (#5707 review round 1, M4). The
+ * pager sits outside the region, so without this the region kept its scroll
+ * after Next (or a filter or sort that brings a new first row) and the new
+ * rows opened at their end, the first ones hidden above under the header. A
+ * re-read of the same rows, or a row leaving further down, keeps the place.
+ */
+function useTopOnNewList(
+  scrollerRef: RefObject<HTMLDivElement | null>,
+  page: number | undefined,
+  firstKey: string | null,
+) {
+  const lastRef = useRef<{
+    page: number | undefined;
+    first: string | null;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const last = lastRef.current;
+    lastRef.current = { page, first: firstKey };
+    if (last === null || (last.page === page && last.first === firstKey)) {
+      return;
+    }
+    const el = scrollerRef.current;
+    if (el && el.scrollTop !== 0) el.scrollTop = 0;
+  }, [scrollerRef, page, firstKey]);
 }
 
 /** ArrowLeft and ArrowRight move 40px, a browser's own arrow step. */
@@ -840,10 +921,13 @@ const FADE =
  * is never taller than the window under the frame's top bar (and above the
  * phone dock), so on a long list the rows scroll under the sticky header
  * inside it (#5707 P2-9). A sideways scroller always scrolls up and down as
- * well, so the header can only stick inside it.
+ * well, so the header can only stick inside it. Inside a side panel
+ * (`DetailPanel`) the bound gives way: the panel's body already scrolls, so
+ * a second scroll box sized to the window would only nest inside it
+ * (#5707 review round 1, L3).
  */
 const SCROLLER =
-  "grid content-start overflow-x-auto max-h-[calc(100dvh-var(--admin-header-bottom,0px)-var(--admin-dock-height,0px)-1rem)]";
+  "grid content-start overflow-x-auto max-h-[calc(100dvh-var(--admin-header-bottom,0px)-var(--admin-dock-height,0px)-1rem)] [[data-detail-panel]_&]:max-h-none";
 
 /** The board's card draws the ring for the region inside it (its child). */
 const CARD_RING =
@@ -863,8 +947,10 @@ function TableFrame<Row>({
   radius,
   inside,
   insidePager,
+  page,
 }: TableFrameProps<Row>) {
   const { scrollerRef, measure, sideways } = useSideways();
+  useTopOnNewList(scrollerRef, page, rows.length > 0 ? rowKey(rows[0]) : null);
   // A forced or legacy least width is the same at every width.
   const wideMin =
     layout.wide && layout.wide.min !== layout.min ? layout.wide.min : null;
@@ -988,11 +1074,7 @@ function TableFrame<Row>({
                   data-column-key={column.key}
                   data-pin={column.pin}
                   className={[
-                    column.type === "money"
-                      ? CELL_MONEY
-                      : column.align === "end"
-                        ? CELL_END
-                        : CELL,
+                    cellClasses(column, density),
                     column.priority === "low" ? LOW_PRIORITY : null,
                     ...pinned(column, index, ground),
                   ]
@@ -1255,7 +1337,10 @@ type TextCellProps = {
  * A text cell: the line, an optional caption, ID and tracking note under it.
  * Words break between words, and inside a word only when that word alone is
  * wider than its column (#5707 P2-9): give the column a least size that fits
- * its usual words, never `[overflow-wrap:anywhere]`.
+ * its usual words, never `[overflow-wrap:anywhere]`. That holds because each
+ * line is capped at the cell's width (`CELL` caps its children): an email or
+ * an account number breaks inside the column instead of running into the
+ * next one (review round 1, M2).
  */
 export function TextCell({ children, strong, sub, id, foot }: TextCellProps) {
   return (

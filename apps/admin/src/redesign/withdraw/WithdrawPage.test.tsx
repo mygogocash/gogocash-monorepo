@@ -429,6 +429,19 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     });
   });
 
+  it("rows > the pay-to name is capped at its cell, so a long account name breaks instead of running into Created (review round 1, M2)", async () => {
+    h.getWithdraws.mockResolvedValue(page([approvedBank], 38));
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All requests" });
+    const row = within(table).getAllByRole("row")[1];
+    const payTo = row.querySelector<HTMLElement>('[data-column-key="payTo"]');
+    const name = within(payTo as HTMLElement).getByText("PromptPay (Phone)");
+    expect(classesOf(name)).toEqual(
+      expect.arrayContaining(["break-words", "max-w-full"]),
+    );
+    expect(classesOf(payTo)).toContain("[&>*]:max-w-full");
+  });
+
   it("list head > the 20px title and a bordered count chip", async () => {
     renderPage();
     await screen.findByRole("table", { name: "All requests" });

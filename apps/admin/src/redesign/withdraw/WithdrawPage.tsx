@@ -283,7 +283,10 @@ export default function WithdrawPage() {
         const payTo = payToSummary(row);
         return (
           <span className="flex min-w-0 flex-col items-start gap-0.5">
-            <span className="text-ggc-ink break-words">{payTo.name}</span>
+            {/* Capped at the cell, so a long name breaks inside it. */}
+            <span className="text-ggc-ink max-w-full break-words">
+              {payTo.name}
+            </span>
             <span className="font-ggc-mono text-ggc-id text-ggc-ink-muted">
               {payTo.reference}
             </span>

@@ -21,7 +21,17 @@ import { test } from "./fixtures";
  *    it, on the ground of its own row, in both themes;
  * 5. low-priority columns are hidden at 1280 and shown at 1440;
  * 6. money headers sit at the right;
- * 7. the header stays at the top of the region when its rows scroll.
+ * 7. the header stays at the top of the region when its rows scroll;
+ * 8. a pinned cell covers its row's full height, so nothing that scrolls
+ *    under it peeks out above or below it;
+ * 9. a menu opened in a pinned cell takes a click across its whole width,
+ *    never the next row's pinned control (review round 1, M1);
+ * 10. Shift+Tab up a region whose rows scroll keeps focus below the sticky
+ *    header (M3);
+ * 11. Next page opens the region at its top (M4);
+ * 12. a focused row's ring shows on its pinned cells' outer edges (L1);
+ * 13. a word with no break point (an email, a long username) stays inside
+ *    its cell (M2). Last, since it rewrites the first row's text.
  *
  * Set TABLE_FIT_SHOTS to a folder to save a picture of each table.
  */
@@ -36,6 +46,8 @@ type FitRoute = {
   pinEnd?: string;
   low?: readonly string[];
   money?: readonly string[];
+  /** The name of a row control that opens a menu in the pinned end cell. */
+  menu?: RegExp;
 };
 
 const ROUTES: readonly FitRoute[] = [
@@ -92,6 +104,7 @@ const ROUTES: readonly FitRoute[] = [
     table: "Admin users",
     pinStart: "Admin",
     pinEnd: "More",
+    menu: /^More for /,
   },
 ];
 
@@ -351,6 +364,180 @@ for (const route of ROUTES) {
           : "no vertical scroll",
     });
 
+    // 8. A pinned cell covers its row's full height: a taller cell scrolling
+    // under it never peeks out above or below it.
+    const short = await page.evaluate(
+      ({ name }) => {
+        const t = document.querySelector(
+          `[role="table"][aria-label="${name}"]`,
+        );
+        const out: string[] = [];
+        for (const row of Array.from(
+          t?.querySelectorAll<HTMLElement>('[role="row"][data-row-key]') ?? [],
+        ).slice(0, 5)) {
+          const cells = Array.from(
+            row.querySelectorAll<HTMLElement>('[role="cell"]'),
+          ).filter((cell) => cell.offsetParent !== null);
+          const tallest = Math.max(
+            ...cells.map((cell) => cell.getBoundingClientRect().bottom),
+          );
+          const top = Math.min(
+            ...cells.map((cell) => cell.getBoundingClientRect().top),
+          );
+          for (const pinned of cells.filter((cell) => cell.dataset.pin)) {
+            const r = pinned.getBoundingClientRect();
+            if (r.top > top + 1 || r.bottom < tallest - 1) {
+              out.push(
+                `${row.dataset.rowKey} ${pinned.dataset.columnKey}: ${Math.round(tallest - r.bottom)}px short`,
+              );
+            }
+          }
+        }
+        return out;
+      },
+      { name: route.table },
+    );
+    expect
+      .soft(short, "every pinned cell covers its row's full height")
+      .toEqual([]);
+
+    // 9. A menu opened in a pinned cell paints above the rows under it, so
+    // each item takes a click across its whole width.
+    if (route.menu) {
+      await scrollTo(scroller, 0);
+      const opener = table.getByRole("button", { name: route.menu }).first();
+      await opener.click();
+      const items = page.getByRole("menuitem");
+      await expect(items.first()).toBeVisible();
+      for (const item of await items.all()) {
+        const hits = await item.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const y = r.top + r.height / 2;
+          return [r.left + 8, r.left + r.width / 2, r.right - 8].map((x) => {
+            const hit = document.elementFromPoint(x, y);
+            return hit !== null && el.contains(hit);
+          });
+        });
+        expect
+          .soft(
+            hits,
+            `"${(await item.textContent())?.trim()}" takes a click at its left, middle and right`,
+          )
+          .toEqual([true, true, true]);
+      }
+      await page.keyboard.press("Escape");
+      if (await items.first().isVisible()) await opener.click();
+    }
+
+    // 10. Shift+Tab up a region whose rows scroll: each control focused in
+    // the rows stays below the sticky header.
+    if (down > 1) {
+      await scrollTo(scroller, 0);
+      await scroller.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+        const rows = el.querySelectorAll('[role="row"][data-row-key]');
+        const last = rows[rows.length - 1];
+        const controls = last?.querySelectorAll<HTMLElement>(
+          "a[href], button:not([disabled]), select:not([disabled]), input:not([disabled])",
+        );
+        controls?.[controls.length - 1]?.focus();
+      });
+      const hidden: string[] = [];
+      for (let step = 0; step < 60; step += 1) {
+        await page.keyboard.press("Shift+Tab");
+        const spot = await scroller.evaluate((el) => {
+          const active = document.activeElement as HTMLElement | null;
+          const body = el.querySelector("tbody");
+          if (!active || !body?.contains(active)) return null;
+          const head = el.querySelector("thead")!.getBoundingClientRect();
+          const r = active.getBoundingClientRect();
+          return {
+            name:
+              active.getAttribute("aria-label") ??
+              active.textContent?.trim() ??
+              "",
+            under: r.top < head.bottom - 1,
+          };
+        });
+        if (spot === null) break;
+        if (spot.under) hidden.push(spot.name);
+      }
+      expect
+        .soft(
+          hidden,
+          "Shift+Tab up the rows never leaves focus under the header",
+        )
+        .toEqual([]);
+    }
+
+    // 11. Next page opens the region at its top.
+    const root = scroller.locator(
+      "xpath=ancestor::*[.//*[@data-pager-control='next']][1]",
+    );
+    const next = root.locator('[data-pager-control="next"]').first();
+    if (
+      down > 1 &&
+      (await next.count()) > 0 &&
+      (await next.isEnabled()) &&
+      (await next.isVisible())
+    ) {
+      await scroller.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await next.click();
+      await settle(page);
+      expect
+        .soft(
+          await scroller.evaluate((el) => el.scrollTop),
+          "the next page opens at its top",
+        )
+        .toBe(0);
+      const previous = root.locator('[data-pager-control="previous"]').first();
+      await previous.click();
+      await settle(page);
+    }
+
+    // 12. A focused row's ring shows on its pinned cells' outer edges.
+    await scrollTo(scroller, 0);
+    await page.keyboard.press("Tab");
+    const ring = await page.evaluate(
+      ({ name }) => {
+        const t = document.querySelector(
+          `[role="table"][aria-label="${name}"]`,
+        );
+        const row = t?.querySelector<HTMLElement>('[role="row"][data-row-key]');
+        if (!row) return null;
+        row.tabIndex = -1;
+        row.focus({ preventScroll: true });
+        const color = getComputedStyle(row).outlineColor;
+        const edges = Array.from(
+          row.querySelectorAll<HTMLElement>('[role="cell"][data-pin]'),
+        ).map((cell) => ({
+          pin: cell.dataset.pin,
+          outer:
+            cell.dataset.pin === "start"
+              ? cell === row.firstElementChild
+              : cell === row.lastElementChild,
+          ringed: getComputedStyle(cell).boxShadow.includes(color),
+        }));
+        const visible = row.matches(":focus-visible");
+        row.blur();
+        row.removeAttribute("tabindex");
+        return { visible, edges };
+      },
+      { name: route.table },
+    );
+    if (ring?.visible) {
+      for (const edge of ring.edges.filter((e) => e.outer)) {
+        expect
+          .soft(
+            edge.ringed,
+            `the focused row's ring shows on its ${edge.pin} pin`,
+          )
+          .toBe(true);
+      }
+    }
+
     const shots = process.env.TABLE_FIT_SHOTS;
     if (shots) {
       fs.mkdirSync(shots, { recursive: true });
@@ -377,5 +564,41 @@ for (const route of ROUTES) {
         await scrollTo(scroller, 0);
       }
     }
+
+    // 13. A word with no break point stays inside its cell: the first row's
+    // text lines are swapped for a 50-character email (last: it rewrites
+    // them).
+    await scrollTo(scroller, 0);
+    const spill = await page.evaluate(
+      ({ name }) => {
+        const t = document.querySelector(
+          `[role="table"][aria-label="${name}"]`,
+        );
+        const row = t?.querySelector('[role="row"][data-row-key]');
+        const out: string[] = [];
+        for (const el of Array.from(
+          row?.querySelectorAll<HTMLElement>(
+            '[role="cell"] .break-words, [role="cell"] .truncate',
+          ) ?? [],
+        )) {
+          if (el.children.length > 0) continue;
+          const cell = el.closest<HTMLElement>('[role="cell"]')!;
+          el.textContent = "averyveryverylongmembername.nobreak@gogocash.co";
+          const c = cell.getBoundingClientRect();
+          const cs = getComputedStyle(cell);
+          const left = c.left + Number.parseFloat(cs.paddingLeft);
+          const right = c.right - Number.parseFloat(cs.paddingRight);
+          const r = el.getBoundingClientRect();
+          if (r.right > right + 1 || r.left < left - 1) {
+            out.push(
+              `${cell.dataset.columnKey}: ${Math.round(r.right - right)}px past its cell`,
+            );
+          }
+        }
+        return out;
+      },
+      { name: route.table },
+    );
+    expect.soft(spill, "no long word runs out of its cell").toEqual([]);
   });
 }

@@ -113,6 +113,21 @@ describe("WithdrawPanel: the frame as the panel board draws it (Panel.dc.html, 2
     expect(within(header).queryByText(/^Filed /)).toBeNull();
   });
 
+  it("the header says the request's market, which the list hides below 1440px (review round 1, L4)", () => {
+    renderPanel({ ...pendingBank, market: "TH" });
+    const header = screen
+      .getByRole("heading", { name: "Review withdrawal" })
+      .closest(".border-b") as HTMLElement;
+    expect(within(header).getByText("Market: TH")).toBeTruthy();
+    cleanup();
+    // No market stored: the list's own dash, never a guessed TH.
+    renderPanel({ ...pendingBank, market: undefined });
+    const bare = screen
+      .getByRole("heading", { name: "Review withdrawal" })
+      .closest(".border-b") as HTMLElement;
+    expect(within(bare).getByText("Market: \u2014")).toBeTruthy();
+  });
+
   it("the amount box: deducted and fee in ink with their working lines, no rule, then Send to member and a boxed Copy", () => {
     renderPanel(pendingBank);
     expect(classesOf(screen.getByText("Wallet deducted"))).toContain(

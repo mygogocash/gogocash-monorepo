@@ -67,7 +67,16 @@ From the UX/UI review of 7 Nov 2026 (P1-1 and P2-9). At 1280, the most common la
 - **Low-priority columns** with `priority: "low"` hide below 1440px, header, cells and track, and count again from 1440px. Use it for a column that adds little at 1280, such as Market when it mostly shows a dash. Never on a pinned column. A card below 768px still holds it under More details.
 - **Money** with `type: "money"` on every amount column: the header and the cell sit at the right in tabular digits, the amount's caption and note too. A guard test (`moneyColumns.guard.test.ts`) fails on an amount header that is not money; a rate, a share or an editor's input box is exempt.
 - **Sticky header.** The header row sticks to the top of the scroll region. A frame that scrolls sideways always scrolls up and down as well, so the region is never taller than the window under the top bar (and above the phone dock), and a long list scrolls under its header inside it. Rows taller than the region make it a tab stop too, named "<title>, scrolls up and down" when it does not also scroll sideways.
-- **Word breaking.** Text cells (`TextCell`, `MemberCell`) break between words, and inside a word only when that word alone is wider than its column. Never `[overflow-wrap:anywhere]`, which broke "Shopee" and "Thailand" mid-word; give the column a least size that fits its usual words instead.
+- **Word breaking.** Text cells (`TextCell`, `MemberCell`) break between words, and inside a word only when that word alone is wider than its column. Never `[overflow-wrap:anywhere]`, which broke "Shopee" and "Thailand" mid-word; give the column a least size that fits its usual words instead. Every cell caps each child at its width (`[&>*]:max-w-full`), because a flex child is as wide as its longest word and `break-words` does not count that break: without the cap an email or an account number runs into the next column. A line of your own inside a block of your own needs `max-w-full` too (MemberCell's name, Withdraw's Pay to).
+
+### Pins, the header and the region (review round 1)
+
+- **A pinned cell is as tall as its row**, so a taller cell scrolling under it never shows below it. In a compact row its content stays centred.
+- **A menu inside a pinned cell.** A sticky cell is its own stacking layer, so a popup inside it would paint under the next rows' pinned cells and lose their clicks. While a control in a pinned cell is expanded (`aria-expanded="true"`, as every menu opener sets), the cell rises above the other pins, the header and the fades, and stays under the side panel. Give every popup opener `aria-expanded`.
+- **Keyboard focus clears the header too.** The region's top scroll padding is the header's height, so Shift+Tab back up the rows never leaves a control under the sticky header.
+- **A new list opens at its top.** When the page changes, or a filter or sort brings a new first row, the region scrolls back to its top. A re-read of the same rows, or a row leaving further down, keeps the place.
+- **The focused row's ring** shows on the outer edge of a pinned cell that covers the row's side.
+- **Inside a side panel** (`DetailPanel`) the region has no window-height bound: the panel's body already scrolls, so a table there never becomes a second scroll box.
 
 ## Stacked cards below 768px (#5707)
 

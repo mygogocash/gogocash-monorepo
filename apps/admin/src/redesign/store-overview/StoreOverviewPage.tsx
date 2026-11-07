@@ -328,6 +328,10 @@ export default function StoreOverviewPage() {
               columns={orderColumns}
               rows={todo}
               rowKey={(row) => row._id}
+              // Both tables keep the 1000px least width they always had,
+              // until this page gets its own fit pass (#5707 review round 1,
+              // L2).
+              minWidth={1000}
               density="list"
               stacked={{
                 title: (row) => `Order ${row.order_number}`,
@@ -354,6 +358,7 @@ export default function StoreOverviewPage() {
               columns={soldOutColumns}
               rows={soldOut}
               rowKey={(row) => row._id}
+              minWidth={1000}
               density="list"
               stacked={{
                 title: (row) => `Sold out ${row.title}`,

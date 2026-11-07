@@ -25,6 +25,7 @@ import DataTable, {
   type DataTableColumn,
   type DataTableStacked,
 } from "./DataTable";
+import DetailPanel from "./DetailPanel";
 import MemberCell from "./MemberCell";
 
 type Claim = {
@@ -118,7 +119,13 @@ function renderTable(props: Partial<TableProps> = {}) {
   return render(tableElement(props));
 }
 
-const frame = { width: 1200, height: 0, scrollHeight: 0, pinStart: 0 };
+const frame = {
+  width: 1200,
+  height: 0,
+  scrollHeight: 0,
+  pinStart: 0,
+  headHeight: 0,
+};
 
 function layOut() {
   const isScroller = (node: Element) =>
@@ -154,6 +161,11 @@ function layOut() {
       return pin === "start" ? frame.pinStart : pin === "end" ? 96 : 0;
     },
   );
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.localName === "thead" ? frame.headHeight : 0;
+    },
+  );
 }
 
 let resize: () => void = () => {};
@@ -163,6 +175,7 @@ beforeEach(() => {
   frame.height = 0;
   frame.scrollHeight = 0;
   frame.pinStart = 0;
+  frame.headHeight = 0;
   resize = () => {};
   vi.stubGlobal(
     "ResizeObserver",
@@ -349,6 +362,77 @@ describe("redesign DataTable pinned columns (#5707 P1-1)", () => {
     });
     expect(scroller().style.scrollPaddingLeft).toBe("");
     expect(scroller().style.scrollPaddingRight).toBe("");
+  });
+
+  it("given a pinned cell > then it stretches to its row's full height, so a taller cell scrolling under it never peeks out below it (review round 1)", () => {
+    renderTable();
+    for (const row of bodyRows()) {
+      expect(classes(cellOf(row, "member"))).toContain("self-stretch");
+      expect(classes(cellOf(row, "action"))).toContain("self-stretch");
+      // A cell that scrolls keeps its own height.
+      expect(classes(cellOf(row, "shop"))).not.toContain("self-stretch");
+    }
+  });
+
+  it("given a compact table > then a stretched pinned cell keeps its content centred, as the row centres every other cell", () => {
+    renderTable({ density: "compact" });
+    const member = cellOf(bodyRows()[0], "member");
+    const action = cellOf(bodyRows()[0], "action");
+    expect(classes(member)).toEqual(
+      expect.arrayContaining(["self-stretch", "justify-center"]),
+    );
+    expect(classes(action)).toEqual(
+      expect.arrayContaining(["self-stretch", "items-center"]),
+    );
+    expect(classes(action)).not.toContain("items-start");
+    cleanup();
+    renderTable();
+    expect(classes(cellOf(bodyRows()[0], "member"))).not.toContain(
+      "justify-center",
+    );
+    expect(classes(cellOf(bodyRows()[0], "action"))).toContain("items-start");
+  });
+
+  it("given a pinned cell holding a menu that is open (its opener aria-expanded) > then the cell rises above the next rows' pinned cells, so the menu takes every click (review round 1, M1)", () => {
+    renderTable();
+    for (const row of bodyRows()) {
+      for (const key of ["member", "action"]) {
+        expect(classes(cellOf(row, key))).toContain(
+          "has-[[aria-expanded=true]]:z-4",
+        );
+      }
+    }
+    // A cell that scrolls stacks in the page as before: its menu's own z-index
+    // already clears the pinned cells.
+    expect(classes(cellOf(bodyRows()[0], "shop"))).not.toContain(
+      "has-[[aria-expanded=true]]:z-4",
+    );
+  });
+
+  it("given a focused row > then its ring is drawn on the outer edge of each pinned cell that covers the row's side (review round 1, L1)", () => {
+    renderTable();
+    const [row] = bodyRows();
+    expect(classes(cellOf(row, "member"))).toContain(
+      "[tr:focus-visible>&]:inset-shadow-[2px_0_0_var(--color-ggc-focus)]",
+    );
+    expect(classes(cellOf(row, "action"))).toContain(
+      "[tr:focus-visible>&]:inset-shadow-[-2px_0_0_var(--color-ggc-focus)]",
+    );
+    cleanup();
+    // A pin in the middle of the row covers no side: no ring line there.
+    const middle = columns.map((c) =>
+      c.key === "member"
+        ? { ...c, pin: undefined }
+        : c.key === "shop"
+          ? { ...c, pin: "start" as const }
+          : c,
+    );
+    renderTable({ columns: middle });
+    expect(
+      classes(cellOf(bodyRows()[0], "shop")).some((t) =>
+        t.startsWith("[tr:focus-visible>&]"),
+      ),
+    ).toBe(false);
   });
 
   it("given two columns pinned to one side, or a pinned column of low priority > then it says which page bug it is", () => {
@@ -559,6 +643,67 @@ describe("redesign DataTable sticky header (#5707 P2-9)", () => {
     expect(region.scrollLeft).toBeGreaterThan(0);
   });
 
+  it("given the sticky header > then a control the keyboard reaches scrolls clear below it (scroll padding the header's height), and a taller header is read again (review round 1, M3)", () => {
+    frame.height = 500;
+    frame.scrollHeight = 900;
+    frame.headHeight = 42;
+    renderTable();
+    expect(scroller().style.scrollPaddingTop).toBe("42px");
+    // A narrower window wraps a header onto two lines.
+    frame.headHeight = 62;
+    act(() => resize());
+    expect(scroller().style.scrollPaddingTop).toBe("62px");
+  });
+
+  it("given the region scrolled down > when the pager moves to another page > then the new page opens at its top (review round 1, M4)", () => {
+    frame.height = 500;
+    frame.scrollHeight = 900;
+    const pager = {
+      page: 1,
+      pageSize: 2,
+      total: 6,
+      onPageChange: () => {},
+    };
+    const { rerender } = renderTable({ pager });
+    scroller().scrollTop = 400;
+    const nextRows = claims.map((c) => ({ ...c, id: `${c.id}-p2` }));
+    rerender(tableElement({ pager: { ...pager, page: 2 }, rows: nextRows }));
+    expect(scroller().scrollTop).toBe(0);
+  });
+
+  it("given the region scrolled down > when a filter brings a new first row on the same page > then the list opens at its top", () => {
+    frame.height = 500;
+    frame.scrollHeight = 900;
+    const { rerender } = renderTable();
+    scroller().scrollTop = 400;
+    rerender(tableElement({ rows: [claims[1], claims[0]] }));
+    expect(scroller().scrollTop).toBe(0);
+  });
+
+  it("given the region scrolled down > when the same rows are read again, or a row further down leaves > then it keeps its place", () => {
+    frame.height = 500;
+    frame.scrollHeight = 900;
+    const { rerender } = renderTable();
+    scroller().scrollTop = 400;
+    rerender(tableElement({ rows: claims.map((c) => ({ ...c })) }));
+    expect(scroller().scrollTop).toBe(400);
+    rerender(tableElement({ rows: [claims[0]] }));
+    expect(scroller().scrollTop).toBe(400);
+  });
+
+  it("given a table inside a side panel > then its region drops the window-height bound, so the panel's own scroll is the only one (review round 1, L3)", () => {
+    render(
+      <DetailPanel open title="Bonus" onClose={() => {}}>
+        {tableElement()}
+      </DetailPanel>,
+    );
+    // The panel marks itself, and the region's bound gives way inside it.
+    expect(scroller().closest("[data-detail-panel]")).toBe(
+      screen.getByRole("dialog", { name: "Bonus" }),
+    );
+    expect(classes(scroller())).toContain("[[data-detail-panel]_&]:max-h-none");
+  });
+
   it("given the fades > then they paint above the sticky header and the pinned cells", () => {
     frame.width = 400;
     renderTable({
@@ -583,6 +728,31 @@ describe("redesign DataTable word breaking (#5707 P2-9)", () => {
     ).getByText("Cashback");
     expect(classes(sub)).toContain("break-words");
     expect(classes(sub)).not.toContain("[overflow-wrap:anywhere]");
+  });
+
+  it("given a word with no break point (an email, an account number) > then every text line is capped at its cell's width, so break-words can break it instead of running into the next column (review round 1, M2)", () => {
+    renderTable();
+    /** Capped itself, or by a parent that caps each child. */
+    const capped = (el: Element | null | undefined) =>
+      classes(el).includes("max-w-full") ||
+      classes(el?.parentElement).includes("[&>*]:max-w-full");
+    const shopCell = cellOf(bodyRows()[1], "shop") as HTMLElement;
+    const shop = within(shopCell).getByText("AccessTrade Thailand");
+    // The line, the TextCell around it, and the cell's own children.
+    expect(capped(shop)).toBe(true);
+    expect(capped(shop.parentElement)).toBe(true);
+    const amountCell = cellOf(bodyRows()[0], "amount") as HTMLElement;
+    const sub = within(amountCell).getByText("Cashback");
+    expect(capped(sub)).toBe(true);
+    expect(capped(sub.parentElement)).toBe(true);
+    const memberCell = cellOf(bodyRows()[0], "member") as HTMLElement;
+    const name = within(memberCell).getByText("Somchai Jaidee");
+    expect(capped(name)).toBe(true);
+    expect(capped(name.parentElement)).toBe(true);
+    // Every cell type caps its children: text, end-aligned and money.
+    for (const key of ["shop", "action", "amount"]) {
+      expect(classes(cellOf(bodyRows()[0], key))).toContain("[&>*]:max-w-full");
+    }
   });
 
   it("given a member name > then MemberCell breaks it between words too", () => {
