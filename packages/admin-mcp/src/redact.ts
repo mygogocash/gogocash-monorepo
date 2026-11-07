@@ -51,12 +51,21 @@ function redactWithdrawRow(
     redacted[key] = value;
   }
   const userId = redacted.user_id;
+  // #5706 S16: the API's own amount fields with their currency. A withdraw
+  // row has no `amount`; the MyCashback half rides on its parent row.
+  const companion = redacted.mycashback_companion;
   return {
     _id: redacted._id ?? redacted.id,
     status: redacted.status,
-    amount: redacted.amount,
     market: redacted.market,
     method: redacted.method,
+    currency: redacted.currency,
+    amount_total: redacted.amount_total,
+    amount_net: redacted.amount_net,
+    mycashback_amount:
+      companion && typeof companion === "object"
+        ? finiteNumber((companion as { amount_total?: unknown }).amount_total)
+        : undefined,
     createdAt: redacted.createdAt ?? redacted.created_at,
     user_id:
       userId && typeof userId === "object"
@@ -65,18 +74,33 @@ function redactWithdrawRow(
   };
 }
 
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+/**
+ * #5706 S16: the conversion list's own fields (`conversion_status`, the
+ * amounts with their currency, `payoutNew`, `datetime_conversion`), named as
+ * the tool description names them. Member contact never leaves.
+ */
 function redactConversionRow(
   row: Record<string, unknown>,
 ): Record<string, unknown> {
   const userId = row.user_id ?? row.user;
   return {
     _id: row._id ?? row.id,
-    status: row.status,
-    amount: row.amount ?? row.commission,
+    conversion_id: row.conversion_id,
+    status: row.conversion_status ?? row.status,
     market: row.market,
     merchant: row.merchant ?? row.offer_name,
     offer_id: row.offer_id,
-    createdAt: row.createdAt ?? row.created_at,
+    currency: row.currency,
+    sale_amount: row.sale_amount,
+    payout: row.payout,
+    member_cashback: row.payoutNew,
+    purchased_at: row.datetime_conversion ?? row.createdAt ?? row.created_at,
     user_id:
       userId && typeof userId === "object"
         ? ((userId as { _id?: unknown })._id ?? (userId as { id?: unknown }).id)

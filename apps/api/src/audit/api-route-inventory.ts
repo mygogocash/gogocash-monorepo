@@ -26,6 +26,7 @@ import { DailyCheckinEnabledGuard } from '../daily-checkin/daily-checkin-enabled
 import { GoLinkPreviewSignInGuard } from '../golink/golink-preview-sign-in.guard';
 import { OptionalFirebaseAuthGuard } from '../auth/optional-firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
+import { WebMcpBudgetGuard } from '../auth/webmcp-budget.guard';
 import { ImpactPostbackTokenGuard } from '../impact/impact-postback-token.guard';
 import { InvolvePostbackTokenGuard } from '../involve/involve-postback-token.guard';
 import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard';
@@ -115,6 +116,7 @@ const GUARD_NAMES = new Map<GuardConstructor, string>([
   [RateLimitGuard, 'RateLimitGuard'],
   [RolesGuard, 'RolesGuard'],
   [TermsAcceptanceGuard, 'TermsAcceptanceGuard'],
+  [WebMcpBudgetGuard, 'WebMcpBudgetGuard'],
 ]);
 
 const MEMBER_AUTH_GUARDS = new Set<GuardConstructor>([
@@ -155,6 +157,9 @@ const SUPPLEMENTAL_GUARDS = new Set<GuardConstructor>([
   RateLimitGuard,
   RolesGuard,
   TermsAcceptanceGuard,
+  // #5706 L1: refuses a browser agent's call over its budget; it authorizes
+  // nobody and never runs before AuthAdminGuard.
+  WebMcpBudgetGuard,
 ]);
 
 export type ApiRouteClassification =

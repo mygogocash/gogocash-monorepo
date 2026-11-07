@@ -3,6 +3,7 @@ import type { Provider, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { AdminProductAccessController } from 'src/product-access/admin-product-access.controller';
 import { ProductAccessModule } from 'src/product-access/product-access.module';
 import { ProductAccessSummaryService } from 'src/product-access/product-access-summary.service';
@@ -225,11 +226,14 @@ async function readGrants({
 }
 
 describe('#4703 viewer member lists carry the GET /user rate limit', () => {
+  // GET /user is also a WebMCP tool, so it spends the browser agent's budget
+  // before the limit (#5706 L1); the lists below copy only the limit.
   it('GET /user is the budget the lists copy (PIN)', () => {
     const handler = handlerOf(UserController, 'findAll');
     expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
       AuthAdminGuard,
       RolesGuard,
+      WebMcpBudgetGuard,
       RateLimitGuard,
     ]);
     expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual(

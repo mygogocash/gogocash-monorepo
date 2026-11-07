@@ -18,6 +18,7 @@ import {
 } from '@nestjs/swagger';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { AdminMcpRead } from '../admin-mcp-write';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
@@ -44,6 +45,7 @@ export class AdminActivityController {
   @Get()
   @Roles('viewer')
   @AdminMcpRead()
+  @UseGuards(WebMcpBudgetGuard)
   async list(
     @Query(
       new ValidationPipe({
