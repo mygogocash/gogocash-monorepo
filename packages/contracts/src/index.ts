@@ -1475,6 +1475,7 @@ export {
   ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_GOGOPASS_MOVES,
   ADMIN_V2_MEMBER_MERGE_ID_MAX_LENGTH,
+  ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE,
   ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_MARKET,
   ADMIN_V2_MEMBER_MERGE_MARKET_MESSAGE,
@@ -1651,3 +1652,15 @@ export type {
   AdminV2ProgramFeeMode,
   AdminV2ProgramFeeModeFields,
 } from "./admin-v2-brands-marketing.ts";
+// #5723 (email slice 2.1): the catalog marks unsent events and lists every
+// other email the API sends.
+export { ADMIN_V2_EMAIL_SYSTEM_AUDIENCES } from "./admin-v2-settings-inbox-store.ts";
+export type {
+  AdminV2EmailSystemAudience,
+  AdminV2EmailSystemEmail,
+} from "./admin-v2-settings-inbox-store.ts";
+export type {
+  AdminEmailCatalogWords,
+  AdminEmailSystemAudience,
+  AdminEmailSystemEmail,
+} from "./notification-campaign.ts";

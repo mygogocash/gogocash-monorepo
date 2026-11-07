@@ -290,6 +290,28 @@ describe("SignInPage safety rules (#5109)", () => {
     },
   );
 
+  /** #5710 E1: no "Something went wrong" anywhere in the redesign. */
+  it("sign-in throws > says no answer came back, in plain words", async () => {
+    const user = userEvent.setup();
+    authMock.signIn.mockRejectedValue(new Error("network down"));
+    recordRedirect();
+    await act(async () => {
+      render(<SignInPage />);
+    });
+    await user.type(screen.getByLabelText(/^email$/i), "admin@gogocash.co");
+    await user.type(screen.getByLabelText(/^password$/i), "secret-pass");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Not signed in: no answer came back. Check your connection and try again.",
+        ),
+      ).toBeInTheDocument(),
+    );
+    expect(document.body.textContent).not.toMatch(/something went wrong/i);
+    expect(document.body.textContent).not.toContain("network down");
+  });
+
   it('Keep me signed in unticked > signIn gets rememberMe "false"', async () => {
     const user = userEvent.setup();
     authMock.signIn.mockResolvedValue({ ok: false });

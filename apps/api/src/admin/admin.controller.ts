@@ -124,6 +124,7 @@ import {
 import { Public } from './public.decorator';
 import { AdminForwarderGuard } from 'src/auth/admin-forwarder.guard';
 import { RateLimitGuard, rateLimitClientKey } from 'src/auth/rate-limit.guard';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import {
   FileFieldsInterceptor,
@@ -466,7 +467,7 @@ export class AdminController {
     return this.adminInviteService.resetPassword(body);
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, WebMcpBudgetGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Roles('viewer')
@@ -835,7 +836,7 @@ export class AdminController {
     return this.adminService.create(createAdminDto);
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, WebMcpBudgetGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 60 })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -919,7 +920,7 @@ export class AdminController {
     return this.adminService.getWithdrawSummary(market, access);
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, WebMcpBudgetGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
@@ -963,7 +964,7 @@ export class AdminController {
    * list in two ways: a session with no admin identity is refused first, and
    * without the scope service nothing is counted as head office.
    */
-  @UseGuards(AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, WebMcpBudgetGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Roles('viewer')
@@ -1068,7 +1069,7 @@ export class AdminController {
     return this.adminService.getConversionInWithdraw(body.data, access);
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, WebMcpBudgetGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
@@ -1825,7 +1826,7 @@ export class AdminController {
       );
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, WebMcpBudgetGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Roles('viewer')

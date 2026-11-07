@@ -67,6 +67,13 @@ export default function EmailCatalogPanel() {
                     <div className="text-head-sm-desc text-gray-600">
                       {event.key}
                     </div>
+                    {/* #5723: only when the server says no code sends it; an
+                        older server that sends no flag claims nothing. */}
+                    {event.sent_by_code === false ? (
+                      <div className="text-head-sm-desc mt-1 font-medium text-amber-700 dark:text-amber-600">
+                        Not sent yet
+                      </div>
+                    ) : null}
                   </td>
                   <td className="py-2 pr-4">{event.category}</td>
                   <td className="py-2 pr-4">{event.channels.join(", ")}</td>

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 
 import { FrameIcon } from "../frame/frameIcons";
 import { IconButton } from "./Button";
+import KeepFocus from "./KeepFocus";
 
 /** "Saved", "Export done", or what was saved: "Shopee TH - CPS saved". */
 export type ToastMessage = {
@@ -88,8 +89,10 @@ export default function Toast({ message, onClose }: ToastProps) {
     };
   }, [message, holding]);
 
+  // Close message removes the box with focus on its button: `KeepFocus` then
+  // moves focus to the page's main panel, never the body (#5710 round 3).
   const region = (
-    <div
+    <KeepFocus
       role="status"
       // Top right, under the frame's sticky top bar (FrameTopBar.tsx:88).
       className="pointer-events-none fixed top-20 right-6 z-50 flex w-[420px] max-w-[calc(100vw-32px)] flex-col"
@@ -134,7 +137,7 @@ export default function Toast({ message, onClose }: ToastProps) {
           />
         </div>
       ) : null}
-    </div>
+    </KeepFocus>
   );
 
   return mounted ? createPortal(region, document.body) : null;

@@ -61,6 +61,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_FILE_NAME_MAX_LENGTH,
   ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_ID_MAX_LENGTH,
+  ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE,
   ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_MAX_PICTURE_BYTES,
   ADMIN_V2_MEMBER_MERGE_MAX_PICTURES,
@@ -471,12 +472,14 @@ function apiError(
   status: number,
   message: string | string[],
   path: string,
+  code?: AdminV2MemberMergeErrorBody["code"],
 ): MockApiResult {
   const body: AdminV2MemberMergeErrorBody = {
     statusCode: status,
     message: Array.isArray(message) ? message.join(", ") : message,
     timestamp: new Date().toISOString(),
     path,
+    ...(code ? { code } : {}),
   };
   return { status, body };
 }
@@ -744,7 +747,12 @@ function merge(input: MockApiInput, path: string): MockApiResult {
     ) {
       return ok({ ...prior.response, duplicate: true }, 201);
     }
-    return apiError(409, ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE, path);
+    return apiError(
+      409,
+      ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
+      path,
+      ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE,
+    );
   }
   const kept = accountOf(keptUserId);
   const closed = accountOf(closedUserId);

@@ -8,7 +8,8 @@ A short "it worked" message, top right, announced to screen readers. It closes o
 
 Not for:
 
-- An error or a refusal. Show the server's words where the admin acted.
+- An error or a refusal of the page's own action. Show it where the admin acted, with ErrorLine.
+- A background event, or a failure of one: ToastStack.
 - Something the admin must read later. Use a green Notice confirmation.
 
 ## What you provide
@@ -30,13 +31,13 @@ Not for:
 ## Keyboard and screen readers
 
 - A polite `status` region that is always in the page, so each new message is read out, including an identical one.
-- It never takes focus itself, and it opens from no control, so Escape does nothing. If focus enters it (Close message), the timer waits until focus leaves. A new message replaces only the text, so focus on Close message stays put.
+- It never takes focus itself, and it opens from no control, so Escape does nothing. If focus enters it (Close message), the timer waits until focus leaves. A new message replaces only the text, so focus on Close message stays put. Close message with focus on it moves focus to the page's main panel, never the body (#5710 round 3).
 
 ## Do / Don't
 
 - Do write what was saved and who saved it.
-- Don't use a toast for an error.
-- Don't stack toasts; a new message replaces the old one.
+- Don't use this toast for an error; a background failure goes in ToastStack.
+- Don't stack these toasts; a new message replaces the old one. ToastStack is the stack, at most 3.
 
 ## Source
 

@@ -427,7 +427,12 @@ async function lookUp(
     keptId.equals(record.kept_user_id) &&
     closedId.equals(record.closed_user_id);
   if (!samePair) {
-    throw new ConflictException(ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE);
+    // Coded (FEATURE_ERROR_CODES) so the admin error kit reads the admin's
+    // own earlier try, not someone else's change (#5710 round 2).
+    throw new ConflictException({
+      code: 'REQUEST_KEY_REUSED',
+      message: ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
+    });
   }
   if (record.status !== 'done' || !record.result) {
     throw new MemberMergeRetryLaterException(

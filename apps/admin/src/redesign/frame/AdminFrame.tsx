@@ -20,6 +20,7 @@ import { publishAdminSidebarRight } from "@/lib/adminResponsive";
 import { DetailPanelLayer } from "../ui/DetailPanelDock";
 import MotionRoot, { KitPresence } from "../ui/MotionRoot";
 import FrameDock, { type FrameSheetKey } from "./FrameDock";
+import { focusablePage } from "./focusablePage";
 import {
   dockSections,
   frameBreadcrumbTrail,
@@ -58,21 +59,6 @@ const MAIN_ID = "admin-content";
  */
 const SKIP_LINK =
   "sr-only focus:not-sr-only focus:fixed focus:top-[calc(var(--app-top-inset,0px)+0.5rem)] focus:left-2 focus:z-50 focus:inline-flex focus:h-9 focus:items-center focus:px-4 rounded-ggc-md focus:border border-ggc-line bg-ggc-surface text-ggc-body text-ggc-ink shadow-ggc-dialog font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent";
-
-/**
- * The page takes focus when a link in a sheet is followed (review L2), or when
- * Skip to content is pressed (#5705 S6): `main` holds every page, so focus
- * stays put while the next page draws. It is focusable for that one move
- * only, so a later press on the page never lands on the whole panel.
- */
-function focusablePage(main: HTMLElement | null): HTMLElement | null {
-  if (!main) return null;
-  main.tabIndex = -1;
-  main.addEventListener("blur", () => main.removeAttribute("tabindex"), {
-    once: true,
-  });
-  return main;
-}
 
 /**
  * The October 2026 admin frame (redesign Page 1, #3508; board `Main.dc.html`,

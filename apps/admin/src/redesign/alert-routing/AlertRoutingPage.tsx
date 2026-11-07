@@ -153,12 +153,23 @@ export default function AlertRoutingPage() {
           )}
         </section>
 
+        {/* The cards below 768px sit one level under this heading, not under
+            "Admins who get copies" (review round 1, L2). */}
+        <h2 className="sr-only">Alerts</h2>
         <DataTable
           title="Alerts"
           columns={COLUMNS}
           rows={rows}
           rowKey={(row) => row.key}
           density="list"
+          stacked={{
+            title: (row) => alertTitle(row.key),
+            // Two keys can share a title ("Failed"); the key tells them apart.
+            tieBreak: (row) => row.key,
+            // The Alert cell is the title alone.
+            titleColumn: "alert",
+            facts: ["about", "roles"],
+          }}
           pager={{
             page,
             pageSize: ALERT_PAGE_SIZE,

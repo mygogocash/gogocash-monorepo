@@ -833,3 +833,230 @@ describe("scanSource", () => {
     });
   });
 });
+
+/**
+ * Error words (#5710 E1): no "Something went wrong" and no raw axios message
+ * in redesign code. Every error says what happened in plain words through the
+ * error kit (`src/redesign/ui/errorCases.ts`, `ErrorLine`, `ToastStack`).
+ */
+describe("check-redesign-guards: error words (#5710)", () => {
+  it.each([
+    [
+      "the generic line in a string",
+      'GENERIC-ERROR-COPY  ::  return failed ? "Something went wrong. Please try again." : "";',
+    ],
+    [
+      "the generic line in JSX text, any case",
+      "GENERIC-ERROR-COPY  ::  return <p>Oops, something went wrong while saving</p>;",
+    ],
+    [
+      "the generic line in a template",
+      "GENERIC-ERROR-COPY  ::  return `Something Went Wrong with ${what}`;",
+    ],
+    [
+      "the app's generic constant",
+      "GENERIC-ERROR-COPY  ::  GENERIC_ERROR_MESSAGE",
+    ],
+    [
+      "axios's status English",
+      "RAW-ERROR-MESSAGE  ::  `Request failed with status code ${status}`,",
+    ],
+    ["axios's network English", 'RAW-ERROR-MESSAGE  ::  "Network Error",'],
+    [
+      "axios's timeout English",
+      'RAW-ERROR-MESSAGE  ::  "timeout of 30000ms exceeded",',
+    ],
+    [
+      "any Error's message shown",
+      "RAW-ERROR-MESSAGE  ::  instanceof Error ? error.message",
+    ],
+    [
+      "any Error's message shown through &&",
+      "RAW-ERROR-MESSAGE  ::  instanceof Error && error.message",
+    ],
+    ["a cast to Error", "RAW-ERROR-MESSAGE  ::  as Error).message"],
+    ["a cast to AxiosError", "RAW-ERROR-MESSAGE  ::  as AxiosError)?.message"],
+    [
+      "a cast to a message shape",
+      "RAW-ERROR-MESSAGE  ::  as { message?: string })?.message",
+    ],
+    ["a query's error message", "RAW-ERROR-MESSAGE  ::  .error?.message"],
+    ["String(err)", "RAW-ERROR-MESSAGE  ::  String(err)"],
+    ["an error in a template", "RAW-ERROR-MESSAGE  ::  ${err}"],
+    ["err.toString()", "RAW-ERROR-MESSAGE  ::  err.toString()"],
+    ["a bare error's message in JSX", "RAW-ERROR-MESSAGE  ::  {error?.message"],
+    [
+      "an error's message put into state",
+      "RAW-ERROR-MESSAGE  ::  setNotice(err.message",
+    ],
+    [
+      "friendlyStatusMessage with a status it may not name",
+      "GENERIC-ERROR-COPY  ::  friendlyStatusMessage(status)",
+    ],
+    [
+      "the kit's ErrorLine mounted only once there is an error, by a ternary",
+      "ERROR-LINE-MOUNTED  ::  ? <Line",
+    ],
+    [
+      "the kit's ErrorLine mounted only once there is an error, by &&",
+      "ERROR-LINE-MOUNTED  ::  && <Line",
+    ],
+  ])("given %s > then it exits 1 and names it", (_label, expected) => {
+    const result = runGateOnce(fixture("error-offenders.tsx"));
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(expected);
+  });
+
+  it("given every offender > then each is one finding, the constant's import included, and it points at the kit", () => {
+    const result = runGateOnce(fixture("error-offenders.tsx"));
+
+    // 6 generic (the import, a string, JSX text, the constant, a template,
+    // a status fallback), 14 raw (3 axios phrases, 11 code shapes) and 2
+    // conditional mounts of the kit's ErrorLine.
+    expect(result.stderr).toContain("22 finding(s) in 1 file(s)");
+    expect(result.stderr).toContain("errorCases.ts");
+  });
+
+  it("given comparisons, own error classes, a fallback, names that hold 'error', a guard-ok and a test file > then it exits 0", () => {
+    const result = runGate(
+      fixture("error-clean.tsx"),
+      fixture("error-clean.test.tsx"),
+    );
+
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      "2 file(s) clean, 2 suppressed by guard-ok",
+    );
+  });
+
+  it("given a message only compared or read further > then nothing", () => {
+    const scan = scanSource(
+      [
+        "const a = (data as { message?: unknown }).message ===",
+        "  KNOWN_WORDS;",
+        'const b = (error as Error).message.includes("replica set");',
+        "const c = query.error?.message !== undefined;",
+        "const d = error instanceof Error && error.message == KNOWN;",
+        "setOpen(err.message === KNOWN);",
+        "const e = { message: error.message.trim() === '' };",
+        "const f = <p>{error.message.length}</p>;",
+      ].join("\n"),
+      "src/redesign/x/model.tsx",
+    );
+    expect(scan.findings).toEqual([]);
+  });
+
+  it("given the kit's ErrorLine under any name, mounted by a condition > then error-line-mounted; kept mounted, or another ErrorLine > nothing (#5710 round 2)", () => {
+    const flagged = scanSource(
+      [
+        'import Inline, { type ErrorLineProps } from "../ui/ErrorLine";',
+        "const a = <>{failed || <Inline error={e} />}</>;",
+        "const b = <>{e ? (",
+        "  <Inline error={e} />",
+        ") : null}</>;",
+      ].join("\n"),
+      "src/redesign/x/Page.tsx",
+    );
+    expect(flagged.findings.map((f) => f.rule)).toEqual([
+      "error-line-mounted",
+      "error-line-mounted",
+    ]);
+    const quiet = scanSource(
+      [
+        'import Inline from "../ui/ErrorLine";',
+        'import { ErrorLine } from "../brands/parts";',
+        "const a = <Inline error={e} />;",
+        "const b = e ? <ErrorLine>{e}</ErrorLine> : null;",
+        "const c = e ? <InlineHint /> : null;",
+      ].join("\n"),
+      "src/redesign/x/Page.tsx",
+    );
+    expect(quiet.findings).toEqual([]);
+    const test = scanSource(
+      [
+        'import ErrorLine from "./ErrorLine";',
+        "render(<>{e ? <ErrorLine error={e} /> : null}</>);",
+      ].join("\n"),
+      "src/redesign/ui/x.test.tsx",
+    );
+    expect(test.findings).toEqual([]);
+  });
+
+  it("given the kit's ErrorLine in a ternary's else branch, or imported as `default as` > then error-line-mounted (#5710 round 3)", () => {
+    const flagged = scanSource(
+      [
+        'import Inline from "../ui/ErrorLine";',
+        'import { default as Named } from "@/redesign/ui/ErrorLine";',
+        "const a = <>{error == null ? null : <Inline error={error} />}</>;",
+        "const b = <>{error == null ? null : (",
+        "  <Inline error={error} />",
+        ")}</>;",
+        "const c = <>{error ? <Named error={error} /> : null}</>;",
+      ].join("\n"),
+      "src/redesign/x/Page.tsx",
+    );
+    expect(flagged.findings.map((f) => [f.rule, f.line])).toEqual([
+      ["error-line-mounted", 3],
+      ["error-line-mounted", 4],
+      ["error-line-mounted", 7],
+    ]);
+    // Kept mounted, or a ternary that picks which kit line is drawn: quiet
+    // only when no branch draws the kit's line.
+    const quiet = scanSource(
+      [
+        'import { default as Named } from "../ui/ErrorLine";',
+        "const a = <Named error={error} />;",
+        "const b = { label: 'x' };",
+        "const c = open ? <Panel /> : <Other />;",
+      ].join("\n"),
+      "src/redesign/x/Page.tsx",
+    );
+    expect(quiet.findings).toEqual([]);
+  });
+
+  it("given friendlyStatusMessage > a status it names, or a comparison, is quiet; any other argument is the generic line (#5710 round 2)", () => {
+    const scan = scanSource(
+      [
+        "const a = friendlyStatusMessage(403);",
+        "const b = friendlyStatusMessage( 429 );",
+        "const c = words === friendlyStatusMessage(answer.status);",
+        "const d = words !== friendlyStatusMessage(status) ? words : null;",
+        "const e = friendlyStatusMessage(status);",
+        "const f = friendlyStatusMessage(500);",
+        "const g = friendlyStatusMessage();",
+      ].join("\n"),
+      "src/redesign/x/model.ts",
+    );
+    expect(scan.findings.map((f) => [f.rule, f.token])).toEqual([
+      ["generic-error-copy", "friendlyStatusMessage(status)"],
+      ["generic-error-copy", "friendlyStatusMessage(500)"],
+      ["generic-error-copy", "friendlyStatusMessage()"],
+    ]);
+  });
+
+  it("given the generic line only in a comment > then nothing", () => {
+    const scan = scanSource(
+      [
+        "// Never say Something went wrong; axios says Network Error.",
+        "/** `Request failed with status code 500` is axios's, not ours. */",
+        "export const x = 1;",
+      ].join("\n"),
+      "src/redesign/x/model.ts",
+    );
+    expect(scan.findings).toEqual([]);
+  });
+
+  it("given a test file > then the error rules stay quiet and the query client rule still runs", () => {
+    const scan = scanSource(
+      [
+        'const e = new Error("Network Error");',
+        'expect(text).not.toContain("Something went wrong");',
+        "const c = new QueryClient();",
+      ].join("\n"),
+      "src/redesign/x/page.test.tsx",
+    );
+    expect(scan.findings.map((f) => f.rule)).toEqual(["test-query-client"]);
+  });
+});

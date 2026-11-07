@@ -8,7 +8,11 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AdminV2EmailCatalogEvent } from "@gogocash/contracts";
+import type {
+  AdminV2EmailCatalogEvent,
+  AdminV2EmailCatalogResponse,
+  AdminV2EmailSystemEmail,
+} from "@gogocash/contracts";
 
 const api = vi.hoisted(() => ({ getEmailCatalog: vi.fn() }));
 vi.mock("@/lib/api/adminV2SettingsInboxStoreApi", () => ({
@@ -31,7 +35,7 @@ import TransactionalEmailsPage from "./TransactionalEmailsPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
-function words(locale: "en" | "th", subject: string) {
+function words(locale: "en" | "th" | "vi", subject: string) {
   return {
     locale,
     subject,
@@ -48,6 +52,8 @@ function message(
   alwaysSend: boolean,
   en: string,
   th: string,
+  vi: string,
+  sentByCode = true,
 ): AdminV2EmailCatalogEvent {
   return {
     key,
@@ -55,8 +61,93 @@ function message(
     category,
     channels,
     always_send: alwaysSend,
-    words: { en: words("en", en), th: words("th", th) },
+    sent_by_code: sentByCode,
+    words: { en: words("en", en), th: words("th", th), vi: words("vi", vi) },
   };
+}
+
+/** The API's system emails (#5723), as `GET /admin/emails/catalog` sends them. */
+const SYSTEM: AdminV2EmailSystemEmail[] = [
+  {
+    key: "otp.email_verification",
+    label: "Email verification code",
+    audience: "member",
+    when: "A member asks for a code to verify an email address, as LINE sign-up does.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "otp.mycashback_claim",
+    label: "MyCashback claim code",
+    audience: "member",
+    when: "A member asks for a code to claim their MyCashback balance by email.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "otp.contact_change",
+    label: "Contact change code",
+    audience: "member",
+    when: "An approver starts a change to a member's email, and the member gets a code to confirm it.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "otp.mycashback_link",
+    label: "MyCashback link code",
+    audience: "member",
+    when: "An operator links a MyCashback balance to a member's account, and the member gets a code to give that operator.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "campaign.email",
+    label: "Campaign email",
+    audience: "member",
+    when: "An admin sends a campaign with email on; it reaches members who verified their email and turned email on.",
+    languages: ["en", "th", "vi"],
+    sent_by_code: true,
+  },
+  {
+    key: "pdpa.data_export",
+    label: "Personal data export",
+    audience: "member",
+    when: "A member asks for a copy of their data; the email carries the file or a link to it.",
+    languages: ["en", "th"],
+    sent_by_code: true,
+  },
+  {
+    key: "beta.invite",
+    label: "Closed beta invite",
+    audience: "member",
+    when: "A Super Admin invites testers to the closed beta on Google Play.",
+    languages: ["en", "th"],
+    sent_by_code: true,
+  },
+  {
+    key: "admin.invite",
+    label: "Admin invite",
+    audience: "admin",
+    when: "An approver or a higher role invites someone to GoGoCash Admin.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "admin.password_reset",
+    label: "Admin password reset",
+    audience: "admin",
+    when: "An admin asks to reset their GoGoCash Admin password from the sign-in page.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+];
+
+/** A whole catalog answer in the server's shape. */
+function catalog(
+  events: AdminV2EmailCatalogEvent[],
+  system: AdminV2EmailSystemEmail[] = SYSTEM,
+): AdminV2EmailCatalogResponse {
+  return { events, system_emails: system, ops_alert_count: 37 };
 }
 
 /** The twelve messages from the issue write-up (27 Oct). */
@@ -69,6 +160,7 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
     false,
     "We tracked 1,290.00 THB cashback on your purchase",
     "เราบันทึกเงินคืน 1,290.00 THB จากการซื้อของคุณแล้ว",
+    "Đã ghi nhận 1,290.00 THB hoàn tiền cho đơn hàng của bạn",
   ),
   message(
     "cashback.confirmed",
@@ -78,6 +170,8 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB cashback is confirmed",
     "เงินคืน 1,290.00 THB ของคุณได้รับการยืนยันแล้ว",
+    "Khoản hoàn tiền 1,290.00 THB của bạn đã được xác nhận",
+    false,
   ),
   message(
     "withdrawal.requested",
@@ -87,6 +181,7 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
     false,
     "We received your 1,290.00 THB withdrawal request",
     "เราได้รับคำขอถอนเงิน 1,290.00 THB ของคุณแล้ว",
+    "Chúng tôi đã nhận yêu cầu rút 1,290.00 THB của bạn",
   ),
   message(
     "withdrawal.approved",
@@ -96,6 +191,7 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB withdrawal is approved",
     "อนุมัติการถอนเงิน 1,290.00 THB ของคุณแล้ว",
+    "Yêu cầu rút 1,290.00 THB của bạn đã được duyệt",
   ),
   message(
     "withdrawal.paid",
@@ -105,6 +201,7 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
     false,
     "We paid out your 1,290.00 THB withdrawal",
     "เราโอนเงินที่ถอน 1,290.00 THB ให้คุณแล้ว",
+    "Chúng tôi đã chi trả khoản rút 1,290.00 THB của bạn",
   ),
   message(
     "withdrawal.rejected",
@@ -114,6 +211,7 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB withdrawal could not be completed",
     "ไม่สามารถดำเนินการถอนเงิน 1,290.00 THB ของคุณได้",
+    "Không thể hoàn tất yêu cầu rút 1,290.00 THB của bạn",
   ),
   message(
     "withdrawal.returned",
@@ -123,6 +221,7 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB withdrawal came back from your bank",
     "ยอดถอน 1,290.00 THB ของคุณถูกธนาคารตีกลับ",
+    "Khoản rút 1,290.00 THB đã bị ngân hàng hoàn lại",
   ),
   message(
     "quest.points_earned",
@@ -132,6 +231,7 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
     false,
     "You earned 120 points",
     "คุณได้รับ 120 คะแนน",
+    "Bạn đã nhận 120 điểm",
   ),
   message(
     "referral.friend_joined",
@@ -141,6 +241,7 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
     false,
     "Your friend joined GoGoCash",
     "เพื่อนของคุณเข้าร่วม GoGoCash แล้ว",
+    "Bạn bè của bạn đã tham gia GoGoCash",
   ),
   message(
     "referral.bonus_credited",
@@ -150,6 +251,7 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
     false,
     "Your referral earned you 1,290.00 THB cashback",
     "การแนะนำเพื่อนทำให้คุณได้รับเงินคืน 1,290.00 THB",
+    "Giới thiệu bạn bè mang về cho bạn 1,290.00 THB hoàn tiền",
   ),
   message(
     "security.email_changed",
@@ -159,6 +261,7 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
     true,
     "Your GoGoCash account email was changed",
     "อีเมลของบัญชี GoGoCash ของคุณถูกเปลี่ยนแปลง",
+    "Email tài khoản GoGoCash của bạn đã được thay đổi",
   ),
   message(
     "security.new_sign_in",
@@ -168,6 +271,7 @@ const TWELVE: AdminV2EmailCatalogEvent[] = [
     true,
     "New sign-in to your GoGoCash account",
     "มีการเข้าสู่ระบบบัญชี GoGoCash ของคุณ",
+    "Có phiên đăng nhập mới vào tài khoản GoGoCash của bạn",
   ),
 ];
 
@@ -181,7 +285,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
-  api.getEmailCatalog.mockResolvedValue({ events: TWELVE });
+  api.getEmailCatalog.mockResolvedValue(catalog(TWELVE));
 });
 
 afterEach(() => {
@@ -237,7 +341,7 @@ describe("TransactionalEmailsPage: drawn states (#4271)", () => {
       const { words: _words, ...rest } = event;
       return rest as unknown as AdminV2EmailCatalogEvent;
     });
-    api.getEmailCatalog.mockResolvedValue({ events: withoutWords });
+    api.getEmailCatalog.mockResolvedValue(catalog(withoutWords));
     renderPage();
     await screen.findByText("New sign-in");
     await user.click(screen.getByRole("button", { name: /New sign-in/i }));
@@ -252,10 +356,11 @@ describe("TransactionalEmailsPage: drawn states (#4271)", () => {
         words: {
           en: words("en", "We tracked 1,290.00 THB cashback on your purchase"),
           th: words("en", "We tracked 1,290.00 THB cashback on your purchase"),
+          vi: words("vi", "Đã ghi nhận 1,290.00 THB hoàn tiền"),
         },
       },
     ];
-    api.getEmailCatalog.mockResolvedValue({ events: englishOnlyThaiSlot });
+    api.getEmailCatalog.mockResolvedValue(catalog(englishOnlyThaiSlot));
     renderPage();
     await screen.findByText("Cashback tracked");
     await user.click(screen.getByRole("button", { name: /Cashback tracked/i }));
@@ -292,5 +397,288 @@ describe("TransactionalEmailsPage: drawn states (#4271)", () => {
         name: /\b(save|edit|delete|send)\b/i,
       }),
     ).toBeNull();
+  });
+});
+
+describe("TransactionalEmailsPage: catalog truth (#5723)", () => {
+  function eventRow(label: string) {
+    return screen.getByRole("button", { name: new RegExp(`^${label}\\b`) });
+  }
+
+  it("1A marks only the message the server does not send as Not sent yet", async () => {
+    renderPage();
+    await screen.findByText("Cashback confirmed");
+    expect(screen.getAllByText("Not sent yet")).toHaveLength(1);
+    expect(
+      within(eventRow("Cashback confirmed")).getByText("Not sent yet"),
+    ).toBeTruthy();
+    expect(
+      within(eventRow("Cashback tracked")).queryByText("Not sent yet"),
+    ).toBeNull();
+  });
+
+  it("1A follows the server's flag, not the event key", async () => {
+    const flipped = TWELVE.map((event) => ({
+      ...event,
+      sent_by_code: event.key === "withdrawal.paid" ? false : true,
+    }));
+    api.getEmailCatalog.mockResolvedValue(catalog(flipped));
+    renderPage();
+    await screen.findByText("Withdrawal paid");
+    expect(screen.getAllByText("Not sent yet")).toHaveLength(1);
+    expect(
+      within(eventRow("Withdrawal paid")).getByText("Not sent yet"),
+    ).toBeTruthy();
+    expect(
+      within(eventRow("Cashback confirmed")).queryByText("Not sent yet"),
+    ).toBeNull();
+  });
+
+  it("1B an unsent message says so in the panel", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Cashback confirmed");
+    await user.click(eventRow("Cashback confirmed"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Sent by the server")).toBeTruthy();
+    expect(
+      within(dialog).getByText("Not sent yet. Nothing in the server sends it."),
+    ).toBeTruthy();
+    expect(within(dialog).getAllByText("Not sent yet").length).toBe(1);
+  });
+
+  it("1B a sent message says Yes and carries no Not sent yet pill", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Withdrawal paid");
+    await user.click(eventRow("Withdrawal paid"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Sent by the server")).toBeTruthy();
+    expect(within(dialog).getByText("Yes")).toBeTruthy();
+    expect(within(dialog).queryByText("Not sent yet")).toBeNull();
+  });
+
+  it("1B shows the Vietnamese words the server sent", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Withdrawal paid");
+    await user.click(eventRow("Withdrawal paid"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Vietnamese")).toBeTruthy();
+    expect(
+      within(dialog).getAllByText(
+        "Chúng tôi đã chi trả khoản rút 1,290.00 THB của bạn",
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("1B never shows English as Vietnamese", async () => {
+    const user = userEvent.setup();
+    const englishInVi = [
+      {
+        ...TWELVE[4]!,
+        words: {
+          ...TWELVE[4]!.words,
+          vi: words("en", "We paid out your 1,290.00 THB withdrawal"),
+        },
+      },
+    ];
+    api.getEmailCatalog.mockResolvedValue(catalog(englishInVi));
+    renderPage();
+    await screen.findByText("Withdrawal paid");
+    await user.click(eventRow("Withdrawal paid"));
+    expect(
+      await screen.findByText("Vietnamese words are not written yet."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Vietnamese")).toBeNull();
+  });
+
+  it("System emails: each one once, with who gets it and its languages", async () => {
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { name: "System emails" }),
+    ).toBeTruthy();
+    const section = screen
+      .getByRole("heading", { name: "System emails" })
+      .closest("section")!;
+    for (const email of SYSTEM) {
+      expect(within(section).getAllByText(email.label)).toHaveLength(1);
+      expect(within(section).getByText(email.when)).toBeTruthy();
+    }
+    const row = (label: string) =>
+      within(section).getByText(label).closest("li")!;
+    expect(
+      within(row("Personal data export")).getByText(
+        "Members · English and Thai",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(row("Campaign email")).getByText(
+        "Members · English, Thai and Vietnamese",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(row("Admin invite")).getByText("Admins · English"),
+    ).toBeTruthy();
+    expect(within(section).queryByText("Not sent yet")).toBeNull();
+  });
+
+  it("System emails: an unsent one is marked Not sent yet", async () => {
+    const system = SYSTEM.map((email) =>
+      email.key === "beta.invite" ? { ...email, sent_by_code: false } : email,
+    );
+    api.getEmailCatalog.mockResolvedValue(catalog(TWELVE, system));
+    renderPage();
+    const section = (
+      await screen.findByRole("heading", { name: "System emails" })
+    ).closest("section")!;
+    const beta = within(section).getByText("Closed beta invite").closest("li")!;
+    expect(within(beta).getByText("Not sent yet")).toBeTruthy();
+    expect(within(section).getAllByText("Not sent yet")).toHaveLength(1);
+  });
+
+  it("Ops alerts: the server's count and a link to Alert routing", async () => {
+    renderPage();
+    const section = (
+      await screen.findByRole("heading", { name: "System emails" })
+    ).closest("section")!;
+    expect(within(section).getByText("Ops alerts")).toBeTruthy();
+    expect(
+      within(section).getByText(/37 kinds of ops alert email go to admins\./),
+    ).toBeTruthy();
+    const link = within(section).getByRole("link", {
+      name: "Open Alert routing",
+    });
+    expect(link.getAttribute("href")).toBe("/notifications?tab=ops");
+  });
+
+  it("every email appears once: the events, the system emails and one ops line", async () => {
+    renderPage();
+    await screen.findByText("Cashback tracked");
+    for (const label of [
+      ...TWELVE.map((event) => event.label),
+      ...SYSTEM.map((email) => email.label),
+      "Ops alerts",
+    ]) {
+      expect(screen.getAllByText(label), label).toHaveLength(1);
+    }
+  });
+
+  it("an empty catalog draws No transactional messages (review L1)", async () => {
+    api.getEmailCatalog.mockResolvedValue(catalog([], []));
+    renderPage();
+    expect(await screen.findByText("No transactional messages")).toBeTruthy();
+    expect(
+      screen.getByText("The server returned an empty catalog."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "System emails" })).toBeNull();
+  });
+
+  it("no events but system emails: the system rows draw, never the empty state (review L1)", async () => {
+    api.getEmailCatalog.mockResolvedValue(catalog([], SYSTEM));
+    renderPage();
+    const section = (
+      await screen.findByRole("heading", { name: "System emails" })
+    ).closest("section")!;
+    for (const email of SYSTEM) {
+      expect(within(section).getByText(email.label)).toBeTruthy();
+    }
+    expect(within(section).getByText("Ops alerts")).toBeTruthy();
+    expect(screen.queryByText("No transactional messages")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Money" })).toBeNull();
+  });
+
+  it("an older server with no events and no system list draws the empty state", async () => {
+    api.getEmailCatalog.mockResolvedValue({ events: [] });
+    renderPage();
+    expect(await screen.findByText("No transactional messages")).toBeTruthy();
+    expect(screen.queryByText("Waiting on the server")).toBeNull();
+  });
+
+  it("an older server without the #5723 fields: no Not sent yet claim, no system rows, no count", async () => {
+    const user = userEvent.setup();
+    const older = TWELVE.map((event) => {
+      const {
+        sent_by_code: _sent,
+        words: { vi: _vi, ...words },
+        ...rest
+      } = event;
+      return { ...rest, words } as unknown as AdminV2EmailCatalogEvent;
+    });
+    api.getEmailCatalog.mockResolvedValue({ events: older });
+    renderPage();
+    await screen.findByText("Cashback confirmed");
+    expect(screen.queryByText("Not sent yet")).toBeNull();
+    expect(screen.queryByText("Email verification code")).toBeNull();
+    // The System emails part waits on the server instead of reading as "none"
+    // (review L2); the Ops alerts line still links to Alert routing.
+    const section = screen
+      .getByRole("heading", { name: "System emails" })
+      .closest("section")!;
+    expect(within(section).getByText("Waiting on the server")).toBeTruthy();
+    expect(
+      within(section).getByRole("link", { name: "Open Alert routing" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/^Ops alert emails go to admins\./)).toBeTruthy();
+    await user.click(eventRow("Cashback confirmed"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByText("Sent by the server")).toBeNull();
+    expect(
+      within(dialog).getByText("Vietnamese words are not available yet."),
+    ).toBeTruthy();
+  });
+
+  it("a 403 shows the server's words with no Try again", async () => {
+    // The roles guard's words, as the admin client rejects with them.
+    const refused =
+      "You don't have permission for this action. Ask an administrator if you need access.";
+    api.getEmailCatalog.mockRejectedValue({
+      status: 403,
+      data: {
+        statusCode: 403,
+        message: refused,
+        timestamp: "2026-11-07T05:00:00.000Z",
+        path: "/admin/emails/catalog",
+      },
+    });
+    renderPage();
+    const refusal = await screen.findByRole("alert");
+    expect(refusal.textContent).toBe(refused);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(
+      screen.queryByText("Could not load transactional emails"),
+    ).toBeNull();
+  });
+
+  it("a 500 still offers Try again, and Try again reads again", async () => {
+    const user = userEvent.setup();
+    api.getEmailCatalog.mockRejectedValueOnce({
+      status: 500,
+      data: { statusCode: 500, message: "Internal server error" },
+    });
+    renderPage();
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    await user.click(retry);
+    expect(await screen.findByText("Cashback tracked")).toBeTruthy();
+    expect(api.getEmailCatalog).toHaveBeenCalledTimes(2);
+  });
+
+  it("a Try again that comes back refused puts focus on the refusal, never the page body", async () => {
+    const user = userEvent.setup();
+    api.getEmailCatalog
+      .mockRejectedValueOnce({
+        status: 500,
+        data: { statusCode: 500, message: "Internal server error" },
+      })
+      .mockRejectedValueOnce({
+        status: 403,
+        data: { statusCode: 403, message: "No access to notifications." },
+      });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    const refusal = await screen.findByRole("alert");
+    expect(refusal.textContent).toBe("No access to notifications.");
+    expect(document.activeElement).toBe(refusal);
+    expect(document.activeElement).not.toBe(document.body);
   });
 });

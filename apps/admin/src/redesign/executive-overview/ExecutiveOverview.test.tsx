@@ -17,6 +17,12 @@ import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from "@gogocash/contracts";
 
 import { DASHBOARD_ANSWER_INCOMPLETE } from "../dashboard/dashboardAnswer";
 import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
+import { moreDetailsColumns } from "@/redesign/testing/stackedViewport";
+import {
   THB_BEFORE,
   THB_NOW,
   USD_BEFORE,
@@ -1696,6 +1702,76 @@ describe("ExecutiveOverview", () => {
       within(risks).getByText("3 pending request(s) (1,234.50 THB total)."),
     ).toBeTruthy();
     expect(risks.textContent).not.toContain("1,234.5 total");
+  });
+});
+
+describe("ExecutiveOverview below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws Top brands as one card per brand under the section's h2, change kept under More details", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const region = await screen.findByRole("region", {
+      name: "Top brands by sales",
+    });
+    expect(within(region).queryByRole("table")).toBeNull();
+    const list = within(region).getByRole("list", {
+      name: "Top brands by sales",
+    });
+    const shopee = stackedCard(list, "Brand Shopee TH");
+    expect(shopee.heading.tagName).toBe("H3");
+    expect(shopee.fact("sales").textContent).toMatch(/THB/);
+    expect(shopee.fact("share").textContent).toMatch(/%/);
+    expect(shopee.fact("commission").textContent).toMatch(/THB/);
+    expect(shopee.fact("conversions").textContent).toMatch(/^\d/);
+    // Four facts at most: the change (not sent yet) waits under More details.
+    expect(() => shopee.fact("change")).toThrow();
+    expect(shopee.card.textContent).toContain("Waiting on the server");
+  });
+
+  it("tells two offers with one shop name apart, and keeps only Change under More details (review round 1, L1 and L3)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const base = executiveAnswer();
+    const [shopee] = base.topOffers;
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : {
+              ...base,
+              topOffers: [shopee, { ...shopee, offerId: 9, merchantId: 9 }],
+            },
+    );
+    renderPage();
+    const region = await screen.findByRole("region", {
+      name: "Top brands by sales",
+    });
+    const list = await within(region).findByRole("list", {
+      name: "Top brands by sales",
+    });
+    const cards = within(list).getAllByRole("listitem");
+    expect(cards.map((item) => cardParts(item).heading.textContent)).toEqual([
+      "Brand Shopee TH, involve offer 1",
+      "Brand Shopee TH, involve offer 9",
+    ]);
+    // The Brand column holds only the name (and its logo), so the card leaves
+    // it off: More details holds the change alone.
+    for (const card of cards) {
+      expect(moreDetailsColumns(card)).toEqual(["change"]);
+    }
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    const region = await screen.findByRole("region", {
+      name: "Top brands by sales",
+    });
+    expect(
+      within(region).getByRole("table", { name: "Top brands by sales" }),
+    ).toBeTruthy();
   });
 });
 
