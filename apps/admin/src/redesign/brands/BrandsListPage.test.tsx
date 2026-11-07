@@ -64,6 +64,7 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+import { FRAME_ICON_PATHS } from "../frame/frameIcons";
 import BrandsListPage from "./BrandsListPage";
 import BrandsRoute from "./BrandsRoute";
 
@@ -1160,6 +1161,10 @@ describe("redesign Brands list", () => {
     expect(
       within(alert).getByText("Brand pages are resting"),
     ).toBeInTheDocument();
+    // Could not load draws the warning triangle (#5739 I2).
+    expect(alert.querySelector("svg path")?.getAttribute("d")).toBe(
+      FRAME_ICON_PATHS.warning,
+    );
 
     const before = listCalls().length;
     answer();

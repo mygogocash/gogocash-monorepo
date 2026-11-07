@@ -732,7 +732,7 @@ function CountryBrands({
           <RefusalLine ref={listRefusalRef} error={list.error} />
         ) : list.isError ? (
           <StateBox
-            icon="crossCircle"
+            icon="warning"
             title="The brands could not be loaded"
             alert
             action={

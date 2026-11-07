@@ -78,6 +78,7 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+import { FRAME_ICON_PATHS } from "../../frame/frameIcons";
 import BrandPage from "./BrandPage";
 
 const program = (over: Partial<BrandProgramme>): BrandProgramme => ({
@@ -287,6 +288,10 @@ describe("redesign brand page", () => {
     expect(
       within(alert).getByText("This brand page could not be loaded"),
     ).toBeInTheDocument();
+    // Could not load draws the warning triangle (#5739 I2).
+    expect(alert.querySelector("svg path")?.getAttribute("d")).toBe(
+      FRAME_ICON_PATHS.warning,
+    );
     expect(
       within(alert).getByText(
         "The brand may have no program in Malaysia, or the link is wrong. Brand not found",

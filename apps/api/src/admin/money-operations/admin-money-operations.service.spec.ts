@@ -949,6 +949,36 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     expect(preview.summary).toMatchObject({ keep: { possible: false } });
   });
 
+  /*
+   * #5185 review round 1, L2: the release's write and the Keep's write land
+   * only on a row with no `hold_release` at all, so a null or malformed one
+   * is closed for the screens too. They used to offer Release and Keep on
+   * it, and every press answered already_released or not_an_open_hold.
+   */
+  it.each([
+    ['null', null],
+    ['malformed', { at: 'not a date', by: '', reason: 'x' }],
+  ])(
+    'offers no open hold, no Release and no Keep on a quarantined row whose hold_release is %s (#5185 round 1, L2)',
+    async (_label, receipt) => {
+      const ctx = build({ conversion: heldRow({ hold_release: receipt }) });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+      expect(list.rows[0]).toMatchObject({
+        open_hold: false,
+        release: { possible: false, refusal: 'already_released' },
+      });
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(preview.summary).toMatchObject({
+        release: { possible: false, refusal: 'already_released' },
+        keep: { possible: false, refusal: 'not_an_open_hold' },
+      });
+    },
+  );
+
   it('refuses to release without a preview, and never calls the release path', async () => {
     const { service, adminService } = build();
     await expect(
