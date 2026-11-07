@@ -802,6 +802,25 @@ describe("Create brand: who can do what (decision 3 A)", () => {
     expect(await screen.findByText("Klook created in Thailand")).toBeTruthy();
   });
 
+  it("a first load without a link > no field is red, the name's help still says what to type, and the red comes after the name is left empty (#5705 P2-15)", async () => {
+    h.apiRole = "support";
+    renderPage();
+    expect(document.querySelector("[aria-invalid='true']")).toBeNull();
+    const name = screen.getByLabelText("Brand name");
+    expect(name).toHaveAccessibleDescription("Type the brand name.");
+
+    const user = userEvent.setup();
+    await user.click(name);
+    expect(name).not.toHaveAttribute("aria-invalid");
+    await user.tab();
+    expect(name).toHaveAttribute("aria-invalid", "true");
+
+    await user.type(name, "K");
+    expect(name).not.toHaveAttribute("aria-invalid");
+    await user.clear(name);
+    expect(name).toHaveAttribute("aria-invalid", "true");
+  });
+
   it("Super Admin with linking reported off: without a link, and the page says why", () => {
     h.features = [
       {

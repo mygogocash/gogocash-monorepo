@@ -45,7 +45,7 @@ describe("SignInPage board states", () => {
     vi.unstubAllEnvs();
   });
 
-  it("1A Sign in > email, password, keep me signed in, forgot password, Sign in off until filled", async () => {
+  it("1A Sign in > email, password, keep me signed in, forgot password, and Sign in on from the start (#5705 P2-18)", async () => {
     await act(async () => {
       render(<SignInPage />);
     });
@@ -64,7 +64,79 @@ describe("SignInPage board states", () => {
     expect(
       screen.getByRole("link", { name: /forgot password\?/i }),
     ).toHaveAttribute("href", "/forgot-password");
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    expect(document.querySelector("[aria-invalid='true']")).toBeNull();
+  });
+
+  it("an empty form submitted > no request goes out, and each empty field says what to type (#5705 P2-18)", async () => {
+    const user = userEvent.setup();
+    await act(async () => {
+      render(<SignInPage />);
+    });
+
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(authMock.signIn).not.toHaveBeenCalled();
+    const email = screen.getByLabelText(/^email$/i);
+    const password = screen.getByLabelText(/^password$/i);
+    expect(email).toHaveAttribute("aria-invalid", "true");
+    expect(password).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Type your email.")).toBeInTheDocument();
+    expect(screen.getByText("Type your password.")).toBeInTheDocument();
+    // Focus goes to the first field that needs an answer.
+    expect(document.activeElement).toBe(email);
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+  });
+
+  it("only the password empty > only the password is flagged, and typing clears its line", async () => {
+    const user = userEvent.setup();
+    await act(async () => {
+      render(<SignInPage />);
+    });
+    await user.type(screen.getByLabelText(/^email$/i), "admin@gogocash.co");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(authMock.signIn).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/^email$/i)).not.toHaveAttribute(
+      "aria-invalid",
+    );
+    expect(screen.getByLabelText(/^password$/i)).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText(/^password$/i));
+    await user.type(screen.getByLabelText(/^password$/i), "x");
+    expect(screen.queryByText("Type your password.")).toBeNull();
+  });
+
+  it("a password manager fills both boxes without an input event > Sign in still signs in with those values (#5705 P2-18)", async () => {
+    const user = userEvent.setup();
+    authMock.signIn.mockResolvedValue({ ok: false });
+    await act(async () => {
+      render(<SignInPage />);
+    });
+    const fill = (input: HTMLElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set;
+      setter?.call(input, value);
+    };
+    fill(screen.getByLabelText(/^email$/i), "admin@gogocash.co");
+    fill(screen.getByLabelText(/^password$/i), "from-manager");
+
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() =>
+      expect(authMock.signIn).toHaveBeenCalledWith(
+        "credentials",
+        expect.objectContaining({
+          email: "admin@gogocash.co",
+          password: "from-manager",
+        }),
+      ),
+    );
+    expect(screen.queryByText("Type your email.")).toBeNull();
   });
 
   it("1B Wrong email or password > shows the drawn words", async () => {

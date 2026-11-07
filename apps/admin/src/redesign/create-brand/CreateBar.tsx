@@ -1,4 +1,5 @@
 import Button from "../ui/Button";
+import { useStickyBar } from "../ui/stickyBar";
 
 /**
  * Create brand's bottom bar (boards 4B to 4F): one action at a time, with a
@@ -23,22 +24,29 @@ export default function CreateBar({
   onAction: () => void;
   onCancel: () => void;
 }) {
+  const barRef = useStickyBar();
   return (
     <section
+      ref={barRef}
       aria-label="Next step"
-      className="rounded-ggc-xl bg-ggc-ink font-ggc sticky bottom-[calc(var(--admin-dock-height,0px)+1rem)] z-30 flex flex-wrap items-center gap-3 px-4 py-3"
+      className="rounded-ggc-xl bg-ggc-ink font-ggc sticky bottom-[calc(var(--admin-dock-height,0px)+1rem)] z-30 flex flex-wrap items-center gap-3 px-4 py-3 max-md:flex-nowrap max-md:gap-2"
     >
-      <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5">
+      <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5 max-md:flex-[1_1_0%]">
         {/* Review L9: only the state is announced; the line repeats what the
             admin types (the brand name), which would be read per keystroke. */}
         <p
           aria-live="polite"
           aria-atomic="true"
-          className="text-ggc-body text-ggc-on-accent m-0 font-bold"
+          className="text-ggc-body text-ggc-on-accent m-0 font-bold max-md:truncate"
         >
           {title}
         </p>
-        <p className="text-ggc-caption text-ggc-on-accent m-0">{line}</p>
+        <p
+          title={line}
+          className="text-ggc-caption text-ggc-on-accent m-0 max-md:truncate"
+        >
+          {line}
+        </p>
       </div>
       <Button variant="secondary" disabled={busy} onClick={onCancel}>
         Cancel

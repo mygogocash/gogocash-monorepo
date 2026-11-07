@@ -2,6 +2,9 @@
 
 import {
   useId,
+  useState,
+  type ChangeEvent,
+  type FocusEvent,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -40,6 +43,16 @@ type FieldProps = {
   /** Announces helper changes as a status (the Member ID check). */
   live?: boolean;
   state?: FormFieldState;
+  /**
+   * `"after-touch"` draws `state="invalid"` as the default look until the
+   * field has been changed or left (blur) or `attempted` is true, so a form
+   * whose boxes start empty is not red on first load (#5705 P2-15, WCAG 3.3.1
+   * wants an error to follow an entry, not precede it). The helper text stays.
+   * Default `"always"`: the page decides when to say invalid.
+   */
+  showInvalid?: "always" | "after-touch";
+  /** A submit was tried: an untouched invalid field shows red at once. */
+  attempted?: boolean;
   /** IDs: the value uses `id-body` mono. */
   mono?: boolean;
   /** A 20px icon inside the input on the right (calendar, clock, a Member ID state). Inputs only. */
@@ -61,6 +74,9 @@ type TextareaControl = { as: "textarea" } & Omit<
   "className" | "children"
 >;
 
+type ControlElement =
+  HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
 export type FormFieldProps = FieldProps &
   (InputControl | SelectControl | TextareaControl);
 
@@ -73,6 +89,8 @@ const FIELD_KEYS = [
   "helpTone",
   "live",
   "state",
+  "showInvalid",
+  "attempted",
   "mono",
   "icon",
   "className",
@@ -137,11 +155,33 @@ export default function FormField(props: FormFieldProps) {
     helpPill,
     helpTone = "muted",
     live = false,
-    state = "default",
+    state: askedState = "default",
+    showInvalid = "always",
+    attempted = false,
     mono = false,
     icon,
     className,
   } = props;
+
+  const [touched, setTouched] = useState(false);
+  const state: FormFieldState =
+    askedState === "invalid" &&
+    showInvalid === "after-touch" &&
+    !touched &&
+    !attempted
+      ? "default"
+      : askedState;
+  // The page's own handlers still run; a change or a blur is a touch.
+  const touch = {
+    onChange: (event: ChangeEvent<ControlElement>) => {
+      if (showInvalid === "after-touch") setTouched(true);
+      props.onChange?.(event as never);
+    },
+    onBlur: (event: FocusEvent<ControlElement>) => {
+      if (showInvalid === "after-touch") setTouched(true);
+      props.onBlur?.(event as never);
+    },
+  };
 
   const autoId = useId();
   const id = props.id ?? autoId;
@@ -168,7 +208,12 @@ export default function FormField(props: FormFieldProps) {
   if (props.as === "select") {
     const { options, ...rest } = nativeProps(props);
     control = (
-      <select {...rest} {...shared} className={`${base} ${SELECT_BOX}`}>
+      <select
+        {...rest}
+        {...shared}
+        {...touch}
+        className={`${base} ${SELECT_BOX}`}
+      >
         {options.map((option) => (
           <option
             key={option.value}
@@ -186,6 +231,7 @@ export default function FormField(props: FormFieldProps) {
       <textarea
         {...rest}
         {...shared}
+        {...touch}
         rows={rows}
         className={`${base} ${TEXTAREA_BOX}`}
       />
@@ -197,6 +243,7 @@ export default function FormField(props: FormFieldProps) {
         type="text"
         {...rest}
         {...shared}
+        {...touch}
         className={`${base} ${INPUT_BOX} ${icon ? "pr-10 pl-3" : "px-3"}`}
       />
     );

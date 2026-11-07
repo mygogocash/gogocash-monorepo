@@ -65,6 +65,7 @@ vi.mock("@/lib/adminResponsive", () => ({
 import { useIsFrameDrawn } from "@/components/theme/frameDrawn";
 
 import ConfirmDialog from "../ui/ConfirmDialog";
+import UnsavedBar from "../ui/UnsavedBar";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import AdminFrame from "./AdminFrame";
 import { useFramePageCrumbs, useFramePagePlace } from "./pageCrumbs";
@@ -1348,5 +1349,38 @@ describe("admin frame > keyboard and screen-reader paths (#5705 S6)", () => {
     await user.keyboard("{Escape}");
     expect(root.hasAttribute("inert")).toBe(false);
     expect(document.activeElement).toBe(brands);
+  });
+});
+
+describe("admin frame > the dock steps aside for a save bar (#5705 P1-6)", () => {
+  function Page({ changes }: { changes: number }) {
+    return (
+      <UnsavedBar
+        changes={changes}
+        saveWhat="stock"
+        onSave={() => {}}
+        onDiscard={() => {}}
+      />
+    );
+  }
+  const frameWith = (changes: number) => (
+    <AdminFrame>
+      <Page changes={changes} />
+    </AdminFrame>
+  );
+
+  it("given an UnsavedBar on the page > then the dock is hidden and the dock's space is 0, and both come back when the bar goes", () => {
+    const { rerender } = render(frameWith(0));
+    expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    expect(document.documentElement.className).toContain("calc(4rem");
+    rerender(frameWith(2));
+    expect(screen.getByTestId("frame-dock").hidden).toBe(true);
+    expect(document.documentElement.className).toContain(
+      "max-md:[--admin-dock-height:0px]",
+    );
+    expect(document.documentElement.className).not.toContain("calc(4rem");
+    rerender(frameWith(0));
+    expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    expect(document.documentElement.className).toContain("calc(4rem");
   });
 });
