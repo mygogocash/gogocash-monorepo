@@ -25,7 +25,7 @@ Not for:
 - Info: about 5 seconds. It waits while the pointer or focus is inside it and resumes with the time left.
 - A failure that needs a decision (validation, refused, not found, conflict, a 5xx, no answer, session expired): until it is dismissed.
 - A wait the kit ends itself: a rate limit tries again when its countdown ends, offline tries again when the browser is back; then it closes. A wait held behind the three on screen still runs its retry off screen and then closes; one that gets a place first starts its countdown again there.
-- A button in a toast runs the page's handler, then closes the toast.
+- A button in a toast runs the page's handler, then closes the toast. "Report this problem" (the ReportProblem card, #5710 E3), under every error toast's words, is the exception: it opens its own panel, copies the report with the toast's subject as "What failed", and never closes the toast.
 - The same id again keeps the box and its buttons (focus inside stays) and draws the words anew, so they are read again; its wait or its 5 seconds start again.
 
 ## Anatomy and sizes

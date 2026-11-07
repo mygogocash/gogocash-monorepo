@@ -655,6 +655,34 @@ export function describeError(
   }
 }
 
+/** A correlation id's shape: letters, digits and `._:-`, 6 to 128 long. */
+const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{5,127}$/;
+
+export type ErrorFacts = {
+  /** The HTTP status, or null when no answer came. */
+  status: number | null;
+  /** The API's own error code (`OFFER_CHANGED`), or null when it sent none. */
+  code: string | null;
+  /** The answer's `x-request-id` (#5710 E2), or null when it carried none in that shape. */
+  requestId: string | null;
+};
+
+/**
+ * The plain facts of a failure for a problem report (#5710 E3), read from any
+ * of the three shapes `describeError` reads: the status, the API's code and
+ * the correlation id. Never the server's words or the body.
+ */
+export function errorFacts(error: unknown): ErrorFacts {
+  const answer = httpAnswer(error);
+  if (!answer) return { status: null, code: null, requestId: null };
+  const id = headerValue(answer.headers, "x-request-id")?.trim() ?? null;
+  return {
+    status: answer.status,
+    code: serverCode(answer),
+    requestId: id !== null && REQUEST_ID.test(id) ? id : null,
+  };
+}
+
 function noAnswerWords(
   op: ErrorOp,
   code: string,

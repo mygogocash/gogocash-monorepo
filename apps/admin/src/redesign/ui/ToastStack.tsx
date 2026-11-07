@@ -19,6 +19,7 @@ import {
 } from "./ErrorLine";
 import { describeError, type ErrorCase, type ErrorOp } from "./errorCases";
 import KeepFocus, { KEEP_FOCUS_TARGET, keepFocusItem } from "./KeepFocus";
+import ReportProblem from "./ReportProblem";
 
 /**
  * One toast. `info` is a short message about a background event ("Export
@@ -245,6 +246,13 @@ function ErrorToast({
           place="toast"
           after={onDismiss}
         />
+        {/* Its own panel: pressing it never closes the toast. */}
+        <ReportProblem
+          error={toast.error}
+          shown={shown}
+          op={toast.op}
+          subject={toast.subject}
+        />
       </span>
       <IconButton
         label="Close message"
@@ -334,7 +342,9 @@ function caseOf(toast: Extract<StackToast, { tone: "error" }>): ErrorCase {
  *   so; a held wait still runs its retry, then closes. Above the phone dock
  *   on a phone, top right under the frame's top bar on a desktop. No motion,
  *   in either colour scheme.
- * - An error toast names what failed (`subject`) above its case's words.
+ * - An error toast names what failed (`subject`) above its case's words, and
+ *   ends with "Report this problem" (`ReportProblem`, #5710 E3), which opens
+ *   its own panel and never closes the toast.
  * - Keep the toast objects in state: a new object is a new message.
  * - Both regions are `aria-atomic="false"`, so a new toast is read alone, not
  *   with every toast already there.
