@@ -2,9 +2,16 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { createConnection, Types } from 'mongoose';
-import { hashOtp } from 'src/common/otp-hash';
+import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
+import {
+  codeInEmail,
+  emailServiceWithFakeResend,
+  settleOnFakeClock,
+} from 'src/email/testing/fake-resend';
+import type { EmailService } from 'src/email/email.service';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE } from 'src/admin/two-person-approval';
@@ -122,6 +129,77 @@ describe('UserContactOtpService (#424)', () => {
       }),
     ).rejects.toThrow('resend down');
     expect(otpModel.deleteOne).toHaveBeenCalled();
+  });
+
+  /**
+   * #5722 slice 1.3b (#5747 review L3): Resend took the code email, but its
+   * answer did not come back inside the send's time limit. The member most
+   * likely has the email, so the code it carries must keep working.
+   */
+  describe('sendOtp > through the real EmailService and a fake Resend', () => {
+    const serviceSendingWith = (emailServiceForTest: EmailService) =>
+      new UserContactOtpService(
+        otpModel as never,
+        userModel as never,
+        emailServiceForTest,
+        notifications as never,
+        identityModel as never,
+        userService as never,
+      );
+
+    it('given Resend accepts the email and then times out > then the code is kept, still works, and the answer says to check the inbox', async () => {
+      const { emailService: real, requests } = emailServiceWithFakeResend(
+        'accepts-then-times-out',
+      );
+      const sender = serviceSendingWith(real);
+
+      const outcome = await settleOnFakeClock(() =>
+        sender.sendOtp({ userId, channel: 'email', target: 'a@b.co' }),
+      );
+
+      expect(requests.length).toBeGreaterThan(0);
+      expect(otpModel.deleteOne).not.toHaveBeenCalled();
+      const storedHash = (
+        otpModel.findOneAndUpdate.mock.calls[0][1] as {
+          $set: { otpHash: string };
+        }
+      ).$set.otpHash;
+      await expect(
+        verifyOtpHash(codeInEmail(requests[0]), storedHash),
+      ).resolves.toBe(true);
+      expect(outcome.error).toBeInstanceOf(ServiceUnavailableException);
+      expect((outcome.error as ServiceUnavailableException).getStatus()).toBe(
+        503,
+      );
+      expect((outcome.error as Error).message).toBe(
+        'We could not confirm that the code email was sent. Ask the member to check their inbox and spam folder: if it arrived, the code works for 10 minutes. If it has not arrived, send the code again shortly.',
+      );
+    });
+
+    it.each([
+      ['a 400 refusal', { statusCode: 400, name: 'validation_error' }],
+      ['a used-up quota', { statusCode: 429, name: 'daily_quota_exceeded' }],
+      ['a missing key', { statusCode: 401, name: 'missing_api_key' }],
+    ])(
+      'given %s (the email was certainly not sent) > then the code is deleted and the answer is the usual 503',
+      async (_label, refuses) => {
+        const { emailService: real } = emailServiceWithFakeResend({ refuses });
+        const sender = serviceSendingWith(real);
+
+        const outcome = await settleOnFakeClock(() =>
+          sender.sendOtp({ userId, channel: 'email', target: 'a@b.co' }),
+        );
+
+        expect(otpModel.deleteOne).toHaveBeenCalledWith({
+          userId: expect.anything(),
+          channel: 'email',
+          target: 'a@b.co',
+        });
+        expect((outcome.error as Error).message).toBe(
+          'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.',
+        );
+      },
+    );
   });
 
   it('sendOtp > given mobile channel > then returns a clear unavailable error (route exists)', async () => {
