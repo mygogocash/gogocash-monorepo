@@ -296,7 +296,7 @@ export const NOT_YET = "Not available yet";
  */
 export const WAITING = "Waiting on the server";
 /** Where board 1A draws a change the server sends nothing for yet. */
-export const CHANGE_WAITING = `Change · ${WAITING}`;
+const CHANGE_WAITING = `Change · ${WAITING}`;
 const NO_SALES = "No sales";
 const RIGHT_NOW = "Right now";
 /** Said where a change would be on All, which has no period before. */
