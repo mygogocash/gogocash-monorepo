@@ -504,8 +504,9 @@ export interface AdminV2ActivityQuery {
  * #5706 S17: the header the admin's in-page WebMCP client sends on every
  * request it makes through the admin's same-origin proxy. The API reads it
  * to write `via` on the read entry and, on the WebMCP read routes, to spend
- * the agent's per-admin budget of 20 calls a minute per route (#5706 L1;
- * any non-empty value is budgeted). It grants nothing: no role or country
+ * the agent's per-admin budget of 22 calls a minute per route (#5706 L1;
+ * any non-empty value is budgeted; a remote Admin MCP session spends the
+ * same budget without it). It grants nothing: no role or country
  * scope reads it, and the budget can only refuse. A page can send it too,
  * which only marks that page's own read as the agent's and spends that budget.
  */

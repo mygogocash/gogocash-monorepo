@@ -17,11 +17,17 @@ import { MissingOrdersService } from 'src/admin/missing-orders/missing-orders.se
 import { RolesGuard } from 'src/admin/roles.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import {
+  fakeMongoRateLimitStore,
+  laterTickMemoryStore,
+} from 'src/test-support/async-rate-limit-stores';
 import { RateLimitGuard } from './rate-limit.guard';
 import {
   MemoryRateLimitHitStore,
+  type RateLimitHitStore,
   setSharedRateLimitStore,
 } from './rate-limit.store';
+import { WEBMCP_CALLS_PER_TOOL_PER_MINUTE } from './webmcp-budget.guard';
 
 /**
  * #5706 L1: the browser agent's budget holds across tabs and page loads.
@@ -30,11 +36,15 @@ import {
  * `list_missing_orders` tool's route), RolesGuard, WebMcpBudgetGuard and
  * RateLimitGuard, behind the REAL global pipe and filter; only the claims
  * service, the activity model and the sign-in are stood in. The sign-in puts
- * `sub` and `role` on req.user as AuthAdminGuard does.
+ * `sub`, `role` and the token's `session_channel` on req.user as
+ * AuthAdminGuard does.
  */
 const PATH = '/admin/missing-orders';
 const CLIENT_IP = '203.0.113.41';
 const AGENT = { [ADMIN_AGENT_HEADER]: 'webmcp' };
+const BUDGET = WEBMCP_CALLS_PER_TOOL_PER_MINUTE;
+/** The route's own `@RateLimit`, per client, shared by the page and the agent. */
+const ROUTE_LIMIT = 60;
 
 function header(req: Request, name: string): string | undefined {
   const value = req.headers[name];
@@ -49,6 +59,7 @@ const signedIn = {
       email: 'ops@gogocash.co',
       username: 'Support One',
       role: header(req, 'x-test-role') ?? 'viewer',
+      session_channel: header(req, 'x-test-channel') ?? 'web',
     };
     return true;
   },
@@ -150,10 +161,10 @@ describe('GET /admin/missing-orders: the WebMCP budget holds across tabs (#5706 
     await h?.app.close();
   });
 
-  it('lets three tabs sending 20 calls each at once through 20 times in all; the other 40 are 429 from the agent budget', async () => {
-    const responses = await burst([h], 3, 20);
+  it(`lets three tabs sending ${BUDGET} calls each at once through ${BUDGET} times in all; the other ${BUDGET * 2} are 429 from the agent budget`, async () => {
+    const responses = await burst([h], 3, BUDGET);
 
-    expect(statuses(responses)).toEqual({ 200: 20, 429: 40 });
+    expect(statuses(responses)).toEqual({ 200: BUDGET, 429: BUDGET * 2 });
     for (const refused of responses.filter((r) => r.status === 429)) {
       expect(refused.body).toMatchObject({
         code: 'RATE_LIMITED',
@@ -161,11 +172,11 @@ describe('GET /admin/missing-orders: the WebMCP budget holds across tabs (#5706 
       });
       expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
     }
-    expect(h.claims.findAll).toHaveBeenCalledTimes(20);
+    expect(h.claims.findAll).toHaveBeenCalledTimes(BUDGET);
   });
 
   it('still refuses a tab opened after a page load in the same minute', async () => {
-    await burst([h], 1, 20);
+    await burst([h], 1, BUDGET);
 
     const reloaded = await tab(h);
 
@@ -173,14 +184,14 @@ describe('GET /admin/missing-orders: the WebMCP budget holds across tabs (#5706 
     expect(reloaded.body.bucket).toBe('webmcp-admin');
   });
 
-  it('never touches the page: after the agent is refused, the page still gets the 40 calls the shared limit has left', async () => {
-    const agent = await burst([h], 3, 20);
-    expect(statuses(agent)).toEqual({ 200: 20, 429: 40 });
+  it(`never touches the page: after the agent is refused, the page still gets the ${ROUTE_LIMIT - BUDGET} calls the shared limit has left`, async () => {
+    const agent = await burst([h], 3, BUDGET);
+    expect(statuses(agent)).toEqual({ 200: BUDGET, 429: BUDGET * 2 });
 
     // The route's own limit is 60 a minute per client, shared by the page
-    // and the agent (#5706 S17). The 40 refused agent calls spent none of it.
-    const page = await burst([h], 1, 40, {});
-    expect(statuses(page)).toEqual({ 200: 40 });
+    // and the agent (#5706 S17). The refused agent calls spent none of it.
+    const page = await burst([h], 1, ROUTE_LIMIT - BUDGET, {});
+    expect(statuses(page)).toEqual({ 200: ROUTE_LIMIT - BUDGET });
 
     const sixtyFirst = await tab(h, {});
     expect(sixtyFirst.status).toBe(429);
@@ -188,7 +199,7 @@ describe('GET /admin/missing-orders: the WebMCP budget holds across tabs (#5706 
   });
 
   it("keeps another admin's agent on its own budget", async () => {
-    await burst([h], 1, 20);
+    await burst([h], 1, BUDGET);
 
     const other = await tab(h, { ...AGENT, 'x-test-sub': 'admin-2' });
 
@@ -202,32 +213,64 @@ describe('GET /admin/missing-orders: the WebMCP budget holds across tabs (#5706 
     });
     expect(statuses(refused)).toEqual({ 403: 5 });
 
-    const allowed = await burst([h], 1, 20);
-    expect(statuses(allowed)).toEqual({ 200: 20 });
+    const allowed = await burst([h], 1, BUDGET);
+    expect(statuses(allowed)).toEqual({ 200: BUDGET });
+  });
+
+  it('budgets a remote Admin MCP session that sends no header, from its signed channel (#5706 review r1 L2)', async () => {
+    const mcp = { 'x-test-channel': 'mcp' };
+    const responses = await burst([h], 3, BUDGET, mcp);
+
+    expect(statuses(responses)).toEqual({ 200: BUDGET, 429: BUDGET * 2 });
+    for (const refused of responses.filter((r) => r.status === 429)) {
+      expect(refused.body.bucket).toBe('webmcp-admin');
+    }
+    // A web session's page read is still untouched.
+    expect((await tab(h, {})).status).toBe(200);
   });
 });
 
-describe('the WebMCP budget across API replicas (#5706 L1)', () => {
-  let replicas: Harness[] = [];
-  beforeAll(async () => {
-    // Production shares one Mongo budget between replicas
-    // (RateLimitSharedModule); a shared in-memory store stands in for it.
-    setSharedRateLimitStore(new MemoryRateLimitHitStore());
-    replicas = [await makeApp(), await makeApp()];
-  });
-  afterAll(async () => {
-    await Promise.all(replicas.map((replica) => replica.app.close()));
-    setSharedRateLimitStore(undefined);
-  });
+/**
+ * Production shares one Mongo budget between replicas (RateLimitSharedModule)
+ * and that store answers with a Promise (#5706 review r1 M1), so the same
+ * case runs on the in-memory store, on it answered a tick later, and on the
+ * production store class over a fake collection.
+ */
+describe.each<[string, () => RateLimitHitStore]>([
+  ['a shared in-memory store', () => new MemoryRateLimitHitStore()],
+  ['an async store answering a tick later', laterTickMemoryStore],
+  [
+    'the production MongoRateLimitHitStore over a fake collection',
+    fakeMongoRateLimitStore,
+  ],
+])(
+  'the WebMCP budget across API replicas on %s (#5706 L1)',
+  (_name, makeStore) => {
+    let replicas: Harness[] = [];
+    beforeAll(async () => {
+      setSharedRateLimitStore(makeStore());
+      replicas = [await makeApp(), await makeApp()];
+    });
+    afterAll(async () => {
+      await Promise.all(replicas.map((replica) => replica.app.close()));
+      setSharedRateLimitStore(undefined);
+    });
 
-  it('holds 20 in all when three tabs land on two replicas', async () => {
-    const responses = await burst(replicas, 3, 20);
+    it(`holds ${BUDGET} in all when three tabs land on two replicas`, async () => {
+      const responses = await burst(replicas, 3, BUDGET);
 
-    expect(statuses(responses)).toEqual({ 200: 20, 429: 40 });
-    const served = replicas.reduce(
-      (sum, replica) => sum + replica.claims.findAll.mock.calls.length,
-      0,
-    );
-    expect(served).toBe(20);
-  });
-});
+      expect(statuses(responses)).toEqual({ 200: BUDGET, 429: BUDGET * 2 });
+      for (const refused of responses.filter((r) => r.status === 429)) {
+        expect(refused.body).toMatchObject({
+          code: 'RATE_LIMITED',
+          bucket: 'webmcp-admin',
+        });
+      }
+      const served = replicas.reduce(
+        (sum, replica) => sum + replica.claims.findAll.mock.calls.length,
+        0,
+      );
+      expect(served).toBe(BUDGET);
+    });
+  },
+);

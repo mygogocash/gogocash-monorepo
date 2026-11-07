@@ -7,9 +7,13 @@
  * answer the operator's own page with a 429. Each tool may send about 20
  * calls to the API in any 60 seconds, and at most 2 calls run at once across
  * all tools. `toolRoleFloors.test.ts` pins the budget at no more than half of
- * each backing route's rate limit. This budget lives in one page load of one
- * tab; the API holds the same 20 per admin and per route across tabs, page
- * loads and replicas (`WebMcpBudgetGuard`, #5706 L1).
+ * each backing route's rate limit. This budget, and the cap of 2 at once,
+ * live in one page load of one tab, so N tabs can have 2N calls running at
+ * once. The API holds the minute budget per admin and per route across tabs,
+ * page loads and replicas (`WebMcpBudgetGuard`, #5706 L1): this page's 20
+ * plus 2 calls of headroom, because the page counts a call when it sends it
+ * and the API when it arrives (#5706 review r1 L3). That bounds the calls a
+ * minute, not how many run at once (#5706 review r1 L1).
  *
  * The minute counts sends: a call is charged when it gets its slot and goes
  * to the API, not when it is made. A call that must wait for a slot holds a

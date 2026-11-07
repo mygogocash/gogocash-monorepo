@@ -75,20 +75,41 @@ load alone never answers the page with a 429. A route with `RateLimitGuard`
 but no `@RateLimit` counts at the guard's default (20 a minute), which fails
 that check.
 
-That budget lives in one page load of one tab: in a probe, three tabs sent 60
-calls to `/user` in a minute. So the API holds the same budget per admin
-(#5706 L1): `WebMcpBudgetGuard` (`apps/api/src/auth/webmcp-budget.guard.ts`)
-sits on every backing route, after `AuthAdminGuard` and `RolesGuard` and before
-the route's own `RateLimitGuard`. A request that carries `x-admin-agent` (any
-non-empty value) spends one of its admin's 20 calls a minute for that route, in
-the store `RateLimitGuard` uses (Mongo in production, shared by every API
-replica), so it holds across tabs, page loads and replicas. The 21st is a 429
-`RATE_LIMITED` with bucket `webmcp-admin` and `Retry-After`, which the tool
-reports as `API 429`. A page read carries no header, passes at once and spends
-nothing, and a refused agent call never spends the page's share of the route's
-own limit. The guard only refuses: a role `RolesGuard` refuses never reaches
-it. `webmcp-budget.http.spec.ts` sends three tabs of 20 calls at once (20
-pass) and spreads them over two app instances sharing one store.
+That budget, and the cap of 2 at once, live in one page load of one tab: in a
+probe, three tabs sent 60 calls to `/user` in a minute. So the API holds a
+budget per admin (#5706 L1): `WebMcpBudgetGuard`
+(`apps/api/src/auth/webmcp-budget.guard.ts`) sits on every backing route, after
+`AuthAdminGuard` and `RolesGuard` and before the route's own `RateLimitGuard`.
+A request that carries `x-admin-agent` (any non-empty value), or comes from a
+remote [Admin MCP](./admin-mcp.md) session (the signed token's
+`session_channel: mcp`; that client sends no header, #5706 review r1 L2),
+spends one of its admin's 22 calls a minute for that route, in the store
+`RateLimitGuard` uses (Mongo in production, shared by every API replica), so it
+holds across tabs, page loads and replicas. All of an admin's agents share that
+budget. The 23rd is a 429 `RATE_LIMITED` with bucket `webmcp-admin` and
+`Retry-After`, which the tool reports as `API 429`. A page read carries no
+header, passes at once and spends nothing, and a refused agent call never
+spends the page's share of the route's own limit. The guard only refuses: a
+role `RolesGuard` refuses never reaches it.
+
+The API's 22 is the page's 20 plus 2 calls of headroom (#5706 review r1 L3).
+The page counts a call when it sends it and the API when it arrives, so with
+equal figures a call that arrived late could still be in the API's minute when
+the page's 21st call landed, and one tab that kept the page's budget got a
+429. `toolRoleFloors.test.ts` pins the API's figure above the page's by at
+most 2, and at no more than half of each limited backing route's limit.
+
+The API bounds calls a minute, not calls at once (#5706 review r1 L1): the cap
+of 2 at once holds per tab, so N tabs can have 2N calls running. The minute
+budget still bounds the total. A server-side cap on calls running at once is a
+follow-up.
+
+`webmcp-budget.http.spec.ts` sends three tabs of 22 calls at once (22 pass),
+and spreads them over two app instances sharing one store: in memory, the same
+store answering a tick later, and the production `MongoRateLimitHitStore` over
+a fake collection. Production's store answers with a Promise, so a spec that
+only meets the in-memory store (which answers at once) never runs the guard's
+production branch (#5706 review r1 M1).
 
 ## Attribution: "via browser agent"
 

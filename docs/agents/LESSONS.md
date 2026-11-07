@@ -609,6 +609,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-07 — Run a rate-limit guard's spec on an async store too
+- Lesson: A guard that calls `rateLimitStoreFor(...).tryConsume` must also be tested with a store that answers a tick later (`laterTickMemoryStore`), and with the production `MongoRateLimitHitStore` over a fake collection (`fakeMongoRateLimitStore`). Both are in `src/test-support/async-rate-limit-stores.ts`.
+- Why: `MemoryRateLimitHitStore` answers at once, but production's Mongo store answers with a Promise. So the guard's `isThenable` branch is the one that refuses in production. A mutant that made that branch let every call through passed all 80 WebMCP budget and rate-limit tests. A `RateLimitGuard` mutant that skipped the second bucket (the client ceiling after a member's or login subject's bucket) on the async path passed in the same way.
+- Source: #5706 (review round 1, M1)
+
 ### 2026-11-07 — Test a redaction allowlist with a row copied from the route's real projection
 - Lesson: When a tool or export keeps only allowlisted fields of an API row, build its test fixture from the route's own `$project` or schema field names (`conversion_status`, `datetime_conversion`, `amount_total`), not from the names the redactor expects.
 - Why: The Admin MCP conversion redactor read `status`, `amount` and `createdAt`, and the withdrawal one `amount`, fields those rows never carry, so every conversion reached the agent with no status, amount or date and every withdrawal with no amount, while fixtures written with the same wrong names kept the tests green.

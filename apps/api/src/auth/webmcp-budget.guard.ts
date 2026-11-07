@@ -10,6 +10,7 @@ import { Reflector } from '@nestjs/core';
 
 import { ADMIN_AGENT_HEADER } from '@gogocash/contracts';
 
+import { ADMIN_MCP_SESSION_CHANNEL } from 'src/admin/session/admin-session.service';
 import { throwRateLimited } from './rate-limit.guard';
 import {
   isThenable,
@@ -18,14 +19,20 @@ import {
 } from './rate-limit.store';
 
 /**
- * #5706 L1: the calls one admin's browser agent may make to one read route
- * in any 60 seconds. It is the in-page WebMCP budget's figure
- * (`apps/admin/src/lib/webmcp/callBudget.ts`, pinned equal by the admin's
- * `toolRoleFloors.test.ts`), held here so it holds across tabs, page loads
- * and API replicas: the in-page budget lives in one page load of one tab,
- * and three tabs sent 60 calls to `/user` in a minute.
+ * #5706 L1: the calls one admin's agents may make to one read route in any
+ * 60 seconds, held here so it holds across tabs, page loads and API
+ * replicas: the in-page budget lives in one page load of one tab, and three
+ * tabs sent 60 calls to `/user` in a minute.
+ *
+ * It is the in-page WebMCP budget's 20 (`apps/admin/src/lib/webmcp/callBudget.ts`)
+ * plus 2 calls of headroom (#5706 review r1 L3). The page counts a call when
+ * it sends it and the API when it arrives, so with equal figures a call that
+ * arrived late was still in the API's minute when the page's 21st call
+ * landed, and one tab that kept the page's budget got a 429. The admin's
+ * `toolRoleFloors.test.ts` pins it above the page's figure by at most 2, and
+ * at no more than half of each backing route's own limit.
  */
-export const WEBMCP_CALLS_PER_TOOL_PER_MINUTE = 20;
+export const WEBMCP_CALLS_PER_TOOL_PER_MINUTE = 22;
 
 const WINDOW_MS = 60_000;
 
@@ -35,7 +42,7 @@ const WEBMCP_BUCKET = 'webmcp-admin';
 type BudgetRequest = {
   route?: { path?: string };
   headers?: Record<string, string | string[] | undefined>;
-  user?: { sub?: unknown };
+  user?: { sub?: unknown; session_channel?: unknown };
 };
 
 /**
@@ -48,6 +55,20 @@ function namesAnAgent(headers: BudgetRequest['headers']): boolean {
   const value = headers?.[ADMIN_AGENT_HEADER];
   const first = Array.isArray(value) ? value[0] : value;
   return typeof first === 'string' && first.trim() !== '';
+}
+
+/**
+ * True when the request comes from an agent: one that names itself with
+ * `x-admin-agent`, or a remote Admin MCP session (#5706 review r1 L2). That
+ * session sends no header; its channel is the signed token's
+ * `session_channel`, which AuthAdminGuard checked and put on `req.user`, so
+ * the client cannot talk its way out of the budget.
+ */
+function isAgentRequest(req: BudgetRequest): boolean {
+  return (
+    namesAnAgent(req.headers) ||
+    req.user?.session_channel === ADMIN_MCP_SESSION_CHANNEL
+  );
 }
 
 /**
@@ -67,14 +88,18 @@ function adminKey(user: BudgetRequest['user']): string {
  * route behind a WebMCP read tool, after AuthAdminGuard and RolesGuard and
  * before the route's own RateLimitGuard (`webmcp-budget.routes.spec.ts`).
  *
- * - A request without `x-admin-agent` is a page read. It passes at once and
- *   spends nothing, so the operator's page never meets this budget.
+ * - An agent request is one with `x-admin-agent` or from a remote Admin MCP
+ *   session (`isAgentRequest`). Any other request is a page read: it passes
+ *   at once and spends nothing, so the operator's page never meets this
+ *   budget.
  * - An agent request spends one call of its admin's budget for that route
- *   (one tool), 20 in any 60 seconds, in the store RateLimitGuard uses: Mongo
- *   in production, so every API replica shares it. The 21st is refused with
- *   429 `RATE_LIMITED`, bucket `webmcp-admin` and `Retry-After`, before the
- *   route's own limit, so a refused agent call spends none of the page's
- *   share of it.
+ *   (one tool), 22 in any 60 seconds, shared by all of that admin's agents,
+ *   in the store RateLimitGuard uses: Mongo in production, so every API
+ *   replica shares it. The 23rd is refused with 429 `RATE_LIMITED`, bucket
+ *   `webmcp-admin` and `Retry-After`, before the route's own limit, so a
+ *   refused agent call spends none of the page's share of it.
+ * - It bounds calls per minute, not calls at once: the in-page cap of 2 at
+ *   once holds per tab (#5706 review r1 L1).
  * - It grants nothing. It returns true or refuses; it never changes the
  *   request, the admin, their role or their country scope, and a role that
  *   RolesGuard refuses never reaches it.
@@ -87,7 +112,7 @@ export class WebMcpBudgetGuard implements CanActivate {
 
   canActivate(context: ExecutionContext): boolean | Promise<boolean> {
     const req = context.switchToHttp().getRequest<BudgetRequest>();
-    if (!namesAnAgent(req.headers)) return true;
+    if (!isAgentRequest(req)) return true;
 
     // Local E2E only, as RateLimitGuard: never honoured in production.
     if (
