@@ -116,6 +116,8 @@ vi.mock("./conversionListModel", async (importOriginal) => {
   };
 });
 
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import ConversionListsPage from "./ConversionListsPage";
 
 const MEMBER_A = "66f1c2a9e4b07d3a1c5e8f20";
@@ -1985,5 +1987,37 @@ describe("permissions", () => {
         all.length,
       );
     }
+  });
+});
+
+describe("Conversion lists: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each conversion is a card headed by its ID, with its status beside the heading, shop, member, order and commission as its facts, and View in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Conversions" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Conversions")).toEqual([
+      "Conversion 600100",
+      "Conversion 600101",
+    ]);
+    const first = cardParts(
+      cardNamed(container, "Conversions", "Conversion 600100"),
+    );
+    // No h2 sits between the page's h1 and the list, so the cards are h2.
+    expect(first.level).toBe(2);
+    expect(first.status?.textContent).toMatch(/\S/);
+    expect(first.facts).toEqual(["Shop", "Member", "Order", "Commission"]);
+    // When is not a card fact, so it sits under More details.
+    expect(first.more).toEqual(["When"]);
+    expect(first.action("View conversion 600100")).toBeTruthy();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await table()).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Conversions" })).toBeNull();
   });
 });

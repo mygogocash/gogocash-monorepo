@@ -61,6 +61,8 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { formatDateTimeLine } from "../format";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import WithdrawPage from "./WithdrawPage";
 import {
   approvedBank,
@@ -639,5 +641,43 @@ describe("WithdrawPage: the side panel", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByTestId("detail-panel-dock")).toBeNull();
+  });
+});
+
+describe("WithdrawPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each request is a card with its status beside the heading, member, transfer, pay-to and created as its facts, and Review in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "All requests" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "All requests")).toEqual([
+      "Withdrawal request from somchai.p, w-pending",
+      "Withdrawal request from nicha.w, w-awaiting",
+      expect.stringMatching(/^Withdrawal request from .*, w-approved/),
+    ]);
+    const card = cardParts(
+      cardNamed(
+        container,
+        "All requests",
+        "Withdrawal request from somchai.p, w-pending",
+      ),
+    );
+    // Under the view's h2 title.
+    expect(card.level).toBe(3);
+    expect(card.status?.textContent).toMatch(/\S/);
+    expect(card.facts).toEqual(["Member", "Transfer", "Pay to", "Created"]);
+    expect(card.fact("Pay to").textContent).toContain("Kasikorn Bank");
+    // Market is not a card fact, so it sits under More details.
+    expect(card.more).toEqual(["Market"]);
+    expect(card.action("Review request from somchai.p")).toBeTruthy();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await screen.findByRole("table")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "All requests" })).toBeNull();
   });
 });

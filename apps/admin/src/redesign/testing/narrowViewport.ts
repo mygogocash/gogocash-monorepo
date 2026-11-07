@@ -46,3 +46,53 @@ export function stubViewportWidth(width: number): Viewport {
 
 /** The phone width the width harness measures first. */
 export const PHONE_WIDTH = 390;
+
+/** Unset: no stub in place. `undefined` inside: there was no matchMedia. */
+let saved: { descriptor: PropertyDescriptor | undefined } | null = null;
+
+/**
+ * The same `(min-width: Npx)` answer, for a test that must not touch any
+ * other global (#5707 S12, PR #5762 review round 1, L3): call
+ * `stubPhoneWidth(390)` in the test and `unstubPhoneWidth()` in
+ * `afterEach`, which restores `matchMedia` only, so a global the test file
+ * stubbed itself stays stubbed. Any other query reads "no match".
+ */
+export function stubPhoneWidth(width: number): void {
+  if (saved === null) {
+    saved = {
+      descriptor: Object.getOwnPropertyDescriptor(globalThis, "matchMedia"),
+    };
+  }
+  // happy-dom has no layout, so the table's one media query is answered
+  // here; any other query reads "no match".
+  const matchMedia = (media: string) => {
+    const found = /^\(min-width: (\d+)px\)$/.exec(media);
+    return {
+      media,
+      matches: found ? width >= Number(found[1]) : false,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    };
+  };
+  Object.defineProperty(globalThis, "matchMedia", {
+    value: matchMedia,
+    writable: true,
+    configurable: true,
+    enumerable: true,
+  });
+}
+
+export function unstubPhoneWidth(): void {
+  if (saved === null) return;
+  const { descriptor } = saved;
+  saved = null;
+  if (descriptor) {
+    Object.defineProperty(globalThis, "matchMedia", descriptor);
+  } else {
+    Reflect.deleteProperty(globalThis, "matchMedia");
+  }
+}

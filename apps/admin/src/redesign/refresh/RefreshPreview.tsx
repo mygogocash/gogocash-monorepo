@@ -4,7 +4,11 @@ import type { PartnerRefreshSummary } from "@/lib/api/moneyOperationsApi";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import { FrameIcon } from "../frame/frameIcons";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -58,6 +62,22 @@ const COLUMNS: readonly DataTableColumn<ChangeRow>[] = [
       ),
   },
 ];
+
+/**
+ * Below 768px a change is a card (#5707 S12): headed by the move in words
+ * ("Pending to Approved"), with its pill beside the heading and the number of
+ * conversions and the commission under it. Read only, so no action.
+ */
+const CHANGE_STACKED: DataTableStacked<ChangeRow> = {
+  title: (row) => {
+    const from = statusWords(row.from).label;
+    return row.to === null
+      ? `${from}, not stored yet`
+      : `${from} to ${statusWords(row.to).label}`;
+  },
+  status: "change",
+  facts: ["count", "money"],
+};
 
 /**
  * "Pending > Approved" as two pills, and a row not stored yet as "New >
@@ -159,6 +179,7 @@ export default function RefreshPreview({ summary, readAt }: Props) {
           rowKey={(row) => row.key}
           minWidth={560}
           density="compact"
+          stacked={CHANGE_STACKED}
         />
       ) : null}
       <QuietLine summary={summary} />
