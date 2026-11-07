@@ -180,6 +180,13 @@ const BACKING_ROUTES: Record<
     controller: "@Controller('admin/activity')",
     get: "@Get()",
   },
+  // #5708 S18 slice 1.
+  get_dashboard_numbers: {
+    request: "`/admin/dashboard/numbers?",
+    file: "admin/dashboard/dashboard.controller.ts",
+    controller: "@Controller('admin/dashboard')",
+    get: "@Get('numbers')",
+  },
 };
 
 function count(text: string, needle: string): number {
@@ -457,6 +464,8 @@ describe("the WebMCP call budget leaves the page at least half of each route's r
       search_users: 60,
       list_withdrawals: 60,
       list_missing_orders: 60,
+      // #5708 S18 slice 1.
+      get_dashboard_numbers: 60,
     });
   });
 });
