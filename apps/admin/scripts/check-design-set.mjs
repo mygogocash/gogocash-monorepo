@@ -421,7 +421,8 @@ if (updating) {
       `across ${entries.length} fingerprint(s)` +
       (from === null ? "." : `, from ${from} to ${total}.`),
   );
-  if (total < ceiling.max) console.log(ratchetNote({ ceiling: ceiling.max, total }));
+  if (total < ceiling.max)
+    console.log(ratchetNote({ ceiling: ceiling.max, total }));
   process.exit(0);
 }
 

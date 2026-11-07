@@ -318,9 +318,10 @@ describe("check-design-set --update-baseline growth refusal", () => {
     gitOk(root, "checkout", "-q", "main");
     gitOk(root, "merge", "-q", "--no-ff", "--no-edit", "grow-1");
     const second = git(root, "merge", "-q", "--no-ff", "--no-edit", "grow-2");
-    expect(second.status, "identical ceiling lines would merge over the cap").not.toBe(
-      0,
-    );
+    expect(
+      second.status,
+      "identical ceiling lines would merge over the cap",
+    ).not.toBe(0);
     expect(gitOk(root, "diff", "--name-only", "--diff-filter=U")).toContain(
       "policy.json",
     );
@@ -333,10 +334,7 @@ describe("check-design-set --update-baseline growth refusal", () => {
     const raw = policy.ceilings["design-set"];
     const max = typeof raw === "object" ? raw.max : raw;
     expect(Number.isInteger(max)).toBe(true);
-    const committed = resolve(
-      adminRoot,
-      "scripts/design-set-baseline.json",
-    );
+    const committed = resolve(adminRoot, "scripts/design-set-baseline.json");
     expect(totalOf(committed)).toBeLessThanOrEqual(max as number);
   });
 });
