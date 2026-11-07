@@ -341,6 +341,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: #5696 caught the shop reads per row, but the one username read still failed page 17's whole list, and with the `deeplinks` or `offers` read down each of up to 500 rows retried its own shop and logged its own warning.
 - Source: #5185 (#5696 review L1, L4)
 
+### 2026-11-07 — A clear keyed on the account's current address misses a proof that comes before the address is stored
+- Lesson: When a correct code lifts a mark on an address, lift it in the write that stores the proven address too (here the email change and link writes), not only where the code is checked; a clear that filters on the account's current address finds nothing while the account still holds the old one.
+- Why: In #5815 the verify-otp clear ran during an email change back to an address that had bounced, while the account still held the other address; the change then reinstated the old fingerprint, and every notice to the proven address, the security alert about the change among them, was skipped.
+- Source: #5724 (#5815 review round 1, M1)
+
 ### 2026-11-07 — A per-address mark stores the address's fingerprint and is compared at send time
 - Lesson: When a mark belongs to an address rather than a member (a bounce, a complaint), store a sha256 of the trimmed, lower-cased address beside it and apply the mark only while the member's current address has that fingerprint; write it with a compare-and-set on the address just read, and keep a clear time so a late event about an earlier email cannot mark it again.
 - Why: A member-level flag would keep suppressing after the member changes address by any of the many paths that write `email` (own change, admin save, sign-in fill), and hooking every writer to clear it is the kind of rule one new path forgets.

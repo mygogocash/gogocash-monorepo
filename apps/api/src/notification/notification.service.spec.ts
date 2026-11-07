@@ -784,6 +784,69 @@ describe('NotificationService.dispatch > an undeliverable address (#5724 slice 3
     expect(logged.join('\n')).not.toContain(ADDRESS);
   });
 
+  describe('the read switch EMAIL_UNDELIVERABLE_SKIP_ENABLED (#5724 review round 1, L1)', () => {
+    const saved = process.env.EMAIL_UNDELIVERABLE_SKIP_ENABLED;
+    afterEach(() => {
+      if (saved === undefined) {
+        delete process.env.EMAIL_UNDELIVERABLE_SKIP_ENABLED;
+      } else {
+        process.env.EMAIL_UNDELIVERABLE_SKIP_ENABLED = saved;
+      }
+    });
+
+    it('given it is 0 > then a marked address is sent to again, with no skip row, and the mark is not read as a refusal', async () => {
+      process.env.EMAIL_UNDELIVERABLE_SKIP_ENABLED = '0';
+      const h = await buildHarness({ user: markedMember() });
+
+      const result = await h.service.dispatch({
+        userId: USER_ID,
+        event: 'withdrawal.paid',
+        occurrenceId: 'withdraw-1',
+      });
+
+      expect(result.status).toBe('sent');
+      expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
+      expect(h.emailService.sendEmail.mock.calls[0][0].to).toBe(ADDRESS);
+      expect(claimsFor(h.deliveryModel.create, 'email')).toEqual([
+        expect.objectContaining({
+          idempotency_key: 'withdrawal.paid:email:withdraw-1',
+          status: 'claimed',
+        }),
+      ]);
+    });
+
+    it('given it is 0 > then an alwaysSend security notice to a marked address sends too', async () => {
+      process.env.EMAIL_UNDELIVERABLE_SKIP_ENABLED = '0';
+      const h = await buildHarness({ user: markedMember(), preference: null });
+
+      const result = await h.service.dispatch({
+        userId: USER_ID,
+        event: 'withdrawal.payout_details_requested',
+        occurrenceId: 'withdraw-1:2026-11-16T03:10:00.000Z',
+      });
+
+      expect(result.status).toBe('sent');
+      expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['1', 'false', 'off', ''])(
+      'given it is %p > then the mark still applies',
+      async (value) => {
+        process.env.EMAIL_UNDELIVERABLE_SKIP_ENABLED = value;
+        const h = await buildHarness({ user: markedMember() });
+
+        await expect(
+          h.service.dispatch({
+            userId: USER_ID,
+            event: 'withdrawal.paid',
+            occurrenceId: 'withdraw-1',
+          }),
+        ).resolves.toEqual({ status: 'skipped_undeliverable' });
+        expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it('PIN: the ledger schema declares the skip fields, or Mongoose would strip them', () => {
     expect(NotificationDeliverySchema.path('skip_reason')).toBeDefined();
     expect(

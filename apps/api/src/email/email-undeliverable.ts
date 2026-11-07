@@ -16,10 +16,22 @@ import type { User } from '../user/schemas/user.schema';
  * The mark is per address, not per member. The fingerprint is compared with
  * the address the member has at send time, so once the address changes, by
  * any path (the member's own change, an admin contact save, a sign-in that
- * fills it), notices send again. A correct code to the address (POST
- * /auth/email/verify-otp) proves it receives mail and clears the mark;
+ * fills it), notices send again. A correct code to the address proves it
+ * receives mail and lifts the mark, in two places:
+ * - POST /auth/email/verify-otp clears a mark on the address the account
+ *   holds now ({@link clearEmailUndeliverable});
+ * - the two writers that store a code-proven address, the email change
+ *   (`UserService.replaceVerifiedEmail`) and the email link
+ *   (`UserService.claimVerifiedEmail`), lift any mark in the same write
+ *   ({@link UNDELIVERABLE_MARK_UNSET}). Their code runs before the address is
+ *   on the account, so the verify-otp clear cannot find it: without this, a
+ *   member changing back to an address that bounced before would keep its
+ *   old mark (#5724 review round 1, M1).
  * `email_undeliverable_cleared_at` then keeps a late event about an email sent
  * before that proof from marking it again.
+ *
+ * `EMAIL_UNDELIVERABLE_SKIP_ENABLED=0` stops marks already written from
+ * holding notices back, without a deploy ({@link undeliverableSkipEnabled}).
  *
  * Nothing here logs, stores or returns an address. The fingerprint is a
  * sha256 of the trimmed, lower-cased address, kept on the same document as
@@ -90,6 +102,32 @@ export function activeUndeliverableMark(
   return { at: user.email_undeliverable_at, reason };
 }
 
+/**
+ * The brake for marks already written (#5724 review round 1, L1). Fail-open:
+ * only `0` (surrounding spaces ignored) turns the skip off, so notices send to
+ * marked addresses again; the marks stay on the documents. Unset and every
+ * other value keep the skip on. Read on every send, never at module load.
+ * Turning `RESEND_WEBHOOK_ENABLED` off is the other half: it stops new marks.
+ */
+const EMAIL_UNDELIVERABLE_SKIP_ENABLED_ENV = 'EMAIL_UNDELIVERABLE_SKIP_ENABLED';
+
+export function undeliverableSkipEnabled(
+  env: NodeJS.Dict<string> = process.env,
+): boolean {
+  return env[EMAIL_UNDELIVERABLE_SKIP_ENABLED_ENV]?.trim() !== '0';
+}
+
+/**
+ * The `$unset` that lifts a mark. Used with `$set:
+ * { email_undeliverable_cleared_at: <the proof time> }` by every write that
+ * rests on a correct code to the address.
+ */
+export const UNDELIVERABLE_MARK_UNSET = Object.freeze({
+  email_undeliverable_at: '',
+  email_undeliverable_reason: '',
+  email_undeliverable_fingerprint: '',
+} as const);
+
 export type MarkUndeliverableOutcome =
   'marked' | 'unchanged' | 'not_current_address';
 
@@ -154,6 +192,10 @@ export async function markEmailUndeliverable(
  * mail. Found through the `email` index (the address as typed and
  * lower-cased, the way every writer stores it) and the fingerprint, so only
  * a mark naming that address is touched. Returns how many were cleared.
+ *
+ * It finds only an account that holds the address now. A code that comes
+ * before the address is stored (an email change or link) is covered by the
+ * writer that stores it, which lifts the mark itself.
  */
 export async function clearEmailUndeliverable(
   users: Model<User>,
@@ -170,11 +212,7 @@ export async function clearEmailUndeliverable(
     },
     {
       $set: { email_undeliverable_cleared_at: now },
-      $unset: {
-        email_undeliverable_at: '',
-        email_undeliverable_reason: '',
-        email_undeliverable_fingerprint: '',
-      },
+      $unset: { ...UNDELIVERABLE_MARK_UNSET },
     },
   );
   return result.modifiedCount;

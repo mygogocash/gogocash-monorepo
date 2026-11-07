@@ -7,6 +7,7 @@ import {
   emailAddressFingerprint,
   markEmailUndeliverable,
   undeliverableReasonOf,
+  undeliverableSkipEnabled,
 } from './email-undeliverable';
 
 /**
@@ -295,5 +296,48 @@ describe('clearEmailUndeliverable', () => {
       clearEmailUndeliverable(users as never, '  ', now),
     ).resolves.toBe(0);
     expect(users.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #5724 review round 1, L1: marks already written need a brake that does not
+ * wait for a deploy or a hand-written database unset. Fail-open: only `0`
+ * turns the skip off; unset and every other value keep it on.
+ */
+describe('undeliverableSkipEnabled (EMAIL_UNDELIVERABLE_SKIP_ENABLED)', () => {
+  it('is on when the variable is unset', () => {
+    expect(undeliverableSkipEnabled({})).toBe(true);
+  });
+
+  it('is off only for 0, surrounding spaces ignored', () => {
+    for (const value of ['0', ' 0', '0 ', ' 0 ']) {
+      expect(
+        undeliverableSkipEnabled({ EMAIL_UNDELIVERABLE_SKIP_ENABLED: value }),
+      ).toBe(false);
+    }
+  });
+
+  it('stays on for any other value, so a typo never turns it off', () => {
+    for (const value of ['', '1', 'true', 'false', 'off', 'no', '00', 'O']) {
+      expect(
+        undeliverableSkipEnabled({ EMAIL_UNDELIVERABLE_SKIP_ENABLED: value }),
+      ).toBe(true);
+    }
+  });
+
+  it('reads process.env on every call, never at module load', () => {
+    const saved = process.env.EMAIL_UNDELIVERABLE_SKIP_ENABLED;
+    try {
+      process.env.EMAIL_UNDELIVERABLE_SKIP_ENABLED = '0';
+      expect(undeliverableSkipEnabled()).toBe(false);
+      delete process.env.EMAIL_UNDELIVERABLE_SKIP_ENABLED;
+      expect(undeliverableSkipEnabled()).toBe(true);
+    } finally {
+      if (saved === undefined) {
+        delete process.env.EMAIL_UNDELIVERABLE_SKIP_ENABLED;
+      } else {
+        process.env.EMAIL_UNDELIVERABLE_SKIP_ENABLED = saved;
+      }
+    }
   });
 });

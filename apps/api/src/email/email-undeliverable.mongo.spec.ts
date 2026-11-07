@@ -82,6 +82,23 @@ describeLocalMongo(
         ) => Promise<number>
       ).call({ userModel: users }, address, now);
 
+    // The two writers that store a code-proven address (#5724 review round 1,
+    // M1), called on a stand-in `this` with the real model.
+    const replaceVerifiedEmail = (...args: unknown[]) =>
+      (
+        UserService.prototype.replaceVerifiedEmail as unknown as (
+          this: unknown,
+          ...rest: unknown[]
+        ) => Promise<unknown>
+      ).call({ userModel: users }, ...args);
+    const claimVerifiedEmail = (...args: unknown[]) =>
+      (
+        UserService.prototype.claimVerifiedEmail as unknown as (
+          this: unknown,
+          ...rest: unknown[]
+        ) => Promise<unknown>
+      ).call({ userModel: users }, ...args);
+
     /** A member email Resend took, with the id its events will carry. */
     const sentEmail = (emailId: string, sentAt: Date, occurrence = emailId) =>
       deliveries.create({
@@ -418,6 +435,111 @@ describeLocalMongo(
       expect(await users.findById(other._id).lean()).toMatchObject({
         email_undeliverable_fingerprint: otherFingerprint,
       });
+    });
+
+    // #5724 review round 1, M1: the code to X (verify-otp) runs while the
+    // account still holds Y, so its clear finds nothing; the change itself
+    // must lift the old mark, or every notice to X, the security alert about
+    // this very change among them, is skipped.
+    it('changing back to an address that bounced before (X to Y to X) lifts its mark; security.email_changed and later notices send', async () => {
+      const OTHER = 'other.address@example.com';
+      await hardBounce('11111111-1111-4111-8111-111111111111', 'svix-1');
+      expect(await member()).toMatchObject({
+        email_undeliverable_fingerprint: FINGERPRINT,
+      });
+
+      await expect(
+        replaceVerifiedEmail(
+          memberId,
+          FIXTURE_ADDRESS,
+          OTHER,
+          undefined,
+          undefined,
+          new Date('2026-11-07T02:10:00.000Z'),
+        ),
+      ).resolves.toMatchObject({ email: OTHER });
+      // Step 3 of the change back: verify-otp for X while the account holds Y.
+      await expect(
+        clear(FIXTURE_ADDRESS, new Date('2026-11-07T03:00:00.000Z')),
+      ).resolves.toBe(0);
+      const changedBackAt = new Date('2026-11-07T03:00:30.000Z');
+      await expect(
+        replaceVerifiedEmail(
+          memberId,
+          OTHER,
+          FIXTURE_ADDRESS,
+          undefined,
+          undefined,
+          changedBackAt,
+        ),
+      ).resolves.toMatchObject({ email: FIXTURE_ADDRESS });
+
+      const after = await member();
+      expect(after).toMatchObject({
+        email: FIXTURE_ADDRESS,
+        email_undeliverable_cleared_at: changedBackAt,
+      });
+      expect(after).not.toHaveProperty('email_undeliverable_at');
+      expect(after).not.toHaveProperty('email_undeliverable_reason');
+      expect(after).not.toHaveProperty('email_undeliverable_fingerprint');
+
+      await expect(
+        notifications.dispatch({
+          userId: memberId.toHexString(),
+          event: 'security.email_changed',
+          occurrenceId: 'change-back',
+          vars: { occurredAt: '2026-11-07T03:00:30.000Z' },
+        }),
+      ).resolves.toEqual({ status: 'sent' });
+      await expect(notify('w2')).resolves.toEqual({ status: 'sent' });
+      expect(sendEmail).toHaveBeenCalledTimes(2);
+      expect(sendEmail.mock.calls.map(([message]) => message.to)).toEqual([
+        FIXTURE_ADDRESS,
+        FIXTURE_ADDRESS,
+      ]);
+
+      // A late complaint about an email sent to X before the change back
+      // does not mark it again.
+      await sentEmail(
+        '44444444-4444-4444-8444-444444444444',
+        new Date('2026-11-07T01:50:00.000Z'),
+      );
+      await deliver(
+        'email.complained',
+        '44444444-4444-4444-8444-444444444444',
+        'svix-late-x',
+      );
+      expect(await member()).not.toHaveProperty('email_undeliverable_at');
+    });
+
+    it('linking an address marked earlier with a code (link/email-password) lifts its mark, and notices send', async () => {
+      await hardBounce('11111111-1111-4111-8111-111111111111', 'svix-1');
+      // The account lost the address since (an admin contact save, say); the
+      // mark naming it stayed.
+      await users.updateOne(
+        { _id: memberId },
+        { $unset: { email: '' }, $set: { email_verified: false } },
+      );
+      // verify-otp for the address runs before the link stores it.
+      await expect(
+        clear(FIXTURE_ADDRESS, new Date('2026-11-07T03:00:00.000Z')),
+      ).resolves.toBe(0);
+      const linkedAt = new Date('2026-11-07T03:00:30.000Z');
+
+      await expect(
+        claimVerifiedEmail(memberId, FIXTURE_ADDRESS, undefined, linkedAt),
+      ).resolves.toMatchObject({ email: FIXTURE_ADDRESS });
+
+      const after = await member();
+      expect(after).toMatchObject({
+        email: FIXTURE_ADDRESS,
+        email_verified: true,
+        email_undeliverable_cleared_at: linkedAt,
+      });
+      expect(after).not.toHaveProperty('email_undeliverable_at');
+      expect(after).not.toHaveProperty('email_undeliverable_fingerprint');
+      await expect(notify('w-link')).resolves.toEqual({ status: 'sent' });
+      expect(sendEmail).toHaveBeenCalledTimes(1);
     });
 
     it('the mark write is a compare-and-set on the address: a change that lands between the read and the write wins', async () => {

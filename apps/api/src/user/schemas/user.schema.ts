@@ -356,8 +356,10 @@ export class User {
    * Resend reported a hard bounce or a complaint for an email to it. Member
    * notices skip it (`skipped_undeliverable`) while the member still has the
    * address `email_undeliverable_fingerprint` names. Written only by the
-   * Resend webhook; see `src/email/email-undeliverable.ts`. No index: it is
-   * read on the member's own document and cleared through `email_1`.
+   * Resend webhook; see `src/email/email-undeliverable.ts`. Lifted by a
+   * correct code: POST /auth/email/verify-otp (through `email_1`), and the
+   * email change and link writes that store a proven address. No index: it
+   * is read on the member's own document.
    */
   @Prop({ type: Date, required: false })
   email_undeliverable_at?: Date;
@@ -375,8 +377,10 @@ export class User {
   email_undeliverable_fingerprint?: string;
 
   /**
-   * When a correct code to the address last cleared the mark. An event about
-   * an email sent before this does not mark the address again.
+   * When a correct code last lifted the mark: verify-otp on the address the
+   * account holds, or the email change or link that stored a proven address
+   * (stamped on every such write, mark or not). An event about an email sent
+   * before this does not mark the address again.
    */
   @Prop({ type: Date, required: false })
   email_undeliverable_cleared_at?: Date;

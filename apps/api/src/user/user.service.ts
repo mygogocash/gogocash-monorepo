@@ -107,7 +107,10 @@ import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.s
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
 import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
-import { clearEmailUndeliverable as clearUndeliverableMark } from 'src/email/email-undeliverable';
+import {
+  UNDELIVERABLE_MARK_UNSET,
+  clearEmailUndeliverable as clearUndeliverableMark,
+} from 'src/email/email-undeliverable';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
@@ -1456,6 +1459,12 @@ export class UserService {
    * `now` stamps `email_linked_at` (#3670): this path needs only the session,
    * so the email and password login it attaches wait 7 days before they can
    * prove a first phone.
+   *
+   * #5724 review round 1, M1: the address was just proven by a code, so the
+   * same write lifts any undeliverable mark and stamps
+   * `email_undeliverable_cleared_at` with `now`. The code (POST
+   * /auth/email/verify-otp) ran before the address was on this account, so
+   * the clear there could not find a mark naming it.
    */
   async claimVerifiedEmail(
     id: Types.ObjectId | string,
@@ -1479,7 +1488,9 @@ export class UserService {
             email_verified: true,
             email_linked_at: now,
             ...(passwordId ? { id_password: passwordId } : {}),
+            email_undeliverable_cleared_at: now,
           },
+          $unset: { ...UNDELIVERABLE_MARK_UNSET },
         },
         { returnDocument: 'after', runValidators: true },
       );
@@ -1515,6 +1526,16 @@ export class UserService {
    * `endSessionsAt` (#4430 item 2) ends every session of the account in the
    * same write, as {@link incrementSessionVersion} does: session_version goes
    * up by one and sessions_revoked_at is stamped. A refused change ends nothing.
+   *
+   * #5724 review round 1, M1: the new address was just proven by a code, so
+   * the same compare-and-set lifts any undeliverable mark and stamps
+   * `email_undeliverable_cleared_at` (with `endSessionsAt`, else the time of
+   * the write). The code ran while the account still held the old address,
+   * so the clear in POST /auth/email/verify-otp could not find a mark naming
+   * the new one: changing back to an address that bounced before kept its
+   * mark, and the security alert about the change itself was skipped. A mark
+   * naming another address goes too: it no longer applies once a proven
+   * address is current, and a later bounce marks again.
    */
   async replaceVerifiedEmail(
     id: Types.ObjectId | string,
@@ -1543,6 +1564,7 @@ export class UserService {
     if (retire.length > 0) {
       addToSet.retired_password_uids = { $each: retire };
     }
+    const provenAt = endSessionsAt ?? new Date();
     try {
       return await this.userModel.findOneAndUpdate(
         { _id: id, email: expectedEmail, email_verified: true },
@@ -1554,7 +1576,10 @@ export class UserService {
             ...(passwordId ? { id_password: passwordId } : {}),
             // #4430 item 2: the sign-out-everywhere stamp, in this same write.
             ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
+            // #5724 review round 1, M1: the proven address lifts any mark.
+            email_undeliverable_cleared_at: provenAt,
           },
+          $unset: { ...UNDELIVERABLE_MARK_UNSET },
           ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
           ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
         },

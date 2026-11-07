@@ -7,6 +7,7 @@ import { emailFailureKind } from 'src/email/email-delivery-error';
 import {
   activeUndeliverableMark,
   type EmailUndeliverableReason,
+  undeliverableSkipEnabled,
 } from 'src/email/email-undeliverable';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { User } from 'src/user/schemas/user.schema';
@@ -487,8 +488,12 @@ export class NotificationService {
     // #5724 slice 3.2: after consent, so only an email we would otherwise
     // have sent is recorded as skipped. `alwaysSend` does not bypass it: a
     // hard-bounced address cannot receive the email, and a complaint means
-    // the member asked us to stop.
-    const undeliverable = activeUndeliverableMark(user);
+    // the member asked us to stop. EMAIL_UNDELIVERABLE_SKIP_ENABLED=0 stops
+    // marks already written from applying, without a deploy (review round 1,
+    // L1); the marks stay on the documents.
+    const undeliverable = undeliverableSkipEnabled()
+      ? activeUndeliverableMark(user)
+      : null;
     if (undeliverable) {
       await this.recordUndeliverableSkip(
         input,
