@@ -15,6 +15,11 @@ export const STATUS_TONE_CLASSES = {
   neutral: "bg-ggc-subtle text-ggc-ink-muted",
   positive: "bg-ggc-accent-soft text-ggc-accent-strong",
   warning: "bg-ggc-warning-soft text-ggc-warning",
+  /**
+   * Could not check: a state the page could not read. The warning pair, so it
+   * is never mistaken for the green "all clear" (#5705, P1-2).
+   */
+  unknown: "bg-ggc-warning-soft text-ggc-warning",
   /** Needs review: the warning pair with a 1px `notice-line` border (Page 1). */
   review: "border border-ggc-notice-line bg-ggc-warning-soft text-ggc-warning",
   danger: "bg-ggc-danger-soft text-ggc-danger-strong",

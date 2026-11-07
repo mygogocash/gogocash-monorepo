@@ -98,6 +98,10 @@ export const FRAME_ICON_PATHS = {
   searchMinus: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4M8.5 11h5",
   eye: "M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM12 14.7a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4z",
   eyeOff: "M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM4.8 4.8l14.4 14.4",
+  // Day and night switch (#5705 S5b): the icon names the mode a click moves to,
+  // a moon while light and a sun while dark.
+  sun: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4",
+  moon: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z",
 } as const;
 
 export type FrameIconName = keyof typeof FRAME_ICON_PATHS;

@@ -19,9 +19,10 @@ file — **read the concept before acting on its subject**, and read
 Canonical source: [knowledge/index.md](knowledge/index.md).
 
 **Lessons loop:** before meaningful work, skim
-[docs/agents/LESSONS.md](docs/agents/LESSONS.md) for the area you will touch.
-When you learn something reusable, add a dated entry in the **same PR** (or
-write \`none\` in the PR template). See
+[docs/agents/lessons/](docs/agents/lessons/README.md) for the area you will touch.
+When you learn something reusable, add one new file
+\`docs/agents/lessons/<area>/<YYYY-MM-DD>-<slug>.md\` in the **same PR** (or
+write \`none\` in the PR template). \`docs/agents/LESSONS.md\` is a read-only archive. See
 [agent-lessons](knowledge/practice/agent-lessons.md).`;
 
 const isIndex = (concept) => concept.data.type === 'Index';
