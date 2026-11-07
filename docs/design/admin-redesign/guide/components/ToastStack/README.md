@@ -30,7 +30,7 @@ Not for:
 
 ## Anatomy and sizes
 
-- Phone: full width less 16px each side, 16px above the phone dock: `--admin-dock-height` when the frame publishes it on the page root, else the classic admin's dock (4.5rem plus the safe area). The stack is drawn at the body, so a variable set on the frame's own box does not reach it. Desktop (`lg`): 420px wide, 80px from the top under the frame's top bar, 24px from the right.
+- Phone: full width less 16px each side, 16px above the phone dock: `bottom-[calc(var(--admin-dock-height,0px)+1rem)]`, the height the frame publishes on the window's root below 768px (#5707). The stack is drawn at the body, so a variable set only on the frame's own box would not reach it. Desktop (`lg`): 420px wide, 80px from the top under the frame's top bar, 24px from the right; the dock is 0 there and the toasts stack from the top.
 - Each toast is the Toast card's box: `surface`, 1px `line`, `radius-xl`, `shadow-dialog`, padding 14px 10px 14px 16px, and a 36px Close message button (the kit's action and close size, checklist rule 8).
 - Info: the 20px `accent` tick. A wait: the 20px `notice-ink` clock. A failure: its subject in `caption` medium `ink-muted`, then its title in `body` bold `danger`, a refusal's in `ink-muted`.
 - No motion. Light and dark values both reach 4.5:1.

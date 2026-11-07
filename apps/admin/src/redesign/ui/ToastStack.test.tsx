@@ -869,16 +869,20 @@ describe("ToastStack: where and how it is drawn", () => {
     for (const token of [
       "fixed",
       "inset-x-4",
-      // The dock's height when the frame publishes it, else the classic
-      // admin's dock (4.5rem) plus the safe area, then a 1rem gap.
-      "bottom-[calc(var(--admin-dock-height,calc(4.5rem+env(safe-area-inset-bottom,0px)))+1rem)]",
+      // The dock's height, which the frame publishes on the window's root
+      // below 768px (0 elsewhere, #5707), then a 1rem gap.
+      "bottom-[calc(var(--admin-dock-height,0px)+1rem)]",
       "lg:top-20",
       "lg:right-6",
-      "lg:bottom-auto",
       "lg:w-[420px]",
     ]) {
       expect(stack.className.split(/\s+/)).toContain(token);
     }
+    // Every bottom offset reads the dock (frame/dockClearance.guard.test.ts):
+    // on a desktop the dock is 0, and the toasts stack from the top.
+    expect(
+      stack.className.split(/\s+/).filter((token) => /bottom-/.test(token)),
+    ).toEqual(["bottom-[calc(var(--admin-dock-height,0px)+1rem)]"]);
   });
 
   it("no motion at all, so reduced motion has nothing to stop", () => {

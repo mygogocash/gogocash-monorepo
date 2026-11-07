@@ -385,11 +385,13 @@ export default function ToastStack({
     }
   }
 
-  // Phone: above the dock. The frame's dock height when it publishes one on
-  // the page root (this stack is drawn at the body, so a variable set on the
-  // frame's own box never reaches it), else the classic admin's dock.
+  // Phone: above the dock, whose height the frame publishes on the window's
+  // root below 768px (#5707; this stack is drawn at the body, so a variable
+  // set on the frame's own box would not reach it). Desktop: top right; the
+  // dock is 0 there, so the box spans down to 1rem above the bottom, lets
+  // the pointer through, and the toasts stack from the top.
   const stack = (
-    <div className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--admin-dock-height,calc(4.5rem+env(safe-area-inset-bottom,0px)))+1rem)] z-50 flex flex-col gap-2 lg:inset-x-auto lg:top-20 lg:right-6 lg:bottom-auto lg:w-[420px]">
+    <div className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--admin-dock-height,0px)+1rem)] z-50 flex flex-col gap-2 lg:inset-x-auto lg:top-20 lg:right-6 lg:w-[420px]">
       <div role="alert" aria-atomic="false" className="flex flex-col gap-2">
         {urgent}
         {waiting > 0 ? (
