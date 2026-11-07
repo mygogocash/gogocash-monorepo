@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Keep a view in the address through `useAddressView`, and never hand `history.state` back to history
+- Lesson: Write filters, page and an open record with the kit's `useAddressView` (`redesign/ui/useAddressView.ts`), and test the page with `next/navigation` mocked by `redesign/testing/addressHistory.ts`; if you call `history.pushState` or `replaceState` yourself, pass a new state object or `null`, never `window.history.state`.
+- Why: Next 16 patches both calls to keep `useSearchParams` in step, but skips that step for a state that already carries its `__NA` mark, so passing `history.state` back moves the address while the page keeps drawing the old query.
+- Source: card #5707 (S13)
+
 ### 2026-11-07 — Tab order in a mock-admin browser check: drop `next dev`'s portal first
 - Lesson: Before asserting the first Tab stop in Playwright against `next dev`, remove `<nextjs-portal>` (the dev tools button) from the page; and give a `sr-only` skip link its `border` only under `focus:`.
 - Why: The dev portal takes the first Tab stop (a built admin has none), so a skip-link check reads "nextjs-portal"; a plain `border` beats `sr-only`'s `border-width: 0` and makes the hidden link 2px, which the width harness counts as a visible control.
