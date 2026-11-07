@@ -55,6 +55,13 @@ vi.mock("@/hooks/usePermissions", () => ({
 import { makeQueryClient } from "@/lib/query/queryClient";
 
 import { EMPTY_VALUE } from "../format";
+import {
+  cardHeadings,
+  cardNamed,
+  cardParts,
+  stubPhoneWidth,
+  unstubPhoneWidth,
+} from "../testing/stackedCards";
 import ContestedPage from "./ContestedPage";
 import {
   A01,
@@ -1160,5 +1167,115 @@ describe("MyCashback contested, after Link gets no answer (#5309)", () => {
       screen.queryByRole("dialog", { name: "Who owns this account" }),
     ).not.toBeInTheDocument();
     expect(refetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("MyCashback contested: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each account is a card headed by its account, largest balance first, with phone, email and balance as its facts, and See who claims it in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    answer({ data: BOARD_LIST });
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "MyCashback accounts" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "MyCashback accounts")).toEqual([
+      "MyCashback account 4410023187",
+      "MyCashback account 4410025512",
+      "MyCashback account 4410023902",
+      "MyCashback account 665f0c0ffee0000000000a03",
+      "MyCashback account 4410024410",
+    ]);
+    const card = cardParts(
+      cardNamed(
+        container,
+        "MyCashback accounts",
+        "MyCashback account 4410023187",
+      ),
+    );
+    // Under the "Accounts" h2.
+    expect(card.level).toBe(3);
+    expect(card.status).toBeNull();
+    expect(card.facts).toEqual(["Phone", "Email", "Balance"]);
+    expect(card.fact("Balance").textContent).toBe("1,250.50 THB");
+    expect(card.fact("Phone").textContent).toBe("***5678");
+    // The account ID with its Copy button sits under More details.
+    expect(card.more).toEqual(["Account"]);
+    expect(
+      card.action("See who claims it, account 4410023187"),
+    ).toBeInTheDocument();
+  });
+
+  it("at 390px > the card's See who claims it opens the pop-up for that account", async () => {
+    stubPhoneWidth(390);
+    answer({ data: BOARD_LIST });
+    const user = userEvent.setup();
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "MyCashback accounts" });
+    const card = cardParts(
+      cardNamed(
+        container,
+        "MyCashback accounts",
+        "MyCashback account 4410025512",
+      ),
+    );
+    await user.click(card.action("See who claims it, account 4410025512"));
+    expect(
+      await screen.findByRole("dialog", { name: "Who owns this account" }),
+    ).toBeInTheDocument();
+    expect(claimantReads()).toHaveLength(1);
+  });
+
+  it("at 390px > an admin who may not link sees the same cards with no action group", async () => {
+    stubPhoneWidth(390);
+    h.apiRole = "support";
+    answer({ data: BOARD_LIST });
+    const { container } = renderPage();
+    const list = await screen.findByRole("list", {
+      name: "MyCashback accounts",
+    });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+    expect(
+      within(list).queryByRole("button", { name: /^See who claims it/ }),
+    ).toBeNull();
+    const card = cardParts(
+      cardNamed(
+        container,
+        "MyCashback accounts",
+        "MyCashback account 4410023187",
+      ),
+    );
+    expect(card.facts).toEqual(["Phone", "Email", "Balance"]);
+    expect(card.actions).toBeNull();
+  });
+
+  it("at 390px > two accounts with one buyer ID get headings no other card has", async () => {
+    stubPhoneWidth(390);
+    const [first, second] = BOARD_LIST.rows;
+    answer({
+      data: {
+        ...BOARD_LIST,
+        rows: [first!, { ...second!, buyer_id: first!.buyer_id }],
+        total: 2,
+      },
+    });
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "MyCashback accounts" });
+    expect(cardHeadings(container, "MyCashback accounts")).toEqual([
+      `MyCashback account 4410023187, ID ${first!.account_id}`,
+      `MyCashback account 4410023187, ID ${second!.account_id}`,
+    ]);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    answer({ data: BOARD_LIST });
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "MyCashback accounts" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("list", { name: "MyCashback accounts" }),
+    ).toBeNull();
   });
 });

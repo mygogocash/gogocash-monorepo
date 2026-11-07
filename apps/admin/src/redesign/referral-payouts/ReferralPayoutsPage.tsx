@@ -24,6 +24,7 @@ import DataTable, {
   type DataTableColumn,
   type DataTableStacked,
 } from "../ui/DataTable";
+import { distinctTitles } from "../ui/distinctTitles";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import IdCopy from "../ui/IdCopy";
@@ -151,24 +152,42 @@ function bonusTitle(bonus: OpenBonus): string {
 /**
  * Below 768px a paid or waiting bonus is a card (#5707 S12): headed by its
  * conversion, with the inviter, the friend, the conversion ID and the bonus,
- * and View as its action.
+ * and View as its action. A bonus with no conversion ID is named by its friend
+ * (D3); two of them for one friend add the bonus ID, so two cards never share
+ * a heading.
  */
-const LEDGER_STACKED: DataTableStacked<ReferralPayoutRow> = {
-  title: (row) => bonusTitle(ledgerBonus(row)),
-  facts: ["inviter", "friend", "conversion", "bonus"],
-  action: "action",
-};
+function ledgerStacked(
+  rows: readonly ReferralPayoutRow[],
+): DataTableStacked<ReferralPayoutRow> {
+  return {
+    title: distinctTitles(
+      rows,
+      (row) => bonusTitle(ledgerBonus(row)),
+      (row) => `ID ${row.id}`,
+    ),
+    facts: ["inviter", "friend", "conversion", "bonus"],
+    action: "action",
+  };
+}
 
 /**
  * The Not paid list as cards: the inviter, the friend, the bonus owed and the
  * reason in words. The conversion ID is in the heading and also under More
- * details.
+ * details. Repeated headings add the bonus ID, as on the paid list.
  */
-const OWED_STACKED: DataTableStacked<AdminV2ReferralUnpaidRow> = {
-  title: (row) => bonusTitle(owedBonus(row)),
-  facts: ["inviter", "friend", "owed", "why"],
-  action: "action",
-};
+function owedStacked(
+  rows: readonly AdminV2ReferralUnpaidRow[],
+): DataTableStacked<AdminV2ReferralUnpaidRow> {
+  return {
+    title: distinctTitles(
+      rows,
+      (row) => bonusTitle(owedBonus(row)),
+      (row) => `ID ${row._id}`,
+    ),
+    facts: ["inviter", "friend", "owed", "why"],
+    action: "action",
+  };
+}
 
 function ledgerColumns(
   onOpen: (bonus: OpenBonus) => void,
@@ -588,7 +607,7 @@ export default function ReferralPayoutsPage() {
         rowKey={(row) => row._id}
         selectedKey={selected?.key ?? null}
         minWidth={960}
-        stacked={OWED_STACKED}
+        stacked={owedStacked(owedQ.data?.data ?? [])}
         pager={pager}
       />
     );
@@ -601,7 +620,7 @@ export default function ReferralPayoutsPage() {
         rowKey={(row) => row.id}
         selectedKey={selected?.key ?? null}
         minWidth={860}
-        stacked={LEDGER_STACKED}
+        stacked={ledgerStacked(ledgerQ.data?.data ?? [])}
         pager={pager}
       />
     );

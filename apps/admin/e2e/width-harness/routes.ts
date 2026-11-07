@@ -152,6 +152,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/users/mycashback/contested",
     heading: "MyCashback contested",
     pieces: ["contested"],
+    stacked: "MyCashback accounts",
   },
   {
     route: "/transactions",

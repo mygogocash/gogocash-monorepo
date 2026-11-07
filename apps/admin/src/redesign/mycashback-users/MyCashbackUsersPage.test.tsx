@@ -72,9 +72,10 @@ import { makeQueryClient } from "@/lib/query/queryClient";
 import {
   cardHeadings,
   cardNamed,
+  cardParts,
   stubPhoneWidth,
   unstubPhoneWidth,
-} from "../ui/phoneWidthTestKit";
+} from "../testing/stackedCards";
 import MyCashbackUsersPage from "./MyCashbackUsersPage";
 
 const SOMSAK: McbRow = {
@@ -1733,7 +1734,7 @@ describe("permissions", () => {
 describe("MyCashback users: stacked cards below 768px (#5707 S12)", () => {
   afterEach(unstubPhoneWidth);
 
-  it("at 390px > each account is a card headed by its name and MyCashback ID, with email, phone, balance, status and View, and no table", async () => {
+  it("at 390px > each account is a card headed by its name and MyCashback ID, with its status beside the heading, email, phone and balance as its facts, and View in its action group, and no table", async () => {
     stubPhoneWidth(390);
     const { container } = renderPage();
     await screen.findByRole("list", { name: "MyCashback users" });
@@ -1742,19 +1743,22 @@ describe("MyCashback users: stacked cards below 768px (#5707 S12)", () => {
     expect(headings).toContain(
       `MyCashback account of Somsak Thongdee, ${SOMSAK._id}`,
     );
-    const card = cardNamed(
-      container,
-      "MyCashback users",
-      `MyCashback account of Somsak Thongdee, ${SOMSAK._id}`,
+    const card = cardParts(
+      cardNamed(
+        container,
+        "MyCashback users",
+        `MyCashback account of Somsak Thongdee, ${SOMSAK._id}`,
+      ),
     );
+    // Under the list's h2 title.
+    expect(card.level).toBe(3);
+    expect(card.status?.textContent).toMatch(/\S/);
+    expect(card.facts).toEqual(["Email", "Phone", "Balance"]);
+    // The Member column (name and ID with Copy) sits under More details.
+    expect(card.more).toEqual(["Member"]);
     expect(
-      within(card).getByRole("button", {
-        name: "View MyCashback account of Somsak Thongdee",
-      }),
+      card.action("View MyCashback account of Somsak Thongdee"),
     ).toBeTruthy();
-    for (const fact of ["Email", "Phone", "Balance"]) {
-      expect(within(card).getByText(fact)).toBeTruthy();
-    }
   });
 
   it("at 1280px > the table, not cards", async () => {

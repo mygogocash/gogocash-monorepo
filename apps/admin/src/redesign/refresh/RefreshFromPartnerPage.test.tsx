@@ -119,9 +119,11 @@ vi.mock("next/link", () => ({
 
 import {
   cardHeadings,
+  cardNamed,
+  cardParts,
   stubPhoneWidth,
   unstubPhoneWidth,
-} from "../ui/phoneWidthTestKit";
+} from "../testing/stackedCards";
 import RefreshFromPartnerPage from "./RefreshFromPartnerPage";
 
 const REASON = "Involve fixed the October approvals (ticket IA-88213).";
@@ -2346,7 +2348,7 @@ describe("RefreshFromPartnerPage: review round 3 (#4207)", () => {
 describe("RefreshFromPartnerPage: stacked cards below 768px (#5707 S12)", () => {
   afterEach(unstubPhoneWidth);
 
-  it("at 390px > the changes are cards headed by the move, each with its conversions and commission, and no table", async () => {
+  it("at 390px > the changes are cards headed by the move, with the move's pill beside the heading and conversions and commission as the facts, and no table", async () => {
     stubPhoneWidth(390);
     const user = userEvent.setup();
     const { container } = renderPage();
@@ -2358,12 +2360,19 @@ describe("RefreshFromPartnerPage: stacked cards below 768px (#5707 S12)", () => 
       "Pending to Rejected",
       "New to Pending",
     ]);
-    const list = screen.getByRole("list", { name: "Changes" });
-    expect(within(list).getAllByText("Commission")).toHaveLength(3);
-    expect(within(list).getByText("14,880.40 THB")).toBeTruthy();
+    const approved = cardParts(
+      cardNamed(container, "Changes", "Pending to Approved"),
+    );
+    // Under the step's h2 title.
+    expect(approved.level).toBe(3);
+    expect(approved.status?.textContent).toContain("Approved");
+    expect(approved.facts).toEqual(["Conversions", "Commission"]);
+    expect(approved.fact("Commission").textContent).toBe("14,880.40 THB");
+    expect(approved.more).toEqual([]);
+    expect(approved.actions).toBeNull();
   });
 
-  it("at 390px > each ID read again is a card headed by its conversion ID with its result, and no table", async () => {
+  it("at 390px > each ID read again is a card headed by its conversion ID, with the ID and its result as the facts, and no table", async () => {
     stubPhoneWidth(390);
     const user = userEvent.setup();
     renderPage();
@@ -2374,6 +2383,14 @@ describe("RefreshFromPartnerPage: stacked cards below 768px (#5707 S12)", () => 
       "Conversion 670041412",
       "Conversion 671101377",
     ]);
+    const first = cardParts(
+      cardNamed(idsBox().section, "Read again", "Conversion 670041412"),
+    );
+    expect(first.level).toBe(3);
+    expect(first.status).toBeNull();
+    expect(first.facts).toEqual(["Conversion ID", "Result"]);
+    expect(first.more).toEqual([]);
+    expect(first.actions).toBeNull();
   });
 
   it("at 1280px > the changes are a table, not cards", async () => {

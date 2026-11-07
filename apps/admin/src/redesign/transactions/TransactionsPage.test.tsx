@@ -106,9 +106,10 @@ import { memberLinks } from "../member/memberLinks";
 import {
   cardHeadings,
   cardNamed,
+  cardParts,
   stubPhoneWidth,
   unstubPhoneWidth,
-} from "../ui/phoneWidthTestKit";
+} from "../testing/stackedCards";
 import TransactionsPage from "./TransactionsPage";
 
 const MEMBER_A = "665f0c0ffee0000000000001";
@@ -2590,7 +2591,7 @@ describe("permissions", () => {
 describe("Transactions: stacked cards below 768px (#5707 S12)", () => {
   afterEach(unstubPhoneWidth);
 
-  it("at 390px > each transaction is a card headed by what it is and its ID, with its status, when, member, amount and View, and no table", async () => {
+  it("at 390px > each transaction is a card headed by what it is and its ID, with its status beside the heading, when, member and amount as its facts, and View in its action group, and no table", async () => {
     stubPhoneWidth(390);
     const { container } = renderPage();
     await screen.findByRole("list", { name: "Transactions" });
@@ -2601,17 +2602,16 @@ describe("Transactions: stacked cards below 768px (#5707 S12)", () => {
       `Withdrawal ${WITHDRAWAL._id}`,
       `Withdrawal ${NO_MEMBER._id}`,
     ]);
-    const first = cardNamed(
-      container,
-      "Transactions",
-      `Shopee TH ${CONVERSION._id}`,
+    const first = cardParts(
+      cardNamed(container, "Transactions", `Shopee TH ${CONVERSION._id}`),
     );
-    expect(
-      within(first).getByRole("button", {
-        name: `View transaction ${CONVERSION._id}`,
-      }),
-    ).toBeTruthy();
-    expect(within(first).getByText("Amount")).toBeTruthy();
+    // No h2 sits between the page's h1 and the list, so the cards are h2.
+    expect(first.level).toBe(2);
+    expect(first.status?.textContent).toMatch(/\S/);
+    expect(first.facts).toEqual(["When", "Member", "Amount"]);
+    // What is in the heading, and also under More details.
+    expect(first.more).toEqual(["What"]);
+    expect(first.action(`View transaction ${CONVERSION._id}`)).toBeTruthy();
   });
 
   it("at 1280px > the table, not cards", async () => {

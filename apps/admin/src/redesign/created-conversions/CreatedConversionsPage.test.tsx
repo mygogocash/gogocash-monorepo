@@ -22,9 +22,11 @@ vi.mock("@/lib/api", () => ({
 
 import {
   cardHeadings,
+  cardNamed,
+  cardParts,
   stubPhoneWidth,
   unstubPhoneWidth,
-} from "../ui/phoneWidthTestKit";
+} from "../testing/stackedCards";
 import CreatedConversionsPage from "./CreatedConversionsPage";
 
 const SAMPLE: ResponseConversion = {
@@ -193,7 +195,7 @@ describe("CreatedConversionsPage boards", () => {
 describe("CreatedConversionsPage: stacked cards below 768px (#5707 S12)", () => {
   afterEach(unstubPhoneWidth);
 
-  it("at 390px > each conversion is a card headed by its ID, with its status, when, shop, member and amount, and no table", async () => {
+  it("at 390px > each conversion is a card headed by its ID, with its status beside the heading and when, shop, member and amount as its facts, and no table", async () => {
     stubPhoneWidth(390);
     const { container } = renderPage();
     await screen.findByRole("list", { name: "Created conversions" });
@@ -202,8 +204,16 @@ describe("CreatedConversionsPage: stacked cards below 768px (#5707 S12)", () => 
       "Created conversion 600100",
       "Created conversion 600101",
     ]);
-    expect(screen.getAllByText("Amount")).toHaveLength(2);
-    expect(screen.getAllByText("Member")).toHaveLength(2);
+    const first = cardParts(
+      cardNamed(container, "Created conversions", "Created conversion 600100"),
+    );
+    // No h2 sits between the page's h1 and the list, so the cards are h2.
+    expect(first.level).toBe(2);
+    expect(first.status?.textContent).toMatch(/\S/);
+    expect(first.facts).toEqual(["When", "Shop", "Member", "Amount"]);
+    expect(first.more).toEqual(["Note"]);
+    // Read only: no card has an action group.
+    expect(first.actions).toBeNull();
   });
 
   it("at 1280px > the table, not cards", async () => {

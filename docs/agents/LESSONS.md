@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Read a stacked card by its slots, never by text anywhere in the card
+- Lesson: In a page test of the kit DataTable's stacked cards, read each part from its slot with `cardParts(card)` (`redesign/testing/stackedCards.ts`): the heading and its level, the status beside it, the facts in order, More details, and the action inside the "Actions for" group. Never `within(card).getByRole("button")` or `getByText("<label>")` for a part the card names.
+- Why: The kit draws every column the card does not name under the closed More details with the same header and the same cell, so on #5762 30 of 34 mutants survived (Review moved behind More details, a status pill or a named fact dropped) with all 2412 tests green.
+- Source: card #5707 (S12, PR #5762 review round 1 M1)
+
 ### 2026-11-07 — A redesign page header shows its board's icon, else its menu line's
 - Lesson: When a redesign page has no board of its own, give its PageHeader the icon of its menu line in `frameNav.ts`; when its board draws a header tile, use that board's icon. `iconSweep.guard.test.ts` reads every PageHeader and fails a mismatch.
 - Why: 17 page headers picked their own icon (Products drew a shop front, Sponsors a trophy, Pop-up status a bell), so the menu and the page it opened showed two pictures for one meaning.

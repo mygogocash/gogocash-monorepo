@@ -52,6 +52,19 @@ const NO_ANSWER = "The server did not answer. Try again in a moment.";
 const CONTESTED_PATH = "/users/mycashback/contested";
 
 /**
+ * Below 768px an account is a card (#5707 S12): headed by its name and its
+ * MyCashback ID, with its status beside the heading, the email, the phone and
+ * the balance under it, and View as its action. The Member column (name and ID
+ * with Copy) sits under More details.
+ */
+const ACCOUNT_STACKED: DataTableStacked<McbRow> = {
+  title: (row) => `MyCashback account of ${accountName(row)}, ${row._id}`,
+  status: "status",
+  facts: ["email", "phone", "balance"],
+  action: "action",
+};
+
+/**
  * MyCashback users (redesign tab 24, #4210). Behind
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=mycashback-users on `/users/mycashback`.
  *
@@ -65,19 +78,6 @@ const CONTESTED_PATH = "/users/mycashback/contested";
  * Accounts from the old app have no country, so the server shows them to head
  * office only; any other admin is told why instead of an empty list.
  */
-/**
- * Below 768px an account is a card (#5707 S12): headed by its name and its
- * MyCashback ID, with its status beside the heading, the email, the phone and
- * the balance under it, and View as its action. The Member column (name and ID
- * with Copy) sits under More details.
- */
-const ACCOUNT_STACKED: DataTableStacked<McbRow> = {
-  title: (row) => `MyCashback account of ${accountName(row)}, ${row._id}`,
-  status: "status",
-  facts: ["email", "phone", "balance"],
-  action: "action",
-};
-
 export default function MyCashbackUsersPage() {
   const searchParams = useSearchParams();
   const { countrySet = "all", apiRole, can } = usePermissions();

@@ -64,10 +64,6 @@ const COLUMNS: readonly DataTableColumn<ChangeRow>[] = [
 ];
 
 /**
- * "Pending > Approved" as two pills, and a row not stored yet as "New >
- * Pending" (#5211). An older server sends no status for those: then "New".
- */
-/**
  * Below 768px a change is a card (#5707 S12): headed by the move in words
  * ("Pending to Approved"), with its pill beside the heading and the number of
  * conversions and the commission under it. Read only, so no action.
@@ -83,6 +79,10 @@ const CHANGE_STACKED: DataTableStacked<ChangeRow> = {
   facts: ["count", "money"],
 };
 
+/**
+ * "Pending > Approved" as two pills, and a row not stored yet as "New >
+ * Pending" (#5211). An older server sends no status for those: then "New".
+ */
 function ChangeCell({ row }: { row: ChangeRow }) {
   const from = statusWords(row.from);
   if (row.to === null) {

@@ -26,6 +26,7 @@ import DataTable, {
   type DataTableColumn,
   type DataTableStacked,
 } from "../ui/DataTable";
+import { distinctTitles } from "../ui/distinctTitles";
 import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import { NumberedSteps, type NumberedStep } from "../ui/ProgressSteps";
@@ -569,7 +570,7 @@ function LinesTable({
         rowKey={(line) => String(line.rowIndex)}
         minWidth={880}
         density="list"
-        stacked={LINE_STACKED}
+        stacked={lineStacked(lines)}
         pager={
           paged
             ? {
@@ -602,12 +603,22 @@ function LinesTable({
  * Below 768px a dry-run row is a card (#5707 S12): headed by the name in the
  * file, with whether a brand was found, the campaign, the rate and what
  * happens (Create brand stays in that cell). Nothing on a row is a button, so
- * no card action.
+ * no card action. A name the file has on more than one row also gives the
+ * row's place among the rows sent ("Zalora, entry 3 in the file"), so two
+ * cards never share a heading.
  */
-const LINE_STACKED: DataTableStacked<PreviewLine> = {
-  title: (line) => line.name,
-  facts: ["brand", "campaign", "rate", "what"],
-};
+function lineStacked(
+  lines: readonly PreviewLine[],
+): DataTableStacked<PreviewLine> {
+  return {
+    title: distinctTitles(
+      lines,
+      (line) => line.name,
+      (line) => `entry ${line.rowIndex + 1} in the file`,
+    ),
+    facts: ["brand", "campaign", "rate", "what"],
+  };
+}
 
 const COLUMNS: DataTableColumn<PreviewLine>[] = [
   {

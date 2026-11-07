@@ -8,6 +8,7 @@ import {
   UNTESTED_PANELS,
   WIDTH_HARNESS_ROUTES,
 } from "../../e2e/width-harness/routes";
+import { FRAME_SECTIONS } from "../redesign/frame/frameNav";
 import { ADMIN_DESIGN_MIX_PIECES } from "./adminDesignMix";
 
 /**
@@ -351,6 +352,7 @@ const S12_MONEY_FOLDERS = [
   "give-points",
   "referral-payouts",
   "mycashback-users",
+  "contested",
   "bulk-attach",
   "stuck-links",
 ] as const;
@@ -378,11 +380,12 @@ describe("S12 Money queues opt into stacked cards", () => {
     }
   }
 
-  it("finds every table of the fifteen pages (the scan itself works)", () => {
+  it("finds every table of the sixteen pages (the scan itself works)", () => {
     expect(found.map((f) => f.file).sort()).toEqual(
       [
         "bulk-attach/BulkAttachPage.tsx",
         "commission/CommissionPage.tsx",
+        "contested/ContestedPage.tsx",
         "conversions/ConversionListsPage.tsx",
         "created-conversions/CreatedConversionsPage.tsx",
         "give-points/GivePointsPage.tsx",
@@ -411,5 +414,83 @@ describe("S12 Money queues opt into stacked cards", () => {
       .filter((f) => f.file in NOT_STACKED && f.stacked > 0)
       .map((f) => f.file);
     expect(stale).toEqual([]);
+  });
+
+  it("covers every Money and Conversions menu page with a table, or names the chain that takes it", () => {
+    const covered = new Set<string>([
+      ...S12_MONEY_FOLDERS,
+      ...Object.keys(MONEY_MENU_OTHER_CHAIN),
+    ]);
+    const paths = FRAME_SECTIONS.filter(
+      (s) => s.key === "money" || s.key === "conversions",
+    ).flatMap((s) => s.groups.flatMap((g) => g.items.map((i) => i.path)));
+    const uncovered = paths.flatMap((path) =>
+      WIDTH_HARNESS_ROUTES.filter((r) => r.url === path)
+        .flatMap((r) => r.pieces)
+        .filter((piece) => tableFilesIn(piece).length > 0)
+        .filter((piece) => !covered.has(piece))
+        .map((piece) => `${path}: ${piece}`),
+    );
+    expect(uncovered).toEqual([]);
+  });
+
+  it("a stacked block's doc never sits between another doc comment and its symbol", () => {
+    // A doc block, then at once the `*_STACKED` doc block and its constant:
+    // the first doc no longer documents anything (review round 1, L4).
+    const pushed = found.flatMap(({ file }) => {
+      const source = readFileSync(join(REDESIGN_ROOT, file), "utf8");
+      return /\*\/\n\/\*\*(?:(?!\*\/)[\s\S])*\*\/\nconst \w*STACKED\b/.test(
+        source,
+      )
+        ? [file]
+        : [];
+    });
+    expect(pushed).toEqual([]);
+  });
+});
+
+/**
+ * Money and Conversions menu pages another S12 chain takes, with that chain:
+ * the frame files them here, but their tables are not Money queues.
+ */
+const MONEY_MENU_OTHER_CHAIN: Record<string, string> = {
+  fee: "Brands and partners (#5760): Fee change history and the withdrawal fee table",
+  "rejection-notes":
+    "Marketing and quests (#5761): the waiting and saved notes",
+};
+
+/** The non-test `.tsx` files of one redesign folder that draw a DataTable. */
+function tableFilesIn(folder: string): string[] {
+  const dir = join(REDESIGN_ROOT, folder);
+  let files: string[];
+  try {
+    files = filesUnder(dir);
+  } catch {
+    return [];
+  }
+  return files.filter(
+    (f) =>
+      f.endsWith(".tsx") &&
+      !isTest(f) &&
+      /<DataTable\b/.test(readFileSync(f, "utf8")),
+  );
+}
+
+describe("the S12 page list names every redesign folder with a table", () => {
+  const LIST = resolve(
+    SRC,
+    "../../../docs/design/admin-redesign/v2/s12-stacked-pages.md",
+  );
+
+  it("each folder that draws a kit DataTable is in the page list, owned or listed as unowned", () => {
+    const doc = readFileSync(LIST, "utf8");
+    const folders = readdirSync(REDESIGN_ROOT, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .filter((folder) => tableFilesIn(folder).length > 0);
+    expect(folders.length).toBeGreaterThan(40);
+    expect(folders.filter((folder) => !doc.includes(`\`${folder}\``))).toEqual(
+      [],
+    );
   });
 });

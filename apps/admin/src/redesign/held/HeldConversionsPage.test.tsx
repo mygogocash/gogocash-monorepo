@@ -41,9 +41,11 @@ vi.mock("@/hooks/usePermissions", () => ({
 import { formatDateTimeLine } from "../format";
 import {
   cardHeadings,
+  cardNamed,
+  cardParts,
   stubPhoneWidth,
   unstubPhoneWidth,
-} from "../ui/phoneWidthTestKit";
+} from "../testing/stackedCards";
 import HeldConversionsPage from "./HeldConversionsPage";
 import {
   BOARD_ROWS,
@@ -450,22 +452,27 @@ describe("Held conversions, page 17 (#4202)", () => {
 describe("Held conversions: stacked cards below 768px (#5707 S12)", () => {
   afterEach(unstubPhoneWidth);
 
-  it("at 390px > each hold is a card headed by its conversion ID with its reason, payout and action, and no table", async () => {
+  it("at 390px > each hold is a card headed by its conversion ID, with shop, reason, payout and what a release does as its facts, and Review or View in its action group, and no table", async () => {
     stubPhoneWidth(390);
     answer({ data: boardList });
     const { container } = renderPage();
-    const list = await screen.findByRole("list", { name: "Held conversions" });
+    await screen.findByRole("list", { name: "Held conversions" });
     expect(screen.queryByRole("table")).toBeNull();
     const headings = cardHeadings(container, "Held conversions");
     expect(headings).toHaveLength(BOARD_ROWS.length);
     expect(headings[0]).toBe("Held conversion 90401");
-    const first = within(list).getAllByRole("listitem")[0];
+    const first = cardParts(
+      cardNamed(container, "Held conversions", "Held conversion 90401"),
+    );
+    // Under the list's h2 title.
+    expect(first.level).toBe(3);
+    expect(first.status).toBeNull();
+    expect(first.facts).toEqual(["Shop", "Why held", "Payout", "If released"]);
+    // The ID column sits under More details.
+    expect(first.more).toEqual(["Conversion ID"]);
     expect(
-      within(first).getByRole("button", {
-        name: /^(Review|View) held conversion 90401$/,
-      }),
+      first.action(/^(Review|View) held conversion 90401$/),
     ).toBeInTheDocument();
-    expect(within(first).getByText("If released")).toBeInTheDocument();
   });
 
   it("at 1280px > the table, not cards", async () => {

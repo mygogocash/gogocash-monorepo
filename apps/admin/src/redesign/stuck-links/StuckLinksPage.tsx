@@ -316,11 +316,13 @@ function ClearResultNotice({
  * Below 768px a stuck link is a card (#5707 S12): headed by its ID, with the
  * shop and how long it has been stuck, the member and whether it can be
  * cleared, and Clear as its action for an admin who may clear. A viewer's
- * card has no action, as the table has no Action column for a viewer.
+ * card has no action, as the table has no Action column for a viewer. No h2
+ * sits between the page's h1 and the list, so the cards are h2.
  */
 const STACKED: DataTableStacked<AdminV2StuckReservationRow> = {
   title: (row) => `Stuck link ${row.reservation_id}`,
   facts: ["shop", "member", "clearable"],
+  headingLevel: 2,
 };
 const STACKED_WITH_CLEAR: DataTableStacked<AdminV2StuckReservationRow> = {
   ...STACKED,

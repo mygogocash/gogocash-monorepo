@@ -102,13 +102,15 @@ const FRAMES: readonly {
 /**
  * Below 768px a transaction is a card (#5707 S12): headed by what it is and
  * its ID, with when, the member and the amount, its status beside the heading
- * and View as its action.
+ * and View as its action. No h2 sits between the page's h1 and the list, so
+ * the cards are h2.
  */
 const TRANSACTION_STACKED: DataTableStacked<AdminV2TransactionRow> = {
   title: (row) => `${transactionWhat(row)} ${row._id}`,
   status: "status",
   facts: ["when", "member", "amount"],
   action: "action",
+  headingLevel: 2,
 };
 
 type FlagWrite = {

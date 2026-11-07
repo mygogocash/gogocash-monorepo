@@ -38,12 +38,14 @@ const PAGE_SIZE = 10;
 /**
  * Below 768px a conversion is a card (#5707 S12): headed by its ID, with when,
  * the shop, the member and the amount, and its status beside the heading. The
- * note sits under More details. It is read only, so there is no action.
+ * note sits under More details. It is read only, so there is no action. No h2
+ * sits between the page's h1 and the list, so the cards are h2.
  */
 const CREATED_STACKED: DataTableStacked<DataConversion> = {
   title: (row) => `Created conversion ${row.conversion_id}`,
   status: "status",
   facts: ["when", "shop", "member", "amount"],
+  headingLevel: 2,
 };
 
 export default function CreatedConversionsPage() {

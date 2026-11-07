@@ -111,6 +111,20 @@ function frameTypes(counts: AdminV2ConversionListCounts | null): SummaryType[] {
 }
 
 /**
+ * Below 768px a conversion is a card (#5707 S12): headed by its ID, with the
+ * shop, the member, the order and the commission, its status beside the
+ * heading and View as its action. When sits under More details. No h2 sits
+ * between the page's h1 and the list, so the cards are h2.
+ */
+const CONVERSION_STACKED: DataTableStacked<ConversionRow> = {
+  title: (row) => `Conversion ${row.conversion_id}`,
+  status: "status",
+  facts: ["shop", "member", "order", "commission"],
+  action: "action",
+  headingLevel: 2,
+};
+
+/**
  * Conversion lists (redesign tab 20, #4205). Behind
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=conversions on `/conversion` (every tab but
  * `created`).
@@ -122,18 +136,6 @@ function frameTypes(counts: AdminV2ConversionListCounts | null): SummaryType[] {
  * (#4361) read the server; Export (#4364) waits on it on a real API until its
  * gate is switched on.
  */
-/**
- * Below 768px a conversion is a card (#5707 S12): headed by its ID, with the
- * shop, the member, the order and the commission, its status beside the
- * heading and View as its action. When sits under More details.
- */
-const CONVERSION_STACKED: DataTableStacked<ConversionRow> = {
-  title: (row) => `Conversion ${row.conversion_id}`,
-  status: "status",
-  facts: ["shop", "member", "order", "commission"],
-  action: "action",
-};
-
 export default function ConversionListsPage() {
   const queryClient = useQueryClient();
   const router = useRouter();

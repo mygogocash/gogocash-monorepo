@@ -57,9 +57,10 @@ vi.mock("@/hooks/usePermissions", () => ({
 import {
   cardHeadings,
   cardNamed,
+  cardParts,
   stubPhoneWidth,
   unstubPhoneWidth,
-} from "../ui/phoneWidthTestKit";
+} from "../testing/stackedCards";
 import GivenRewards from "./GivenRewards";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -813,7 +814,7 @@ describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", (
 describe("GivenRewards: stacked cards below 768px (#5707 S12)", () => {
   afterEach(unstubPhoneWidth);
 
-  it("at 390px > each reward is a card headed by its member and reference ID, with paid date, member, amount and reason, and Cancel only on the scheduled one, and no table", async () => {
+  it("at 390px > each reward is a card headed by its member and reference ID, with paid date, member, amount and reason as its facts, and Cancel in the action group of the scheduled one only, and no table", async () => {
     stubPhoneWidth(390);
     api.getRewardHistory.mockResolvedValue(listOf([ROW, PAYOUT]));
     const { container } = renderList();
@@ -823,23 +824,30 @@ describe("GivenRewards: stacked cards below 768px (#5707 S12)", () => {
       "Reward to mina.k, conv_1",
       `Reward to somchai.k, ${SCHEDULED_ID}`,
     ]);
-    const given = cardNamed(
-      container,
-      "Given rewards",
-      "Reward to mina.k, conv_1",
+    const given = cardParts(
+      cardNamed(container, "Given rewards", "Reward to mina.k, conv_1"),
     );
-    expect(within(given).queryByRole("button", { name: /^Cancel/ })).toBeNull();
-    const scheduled = cardNamed(
-      container,
-      "Given rewards",
-      `Reward to somchai.k, ${SCHEDULED_ID}`,
+    // Under the list's h2 title.
+    expect(given.level).toBe(3);
+    expect(given.status).toBeNull();
+    expect(given.facts).toEqual(["Paid date", "Member", "Amount", "Reason"]);
+    expect(given.more).not.toContain("Reason");
+    // A reward already given has nothing to cancel: no action group.
+    expect(given.actions).toBeNull();
+    const scheduled = cardParts(
+      cardNamed(
+        container,
+        "Given rewards",
+        `Reward to somchai.k, ${SCHEDULED_ID}`,
+      ),
     );
-    expect(
-      within(scheduled).getByRole("button", {
-        name: "Cancel the payout to somchai.k",
-      }),
-    ).toBeTruthy();
-    expect(within(scheduled).getByText("Reason")).toBeTruthy();
+    expect(scheduled.facts).toEqual([
+      "Paid date",
+      "Member",
+      "Amount",
+      "Reason",
+    ]);
+    expect(scheduled.action("Cancel the payout to somchai.k")).toBeTruthy();
   });
 
   it("at 390px > with nothing to cancel the card has no action and the list still draws", async () => {

@@ -18,6 +18,7 @@ import DataTable, {
   type DataTableColumn,
   type DataTableStacked,
 } from "../ui/DataTable";
+import { distinctTitles } from "../ui/distinctTitles";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
@@ -35,6 +36,30 @@ import {
 } from "./untaggedModel";
 
 /**
+ * Below 768px a shop is a card (#5707 S12): headed by the shop and its
+ * partner, with the count, the change on the week before and the alert. The
+ * greyed Open brand button sits under More details. A shop with no name is
+ * named by its offer, and two offers with one shop name and partner add the
+ * offer ID, so two cards never share a heading. No h2 sits between the page's
+ * h1 and the list, so the cards are h2.
+ */
+function shopStacked(
+  rows: readonly UntaggedShopWeek[],
+): DataTableStacked<UntaggedShopWeek> {
+  return {
+    title: distinctTitles(rows, shopTitle, (row) => `offer ${row.offerId}`),
+    facts: ["partner", "count", "against", "alert"],
+    headingLevel: 2,
+  };
+}
+
+function shopTitle(row: UntaggedShopWeek): string {
+  const shop = row.shop.trim() || `Offer ${row.offerId}`;
+  const network = row.network.trim();
+  return network ? `${shop}, ${network}` : shop;
+}
+
+/**
  * Untagged orders (redesign tab 18, #4203). Behind
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=untagged on `/conversion/untagged`.
  *
@@ -42,16 +67,6 @@ import {
  * 1E could not load. Read only. HQ only. "Open brand" stays greyed until
  * #4201 adds the brand page id on each row.
  */
-/**
- * Below 768px a shop is a card (#5707 S12): headed by the shop and its
- * partner, with the count, the change on the week before and the alert. The
- * greyed Open brand button sits under More details.
- */
-const SHOP_STACKED: DataTableStacked<UntaggedShopWeek> = {
-  title: (row) => `${row.shop || "Shop"}, ${row.network || "partner"}`,
-  facts: ["partner", "count", "against", "alert"],
-};
-
 export default function UntaggedOrdersPage() {
   const { isHq } = usePermissions();
   const query = useQuery({
@@ -250,7 +265,7 @@ export default function UntaggedOrdersPage() {
             rows={shopRows}
             rowKey={(row) => `${row.week}:${row.network}:${row.offerId}`}
             density="list"
-            stacked={SHOP_STACKED}
+            stacked={shopStacked(shopRows)}
           />
         )}
       </>
