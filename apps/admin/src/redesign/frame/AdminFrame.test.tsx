@@ -62,6 +62,15 @@ vi.mock("@/lib/adminResponsive", () => ({
   publishAdminSidebarRight: vi.fn(),
 }));
 
+// The frame's day and night switch reads the theme; these tests do not mount a provider.
+vi.mock("@/context/ThemeContext", () => ({
+  useTheme: () => ({
+    theme: "light",
+    hasExplicitPreference: false,
+    toggleTheme: () => {},
+  }),
+}));
+
 import { useIsFrameDrawn } from "@/components/theme/frameDrawn";
 
 import ConfirmDialog from "../ui/ConfirmDialog";
@@ -1117,7 +1126,9 @@ describe("admin frame > the side rail from 768 to 1023px (#5707)", () => {
     );
     const sections = tabletRail()
       .getAllByRole("button")
-      .map((button) => button.getAttribute("aria-label"));
+      .map((button) => button.getAttribute("aria-label"))
+      // The day and night switch is the one rail button that is no section.
+      .filter((label) => !label?.startsWith("Switch to "));
     expect(sections).toHaveLength(11);
     const money = tabletRail().getByRole("button", { name: "Money" });
     expect(money.getAttribute("aria-current")).toBe("page");

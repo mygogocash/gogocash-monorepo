@@ -32,6 +32,7 @@ import {
 } from "./frameNav";
 import FrameNavSheet from "./FrameNavSheet";
 import FrameRail from "./FrameRail";
+import FrameThemeSwitch from "./FrameThemeSwitch";
 import FrameSectionMenu from "./FrameSectionMenu";
 import FrameTopBar, { FrameBreadcrumb } from "./FrameTopBar";
 import { PageCrumbsProvider, PagePlaceProvider } from "./pageCrumbs";
@@ -311,6 +312,11 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
                   onClose={closeSheet}
                   returnFocus={sheetOpener}
                   pageFocus={pageFocus}
+                  top={
+                    openSheet === "more" ? (
+                      <FrameThemeSwitch variant="row" />
+                    ) : undefined
+                  }
                 />
               ) : null}
             </>

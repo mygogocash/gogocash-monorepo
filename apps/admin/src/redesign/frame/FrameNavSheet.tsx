@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 
 import Dialog from "../ui/Dialog";
 import { FrameIcon } from "./frameIcons";
@@ -26,6 +26,8 @@ type Props = {
   returnFocus: () => HTMLElement | null;
   /** The page, which takes focus when a link here is followed. */
   pageFocus: () => HTMLElement | null;
+  /** Above the page links, outside the nav: the More sheet's day and night switch, so it needs no scroll. */
+  top?: ReactNode;
 };
 
 /**
@@ -45,6 +47,7 @@ export default function FrameNavSheet({
   onClose,
   returnFocus,
   pageFocus,
+  top,
 }: Props) {
   const headed = sections.length > 1;
   // Set by a link as it is followed; the Dialog reads it as it closes.
@@ -58,6 +61,9 @@ export default function FrameNavSheet({
       returnFocus={returnFocus}
       closeFocus={() => (followed.current ? pageFocus() : null)}
     >
+      {top ? (
+        <div className="border-ggc-line mb-4 border-b pb-3">{top}</div>
+      ) : null}
       <nav aria-label={`${title} pages`} className="flex flex-col gap-5">
         {sections.map((section) => (
           <div key={section.key} className="flex flex-col gap-3">

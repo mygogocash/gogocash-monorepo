@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import { FrameIcon } from "./frameIcons";
+import FrameThemeSwitch from "./FrameThemeSwitch";
 import type { FrameNavSection, FrameSectionKey } from "./frameNav";
 
 /**
@@ -119,6 +120,8 @@ export default function FrameRail({
           {foot.map(railButton)}
         </>
       ) : null}
+      {/* Day and night, right under Settings (#5705 S5b). */}
+      <FrameThemeSwitch variant="rail" />
       <div className="flex-1" />
       {/* A page outside the menu has no section menu, so there is nothing to
           collapse or expand until a rail pick shows one (#4354). Gating on
