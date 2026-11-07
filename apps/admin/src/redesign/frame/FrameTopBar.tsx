@@ -56,6 +56,11 @@ type Props = {
   breadcrumb: ReactNode;
   /** False when the admin's role cannot open Find linked records. */
   showSearch: boolean;
+  /**
+   * True when the phone dock has no More, so the account menu carries the
+   * day and night switch below 768px (#5705 S5b review L1).
+   */
+  phoneThemeSwitch?: boolean;
 };
 
 /**
@@ -70,7 +75,11 @@ type Props = {
  * a Close button; Escape, Close and sending a search put the row back. From
  * 640px the bar is as drawn.
  */
-export default function FrameTopBar({ breadcrumb, showSearch }: Props) {
+export default function FrameTopBar({
+  breadcrumb,
+  showSearch,
+  phoneThemeSwitch = false,
+}: Props) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -203,7 +212,10 @@ export default function FrameTopBar({ breadcrumb, showSearch }: Props) {
           />
         </div>
       ) : null}
-      <FrameProfileMenu className={searchOpen ? "max-sm:hidden" : undefined} />
+      <FrameProfileMenu
+        className={searchOpen ? "max-sm:hidden" : undefined}
+        phoneThemeSwitch={phoneThemeSwitch}
+      />
     </header>
   );
 }

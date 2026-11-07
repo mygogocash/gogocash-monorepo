@@ -9,6 +9,7 @@ import { performAdminSignOut } from "@/lib/adminSignOut";
 import { apiClient } from "@/lib/api";
 
 import Dialog from "../ui/Dialog";
+import FrameThemeSwitch from "./FrameThemeSwitch";
 import { isPlainClick } from "./plainClick";
 
 /** The profile menu as page 80 · 1D draws it (owner, 28 Oct 2026). */
@@ -47,22 +48,30 @@ const ROW =
 /**
  * The frame's account button and its menu (#4354). Escape closes the menu and
  * returns focus to the button; a press outside or following an entry closes
- * it. Sign out is the classic header's transport-aware sign-out. No theme
- * switch here: light and dark are chosen on Account settings and on the sign-in
- * page (pages 83 and 81), and the frame follows the choice (D2, #4358).
+ * it. Sign out is the classic header's transport-aware sign-out. Light and
+ * dark are chosen with the frame's own switch (the rail, under Settings; the
+ * phone dock's More sheet), on Account settings and on the sign-in page
+ * (pages 83 and 81), and the frame follows the choice (D2, #4358; #5705 S5b).
+ * The menu carries that switch only on a phone whose dock has no More, a role
+ * with five sections or fewer (`phoneThemeSwitch`, review L1); from 768px the
+ * rail has it, so the menu's copy is hidden there.
  *
  * Under 640px the menu is the kit Dialog's bottom sheet (#5707, UX review
  * P1-5). The 260px popover hangs from the avatar's right edge, and on a 360px
  * phone it opened mostly off-screen to the left, so Sign out could not be
  * reached. The sheet is the window's width, clear of the home bar, with 44px
- * rows, and the Dialog keeps focus, Escape and the scrim. From 640px nothing
- * changes.
+ * rows, and the Dialog keeps focus, Escape and the scrim. The sheet and the
+ * popover draw the same body, so the theme switch is in both. From 640px
+ * nothing changes.
  */
 export default function FrameProfileMenu({
   className,
+  phoneThemeSwitch = false,
 }: {
   /** Added to the button's wrapper: the top bar hides it on a phone while the search is open. */
   className?: string;
+  /** Below 768px, draw the day and night switch above Sign out. */
+  phoneThemeSwitch?: boolean;
 }) {
   const { data: session } = useSession();
   const [open, setOpen] = useState(false);
@@ -150,6 +159,11 @@ export default function FrameProfileMenu({
           </li>
         ))}
       </ul>
+      {phoneThemeSwitch ? (
+        <div className="border-ggc-line border-t pt-1 md:hidden">
+          <FrameThemeSwitch variant="row" />
+        </div>
+      ) : null}
       {signOutError ? (
         <p role="alert" className="text-ggc-caption text-ggc-danger m-0 px-2">
           {signOutError}

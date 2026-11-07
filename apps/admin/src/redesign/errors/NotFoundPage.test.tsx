@@ -68,6 +68,15 @@ vi.mock("@/lib/adminResponsive", () => ({
   publishAdminSidebarRight: vi.fn(),
 }));
 
+// The frame's day and night switch reads the theme; these tests do not mount a provider.
+vi.mock("@/context/ThemeContext", () => ({
+  useTheme: () => ({
+    theme: "light",
+    hasExplicitPreference: false,
+    toggleTheme: () => {},
+  }),
+}));
+
 import AdminFrame from "../frame/AdminFrame";
 import { FRAME_ICON_PATHS } from "../frame/frameIcons";
 import NotFoundPage from "./NotFoundPage";
