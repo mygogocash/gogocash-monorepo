@@ -13,6 +13,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import Button, { ButtonLink } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import RangeToggle from "../ui/RangeToggle";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import type { ToastMessage } from "../ui/Toast";
 import ProductAccessList from "./ProductAccessList";
 import {
@@ -147,12 +148,12 @@ function reachOf(
   outcome: PromiseSettledResult<ReachReply>,
 ): Reach {
   if (outcome.status === "rejected") {
-    const status = statusOf(outcome.reason);
-    if (status === 404) return { kind: "waiting" };
-    const words = getApiErrorMessage(outcome.reason);
-    return status === 403
-      ? { kind: "refused", words }
-      : { kind: "failed", words };
+    if (statusOf(outcome.reason) === 404) return { kind: "waiting" };
+    // The kit's check reads a 403 in either shape the admin client rejects
+    // with, and its words never say to try again (#5363).
+    return isRefusal(outcome.reason)
+      ? { kind: "refused", words: refusalWords(outcome.reason) }
+      : { kind: "failed", words: getApiErrorMessage(outcome.reason) };
   }
   const value = outcome.value.summary.items[product]?.counts.everyone_reach;
   return typeof value === "number"

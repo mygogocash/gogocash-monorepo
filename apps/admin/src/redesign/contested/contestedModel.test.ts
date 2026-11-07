@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Permission } from "@/lib/rbac";
 
 import { EMPTY_VALUE } from "../format";
+import { isRefusal } from "../ui/refusal";
 import {
   A01,
   A02,
@@ -22,7 +23,6 @@ import {
   countLine,
   cutToSatang,
   hasServerAnswer,
-  isRefusal,
   isSearchNotApplied,
   largestBalanceFirst,
   linkBody,
@@ -37,7 +37,7 @@ import {
   memberAccountWords,
   paidWithdrawalsText,
   pinLink,
-  refusalWords,
+  refusalCodeWords,
   searchLine,
   searchProblem,
   serverWords,
@@ -201,11 +201,11 @@ describe("contestedModel (#4197)", () => {
         settled_amount_by_currency: { THB: "120.505" },
       }),
     ).toBe("2 withdrawals · 120.50 THB");
-    expect(refusalWords("user_gained_link")).toBe(
+    expect(refusalCodeWords("user_gained_link")).toBe(
       "This member got a MyCashback link while you were deciding. Nothing was written.",
     );
-    expect(refusalWords("something_new")).toBe("something_new");
-    expect(refusalWords(undefined)).toBe("The server gave no reason.");
+    expect(refusalCodeWords("something_new")).toBe("something_new");
+    expect(refusalCodeWords(undefined)).toBe("The server gave no reason.");
     expect(yesNo(true)).toBe("Yes");
     expect(yesNo(false)).toBe("No");
   });

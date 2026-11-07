@@ -7,7 +7,6 @@ import {
   useState,
   type FormEvent,
   type ReactNode,
-  type Ref,
 } from "react";
 
 import { publishAdminHeaderBottom } from "@/lib/adminResponsive";
@@ -37,9 +36,6 @@ const SEARCH_PLACEHOLDER = "Search members, orders";
 
 type Props = {
   breadcrumb: ReactNode;
-  onOpenMenu: () => void;
-  /** The phone menu button, so closing the drawer returns focus to it. */
-  menuButtonRef?: Ref<HTMLButtonElement>;
   /** False when the admin's role cannot open Find linked records. */
   showSearch: boolean;
 };
@@ -47,13 +43,10 @@ type Props = {
 /**
  * Breadcrumb, global search and the account button, as the page boards draw
  * the bar (owner's pick A, 25 Oct 2026: no market label, no alerts bell).
+ * There is no menu button: below 768px the dock and from 768px the rail
+ * reach every section (#5707).
  */
-export default function FrameTopBar({
-  breadcrumb,
-  onOpenMenu,
-  menuButtonRef,
-  showSearch,
-}: Props) {
+export default function FrameTopBar({ breadcrumb, showSearch }: Props) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -102,15 +95,6 @@ export default function FrameTopBar({
       ref={barRef}
       className="border-ggc-line bg-ggc-surface sticky top-0 z-40 flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:px-6"
     >
-      <button
-        ref={menuButtonRef}
-        type="button"
-        onClick={onOpenMenu}
-        aria-label="Open menu"
-        className="rounded-ggc-md border-ggc-line text-ggc-ink-muted flex h-9 w-9 items-center justify-center border lg:hidden"
-      >
-        <FrameIcon name="menu" size={18} />
-      </button>
       <div className="min-w-0 flex-[1_1_220px]">{breadcrumb}</div>
       {showSearch ? (
         <div className="w-full min-w-45 sm:w-auto sm:flex-[0_1_300px]">

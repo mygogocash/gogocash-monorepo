@@ -252,6 +252,103 @@ describe("HeldConversionsPanel", () => {
     expect(api.decideHeldConversion).not.toHaveBeenCalled();
   });
 
+  /*
+   * #5185 (founder decision, 7 Nov 2026): the server's preview could not read
+   * the click proof, so Release stays off until a re-read works, and Keep
+   * stays available. The classic panel says so in the founder's words, with
+   * a Try again that previews again.
+   */
+  describe("Release waits for a click-proof re-read (#5185, founder decision 7 Nov 2026)", () => {
+    const UNREAD = "Click proof could not be read. Try again before releasing";
+    const unreadSummary = {
+      ...row,
+      release: {
+        possible: false,
+        restores_to: null,
+        refusal: "click_proof_unread",
+      },
+      keep: { possible: true, effect: "Stays held and unpaid." },
+    };
+    const readSummary = {
+      ...row,
+      keep: { possible: true, effect: "Stays held and unpaid." },
+    };
+
+    function listOne() {
+      api.listHeldConversions.mockResolvedValue({
+        rows: [row],
+        total: 1,
+        truncated: false,
+        evidence: {},
+        by_reason: { unmatched_attribution: 1 },
+        payout_by_currency: { THB: "12.3456" },
+      });
+    }
+
+    it("Release is off with the founder's words and Keep stays on; Try again previews again, and Release opens once the re-read works", async () => {
+      listOne();
+      api.previewHeldConversion
+        .mockResolvedValueOnce({
+          preview_token: "preview-token-000000000001",
+          summary: unreadSummary,
+        })
+        .mockResolvedValueOnce({
+          preview_token: "preview-token-000000000002",
+          summary: readSummary,
+        });
+      renderPanel();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+      expect(await screen.findByLabelText("Release")).toBeDisabled();
+      expect(screen.getByLabelText("Keep on hold")).toBeEnabled();
+      expect(screen.getByLabelText("Keep on hold")).toBeChecked();
+      expect(screen.getByText(`Not possible: ${UNREAD}`)).toBeTruthy();
+      expect(screen.queryByText(/click_proof_unread/)).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() =>
+        expect(api.previewHeldConversion).toHaveBeenCalledTimes(2),
+      );
+      expect(api.previewHeldConversion).toHaveBeenLastCalledWith("4242");
+      await waitFor(() =>
+        expect(screen.getByLabelText("Release")).toBeEnabled(),
+      );
+      expect(screen.queryByText(`Not possible: ${UNREAD}`)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(api.decideHeldConversion).not.toHaveBeenCalled();
+    });
+
+    it("a Release the server refuses as click_proof_unread says so in words, never the raw code", async () => {
+      listOne();
+      api.previewHeldConversion.mockResolvedValue({
+        preview_token: "preview-token-000000000001",
+        summary: readSummary,
+      });
+      api.decideHeldConversion.mockResolvedValue({
+        operation_status: "refused",
+        replayed: false,
+        released: false,
+        reason: "click_proof_unread",
+      });
+      renderPanel();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+      fireEvent.click(await screen.findByLabelText("Release"));
+      fireEvent.change(screen.getByLabelText(/Reason/), {
+        target: { value: "Matched the order in the partner export" },
+      });
+      fireEvent.click(screen.getByLabelText(/I reviewed the preview/));
+      fireEvent.click(
+        screen.getByRole("button", { name: /^Release → Approved/ }),
+      );
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(`Not applied: ${UNREAD}`),
+      );
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+  });
+
   it("says a refused programme-hold apply was not applied, never the raw code (#3118)", async () => {
     api.listHeldConversions.mockResolvedValue({
       rows: [row],

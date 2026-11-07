@@ -837,6 +837,10 @@ export type QuarantineReleaseRefusal =
   // #5438 slice 2: PROGRAM_CAP_CURRENCY_GUARD_ENABLED is 1 or dry-run and
   // the order carries the cap-currency hold time. Not recorded on the row.
   | 'cap_currency_hold'
+  // #5185 (founder decision, 7 Nov 2026): the caller could not read the
+  // row's click proof (`clickProofReadable`). Not recorded on the row, so a
+  // re-read that works releases it.
+  | 'click_proof_unread'
   | 'lifecycle_quarantined'
   | 'lifecycle_rejected';
 
@@ -4117,6 +4121,14 @@ export class ConversionIngestService {
       note?: string;
       afterApplyInTransaction?: ConversionLifecycleOptions['afterApplyInTransaction'];
       now?: Date;
+      /**
+       * #5185 (founder decision, 7 Nov 2026): asked with the row about to be
+       * released, after every refusal of the row's own and before the write.
+       * False refuses as `click_proof_unread` and writes nothing. Left out,
+       * the release does not wait for a click proof (the held decide, whose
+       * preview read it).
+       */
+      clickProofReadable?: (row: Record<string, unknown>) => Promise<boolean>;
     },
   ): Promise<QuarantineReleaseResult> {
     const reviewedBy = release.reviewedBy?.trim();
@@ -4237,6 +4249,16 @@ export class ConversionIngestService {
       capCurrencyHoldOf(stored) !== null
     ) {
       return { released: false, reason: 'cap_currency_hold' };
+    }
+    // #5185 (founder decision, 7 Nov 2026): money never moves on a click
+    // proof nobody could read. Asked last, so a row refused for its own
+    // reason keeps that answer, as on the held preview; the lifecycle's own
+    // refusals need the write, so they still come after it.
+    if (
+      release.clickProofReadable &&
+      !(await release.clickProofReadable(stored))
+    ) {
+      return { released: false, reason: 'click_proof_unread' };
     }
 
     const now = release.now ?? new Date();

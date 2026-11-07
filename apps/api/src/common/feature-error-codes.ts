@@ -53,6 +53,11 @@ export const FEATURE_ERROR_CODES = [
   // A member merge that would move MyCashback links, asked by an admin who is
   // not head office (#4336, founder 6 Nov 2026; member-merge-write.ts).
   'MEMBER_MERGE_MYCASHBACK_HQ_ONLY',
+  // A replay of a finished member merge whose accounts are no longer both in
+  // the admin's markets: the merge went through, so the merge page keeps its
+  // mergeId instead of reading "nothing moved" (#4336, review L1 on #5671;
+  // member-merge-write.ts).
+  'MEMBER_MERGE_REPLAY_OUT_OF_SCOPE',
   // Admin save that raises a member rate above the partner limit (#4939,
   // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
   // message, which carries the numbers.
@@ -125,6 +130,10 @@ export const FEATURE_ERROR_CODES = [
   'BRAND_JOIN_BRAND_SWITCHED_OFF',
   'BRAND_JOIN_CHANGED',
   'BRAND_JOIN_REQUEST_REUSED',
+  // A retry of a join that went through, now outside the admin's markets
+  // (#4336): the join ran, so Create brand must not say it did not finish.
+  // The message names nothing outside the markets.
+  'BRAND_JOIN_REPLAY_OUT_OF_SCOPE',
   'BRAND_JOIN_NOT_FOUND',
   'BRAND_JOIN_UNDO_CHANGED',
   // A brand grouping Undo that would put a link back into its old brand

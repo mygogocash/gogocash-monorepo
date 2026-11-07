@@ -17,13 +17,18 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
-import { requireAdminActor } from '../activity/admin-activity.actor';
+import {
+  requireAdminActor,
+  type AdminActor,
+} from '../activity/admin-activity.actor';
 import { MembershipService } from './membership.service';
 import { MembershipSummaryService } from './membership-summary.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
+  assertCanMutateThbList,
+  requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
@@ -82,6 +87,28 @@ export class MembershipController {
     return this.adminScope.resolveFromRequest(req);
   }
 
+  /*
+   * #5287 (founder, 6 Nov 2026): a tier stores no market; the tiers are one
+   * THB list for every market, so they are Thailand's. Create, edit and
+   * delete are for an admin whose markets include Thailand
+   * (`assertCanMutateThbList`): head office, a region that includes TH and a
+   * country team that includes TH. Refused before the service is called, so
+   * nothing is read or written. A session with no admin identity is refused
+   * first (401); no scope service, or a malformed scope, is refused with the
+   * out-of-scope 403, never run as head office. Answers the signed-in admin,
+   * for the save's Platform activity event.
+   */
+  private async requireThbTierWrite(req: Request): Promise<AdminActor> {
+    const actor = requireAdminActor(req);
+    const access = await this.requireMemberWriteAccess(req);
+    requireAdminGeoAccess(access);
+    assertCanMutateThbList(
+      access,
+      'Only admins whose markets include Thailand can change the membership tiers.',
+    );
+    return actor;
+  }
+
   private resolveAccess(req?: Request) {
     return this.adminScope
       ? this.adminScope.resolveFromRequest(req ?? {})
@@ -101,23 +128,36 @@ export class MembershipController {
     return this.membershipService.getTiers();
   }
 
+  /** Only an admin whose markets include TH: one THB tier list (#5287). */
   @Post('tiers')
-  createTier(@Body() dto: CreateMembershipTierDto, @Req() req: Request) {
-    return this.membershipService.createTier(dto, requireAdminActor(req));
+  async createTier(@Body() dto: CreateMembershipTierDto, @Req() req: Request) {
+    return this.membershipService.createTier(
+      dto,
+      await this.requireThbTierWrite(req),
+    );
   }
 
+  /** Only an admin whose markets include TH: one THB tier list (#5287). */
   @Put('tiers/:id')
-  updateTier(
+  async updateTier(
     @Param('id') id: string,
     @Body() dto: UpdateMembershipTierDto,
     @Req() req: Request,
   ) {
-    return this.membershipService.updateTier(id, dto, requireAdminActor(req));
+    return this.membershipService.updateTier(
+      id,
+      dto,
+      await this.requireThbTierWrite(req),
+    );
   }
 
+  /** Only an admin whose markets include TH: one THB tier list (#5287). */
   @Delete('tiers/:id')
-  deleteTier(@Param('id') id: string, @Req() req: Request) {
-    return this.membershipService.deleteTier(id, requireAdminActor(req));
+  async deleteTier(@Param('id') id: string, @Req() req: Request) {
+    return this.membershipService.deleteTier(
+      id,
+      await this.requireThbTierWrite(req),
+    );
   }
 
   @Get('users')

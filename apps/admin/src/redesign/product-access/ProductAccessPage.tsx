@@ -9,15 +9,12 @@ import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 import PageHeader from "../PageHeader";
 import Notice from "../ui/Notice";
+import { isRefusal } from "../ui/refusal";
+import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import ProductAccessSection from "./ProductAccessSection";
-import {
-  PRODUCTS,
-  apiBrakeFor,
-  productCountries,
-  statusOf,
-} from "./productAccessModel";
+import { PRODUCTS, apiBrakeFor, productCountries } from "./productAccessModel";
 import { accessRead, countriesRead } from "./productAccessReads";
 import { useQuestionGate } from "./questionGate";
 
@@ -74,25 +71,18 @@ export default function ProductAccessPage() {
   if (landed && !shown) setShown(true);
 
   const failure = accessQuery.error ?? chromeQuery.error;
-  // A refusal reads the same on a second try, so it gets no Try again.
-  const refused = [accessQuery.error, chromeQuery.error].find(
-    (error) => statusOf(error) === 403,
-  );
+  // A refusal reads the same on a second try, so it gets no Try again: the
+  // kit's RefusalLine, the server's words in grey (#5363). When a Try again
+  // comes back refused, focus moves to those words, never the page body.
+  const refused = [accessQuery.error, chromeQuery.error].find(isRefusal);
+  const { ref: refusalRef, retried } = useRefusalFocus(Boolean(refused));
   function readFailedAgain() {
+    retried();
     if (accessQuery.isError) void accessQuery.refetch();
     if (chromeQuery.isError) void chromeQuery.refetch();
   }
   function failureBlock(what: string) {
-    if (refused) {
-      return (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-          {`Could not load ${what}. ${getApiErrorMessage(
-            refused,
-            "The server refused it.",
-          )}`}
-        </p>
-      );
-    }
+    if (refused) return <RefusalLine ref={refusalRef} error={refused} />;
     return (
       <StateBlock
         variant="error"

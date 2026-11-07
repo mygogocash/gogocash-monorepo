@@ -8,6 +8,8 @@ import { isAdminDirectApiEnabled } from "@/lib/adminDirectApi";
 import { performAdminSignOut } from "@/lib/adminSignOut";
 import { apiClient } from "@/lib/api";
 
+import { isPlainClick } from "./plainClick";
+
 /** The profile menu as page 80 · 1D draws it (owner, 28 Oct 2026). */
 const ENTRIES = [
   { label: "Admin guide", href: "/support" },
@@ -119,7 +121,11 @@ export default function FrameProfileMenu() {
               <li key={entry.href}>
                 <Link
                   href={entry.href}
-                  onClick={() => setOpen(false)}
+                  // A new tab or window leaves this page, and the menu, as
+                  // they are (#5707 review round 2 L2).
+                  onClick={(event) => {
+                    if (isPlainClick(event)) setOpen(false);
+                  }}
                   className="rounded-ggc-md text-ggc-body focus-visible:outline-ggc-accent text-ggc-ink hover:bg-ggc-line flex items-center gap-2.5 px-2 py-[7px] focus-visible:outline-2 focus-visible:outline-offset-2"
                 >
                   {entry.label}

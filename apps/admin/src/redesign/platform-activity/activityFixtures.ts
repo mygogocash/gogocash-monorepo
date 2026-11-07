@@ -74,6 +74,26 @@ export const FIXTURE_READ: AdminV2ActivityEvent = {
   changes: [],
 };
 
+/**
+ * #5706 S17: the same kind of read, made by the admin's in-page browser agent
+ * (its WebMCP `search_users` tool), as the API stores it: `via: "webmcp"`.
+ */
+export const FIXTURE_AGENT_READ: AdminV2ActivityEvent = {
+  _id: "act_read_agent",
+  occurred_at: DAY_B,
+  actor_type: "admin",
+  actor_id: "a1",
+  actor_label: "admin@gogocash.co",
+  action: "user.list_viewed",
+  entity_type: "user",
+  summary: "Viewed customer list",
+  metadata: { result_count: 3, query_kind: "text", query_len: 6 },
+  access_kind: "read",
+  via: "webmcp",
+  expire_at: "2027-10-27T09:30:00.000Z",
+  changes: [],
+};
+
 export const FIXTURE_TOP_BRANDS: AdminV2ActivityEvent = {
   _id: "act_top_brands",
   occurred_at: DAY_A,
@@ -158,6 +178,30 @@ export const FIXTURE_TIER_DELETED: AdminV2ActivityEvent = {
   entity_id: "665f0c0ffee00000000000t1",
   summary: 'Deleted membership tier "Gold"',
   metadata: { name: "Gold", price: 99, currency: "THB" },
+  access_kind: "write",
+  changes: [],
+};
+
+/**
+ * #5211: the start entry page 22's month Apply writes before it reads Involve
+ * (`AdminMoneyOperationsService.applyInvolveRefresh`). Its finish entry, the
+ * IDs box's two entries and partner refresh's share the action.
+ */
+export const FIXTURE_PARTNER_REFRESH: AdminV2ActivityEvent = {
+  _id: "act_partner_refresh",
+  occurred_at: DAY_B,
+  actor_type: "admin",
+  actor_id: "a1",
+  actor_label: "admin@gogocash.co",
+  action: "conversion.partner_refresh",
+  entity_type: "conversion_cohort",
+  entity_id: "2026-09",
+  summary: "Refreshing Involve conversions for 2026-09",
+  metadata: {
+    idempotency_key: "idem-key-00000001",
+    reason: "Involve fixed the September approvals (ticket IA-88213)",
+    cohort: "2026-09",
+  },
   access_kind: "write",
   changes: [],
 };

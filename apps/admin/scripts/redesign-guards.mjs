@@ -41,6 +41,28 @@
  * `@gogocash/contracts`, and `bangkokToday` (`src/lib/programmeRules.ts`) and
  * `bangkokYearMonth` (`src/lib/scoreHistoryRange.ts`) in the admin.
  *
+ * MOTION (non-test files; #5709 M1). `raw-motion`: a Tailwind class that sets
+ * a duration or a curve of its own (`duration-200`, `ease-out`,
+ * `hover:duration-[250ms]`, `ease-(--x)`, `[transition-duration:300ms]`),
+ * behind any variant. The kit's `duration-ggc-*` and `ease-ggc-*` utilities
+ * (globals.css) carry the reduced-motion rule (the micro duration, a linear
+ * curve); a raw class skips it, so motion keeps its full length and curve for
+ * an admin who asked for less. Those utilities do not choose what moves: only
+ * `transition-ggc` stops movement under reduced motion. Tailwind's
+ * `transition`, `transition-all` and `transition-transform` still slide, so
+ * they need `motion-reduce:transition-none`; this rule does not check that
+ * (`src/app/ggcMotion.css.test.ts` scans the redesign for it). A test may
+ * still name a raw class it checks for. "Ease-in" and "ease-out" are also
+ * English, so copy is skipped: JSX text between tags, and a string or
+ * template that reads as a sentence (a word with a capital letter, a clause
+ * mark or a character no class has), unless it sits where classes go (a
+ * `className` or `class` attribute, or the arguments of `cn`, `clsx`, `cva`,
+ * `twMerge` and the like). Known false positive, accepted: a lowercase
+ * fragment with neither, such as "an ease-in period" in a string, which takes
+ * a `guard-ok: raw-motion`. Known false negatives, accepted: a duration in an
+ * inline `style`, a class name built from pieces at runtime, and a class list
+ * outside those places that holds a capital or a clause mark.
+ *
  * SUPPRESSION. `// guard-ok: <rule> <reason>` in a real comment (never in a
  * string) covers one finding of its rule on one line: the line it shares with
  * code, else (alone on its line, or alone in JSX braces as
@@ -64,6 +86,7 @@ export const RULES = [
   "money-fraction-digits",
   "test-query-client",
   "viewer-zone-date",
+  "raw-motion",
 ];
 
 const USE = {
@@ -77,7 +100,113 @@ const USE = {
     "makeTestQueryClient() or renderWithAppQueryClient() from src/redesign/testing/appQueryClient.tsx",
   "viewer-zone-date":
     "timeZone: BANGKOK_TIMEZONE in the options, or bangkokDayKey / bangkokMidnight from @gogocash/contracts",
+  "raw-motion":
+    "duration-ggc-* and ease-ggc-* (with transition-ggc, the property list that stops movement under reduced motion) from globals.css",
 };
+
+/**
+ * A Tailwind class that sets a duration or a curve of its own, as written:
+ * any variants first (`hover:`, `md:`, `data-[open]:`, `[&>*]:`,
+ * `group-hover/row:`, `*:` and `**:`, and a bracket holding one bracket of
+ * its own, `has-[[data-open]]:`), the important mark at either end, then a
+ * value Tailwind reads as motion: a number of milliseconds, `initial`, a stock
+ * curve, an arbitrary `[...]` or a `(--var)`; or the arbitrary properties
+ * `[transition:…]`, `[transition-duration:…]` and
+ * `[transition-timing-function:…]`. The kit's `duration-ggc-*` and
+ * `ease-ggc-*` match none of these values, and neither does copy such as
+ * "ease-of-use", "duration-free", "ease-into" or "duration-3x", nor a file
+ * name such as "ease-out.svg": the value must end the class. Copy that uses
+ * the words themselves is left out by `copySpans`.
+ */
+const RAW_MOTION = new RegExp(
+  [
+    String.raw`(?<![\w$@/.:\[\]!*-])`,
+    String.raw`((?:(?:\*{1,2}|[\w@/.-]*\[(?:[^\[\]\s]|\[[^\[\]\s]*\])*\][\w@/.-]*|[\w@/.-]+):)*!?`,
+    String.raw`(?:(?:duration|ease)-(?:\d+(?:\.\d+)?|initial|linear|in-out|in|out|\[[^\]\s]+\]|\(--[\w-]+\))`,
+    String.raw`|\[transition(?:-duration|-timing-function)?:[^\]\s]+\])!?)`,
+    String.raw`(?![\w\[\].-])`,
+  ].join(""),
+  "g",
+);
+
+/** A JSX attribute that holds classes: `className`, `class`, `panelClassName`. */
+const CLASS_ATTRIBUTE = /^(?:class|className|[\w$]+ClassName)$/;
+
+/** Helpers whose arguments are class lists, at any depth. */
+const CLASS_HELPERS = new Set([
+  "cn",
+  "clsx",
+  "cx",
+  "cva",
+  "tv",
+  "twMerge",
+  "twJoin",
+  "classNames",
+  "classnames",
+]);
+
+/**
+ * Text that reads as a sentence, not a class list: a word that, once its
+ * bracketed and parenthesised values are dropped (`has-[[data-open]]:`,
+ * `ease-(--x)`), holds a capital letter, a character no class has (Thai, an
+ * apostrophe), or ends on a clause mark (`.`, `,`, `;`, `?`).
+ */
+function readsAsProse(text) {
+  return text.split(/\s+/).some((word) => {
+    let bare = word;
+    for (let before = ""; before !== bare;) {
+      before = bare;
+      bare = bare.replace(/\[[^[\]]*\]|\([^()]*\)/g, "");
+    }
+    return /[A-Z]|[^\w:/.!@*%-]|[.,;?]$/.test(bare);
+  });
+}
+
+const nameOf = (node) =>
+  node?.type === "Identifier" || node?.type === "JSXIdentifier"
+    ? node.name
+    : node?.type === "MemberExpression"
+      ? nameOf(node.property)
+      : node?.type === "JSXNamespacedName"
+        ? nameOf(node.name)
+        : "";
+
+/**
+ * The source ranges that are copy, never classes (#5709 review round 2, L1):
+ * JSX text between tags, and a string or a template whose text reads as a
+ * sentence, unless it sits where classes go (a class attribute, or a class
+ * helper's arguments), where every string is a class list.
+ */
+function copySpans(ast) {
+  const spans = [];
+  const visit = (node, inClasses) => {
+    if (!node || typeof node.type !== "string") return;
+    if (node.type === "JSXText") {
+      spans.push(node.range);
+      return;
+    }
+    if (!inClasses && node.type === "Literal" && typeof node.value === "string")
+      if (readsAsProse(node.value)) spans.push(node.range);
+    if (!inClasses && node.type === "TemplateLiteral") {
+      const text = node.quasis.map((q) => q.value.cooked ?? q.value.raw);
+      if (readsAsProse(text.join(" ")))
+        for (const quasi of node.quasis) spans.push(quasi.range);
+    }
+    const classes =
+      inClasses ||
+      (node.type === "JSXAttribute" &&
+        CLASS_ATTRIBUTE.test(nameOf(node.name))) ||
+      (node.type === "CallExpression" &&
+        CLASS_HELPERS.has(nameOf(node.callee)));
+    for (const [key, child] of Object.entries(node)) {
+      if (key === "parent" || key === "range" || key === "loc") continue;
+      if (Array.isArray(child)) for (const c of child) visit(c, classes);
+      else if (child && typeof child === "object") visit(child, classes);
+    }
+  };
+  for (const statement of ast.body) visit(statement, false);
+  return spans;
+}
 
 /** Name words that make an identifier money: `max_cap`, `totalFees`, `target_thb_minor`. */
 const MONEY_WORDS = new Set([
@@ -337,21 +466,23 @@ function assignedName(code, index) {
 const squash = (value) => value.replace(/\s+/g, " ").trim().slice(0, 100);
 
 /**
- * The source with every comment blanked (offsets and newlines kept), and the
- * comments themselves. Comments come from the TypeScript parser, so a `/*` or
- * `//` inside a string, a template or JSX text is never taken for one.
+ * The source with every comment blanked (offsets and newlines kept), the
+ * comments themselves, and the syntax tree. Comments come from the TypeScript
+ * parser, so a `/*` or `//` inside a string, a template or JSX text is never
+ * taken for one.
  */
 function maskComments(source, relFile) {
-  let comments;
+  let ast;
   try {
-    comments = parse(source, {
+    ast = parse(source, {
       comment: true,
       jsx: /\.[cm]?[jt]sx$/.test(relFile),
       range: true,
-    }).comments;
+    });
   } catch (error) {
     throw new Error(`${relFile}: cannot parse (${error.message})`);
   }
+  const { comments } = ast;
   let code = "";
   let cursor = 0;
   for (const comment of comments) {
@@ -361,7 +492,7 @@ function maskComments(source, relFile) {
     cursor = end;
   }
   code += source.slice(cursor);
-  return { code, comments };
+  return { code, comments, ast };
 }
 
 function lineStarts(text) {
@@ -430,7 +561,7 @@ function suppressionsIn(source, comments, starts) {
  * relative to the admin root.
  */
 export function scanSource(source, relFile) {
-  const { code, comments } = maskComments(source, relFile);
+  const { code, comments, ast } = maskComments(source, relFile);
   const starts = lineStarts(source);
   const raw = [];
   const add = (index, rule, token) =>
@@ -525,6 +656,15 @@ export function scanSource(source, relFile) {
         "viewer-zone-date",
         `${receiver}${m[0].trim()}${args.slice(1)}`,
       );
+    }
+
+    // The tree is walked only when a raw class shows up, which few files have.
+    let copy = null;
+    for (const m of code.matchAll(RAW_MOTION)) {
+      copy ??= copySpans(ast);
+      if (copy.some(([start, end]) => m.index >= start && m.index < end))
+        continue;
+      add(m.index, "raw-motion", m[1]);
     }
   }
 

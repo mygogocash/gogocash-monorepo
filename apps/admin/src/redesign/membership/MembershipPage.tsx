@@ -111,8 +111,8 @@ type Blocked = {
  * see no change control, and the server's refusal shows its own words.
  * Tiers have no country: one THB list serves every market, and turning one
  * Off closes it everywhere. So Add, Edit, Delete and Turn tier off also need
- * an admin who may change worldwide records (`canMutateGlobal`, as on
- * Category and Fee structure); the API's tier writes check the role only.
+ * an admin whose markets include Thailand (`canMutateThbList`, #5287: head
+ * office, a region with TH, a Thailand team), as the API's tier writes do.
  * Move to tier and Cancel stay with every Super Admin: the server scopes the
  * members list to the admin's countries.
  * A drawn part the server does not send (Left and Paid this month before
@@ -123,9 +123,9 @@ type Blocked = {
  * and the summary follow the admin's scope.
  */
 export default function MembershipPage() {
-  const { apiRole, isHq, canMutateGlobal } = usePermissions();
+  const { apiRole, isHq, canMutateThbList } = usePermissions();
   const canChange = isSuperadminApiRole(apiRole);
-  const canChangeTiers = canChange && canMutateGlobal;
+  const canChangeTiers = canChange && canMutateThbList;
   const qc = useQueryClient();
 
   // Every country's counts: read only for an admin who sees every country.
@@ -359,7 +359,7 @@ export default function MembershipPage() {
         <TiersTable
           tiers={tiers}
           canChange={canChangeTiers}
-          countryTeam={canChange && !canMutateGlobal}
+          outsideThailand={canChange && !canMutateThbList}
           onAdd={() =>
             setTierEdit({
               tier: null,

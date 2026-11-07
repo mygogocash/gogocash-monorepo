@@ -634,6 +634,48 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
     expect(new Set(keys).size).toBe(1);
   });
 
+  it("1C > given the server says this request's run ended without finishing (failed earlier) > then the dialog says part of the month may already be refreshed, and a new preview starts a new request id (#5211 review L3)", async () => {
+    api.applyPartnerRefresh
+      .mockRejectedValueOnce(
+        apiFailure(
+          "This attempt failed earlier. Check the record, then preview it again.",
+          409,
+        ),
+      )
+      .mockResolvedValueOnce(FIXTURE_APPLY_DONE);
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openConfirm(user);
+    await user.type(within(dialog).getByRole("textbox"), REASON);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Apply refresh" }),
+    );
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert").textContent).toBe(
+        "This refresh stopped before it finished, so part of the month may already be refreshed, and Platform activity may show only its start entry. Cancel, then press Preview changes again and apply: refreshing a month again is safe, as statuses only move forward.",
+      );
+    });
+
+    // What the words say to do works: Cancel, Preview changes, apply.
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Preview changes" }));
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Apply refresh for October 2026",
+      }),
+    );
+    const again = await screen.findByRole("dialog");
+    await user.type(within(again).getByRole("textbox"), REASON);
+    await user.click(
+      within(again).getByRole("button", { name: "Apply refresh" }),
+    );
+    await screen.findByText("October 2026 refreshed");
+    const keys = applyKeys();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
   it("1C > given a 500 (the admin server lost the API mid-run) > then the retry is the same request id, so the server replays it", async () => {
     api.applyPartnerRefresh
       .mockRejectedValueOnce(apiFailure("Internal server error", 500))

@@ -15,6 +15,7 @@ import MemberBenefitsPage from "./MemberBenefitsPage";
 import { memberLinks } from "./memberLinks";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { contrastRatio, drawnColour } from "@/redesign/testing/themeColours";
 
 const api = vi.hoisted(() => ({
   getSubscriptions: vi.fn(),
@@ -268,6 +269,22 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
       }),
     ).toBeTruthy();
     expect(screen.getByText("weight 50% · +420 pts")).toBeTruthy();
+  });
+
+  it("credit score > a factor's bar keeps the board's #EEF1EF track and #00AA80 fill in light, and the fill reads at least 3:1 on the track in dark (#5705)", async () => {
+    renderPage();
+    const meta = await screen.findByText("weight 50% · +420 pts");
+    const track = meta.parentElement?.nextElementSibling as Element;
+    const fill = track.firstElementChild as Element;
+    expect((fill as HTMLElement).style.width).not.toBe("");
+    expect(drawnColour(track, "bg", "light")).toBe("#eef1ef");
+    expect(drawnColour(fill, "bg", "light")).toBe("#00aa80");
+    expect(
+      contrastRatio(
+        drawnColour(fill, "bg", "dark"),
+        drawnColour(track, "bg", "dark"),
+      ),
+    ).toBeGreaterThanOrEqual(3);
   });
 
   it("manual override > a score and the reason go to the score's override", async () => {

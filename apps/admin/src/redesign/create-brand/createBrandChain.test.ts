@@ -1,4 +1,7 @@
-import type { AdminV2BrandJoinRequest } from "@gogocash/contracts";
+import {
+  ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+  type AdminV2BrandJoinRequest,
+} from "@gogocash/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Offer } from "@/types/api";
@@ -53,6 +56,10 @@ function deps(calls: string[]): ChainDeps {
   };
 }
 
+/** Said after the join's coded 403 when the plan has program settings. */
+const PROGRAM_NOT_SAVED =
+  "The program settings on this page were not saved: an admin whose markets hold every country of the link must set them.";
+
 const CREATE_JOIN: ChainPlan = {
   create: { form: new FormData(), countries: ["MY"] },
   link: {
@@ -104,6 +111,134 @@ describe("runCreateChain: the 4E write order", () => {
       message:
         "Saving the brand's countries did not finish: The brand countries changed since you opened them.",
     });
+  });
+
+  // #4336, the sibling of the merge's replay 403 (#5694 review): a retry of
+  // a join that went through, now outside the admin's markets, is refused
+  // with its own code. The link was added, so the chain never says it "did
+  // not finish".
+  it.each([
+    [
+      "as the admin client rejects it",
+      {
+        status: 403,
+        data: {
+          statusCode: 403,
+          code: "BRAND_JOIN_REPLAY_OUT_OF_SCOPE",
+          message: ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+        },
+      },
+    ],
+    [
+      "as a raw axios error",
+      {
+        message: "Request failed with status code 403",
+        response: {
+          status: 403,
+          data: {
+            statusCode: 403,
+            code: "BRAND_JOIN_REPLAY_OUT_OF_SCOPE",
+            message: ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+          },
+        },
+      },
+    ],
+  ])(
+    "a join that went through earlier, its result withheld (the coded 403, %s) > the server's words alone, marked joinedEarlier, and nothing after the join runs",
+    async (_shape, withheld) => {
+      const calls: string[] = [];
+      const d = deps(calls);
+      d.join = vi.fn(async () => {
+        throw withheld;
+      });
+      const result = await runCreateChain(CREATE_JOIN, {}, d, () => {});
+      expect(result).toEqual({
+        ok: false,
+        step: "link",
+        // The program step never ran, and the page must say so (review
+        // round 1 auth L2 on #5717).
+        message: `${ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE} ${PROGRAM_NOT_SAVED}`,
+        joinedEarlier: true,
+        progress: expect.objectContaining({
+          brandId: "b-new",
+          countriesSaved: true,
+          requestId: expect.any(String),
+        }),
+      });
+      expect(d.readProgram).not.toHaveBeenCalled();
+      expect(d.patchProgram).not.toHaveBeenCalled();
+    },
+  );
+
+  it("the coded 403 on a plan with no program settings > the server's words alone", async () => {
+    const d = deps([]);
+    d.join = vi.fn(async () => {
+      throw {
+        status: 403,
+        data: {
+          statusCode: 403,
+          code: "BRAND_JOIN_REPLAY_OUT_OF_SCOPE",
+          message: ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+        },
+      };
+    });
+    const noProgram: ChainPlan = {
+      create: CREATE_JOIN.create,
+      link: CREATE_JOIN.link,
+    };
+    const result = await runCreateChain(noProgram, {}, d, () => {});
+    expect(result).toMatchObject({
+      ok: false,
+      step: "link",
+      message: ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+      joinedEarlier: true,
+    });
+  });
+
+  it.each([
+    ["a 403 with no code", { status: 403, data: { message: "No access." } }],
+    [
+      "the code on another status",
+      {
+        status: 409,
+        data: { code: "BRAND_JOIN_REPLAY_OUT_OF_SCOPE", message: "No access." },
+      },
+    ],
+  ])(
+    "%s on the join > still 'did not finish', not marked joinedEarlier",
+    async (_label, refused) => {
+      const d = deps([]);
+      d.join = vi.fn(async () => {
+        throw refused;
+      });
+      const result = await runCreateChain(CREATE_JOIN, {}, d, () => {});
+      expect(result).toMatchObject({
+        ok: false,
+        step: "link",
+        message: "Adding the link did not finish: No access.",
+      });
+      expect(result).not.toHaveProperty("joinedEarlier");
+    },
+  );
+
+  it("the coded 403 on a step other than the join > that step did not finish", async () => {
+    const d = deps([]);
+    d.saveCountries = vi.fn(async () => {
+      throw {
+        status: 403,
+        data: {
+          code: "BRAND_JOIN_REPLAY_OUT_OF_SCOPE",
+          message: "No access.",
+        },
+      };
+    });
+    const result = await runCreateChain(CREATE_JOIN, {}, d, () => {});
+    expect(result).toMatchObject({
+      ok: false,
+      step: "countries",
+      message: "Saving the brand's countries did not finish: No access.",
+    });
+    expect(result).not.toHaveProperty("joinedEarlier");
   });
 
   it("a retry never creates the brand twice, and sends the same request id", async () => {

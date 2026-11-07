@@ -39,7 +39,11 @@ import {
 } from 'src/withdraw/withdraw.service';
 import { Membership } from '../membership/schemas/membership.schema';
 import { MembershipTier } from '../membership/schemas/membership-tier.schema';
-import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { MemberMergePreviewService } from './member-merge-preview.service';
 import {
@@ -410,6 +414,31 @@ describe('MemberMergePreviewService (#4336 slice A)', () => {
       expect((await preview(ALICE, NOK, thailand)).other.userId).toBe(NOK);
     });
   });
+
+  /**
+   * #5601 follow-up 21, the preview's side: the compare sheet shows two
+   * members' email and phone, so it takes the admin's scope with no default.
+   * A call without one, or with one whose halves disagree, is refused with
+   * the out-of-scope 403 before anything is read, never read as head office.
+   */
+  it.each([
+    ['undefined', undefined],
+    ['null', null],
+    [
+      'a country scope that reads every country',
+      { scope: { kind: 'country', countryCodes: ['TH'] }, countrySet: 'all' },
+    ],
+    ['an unknown kind', { scope: { kind: 'planet' }, countrySet: 'all' }],
+  ])(
+    'a scope that is %s is refused 403 before anything is read',
+    async (_label, access) => {
+      await expect(
+        service.preview(ALICE, BEN, access as never, FIXTURE_NOW),
+      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+      expect(store.calls).toEqual([]);
+      expect(store.withdrawService.checkWithdraw).not.toHaveBeenCalled();
+    },
+  );
 
   it('only reads: every call is a find, a count or a lookup by id', async () => {
     await preview(ALICE, BEN);

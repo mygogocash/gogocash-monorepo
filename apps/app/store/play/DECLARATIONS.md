@@ -46,10 +46,15 @@ itself does not process card checkout for merchants.
 - Does your app use advertising ID? **Yes.** The AdMob SDK ships in the
   Android binary and `com.google.android.gms.permission.AD_ID` stays in the
   merged manifest on purpose (`apps/app/app.config.js`).
-- Purpose: **Advertising or marketing** (AdMob rewarded ads, non-personalised).
-  GoGoCash's own code never reads or stores the advertising ID.
+- Purposes: **Advertising or marketing**, **Analytics**, and **Fraud
+  prevention, security, and compliance**. These are the purposes Google's Play
+  disclosure gives for the device identifiers the Mobile Ads SDK collects
+  (AdMob rewarded ads, non-personalised), and the ones the Data safety row
+  ticks (#4009). GoGoCash's own code never reads or stores the advertising ID.
 - Keep this consistent with Data safety: **Device or other IDs** collected and
-  **shared with Google** for advertising (`DATA_SAFETY.md`).
+  **shared with Google** for advertising, analytics and fraud prevention
+  (`DATA_SAFETY.md`). `data-safety-kit-drift.test.ts` fails when the two
+  disagree.
 
 ---
 

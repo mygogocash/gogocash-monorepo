@@ -1,3 +1,5 @@
+import type { AdminV2BrandListSummary } from "@gogocash/contracts";
+
 import { brandCountryTabs } from "@/components/brand/brandPageDisplay";
 import type { BrandListRow } from "@/types/brandPages";
 
@@ -16,10 +18,11 @@ const WORLDWIDE = "GLOBAL";
 /**
  * The approved country picker (B, owner 22 Oct 2026): Worldwide, Thailand and
  * the next four countries as tabs; every other country sits in "More
- * countries". The board orders the four by brand count; the API has no count
- * per country yet, so they keep today's tab order (TH, SG, MY, ID, PH, VN).
- * A country- or region-scoped admin gets only their own countries, never
- * Worldwide, exactly as today's tabs.
+ * countries". The board orders the four by brand count. The counts come from
+ * the list summary (`withBrandCounts`, #3971), which answers after the tabs
+ * are drawn, so the tabs keep today's order (TH, SG, MY, ID, PH, VN) rather
+ * than move when it lands. A country- or region-scoped admin gets only their
+ * own countries, never Worldwide, exactly as today's tabs.
  */
 export function brandsCountryChoices(countrySet: AdminCountrySet): {
   tabs: BrandsCountry[];
@@ -34,6 +37,21 @@ export function brandsCountryChoices(countrySet: AdminCountrySet): {
     ...all.filter((c) => c.code !== WORLDWIDE),
   ];
   return { tabs: ordered.slice(0, 6), more: ordered.slice(6) };
+}
+
+/**
+ * Each country with its brand count from the list summary's `items` (#3971),
+ * the count beside its tab. A country the summary did not count keeps no
+ * count, so its tab shows no chip rather than a made-up 0.
+ */
+export function withBrandCounts(
+  countries: readonly BrandsCountry[],
+  items: AdminV2BrandListSummary["items"] | undefined,
+): BrandsCountry[] {
+  return countries.map((country) => {
+    const brands = items?.[country.code]?.counts.brands;
+    return typeof brands === "number" ? { ...country, count: brands } : country;
+  });
 }
 
 /** The country in the URL when the admin may open it, else Thailand, else the first. */

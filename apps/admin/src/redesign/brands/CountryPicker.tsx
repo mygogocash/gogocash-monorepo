@@ -15,11 +15,20 @@ function tabLook(current: boolean): string {
     : "border-transparent text-ggc-ink-muted font-medium hover:text-ggc-ink";
 }
 
-function CountChip({ count }: { count?: number }) {
+/** What a count chip counts: "brand" and "brands", or "program" and "programs". */
+type CountUnit = { readonly one: string; readonly many: string };
+
+/**
+ * The count after a country's name. Its unit is for screen readers only, so
+ * the link reads "Thailand, 128 brands" rather than "Thailand128".
+ */
+function CountChip({ count, unit }: { count?: number; unit: CountUnit }) {
   if (count === undefined) return null;
   return (
     <span className="rounded-ggc-pill bg-ggc-subtle text-ggc-caption text-ggc-ink-muted ml-2 px-1.5 py-px font-medium tabular-nums">
+      <span className="sr-only">, </span>
       {count.toLocaleString("en-US")}
+      <span className="sr-only">{` ${count === 1 ? unit.one : unit.many}`}</span>
     </span>
   );
 }
@@ -33,11 +42,14 @@ function CountChip({ count }: { count?: number }) {
 export default function CountryPicker({
   tabs,
   more,
+  countUnit,
   current,
   hrefFor = brandsCountryHref,
 }: {
   tabs: readonly BrandsCountry[];
   more: readonly BrandsCountry[];
+  /** What each country's `count` counts, read out after the number. */
+  countUnit: CountUnit;
   current: string;
   /** Where a country links to; the Brands list by default. */
   hrefFor?: (code: string) => string;
@@ -84,7 +96,7 @@ export default function CountryPicker({
             className={`text-ggc-body -mb-px border-b-2 pb-2.5 ${tabLook(isCurrent)} ${FOCUS}`}
           >
             {tab.name}
-            <CountChip count={tab.count} />
+            <CountChip count={tab.count} unit={countUnit} />
           </Link>
         );
       })}
@@ -152,7 +164,7 @@ export default function CountryPicker({
                           } ${FOCUS}`}
                         >
                           {c.name}
-                          <CountChip count={c.count} />
+                          <CountChip count={c.count} unit={countUnit} />
                         </Link>
                       </li>
                     );

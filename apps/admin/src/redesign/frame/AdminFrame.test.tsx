@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 /**
  * The redesigned admin frame (Page 1, #3508): which section and page it marks
- * as open, what a rail pick does, the collapse toggle, the phone drawer, and
- * that permissions decide what the menu offers.
+ * as open, what a rail pick does, the collapse toggle, the phone dock and the
+ * tablet rail with their section sheets (#5707), and that permissions decide
+ * what the menu offers.
  */
 import {
   act,
@@ -12,6 +13,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Permission } from "@/lib/rbac";
 
@@ -230,8 +232,11 @@ describe("admin frame > the open page", () => {
       (el?.className ?? "").split(/\s+/);
     const main = container.querySelector("main");
     expect(classes(main)).toContain("flex-[999_1_560px]");
-    const pane = main?.previousElementSibling ?? null;
-    expect(classes(pane)).toContain("flex-[1_1_304px]");
+    // The desktop pane leads the row; the tablet rail sits between (#5707).
+    const pane = container.firstElementChild?.firstElementChild ?? null;
+    expect(classes(pane)).toEqual(
+      expect.arrayContaining(["lg:flex", "flex-[1_1_304px]"]),
+    );
   });
 
   it("given a tab in the query > then the tab's own menu item is current", () => {
@@ -524,6 +529,33 @@ describe("admin frame > the rail", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("given a rail pick, then Back to another page and Forward to this one again > then the open page's own section shows, not the old pick (review round 2 M1, sibling)", () => {
+    const { rerender } = renderFrame();
+    const draw = () =>
+      rerender(
+        <AdminFrame>
+          <p>Page body</p>
+        </AdminFrame>,
+      );
+    fireEvent.click(pane().getByRole("button", { name: "Members" }));
+    expect(
+      pane().getByRole("navigation", { name: "Members pages" }),
+    ).toBeTruthy();
+
+    nav.pathname = "/dashboard";
+    draw();
+    nav.pathname = "/withdraw";
+    draw();
+    expect(
+      pane().getByRole("navigation", { name: "Money pages" }),
+    ).toBeTruthy();
+    expect(
+      pane()
+        .getByRole("button", { name: "Members" })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+  });
+
   it("given a collapsed menu on a page in the menu > then the rail offers Expand menu", () => {
     renderFrame();
     fireEvent.click(pane().getByRole("button", { name: "Collapse menu" }));
@@ -590,41 +622,544 @@ describe("admin frame > permissions", () => {
   });
 });
 
-describe("admin frame > the phone drawer", () => {
-  it("given Open menu > then the drawer opens with focus inside, and Escape closes it and focus returns to Open menu", () => {
-    renderFrame();
-    const opener = screen.getByRole("button", { name: "Open menu" });
-    fireEvent.click(opener);
-    const drawer = screen.getByRole("dialog", { name: "Admin menu" });
-    expect(
-      within(drawer).getByRole("navigation", { name: "Money pages" }),
-    ).toBeTruthy();
-    expect(drawer.contains(document.activeElement)).toBe(true);
+/** Split class names, so a check is per class and not per substring. */
+const classesOf = (el: Element | null | undefined) =>
+  (el?.className ?? "").split(/\s+/);
 
+/** The phone dock (below 768px). happy-dom draws every width at once. */
+function dock() {
+  return within(screen.getByTestId("frame-dock"));
+}
+
+/** The side rail between 768 and 1023px. */
+function tabletRail() {
+  return within(screen.getByTestId("frame-rail"));
+}
+
+/** A visual viewport the test can shrink, as the on-screen keyboard does. */
+class FakeViewport extends EventTarget {
+  height = 800;
+  scale = 1;
+  resizeTo(height: number) {
+    this.height = height;
+    this.dispatchEvent(new Event("resize"));
+  }
+}
+
+describe("admin frame > the phone dock (#5707)", () => {
+  it("given the frame > then a dock fixed to the window's bottom below 768px, clear of the home bar, with four sections and More, each an icon and a label always shown", () => {
+    renderFrame();
+    const nav = screen.getByTestId("frame-dock");
+    expect(nav.tagName).toBe("NAV");
+    expect(nav.getAttribute("aria-label")).toBe("Sections");
+    expect(classesOf(nav)).toEqual(
+      expect.arrayContaining([
+        "fixed",
+        "inset-x-0",
+        "bottom-0",
+        "md:hidden",
+        "pb-[env(safe-area-inset-bottom,0px)]",
+      ]),
+    );
+    const buttons = dock().getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "Home",
+      "Money",
+      "Members",
+      "Brands",
+      "More",
+    ]);
+    for (const button of buttons) {
+      // The label is the name, drawn under the icon; the icon is decoration.
+      expect(button.getAttribute("aria-label")).toBeNull();
+      expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
+        "true",
+      );
+      expect(button.querySelector(".sr-only")).toBeNull();
+      // A 48px target at least, the width of a fifth of the dock.
+      expect(classesOf(button)).toEqual(
+        expect.arrayContaining(["min-h-12", "w-full"]),
+      );
+      expect(classesOf(button.closest("li"))).toContain("flex-1");
+    }
+  });
+
+  it("given /withdraw > then Money carries the active indicator and aria-current=page, and no other dock button does", () => {
+    renderFrame();
+    const current = dock()
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-current") === "page");
+    expect(current.map((button) => button.textContent)).toEqual(["Money"]);
+    const indicator = current[0].querySelector("span");
+    expect(classesOf(indicator)).toContain("bg-ggc-accent-soft");
+    const idle = dock().getByRole("button", { name: "Home" });
+    expect(classesOf(idle.querySelector("span"))).not.toContain(
+      "bg-ggc-accent-soft",
+    );
+  });
+
+  it("given a page in a section under More (/conversion/held) > then More carries the indicator and aria-current=page", () => {
+    nav.pathname = "/conversion/held";
+    renderFrame();
+    const current = dock()
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-current") === "page");
+    expect(current.map((button) => button.textContent)).toEqual(["More"]);
+  });
+
+  it("given a page outside the menu (/profile) > then no dock button is current", () => {
+    nav.pathname = "/profile";
+    renderFrame();
+    expect(
+      dock()
+        .getAllByRole("button")
+        .some((button) => button.hasAttribute("aria-current")),
+    ).toBe(false);
+  });
+
+  it("given an admin whose role opens four sections > then the dock holds the sections that role can open, in rail order, with no More", () => {
+    // Home, Inbox, Money (MyCashback contested has no gate of its own) and
+    // Settings (Feature status, Admin guide); no Members, no Brands.
+    permissions.can = (p) => p === "dashboard:view" || p === "inbox:view";
+    renderFrame();
+    expect(
+      dock()
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Home", "Inbox", "Money", "Settings"]);
+  });
+
+  it("given Money from the keyboard > then a modal sheet named Money opens with focus on its first page and the open page marked current; Tab stays inside; Escape closes it and focus returns to Money", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    const money = dock().getByRole("button", { name: "Money" });
+    expect(money.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(money.getAttribute("aria-expanded")).toBe("false");
+
+    money.focus();
+    await user.keyboard("{Enter}");
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    expect(sheet.getAttribute("aria-modal")).toBe("true");
+    const withdraw = within(sheet).getByRole("link", {
+      name: "Withdraw requests",
+    });
+    expect(document.activeElement).toBe(withdraw);
+    expect(withdraw.getAttribute("aria-current")).toBe("page");
+    expect(
+      within(sheet)
+        .getByRole("link", { name: "Transactions" })
+        .hasAttribute("aria-current"),
+    ).toBe(false);
+    expect(money.getAttribute("aria-expanded")).toBe("true");
+    // Every page link is a 44px touch target.
+    for (const link of within(sheet).getAllByRole("link")) {
+      expect(classesOf(link)).toContain("min-h-11");
+    }
+
+    const stops = within(sheet).getAllByRole("link").length + 1; // + Close
+    for (let i = 0; i < stops + 2; i += 1) {
+      await user.tab();
+      expect(sheet.contains(document.activeElement)).toBe(true);
+    }
+    await user.tab({ shift: true });
+    expect(sheet.contains(document.activeElement)).toBe(true);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Money" })).toBeNull();
+    expect(document.activeElement).toBe(money);
+    expect(money.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("given More > then a sheet named More lists each section the dock has no room for under its own heading, and none of the dock's own", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await user.click(dock().getByRole("button", { name: "More" }));
+    const sheet = screen.getByRole("dialog", { name: "More" });
+    expect(
+      within(sheet)
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual([
+      "Inbox",
+      "Conversions",
+      "Partners",
+      "Marketing",
+      "Quest",
+      "Store",
+      "Settings",
+    ]);
+    expect(
+      within(sheet).getByRole("link", { name: "Held conversions" }),
+    ).toBeTruthy();
+    expect(
+      within(sheet).queryByRole("link", { name: "Withdraw requests" }),
+    ).toBeNull();
+  });
+
+  it("given a link in a sheet > then following it closes the sheet", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await user.click(dock().getByRole("button", { name: "Money" }));
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    await user.click(within(sheet).getByRole("link", { name: "Transactions" }));
+    expect(screen.queryByRole("dialog", { name: "Money" })).toBeNull();
+  });
+
+  it("given a link in a sheet followed from the keyboard > then focus moves to the page, not back to the dock button, and the page takes no tab stop once focus leaves it (review L2)", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    const money = dock().getByRole("button", { name: "Money" });
+    money.focus();
+    await user.keyboard("{Enter}");
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    within(sheet).getByRole("link", { name: "Transactions" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(screen.queryByRole("dialog", { name: "Money" })).toBeNull();
+    const main = container.querySelector("main");
+    expect(document.activeElement).toBe(main);
+    expect(document.activeElement).not.toBe(money);
+    expect(classesOf(main)).toContain("outline-none");
+    // Focusable for that one move only: a press on the page later never
+    // lands on the whole panel.
+    act(() => money.focus());
+    expect(main?.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("given a sheet closed by Escape after a link was followed in an earlier one > then focus goes back to the dock button as usual", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    const money = dock().getByRole("button", { name: "Money" });
+    await user.click(money);
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Money" })).getByRole("link", {
+        name: "Transactions",
+      }),
+    );
+    money.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", { name: "Money" })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(money);
+  });
+
+  it("given one section's sheet > then its title is the only heading: no section heading repeats it (review L3, mutant D)", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await user.click(dock().getByRole("button", { name: "Money" }));
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    expect(within(sheet).queryAllByRole("heading", { level: 3 })).toEqual([]);
+    expect(
+      within(sheet)
+        .getAllByRole("heading")
+        .map((heading) => heading.textContent),
+    ).toEqual(["Money"]);
+  });
+
+  it("given a sheet open and the address changing with no link pressed (browser Back, a swipe) > then the sheet closes (review L3, mutant A)", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderFrame();
+    const money = dock().getByRole("button", { name: "Money" });
+    await user.click(money);
+    expect(screen.getByRole("dialog", { name: "Money" })).toBeTruthy();
+
+    nav.pathname = "/transactions";
+    rerender(
+      <AdminFrame>
+        <p>Page body</p>
+      </AdminFrame>,
+    );
+    expect(screen.queryByRole("dialog", { name: "Money" })).toBeNull();
+    expect(money.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it.each([
+    ["the dock's Money", () => dock().getByRole("button", { name: "Money" })],
+    [
+      "the tablet rail's Money",
+      () => tabletRail().getByRole("button", { name: "Money" }),
+    ],
+  ])(
+    "given a sheet opened from %s, then Back to another page and Forward to this one again > then the sheet stays closed and focus is not pulled into it (review round 2 M1)",
+    async (_, opener) => {
+      const user = userEvent.setup();
+      const { rerender } = renderFrame();
+      const draw = () =>
+        rerender(
+          <AdminFrame>
+            <p>Page body</p>
+          </AdminFrame>,
+        );
+      await user.click(opener());
+      expect(screen.getByRole("dialog", { name: "Money" })).toBeTruthy();
+
+      nav.pathname = "/dashboard";
+      draw();
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      nav.pathname = "/withdraw";
+      draw();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(opener().getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement?.textContent).not.toBe("Withdraw requests");
+    },
+  );
+
+  it("given a sheet open and only the query changing (a page's own filter) > then the sheet stays open: it belongs to the page, not to its query", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderFrame();
+    await user.click(dock().getByRole("button", { name: "Money" }));
+    nav.search = "status=pending";
+    rerender(
+      <AdminFrame>
+        <p>Page body</p>
+      </AdminFrame>,
+    );
+    expect(screen.getByRole("dialog", { name: "Money" })).toBeTruthy();
+  });
+
+  it.each([
+    ["Cmd", { metaKey: true }],
+    ["Ctrl", { ctrlKey: true }],
+    ["Shift", { shiftKey: true }],
+    ["Alt", { altKey: true }],
+    ["the middle button", { button: 1 }],
+  ])(
+    "given a link in a sheet pressed with %s (open in a new tab or window) > then the sheet stays open and focus stays in it, since this tab does not navigate (review round 2 L2)",
+    async (_, modifier) => {
+      const user = userEvent.setup();
+      const { container } = renderFrame();
+      await user.click(dock().getByRole("button", { name: "Money" }));
+      const sheet = screen.getByRole("dialog", { name: "Money" });
+      const link = within(sheet).getByRole("link", { name: "Transactions" });
+      link.focus();
+      fireEvent.click(link, modifier);
+      expect(screen.getByRole("dialog", { name: "Money" })).toBe(sheet);
+      expect(document.activeElement).toBe(link);
+      expect(document.activeElement).not.toBe(container.querySelector("main"));
+    },
+  );
+
+  it("given a sheet open > then the page behind dims under the scrim token at 55%, never ink, which turns near-white in dark (#5705; the drawer it replaces had the same rule at 40%)", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await user.click(dock().getByRole("button", { name: "Money" }));
+    const scrim = screen.getByRole("dialog", { name: "Money" }).parentElement;
+    expect(classesOf(scrim)).toEqual(
+      expect.arrayContaining(["bg-ggc-scrim/55", "fixed", "inset-0"]),
+    );
+    expect(classesOf(scrim).some((name) => name.startsWith("bg-ggc-ink"))).toBe(
+      false,
+    );
+  });
+
+  it("given a page that names its place while its address carries another page's query > then the dock marks the named place's section, not the query's (review L3, mutant F)", () => {
+    // A brand's own page under Brands, opened with Commission's query.
+    nav.pathname = "/brands/b1";
+    nav.search = "tab=commission";
+    function BrandPage() {
+      useFramePagePlace("/brands");
+      return <p>Brand</p>;
+    }
+    render(
+      <AdminFrame>
+        <BrandPage />
+      </AdminFrame>,
+    );
+    const current = dock()
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-current") === "page");
+    expect(current.map((button) => button.textContent)).toEqual(["Brands"]);
+    expect(
+      tabletRail()
+        .getByRole("button", { name: "Brands" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
+  it("given the sheet's Close or a press on its scrim > then it closes and focus returns to the dock button", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    const brands = dock().getByRole("button", { name: "Brands" });
+    await user.click(brands);
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Brands" })).getByRole(
+        "button",
+        { name: "Close" },
+      ),
+    );
+    expect(screen.queryByRole("dialog", { name: "Brands" })).toBeNull();
+    expect(document.activeElement).toBe(brands);
+
+    await user.click(brands);
+    const scrim = screen.getByRole("dialog", { name: "Brands" })
+      .parentElement as HTMLElement;
+    await user.click(scrim);
+    expect(screen.queryByRole("dialog", { name: "Brands" })).toBeNull();
+    expect(document.activeElement).toBe(brands);
+  });
+
+  it("given a tap that never focuses the button (iOS Safari) > then closing the sheet still puts focus on the dock button, not the page body", () => {
+    renderFrame();
+    const members = dock().getByRole("button", { name: "Members" });
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.click(members);
+    expect(screen.getByRole("dialog", { name: "Members" })).toBeTruthy();
     act(() => {
       fireEvent.keyDown(document, { key: "Escape" });
     });
-    expect(screen.queryByRole("dialog", { name: "Admin menu" })).toBeNull();
-    expect(document.activeElement).toBe(opener);
+    expect(screen.queryByRole("dialog", { name: "Members" })).toBeNull();
+    expect(document.activeElement).toBe(members);
   });
 
-  it("given the drawer's Close menu > then it closes and focus returns to Open menu", () => {
-    renderFrame();
-    const opener = screen.getByRole("button", { name: "Open menu" });
-    fireEvent.click(opener);
-    const drawer = screen.getByRole("dialog", { name: "Admin menu" });
-    fireEvent.click(within(drawer).getByRole("button", { name: "Close menu" }));
-    expect(screen.queryByRole("dialog", { name: "Admin menu" })).toBeNull();
-    expect(document.activeElement).toBe(opener);
+  it("given the dock > then the frame keeps its height plus the safe area free at the bottom below 768px, so the last row, a sticky bar and a side panel stay above it", () => {
+    const { container } = renderFrame();
+    const root = container.firstElementChild;
+    expect(classesOf(root)).toEqual(
+      expect.arrayContaining([
+        "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]",
+        "pb-[var(--admin-dock-height,0px)]",
+      ]),
+    );
   });
 
-  it("given a link in the drawer > then following it closes the drawer", () => {
+  it("given the frame > then the window's root publishes the dock's height too, so a toast drawn at the body (Create brand's Undo, Markets' Cancel) clears the dock; it goes when the frame goes (review L1)", () => {
+    const space =
+      "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]";
+    const root = document.documentElement;
+    expect(root.classList.contains(space)).toBe(false);
+    const { unmount } = renderFrame();
+    expect(root.classList.contains(space)).toBe(true);
+    // The theme's own class on the root is left alone.
+    root.classList.add("dark");
+    unmount();
+    expect(root.classList.contains(space)).toBe(false);
+    expect(root.classList.contains("dark")).toBe(true);
+    root.classList.remove("dark");
+  });
+
+  describe("the on-screen keyboard", () => {
+    let viewport: FakeViewport;
+    beforeEach(() => {
+      viewport = new FakeViewport();
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        get: () => viewport,
+      });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(window, "visualViewport");
+    });
+
+    it("given the keyboard open over a field > then the dock hides but its space stays, so the page never changes height under the caret; the dock comes back when the keyboard goes (review L4)", () => {
+      const space =
+        "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]";
+      const { container } = renderFrame();
+      const root = container.firstElementChild;
+      const nav = screen.getByTestId("frame-dock");
+      const box = screen.getByRole("searchbox", {
+        name: "Search linked records",
+      });
+
+      act(() => box.focus());
+      act(() => viewport.resizeTo(460));
+      expect(nav.hidden).toBe(true);
+      // Out of the accessibility tree too: only the tablet rail is left.
+      expect(screen.getAllByRole("navigation", { name: "Sections" })).toEqual([
+        screen.getByTestId("frame-rail"),
+      ]);
+      // The frame's foot and the window's root keep the dock's space.
+      expect(classesOf(root)).toEqual(
+        expect.arrayContaining([space, "pb-[var(--admin-dock-height,0px)]"]),
+      );
+      expect(document.documentElement.classList.contains(space)).toBe(true);
+
+      act(() => viewport.resizeTo(800));
+      expect(nav.hidden).toBe(false);
+      expect(classesOf(root)).toContain(space);
+    });
+
+    it("given a field focused with no keyboard (a desktop window under 768px) > then the dock stays", () => {
+      renderFrame();
+      const box = screen.getByRole("searchbox", {
+        name: "Search linked records",
+      });
+      act(() => box.focus());
+      expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    });
+  });
+});
+
+describe("admin frame > the side rail from 768 to 1023px (#5707)", () => {
+  it("given a tablet width > then a sticky full-height rail of every section shows only from 768 to 1023px, the open page's section marked aria-current=page", () => {
     renderFrame();
+    const rail = screen.getByTestId("frame-rail");
+    expect(rail.tagName).toBe("NAV");
+    expect(rail.getAttribute("aria-label")).toBe("Sections");
+    expect(classesOf(rail)).toEqual(
+      expect.arrayContaining([
+        "hidden",
+        "md:flex",
+        "lg:hidden",
+        "sticky",
+        "top-0",
+        "h-dvh",
+      ]),
+    );
+    const sections = tabletRail()
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    expect(sections).toHaveLength(11);
+    const money = tabletRail().getByRole("button", { name: "Money" });
+    expect(money.getAttribute("aria-current")).toBe("page");
+    expect(money.hasAttribute("aria-pressed")).toBe(false);
+    expect(money.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(
+      tabletRail()
+        .getAllByRole("button")
+        .filter((button) => button.getAttribute("aria-current") === "page"),
+    ).toHaveLength(1);
+    // Nothing to collapse: the rail is all there is at this width.
+    expect(
+      tabletRail().queryByRole("button", { name: "Collapse menu" }),
+    ).toBeNull();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    const drawer = screen.getByRole("dialog", { name: "Admin menu" });
-    fireEvent.click(within(drawer).getByRole("link", { name: "Transactions" }));
+  it("given a rail pick > then that section's sheet opens, nothing navigates, and Escape returns focus to the rail button", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    const conversions = tabletRail().getByRole("button", {
+      name: "Conversions",
+    });
+    await user.click(conversions);
+    const sheet = screen.getByRole("dialog", { name: "Conversions" });
+    expect(
+      within(sheet).getByRole("link", { name: "Held conversions" }),
+    ).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
+    expect(conversions.getAttribute("aria-expanded")).toBe("true");
 
-    expect(screen.queryByRole("dialog", { name: "Admin menu" })).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Conversions" })).toBeNull();
+    expect(document.activeElement).toBe(conversions);
+  });
+});
+
+describe("admin frame > 1024px and up stay as they are (#5707)", () => {
+  it("given a desktop width > then today's rail-and-menu pane shows from 1024px, the rail keeps aria-pressed, and the old phone menu button and drawer are gone", () => {
+    renderFrame();
+    const desktopPane = pane()
+      .getByRole("navigation", { name: "Money pages" })
+      .closest("div.sticky");
+    expect(classesOf(desktopPane)).toEqual(
+      expect.arrayContaining(["sticky", "top-0", "hidden", "h-dvh", "lg:flex"]),
+    );
+    expect(
+      pane()
+        .getByRole("button", { name: "Money" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

@@ -78,7 +78,7 @@ const manualFoot = (count: number) =>
  * A refusal reads the same on a second try, so it gets no Try again: 403 (the
  * role) or 400 (the server's DTO refused the file as a whole).
  */
-function isRefusal(error: unknown): boolean {
+function isRoleOrFileRefusal(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   const { status } = error as { status?: unknown };
   return status === 400 || status === 403;
@@ -138,7 +138,7 @@ export default function BulkAttachPage() {
     onError: (error, input) => {
       if (input.rows !== rowsOnScreen.current) return;
       const reason = getApiErrorMessage(error, "The apply did not finish.");
-      if (isRefusal(error)) {
+      if (isRoleOrFileRefusal(error)) {
         setApplyError(reason);
         return;
       }
@@ -277,7 +277,7 @@ export default function BulkAttachPage() {
         state: view ? "done" : read ? "current" : "todo",
         content: read ? (
           preview.isError ? (
-            isRefusal(preview.error) ? (
+            isRoleOrFileRefusal(preview.error) ? (
               <p role="alert" className="text-ggc-body text-ggc-danger m-0">
                 {`Could not load the dry run. ${getApiErrorMessage(
                   preview.error,

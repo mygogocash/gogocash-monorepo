@@ -35,6 +35,7 @@ import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import MemberCell from "../ui/MemberCell";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames from "../ui/SummaryFrames";
@@ -58,7 +59,6 @@ import {
   planDraftProblems,
   planFilterOptions,
   planNameWords,
-  readRefused,
   startedSubLine,
   subscribersLine,
   subscriptionFrames,
@@ -103,10 +103,15 @@ type Editor =
  * plan opens it empty); 1C one subscriber opened; 1D no subscribers yet; 1E
  * loading; 1F could not load. The server is Super Admin only: other roles
  * get no edit control, and a refused read shows the API's own words.
+ * The plans are one THB list for every market, so Thailand's (#5287): Add a
+ * plan and Edit also need an admin whose markets include Thailand
+ * (`canMutateThbList`), as the API's plan saves do. A subscriber's Cancel
+ * stays with every Super Admin: the server holds it to the admin's markets.
  */
 export default function SubscriptionPage() {
-  const { apiRole, isHq } = usePermissions();
+  const { apiRole, isHq, canMutateThbList } = usePermissions();
   const mayEdit = isSuperadminApiRole(apiRole);
+  const mayEditPlans = mayEdit && canMutateThbList;
   const queryClient = useQueryClient();
 
   const statsQ = useQuery({
@@ -218,7 +223,7 @@ export default function SubscriptionPage() {
   });
 
   function openAdd() {
-    if (!mayEdit) return;
+    if (!mayEditPlans) return;
     const draft = planDraftFrom(null);
     setShowProblems(false);
     setSaveError(null);
@@ -228,7 +233,7 @@ export default function SubscriptionPage() {
   function openEdit(target: SubscriptionPlan) {
     // A plan read with no ID (the API's `_id` shape) would save to
     // /plans/undefined: its Edit is off until the server sends one.
-    if (!mayEdit || !target.id) return;
+    if (!mayEditPlans || !target.id) return;
     const draft = planDraftFrom(target);
     setShowProblems(false);
     setSaveError(null);
@@ -284,7 +289,7 @@ export default function SubscriptionPage() {
     // Board 1F: a read failed with nothing read before it. Try again only
     // when a failed read was not a refusal.
     const refused = [statsQ, plansQ].every(
-      (read) => !read.isLoadingError || readRefused(read.error),
+      (read) => !read.isLoadingError || isRefusal(read.error),
     );
     body = (
       <ReadProblem
@@ -313,7 +318,7 @@ export default function SubscriptionPage() {
         <ReadProblem
           what="subscriptions"
           error={listQ.error}
-          onRetry={readRefused(listQ.error) ? null : () => void listQ.refetch()}
+          onRetry={isRefusal(listQ.error) ? null : () => void listQ.refetch()}
         />
       );
     } else if (listQ.data.total === 0) {
@@ -363,9 +368,13 @@ export default function SubscriptionPage() {
           <StateBlock
             variant="empty"
             title="No subscribers yet"
-            text="Add a plan and set it Active; subscribers show here from their first payment."
+            text={
+              mayEdit && !canMutateThbList
+                ? "Subscribers show here from their first payment. Only admins whose markets include Thailand can add a plan: one THB plan list serves every country."
+                : "Add a plan and set it Active; subscribers show here from their first payment."
+            }
             action={
-              mayEdit ? (
+              mayEditPlans ? (
                 <Button variant="secondary" onClick={openAdd}>
                   Add a plan
                 </Button>
@@ -376,7 +385,8 @@ export default function SubscriptionPage() {
           <>
             <PlansSection
               plans={plans}
-              mayEdit={mayEdit}
+              mayEdit={mayEditPlans}
+              outsideThailand={mayEdit && !canMutateThbList}
               onAdd={openAdd}
               onEdit={openEdit}
               headingRef={plansHeadingRef}

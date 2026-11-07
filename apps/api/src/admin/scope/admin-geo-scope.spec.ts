@@ -9,9 +9,13 @@ import {
   adminRosterScopeFilter,
   ADMIN_GEO_MINTING_HQ_ONLY,
   assertActorCanInvite,
+  assertBrandMutable,
+  assertBrandReadable,
   assertCanMutateGlobal,
+  assertCanMutateThbList,
   assertInScope,
   assertMintingIsHq,
+  assertOfferReadable,
   assertOfferWritable,
   brandIsMutable,
   brandIsReadable,
@@ -33,6 +37,7 @@ import {
   requireInviteAdminGeoScope,
   resolveAccessFromUser,
   resolveCountrySet,
+  THB_LIST_MARKET,
   type AdminGeoAccess,
 } from './admin-geo-scope';
 
@@ -460,6 +465,15 @@ describe('admin geo scope helpers', () => {
       expect(countrySetInClause('all')).toBeNull();
     });
 
+    /*
+     * #5645 review, L2: `null` is head office's "no filter". Every caller
+     * checks for an empty set before it asks today; one that does not reads
+     * no offer, never every offer.
+     */
+    it('matches no offer for an assignment with no country, never null', () => {
+      expect(countrySetInClause([])).toEqual({ _id: { $in: [] } });
+    });
+
     it('includes International/Global so country teams can still view those offers', () => {
       // #2186 — same dual-read `$or` as the public browse clause, so an offer
       // promoted to `is_global: true` does not vanish from a country team's
@@ -734,6 +748,300 @@ describe('admin geo scope helpers', () => {
           'Country teams cannot change worldwide subscription plans.',
         ),
       );
+    });
+  });
+
+  /*
+   * #5645: a region slug deleted or renamed while an admin's scope still
+   * names it resolves to no countries. That admin holds no market, so it
+   * reads nothing and changes no worldwide record. Head office and a region
+   * that resolves to countries are unaffected.
+   */
+  describe('a region that resolves to no countries (#5645)', () => {
+    const RETIRED = { slug: 'retired', label: 'Retired', countryCodes: [] };
+    const MEKONG = {
+      slug: 'mekong',
+      label: 'Mekong',
+      countryCodes: ['VN', 'LA'],
+    };
+    const regions = [SEA_ADMIN_REGION, RETIRED, MEKONG];
+    const regionLead = (regionIds: string[]) =>
+      resolveAccessFromUser({ scope: { kind: 'region', regionIds } }, regions);
+    const emptyRegion = regionLead(['retired']);
+    const unknownRegion = regionLead(['gone']);
+    const mekong = regionLead(['mekong']);
+    const noCountries = [
+      ['an empty region', emptyRegion],
+      ['an unknown region slug', unknownRegion],
+    ] as const;
+    /** A worldwide brand reachable only through its worldwide link. */
+    const worldwideBrand = {
+      isGlobal: true,
+      defaultCountry: 'Singapore',
+      variantTokens: ['INTERNATIONAL'],
+    };
+    const outOfScope = new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+
+    it('resolves both to no countries, and a normal region to its own', () => {
+      expect(emptyRegion).toEqual({
+        scope: { kind: 'region', regionIds: ['retired'] },
+        countrySet: [],
+      });
+      expect(unknownRegion).toEqual({
+        scope: { kind: 'region', regionIds: ['gone'] },
+        countrySet: [],
+      });
+      expect(mekong.countrySet).toEqual(['VN', 'LA']);
+    });
+
+    it.each(noCountries)(
+      '%s is refused a worldwide record with the out-of-scope 403, whatever words the caller names',
+      (_label, access) => {
+        expect(() => assertCanMutateGlobal(access)).toThrow(outOfScope);
+        expect(() =>
+          assertCanMutateGlobal(
+            access,
+            'Country teams cannot change worldwide subscription plans.',
+          ),
+        ).toThrow(outOfScope);
+      },
+    );
+
+    it.each(noCountries)(
+      '%s changes no worldwide brand and no worldwide offer',
+      (_label, access) => {
+        expect(brandIsMutable({ ...worldwideBrand, access })).toBe(false);
+        expect(() => assertBrandMutable({ ...worldwideBrand, access })).toThrow(
+          outOfScope,
+        );
+        expect(brandMediaEditRights({ ...worldwideBrand, access })).toEqual({
+          logo: false,
+          cover: false,
+        });
+        // A brand of no country whose only link is worldwide: no market of
+        // this admin's sells it either.
+        expect(
+          brandIsMutable({
+            isGlobal: false,
+            variantTokens: ['INTERNATIONAL'],
+            access,
+          }),
+        ).toBe(false);
+        for (const token of ['INTERNATIONAL', 'GLOBAL']) {
+          expect(offerIsWritable([token], access)).toBe(false);
+          expect(() => assertOfferWritable([token], access)).toThrow(
+            outOfScope,
+          );
+        }
+      },
+    );
+
+    it('head office and a region with countries still change worldwide records', () => {
+      for (const access of [HQ_ACCESS, mekong]) {
+        expect(() => assertCanMutateGlobal(access)).not.toThrow();
+        expect(brandIsMutable({ ...worldwideBrand, access })).toBe(true);
+        expect(offerIsWritable(['INTERNATIONAL'], access)).toBe(true);
+      }
+      // The region's own markets still bound it.
+      expect(offerIsWritable(['TH'], mekong)).toBe(false);
+      expect(offerIsWritable(['VN'], mekong)).toBe(true);
+    });
+
+    it.each(noCountries)(
+      '%s passes the scope check and every market filter reads no market, not every market',
+      (_label, access) => {
+        expect(() => requireAdminGeoAccess(access)).not.toThrow();
+        expect(isEmptyCountryAssignment(access.countrySet)).toBe(true);
+        expect(marketScopeFilter(access.countrySet)).toEqual({
+          market: { $in: [] },
+        });
+        expect(
+          mergeMarketScope({ status: 'active' }, access.countrySet),
+        ).toEqual({ status: 'active', market: { $in: [] } });
+        expect(mergeMarketScope({ market: 'TH' }, access.countrySet)).toEqual({
+          $and: [{ market: 'TH' }, { market: { $in: [] } }],
+        });
+        for (const requested of [undefined, 'TH', 'VN']) {
+          expect(clampRequestedMarket(requested, access.countrySet)).toEqual({
+            kind: 'empty',
+          });
+          expect(clampRequestedCountry(requested, access.countrySet)).toEqual({
+            kind: 'empty',
+          });
+        }
+        expect(adminRosterScopeFilter(access.countrySet, regions)).toEqual({
+          kind: 'empty',
+        });
+        expect(offerIsReadable(['TH'], access.countrySet)).toBe(false);
+      },
+    );
+
+    it('a normal region reads its own markets only', () => {
+      expect(() => requireAdminGeoAccess(mekong)).not.toThrow();
+      expect(marketScopeFilter(mekong.countrySet)).toEqual({
+        market: { $in: ['VN', 'LA'] },
+      });
+      expect(clampRequestedMarket('TH', mekong.countrySet)).toEqual({
+        kind: 'empty',
+      });
+      expect(clampRequestedMarket('VN', mekong.countrySet)).toEqual({
+        kind: 'value',
+        value: 'VN',
+      });
+    });
+
+    /*
+     * Review of #5645, L1: a worldwide link or a worldwide brand counted as
+     * one of every admin's markets, so an assignment with no country still
+     * read every worldwide offer and brand. It reads none.
+     */
+    const emptyCountry = resolveAccessFromUser(
+      { scope: { kind: 'country', countryCodes: [] } },
+      regions,
+    );
+    const readsNothing = [
+      ...noCountries,
+      ['a country scope with no country', emptyCountry],
+    ] as const;
+    const worldwideBrands = [
+      ['a worldwide brand with no link', { isGlobal: true, variantTokens: [] }],
+      ['a worldwide brand with a worldwide link', worldwideBrand],
+      [
+        'a brand of no country with a GLOBAL link',
+        { isGlobal: false, variantTokens: ['GLOBAL'] },
+      ],
+    ] as const;
+    /** Each brand above, by its label, read by `countrySet`. */
+    const readable = (countrySet: AdminGeoAccess['countrySet']) =>
+      Object.fromEntries(
+        worldwideBrands.map(([label, brand]) => [
+          label,
+          brandIsReadable({ ...brand, countrySet }),
+        ]),
+      );
+    const every = (value: boolean) =>
+      Object.fromEntries(worldwideBrands.map(([label]) => [label, value]));
+
+    it.each(readsNothing)(
+      '%s reads no worldwide offer and no worldwide brand',
+      (_label, access) => {
+        const { countrySet } = access;
+        for (const token of ['INTERNATIONAL', 'GLOBAL']) {
+          expect(offerIsReadable([token], countrySet)).toBe(false);
+          expect(() => assertOfferReadable([token], countrySet)).toThrow(
+            outOfScope,
+          );
+        }
+        expect(readable(countrySet)).toEqual(every(false));
+        for (const [, brand] of worldwideBrands) {
+          expect(() => assertBrandReadable({ ...brand, countrySet })).toThrow(
+            outOfScope,
+          );
+        }
+      },
+    );
+
+    it('head office, a region with countries and a country team still read worldwide offers and brands', () => {
+      const thTeam = resolveAccessFromUser(
+        { scope: { kind: 'country', countryCodes: ['TH'] } },
+        regions,
+      );
+      for (const { countrySet } of [HQ_ACCESS, mekong, thTeam]) {
+        for (const token of ['INTERNATIONAL', 'GLOBAL']) {
+          expect(offerIsReadable([token], countrySet)).toBe(true);
+        }
+        expect(readable(countrySet)).toEqual(every(true));
+      }
+      // Their own markets still bound what else they read.
+      expect(offerIsReadable(['VN'], thTeam.countrySet)).toBe(false);
+      expect(offerIsReadable(['TH'], mekong.countrySet)).toBe(false);
+      expect(offerIsReadable(['VN'], mekong.countrySet)).toBe(true);
+    });
+  });
+
+  /*
+   * #5287 (founder, 6 Nov 2026): the membership tiers and the subscription
+   * plans store no market. Each is one THB list, so it is Thailand's: an
+   * admin whose markets include Thailand changes it, a country team with TH
+   * included. That is the withdraw fee coupons' Thailand check (#4361),
+   * without the coupons' country-team refusal.
+   */
+  describe('assertCanMutateThbList (#5287)', () => {
+    const WORDS = 'Only admins whose markets include Thailand can change it.';
+    const MEKONG = {
+      slug: 'mekong',
+      label: 'Mekong',
+      countryCodes: ['VN', 'LA'],
+    };
+    const RETIRED = { slug: 'retired', label: 'Retired', countryCodes: [] };
+    const regions = [SEA_ADMIN_REGION, MEKONG, RETIRED];
+    const as = (scope: unknown) => resolveAccessFromUser({ scope }, regions);
+    const allowed = [
+      ['head office', HQ_ACCESS],
+      ['a region that includes TH', as({ kind: 'region', regionIds: ['sea'] })],
+      ['a Thailand team', as({ kind: 'country', countryCodes: ['TH'] })],
+      [
+        'a team for Thailand and Vietnam',
+        as({ kind: 'country', countryCodes: ['VN', 'TH'] }),
+      ],
+    ] as const;
+    const refused = [
+      ['a Vietnam team', as({ kind: 'country', countryCodes: ['VN'] })],
+      ['a region without TH', as({ kind: 'region', regionIds: ['mekong'] })],
+    ] as const;
+    const holdNoMarket = [
+      ['an empty region', as({ kind: 'region', regionIds: ['retired'] })],
+      ['an unknown region slug', as({ kind: 'region', regionIds: ['gone'] })],
+      ['a country team with no country', as({ kind: 'country' })],
+    ] as const;
+
+    it('names Thailand as the market of the THB lists', () => {
+      expect(THB_LIST_MARKET).toBe('TH');
+    });
+
+    it.each(allowed)('lets %s change it', (_who, access) => {
+      expect(() => assertCanMutateThbList(access, WORDS)).not.toThrow();
+    });
+
+    it.each(refused)(
+      'refuses %s with the words the caller names',
+      (_who, access) => {
+        expect(() => assertCanMutateThbList(access, WORDS)).toThrow(
+          new ForbiddenException(WORDS),
+        );
+      },
+    );
+
+    it.each(holdNoMarket)(
+      'refuses %s with the out-of-scope 403, as a worldwide write is (#5645)',
+      (_who, access) => {
+        expect(access.countrySet).toEqual([]);
+        expect(() => assertCanMutateThbList(access, WORDS)).toThrow(
+          new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE),
+        );
+      },
+    );
+
+    it("takes exactly the admins the fee coupons' Thailand check takes, a country team included", () => {
+      for (const [who, access] of [...allowed, ...refused, ...holdNoMarket]) {
+        let coupons = true;
+        try {
+          assertInScope(['TH'], access.countrySet);
+        } catch {
+          coupons = false;
+        }
+        let lists = true;
+        try {
+          assertCanMutateThbList(access, WORDS);
+        } catch {
+          lists = false;
+        }
+        expect({ who, lists }).toEqual({ who, lists: coupons });
+      }
+      // The coupons also refuse every country team; these lists do not.
+      const thTeam = allowed[2][1];
+      expect(() => assertCanMutateGlobal(thTeam)).toThrow(ForbiddenException);
+      expect(() => assertCanMutateThbList(thTeam, WORDS)).not.toThrow();
     });
   });
 });

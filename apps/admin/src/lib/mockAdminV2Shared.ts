@@ -535,6 +535,24 @@ function activityFixture(now: number): AdminV2ActivityEvent[] {
       changes: [],
     },
     {
+      // #5706 S17: a read the admin's in-page browser agent made (its
+      // `search_users` tool), which the API stores with `via: "webmcp"`.
+      _id: "act_read_agent",
+      occurred_at: hoursAgo(2.5),
+      actor_type: "admin",
+      actor_id: "a1",
+      actor_label: "admin@gogocash.co",
+      action: "user.list_viewed",
+      entity_type: "user",
+      summary: "Viewed customer list",
+      metadata: { result_count: 3, query_kind: "text", query_len: 6 },
+      access_kind: "read",
+      via: "webmcp",
+      expire_at: new Date(now + 365 * DAY_MS).toISOString(),
+      __v: 0,
+      changes: [],
+    },
+    {
       _id: "act_withdraw",
       occurred_at: hoursAgo(3),
       actor_type: "admin",

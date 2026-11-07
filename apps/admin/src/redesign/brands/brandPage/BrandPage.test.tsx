@@ -303,10 +303,11 @@ describe("redesign brand page", () => {
 
     const nav = screen.getByRole("navigation", { name: "Country" });
     const tabs = within(nav).getAllByRole("link");
+    // The chip's unit is for screen readers: "Thailand, 6 programs".
     expect(tabs.map((t) => t.textContent)).toEqual([
-      "All countries7",
-      "Thailand6",
-      "Singapore1",
+      "All countries, 7 programs",
+      "Thailand, 6 programs",
+      "Singapore, 1 program",
     ]);
     expect(tabs[1]).toHaveAttribute("aria-current", "page");
     expect(tabs[2]).toHaveAttribute("href", "/brands/brand/brand-1/SG");
@@ -895,4 +896,75 @@ describe("redesign brand page", () => {
       ),
     ).toBeInTheDocument();
   });
+});
+
+// #4356 (hand-off from #2890 slice 2): `PATCH /admin/brand-pages/:brandId/
+// :country` is `@Roles('superadmin')` on the API, so every other role got a
+// 403 from Brand info Edit. As on the classic page, only a Super Admin is
+// offered Edit, and everyone else reads who can change it. The other roles
+// keep `brands:manage` here: the catalog permission does not open this save.
+describe("who may change Brand info (#4356)", () => {
+  const brandInfo = async () => {
+    const heading = await screen.findByRole("heading", { name: "Brand info" });
+    return within(heading.closest("section") as HTMLElement);
+  };
+
+  it.each([
+    ["approver"],
+    ["support"],
+    ["viewer"],
+    ["admin"],
+    ["ops_lead"],
+    [undefined],
+  ])(
+    "given the %s role > then Brand info has no Edit and says only a Super Admin can change it",
+    async (role) => {
+      mocks.apiRole = role as unknown as string;
+      renderPage();
+      const card = await brandInfo();
+      expect(card.queryByRole("button", { name: "Edit" })).toBeNull();
+      expect(
+        card.getByText("Only a Super Admin can change brand info."),
+      ).toBeInTheDocument();
+      expect(card.queryByRole("textbox", { name: "Name" })).toBeNull();
+      expect(card.getByText("Shopee")).toBeInTheDocument();
+      expect(mocks.updateBrandPageInfo).not.toHaveBeenCalled();
+    },
+  );
+
+  it("given a Super Admin whose role changes while the form is open > then the form closes, with nothing to save", async () => {
+    const client = makeTestQueryClient();
+    const tree = () =>
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(BrandPage, { brandId: "brand-1", country: "TH" }),
+      );
+    const { rerender } = render(tree());
+    const card = await brandInfo();
+    await act(async () => {});
+    fireEvent.click(card.getByRole("button", { name: "Edit" }));
+    expect(card.getByRole("textbox", { name: "Name" })).toBeInTheDocument();
+
+    mocks.apiRole = "approver";
+    rerender(tree());
+    expect(card.queryByRole("textbox", { name: "Name" })).toBeNull();
+    expect(card.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(
+      card.getByText("Only a Super Admin can change brand info."),
+    ).toBeInTheDocument();
+  });
+
+  it.each([["superadmin"], ["super_admin"]])(
+    "given the %s role > then Brand info offers Edit, with no note",
+    async (role) => {
+      mocks.apiRole = role;
+      renderPage();
+      const card = await brandInfo();
+      expect(card.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      expect(
+        card.queryByText("Only a Super Admin can change brand info."),
+      ).toBeNull();
+    },
+  );
 });

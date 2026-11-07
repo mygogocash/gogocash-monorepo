@@ -6,7 +6,9 @@
 import {
   ADMIN_V2_MEMBER_MERGE_FACTS,
   ADMIN_V2_MEMBER_MERGE_FILE_NAME_MAX_LENGTH,
+  ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
   ADMIN_V2_MEMBER_MERGE_REASON_MAX_LENGTH,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
   ADMIN_V2_MEMBER_MERGE_SIGN_IN_METHODS,
   adminV2MemberMergeGoGoPassOutcome,
   cutMoney2,
@@ -28,6 +30,7 @@ import {
   formatDateTimeParts,
   formatMoney,
 } from "../format";
+import { isRefusal } from "../ui/refusal";
 
 /** Which column the admin keeps: the profile they started from, or the one found. */
 export type MergeSide = "member" | "other";
@@ -347,8 +350,11 @@ export function mergeBlockView(
  * session. It lives here, at module scope, not in a page, so leaving the
  * merge page mid-write and coming back reuses the same id, and a repeat of a
  * write the server already did answers `duplicate`. A pair's id is dropped
- * only after a definite answer (a 201, or a refusal). A reload starts empty;
- * the server serializes merges per account (#4336).
+ * only after a definite answer (a 201, or a refusal), and kept after the
+ * replay's coded 403, whose merge went through. On a send of an id whose
+ * earlier send got no answer, only a refusal that settles that send
+ * (`mergeRefusalSettlesEarlierSend`) drops it (review L2 on #5694). A
+ * reload starts empty; the server serializes merges per account (#4336).
  */
 const sessionMergeIds = new Map<string, string>();
 
@@ -416,6 +422,69 @@ export function forgetSessionMergeId(
   const key = sessionKey(keptUserId, closedUserId);
   sessionMergeIds.delete(key);
   unansweredMerges.delete(key);
+}
+
+/**
+ * After the replay's coded 403 (`mergeReplayWithheld`): the pair has a
+ * definite answer, so it is no longer "sent with no answer", but the merge
+ * under its id went through, so the id stays (contract rule 3).
+ */
+export function markMergeAnswered(
+  keptUserId: string,
+  closedUserId: string,
+): void {
+  unansweredMerges.delete(sessionKey(keptUserId, closedUserId));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The status and the body's code of a write's error. The admin client
+ * rejects with the response itself (`status` and `data` on top); a raw axios
+ * error carries it on `response`.
+ */
+function answerOf(error: unknown): { status: unknown; code: unknown } {
+  if (!isRecord(error)) return { status: undefined, code: undefined };
+  const response = isRecord(error.response) ? error.response : error;
+  const data = isRecord(response.data) ? response.data : {};
+  return { status: response.status, code: data.code };
+}
+
+/**
+ * The replay's coded 403 (contract rules 1, 3 and 4; review L1 on #5671):
+ * this `mergeId` already merged the pair, but one of the two accounts is now
+ * outside the admin's markets, so the result is withheld. Unlike every other
+ * 403 it is not "nothing moved". The 403 itself is the kit's `isRefusal`.
+ */
+export function mergeReplayWithheld(error: unknown): boolean {
+  return (
+    isRefusal(error) &&
+    answerOf(error).code === ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE
+  );
+}
+
+/**
+ * Whether a refused write proves the API's `mergeId` lookup ran and found no
+ * finished merge under the id (review L2 on #5694): a 404 or a 409 (each
+ * found on the accounts after the lookup, or the id used for another pair),
+ * or the head-office-only 403 (checked on the locked rows). Only such a
+ * refusal settles an earlier send of the same id that got no answer. Every
+ * other refusal can answer before the lookup: the role or the switch (a
+ * plain 403), the body (400) or its size (413). It says nothing about that
+ * earlier send (contract rule 3), so the page keeps the id and its "sent
+ * with no answer" mark. A plain 403 for a new merge outside the markets
+ * answers after the lookup but looks the same, so it keeps them too. This
+ * relies on contract rule 6: nothing answers 404, 409 or the head-office
+ * only 403 before the lookup.
+ */
+export function mergeRefusalSettlesEarlierSend(error: unknown): boolean {
+  const { status, code } = answerOf(error);
+  if (status === 404 || status === 409) return true;
+  return (
+    isRefusal(error) && code === ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE
+  );
 }
 
 /** Tests only: the store lasts for the module's life. */

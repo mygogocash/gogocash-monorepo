@@ -556,6 +556,57 @@ describe('claim-attach money operation (#3103)', () => {
     ).not.toHaveBeenCalled();
   });
 
+  // #5211 review L4: runApply ends a stale cut run for its own request id
+  // too, so an attach cut by a deploy does not say "still running" for ever.
+  it('given an attach cut part-way > then its own request id says still running until the run is 30 minutes old, then failed earlier, and nothing is attached again under it (#5211 review L4)', async () => {
+    const ctx = build();
+    const token = await previewToken(ctx);
+    const body = confirm(token);
+    const attach =
+      ctx.conversionIngest.attachClaimMemberToUnattributedConversion;
+    // The first process dies inside the attach.
+    attach.mockImplementationOnce(() => new Promise<never>(() => {}));
+    void ctx.service.claimAttach(body, ADMIN, HQ_ACCESS);
+    for (let i = 0; i < 200 && attach.mock.calls.length === 0; i += 1) {
+      await tick();
+    }
+    expect(attach).toHaveBeenCalledTimes(1);
+    expect(ctx.operations.docs[0]).toMatchObject({
+      idempotency_key: body.idempotency_key,
+      status: 'running',
+    });
+
+    ctx.operations.docs[0].started_at = new Date(Date.now() - 29 * 60 * 1000);
+    await expect(
+      ctx.service.claimAttach(body, ADMIN, HQ_ACCESS),
+    ).rejects.toMatchObject({
+      response: { code: 'OPERATION_IN_PROGRESS' },
+    });
+
+    ctx.operations.docs[0].started_at = new Date(Date.now() - 31 * 60 * 1000);
+    await expect(
+      ctx.service.claimAttach(body, ADMIN, COUNTRY_ACCESS),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(ctx.operations.docs[0]).toMatchObject({ status: 'running' });
+
+    // #5211 follow-up L1: the attach may have committed before the cut, so
+    // the words do not say it failed.
+    await expect(
+      ctx.service.claimAttach(body, ADMIN, HQ_ACCESS),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'OPERATION_FAILED_EARLIER',
+        message: expect.stringContaining('may already have been applied'),
+      },
+    });
+    expect(ctx.operations.docs[0]).toMatchObject({
+      status: 'abandoned',
+      error: 'lock expired',
+    });
+    expect(attach).toHaveBeenCalledTimes(1);
+    expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
   it('refuses with 409 when the row or member changed since the preview', async () => {
     const ctx = build({ currentHash: 'c'.repeat(64) });
     const token = await previewToken(ctx);

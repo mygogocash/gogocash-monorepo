@@ -28,6 +28,15 @@ binary. Pass the reviewed EAS environment (`--environment preview` or
 | `eas.json` resourceClass / ABI / Gradle cache knobs | Native build inputs |
 | Config plugins (`withDepotBuildCache`, entitlements) | Regenerated into `android/` / `ios/` |
 
+## JS only, but does it reach anyone?
+
+`runtimeVersion` follows `appVersion`. If main's `version` is ahead of the
+stores, a JS-only change on main reaches nobody until that native release
+ships. Run `npm run store:live-version` before writing "ships by OTA" in a PR
+or on a card. On `OTA reaches nobody`, say when it does reach phones, and offer
+the founder a cherry-pick onto a release lane at the store's version (a
+production OTA: his go). Details: the canonical doc above.
+
 ## Silent "OTA does nothing"
 
 A preview/dev client only accepts OTA if it was built **with**

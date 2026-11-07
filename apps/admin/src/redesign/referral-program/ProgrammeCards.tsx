@@ -1,16 +1,22 @@
 "use client";
 
-import { useId, useState, type ReactNode, type Ref } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
 
-import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import Button from "../ui/Button";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import RulesEditor, { PayoutsValue } from "./RulesEditor";
 import {
   draftFrom,
   hasPeriod,
-  isRefusal,
   periodLines,
   periodStatus,
   ruleLines,
@@ -18,6 +24,7 @@ import {
   type Programme,
   type RulesDraft,
 } from "./referralProgramModel";
+import { RefusalWords, useTryAgainFocus } from "./tryAgainFocus";
 
 const CARD =
   "rounded-ggc-xl bg-ggc-surface flex flex-col gap-4 border px-5 py-5";
@@ -30,6 +37,12 @@ const PERIOD_LINE =
 
 type Props = {
   programme: Programme | null;
+  /**
+   * When the programme shown was answered (TanStack `dataUpdatedAt`, epoch
+   * ms): the bonus period's Status compares its dates with this, so a re-read
+   * moves Scheduled to Running (#5281 L4).
+   */
+  readAt: number;
   pending: boolean;
   /** A read is in flight: the card shows its loading state over any cached value. */
   fetching: boolean;
@@ -47,8 +60,11 @@ type Props = {
   onRulesRefused: () => void;
   /** A rules save answered after its deadline, with the save's number (#5244 review R3, #5281). */
   onRulesLate: (save: number) => void;
-  /** The How inviters earn heading: the page focuses it when a Dismiss leaves nothing nearer (#5281). */
-  rulesHeadingRef: Ref<HTMLHeadingElement>;
+  /**
+   * The How inviters earn heading: the page focuses it when a Dismiss leaves
+   * nothing nearer, and the card when a Try again's read answers (#5281).
+   */
+  rulesHeadingRef: RefObject<HTMLHeadingElement | null>;
   onPlan: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -62,7 +78,7 @@ function CardHead({
   action,
 }: {
   id: string;
-  /** Given, the page can move focus to the heading (tabIndex -1: no Tab stop). */
+  /** Given, focus can move to the heading (tabIndex -1: no Tab stop). */
   headingRef?: Ref<HTMLHeadingElement>;
   title: string;
   text: string;
@@ -86,21 +102,10 @@ function CardHead({
   );
 }
 
-/**
- * A refusal's words, with no Try again: asking again cannot change the
- * answer. A 403 with no words reads the plain no-permission line (#5363).
- */
-function Refusal({ error }: { error: unknown }) {
-  return (
-    <p className="text-ggc-body text-ggc-ink-muted m-0">
-      {refusalWords(error)}
-    </p>
-  );
-}
-
 /** Board 1A's two Super Admin cards, How inviters earn and Special bonus period, from one read. */
 export default function ProgrammeCards({
   programme,
+  readAt,
   pending,
   fetching,
   error,
@@ -122,23 +127,41 @@ export default function ProgrammeCards({
   // so a save in it always reports its outcome (#5281 item 2).
   const [opened, setOpened] = useState<RulesDraft | null>(null);
   const editing = opened !== null;
-  const [nowMs] = useState(() => Date.now());
   const draft = programme ? draftFrom(programme) : null;
-  // While a read runs, the cached state is not shown and Edit, Pause and Resume are off.
-  // An open editor keeps its own copy, so a read that lands meanwhile does not disturb it.
-  const reading = fetching && !editing;
+  const periodHeadingRef = useRef<HTMLHeadingElement>(null);
+  const rulesRefusalRef = useRef<HTMLParagraphElement>(null);
+  const periodRefusalRef = useRef<HTMLParagraphElement>(null);
+  // Each card's Try again sends focus to that card's refusal words or its
+  // heading, never the page body (#5281 follow-ups, rule 8). The editor's
+  // Try again is the rules card's.
+  const pressedTryAgain = useTryAgainFocus(fetching);
+
+  function retry(card: "rules" | "period") {
+    pressedTryAgain(
+      card === "rules"
+        ? {
+            home: () => rulesHeadingRef.current,
+            words: () => rulesRefusalRef.current,
+          }
+        : {
+            home: () => periodHeadingRef.current,
+            words: () => periodRefusalRef.current,
+          },
+    );
+    onRetry();
+  }
 
   // A failed read in the card's own words. The card shows it in place of the
   // rules; an open editor shows it above its boxes (#5281 review M1).
   const readProblem: ReactNode = error ? (
     isRefusal(error) ? (
-      <Refusal error={error} />
+      <RefusalWords ref={rulesRefusalRef} error={error} />
     ) : (
       <StateBlock
         variant="error"
         what="how inviters earn"
         reason={serverWords(error)}
-        onRetry={onRetry}
+        onRetry={() => retry("rules")}
       />
     )
   ) : null;
@@ -148,16 +171,21 @@ export default function ProgrammeCards({
   if (error) {
     rules = readProblem;
     period = isRefusal(error) ? (
-      <Refusal error={error} />
+      <RefusalWords ref={periodRefusalRef} error={error} />
     ) : (
       <StateBlock
         variant="error"
         what="the special bonus period"
         reason={serverWords(error)}
-        onRetry={onRetry}
+        onRetry={() => retry("period")}
       />
     );
-  } else if (pending || !programme || reading) {
+  } else if (pending || !programme || fetching) {
+    // While a read runs, neither card shows the cached state as current, and
+    // Edit, Plan, Pause and Resume are off. An open editor keeps its own copy
+    // (below), so a read that lands meanwhile does not disturb it; the bonus
+    // period card has none, so it shows the read running even with the editor
+    // open (#5281 follow-up).
     rules = (
       <StateBlock
         variant="loading"
@@ -202,7 +230,7 @@ export default function ProgrammeCards({
         programme.period,
         programme.percent,
       );
-      const status = periodStatus(programme.period, nowMs);
+      const status = periodStatus(programme.period, readAt);
       if (status) items.unshift({ label: "Status", pill: status });
       period = <KeyValueList labelWidth={170} parts={[{ items }]} />;
     } else {
@@ -245,7 +273,7 @@ export default function ProgrammeCards({
         variant="secondary"
         size="header"
         icon="sliders"
-        disabled={draft === null || reading}
+        disabled={draft === null || fetching}
         title={
           draft === null
             ? "Some rules did not load, so they cannot be edited"
@@ -289,6 +317,7 @@ export default function ProgrammeCards({
       <section aria-labelledby={periodId} className={`${CARD} border-ggc-line`}>
         <CardHead
           id={periodId}
+          headingRef={periodHeadingRef}
           title="Special bonus period"
           text={PERIOD_LINE}
           action={planButton}

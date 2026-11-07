@@ -1,3 +1,9 @@
+import {
+  ADMIN_AGENT_HEADER,
+  ADMIN_V2_ACTIVITY_VIA,
+  type AdminV2ActivityVia,
+} from '@gogocash/contracts';
+
 import { requireAdminActor } from './admin-activity.actor';
 
 /**
@@ -69,6 +75,10 @@ export const ADMIN_READ_ACTIONS = [
   // #4336 slice A: the merge compare sheet, two members' email and phone side
   // by side (Super Admin). The entry names both members, never their data.
   'member.merge_preview_viewed',
+  // #4336 (#5601 follow-up 22): a repeat of a finished merge, answered with
+  // its stored result (both members' names, the reason and the picture
+  // names). The entry names both members, never their data.
+  'member.merge_result_viewed',
   // #4364 BE-23: who exported the conversion list as CSV (each row names a
   // member's User ID), how many rows, and the kind of search, never the term.
   'conversion.list_exported',
@@ -111,6 +121,8 @@ export type AppendReadInput = {
   entity_id?: string;
   summary: string;
   metadata?: Record<string, unknown>;
+  /** #5706 S17: `webmcp` when the admin's in-page browser agent made the read. */
+  via?: AdminV2ActivityVia;
 };
 
 type ReadAuditSink = {
@@ -144,6 +156,31 @@ const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
 export function isAdminReadAction(action: string): action is AdminReadAction {
   return (ADMIN_READ_ACTIONS as readonly string[]).includes(action);
+}
+
+export function isAdminReadVia(value: unknown): value is AdminV2ActivityVia {
+  return (
+    typeof value === 'string' &&
+    (ADMIN_V2_ACTIVITY_VIA as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * #5706 S17: `webmcp` when the admin's in-page WebMCP client made this read.
+ * It sends `x-admin-agent: webmcp` through the admin's same-origin proxy; only
+ * that exact value counts. Attribution only: a page could send the header
+ * too, which would only mark its own read as the agent's. Nothing else in the
+ * API reads the header, so it grants no role, country scope or rate-limit
+ * budget (`webmcp-read-attribution.http.spec.ts` pins that).
+ */
+function readVia(request: unknown): AdminV2ActivityVia | undefined {
+  const headers =
+    typeof request === 'object' && request !== null && 'headers' in request
+      ? (request as { headers?: unknown }).headers
+      : undefined;
+  if (!headers || typeof headers !== 'object') return undefined;
+  const value = (headers as Record<string, unknown>)[ADMIN_AGENT_HEADER];
+  return isAdminReadVia(value) ? value : undefined;
 }
 
 export function readExpireAt(now = new Date()): Date {
@@ -277,6 +314,7 @@ export async function recordAdminRead(
   },
 ): Promise<void> {
   const actor = requireAdminActor(request);
+  const via = readVia(request);
   await activity.appendRead({
     actor_id: actor.id,
     actor_label: actor.label,
@@ -290,6 +328,7 @@ export async function recordAdminRead(
       subjectField: details.subjectField,
       market: details.market,
     }),
+    ...(via ? { via } : {}),
   });
 }
 

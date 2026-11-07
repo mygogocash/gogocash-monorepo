@@ -124,7 +124,7 @@ export default function DetailPanel({
       role="dialog"
       aria-labelledby={titleId}
       tabIndex={-1}
-      className={`border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex ${PANEL_WIDTH} max-w-full flex-col border-l tabular-nums transition-transform duration-200 ease-out outline-none motion-reduce:transition-none starting:translate-x-full`}
+      className={`border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex ${PANEL_WIDTH} duration-ggc-small ease-ggc-enter max-w-full flex-col border-l tabular-nums transition-transform outline-none motion-reduce:transition-none starting:translate-x-full`}
     >
       <div
         className={`border-ggc-line flex items-start gap-3 border-b px-5 ${look.header}`}

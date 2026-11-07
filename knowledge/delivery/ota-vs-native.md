@@ -24,6 +24,20 @@ updates are enabled.
 | `EAS_USE_CACHE` / `EAS_GRADLE_CACHE` / ABI env / `resourceClass` | Native build inputs in `eas.json` — not OTA ([#1131](https://github.com/mygogocash/gogocash-monorepo/issues/1131)) |
 | `withDepotBuildCache` / other config plugins | Regenerated into `android/` / `ios/` at prebuild |
 
+## JS only does not mean it reaches phones
+
+`runtimeVersion` follows `appVersion`, so an update reaches only installs of
+the same version. When main's `version` in `apps/app/app.config.js` is ahead of
+what the stores serve, a JS-only change merged to main reaches nobody until
+that native release ships. Before a PR or a card says "ships by OTA", run
+`npm run store:live-version`. If it prints `OTA reaches nobody`, write when the
+change does reach phones (the first binary at main's version), and offer the
+founder a cherry-pick onto a release lane at the store's version as the other
+option; publishing that OTA is a production action and needs his go. On
+6 Nov 2026 main was 1.0.13 and both stores served 1.0.12 (#5665 review
+round 2). The release-side check is in
+[store-release-checklist](../../docs/store-release-checklist.md).
+
 ## The silent-failure trap
 
 `EXPO_PUBLIC_*` values read by JavaScript can ship in a compatible OTA because

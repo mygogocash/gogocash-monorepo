@@ -17,6 +17,7 @@ import BilingualFields, { type BilingualValue } from "../ui/BilingualFields";
 import Button, { ButtonLink } from "../ui/Button";
 import Notice from "../ui/Notice";
 import RangeToggle from "../ui/RangeToggle";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import UnsavedBar from "../ui/UnsavedBar";
@@ -30,7 +31,6 @@ import {
   otherPageLines,
   parseReferralOffer,
   previewWords,
-  readRefused,
   recordAfterSave,
   saveBody,
   saveProblems,
@@ -163,7 +163,7 @@ export default function ReferralOfferPage() {
         label="Loading the referral offer"
       />
     );
-  } else if (offerQuery.isError && readRefused(offerQuery.error)) {
+  } else if (offerQuery.isError && isRefusal(offerQuery.error)) {
     // The server's refusal in its own words, and no Try again: it cannot
     // change the answer.
     body = (

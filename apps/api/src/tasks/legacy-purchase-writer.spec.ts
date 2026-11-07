@@ -31,6 +31,14 @@ function readyConversion(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/*
+ * #5602: the writer reads the member's account state before it pays. These
+ * purchases belong to an open member unless a test says otherwise.
+ */
+const openMember = {
+  findById: () => ({ lean: async () => ({}) }),
+};
+
 describe('awardReconciledPurchaseConversion', () => {
   it('rejects an attacker-controlled payout key before writing a Point', async () => {
     const conversion = readyConversion({
@@ -47,6 +55,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
+        userModel: openMember,
         conversionModel: conversionModel as never,
         pointService,
         thbPerUsd: 35,
@@ -104,6 +113,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
+        userModel: openMember,
         conversionModel: conversionModel as never,
         pointService,
         thbPerUsd: 35,
@@ -111,6 +121,7 @@ describe('awardReconciledPurchaseConversion', () => {
     ).rejects.toThrow(/completion fence/i);
     await expect(
       awardReconciledPurchaseConversion(conversion, {
+        userModel: openMember,
         conversionModel: conversionModel as never,
         pointService,
         thbPerUsd: 40,
@@ -141,6 +152,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
+        userModel: openMember,
         conversionModel: {
           updateOne: jest.fn(),
           findOne: jest.fn(),
@@ -165,6 +177,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
+        userModel: openMember,
         conversionModel: {
           updateOne: jest.fn(),
           findOne: jest.fn(),
@@ -199,6 +212,7 @@ describe('awardReconciledPurchaseConversion', () => {
     );
 
     await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: conversionModel as never,
       pointService: {
         addPointsToUser: jest.fn(async () => ({})),
@@ -243,6 +257,7 @@ describe('awardReconciledPurchaseConversion', () => {
     );
 
     const result = await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: conversionModel as never,
       pointService,
       thbPerUsd: 35,
@@ -299,6 +314,7 @@ describe('awardReconciledPurchaseConversion', () => {
     );
 
     await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: conversionModel as never,
       pointService: {
         addPointsToUser: jest.fn(async () => ({})),
@@ -343,6 +359,7 @@ describe('awardReconciledPurchaseConversion', () => {
     );
 
     await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: {
         updateOne: jest.fn(async () => ({ modifiedCount: 1, matchedCount: 1 })),
         findOne: jest.fn(),
@@ -379,6 +396,7 @@ describe('awardReconciledPurchaseConversion', () => {
     };
 
     await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: {
         updateOne: jest.fn(async (_filter: unknown, update: any) => {
           writes.push(update.$set);
@@ -418,6 +436,7 @@ describe('awardReconciledPurchaseConversion', () => {
     }));
 
     await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: {
         updateOne: jest.fn(async (_filter: unknown, update: any) => {
           writes.push(update);
@@ -457,6 +476,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
+        userModel: openMember,
         conversionModel: conversionModel as never,
         pointService,
         thbPerUsd: 35,
@@ -486,6 +506,7 @@ describe('awardReconciledPurchaseConversion', () => {
     const notify = jest.fn(async () => undefined);
 
     await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: conversionModel as never,
       pointService,
       thbPerUsd: 35,
@@ -521,6 +542,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
+        userModel: openMember,
         conversionModel: conversionModel as never,
         pointService,
         thbPerUsd: 35,
@@ -557,6 +579,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
+        userModel: openMember,
         conversionModel: conversionModel as never,
         pointService,
         thbPerUsd: 35,
@@ -605,6 +628,7 @@ describe('awardReconciledPurchaseConversion', () => {
     });
 
     await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: conversionModel as never,
       pointService,
       thbPerUsd: 35,
@@ -649,6 +673,7 @@ describe('awardReconciledPurchaseConversion', () => {
     const referralBonusPercent = jest.fn(async () => 15);
 
     await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: conversionModel as never,
       pointService,
       thbPerUsd: 35,
@@ -697,6 +722,7 @@ describe('awardReconciledPurchaseConversion', () => {
     }));
 
     await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: conversionModel as never,
       pointService,
       thbPerUsd: 35,
@@ -738,6 +764,7 @@ describe('awardReconciledPurchaseConversion', () => {
     }));
 
     await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: conversionModel as never,
       pointService,
       thbPerUsd: 35,
@@ -774,6 +801,7 @@ describe('awardReconciledPurchaseConversion', () => {
     const referralBonus = jest.fn(async () => ({ status: 'paid' as const }));
 
     await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: conversionModel as never,
       pointService,
       thbPerUsd: 35,
@@ -824,6 +852,7 @@ describe('awardReconciledPurchaseConversion', () => {
     });
 
     await awardReconciledPurchaseConversion(conversion, {
+      userModel: openMember,
       conversionModel: conversionModel as never,
       pointService,
       thbPerUsd: 35,
@@ -858,6 +887,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
     await expect(
       awardReconciledPurchaseConversion(conversion, {
+        userModel: openMember,
         conversionModel: conversionModel as never,
         pointService,
         thbPerUsd: 35,
@@ -883,6 +913,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
       await expect(
         awardReconciledPurchaseConversion(conversion, {
+          userModel: openMember,
           conversionModel: conversionModel as never,
           pointService,
           thbPerUsd: 35,
@@ -920,6 +951,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
       await expect(
         awardReconciledPurchaseConversion(conversion, {
+          userModel: openMember,
           conversionModel: conversionModel as never,
           pointService,
           // rateCurrencyUSD() returns [] when its read fails, so this is undefined.
@@ -949,6 +981,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
       await expect(
         awardReconciledPurchaseConversion(conversion, {
+          userModel: openMember,
           conversionModel: conversionModel as never,
           pointService,
           thbPerUsd: 0,
@@ -988,6 +1021,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
       await expect(
         awardReconciledPurchaseConversion(conversion, {
+          userModel: openMember,
           conversionModel: conversionModel as never,
           pointService,
           thbPerUsd: undefined as unknown as number,
@@ -1037,6 +1071,7 @@ describe('awardReconciledPurchaseConversion', () => {
 
       await expect(
         awardReconciledPurchaseConversion(conversion, {
+          userModel: openMember,
           conversionModel: conversionModel as never,
           pointService,
           thbPerUsd: 35,
@@ -1059,6 +1094,239 @@ describe('awardReconciledPurchaseConversion', () => {
         legacy_point_amount: 200,
       });
       expect(referralBonus).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /*
+   * #5602 item 2 (founder answer A, "hold", 6 Nov 2026). The account state is
+   * read as every admin credit reads it (#5376, #5559): closed, then disabled,
+   * then frozen. A held purchase writes nothing but its hold stamp.
+   */
+  describe('#5602: the hold for a closed, disabled or frozen member', () => {
+    function heldWorld(memberState: Record<string, unknown> | null) {
+      const conversionModel = {
+        updateOne: jest
+          .fn()
+          .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+        findOne: jest.fn(),
+      };
+      const pointService = {
+        addPointsToUser: jest.fn(async () => ({})),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      };
+      const userModel = {
+        findById: jest.fn(() => ({ lean: async () => memberState })),
+      };
+      return { conversionModel, pointService, userModel };
+    }
+
+    it.each([
+      [
+        'closed, disabled and frozen',
+        'closed',
+        {
+          deletion_scheduled_for: new Date('2026-12-01T00:00:00.000Z'),
+          disabled: true,
+          wallet_frozen: true,
+        },
+      ],
+      [
+        'disabled and frozen',
+        'disabled',
+        { disabled: true, wallet_frozen: true },
+      ],
+      ['frozen only', 'frozen', { wallet_frozen: true }],
+    ])(
+      'given a member %s > then the purchase is held as %s and nothing but the hold stamp is written',
+      async (_label, reason, state) => {
+        const conversion = readyConversion({ legacy_point_amount: 125 });
+        const { conversionModel, pointService, userModel } = heldWorld(state);
+        const referralBonus = jest.fn();
+        const notify = jest.fn();
+
+        const result = await awardReconciledPurchaseConversion(conversion, {
+          conversionModel: conversionModel as never,
+          pointService,
+          userModel,
+          thbPerUsd: 35,
+          referralBonus,
+          notify,
+        });
+
+        expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+        expect(referralBonus).not.toHaveBeenCalled();
+        expect(notify).not.toHaveBeenCalled();
+        expect(conversionModel.updateOne).toHaveBeenCalledTimes(1);
+        expect(conversionModel.updateOne.mock.calls[0][1]).toEqual({
+          $min: { purchase_points_held_at: expect.any(Date) },
+          $set: { purchase_points_hold_reason: reason },
+        });
+        expect(result).toEqual({
+          payout_key: conversion.legacy_point_payout_key,
+          amount: null,
+          skipped: 'member_on_hold',
+          hold_reason: reason,
+          hold_recorded: true,
+          member_id: conversion.user_id,
+        });
+      },
+    );
+
+    it('given a USD purchase with no frozen amount > then the hold freezes no amount, so it is priced on the night it is paid', async () => {
+      const conversion = readyConversion({ currency: 'USD', sale_amount: 10 });
+      const { conversionModel, pointService, userModel } = heldWorld({
+        wallet_frozen: true,
+      });
+
+      await awardReconciledPurchaseConversion(conversion, {
+        conversionModel: conversionModel as never,
+        pointService,
+        userModel,
+        thbPerUsd: 35,
+      });
+
+      const writes = conversionModel.updateOne.mock.calls.map(
+        ([, update]) => update as Record<string, Record<string, unknown>>,
+      );
+      expect(writes).toHaveLength(1);
+      expect(writes[0].$set).not.toHaveProperty('legacy_point_amount');
+    });
+
+    it('given a row already held for the same reason > then the hold is not written again; a new reason is', async () => {
+      const heldAt = new Date('2026-10-01T00:00:00.000Z');
+      const conversion = readyConversion({
+        legacy_point_amount: 125,
+        purchase_points_held_at: heldAt,
+        purchase_points_hold_reason: 'frozen',
+      });
+      const frozen = heldWorld({ wallet_frozen: true });
+
+      await expect(
+        awardReconciledPurchaseConversion(conversion, {
+          conversionModel: frozen.conversionModel as never,
+          pointService: frozen.pointService,
+          userModel: frozen.userModel,
+          thbPerUsd: 35,
+        }),
+      ).resolves.toMatchObject({
+        skipped: 'member_on_hold',
+        hold_recorded: false,
+      });
+      expect(frozen.conversionModel.updateOne).not.toHaveBeenCalled();
+
+      const closed = heldWorld({ anonymized_at: new Date() });
+      await expect(
+        awardReconciledPurchaseConversion(conversion, {
+          conversionModel: closed.conversionModel as never,
+          pointService: closed.pointService,
+          userModel: closed.userModel,
+          thbPerUsd: 35,
+        }),
+      ).resolves.toMatchObject({
+        skipped: 'member_on_hold',
+        hold_reason: 'closed',
+        hold_recorded: true,
+      });
+      expect(closed.conversionModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: conversion._id }),
+        {
+          $min: { purchase_points_held_at: expect.any(Date) },
+          $set: { purchase_points_hold_reason: 'closed' },
+        },
+      );
+    });
+
+    it('given a purchase the retired job already credited and a frozen member > then it is skipped as legacy_point_exists and never stamped held', async () => {
+      const conversion = readyConversion({ legacy_point_amount: 125 });
+      const { conversionModel, pointService, userModel } = heldWorld({
+        wallet_frozen: true,
+      });
+      pointService.hasOtherPurchaseCredit.mockResolvedValue(true);
+
+      await expect(
+        awardReconciledPurchaseConversion(conversion, {
+          conversionModel: conversionModel as never,
+          pointService,
+          userModel,
+          thbPerUsd: 35,
+        }),
+      ).resolves.toMatchObject({ skipped: 'legacy_point_exists' });
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given no member row > then the purchase is paid as before: the hold covers closed, disabled and frozen only', async () => {
+      const conversion = readyConversion({ legacy_point_amount: 125 });
+      const { conversionModel, pointService, userModel } = heldWorld(null);
+
+      await expect(
+        awardReconciledPurchaseConversion(conversion, {
+          conversionModel: conversionModel as never,
+          pointService,
+          userModel,
+          thbPerUsd: 35,
+        }),
+      ).resolves.toEqual({
+        payout_key: conversion.legacy_point_payout_key,
+        amount: 125,
+      });
+      expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the account state cannot be read > then nothing is paid or written and the error reaches the caller', async () => {
+      const conversion = readyConversion({ legacy_point_amount: 125 });
+      const { conversionModel, pointService } = heldWorld(null);
+      const userModel = {
+        findById: jest.fn(() => ({
+          lean: async () => {
+            throw new Error('users unavailable');
+          },
+        })),
+      };
+
+      await expect(
+        awardReconciledPurchaseConversion(conversion, {
+          conversionModel: conversionModel as never,
+          pointService,
+          userModel,
+          thbPerUsd: 35,
+        }),
+      ).rejects.toThrow('users unavailable');
+      expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    /*
+     * Point 2: no admin credit reads an inviter's account, so the writer
+     * holds on the member alone. An open member's purchase calls the bonus
+     * hook as before, whatever every other account's state.
+     */
+    it('given an open member and every other account frozen > then the purchase is paid and the inviter bonus hook runs for the friend', async () => {
+      const conversion = readyConversion({ legacy_point_amount: 125 });
+      const { conversionModel, pointService } = heldWorld(null);
+      const userModel = {
+        findById: jest.fn((id: string) => ({
+          lean: async () =>
+            id === conversion.user_id ? {} : { wallet_frozen: true },
+        })),
+      };
+      const referralBonus = jest.fn(async () => ({ status: 'paid' }));
+
+      await expect(
+        awardReconciledPurchaseConversion(conversion, {
+          conversionModel: conversionModel as never,
+          pointService,
+          userModel,
+          thbPerUsd: 35,
+          referralBonus,
+        }),
+      ).resolves.toEqual({
+        payout_key: conversion.legacy_point_payout_key,
+        amount: 125,
+      });
+      expect(userModel.findById).toHaveBeenCalledTimes(1);
+      expect(referralBonus).toHaveBeenCalledWith(
+        expect.objectContaining({ refereeUserId: conversion.user_id }),
+      );
     });
   });
 });

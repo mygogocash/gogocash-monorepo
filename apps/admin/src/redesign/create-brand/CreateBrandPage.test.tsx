@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE,
   ADMIN_V2_BRAND_JOIN_DIFFERENT_BRANDS_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
   ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
   type AdminV2BrandJoinRequest,
@@ -580,6 +581,53 @@ describe("Create brand, boards 4A to 4F (#3513)", () => {
     await waitFor(() => expect(h.push).toHaveBeenCalledWith("/brands"));
     expect(h.createCanonicalBrand).toHaveBeenCalledTimes(1);
     expect(h.saveBrandCountries).toHaveBeenCalledTimes(1);
+    const ids = h.joinBrand.mock.calls.map(
+      ([body]) => (body as AdminV2BrandJoinRequest).request_id,
+    );
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe(ids[1]);
+  });
+
+  // #4336, the sibling of the merge's replay 403 (#5694 review): the join
+  // under this request id went through; only its result is withheld because
+  // the link is now outside the admin's markets. Pressing again cannot
+  // finish it, so the page never asks for that.
+  it("4E retry whose join went through earlier (the coded 403) > the server's words alone, with no 'did not finish' and no 'press the button again'", async () => {
+    let tries = 0;
+    h.joinBrand.mockImplementation(async () => {
+      tries += 1;
+      if (tries === 1) throw { message: "Network Error" };
+      throw {
+        status: 403,
+        data: {
+          statusCode: 403,
+          code: "BRAND_JOIN_REPLAY_OUT_OF_SCOPE",
+          message: ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+        },
+      };
+    });
+    const user = await toCreateNew();
+    await screen.findByRole("button", { name: "Link to Shopee in Thailand" });
+    pickLogo();
+    await user.click(
+      within(bar()).getByRole("button", { name: "Create brand" }),
+    );
+    await screen.findByText(/Adding the link did not finish: /);
+    await user.click(
+      within(bar()).getByRole("button", { name: "Create brand" }),
+    );
+    // The server's words, then what this page did not save: the program
+    // step never ran (review round 1 auth L2 on #5717).
+    expect(
+      await screen.findByText(
+        `${ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE} The program settings on this page were not saved: an admin whose markets hold every country of the link must set them.`,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/did not finish/)).toBeNull();
+    expect(screen.queryByText(/press the button again/)).toBeNull();
+    expect(h.createCanonicalBrand).toHaveBeenCalledTimes(1);
+    expect(h.patchOffer).not.toHaveBeenCalled();
+    expect(h.push).not.toHaveBeenCalled();
     const ids = h.joinBrand.mock.calls.map(
       ([body]) => (body as AdminV2BrandJoinRequest).request_id,
     );

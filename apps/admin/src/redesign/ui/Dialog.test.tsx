@@ -120,7 +120,8 @@ describe("redesign Dialog", () => {
       expect(screen.getByTestId("column").contains(dialog)).toBe(false);
       const scrim = dialog.parentElement as HTMLElement;
       expect(scrim.parentElement).toBe(document.body);
-      for (const name of ["fixed", "inset-0", "bg-ggc-ink/55"]) {
+      // #5705: the scrim token, not ink, which turns near-white in dark.
+      for (const name of ["fixed", "inset-0", "bg-ggc-scrim/55"]) {
         expect(scrim.classList.contains(name)).toBe(true);
       }
     });
@@ -219,6 +220,166 @@ describe("redesign Dialog", () => {
         </Dialog>,
       );
       expect(html).toBe("");
+    });
+  });
+
+  describe("placement sheet: the frame's section sheet (#5707)", () => {
+    const classesOf = (node: HTMLElement) => node.className.split(/\s+/);
+
+    it("given placement sheet > then a bottom sheet the window's width on a phone, clear of the home bar; from 768px a full-height side sheet at the start edge", async () => {
+      const { dialog } = await openPage({
+        placement: "sheet",
+        closeLabel: "Close",
+      });
+      const scrim = dialog.parentElement as HTMLElement;
+      expect(classesOf(scrim)).toEqual(
+        expect.arrayContaining([
+          "fixed",
+          "inset-0",
+          // #5705: the scrim token, which stays dark in dark mode.
+          "bg-ggc-scrim/55",
+          "items-end",
+          "md:items-stretch",
+          "md:justify-start",
+          // Below the mock-mode banner, never under it.
+          "pt-[var(--app-top-inset,0px)]",
+        ]),
+      );
+      // Never ink, which turns near-white in dark (#5705).
+      expect(
+        classesOf(scrim).some((name) => name.startsWith("bg-ggc-ink")),
+      ).toBe(false);
+      // No gutter around a sheet: it meets the window's edges.
+      expect(classesOf(scrim)).not.toContain("p-4");
+      expect(classesOf(dialog)).toEqual(
+        expect.arrayContaining([
+          "w-full",
+          "max-h-[85dvh]",
+          "rounded-t-ggc-2xl",
+          "pb-[env(safe-area-inset-bottom,0px)]",
+          "overflow-y-auto",
+          "md:h-full",
+          "md:max-h-none",
+          "md:w-80",
+          "md:rounded-none",
+        ]),
+      );
+      expect(classesOf(dialog)).not.toContain("max-w-[520px]");
+      expect(dialog).toHaveAttribute("aria-modal", "true");
+    });
+
+    it("given placement sheet with more pages than fit (More holds 56) > then only the body scrolls, so the title and Close stay in view on a phone (review round 2 L1)", async () => {
+      const { dialog } = await openPage({
+        placement: "sheet",
+        closeLabel: "Close",
+        body: <a href="/transactions">Transactions</a>,
+        footer: <button type="button">Done</button>,
+      });
+      const link = screen.getByRole("link", { name: "Transactions" });
+      const body = link.parentElement as HTMLElement;
+      expect(body.parentElement).toBe(dialog);
+      expect(classesOf(body)).toEqual(
+        expect.arrayContaining(["min-h-0", "overflow-y-auto"]),
+      );
+      // The head (title and Close) and the footer sit outside that scroll box.
+      const close = screen.getByRole("button", { name: "Close" });
+      const title = screen.getByRole("heading", { name: TITLE });
+      const done = screen.getByRole("button", { name: "Done" });
+      for (const part of [close, title, done]) {
+        expect(body.contains(part)).toBe(false);
+        expect(dialog.contains(part)).toBe(true);
+      }
+    });
+
+    it("given the centred dialog > then its body is not a scroll box of its own: the whole dialog scrolls as before", async () => {
+      await openPage({ body: <a href="/transactions">Transactions</a> });
+      const body = screen.getByRole("link", { name: "Transactions" })
+        .parentElement as HTMLElement;
+      expect(classesOf(body)).not.toContain("overflow-y-auto");
+      expect(classesOf(body)).not.toContain("min-h-0");
+    });
+
+    it("given placement sheet > then the close icon is a 44px touch target", async () => {
+      await openPage({ placement: "sheet", closeLabel: "Close" });
+      expect(classesOf(screen.getByRole("button", { name: "Close" }))).toEqual(
+        expect.arrayContaining(["min-h-11", "min-w-11"]),
+      );
+    });
+
+    it("given a press on a sheet's scrim > then it closes, focus back on the opener; a press inside leaves it open", async () => {
+      const onClose = vi.fn();
+      const { user, opener, dialog } = await openPage({
+        placement: "sheet",
+        onClose,
+      });
+      await user.click(tierName());
+      expect(onClose).not.toHaveBeenCalled();
+      await user.click(dialog);
+      expect(onClose).not.toHaveBeenCalled();
+
+      await user.click(dialog.parentElement as HTMLElement);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(queryDialog()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it("given a press on a sheet's scrim while busy > then nothing closes", () => {
+      const onClose = vi.fn();
+      render(
+        <Dialog title={TITLE} placement="sheet" busy onClose={onClose}>
+          <p>Saving the tier</p>
+        </Dialog>,
+      );
+      const scrim = theDialog().parentElement as HTMLElement;
+      fireEvent.mouseDown(scrim);
+      fireEvent.mouseUp(scrim);
+      fireEvent.click(scrim);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("given a press that starts inside a sheet and is let go on its scrim (a drag to select a page's name), or the other way round > then it stays open; only a press that starts and ends on the scrim closes it (review L6)", () => {
+      const onClose = vi.fn();
+      render(
+        <Dialog title={TITLE} placement="sheet" onClose={onClose}>
+          <a href="/transactions">Transactions</a>
+        </Dialog>,
+      );
+      const scrim = theDialog().parentElement as HTMLElement;
+      const link = screen.getByRole("link", { name: "Transactions" });
+      // The browser fires click on the nearest common ancestor: the scrim.
+      fireEvent.mouseDown(link);
+      fireEvent.mouseUp(scrim);
+      fireEvent.click(scrim);
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.mouseDown(scrim);
+      fireEvent.mouseUp(link);
+      fireEvent.click(scrim);
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.mouseDown(scrim);
+      fireEvent.mouseUp(scrim);
+      fireEvent.click(scrim);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("given the centred dialog (no placement) > then a press on its scrim never closes it and its look is unchanged", async () => {
+      const onClose = vi.fn();
+      const { user, dialog } = await openPage({ onClose });
+      const scrim = dialog.parentElement as HTMLElement;
+      await user.click(scrim);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(queryDialog()).not.toBeNull();
+      expect(scrim.className).toBe(
+        "bg-ggc-scrim/55 fixed inset-0 z-50 flex items-center justify-center p-4",
+      );
+      expect(classesOf(dialog)).toEqual(
+        expect.arrayContaining([
+          "rounded-ggc-2xl",
+          "max-h-full",
+          "max-w-[520px]",
+        ]),
+      );
     });
   });
 
@@ -1032,6 +1193,35 @@ describe("redesign Dialog", () => {
       expect(opener).toHaveFocus();
       expect(returnFocus).not.toHaveBeenCalled();
     });
+
+    it("given closeFocus naming a part > then closing puts focus there instead of the opener (the frame's sheet after a link in it is followed, #5707 review L2)", async () => {
+      const returnFocus = vi.fn(() => null);
+      const { user, opener } = await openPage({
+        closeFocus: () => searchBox(),
+        returnFocus,
+      });
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(queryDialog()).toBeNull();
+      expect(searchBox()).toHaveFocus();
+      expect(opener).not.toHaveFocus();
+      expect(returnFocus).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["names nothing", () => null],
+      [
+        "names a part that has left the page",
+        () => document.createElement("button"),
+      ],
+    ])(
+      "given closeFocus that %s > then closing puts focus back on the opener as usual",
+      async (_case, closeFocus) => {
+        const { user, opener } = await openPage({ closeFocus });
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(queryDialog()).toBeNull();
+        expect(opener).toHaveFocus();
+      },
+    );
 
     it.each([
       ["a field", false],

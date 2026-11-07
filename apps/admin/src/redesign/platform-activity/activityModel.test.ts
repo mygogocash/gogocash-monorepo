@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  FIXTURE_AGENT_READ,
   FIXTURE_FEE,
+  FIXTURE_READ,
   FIXTURE_TOP_BRANDS,
   FIXTURE_TX_VIEWED_CONVERSION,
   FIXTURE_TX_VIEWED_WITHDRAWAL,
@@ -21,7 +23,20 @@ import {
   memberUserIdFromEvent,
   openedRecordRows,
   topBrandsFromEvent,
+  viaLabel,
 } from "./activityModel";
+
+describe("viaLabel (#5706 S17)", () => {
+  it("says a read the browser agent made came via the browser agent", () => {
+    expect(viaLabel(FIXTURE_AGENT_READ)).toBe("via browser agent");
+  });
+
+  it("says nothing for a page's read, a change, or a value it does not know", () => {
+    expect(viaLabel(FIXTURE_READ)).toBeNull();
+    expect(viaLabel(FIXTURE_FEE)).toBeNull();
+    expect(viaLabel({ ...FIXTURE_AGENT_READ, via: "mcp" as never })).toBeNull();
+  });
+});
 
 describe("activityModel", () => {
   it("labels actors and actions in plain words", () => {
@@ -72,6 +87,23 @@ describe("activityModel", () => {
       action: "membership_tier.deleted",
       label: "Membership tier deleted",
     });
+  });
+
+  it("offers the partner re-reads' entries under Money and keeps each entry's own words (#5211)", () => {
+    // Page 22's month Apply, its IDs box and partner refresh all write
+    // `conversion.partner_refresh`, a start entry and a finish entry each.
+    expect(ACTIVITY_ACTION_FILTERS).toContainEqual({
+      area: "Money",
+      action: "conversion.partner_refresh",
+      label: "Refresh from partner",
+    });
+    expect(actionArea("conversion.partner_refresh")).toBe("Money");
+    expect(
+      actionLabel(
+        "conversion.partner_refresh",
+        "Read 1 of 2 Involve conversion IDs again",
+      ),
+    ).toBe("Read 1 of 2 Involve conversion IDs again");
   });
 
   it("formats a before → after line", () => {

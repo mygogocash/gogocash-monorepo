@@ -10,7 +10,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { DataWithdrawsList } from "@/types/api";
 import { pathImage } from "@/utils/helper";
 
-import { EMPTY_VALUE, formatDateTimeParts } from "../format";
+import { EMPTY_VALUE } from "../format";
 import DetailPanel from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
 import StatusPill from "../ui/StatusPill";
@@ -86,26 +86,6 @@ function sameReasons(a: readonly FixReasonKey[], b: readonly FixReasonKey[]) {
 }
 
 /**
- * The day the member was told the payout-details deadline falls on, read from
- * the API's stored `payout_correction_expires_at` (#3473). The API stores
- * midnight starting the next Bangkok day, and its notice names the instant
- * before that (`expiresAt - 1 ms`), so the note prints the day of that instant.
- * The row type does not declare the field, so it is read through a local cast,
- * as `rejectionCodeOf` reads its code. `null` when nothing is stored (the
- * deadline is cleared while the member is held), and the note then carries no
- * date.
- */
-function storedDeadlineDay(row: object): string | null {
-  const stored = (
-    row as { payout_correction_expires_at?: string | Date | null }
-  ).payout_correction_expires_at;
-  if (!stored) return null;
-  const deadline = new Date(stored);
-  if (Number.isNaN(deadline.getTime())) return null;
-  return formatDateTimeParts(new Date(deadline.getTime() - 1)).date;
-}
-
-/**
  * The side panel for one withdrawal (board `Panel.dc.html` and its stage
  * boards). Bank requests waiting on the admin get the decision: Approve with
  * the slip and a footer confirm, Reject with a reason, or Ask the member to
@@ -130,10 +110,14 @@ export default function WithdrawPanel({
   const who = memberWords(row);
   const storedSlip = String(row.slip_file ?? "").trim();
   const storedReasons = reasonsFromFields(row.payout_correction_fields);
+  // #3473, #4356: both read the deadline the job stored, on its Bangkok day.
+  // A member's fix and an admin's decision leave the dates on the row, so only
+  // a request still waiting and an Expired record show them.
   const expiry = awaiting ? payoutExpiry(row) : null;
   const expired = status === "expired" ? payoutExpiry(row) : null;
-  const expiredOn = status === "expired" ? storedDeadlineDay(row) : null;
-  const expiredLead = expiredOn ? `Expired on ${expiredOn}.` : "Expired.";
+  const expiredLead = expired?.lastDay
+    ? `Expired on ${expired.lastDay}.`
+    : "Expired.";
   const settled =
     status === "approved" || status === "paid" || status === "completed";
 

@@ -20,17 +20,19 @@ Not for:
 - `subtitle`: one line under the title. It describes the dialog, unless `describedBy` names another part.
 - `describedBy`: the id of the part that says what the dialog is about, when that is not the subtitle (ConfirmDialog's consequence, KeyShownOnce's warning).
 - `width`: 520 (the default), 560, 600, 640 or 760.
+- `placement`: `"center"` (the default) or `"sheet"`, the frame's section sheet (#5707). A sheet is a bottom sheet the window's width below 768px, at most 85% of the window tall, with the home bar's safe area under it; from 768px it is a 320px side sheet the window's height at the start edge. Only its body scrolls, so the title and the close icon stay in view however long the list (#5707 review round 2 L1). Its close icon is a 44px touch target, a press that starts and ends on its scrim closes it (never while busy; a drag from inside that is let go on the scrim does not), and `width` does not apply. Only the frame's dock and tablet rail use it.
 - `closeLabel`: draws a close icon in the head with this name and tooltip, "Close". Leave it out when a footer button closes the dialog.
 - `busy`: an action is running. Escape and the close icon do nothing, and focus rests on the dialog; Tab keeps it there, even past a control you leave on (a copy button). Turn your own controls off too.
 - `onClose`: Escape and the close icon, never while busy. Close the dialog by unmounting it.
 - `returnFocus`: where focus goes on close when the opener has left the page or is off, for example the page's heading, or a button that turns off while the dialog's data loads (Commission's Get best rate).
+- `closeFocus`: asked on close, before the opener. A part it names that is on the page and takes focus gets focus instead of the opener; with null, the opener and `returnFocus` as usual. The frame's sheet names the page (`main`) when a link in it was followed, since the page changes under it (#5707).
 - `initialFocus`: the part that takes focus on open when it is not the body's first control (Terms' text box, under its language switch). With none, or one that cannot take focus, the first control does.
 - `children`: the body. `footer`: the buttons.
 - Mount it while it is open: `{open ? <Dialog ... /> : null}`. Everything inside starts fresh on each opening.
 
 ## Anatomy and sizes
 
-- Scrim: `ink` at 55% over the whole window, the dialog centred, 16px from the edges. It is drawn at the body through a portal, so a transformed page column (`PageTransition`) cannot pull it down. The server draws nothing.
+- Scrim: `scrim` at 55% over the whole window, the dialog centred, 16px from the edges. `scrim` is ink's value in light and black in dark, so the dim stays dark in dark mode instead of a light wash (#5705). The frame's section sheet dims with it at the same 55% (#5707); the phone menu drawer it replaced dimmed at 40%. It is drawn at the body through a portal, so a transformed page column (`PageTransition`) cannot pull it down. The server draws nothing.
 - Dialog: up to its width and no taller than the window less 32px; `surface`, `radius-2xl`, `shadow-dialog`. It scrolls inside itself, so the title and the buttons stay reachable at 200% zoom.
 - Head: padding 16px 24px over a `line` hairline; the title in `card-title` bold, the subtitle 4px under it in `body` `ink-muted`; the 36px close icon on the right.
 - Body: padding 16px 24px, its parts 12px apart.
@@ -40,7 +42,7 @@ Not for:
 
 - Open: focus on the part `initialFocus` names, else the body's first control, else the footer's first, else the dialog itself. The close icon is never the first stop.
 - Busy: the controls are off and focus rests on the dialog. Tab and Shift+Tab keep it there, so nothing in it can be pressed by keyboard until the action ends.
-- Closed: focus back on the opener, or on `returnFocus` when the opener has gone or is off, or when nothing had focus as the dialog opened (one shown when a reply lands). The opener is read as the dialog first draws, so a field inside that takes focus as it mounts does not replace it. A dialog drawn anew while it is open (a new `key`, as Markets does when a read changes the question) keeps the opener of the one it replaces.
+- Closed: focus on the part `closeFocus` names, if any, else back on the opener, or on `returnFocus` when the opener has gone or is off, or when nothing had focus as the dialog opened (one shown when a reply lands). The opener is read as the dialog first draws, so a field inside that takes focus as it mounts does not replace it. A dialog drawn anew while it is open (a new `key`, as Markets does when a read changes the question) keeps the opener of the one it replaces.
 
 ## Keyboard and screen readers
 
@@ -69,4 +71,4 @@ Not for:
 - No pop-up round the kit (#5457). The same test reads each file's syntax tree, so a comment or a string never counts, and fails when:
   - a file under `src/redesign`, or any file a redesign page imports from the rest of `src`, draws a native `<dialog>` (the element, `createElement("dialog")` or `showModal()`) or imports the legacy `Modal` (a static or dynamic import, a re-export, or a mock of it). The createPortal check cannot see these.
   - a page or kit file under `src/redesign` calls the browser's `confirm()`, `alert()` or `prompt()`, bare or through `window`, `globalThis` or `self`. A function the file declares under one of those names is its own. The member Benefits page's Cancel moved off `window.confirm` onto ConfirmDialog in #5457.
-  - a page or kit file under `src/redesign` writes `aria-modal` and is not in its list. The list holds this shell and the frame's menu drawer on a narrow window, which is navigation at the window's edge, not a pop-up over the page.
+  - a page or kit file under `src/redesign` writes `aria-modal` and is not in its list. The list holds this shell only: the frame's old menu drawer, which wrote its own, is gone, and the section sheets that replaced it are drawn in this shell (#5707).

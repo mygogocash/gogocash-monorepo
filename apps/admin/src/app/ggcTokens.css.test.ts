@@ -10,6 +10,8 @@ import postcss, {
 import tailwind from "@tailwindcss/postcss";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { luminance } from "@/redesign/testing/themeColours";
+
 /**
  * The ggc block in globals.css is a hand copy of the redesign's design tokens
  * (docs/design/admin-redesign/canvas/project/ds/ggcadmin/tokens.json). The
@@ -41,6 +43,7 @@ type TokenFile = {
   spacing: { tokens: Named<string>[] };
   radius: { tokens: Named<string>[] };
   size: { tokens: Named<string>[] };
+  motion: { tokens: Named<string>[] };
 };
 
 const adminRoot = resolve(__dirname, "../..");
@@ -136,6 +139,20 @@ const colour = (value: string) => {
 
 const shadowKey = (name: string) => name.replace(/^shadow-/, "");
 
+/**
+ * A motion token's variable (#5709). `duration-medium` is
+ * `--duration-ggc-medium` and `ease-enter` is `--easing-ggc-enter`: neither is
+ * a Tailwind theme namespace (`--transition-duration-*`, `--ease-*`), so
+ * Tailwind makes no second `duration-ggc-*` or `ease-ggc-*` utility without
+ * the reduced-motion rule the kit's own utilities carry.
+ */
+const motionVar = (name: string) => {
+  const m = /^(duration|ease)-(.+)$/.exec(name);
+  if (!m)
+    throw new Error(`motion token ${name} is neither duration- nor ease-`);
+  return `--${m[1] === "ease" ? "easing" : "duration"}-ggc-${m[2]}`;
+};
+
 const normalised = (map: Record<string, string>) =>
   Object.fromEntries(Object.entries(map).map(([k, v]) => [k, norm(v)]));
 
@@ -165,6 +182,9 @@ function expectedLight() {
     if (MIRRORED_SIZES.includes(t.name)) {
       out[`--spacing-ggc-${t.name}`] = t.value;
     }
+  }
+  for (const t of tokens.motion.tokens) {
+    out[motionVar(t.name)] = t.value;
   }
   return normalised(out);
 }
@@ -285,7 +305,7 @@ describe("the ggc dark values, as compiled CSS", () => {
 
   beforeAll(async () => {
     const probes =
-      "bg-ggc-surface text-ggc-ink outline-ggc-focus shadow-ggc-panel shadow-ggc-dialog shadow-ggc-selected";
+      "bg-ggc-surface text-ggc-ink outline-ggc-focus shadow-ggc-panel shadow-ggc-dialog shadow-ggc-selected bg-ggc-scrim/55 bg-ggc-scrim/40 bg-ggc-ink/55 bg-ggc-ink/40";
     const source = `${readFileSync(globalsPath, "utf8")}\n@source inline("${probes}");\n`;
     // The plugin ships a looser type than postcss's own `AcceptedPlugin`;
     // this is the same object Next feeds postcss at build time.
@@ -376,5 +396,57 @@ describe("the ggc dark values, as compiled CSS", () => {
     const [dark] = rulesDeclaring(".dark", "--color-ggc-surface");
     expect(dark, "no compiled .dark rule sets a ggc colour").toBeDefined();
     expect(declarations(dark, () => true)).toEqual(expectedDark());
+  });
+
+  /** Every background-color a rule sets, its @supports branch included. */
+  const backgrounds = (rule: Rule) => {
+    const found: string[] = [];
+    rule.walkDecls("background-color", (d) => {
+      found.push(norm(d.value));
+    });
+    return found;
+  };
+
+  // #5705: the dialog (55%) and the phone drawer (40%) dim the page with the
+  // scrim token. Ink, which they used before, turns near-white in dark.
+  it.each(["55", "40"])(
+    "given .bg-ggc-scrim/%s > then it mixes the scrim variable the .dark rule replaces, and compiles exactly as ink did, so light is unchanged",
+    (alpha) => {
+      const scrim = rulesDeclaring(
+        `.bg-ggc-scrim\\/${alpha}`,
+        "background-color",
+      );
+      const ink = rulesDeclaring(`.bg-ggc-ink\\/${alpha}`, "background-color");
+      expect(scrim, `.bg-ggc-scrim/${alpha} produced no rule`).toHaveLength(1);
+      expect(ink).toHaveLength(1);
+      expect(backgrounds(scrim[0])).toContain(
+        `color-mix(in oklab, var(--color-ggc-scrim) ${alpha}%, transparent)`,
+      );
+      expect(
+        backgrounds(scrim[0]).map((value) =>
+          value.replace("--color-ggc-scrim", "--color-ggc-ink"),
+        ),
+      ).toEqual(backgrounds(ink[0]));
+    },
+  );
+});
+
+describe("the scrim token (#5705)", () => {
+  const colourToken = (name: string) => {
+    const found = tokens.color.tokens.find((t) => t.name === name);
+    if (!found) throw new Error(`tokens.json has no ${name} colour`);
+    return found.value;
+  };
+
+  it("given light > then the scrim is the ink colour, so dialogs and the phone drawer dim exactly as before", () => {
+    expect(colourToken("scrim").light).toBe(colourToken("ink").light);
+  });
+
+  it("given dark > then the scrim is black-based, no lighter than the dark page, never ink's near-white wash", () => {
+    const { dark } = colourToken("scrim");
+    expect(luminance(dark)).toBeLessThanOrEqual(
+      luminance(colourToken("page").dark),
+    );
+    expect(luminance(colourToken("ink").dark)).toBeGreaterThan(0.8);
   });
 });

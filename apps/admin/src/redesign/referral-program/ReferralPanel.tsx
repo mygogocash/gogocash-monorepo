@@ -1,19 +1,17 @@
 "use client";
 
+import { useRef, type Ref } from "react";
+
 import type { Referral, ReferralReceipt } from "@/types/adminModules";
 
-import { refusalWords } from "../referral-payouts/referralPayoutsModel";
 import { ButtonLink } from "../ui/Button";
 import DetailPanel from "../ui/DetailPanel";
 import KeyValueList from "../ui/KeyValueList";
 import { memberWords } from "../ui/memberWords";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
-import {
-  bonusFacts,
-  isRefusal,
-  referralFacts,
-  serverWords,
-} from "./referralProgramModel";
+import { bonusFacts, referralFacts, serverWords } from "./referralProgramModel";
+import { RefusalWords, useTryAgainFocus } from "./tryAgainFocus";
 import { useReferralReceipt } from "./useReferralProgramData";
 
 type Props = { row: Referral | null; onClose: () => void };
@@ -21,17 +19,17 @@ type Props = { row: Referral | null; onClose: () => void };
 function ReferralBody({
   receipt,
   error,
+  refusalRef,
   onRetry,
 }: {
   receipt: ReferralReceipt | undefined;
   error: unknown;
+  refusalRef: Ref<HTMLParagraphElement>;
   onRetry: () => void;
 }) {
   if (error) {
     return isRefusal(error) ? (
-      <p className="text-ggc-body text-ggc-ink-muted m-0">
-        {refusalWords(error)}
-      </p>
+      <RefusalWords ref={refusalRef} error={error} />
     ) : (
       <StateBlock
         variant="error"
@@ -87,6 +85,11 @@ function ReferralBody({
 /** Board 1E: one referral in the 440px side panel (GET /admin/referrals/:friendId/receipt). */
 export default function ReferralPanel({ row, onClose }: Props) {
   const receiptQ = useReferralReceipt(row ? row.friendId : null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const refusalRef = useRef<HTMLParagraphElement>(null);
+  // Try again sends focus to the refusal words or the panel itself (as on
+  // open), never the page body behind it (#5281 L3).
+  const pressedTryAgain = useTryAgainFocus(receiptQ.isFetching);
   return (
     <DetailPanel
       open={row !== null}
@@ -104,11 +107,23 @@ export default function ReferralPanel({ row, onClose }: Props) {
       onClose={onClose}
     >
       {row ? (
-        <ReferralBody
-          receipt={receiptQ.data}
-          error={receiptQ.isError ? receiptQ.error : null}
-          onRetry={() => void receiptQ.refetch()}
-        />
+        // `contents` keeps the panel's own spacing; the box only finds the panel.
+        <div ref={bodyRef} className="contents">
+          <ReferralBody
+            receipt={receiptQ.data}
+            error={receiptQ.isError ? receiptQ.error : null}
+            refusalRef={refusalRef}
+            onRetry={() => {
+              pressedTryAgain({
+                home: () =>
+                  bodyRef.current?.closest<HTMLElement>('[role="dialog"]') ??
+                  null,
+                words: () => refusalRef.current,
+              });
+              void receiptQ.refetch();
+            }}
+          />
+        </div>
       ) : null}
     </DetailPanel>
   );

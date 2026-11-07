@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 
+import { readClientBuildHeaders } from "@mobile/api/clientBuildHeader";
 import {
   runAuthProviderLifecycle,
   type AuthProviderLifecycleLease,
@@ -732,6 +733,8 @@ export async function exchangeLineAuth({
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
         ...consentHeaders,
+        // #5364 — the API logs the build's platform and version per sign-in.
+        ...readClientBuildHeaders(),
       },
       method: "POST",
     });
