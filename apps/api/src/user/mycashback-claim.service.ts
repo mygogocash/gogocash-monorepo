@@ -30,7 +30,9 @@ import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
 import { MYCASHBACK_LINKING_CLOSED_MESSAGE } from './mycashback-linking-closed.guard';
 
-const OTP_TTL_MS = 10 * 60_000;
+/** The claim code's lifetime; the code email states the same minutes (#5722). */
+const OTP_TTL_MINUTES = 10;
+const OTP_TTL_MS = OTP_TTL_MINUTES * 60_000;
 const MAX_ATTEMPTS = 5;
 const CONSUMED_OTP_HASH = 'consumed';
 
@@ -237,7 +239,7 @@ export class MyCashbackClaimService {
       .exec();
 
     try {
-      await this.emailService.sendOtp(normalized, otp);
+      await this.emailService.sendOtp(normalized, otp, OTP_TTL_MINUTES);
     } catch (error) {
       await this.otpModel
         .deleteOne({ userId: id, channel: 'email', target: normalized })

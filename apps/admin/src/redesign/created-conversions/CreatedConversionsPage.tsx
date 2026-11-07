@@ -164,7 +164,7 @@ export default function CreatedConversionsPage() {
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
       <PageHeader
         title="Created conversions"
-        icon="gift"
+        icon="plus"
         subtitle="Look up a conversion an admin added by hand, or an old quest reward paid as a conversion, and see why it was added. Read only — adding by hand is switched off."
       />
       {body}

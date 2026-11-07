@@ -237,7 +237,7 @@ export default function StoreOrdersPage() {
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
         title="Store orders"
-        icon="cart"
+        icon="receipt"
         tile="accent"
         subtitle="Move each store order from paid to sent, and refund when needed."
         sample

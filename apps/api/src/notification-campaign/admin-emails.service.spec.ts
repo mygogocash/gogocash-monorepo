@@ -180,6 +180,26 @@ describe('AdminEmailsService', () => {
     expect(paid?.words.th.locale).toBe('th');
   });
 
+  /**
+   * #5722 slice 1.1: the sample time is an ISO instant, the same shape a live
+   * send now carries, so the page shows the time exactly as the member reads
+   * it: on the Bangkok clock, in each language. Before, the sample printed the
+   * raw instant while live sends printed "... UTC".
+   */
+  it('shows the sample sign-in and email-change time as members read it, on the Bangkok clock', () => {
+    const { service } = build();
+    const catalog = service.catalog();
+    for (const key of ['security.new_sign_in', 'security.email_changed']) {
+      const event = catalog.events.find((row) => row.key === key);
+      // 2026-07-25T00:00:00.000Z is 07:00 on 25 July in Bangkok.
+      expect(event?.words.en.lines).toContain('When: 25 Jul 2026, 07:00 GMT+7');
+      expect(event?.words.th.lines).toContain(
+        'เมื่อ: 25 ก.ค. 2569 07:00 น. GMT+7',
+      );
+      expect(JSON.stringify(event?.words)).not.toContain('2026-07-25T');
+    }
+  });
+
   it('reports mailbox configuration without returning the address', async () => {
     const { service } = build({
       mailbox: 'ops@gogocash.co',

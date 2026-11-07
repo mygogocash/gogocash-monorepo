@@ -592,6 +592,8 @@ describe('payDue: not given at its time (#3504 S2)', () => {
       { merged_into_user_id: new Types.ObjectId() },
       'account_closed',
     ],
+    // #5376 (founder, 3 Nov 2026): every admin credit refuses a disabled account.
+    ['a disabled account', { disabled: true }, 'account_disabled'],
     ['a member that no longer exists', null, 'member_not_found'],
   ])(
     '%s at its time > not_given %s: no money, one not-given row in its transaction, never tried again',
@@ -644,6 +646,33 @@ describe('payDue: not given at its time (#3504 S2)', () => {
 
     expect(stateOf(h, due)?.not_given_code).toBe('account_closed');
   });
+
+  it.each<[string, string, Row]>([
+    [
+      'anonymized and disabled',
+      'account_closed',
+      {
+        anonymized_at: new Date('2026-10-30T00:00:00.000Z'),
+        disabled: true,
+      },
+    ],
+    [
+      'disabled and frozen',
+      'account_disabled',
+      { disabled: true, wallet_frozen: true },
+    ],
+  ])(
+    'an account %s at its time > %s (closed, then disabled, then frozen) (#5376)',
+    async (_label, code, fields) => {
+      const h = harness();
+      const due = h.payout(h.member(fields));
+
+      await h.service.payDue(NOW);
+
+      expect(stateOf(h, due)?.not_given_code).toBe(code);
+      expect(h.adjustments).toEqual([]);
+    },
+  );
 
   it("a key another reward record already holds for this member > key_conflict, read before the member checks, and that record is never taken as this payout's", async () => {
     const h = harness();
