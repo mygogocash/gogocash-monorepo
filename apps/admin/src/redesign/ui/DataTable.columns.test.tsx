@@ -26,6 +26,7 @@ import DataTable, {
   type DataTableStacked,
 } from "./DataTable";
 import DetailPanel from "./DetailPanel";
+import Dialog from "./Dialog";
 import MemberCell from "./MemberCell";
 
 type Claim = {
@@ -169,6 +170,8 @@ function layOut() {
 }
 
 let resize: () => void = () => {};
+/** What the table's ResizeObserver watches. */
+let observed = new Set<Element>();
 
 beforeEach(() => {
   frame.width = 1200;
@@ -177,13 +180,16 @@ beforeEach(() => {
   frame.pinStart = 0;
   frame.headHeight = 0;
   resize = () => {};
+  observed = new Set();
   vi.stubGlobal(
     "ResizeObserver",
     class {
       constructor(callback: () => void) {
         resize = callback;
       }
-      observe() {}
+      observe(el: Element) {
+        observed.add(el);
+      }
       unobserve() {}
       disconnect() {}
     },
@@ -398,14 +404,14 @@ describe("redesign DataTable pinned columns (#5707 P1-1)", () => {
     for (const row of bodyRows()) {
       for (const key of ["member", "action"]) {
         expect(classes(cellOf(row, key))).toContain(
-          "has-[[aria-expanded=true]]:z-4",
+          "has-[[aria-expanded=true]]:z-2",
         );
       }
     }
     // A cell that scrolls stacks in the page as before: its menu's own z-index
     // already clears the pinned cells.
     expect(classes(cellOf(bodyRows()[0], "shop"))).not.toContain(
-      "has-[[aria-expanded=true]]:z-4",
+      "has-[[aria-expanded=true]]:z-2",
     );
   });
 
@@ -609,15 +615,87 @@ describe("redesign DataTable sticky header (#5707 P2-9)", () => {
     renderTable();
     const thead = table().querySelector("thead");
     expect(classes(thead)).toEqual(
-      expect.arrayContaining(["sticky", "top-0", "z-2"]),
+      expect.arrayContaining(["sticky", "top-0", "z-3"]),
     );
   });
 
-  it("given the scroll region > then it is never taller than the window under the top bar, so the header has room to stick", () => {
+  it("given the scroll region > then it is never taller than the window under the top bar, less the frame's room under the page and the pager's room, so the header has room to stick (review round 2, M1)", () => {
     renderTable();
     expect(classes(scroller())).toContain(
-      "max-h-[calc(100dvh-var(--admin-header-bottom,0px)-var(--admin-dock-height,0px)-1rem)]",
+      "max-h-[calc(100dvh-var(--admin-header-bottom,0px)-var(--admin-dock-height,0px)-var(--admin-content-foot,0px)-var(--ggc-table-foot,0px)-1rem)]",
     );
+  });
+
+  describe("the pager's room under the region (review round 2, M1)", () => {
+    /** Bottom edges the test lays out, by element. */
+    let bottoms = new Map<Element, number>();
+    beforeEach(() => {
+      bottoms = new Map();
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+        function (this: Element) {
+          const bottom = bottoms.get(this) ?? 0;
+          return {
+            x: 0,
+            y: 0,
+            top: 0,
+            left: 0,
+            right: 0,
+            width: 0,
+            height: 0,
+            bottom,
+            toJSON: () => ({}),
+          } as DOMRect;
+        },
+      );
+    });
+    const pagerNav = () =>
+      screen.getByRole("navigation", { name: "Claims pages" });
+    const pager = {
+      page: 1,
+      pageSize: 2,
+      total: 6,
+      onPageChange: () => {},
+    };
+
+    it("given the pager below the table > then the region leaves room for the 10px gap and the pager, and a pager wrapped onto two lines is read again", () => {
+      const { rerender } = renderTable({ pager });
+      bottoms.set(scroller(), 600);
+      bottoms.set(pagerNav(), 642);
+      rerender(tableElement({ pager }));
+      expect(scroller().style.getPropertyValue("--ggc-table-foot")).toBe(
+        "42px",
+      );
+      // A narrower window wraps the pager: 40px more under the region. The
+      // pager is watched itself, so new words that wrap it are read too.
+      expect(observed.has(pagerNav())).toBe(true);
+      bottoms.set(pagerNav(), 682);
+      act(() => resize());
+      expect(scroller().style.getPropertyValue("--ggc-table-foot")).toBe(
+        "82px",
+      );
+    });
+
+    it("given the pager inside the card (Withdraw) > then the region leaves room for it under itself", () => {
+      const { rerender } = renderTable({ pager, pagerPlacement: "inside" });
+      bottoms.set(scroller(), 600);
+      bottoms.set(pagerNav(), 657);
+      rerender(tableElement({ pager, pagerPlacement: "inside" }));
+      expect(scroller().style.getPropertyValue("--ggc-table-foot")).toBe(
+        "57px",
+      );
+    });
+
+    it("given no pager, or a pager that goes away > then the region keeps no pager room", () => {
+      const { rerender } = renderTable({ pager });
+      bottoms.set(scroller(), 600);
+      bottoms.set(pagerNav(), 642);
+      rerender(tableElement({ pager }));
+      expect(scroller().style.getPropertyValue("--ggc-table-foot")).toBe(
+        "42px",
+      );
+      rerender(tableElement({ pager: undefined }));
+      expect(scroller().style.getPropertyValue("--ggc-table-foot")).toBe("");
+    });
   });
 
   it("given rows taller than the region but a table that fits sideways > then the region is a tab stop the keys can scroll, named for it", () => {
@@ -698,10 +776,26 @@ describe("redesign DataTable sticky header (#5707 P2-9)", () => {
       </DetailPanel>,
     );
     // The panel marks itself, and the region's bound gives way inside it.
-    expect(scroller().closest("[data-detail-panel]")).toBe(
+    expect(scroller().closest("[data-scroll-host]")).toBe(
       screen.getByRole("dialog", { name: "Bonus" }),
     );
-    expect(classes(scroller())).toContain("[[data-detail-panel]_&]:max-h-none");
+    expect(classes(scroller())).toContain("[[data-scroll-host]_&]:max-h-none");
+  });
+
+  it("given a table inside the kit Dialog (the referral receipt's) > then its region drops the window-height bound too, so the dialog's own scroll is the only one (review round 2, L1)", () => {
+    render(
+      <Dialog title="Referral receipt" onClose={() => {}}>
+        {tableElement()}
+      </Dialog>,
+    );
+    expect(scroller().closest("[data-scroll-host]")).toBe(
+      screen.getByRole("dialog", { name: "Referral receipt" }),
+    );
+    expect(classes(scroller())).toContain("[[data-scroll-host]_&]:max-h-none");
+    // Outside a scroll box the bound holds: no mark above the page's table.
+    cleanup();
+    renderTable();
+    expect(scroller().closest("[data-scroll-host]")).toBeNull();
   });
 
   it("given the fades > then they paint above the sticky header and the pinned cells", () => {
@@ -710,8 +804,31 @@ describe("redesign DataTable sticky header (#5707 P2-9)", () => {
       columns: columns.map((c) => ({ ...c, pin: undefined })),
     });
     scrollTo(100);
-    expect(classes(fade("start"))).toContain("z-3");
-    expect(classes(fade("end"))).toContain("z-3");
+    expect(classes(fade("start"))).toContain("z-4");
+    expect(classes(fade("end"))).toContain("z-4");
+  });
+
+  it("given a pinned cell with its menu open > then it sits above the other pinned cells but under the sticky header and the fades, so rows scrolling up carry it under the header (review round 2, L2)", () => {
+    frame.width = 400;
+    renderTable({
+      columns: columns.map((c) =>
+        c.key === "member" ? c : { ...c, pin: undefined },
+      ),
+    });
+    scrollTo(100);
+    const z = (tokens: string[], prefix = "") => {
+      const token = tokens.find((t) => new RegExp(`^${prefix}z-\\d+$`).test(t));
+      return token ? Number(token.slice(token.lastIndexOf("-") + 1)) : NaN;
+    };
+    const pinTokens = classes(cellOf(bodyRows()[0], "member"));
+    const pin = z(pinTokens);
+    const open = z(
+      pinTokens.map((t) => t.replace("has-[[aria-expanded=true]]:", "open:")),
+      "open:",
+    );
+    const head = z(classes(table().querySelector("thead")));
+    const fadeZ = z(classes(fade("end")));
+    expect([pin, open, head, fadeZ]).toEqual([1, 2, 3, 4]);
   });
 });
 

@@ -291,8 +291,9 @@ const LOW_PRIORITY = "max-[1440px]:hidden";
  * - a sticky cell is its own stacking layer, so a menu opened inside it
  *   (`absolute z-20`) would sit under the next rows' pinned cells and lose
  *   their clicks (M1): while a control in it is expanded, the cell rises to
- *   4, above the other pins (1), the header (2) and the fades (3), and still
- *   under the side panel (10);
+ *   2, above the other pins (1) but under the header (3) and the fades (4),
+ *   so rows scrolling up carry it under the header like any other cell and
+ *   the header keeps its clicks (review round 2, L2);
  * - over the row's side it is opaque, so it draws the focused row's ring on
  *   that edge itself (L1).
  */
@@ -312,7 +313,7 @@ function pinClasses(
     "sticky",
     pin === "start" ? "left-0" : "right-0",
     "z-1",
-    "has-[[aria-expanded=true]]:z-4",
+    "has-[[aria-expanded=true]]:z-2",
     "self-stretch",
     ...reach,
     ground,
@@ -624,6 +625,9 @@ export default function DataTable<Row>({
 }: Props<Row>) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const spotRef = useRef<FocusSpot | null>(null);
+  // The pager's nav in whichever slot draws it: the table's region leaves it
+  // room under its height bound (#5707 review round 2, M1).
+  const pagerRef = useRef<HTMLElement | null>(null);
   // Checked at every width, so a page test on a desktop already catches a
   // card part that names no column.
   const parts = stacked ? stackedColumns(columns, stacked) : null;
@@ -705,15 +709,21 @@ export default function DataTable<Row>({
           inside={inside}
           insidePager={inside ? pager : undefined}
           page={pager?.page}
+          pagerRef={pagerRef}
         />
       )}
       {cards && pager && inside ? (
         <div className={`${FRAME} ${RADIUS[radius]} overflow-clip`}>
-          <InsidePager title={title} touch {...pager} />
+          <InsidePager title={title} touch navRef={pagerRef} {...pager} />
         </div>
       ) : null}
       {pager && !inside ? (
-        <DataTablePager title={title} touch={cards} {...pager} />
+        <DataTablePager
+          title={title}
+          touch={cards}
+          navRef={pagerRef}
+          {...pager}
+        />
       ) : null}
     </div>
   );
@@ -734,6 +744,8 @@ type TableFrameProps<Row> = Pick<
   insidePager?: DataTablePagerProps;
   /** The pager's page, so a new page opens the region at its top. */
   page?: number;
+  /** The pager's `nav`, inside or below, so the region leaves it room. */
+  pagerRef: RefObject<HTMLElement | null>;
 };
 
 /**
@@ -791,6 +803,26 @@ function padForStickies(el: HTMLElement) {
 }
 
 /**
+ * The room the table's pager takes under the region (#5707 review round 2,
+ * M1), as `--ggc-table-foot` on the region for its height bound: from the
+ * region's bottom edge to the pager's, so it holds the pager inside the card
+ * (Withdraw) and the 10px gap plus the pager below it, on one line or
+ * wrapped onto two. The distance does not change with the region's height,
+ * so the bound can never feed back into it. No pager, no room.
+ */
+function padForPager(el: HTMLElement, pager: HTMLElement | null) {
+  const room =
+    pager && pager.isConnected
+      ? Math.ceil(
+          pager.getBoundingClientRect().bottom -
+            el.getBoundingClientRect().bottom,
+        )
+      : 0;
+  if (room > 0) el.style.setProperty("--ggc-table-foot", `${room}px`);
+  else el.style.removeProperty("--ggc-table-foot");
+}
+
+/**
  * The frame's sideways state (#5705 S9), and whether its rows scroll under
  * the sticky header (#5707 P2-9), read after every render (new rows,
  * columns or a new minimum width), on every scroll, and whenever the frame
@@ -799,7 +831,7 @@ function padForStickies(el: HTMLElement) {
  * set only when a value changes: even a same-value updater can schedule a
  * render that bails out, and this runs after every render of every table.
  */
-function useSideways() {
+function useSideways(pagerRef: RefObject<HTMLElement | null>) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [state, setState] = useState<Sideways>(FITS);
   const lastRef = useRef<Sideways>(FITS);
@@ -807,6 +839,7 @@ function useSideways() {
     const el = ref.current;
     if (!el) return;
     padForStickies(el);
+    padForPager(el, pagerRef.current);
     const next = measureSideways(el);
     const last = lastRef.current;
     if (
@@ -819,7 +852,7 @@ function useSideways() {
     }
     lastRef.current = next;
     setState(next);
-  }, []);
+  }, [pagerRef]);
   useLayoutEffect(() => {
     measure();
   });
@@ -829,8 +862,10 @@ function useSideways() {
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     if (el.firstElementChild) observer.observe(el.firstElementChild);
+    // A pager that wraps onto two lines (or back) is measured again.
+    if (pagerRef.current) observer.observe(pagerRef.current);
     return () => observer.disconnect();
-  }, [measure]);
+  }, [measure, pagerRef]);
   return { scrollerRef: ref, measure, sideways: state };
 }
 
@@ -914,20 +949,29 @@ function scrollByKey(event: KeyboardEvent<HTMLDivElement>) {
  * column's divider shadow instead.
  */
 const FADE =
-  "pointer-events-none sticky z-3 col-start-1 row-start-1 w-8 from-ggc-surface to-transparent";
+  "pointer-events-none sticky z-4 col-start-1 row-start-1 w-8 from-ggc-surface to-transparent";
 
 /**
  * The scroller: one grid cell for the table and its fades, top-aligned. It
  * is never taller than the window under the frame's top bar (and above the
  * phone dock), so on a long list the rows scroll under the sticky header
  * inside it (#5707 P2-9). A sideways scroller always scrolls up and down as
- * well, so the header can only stick inside it. Inside a side panel
- * (`DetailPanel`) the bound gives way: the panel's body already scrolls, so
- * a second scroll box sized to the window would only nest inside it
- * (#5707 review round 1, L3).
+ * well, so the header can only stick inside it.
+ *
+ * The bound also leaves room for what is drawn under the region (review
+ * round 2, M1): the table's pager (`--ggc-table-foot`, measured, since a
+ * narrow pager wraps) and the frame's own room under the page
+ * (`--admin-content-foot`, from the frame's content area). Without them the
+ * pager could be on screen only once the page had scrolled the region's
+ * top, and its sticky header, up under the top bar: Next and the header were
+ * never in view together.
+ *
+ * Inside a kit scroll box (`DetailPanel`, `Dialog`: `data-scroll-host`) the
+ * bound gives way: the box already scrolls, so a second scroll box sized to
+ * the window would only nest inside it (review round 1, L3; round 2, L1).
  */
 const SCROLLER =
-  "grid content-start overflow-x-auto max-h-[calc(100dvh-var(--admin-header-bottom,0px)-var(--admin-dock-height,0px)-1rem)] [[data-detail-panel]_&]:max-h-none";
+  "grid content-start overflow-x-auto max-h-[calc(100dvh-var(--admin-header-bottom,0px)-var(--admin-dock-height,0px)-var(--admin-content-foot,0px)-var(--ggc-table-foot,0px)-1rem)] [[data-scroll-host]_&]:max-h-none";
 
 /** The board's card draws the ring for the region inside it (its child). */
 const CARD_RING =
@@ -948,8 +992,9 @@ function TableFrame<Row>({
   inside,
   insidePager,
   page,
+  pagerRef,
 }: TableFrameProps<Row>) {
-  const { scrollerRef, measure, sideways } = useSideways();
+  const { scrollerRef, measure, sideways } = useSideways(pagerRef);
   useTopOnNewList(scrollerRef, page, rows.length > 0 ? rowKey(rows[0]) : null);
   // A forced or legacy least width is the same at every width.
   const wideMin =
@@ -1007,8 +1052,9 @@ function TableFrame<Row>({
         } as CSSProperties
       }
     >
-      {/* Sticks to the top of the scroll region, above the pinned cells. */}
-      <thead role="rowgroup" className="sticky top-0 z-2 block">
+      {/* Sticks to the top of the scroll region, above the pinned cells and
+          a pinned cell whose menu is open (review round 2, L2). */}
+      <thead role="rowgroup" className="sticky top-0 z-3 block">
         <tr
           role="row"
           className={[
@@ -1148,7 +1194,9 @@ function TableFrame<Row>({
         .join(" ")}
     >
       {scroller}
-      {insidePager ? <InsidePager title={title} {...insidePager} /> : null}
+      {insidePager ? (
+        <InsidePager title={title} navRef={pagerRef} {...insidePager} />
+      ) : null}
     </div>
   );
 }
@@ -1371,7 +1419,12 @@ const PAGER_BOX =
  * 44px touch target, and the board's pager has a frame of its own, so it
  * drops the line it draws as the frame's last row.
  */
-type PagerLook = { title: string; touch?: boolean };
+type PagerLook = {
+  title: string;
+  touch?: boolean;
+  /** The `nav`, which the table's region measures to leave it room. */
+  navRef?: RefObject<HTMLElement | null>;
+};
 
 /** control-ok: phone touch targets of 44px or more (#5707 standard). */
 const TOUCH = "min-h-11";
@@ -1396,6 +1449,7 @@ function pageWindow({
 function InsidePager({
   title,
   touch = false,
+  navRef,
   ...pager
 }: DataTablePagerProps & PagerLook) {
   const { pages, current, first, last } = pageWindow(pager);
@@ -1403,6 +1457,7 @@ function InsidePager({
   const step = `${PAGER_BOX} h-8 px-3 text-ggc-control-sm bg-ggc-surface-raised text-ggc-ink disabled:cursor-not-allowed disabled:bg-ggc-subtle disabled:text-ggc-ink-faint${touch ? ` ${TOUCH}` : ""}`;
   return (
     <nav
+      ref={navRef}
       aria-label={`${title} pages`}
       // Joined, never glued: the line is the frame's last row in the table only.
       className={[
@@ -1448,6 +1503,7 @@ function InsidePager({
 function DataTablePager({
   title,
   touch = false,
+  navRef,
   page,
   pageSize,
   total,
@@ -1468,6 +1524,7 @@ function DataTablePager({
 
   return (
     <nav
+      ref={navRef}
       aria-label={`${title} pages`}
       className="text-ggc-body text-ggc-ink-muted flex flex-wrap items-center gap-x-4 gap-y-2"
     >

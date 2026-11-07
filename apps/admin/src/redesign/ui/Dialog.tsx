@@ -440,6 +440,10 @@ function OpenDialog({
         aria-describedby={describedBy ?? (subtitle ? subtitleId : undefined)}
         aria-busy={busy || undefined}
         tabIndex={-1}
+        // A kit scroll box, as DetailPanel is: a DataTable inside (the
+        // referral receipt's) drops its window-height scroll bound, so the
+        // dialog's own scroll is the only one (#5707 review round 2, L1).
+        data-scroll-host=""
         className={`${PLACEMENT[placement].box} bg-ggc-surface shadow-ggc-dialog font-ggc flex w-full ${placement === "sheet" ? "" : WIDTH[width]} flex-col overflow-y-auto outline-none`}
       >
         <div

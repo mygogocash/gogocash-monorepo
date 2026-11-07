@@ -698,16 +698,27 @@ export function frameSubPageCrumb(
  * board 1088px wide with 48px under the page, the Withdraw board 1240px with
  * 40px, a member page (`/withdraw/[id]`, the MemberC board) the full width
  * with 20px above. A page without its own board keeps the dashboard's.
+ *
+ * Each area also publishes the room under it at the page's end,
+ * `--admin-content-foot`: its own bottom padding, plus the 8px margin and
+ * 1px border of the frame's card (`main` in AdminFrame). A DataTable takes it
+ * off its scroll region's height bound, so a list that ends the page keeps
+ * its sticky header under the top bar with the page scrolled to its end
+ * (#5707 review round 2, M1). Literal classes, so Tailwind finds them.
  */
 const CONTENT_SHELL = "w-full min-w-0 px-4 sm:px-6";
 const PAGE_AREAS: Readonly<Record<string, string>> = {
-  "/withdraw": "max-w-[1240px] pt-6 pb-10",
+  "/withdraw":
+    "max-w-[1240px] pt-6 pb-10 [--admin-content-foot:calc(2.5rem+0.5rem+1px)]",
 };
 const MEMBER_PAGE = /^\/withdraw\/[^/]+$/;
+const MEMBER_AREA = "pt-5 pb-12 [--admin-content-foot:calc(3rem+0.5rem+1px)]";
+const BOARD_AREA =
+  "max-w-[1088px] pt-6 pb-12 [--admin-content-foot:calc(3rem+0.5rem+1px)]";
 
 export function frameContentShell(pathname: string): string {
   const area =
     PAGE_AREAS[pathname] ??
-    (MEMBER_PAGE.test(pathname) ? "pt-5 pb-12" : "max-w-[1088px] pt-6 pb-12");
+    (MEMBER_PAGE.test(pathname) ? MEMBER_AREA : BOARD_AREA);
   return `${CONTENT_SHELL} ${area}`;
 }

@@ -2240,7 +2240,7 @@ describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
     const cell = menu.closest<HTMLElement>('[role="cell"]');
     expect(cell?.dataset.pin).toBe("end");
     expect(cell?.className.split(/\s+/)).toContain(
-      "has-[[aria-expanded=true]]:z-4",
+      "has-[[aria-expanded=true]]:z-2",
     );
     expect(
       within(cell as HTMLElement)

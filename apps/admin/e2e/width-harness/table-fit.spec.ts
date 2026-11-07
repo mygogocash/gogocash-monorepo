@@ -30,6 +30,10 @@ import { test } from "./fixtures";
  *    header (M3);
  * 11. Next page opens the region at its top (M4);
  * 12. a focused row's ring shows on its pinned cells' outer edges (L1);
+ * 14. with the page scrolled to its end, Next is in the window and the
+ *    sticky header is still below the frame's top bar (review round 2, M1);
+ * 15. a pinned cell with its menu open slides under the sticky header when
+ *    the rows scroll, so the header keeps its own clicks (round 2, L2);
  * 13. a word with no break point (an email, a long username) stays inside
  *    its cell (M2). Last, since it rewrites the first row's text.
  *
@@ -536,6 +540,141 @@ for (const route of ROUTES) {
           )
           .toBe(true);
       }
+    }
+
+    // 14. Scrolled to the page's end, where Next shows: the header is still
+    // below the frame's top bar, so Next and the header are on screen
+    // together.
+    if (down > 1 && (await next.count()) > 0) {
+      await scrollTo(scroller, 0);
+      await page.evaluate(() => {
+        window.scrollTo({
+          top: document.documentElement.scrollHeight,
+          behavior: "instant",
+        });
+      });
+      await page.waitForTimeout(150);
+      const end = await page.evaluate(
+        ({ name }) => {
+          const t = document.querySelector(
+            `[role="table"][aria-label="${name}"]`,
+          );
+          const head = t?.querySelector("thead")?.getBoundingClientRect();
+          const step = Array.from(
+            document.querySelectorAll<HTMLElement>(
+              '[data-pager-control="next"]',
+            ),
+          ).find((el) => el.offsetParent !== null);
+          const bar = Number.parseFloat(
+            getComputedStyle(document.documentElement).getPropertyValue(
+              "--admin-header-bottom",
+            ),
+          );
+          return {
+            headTop: head ? Math.round(head.top) : null,
+            bar: Number.isFinite(bar) ? bar : 0,
+            nextBottom: step
+              ? Math.round(step.getBoundingClientRect().bottom)
+              : null,
+            window: window.innerHeight,
+          };
+        },
+        { name: route.table },
+      );
+      console.log(`[table-fit] ${route.url} page end ${JSON.stringify(end)}`);
+      expect
+        .soft(end.nextBottom, "scrolled to the page's end, Next is in view")
+        .not.toBeNull();
+      expect
+        .soft(
+          (end.nextBottom ?? Infinity) <= end.window,
+          "scrolled to the page's end, Next is inside the window",
+        )
+        .toBe(true);
+      expect
+        .soft(
+          (end.headTop ?? -Infinity) >= end.bar - 1,
+          `scrolled to the page's end, the header (top ${end.headTop}px) is below the top bar (${end.bar}px)`,
+        )
+        .toBe(true);
+      await page.evaluate(() => {
+        window.scrollTo({ top: 0, behavior: "instant" });
+      });
+    }
+
+    // 15. A menu open in a pinned cell slides under the sticky header as the
+    // rows scroll up: the header keeps its own clicks. A short window makes
+    // the few mock rows scroll.
+    if (route.menu) {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width, height: 330 });
+      await settle(page);
+      await scrollTo(scroller, 0);
+      await scroller.evaluate((el) => {
+        const bar = Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue(
+            "--admin-header-bottom",
+          ),
+        );
+        window.scrollBy({
+          top: el.getBoundingClientRect().top - (bar || 0) - 4,
+          behavior: "instant",
+        });
+        el.scrollTop = 0;
+      });
+      const rowsDown = await scroller.evaluate(
+        (el) => el.scrollHeight - el.clientHeight,
+      );
+      expect
+        .soft(rowsDown, "at 330px tall the rows scroll under the header")
+        .toBeGreaterThan(1);
+      const opener = table.getByRole("button", { name: route.menu }).first();
+      await opener.click();
+      await expect(page.getByRole("menuitem").first()).toBeVisible();
+      await scroller.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+        el.dispatchEvent(new Event("scroll"));
+      });
+      await page.waitForTimeout(150);
+      const over = await page.evaluate(
+        ({ name }) => {
+          const t = document.querySelector(
+            `[role="table"][aria-label="${name}"]`,
+          );
+          const head = t?.querySelector("thead");
+          const cell = head?.querySelector<HTMLElement>(
+            '[role="columnheader"][data-pin="end"]',
+          );
+          if (!head || !cell) return null;
+          const r = cell.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            r.left + r.width / 2,
+            r.top + r.height / 2,
+          );
+          return {
+            inHead: hit !== null && head.contains(hit),
+            hit: hit
+              ? `${hit.tagName}:${hit.getAttribute("aria-label") ?? ""}`
+              : null,
+          };
+        },
+        { name: route.table },
+      );
+      expect
+        .soft(
+          over?.inHead,
+          `with a menu open and the rows scrolled up, the header's pinned cell is on top (hit ${over?.hit})`,
+        )
+        .toBe(true);
+      await page.keyboard.press("Escape");
+      if (await page.getByRole("menuitem").first().isVisible()) {
+        await opener.click();
+      }
+      await scroller.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      if (size) await page.setViewportSize(size);
+      await settle(page);
     }
 
     const shots = process.env.TABLE_FIT_SHOTS;
