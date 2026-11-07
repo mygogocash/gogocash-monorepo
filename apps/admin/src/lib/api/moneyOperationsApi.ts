@@ -48,6 +48,10 @@ export type HeldReason =
 /**
  * Why Release is not offered, in the order the server's reviewed release
  * checks. `fx_pending`: the row is still waiting for an exchange rate.
+ * `click_proof_unread` (#5185, founder decision 7 Nov 2026), checked after
+ * the others and sent by the preview only: the server could not read the
+ * row's click proof this time, so Release stays off until a new preview
+ * reads it; the decide refuses a Release on that preview with the same code.
  */
 export type HeldReleaseRefusal =
   | "already_released"
@@ -58,7 +62,8 @@ export type HeldReleaseRefusal =
   | "original_status_not_releasable"
   | "integrity_hold"
   | "programme_hold"
-  | "refused_earlier";
+  | "refused_earlier"
+  | "click_proof_unread";
 
 /**
  * #5185: board 1B's click proof for a held row, sent only on request
