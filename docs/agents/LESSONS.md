@@ -34,6 +34,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: `iconSweep.guard.test.ts` skipped headers with dynamic titles, so 2 of the PR's 19 header fixes could be reverted with every test green, and a comment said a board drew `chart` when it drew a variant.
 - Source: #5739 (PR #5744 review round 1)
 
+### 2026-11-07 — Two page lists drift: derive the second one, and pin an e2e mock gap in CI
+- Lesson: A test that walks every admin redesign page takes its URLs and mock gaps from `WIDTH_HARNESS_ROUTES` (`e2e/width-harness/routes.ts`), as the agent-contract sweep does (`redesign/testing/builtPages.ts`); a vitest pin checks each declared `mockGaps` read still answers 404 from `handleMockApiRequest`, and a gap excuses only that 404.
+- Why: The sweep's own list and the harness's differed on 3 ids within a day, and the sweep's mock fixes left 4 harness gaps stale; the harness runs outside CI, so only its manual run would have failed, 32 times.
+- Source: #5728 (card #5708, review round 2 M1, L1, L4)
+
 ### 2026-11-07 — A framed redesign page never scrolls sideways: check its controls too
 - Lesson: A width check of an admin redesign page must also test that every visible control sits inside the viewport (one in a sideways scroller counts when the scroller does), as `apps/admin/e2e/width-harness/measure.ts` does, and measure only after animations end.
 - Why: The frame's `main` is `overflow-clip`, so a block wider than the column is cut off while `scrollWidth - innerWidth` stays 0; and the DetailPanel slides in, so a panel measured mid-slide reads 300px off-screen at 1280.
@@ -53,6 +58,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Build a class list with a condition as `[base, cond ? "a b" : null].filter(Boolean).join(" ")`, not `` `base py-3${cond ? "" : "a b"}` ``, and pin the element's class tokens as an exact set (`className.split(/\s+/)`), not with `toContain` on the string.
 - Why: A missing leading space turned the kit DataTable's inside pager into `py-3border-ggc-line border-t`, so every Withdraw, Members and Subscription pager lost its padding and line colour at every width, while a `toContain("border-t")` test stayed green.
 - Source: card #5707 (S11 stacked cards, review round 1 M1)
+
+### 2026-11-07 — `vi.mock` does not reach concurrent `import()` calls from one module: mock a statically imported door
+- Lesson: When code loads a module on demand (`await import("@/lib/mockApiCore")`) and several calls fire together, Vitest 4 hands every call after the first the unmocked file (it tracks the mock on one shared call stack per importer; its own source says it "will not work if user does Promise.all(import(), import())"). Route such loads through one small module that callers import statically (`answerMockApiInProcess` in `lib/inProcessMockApi.ts`), mock that module, and pin with a source scan that nothing else loads the target. A page-render sweep also records every mock answer and fails on a refusal or error, so a page is never judged on its error block.
+- Why: The agent-contract sweep stubbed the session role on `mockApiCore`; page 17's three reads fired together, went out with no role, and the page was swept on "You don't have permission"; 10 other addresses were swept on mock 404s with no one noticing.
+- Source: #5728 (card #5708, review round 1 M1)
+
+### 2026-11-07 — A custom axios adapter must reject what `validateStatus` refuses
+- Lesson: An adapter that answers in-process (the static review build's `firebaseStaticMockAdapter`) applies `config.validateStatus` and throws an `AxiosError` carrying the response, as axios's own `core/settle.js` does.
+- Why: Axios leaves the status check to the adapter; the static adapter returned a mock 404 as data, so pages read `{ message }` as their rows and crashed (`rows.filter is not a function` on Store shops) instead of drawing their error state.
+- Source: #5708 (S19, agent-contract sweep)
 
 ### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
 - Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
@@ -623,6 +638,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: On a busy machine, run targeted API specs as `npm test -- --no-watchman <specs>`; with fake timers, keep `nextTick` and `queueMicrotask` real (`doNotFake`) when a loop steps the clock with `advanceTimersToNextTimerAsync`.
 - Why: A 6-spec run sat for 7 minutes waiting on watchman and took 9 s without it; a faked `queueMicrotask` job counts in `getTimerCount()` but is never run while no timer is due, so the stepping loop spun until the 5 s test timeout.
 - Source: #5722 (slice 1.3b)
+
+### 2026-11-07 — Query by role one role string at a time in happy-dom
+- Lesson: Give Testing Library's `queryAllByRole` a role string, never a function (`(role) => set.has(role)`); loop over the roles you need. Pin any "finds nothing" accessibility check with a planted breach it must find.
+- Why: A function role becomes an invalid CSS selector inside Testing Library; happy-dom rejects it, and the agent-contract check's unnamed-control rule found nothing on 93 pages until a planted unnamed button showed it was blind.
+- Source: #5708 (S19, agent-contract sweep)
 
 ### 2026-11-07 — A second `jest.spyOn` on the same method is the first spy, calls and all
 - Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.

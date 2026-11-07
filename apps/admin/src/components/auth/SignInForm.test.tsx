@@ -1,5 +1,12 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -64,6 +71,18 @@ describe("SignInForm", () => {
     expect(
       screen.getByRole("checkbox", { name: /keep me logged in/i }),
     ).toHaveAttribute("name", "remember");
+  });
+
+  // Sign in sits outside the frame, whose <main> every other page shares; with
+  // the `auth` piece off (every lane today) this form is the page's only
+  // content landmark (#5728 review, L3: the classic AuthShell's sibling).
+  it("given the sign-in page > then it is the page's one main landmark, holding the title and the fields", () => {
+    render(<SignInForm />);
+
+    const [main, ...more] = screen.getAllByRole("main");
+    expect(more).toEqual([]);
+    expect(within(main).getByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(within(main).getByLabelText(/^email/i)).toBeInTheDocument();
   });
 
   it("given the sign-in page > then the logo cannot render at its intrinsic 1024px size (#admin-signin-scroll)", () => {
