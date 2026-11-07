@@ -11,6 +11,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'crypto';
 import { Model, Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
+import {
+  emailMayHaveBeenDelivered,
+  emailUnconfirmedError,
+} from 'src/email/email-delivery-error';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
 import { UserIdentity } from 'src/user/schemas/user-identity.schema';
@@ -229,6 +233,17 @@ export class UserContactOtpService {
     try {
       await this.emailService.sendOtp(target, otp, OTP_TTL_MINUTES);
     } catch (err) {
+      // #5722 slice 1.3b: a send that may have been delivered keeps its code
+      // for its whole lifetime, since the member most likely holds it. Only a
+      // send that was certainly not delivered gives the code up.
+      if (emailMayHaveBeenDelivered(err)) {
+        throw emailUnconfirmedError({
+          carried: 'code',
+          check: 'Ask the member to check their inbox',
+          validFor: `${OTP_TTL_MINUTES} minutes`,
+          retry: 'send the code again',
+        });
+      }
       await this.otpModel.deleteOne({ userId, channel, target }).exec();
       throw err;
     }

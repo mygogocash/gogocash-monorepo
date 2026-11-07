@@ -103,6 +103,8 @@ vi.mock("@/hooks/usePermissions", () => ({
 import { makeQueryClient } from "@/lib/query/queryClient";
 
 import { memberLinks } from "../member/memberLinks";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import TransactionsPage from "./TransactionsPage";
 
 const MEMBER_A = "665f0c0ffee0000000000001";
@@ -2578,5 +2580,39 @@ describe("permissions", () => {
     expect(await screen.findByText("No country to show")).toBeTruthy();
     expect(api.getTransactionList).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+  });
+});
+
+describe("Transactions: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each transaction is a card headed by what it is and its ID, with its status beside the heading, when, member and amount as its facts, and View in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Transactions" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Transactions")).toEqual([
+      `Shopee TH ${CONVERSION._id}`,
+      `Lazada TH ${FLAGGED._id}`,
+      `Withdrawal ${WITHDRAWAL._id}`,
+      `Withdrawal ${NO_MEMBER._id}`,
+    ]);
+    const first = cardParts(
+      cardNamed(container, "Transactions", `Shopee TH ${CONVERSION._id}`),
+    );
+    // No h2 sits between the page's h1 and the list, so the cards are h2.
+    expect(first.level).toBe(2);
+    expect(first.status?.textContent).toMatch(/\S/);
+    expect(first.facts).toEqual(["When", "Member", "Amount"]);
+    // What is in the heading, and also under More details.
+    expect(first.more).toEqual(["What"]);
+    expect(first.action(`View transaction ${CONVERSION._id}`)).toBeTruthy();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await table()).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Transactions" })).toBeNull();
   });
 });

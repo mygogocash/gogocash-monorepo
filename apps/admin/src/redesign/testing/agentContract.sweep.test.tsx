@@ -98,14 +98,9 @@ type KnownGap = {
 
 const KNOWN_GAPS: readonly KnownGap[] = [
   {
-    rule: "region",
-    node: 'aria-label="GoGoCash admin home"',
-    why: 'the frame rail\'s home link sits outside every landmark until #5705 S6 puts the rail inside <nav aria-label="Sections">',
-  },
-  {
     rule: "landmark-unique",
-    node: 'aria-label="Sections" data-testid="frame-rail"',
-    why: 'the frame draws the tablet rail (md:flex lg:hidden) and the phone dock (md:hidden) as two <nav aria-label="Sections">, and its CSS shows only one at any width; a test DOM has no stylesheet, so both count. The Playwright pass at 390 and 1280 judges it (#5707 dock slice)',
+    node: 'aria-label="Sections" data-testid="frame-pane-rail"',
+    why: 'the frame draws the desktop rail (lg:flex, #5705 S6), the tablet rail (md:flex lg:hidden) and the phone dock (md:hidden) as three <nav aria-label="Sections">, and its CSS shows only one at any width; a test DOM has no stylesheet, so all three count. The Playwright pass at 390 and 1280 judges it (#5707 dock slice)',
   },
   {
     rule: "landmark-unique",
@@ -258,9 +253,10 @@ describe("the sweep catches a breach on a real page", () => {
     ]);
   });
 
-  // The frame rail's region gap is excused by its node, not by the rule: other
-  // content outside every landmark still fails (#5728 review, L1).
-  it("planted text outside every landmark fails axe region, though the rail's region gap is listed", async () => {
+  // No region gap is listed since #5705 S6 put the frame rail inside its
+  // "Sections" nav, and Skip to content is a skip link axe accepts: content
+  // outside every landmark fails (#5728 review, L1).
+  it("planted text outside every landmark fails axe region", async () => {
     await renderBuiltPage(reward);
     expect(unexplained(reward, await axeViolations(document))).toEqual([]);
 
