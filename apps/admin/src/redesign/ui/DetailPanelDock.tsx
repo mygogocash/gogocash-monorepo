@@ -41,11 +41,16 @@ export function DetailPanelLayer({ children }: { children: ReactNode }) {
  * viewport past the page's end in the page's root, which must be `relative`.
  * The empty part of the box lets clicks through to the list. Render it last
  * inside the page's root. First built on Missing conversions (Page 5, #3974).
+ *
+ * Below 768px the box is fixed to the whole window instead, under the mock
+ * banner's inset and over the top bar and the phone dock (z 45; a Dialog's 50
+ * stays above it), so the panel in it is a full-screen sheet (#5707 S10).
+ * Empty, it still lets every press through.
  */
 export default function DetailPanelDock({ children }: { children: ReactNode }) {
   const layer = useContext(PanelLayerContext);
   const pinned = (
-    <div className="sticky top-[var(--admin-header-bottom,0px)] h-[calc(100dvh-var(--admin-header-bottom,0px)-var(--admin-dock-height,0px)-0.5rem)]">
+    <div className="sticky top-[var(--admin-header-bottom,0px)] h-[calc(100dvh-var(--admin-header-bottom,0px)-var(--admin-dock-height,0px)-0.5rem)] max-md:fixed max-md:inset-0 max-md:top-[var(--app-top-inset,0px)] max-md:z-45 max-md:h-auto">
       <div className="pointer-events-auto">{children}</div>
     </div>
   );

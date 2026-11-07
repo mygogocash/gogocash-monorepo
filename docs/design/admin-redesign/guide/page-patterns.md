@@ -31,6 +31,7 @@
   - **Tracking.**
   - **Admin notes** (NotesTimeline, the add box under the heading).
 - No notices that repeat what the progress or details already say.
+- Below 768px the panel opens as a full-screen sheet with Back in place of the close button. The list behind it is inert; Back and Escape close it and focus returns to the row (#5707 S10, the DetailPanel card).
 
 ## Give and confirm (Rewards and compensation)
 

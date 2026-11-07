@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { DateInput } from "@/lib/dateFormat";
 
 import { formatDateTimeLine } from "../format";
+import { pressedControl, SheetBack, usePanelSheet } from "./DetailPanelSheet";
 import { IconButton } from "./Button";
 
 type Props = {
@@ -38,8 +39,13 @@ type Props = {
   footer?: ReactNode;
 };
 
-/** One width on every page and in both densities (28 Oct 2026, #4194 / #4350). */
-const PANEL_WIDTH = "w-[440px]";
+/**
+ * One width from 768px on every page and in both densities (28 Oct 2026,
+ * #4194 / #4350). Below 768px the panel is a full-screen sheet (#5707 S10):
+ * the window's width, with the home bar's space under its footer.
+ */
+const PANEL_WIDTH =
+  "w-full md:w-[440px] max-md:pb-[env(safe-area-inset-bottom,0px)]";
 
 const LOOKS = {
   compact: {
@@ -59,7 +65,9 @@ const LOOKS = {
 /**
  * The DetailPanel card: the 440px side panel (in both densities) that
  * slides in from the right over a list to show one record, with
- * `shadow-ggc-panel` and no scrim. Place it in a DetailPanelDock, which docks
+ * `shadow-ggc-panel` and no scrim. Below 768px it is a modal full-screen
+ * sheet with Back instead, the page behind it inert (#5707 S10, see
+ * DetailPanelSheet.tsx). Place it in a DetailPanelDock, which docks
  * it under the frame's top bar. A non-modal dialog named
  * by its title: focus moves in on open and back to the opener on close, and
  * Escape closes it. The slide is off under reduced motion.
@@ -96,7 +104,10 @@ export default function DetailPanel({
   useEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
-    const active = document.activeElement;
+    // A tap in Safari never focuses the row it presses (#5707 S10).
+    const focused = document.activeElement;
+    const active =
+      focused && focused !== document.body ? focused : pressedControl();
     if (
       active instanceof HTMLElement &&
       active !== document.body &&
@@ -106,6 +117,10 @@ export default function DetailPanel({
     }
     panel?.focus();
   }, [open, recordId]);
+
+  // Below 768px a modal full-screen sheet with Back (#5707 S10). It must come
+  // after the two focus effects above: it takes hold once focus is in.
+  const sheet = usePanelSheet(panelRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -126,6 +141,7 @@ export default function DetailPanel({
       tabIndex={-1}
       className={`border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex ${PANEL_WIDTH} duration-ggc-small ease-ggc-enter max-w-full flex-col border-l tabular-nums transition-transform outline-none motion-reduce:transition-none starting:translate-x-full`}
     >
+      {sheet ? <SheetBack onBack={onClose} /> : null}
       <div
         className={`border-ggc-line flex items-start gap-3 border-b px-5 ${look.header}`}
       >
@@ -143,14 +159,16 @@ export default function DetailPanel({
           ) : null}
           {meta}
         </div>
-        <IconButton
-          label={closeLabel}
-          icon="close"
-          size={36}
-          onClick={onClose}
-          bordered={density === "roomy"}
-          muted
-        />
+        {sheet ? null : (
+          <IconButton
+            label={closeLabel}
+            icon="close"
+            size={36}
+            onClick={onClose}
+            bordered={density === "roomy"}
+            muted
+          />
+        )}
       </div>
       <div
         className={`flex min-h-0 flex-auto flex-col overflow-y-auto ${look.body}`}

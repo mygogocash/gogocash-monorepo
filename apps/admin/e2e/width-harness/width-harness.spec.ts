@@ -39,7 +39,8 @@ import {
  *    scrolls sideways counts when that box is inside it);
  * 3. on a page with a side panel: the panel opens, focus moves in, its
  *    controls sit inside the viewport, it closes, and focus returns to the
- *    button that opened it.
+ *    button that opened it. Below 768px it is a full-screen sheet: it takes
+ *    the window's width, the list behind is inert, and Back closes it.
  *
  * The checks are soft, so one run lists every problem on every page; the
  * baseline reporter turns them into the table the phone work (#5707) reads.
@@ -136,13 +137,35 @@ async function checkPanel(
     )
     .toEqual([]);
 
+  // Below 768px the panel is a full-screen sheet with Back, and the list
+  // behind it is inert (#5707 S10); from 768px it closes by its close icon.
+  const sheet = (page.viewportSize()?.width ?? 0) < 768;
+  if (sheet) {
+    const box = await panel.boundingBox();
+    expect
+      .soft(
+        box ? { left: Math.round(box.x), width: Math.round(box.width) } : null,
+        "the sheet takes the window's whole width",
+      )
+      .toEqual({ left: 0, width: page.viewportSize()?.width });
+    expect
+      .soft(
+        await button.evaluate((el) => el.closest("[inert]") !== null),
+        "the list behind the sheet is inert",
+      )
+      .toBe(true);
+  }
+
   try {
     await panel
-      .getByRole("button", { name: /^Close\b/ })
+      .getByRole(
+        "button",
+        sheet ? { name: "Back", exact: true } : { name: /^Close\b/ },
+      )
       .first()
       .click({ timeout: 15_000 });
   } catch (error) {
-    result.problem = `the panel's Close button could not be clicked: ${String(error).split("\n")[0]}`;
+    result.problem = `the panel's ${sheet ? "Back" : "Close"} button could not be clicked: ${String(error).split("\n")[0]}`;
     expect.soft(result.problem, "the side panel closes").toBe("");
     return result;
   }

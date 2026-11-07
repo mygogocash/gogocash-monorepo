@@ -91,7 +91,35 @@ describe("the dock's space at the bottom (#5707)", () => {
     ]);
   });
 
-  it("given the side panel's pinned box > then its height leaves the dock's height free", () => {
+  it("given the side panel's phone sheet (#5707 S10) > then it covers the dock from above, under a dialog, rather than standing beside it", () => {
+    const zOf = (file: string, position: "sticky" | "fixed") => {
+      const source = readFileSync(join(REDESIGN, file), "utf8");
+      return classStringsWith(source, position).flatMap((text) =>
+        text
+          .split(/\s+/)
+          .map((name) => /^(?:[a-z-]+:)*z-(\d+)$/.exec(name)?.[1])
+          .filter((z): z is string => z !== undefined)
+          .map(Number),
+      );
+    };
+    const [sheet] = zOf("ui/DetailPanelDock.tsx", "fixed");
+    const [dock] = zOf("frame/FrameDock.tsx", "fixed");
+    const [topBar] = zOf("frame/FrameTopBar.tsx", "sticky");
+    const [dialog] = zOf("ui/Dialog.tsx", "fixed");
+    expect(sheet).toBeGreaterThan(dock);
+    expect(sheet).toBeGreaterThan(topBar);
+    // A ConfirmDialog the panel opens still draws over the sheet.
+    expect(sheet).toBeLessThan(dialog);
+    // It covers the window to its foot: no bottom offset to clear the dock.
+    expect(
+      classStringsWith(
+        readFileSync(join(REDESIGN, "ui/DetailPanelDock.tsx"), "utf8"),
+        "fixed",
+      ).flatMap((text) => text.split(/\s+/)),
+    ).toContain("max-md:inset-0");
+  });
+
+  it("given the side panel's pinned box from 768px > then its height leaves the dock's height free", () => {
     const source = readFileSync(
       join(REDESIGN, "ui/DetailPanelDock.tsx"),
       "utf8",
