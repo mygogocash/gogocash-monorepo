@@ -28,13 +28,19 @@ vi.mock("@/lib/adminMuiTheme", () => ({
 import { ThemeProvider, useTheme } from "./ThemeContext";
 
 function ThemeProbe() {
-  const { theme, hasExplicitPreference, toggleTheme } = useTheme();
+  const { theme, hasExplicitPreference, toggleTheme, setTheme } = useTheme();
   return (
     <>
       <span data-testid="theme">{theme}</span>
       <span data-testid="explicit">{String(hasExplicitPreference)}</span>
       <button type="button" onClick={toggleTheme}>
         Switch theme
+      </button>
+      <button type="button" onClick={() => setTheme("light")}>
+        Choose light
+      </button>
+      <button type="button" onClick={() => setTheme("dark")}>
+        Choose dark
       </button>
     </>
   );
@@ -210,5 +216,60 @@ describe("theme > saved choice", () => {
     expect(screen.getByTestId("theme").textContent).toBe("dark");
     expect(screen.getByTestId("explicit").textContent).toBe("false");
     await waitFor(() => expect(html().classList.contains("dark")).toBe(true));
+  });
+});
+
+describe("theme > setTheme (#5705 S5b review M2)", () => {
+  it("given nothing saved and Light chosen while the page is already light > then Light is saved as a choice and the computer turning dark leaves it light", async () => {
+    // Account settings' Appearance pins the mode it shows. Before, it wrote
+    // storage behind the provider's back, so the page still followed the
+    // computer while the saved choice said Light.
+    const computer = changingComputer();
+    render(
+      <ThemeProvider>
+        <ThemeProbe />
+      </ThemeProvider>,
+    );
+    await choiceApplied();
+    expect(screen.getByTestId("explicit").textContent).toBe("false");
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose light" }));
+
+    expect(localStorage.getItem("theme")).toBe("light");
+    expect(screen.getByTestId("explicit").textContent).toBe("true");
+    computer.turnDark();
+    expect(screen.getByTestId("theme").textContent).toBe("light");
+    expect(html().classList.contains("dark")).toBe(false);
+  });
+
+  it("given light and Dark chosen twice > then the page is dark and stays dark: setTheme sets, it never flips", async () => {
+    render(
+      <ThemeProvider>
+        <ThemeProbe />
+      </ThemeProvider>,
+    );
+    await choiceApplied();
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose dark" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose dark" }));
+
+    expect(screen.getByTestId("theme").textContent).toBe("dark");
+    expect(localStorage.getItem("theme")).toBe("dark");
+    await waitFor(() => expect(html().classList.contains("dark")).toBe(true));
+  });
+
+  it("given storage blocked > then setTheme still changes the theme for this visit", async () => {
+    blockStorage();
+    render(
+      <ThemeProvider>
+        <ThemeProbe />
+      </ThemeProvider>,
+    );
+    await choiceApplied();
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose dark" }));
+
+    expect(screen.getByTestId("theme").textContent).toBe("dark");
+    expect(screen.getByTestId("explicit").textContent).toBe("true");
   });
 });
