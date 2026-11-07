@@ -39,6 +39,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: `sticky bottom-4` is measured from the viewport, not the page column, so a frame-level bottom padding does not move it; UnsavedBar, Create brand's bar and the Sign-in options bar would sit under a 64px dock with Save hidden. A toast portalled to the body sits outside the frame and cannot read a variable set only on the frame (review L1), and dropping the frame's bottom space while typing shrinks the page under the caret (review L4).
 - Source: card #5707 (Dock slice, review round 1 L1, L4)
 
+### 2026-11-07 — A refusal of a resent key settles the earlier send only if it answers after the key lookup
+- Lesson: When a keyed write is sent again after a send that got no answer, free the key and its "sent with no answer" mark only on a refusal the server answers after it looked the key up (here a 404, a 409 or a coded 403). Keep both on any refusal that can answer before the lookup (the switch, the role, the body, its size), and say the first send may still have gone through, inside the `role="alert"` box that takes focus (a sibling `Notice` has no role and is never read out). A coded "it went through, result withheld" answer is drawn like the success page, with the members' cached reads dropped.
+- Why: After #5694 the merge page read the switch-off 403 on Try again as "nothing moved" and dropped the mark, though the first send may have merged; and the coded replay 403 left the pre-merge "After the merge" box, Merge accounts and stale wallet reads on screen.
+- Source: #4336 (review L1 and L2 on #5694; round 1 L2 on #5717)
+
 ### 2026-11-07 — Dark residue is too bright, not too dim: pin a line between 3:1 and its own word
 - Lesson: Test a redesign colour fix in dark with `src/redesign/testing/themeColours.ts` (`drawnColour` reads the class list and tokens.json; `dark:` wins in dark), and for a border assert both `>= 3` on its ground and `<` the contrast of the text it frames.
 - Why: A light pastel such as `border-[#F3C2AE]` reads 10:1 on a dark card, so a plain `>= 3` test passes on the bug; only the upper bound fails it. happy-dom loads no CSS, so `getComputedStyle` cannot see either.
@@ -165,6 +170,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #938; see [mock-mode](../../knowledge/admin/mock-mode.md)
 
 ## api
+
+### 2026-11-07 — A new index on a schema that builds its own indexes goes in the consumer's ready fence
+- Lesson: When a new reader needs an index on a collection whose schema has autoIndex on (`notificationdeliveries`, `opsalertdeliveries`), do not add `.index()` to that schema; export the key and options, build them with `collection.createIndex` in the new reader's once-per-process fence, answer 503 until it succeeds, and pin the plan with `explain` in a `*.mongo.spec.ts`.
+- Why: A schema `.index()` there is built by every deploy of every module that registers the model, which is what the repo rule "a deploy never builds an index" forbids; the fence builds it only when the feature is switched on.
+- Source: #5724 (slice 3.1, Resend webhook)
 
 ### 2026-11-07 — A per-row catch on a list also needs one catch per shared read and one log line per call
 - Lesson: When a list makes a per-row field fail soft, find every other optional read that call makes (a single batched read such as the usernames counts too) and catch it the same way. Once a read to the same dependency has failed, start no new read of it in that call: rows already read keep their answer, later rows get the null, and the call logs one line with the first row's id and how many rows it emptied.
@@ -334,6 +344,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5487
 
 ## money
+
+### 2026-11-07 — A refusal that comes from a read, not from the row, lives in the stored preview
+- Lesson: When Release depends on something the server read at preview time (the held click proof) and not on a field of the row, put the refusal in the stored preview's summary and make the decide refuse what its preview did not offer (`previewedReleaseRefusal`). Run that read on every preview: never let a client flag such as `include_review` decide whether the gate runs.
+- Why: The decide cannot rebuild a failed read from the row, so without the stored refusal it releases on proof nobody saw; and a gate that runs only when the client asks for the facts is skipped by any caller that leaves the flag out (the classic Held panel).
+- Source: #5185 (founder decision, 7 Nov 2026)
 
 ### 2026-11-06 — A refusal answered after the key's finished record was found needs its own code
 - Lesson: When a keyed write finds its key already settled and then refuses to replay it (a scope, role or state check on the stored result), send that refusal with its own allowlisted code, so the client keeps the key and does not say "nothing moved". Keep every refusal that answers before the key lookup uncoded: it says nothing about an earlier send.
