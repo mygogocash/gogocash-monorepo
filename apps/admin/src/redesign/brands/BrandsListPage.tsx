@@ -785,6 +785,12 @@ function CountryBrands({
             rows={rows}
             rowKey={(row) => row.brand_id ?? row.offer_id ?? row.name}
             minWidth={880}
+            stacked={{
+              title: (row) => row.name,
+              status: "status",
+              facts: ["programs", "main", "rate"],
+              action: "action",
+            }}
             pager={{
               page,
               pageSize,

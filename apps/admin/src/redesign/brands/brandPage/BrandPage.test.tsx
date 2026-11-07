@@ -11,6 +11,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCards, usePhoneWindow } from "../../ui/phoneWindow";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { BrandPageView, BrandProgramme } from "@/types/brandPages";
@@ -967,4 +968,21 @@ describe("who may change Brand info (#4356)", () => {
       ).toBeNull();
     },
   );
+});
+
+describe("redesign brand page programs below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each program as a card with its status, rate, approval and Open link", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Programs" });
+    const cards = expectCards("Programs", /Shopee TH/);
+    expect(cards.length).toBeGreaterThan(1);
+    expect(screen.queryByRole("table", { name: "Programs" })).toBeNull();
+    for (const card of cards) {
+      expect(
+        within(card).getByRole("link", { name: /^Open / }),
+      ).toBeInTheDocument();
+    }
+  });
 });

@@ -578,6 +578,10 @@ function SponsorsAccountsTable({ rows }: { rows: SponsorAccountRow[] }) {
       columns={columns}
       rows={rows}
       rowKey={(row) => idString(row._id)}
+      stacked={{
+        title: (row) => sponsorAccountName(row),
+        facts: ["status", "tax"],
+      }}
     />
   );
 }
@@ -722,6 +726,12 @@ function SponsorsCampaignsTable({
       columns={columns}
       rows={rows}
       rowKey={(row) => idString(row._id)}
+      stacked={{
+        title: (row) => resolveCampaignSponsorName(row, accountNames),
+        status: "status",
+        facts: ["month", "quest"],
+        action: "action",
+      }}
     />
   );
 }
@@ -877,6 +887,11 @@ function SponsorsMissionsTable({
       columns={columns}
       rows={rows}
       rowKey={(row) => idString(row._id)}
+      stacked={{
+        title: (row) => missionTitle(row),
+        facts: ["badge", "status"],
+        action: "action",
+      }}
     />
   );
 }
@@ -941,6 +956,10 @@ function SponsorsEventsTable({ rows }: { rows: SponsorAttributionEventRow[] }) {
       columns={columns}
       rows={rows}
       rowKey={(row) => idString(row._id)}
+      stacked={{
+        title: (row) => `${row.type} event ${idString(row._id)}`,
+        facts: ["billable", "click", "when"],
+      }}
     />
   );
 }
@@ -1019,6 +1038,11 @@ function SponsorsInvoicesTable({ rows }: { rows: SponsorInvoiceRow[] }) {
       columns={columns}
       rows={rows}
       rowKey={(row) => idString(row._id)}
+      stacked={{
+        title: (row) =>
+          `${row.kind === "cpa" ? "CPA" : "Slot"} invoice ${idString(row._id)}`,
+        facts: ["amount", "status", "lock", "id"],
+      }}
     />
   );
 }

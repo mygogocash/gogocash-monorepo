@@ -15,6 +15,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
 
 import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from "@gogocash/contracts";
 
@@ -989,5 +990,33 @@ describe("FeeCouponsPage: an Admin switches off any coupon (#5216)", () => {
     expect(within(row).getByRole("button", { name: "Edit" })).toBeTruthy();
     expect(within(row).getByRole("button", { name: "Switch on" })).toBeTruthy();
     expect(within(row).queryByText("Super Admin only")).toBeNull();
+  });
+});
+
+describe("FeeCouponsPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each fee coupon as a card with what it takes off, usage, window, status and its actions", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Fee coupons" });
+    const cards = expectCards("Fee coupons", /./);
+    const text = cards.map((card) => card.textContent ?? "");
+    expect(text.some((t) => t.includes("12 free withdrawals"))).toBe(true);
+    expect(text.some((t) => t.includes("Made by the system"))).toBe(true);
+    // THB waived is a card fact too, and fills in when the summary lands.
+    await waitFor(() => {
+      expect(
+        cards.some((card) =>
+          /THB waived\s*\d[\d,]*\.\d\d THB/.test(card.textContent ?? ""),
+        ),
+      ).toBe(true);
+    });
+    // The same row actions as the table, on the coupon an approver may switch.
+    const half = cards.find((card) =>
+      within(card).queryByRole("heading", { name: "Half fee" }),
+    ) as HTMLElement;
+    expect(
+      within(half).getByRole("button", { name: "Switch off" }),
+    ).toBeTruthy();
   });
 });

@@ -14,6 +14,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
 
 import {
   FIXTURE_ACCOUNTS,
@@ -300,5 +301,48 @@ describe("SponsorsPage: drawn states", () => {
         screen.queryByRole("dialog", { name: "Add a campaign" }),
       ).toBeNull();
     });
+  });
+});
+
+describe("SponsorsPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each campaign as a card with its month, quest, status and Approve or Mark slot paid", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Campaigns" });
+    const cards = expectCards("Campaigns", /./);
+    expect(
+      within(
+        cards.find((c) => c.textContent?.includes("Waiting for approval"))!,
+      ).getByRole("button", { name: "Approve" }),
+    ).toBeTruthy();
+    expect(
+      within(
+        cards.find((c) => c.textContent?.includes("Waiting for payment"))!,
+      ).getByRole("button", { name: "Mark slot paid" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("quest_oct")).toBeNull();
+  });
+
+  it("draws missions with their Go live gate, and invoices with their money cut", async () => {
+    nav.tab = "missions";
+    const first = renderPage();
+    await screen.findByRole("list", { name: "Missions" });
+    const missions = expectCards("Missions", /./);
+    const live = missions.flatMap((card) =>
+      within(card).queryAllByRole("button", { name: "Go live" }),
+    );
+    expect(live.some((btn) => (btn as HTMLButtonElement).disabled)).toBe(true);
+    expect(live.some((btn) => !(btn as HTMLButtonElement).disabled)).toBe(true);
+    first.unmount();
+
+    nav.tab = "invoices";
+    renderPage();
+    await screen.findByRole("list", { name: "Invoices" });
+    const invoices = expectCards("Invoices", /^(CPA|Slot) invoice /);
+    const text = invoices.map((card) => card.textContent ?? "");
+    expect(text.some((t) => t.includes("1,290.99 THB"))).toBe(true);
+    expect(text.some((t) => t.includes("500.50 THB"))).toBe(true);
+    expect(text.some((t) => t.includes("Waiting on the server"))).toBe(true);
   });
 });

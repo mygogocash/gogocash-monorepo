@@ -93,6 +93,11 @@ export default function FeeChangeHistory() {
           rows={history.data.data}
           rowKey={(entry) => entry.id}
           minWidth={640}
+          stacked={{
+            title: (entry) =>
+              `Change by ${entry.actor.label ?? entry.actor.id ?? "Unknown admin"}`,
+            facts: ["when", "who", "what"],
+          }}
           pager={{
             page,
             pageSize,

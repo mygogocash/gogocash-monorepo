@@ -122,6 +122,10 @@ function WithdrawalView({ fee }: { fee: FeeStructure }) {
         rows={fee.countries}
         rowKey={(row) => row.id}
         minWidth={560}
+        stacked={{
+          title: (row) => countryName(row.countryCode),
+          facts: ["currency", "fee", "minimum"],
+        }}
       />
       <p className="text-ggc-caption text-ggc-ink-faint m-0">
         {count === 1
@@ -430,6 +434,12 @@ function WithdrawalEditor({ fee, onCancel, onSaved }: Props) {
         rowKey={(row) => row.key}
         isHighlighted={(row) => row.source === null}
         minWidth={760}
+        stacked={{
+          title: (row) => nameOf(row),
+          // The country is a fact too: a new row's country is a select.
+          facts: ["country", "currency", "fee", "minimum"],
+          action: "action",
+        }}
       />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="textStrong" icon="plus" onClick={addRow}>

@@ -7,6 +7,7 @@ import type { ComponentProps } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
 
 const api = vi.hoisted(() => ({
   getPartner: vi.fn(),
@@ -157,3 +158,17 @@ function expectBackLink() {
   );
   expect(link.textContent).toBe("Partner apps");
 }
+
+describe("PartnerAppPage actions below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each action as a card with how we check, rank, what members get and the most", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Actions" });
+    const cards = expectCards("Actions", "Action signup");
+    expect(within(cards[0]).getByText("How we check")).toBeTruthy();
+    expect(within(cards[0]).getByText("We check")).toBeTruthy();
+    expect(within(cards[0]).getByText("The most")).toBeTruthy();
+    expect(within(cards[1]).getByText("Chain receipt")).toBeTruthy();
+  });
+});

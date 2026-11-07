@@ -427,6 +427,12 @@ export default function MarketplaceShopsPage() {
             rows={filtered}
             rowKey={(row) => row.id}
             minWidth={980}
+            stacked={{
+              title: (row) => row.shop_name,
+              status: "status",
+              facts: ["marketplace", "programme", "rate", "xtra"],
+              action: "actions",
+            }}
             pager={
               totalPages > 1
                 ? {

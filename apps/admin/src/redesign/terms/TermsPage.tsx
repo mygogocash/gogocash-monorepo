@@ -562,6 +562,11 @@ export default function TermsPage() {
               selectedKey={dialogOpen ? (editing?.categoryId ?? null) : null}
               minWidth={720}
               density="compact"
+              stacked={{
+                title: (row) => row.name,
+                facts: ["terms", "languages"],
+                action: mayWrite ? "actions" : undefined,
+              }}
             />
           )}
         </section>

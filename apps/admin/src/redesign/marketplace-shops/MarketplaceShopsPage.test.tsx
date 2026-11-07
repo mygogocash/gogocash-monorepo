@@ -14,6 +14,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
 
 import {
   FIXTURE_PROGRAMMES,
@@ -284,5 +285,28 @@ describe("MarketplaceShopsPage: permissions", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByRole("dialog", { name: "Add a shop" })).toBeTruthy();
+  });
+});
+
+describe("MarketplaceShopsPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each shop as a card with its marketplace, programme, cashback, status and Edit button", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Marketplace shops" });
+    const cards = expectCards("Marketplace shops", /./);
+    expect(cards).toHaveLength(3);
+    const xiaomi = cards.find((card) =>
+      within(card).queryByRole("heading", { name: "Xiaomi Thailand" }),
+    );
+    expect(xiaomi).toBeTruthy();
+    expect(
+      within(xiaomi as HTMLElement).getByRole("button", {
+        name: /^Edit Xiaomi Thailand/,
+      }),
+    ).toBeTruthy();
+    expect(
+      cards.map((card) => within(card).getByRole("heading").textContent).sort(),
+    ).toEqual(["Samsung Official Store", "Uniqlo Official", "Xiaomi Thailand"]);
   });
 });

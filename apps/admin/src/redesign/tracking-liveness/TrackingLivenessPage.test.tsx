@@ -13,6 +13,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCards, expectShown, usePhoneWindow } from "../ui/phoneWindow";
 
 const api = vi.hoisted(() => ({
   getTrackingLivenessList: vi.fn(),
@@ -393,5 +394,24 @@ describe("TrackingLivenessPage: the classic page's three actions (#5474)", () =>
     expect(
       screen.queryByRole("button", { name: /Override unhide|Clear override/ }),
     ).toBeNull();
+  });
+});
+
+describe("TrackingLivenessPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each brand as a card with where it lands, when it was tested and its row actions", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Tracking liveness" });
+    const cards = expectCards("Tracking liveness", /Double A/);
+    // Whether members see the brand is the card's status pill, not a fold.
+    expectShown(within(cards[0]).getByText(/^(Shown|Hidden|Unknown)$/));
+    const text = cards.map((card) => card.textContent ?? "");
+    expect(text.some((t) => t.includes("Trip.com"))).toBe(true);
+    expect(text.some((t) => t.includes("AccessTrade"))).toBe(true);
+    // The same row action as the table: a button named for its brand.
+    expect(
+      within(cards[0]).getAllByRole("button", { name: /Double A/ }).length,
+    ).toBeGreaterThan(0);
   });
 });

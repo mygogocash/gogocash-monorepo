@@ -315,6 +315,11 @@ export default function MarketsPage() {
             rows={shown.slice(first, first + pageSize)}
             rowKey={(row) => row.code}
             minWidth={1040}
+            stacked={{
+              title: (row) => `${row.name} (${row.code})`,
+              facts: ["signups", "withdrawals", "fee", "legal"],
+              action: "open",
+            }}
             pager={{
               page,
               pageSize,

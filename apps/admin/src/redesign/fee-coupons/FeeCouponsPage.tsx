@@ -508,6 +508,12 @@ export default function FeeCouponsPage() {
           rowKey={(row) => row._id}
           density="list"
           minWidth={1100}
+          stacked={{
+            title: (row) => feeCouponTitle(row).title,
+            status: "status",
+            facts: ["takes", "used", "waived", "window"],
+            action: "actions",
+          }}
           pager={{
             page: pageSafe,
             pageSize: PAGE_SIZE,

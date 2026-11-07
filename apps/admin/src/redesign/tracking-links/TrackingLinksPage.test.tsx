@@ -14,6 +14,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
 
 const api = vi.hoisted(() => ({
   getTrackingLinks: vi.fn(),
@@ -193,5 +194,20 @@ describe("TrackingLinksPage: permissions", () => {
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+});
+
+describe("TrackingLinksPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each link as a card with its shop, partner and View button", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "User tracking links" });
+    const cards = expectCards(
+      "User tracking links",
+      /^Banana IT TH - CPS link by /,
+    );
+    expect(within(cards[0]).getByText("Involve")).toBeTruthy();
+    expect(within(cards[0]).getByRole("button", { name: "View" })).toBeTruthy();
   });
 });

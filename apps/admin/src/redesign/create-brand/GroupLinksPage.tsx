@@ -555,6 +555,11 @@ function GroupLinksTool({
             rows={history.data.data}
             rowKey={(record) => record._id}
             minWidth={640}
+            stacked={{
+              title: (record) => groupedSummary(record),
+              facts: ["when", "by"],
+              action: "undo",
+            }}
           />
         )}
       </section>

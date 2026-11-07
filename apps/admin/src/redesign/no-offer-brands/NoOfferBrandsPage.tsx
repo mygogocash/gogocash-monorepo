@@ -205,6 +205,11 @@ export default function NoOfferBrandsPage({
         rowKey={(row) => row.id}
         density="list"
         selectedKey={linkBrandId}
+        stacked={{
+          title: (row) => row.name,
+          facts: ["shop", "brand"],
+          action: "actions",
+        }}
         pager={{
           page,
           pageSize: PAGE_SIZE,

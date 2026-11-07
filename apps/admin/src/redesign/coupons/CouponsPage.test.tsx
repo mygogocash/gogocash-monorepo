@@ -14,6 +14,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
 
 const api = vi.hoisted(() => ({
   listCoupons: vi.fn(),
@@ -337,5 +338,34 @@ describe("CouponNumbersPanel record gate", () => {
       within(panel).getByRole("button", { name: "Record a use" }),
     ).toBeTruthy();
     expect(FIXTURE_LIVE.name).toBe("Save ten");
+  });
+});
+
+describe("CouponsPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each coupon as a card with its brand, discount, validity, status and View button", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Coupons" });
+    const cards = expectCards("Coupons", /./);
+    const saveTen = cards.find((card) =>
+      within(card).queryByRole("heading", { name: "Save ten" }),
+    );
+    expect(saveTen).toBeTruthy();
+    expect(
+      within(saveTen as HTMLElement).getByRole("button", {
+        name: "View Save ten",
+      }),
+    ).toBeTruthy();
+    expect(
+      cards.some((card) =>
+        within(card).queryByRole("heading", { name: "August twenty" }),
+      ),
+    ).toBe(true);
+    expect(
+      cards.some((card) =>
+        within(card).queryByRole("heading", { name: "June five" }),
+      ),
+    ).toBe(true);
   });
 });

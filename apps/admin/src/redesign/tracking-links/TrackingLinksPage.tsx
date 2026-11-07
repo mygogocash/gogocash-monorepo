@@ -170,6 +170,11 @@ export default function TrackingLinksPage() {
           density="list"
           minWidth={960}
           selectedKey={openId}
+          stacked={{
+            title: (row) => `${row.shop} link by ${row.userId}`,
+            facts: ["member", "partner", "clicks", "made"],
+            action: "actions",
+          }}
           pager={{
             page,
             pageSize: PAGE_SIZE,

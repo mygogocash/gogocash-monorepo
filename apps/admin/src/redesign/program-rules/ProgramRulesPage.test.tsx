@@ -7,6 +7,7 @@ import type { ComponentProps } from "react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
 
 import type { ProgrammeRulesReport } from "@/lib/api/programmeRulesApi";
 
@@ -257,5 +258,26 @@ describe("ProgramRulesPage: drawn states (#4225)", () => {
     expect(
       screen.getByText("Only the first 2,000 live programs are listed."),
     ).toBeTruthy();
+  });
+});
+
+describe("ProgramRulesPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each program as a card with its rules and the Open program link", () => {
+    hook.useProgrammeRulesReport.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: REPORT,
+      refetch: vi.fn(),
+    });
+    render(<ProgramRulesPage />);
+    const cards = expectCards("Prohibit cashback", "Lazada TH");
+    expect(within(cards[0]).getByText("involve:4648")).toBeTruthy();
+    expect(
+      within(cards[0])
+        .getByRole("link", { name: "Open program Lazada TH" })
+        .getAttribute("href"),
+    ).toBe("/brands/o_prohibit_1");
   });
 });

@@ -312,6 +312,12 @@ export default function TrackingLivenessPage() {
             rowKey={(row) => row._id}
             minWidth={960}
             density="list"
+            stacked={{
+              title: (row) => brandTitle(row),
+              status: "members",
+              facts: ["ids", "lands", "tested"],
+              action: "action",
+            }}
             pager={{
               page,
               pageSize: PAGE_SIZE,

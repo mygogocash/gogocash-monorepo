@@ -254,6 +254,11 @@ export default function ProgramRulesPage() {
             rowKey={(row) => row.offer_id}
             density="list"
             minWidth={960}
+            stacked={{
+              title: (row) => row.name || row.offer_id,
+              facts: ["countries", "recorded", "partner"],
+              action: "open",
+            }}
           />
         )}
       </>

@@ -16,6 +16,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCards, expectShown, usePhoneWindow } from "../ui/phoneWindow";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { FeeRateHistoryResponse, ResponseFee } from "@/types/api";
@@ -717,5 +718,58 @@ describe("FeeStructurePage: a region lead and the referral bonus (#5366)", () =>
 
     expect(api.patchFee).toHaveBeenCalledTimes(1);
     expect(api.patchFee).toHaveBeenCalledWith("fee-1", { system: 28 });
+  });
+});
+
+describe("Fee structure below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws the country fees and the change history as cards", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Change history" });
+    const countries = expectCards("Countries", "Thailand");
+    expect(within(countries[0]).getByText("Minimum withdrawal")).toBeTruthy();
+    expect(within(countries[0]).getByText("THB")).toBeTruthy();
+    const history = expectCards("Change history", "Change by ploy.k");
+    expect(within(history[0]).getByText("Super admin")).toBeTruthy();
+    expect(
+      within(history[0]).getByText("Minimum withdrawal · Thailand"),
+    ).toBeTruthy();
+    expect(within(history[0]).getByText("100.00 THB → 50.00 THB")).toBeTruthy();
+  });
+
+  it("the withdrawal editor keeps every field and the Action menu on a card, new rows included", async () => {
+    renderPage();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit withdrawal fee" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add a country" }),
+    );
+    const cards = expectCards("Countries", "Thailand");
+    const fresh = cards.find((card) =>
+      within(card).queryByRole("combobox", { name: "Country for the new row" }),
+    );
+    // The new row's country select is a fact, not hidden under More details.
+    expect(fresh).toBeTruthy();
+    expectShown(
+      within(fresh as HTMLElement).getByRole("combobox", {
+        name: "Country for the new row",
+      }),
+    );
+    expectShown(
+      within(fresh as HTMLElement).getByRole("button", {
+        name: "Remove the new row",
+      }),
+    );
+    expect(
+      within(cards[0]).getByRole("textbox", {
+        name: "Minimum withdrawal for Thailand",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Action for Vietnam" }),
+    ).toBeTruthy();
   });
 });

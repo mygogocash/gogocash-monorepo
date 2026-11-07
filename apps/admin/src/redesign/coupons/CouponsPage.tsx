@@ -437,6 +437,12 @@ export default function CouponsPage() {
           }
           density="list"
           minWidth={1100}
+          stacked={{
+            title: (row) => row.name,
+            status: "status",
+            facts: ["brand", "discount", "valid"],
+            action: "actions",
+          }}
           pager={{
             page: pageSafe,
             pageSize: PAGE_SIZE,

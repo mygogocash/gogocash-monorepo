@@ -16,6 +16,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { ResCategoryList } from "@/types/category";
@@ -1235,5 +1236,35 @@ describe("TermsPage: the lower findings of review round 2", () => {
     // A browser will not focus a disabled button: focus would land on <body>.
     expect(disabledWhenFocused).toEqual([false]);
     expect(edit).toHaveFocus();
+  });
+});
+
+describe("TermsPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each category as a card with its terms, languages and Edit button", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Terms by category" });
+    const cards = expectCards("Terms by category", "Fashion");
+    expect(cards).toHaveLength(3);
+    expect(within(cards[0]).getByText("Written")).toBeTruthy();
+    expect(within(cards[0]).getByText("English, Thai")).toBeTruthy();
+    expect(
+      within(cards[0]).getByRole("button", { name: "Edit terms for Fashion" }),
+    ).toBeTruthy();
+    expect(within(cards[2]).getByText("Not written yet")).toBeTruthy();
+  });
+
+  it("a viewer's cards have no Edit button and no empty action group", async () => {
+    perms.can = false;
+    renderPage();
+    await screen.findByRole("list", { name: "Terms by category" });
+    const cards = expectCards("Terms by category", "Fashion");
+    expect(
+      screen.queryByRole("button", { name: /^Edit terms for/ }),
+    ).toBeNull();
+    expect(
+      within(cards[0]).queryByRole("group", { name: /^Actions for/ }),
+    ).toBeNull();
   });
 });

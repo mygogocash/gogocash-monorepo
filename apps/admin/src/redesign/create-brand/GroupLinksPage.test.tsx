@@ -9,6 +9,7 @@ import { createElement } from "react";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
 
 import { renderWithAppQueryClient } from "@/redesign/testing/appQueryClient";
 import type {
@@ -1112,5 +1113,33 @@ describe("GroupLinksPage: Apply never groups twice", () => {
     );
     expect(mocks.getBrandPages.mock.calls.length).toBeGreaterThan(linkReads);
     expect(client.getQueryData(cachedBrandPage)).toBeUndefined();
+  });
+});
+
+describe("GroupLinksPage Recent groupings below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each grouping as a card with its time, who, and Undo or Undone", async () => {
+    const records = ["applied", "undone"].map((status, index) => ({
+      ...RECORD,
+      _id: `g-${index}`,
+      status: status as "applied" | "undone",
+    }));
+    mocks.listBrandGroupings.mockResolvedValue({ data: records });
+    renderPage();
+    await screen.findByRole("list", { name: "Recent groupings in Thailand" });
+    const cards = expectCards(
+      "Recent groupings in Thailand",
+      "Shopee · 2 links",
+    );
+    expect(cards).toHaveLength(2);
+    // The time is the viewer's own zone, so its day is not pinned here.
+    expect(within(cards[0]).getByText("When")).toBeInTheDocument();
+    expect(within(cards[0]).getByText("ops@gogocash.co")).toBeInTheDocument();
+    expect(
+      within(cards[0]).getByRole("button", { name: "Undo" }),
+    ).toBeEnabled();
+    expect(within(cards[1]).getByText("Undone")).toBeInTheDocument();
+    expect(within(cards[1]).queryByRole("button", { name: "Undo" })).toBeNull();
   });
 });

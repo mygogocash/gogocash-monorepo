@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
 
 import type {
   AdminV2BrandListCounts,
@@ -1401,5 +1402,30 @@ describe("redesign Brands route", () => {
     expect(screen.getByText("Today's Brands page")).toBeInTheDocument();
     expect(mocks.getBrandPages).not.toHaveBeenCalled();
     expect(mocks.getBrandListSummary).not.toHaveBeenCalled();
+  });
+});
+
+describe("redesign Brands list below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each brand as a card with its status, main link, rate and Open link", async () => {
+    answer();
+    wrap(createElement(BrandsListPage));
+    await screen.findByRole("list", { name: "Brands" });
+    const cards = expectCards("Brands", "Shopee TH");
+    expect(cards).toHaveLength(3);
+    const shopee = cards[0];
+    expect(within(shopee).getByText("2 programs")).toBeInTheDocument();
+    expect(within(shopee).getByText("4.00%")).toBeInTheDocument();
+    expect(within(shopee).getByText("Live")).toBeInTheDocument();
+    expect(
+      within(shopee).getByRole("link", { name: "Open Shopee TH" }),
+    ).toHaveAttribute("href", "/brands/brand/brand-shopee/TH");
+    expect(
+      within(cards[1]).getByText("Pick one of 2 programs"),
+    ).toBeInTheDocument();
+    expect(
+      within(cards[2]).getByRole("link", { name: "Open Bata TH" }),
+    ).toHaveAttribute("href", "/brands/bata-offer");
   });
 });
