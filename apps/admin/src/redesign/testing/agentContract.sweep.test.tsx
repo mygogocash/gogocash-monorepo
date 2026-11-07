@@ -158,6 +158,11 @@ const KNOWN_GAPS: readonly KnownGap[] = [
   },
   {
     rule: "landmark-unique",
+    node: 'aria-label="Sections" data-testid="frame-rail"',
+    why: 'the frame draws the tablet rail (md:flex lg:hidden) and the phone dock (md:hidden) as two <nav aria-label="Sections">, and its CSS shows only one at any width; a test DOM has no stylesheet, so both count. The Playwright pass at 390 and 1280 judges it (#5707 dock slice)',
+  },
+  {
+    rule: "landmark-unique",
     address: "/brands",
     node: 'aria-label="Brands pages"',
     why: "the frame's section menu and the kit DataTable's page links both name their nav \"<name> pages\" (frame/FrameSectionMenu.tsx, ui/DataTable.tsx)",
