@@ -4,6 +4,7 @@ import type { ActivityTone, TimelineItem } from "./memberModel";
 const DOT: Record<ActivityTone, string> = {
   pending: "bg-ggc-warning",
   // design-ok: #00AA80 and #9AA39F are the board's approved and tracked dots.
+  // dark-ok: #00AA80 and #9AA39F read at least 5.6:1 on the dark surface, above the 3:1 a dot needs.
   approved: "bg-[#00AA80]",
   tracked: "bg-[#9AA39F]",
   plus: "bg-ggc-plus",

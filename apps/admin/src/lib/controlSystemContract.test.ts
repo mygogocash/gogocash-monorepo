@@ -41,6 +41,8 @@ describe("check-control-system", () => {
     ["a border of neither weight", "OFF-SYSTEM-SURFACE[dark:border-gray-700]"],
     ["an undocumented dark surface", "OFF-SYSTEM-SURFACE[dark:bg-gray-800]"],
     ["a partial-opacity grey", "OFF-SYSTEM-SURFACE[dark:bg-gray-900/40]"],
+    // `accept="image/*"` opens no comment (#5705, review round 2 L3).
+    ["an off-ladder height after an upload box", "OFF-LADDER-HEIGHT[h-12]"],
   ])("given %s > then it is named in the output", (_label, expected) => {
     expect(runGate(fixture("off-system.tsx")).stderr).toContain(expected);
   });

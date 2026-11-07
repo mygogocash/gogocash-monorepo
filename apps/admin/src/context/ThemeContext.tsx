@@ -13,6 +13,7 @@ import {
 import { ThemeProvider as MuiThemeProvider } from "@mui/material/styles";
 
 import { createAdminMuiTheme } from "@/lib/adminMuiTheme";
+import { readSavedTheme } from "@/lib/themeStorage";
 
 type Theme = "light" | "dark";
 
@@ -29,15 +30,11 @@ function readInitialTheme(): { theme: Theme; explicit: boolean } {
   if (typeof window === "undefined") {
     return { theme: "light", explicit: false };
   }
-  const saved = localStorage.getItem("theme");
-  const explicit = saved === "light" || saved === "dark";
+  // Null when nothing is saved or site data is blocked (the read throws).
+  const saved = readSavedTheme();
+  if (saved) return { theme: saved, explicit: true };
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const theme: Theme = explicit
-    ? (saved as Theme)
-    : systemDark
-      ? "dark"
-      : "light";
-  return { theme, explicit };
+  return { theme: systemDark ? "dark" : "light", explicit: false };
 }
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({

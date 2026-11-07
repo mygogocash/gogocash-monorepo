@@ -3,6 +3,8 @@ import type { AdminDesignMixPiece } from "../../src/config/adminDesignMix";
 /**
  * The button that opens a page's side panel: the first button in the page area
  * whose accessible name matches, inside a table when `inTable` is set.
+ * A page whose table becomes cards below 768px (`stacked`, #5707 S12) leaves
+ * `inTable` off: the opener is a card's button at 390 and a row's from 768.
  * `folder` is the `src/redesign` folder that draws the panel, so
  * `adminDesignMix.harnessRoutes.test.ts` can tell a panel no URL opens.
  */
@@ -224,21 +226,21 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/credit-score",
     heading: "Credit score",
     pieces: ["credit-score"],
-    panel: { name: /^View /, folder: "credit-score", inTable: true },
+    panel: { name: /^View /, folder: "credit-score" },
   },
   {
     route: "/membership",
     url: "/membership",
     heading: "Membership",
     pieces: ["membership"],
-    panel: { name: /^View /, folder: "membership", inTable: true },
+    panel: { name: /^View /, folder: "membership" },
   },
   {
     route: "/subscription",
     url: "/subscription",
     heading: "Subscription",
     pieces: ["subscription"],
-    panel: { name: /^View /, folder: "subscription", inTable: true },
+    panel: { name: /^View /, folder: "subscription" },
   },
   {
     route: "/gogopass",
@@ -581,7 +583,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/roles",
     heading: "Roles",
     pieces: ["roles"],
-    panel: { name: /^Editor$/, folder: "roles", inTable: true },
+    panel: { name: /^Editor$/, folder: "roles" },
   },
   {
     route: "/notifications",
@@ -623,7 +625,6 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
           panel: {
             name: /^(Update|View)$/,
             folder: "member",
-            inTable: true,
           },
         }
       : {}),

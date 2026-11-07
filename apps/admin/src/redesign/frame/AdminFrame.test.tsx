@@ -62,6 +62,8 @@ vi.mock("@/lib/adminResponsive", () => ({
   publishAdminSidebarRight: vi.fn(),
 }));
 
+import { useIsFrameDrawn } from "@/components/theme/frameDrawn";
+
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import AdminFrame from "./AdminFrame";
@@ -1161,5 +1163,22 @@ describe("admin frame > 1024px and up stay as they are (#5707)", () => {
     ).toBe("true");
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("admin frame > the browser bar (#5705)", () => {
+  function FrameDrawnProbe() {
+    return <output>{useIsFrameDrawn() ? "frame drawn" : "no frame"}</output>;
+  }
+
+  it("given the frame mounted > then it counts as drawn for the browser bar, and stops when it unmounts", () => {
+    const probe = render(<FrameDrawnProbe />);
+    expect(probe.container.textContent).toBe("no frame");
+
+    const frame = renderFrame();
+    expect(probe.container.textContent).toBe("frame drawn");
+
+    frame.unmount();
+    expect(probe.container.textContent).toBe("no frame");
   });
 });
