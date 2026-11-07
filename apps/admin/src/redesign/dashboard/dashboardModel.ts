@@ -184,12 +184,23 @@ function awaitingTotals(lines: readonly AdminV2AwaitingPayoutDetailsMoney[]): {
 /**
  * #4965: why "Needs you today" has no bank-details row although insights
  * answered, or null when it has its figure. The server sends null when it
- * could not total them, and a server from before #4965 sends nothing.
+ * could not total them, which a later read can change (`failed`, with Try
+ * again); a server from before #4965 sends nothing, which no retry changes
+ * (`notYet`, no Try again; #5798 review round 1, M1).
  */
-export function bankDetailsFailure(insights: TaskInsights): string | null {
+export function bankDetailsFailure(
+  insights: TaskInsights,
+): { kind: "failed" | "notYet"; message: string } | null {
   const figure = insights.awaitingPayoutDetailsByCurrency;
-  if (figure === null) return "The server could not total them just now.";
-  if (figure === undefined) return "This server does not total them yet.";
+  if (figure === null) {
+    return {
+      kind: "failed",
+      message: "The server could not total them just now.",
+    };
+  }
+  if (figure === undefined) {
+    return { kind: "notYet", message: "This server does not total them yet." };
+  }
   return null;
 }
 

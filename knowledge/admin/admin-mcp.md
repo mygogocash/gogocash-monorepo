@@ -3,7 +3,7 @@ type: Policy
 title: Admin MCP
 description: Cloudflare-hosted operator MCP — Access OAuth, Railway session exchange, no money-path tools by default.
 tags: [audience:internal, admin]
-timestamp: 2026-09-09T00:00:00Z
+timestamp: 2026-11-07T00:00:00Z
 ---
 
 # Admin MCP
@@ -31,7 +31,7 @@ Cloudflare Access secrets, DNS, and `wrangler deploy` stay founder-owned. Do not
 
 ## Tools
 
-Reads: whoami, offers, users (redacted), conversions, withdrawals (view), missing orders, banners, quests, markets, fee-rate GET, activity.
+Reads: whoami, offers, users (redacted), conversions, withdrawals (view), missing orders, banners, quests, markets, fee-rate GET, activity, dashboard numbers (#5708: `get_dashboard_numbers`, one window and market of the Platform dashboard's members, conversions and withdrawal queue, held to your markets and access-logged; see [WebMCP](./webmcp.md#dashboard-numbers-5708-s18-slice-1)).
 
 Each read's description (`tool-schemas.ts`, #5706 S16) names its result shape, units, page size and country scope: money is reported cut, never rounded, to 2 decimals with its currency (USD and the dollar tokens on withdrawals at 6), and a day is a Bangkok calendar day. Lists that the API already filters take `status` (a closed set per list: offers, conversions, withdrawals, missing orders) and `market` (two letters, upper-cased: offers, users, conversions, withdrawals, banners); any other value is refused before the API is called. Each list asks for the page size its description names.
 
