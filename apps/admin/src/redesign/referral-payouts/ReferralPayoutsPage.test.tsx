@@ -91,6 +91,8 @@ vi.mock("next/link", () => ({
 }));
 
 import { periodOf } from "./referralPayoutsModel";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import ReferralPayoutsPage from "./ReferralPayoutsPage";
 
 const INVITER = "64f2a1c9e3b07d5a1c2e9f40";
@@ -1870,5 +1872,79 @@ describe("D3 (#3667): a member with no username is named by the user ID", () => 
     expect(valueOf(panel, "Friend")).toBe("pimchanok.l");
     expect(valueOf(panel, "Inviter user ID")).toBe(INVITER);
     expect(valueOf(panel, "Friend user ID")).toBe(FRIEND);
+  });
+});
+
+describe("Referral payouts: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each paid bonus is a card headed by its conversion, with inviter, friend, conversion ID and bonus as its facts, and View in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Paid bonuses" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Paid bonuses")).toEqual([
+      "Bonus for conversion 4419023",
+      "Bonus for conversion 4418877",
+      "Bonus for conversion 4418702",
+      "Bonus for conversion 4418655",
+    ]);
+    const card = cardParts(
+      cardNamed(container, "Paid bonuses", "Bonus for conversion 4419023"),
+    );
+    // Under the list's h2 title.
+    expect(card.level).toBe(3);
+    expect(card.status).toBeNull();
+    expect(card.facts).toEqual(["Inviter", "Friend", "Conversion ID", "Bonus"]);
+    expect(card.more).toEqual([]);
+    expect(card.action("View bonus for conversion 4419023")).toBeTruthy();
+  });
+
+  it("at 390px > the Not paid list is cards with inviter, friend, the amount owed and the reason as facts, View in the action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const user = userEvent.setup();
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Paid bonuses" });
+    await user.click(screen.getByRole("button", { name: /^Not paid/ }));
+    await screen.findByRole("list", { name: "Not paid" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const headings = cardHeadings(container, "Not paid");
+    expect(headings[0]).toBe("Bonus for conversion 4418702");
+    const card = cardParts(cardNamed(container, "Not paid", headings[0]));
+    expect(card.level).toBe(3);
+    expect(card.facts).toEqual([
+      "Inviter",
+      "Friend",
+      "Bonus owed",
+      "Why not paid",
+    ]);
+    // The conversion ID is in the heading, and also under More details.
+    expect(card.more).toEqual(["Conversion ID"]);
+    expect(card.action("View bonus for conversion 4418702")).toBeTruthy();
+  });
+
+  it("at 390px > two bonuses for one friend with no conversion ID get headings no other card has", async () => {
+    stubPhoneWidth(390);
+    h.getReferralPayouts.mockResolvedValue(
+      page([
+        payout({ id: "pay_a", conversionId: "" }),
+        payout({ id: "pay_b", conversionId: "" }),
+        payout({ id: "pay_c" }),
+      ]),
+    );
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Paid bonuses" });
+    expect(cardHeadings(container, "Paid bonuses")).toEqual([
+      "Bonus for pimchanok.l, ID pay_a",
+      "Bonus for pimchanok.l, ID pay_b",
+      "Bonus for conversion 4419023",
+    ]);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await table()).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Paid bonuses" })).toBeNull();
   });
 });

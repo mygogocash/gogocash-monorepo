@@ -117,6 +117,8 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import RefreshFromPartnerPage from "./RefreshFromPartnerPage";
 
 const REASON = "Involve fixed the October approvals (ticket IA-88213).";
@@ -2335,5 +2337,63 @@ describe("RefreshFromPartnerPage: review round 3 (#4207)", () => {
     expect(done.closest('[role="status"]')).toBe(status);
     await waitFor(() => expect(document.activeElement).toBe(status));
     expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe("RefreshFromPartnerPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > the changes are cards headed by the move, with the move's pill beside the heading and conversions and commission as the facts, and no table", async () => {
+    stubPhoneWidth(390);
+    const user = userEvent.setup();
+    const { container } = renderPage();
+    await previewOctober(user);
+    await screen.findByRole("list", { name: "Changes" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Changes")).toEqual([
+      "Pending to Approved",
+      "Pending to Rejected",
+      "New to Pending",
+    ]);
+    const approved = cardParts(
+      cardNamed(container, "Changes", "Pending to Approved"),
+    );
+    // Under the step's h2 title.
+    expect(approved.level).toBe(3);
+    expect(approved.status?.textContent).toContain("Approved");
+    expect(approved.facts).toEqual(["Conversions", "Commission"]);
+    expect(approved.fact("Commission").textContent).toBe("14,880.40 THB");
+    expect(approved.more).toEqual([]);
+    expect(approved.actions).toBeNull();
+  });
+
+  it("at 390px > each ID read again is a card headed by its conversion ID, with the ID and its result as the facts, and no table", async () => {
+    stubPhoneWidth(390);
+    const user = userEvent.setup();
+    renderPage();
+    await readWithReason(user, await askToRead(user, "670041412 | 671101377"));
+    await within(idsBox().section).findByRole("list", { name: "Read again" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(idsBox().section, "Read again")).toEqual([
+      "Conversion 670041412",
+      "Conversion 671101377",
+    ]);
+    const first = cardParts(
+      cardNamed(idsBox().section, "Read again", "Conversion 670041412"),
+    );
+    expect(first.level).toBe(3);
+    expect(first.status).toBeNull();
+    expect(first.facts).toEqual(["Conversion ID", "Result"]);
+    expect(first.more).toEqual([]);
+    expect(first.actions).toBeNull();
+  });
+
+  it("at 1280px > the changes are a table, not cards", async () => {
+    stubPhoneWidth(1280);
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    expect(await screen.findByRole("table", { name: "Changes" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Changes" })).toBeNull();
   });
 });

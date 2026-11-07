@@ -29,10 +29,15 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: The invite funnel's 380px track sat in a 340px column at 390, so the frame's `overflow-clip` cut 24px off every card while the page never scrolled, and once the tables became cards their copy buttons sat on the left, inside the viewport.
 - Source: #5707 (PR #5761 review round 1, M2)
 
+### 2026-11-07 — Tab order in a mock-admin browser check: drop `next dev`'s portal first
+- Lesson: Before asserting the first Tab stop in Playwright against `next dev`, remove `<nextjs-portal>` (the dev tools button) from the page; and give a `sr-only` skip link its `border` only under `focus:`.
+- Why: The dev portal takes the first Tab stop (a built admin has none), so a skip-link check reads "nextjs-portal"; a plain `border` beats `sr-only`'s `border-width: 0` and makes the hidden link 2px, which the width harness counts as a visible control.
+- Source: card #5705 (S6 frame accessibility)
+
 ### 2026-11-07 — Test a stacked card's parts by where they sit, not by their text
-- Lesson: In a page test below 768px, read each card part through `stackedCard()` (`redesign/testing/stackedCard.ts`): the whole heading, `status()` in the head, `actions()` in the "Actions for" group and `fact()` on the face. Never `card.textContent` or `getByText`.
-- Why: Under happy-dom a closed `<details>` hides nothing, so a pill or a button moved under More details still matches text and `fireEvent.click`; 17 of 17 page-config mutants on PR #5758 stayed green that way.
-- Source: card #5707 (S12 Members, PR #5758 review round 1 M1)
+- Lesson: In a page test below 768px, read each card part through `stackedCard()` (`redesign/testing/stackedCard.ts`): the whole heading, `status()` in the head, `actions()` in the "Actions for" group and `fact()` on the face; `cardParts()` in the same file also gives the facts in order, More details and the heading level. Never `card.textContent`, `getByText` or `within(card).getByRole("button")` for a part the card names.
+- Why: Under happy-dom a closed `<details>` hides nothing, and the kit draws every column the card does not name there with the same header, so a pill or a button moved under More details still matches text and `fireEvent.click`; 17 of 17 page-config mutants on PR #5758 and 30 of 34 on PR #5762 stayed green that way.
+- Source: card #5707 (S12, PR #5758 and PR #5762 review round 1 M1)
 
 ### 2026-11-07 — A redesign page header shows its board's icon, else its menu line's
 - Lesson: When a redesign page has no board of its own, give its PageHeader the icon of its menu line in `frameNav.ts`; when its board draws a header tile, use that board's icon. `iconSweep.guard.test.ts` reads every PageHeader and fails a mismatch.

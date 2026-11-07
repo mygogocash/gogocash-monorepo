@@ -24,6 +24,8 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => api.permissions,
 }));
 
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import UntaggedOrdersPage from "./UntaggedOrdersPage";
 
 const SAMPLE: UntaggedOrdersReport = {
@@ -221,5 +223,68 @@ describe("UntaggedOrdersPage boards", () => {
     ).toBeTruthy();
     expect(api.getUntaggedOrdersWeekly).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Week")).toBeNull();
+  });
+});
+
+describe("UntaggedOrdersPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each shop is a card headed by its shop and partner, with the partner, count, week-on-week change and alert as its facts, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Shops" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Shops")).toEqual([
+      "Lazada Talent, Involve Asia",
+      "Shopee TH, Involve Asia",
+    ]);
+    const lazada = cardParts(
+      cardNamed(container, "Shops", "Lazada Talent, Involve Asia"),
+    );
+    // No h2 sits between the page's h1 and the list, so the cards are h2.
+    expect(lazada.level).toBe(2);
+    expect(lazada.status).toBeNull();
+    expect(lazada.facts).toEqual([
+      "Partner",
+      "Untagged orders",
+      "Against the week before",
+      "Alert",
+    ]);
+    expect(lazada.fact("Untagged orders").textContent).toBe("6");
+    expect(lazada.fact("Against the week before").textContent).toBe(
+      "Up 5 on the week before",
+    );
+    expect(lazada.fact("Alert").textContent).toBe("Over the alert level");
+    // The greyed Open brand waits on the server, under More details.
+    expect(lazada.more).toEqual(["Shop", ""]);
+    expect(lazada.actions).toBeNull();
+  });
+
+  it("at 390px > two offers with one shop name and partner, and a shop with no name, still get headings no other card has", async () => {
+    stubPhoneWidth(390);
+    const row = SAMPLE.rows[0]!;
+    api.getUntaggedOrdersWeekly.mockResolvedValue({
+      ...SAMPLE,
+      rows: [
+        row,
+        { ...row, offerId: 5031, count: 5 },
+        { ...row, offerId: 88, shop: "", count: 1 },
+      ],
+    });
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Shops" });
+    const headings = cardHeadings(container, "Shops");
+    expect(headings).toEqual([
+      "Lazada Talent, Involve Asia, offer 5030",
+      "Lazada Talent, Involve Asia, offer 5031",
+      "Offer 88, Involve Asia",
+    ]);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Shops" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Shops" })).toBeNull();
   });
 });

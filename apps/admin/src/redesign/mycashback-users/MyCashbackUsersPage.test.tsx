@@ -69,6 +69,8 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import MyCashbackUsersPage from "./MyCashbackUsersPage";
 
 const SOMSAK: McbRow = {
@@ -1721,5 +1723,43 @@ describe("permissions", () => {
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Sort" })).toBeNull();
     expect(screen.queryByText("Newest first.")).toBeNull();
+  });
+});
+
+describe("MyCashback users: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each account is a card headed by its name and MyCashback ID, with its status beside the heading, email, phone and balance as its facts, and View in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "MyCashback users" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const headings = cardHeadings(container, "MyCashback users");
+    expect(headings).toContain(
+      `MyCashback account of Somsak Thongdee, ${SOMSAK._id}`,
+    );
+    const card = cardParts(
+      cardNamed(
+        container,
+        "MyCashback users",
+        `MyCashback account of Somsak Thongdee, ${SOMSAK._id}`,
+      ),
+    );
+    // Under the list's h2 title.
+    expect(card.level).toBe(3);
+    expect(card.status?.textContent).toMatch(/\S/);
+    expect(card.facts).toEqual(["Email", "Phone", "Balance"]);
+    // The Member column (name and ID with Copy) sits under More details.
+    expect(card.more).toEqual(["Member"]);
+    expect(
+      card.action("View MyCashback account of Somsak Thongdee"),
+    ).toBeTruthy();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await table()).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "MyCashback users" })).toBeNull();
   });
 });
