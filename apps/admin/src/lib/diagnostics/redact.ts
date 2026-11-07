@@ -6,14 +6,21 @@
  * they keep, and the report builder (`redesign/ui/problemReport.ts`) redacts
  * again with the values the page marks as personal at that moment.
  *
- * Removed: emails, phone numbers and other long numbers, member and user ids
- * (ObjectIds, UUIDs, long hex), tokens (JWTs, bearer values, long random
- * strings, `token=` style pairs), cookie and authorization headers, query
- * values, amounts, and every value the page marks with `data-personal` (names
- * have no shape a pattern can find, so the page names them).
+ * Removed: emails, phone numbers and other numbers of 8 digits or more (a
+ * digit run glued to a word, `user_0812345678`, too), IPv4 addresses, member
+ * and user ids (ObjectIds, UUIDs, long hex), tokens (JWTs, bearer values,
+ * long random strings, `token=` style pairs), cookie and authorization
+ * headers, query values, amounts (with a currency or baht, grouped, with two
+ * decimals, or after a money word: "Withdraw 500"), and every value the page
+ * marks with `data-personal` (names have no shape a pattern can find, so the
+ * page names them).
  *
  * Kept: the kit's own words, support codes (`HTTP 409 · OFFER_CHANGED`),
- * statuses, durations and the route's own words (`/admin-v2/brands/:id`).
+ * statuses, durations, the route's own words (`/admin-v2/brands/:id`) and the
+ * error number in a React or Next.js docs link (`react.dev/errors/418`).
+ *
+ * Redact a value whole, then cut it: a value cut first (an email at a length
+ * limit) matches no pattern, and its part would stay.
  *
  * No lookbehind: Safari before 16.4 cannot parse it, and a parse error here
  * would break every page that imports the axios client.
@@ -26,8 +33,14 @@
  */
 export const PERSONAL_DATA_ATTRIBUTE = "data-personal";
 
-/** At most this many values from the page, longest first. */
-const MAX_PERSONAL_VALUES = 200;
+/**
+ * Marked elements read from the page: enough for every row of a long list
+ * (a 300-row table marks a name and an email on each). The values are removed
+ * in one pass (`removeValues`), so the count costs little.
+ */
+const MAX_PERSONAL_ELEMENTS = 2000;
+/** A whole value is kept for removal up to this long; its words always are. */
+const MAX_WHOLE_VALUE = 120;
 /** A value or a word shorter than this is too common to remove safely. */
 const MIN_WORD_LENGTH = 3;
 
@@ -134,21 +147,21 @@ function escapeRegExp(value: string): string {
 }
 
 /**
- * Each value whole, and, with `words`, each of its words of 3 or more
- * characters: a console line often names a member by the first name only.
+ * Each value whole (up to 120 characters), and each of its words of 3 or more
+ * characters, from the whole value however long: a console line often names
+ * a member by the first name only, and a long marked address ends in words
+ * that must go too.
  */
 export function personalValues(
   texts: Iterable<string | null | undefined>,
-  { words = true }: { words?: boolean } = {},
 ): string[] {
   const values = new Set<string>();
   for (const raw of texts) {
     if (typeof raw !== "string") continue;
-    const whole = raw.replace(/\s+/g, " ").trim().slice(0, 120);
-    if (whole.length < 2) continue;
-    values.add(whole);
-    if (!words) continue;
-    for (const word of whole.split(" ")) {
+    const full = raw.replace(/\s+/g, " ").trim();
+    if (full.length < 2) continue;
+    values.add(full.slice(0, MAX_WHOLE_VALUE));
+    for (const word of full.split(" ")) {
       if (word.length >= MIN_WORD_LENGTH && /[\p{L}\p{N}]/u.test(word)) {
         values.add(word);
       }
@@ -163,7 +176,10 @@ export function personalValuesOnPage(
 ): string[] {
   if (!root) return [];
   const texts: string[] = [];
-  for (const element of root.querySelectorAll(`[${PERSONAL_DATA_ATTRIBUTE}]`)) {
+  const marked = [
+    ...root.querySelectorAll(`[${PERSONAL_DATA_ATTRIBUTE}]`),
+  ].slice(0, MAX_PERSONAL_ELEMENTS);
+  for (const element of marked) {
     texts.push(element.textContent ?? "");
     const fields = [
       element,
@@ -178,9 +194,8 @@ export function personalValuesOnPage(
         texts.push(field.value);
       }
     }
-    if (texts.length >= MAX_PERSONAL_VALUES) break;
   }
-  return personalValues(texts).slice(0, MAX_PERSONAL_VALUES);
+  return personalValues(texts);
 }
 
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
@@ -198,14 +213,62 @@ const UUID =
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const LONG_HEX = /\b[0-9a-f]{16,}\b/gi;
 const LONG_TOKEN = /(^|[^\w=-])([\w=-]{20,})(?![\w=-])/g;
+const IPV4 = /(^|[^\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.]*\d)/g;
 const CURRENCY = "THB|USD|VND|SGD|MYR|IDR|PHP|EUR";
 const AMOUNT_WITH_CURRENCY = new RegExp(
-  `(?:[฿$€₫]|\\b(?:${CURRENCY})\\b)\\s?-?\\d[\\d,]*(?:\\.\\d+)?|-?\\d[\\d,]*(?:\\.\\d+)?\\s?(?:[฿₫]|\\b(?:${CURRENCY}|baht|points?|pts)\\b)`,
+  `(?:[฿$€₫]|\\b(?:${CURRENCY})\\b)\\s?-?\\d[\\d,]*(?:\\.\\d+)?|-?\\d[\\d,]*(?:\\.\\d+)?\\s?(?:[฿₫]|บาท|\\b(?:${CURRENCY}|baht|points?|pts)\\b)`,
   "gi",
 );
+/** "Withdraw 500", "balance: 75": a bare number after a word about money. */
+const AMOUNT_AFTER_MONEY_WORD =
+  /\b(withdraw(?:al|als|n|s)?|paid|pay(?:out|outs|ment|ments)?|amount|balance|cashback|refund(?:ed|s)?|credit(?:ed|s)?|debit(?:ed|s)?|fee|fees|bonus|reward|price|total)(\s*[:=]?\s*)-?\d[\d,]*(?:\.\d+)?(?![\d.]*\d)/gi;
 const GROUPED_NUMBER = /\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b/g;
 const TWO_DECIMALS = /\b\d+\.\d{2}\b/g;
-const LONG_NUMBER = /(^|[^\w.])(\+?)(\(?)(\d(?:[\s().-]{0,2}\d){8,14})(?!\w)/g;
+/**
+ * 8 to 15 digits, with up to two separators between them: a Thai or
+ * Vietnamese mobile, an 8-digit Singapore number, a national id. A letter or
+ * an underscore before the run does not protect it (`user_0812345678`).
+ */
+const LONG_NUMBER = /(^|[^\d.])(\+?)(\(?)(\d(?:[\s().-]{0,2}\d){7,14})(?!\d)/g;
+
+/** Docs hosts whose short numbers are error numbers an AI can look up, never ids. */
+const DOC_HOSTS: ReadonlySet<string> = new Set([
+  "react.dev",
+  "reactjs.org",
+  "legacy.reactjs.org",
+  "nextjs.org",
+]);
+
+/**
+ * A URL found in free text: a React or Next.js docs link keeps its host and
+ * its short numbers (`https://react.dev/errors/418?args[]=…`); any other URL
+ * is its route template.
+ */
+function urlInText(url: string): string {
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(url);
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || !DOC_HOSTS.has(parsed.hostname.toLowerCase())) {
+    return routeTemplate(url);
+  }
+  const path = parsed.pathname
+    .split("/")
+    .map((segment) =>
+      segment === "" || /^\d{1,5}$/.test(segment)
+        ? segment
+        : templateSegment(segment),
+    )
+    .join("/");
+  const keys = [...new Set(parsed.searchParams.keys())].map((key) =>
+    QUERY_KEY.test(key) ? key : "[key]",
+  );
+  const query =
+    keys.length > 0 ? `?${keys.map((key) => `${key}=…`).join("&")}` : "";
+  return `https://${parsed.hostname.toLowerCase()}${path}${query}`;
+}
 
 /** A long run that is a support code or a route word, not a token. */
 function isCodeWord(value: string): boolean {
@@ -220,11 +283,15 @@ function isToken(value: string): boolean {
   return /\d/.test(value) && /[A-Za-z]/.test(value) && !isCodeWord(value);
 }
 
-function removeValue(text: string, value: string): string {
-  // Whole words only, in any case: "Anna" stays inside "Annabelle".
+/**
+ * Every value in one pass, longest first, so a whole name goes before its
+ * words. Whole words only, in any case: "Anna" stays inside "Annabelle".
+ */
+function removeValues(text: string, values: readonly string[]): string {
+  if (values.length === 0) return text;
   const edge = "[^\\p{L}\\p{M}\\p{N}]";
   const pattern = new RegExp(
-    `(^|${edge})${escapeRegExp(value)}(?=$|${edge})`,
+    `(^|${edge})(?:${values.map(escapeRegExp).join("|")})(?=$|${edge})`,
     "giu",
   );
   return text.replace(pattern, "$1[personal]");
@@ -241,8 +308,8 @@ export type RedactOptions = {
 /**
  * One value for a problem report, with personal data and secrets removed
  * (see the file's note). Safe to run twice: the placeholders (`[email]`,
- * `[number]`, `[id]`, `[token]`, `[amount]`, `[personal]`, `[redacted]`,
- * `…`) match none of the patterns.
+ * `[number]`, `[ip]`, `[id]`, `[token]`, `[amount]`, `[personal]`,
+ * `[redacted]`, `…`) match none of the patterns.
  */
 export function redactForReport(
   text: string,
@@ -253,17 +320,19 @@ export function redactForReport(
     .replace(CREDENTIAL_HEADER, "$1$2[redacted]")
     .replace(SCHEME_TOKEN, "$1 [token]")
     .replace(JWT, "[token]")
-    .replace(URL_IN_TEXT, (url) => routeTemplate(url))
+    .replace(URL_IN_TEXT, (url) => urlInText(url))
     .replace(EMAIL, "[email]");
-  const personal = [...(options.personal ?? [])]
-    .filter(
-      (value) =>
-        typeof value === "string" &&
-        value.trim().length >= 2 &&
-        !NOT_A_NAME.has(value.trim().toLowerCase()),
-    )
-    .sort((a, b) => b.length - a.length);
-  for (const value of personal) out = removeValue(out, value.trim());
+  const personal = [
+    ...new Set(
+      (options.personal ?? [])
+        .filter((value) => typeof value === "string")
+        .map((value) => value.trim())
+        .filter(
+          (value) => value.length >= 2 && !NOT_A_NAME.has(value.toLowerCase()),
+        ),
+    ),
+  ].sort((a, b) => b.length - a.length);
+  out = removeValues(out, personal);
   return out
     .replace(SECRET_PAIR, "$1$2[redacted]")
     .replace(QUERY_VALUE, "$1$2=…")
@@ -272,7 +341,9 @@ export function redactForReport(
     .replace(LONG_TOKEN, (match, before: string, run: string) =>
       isToken(run) ? `${before}[token]` : match,
     )
+    .replace(IPV4, "$1[ip]")
     .replace(AMOUNT_WITH_CURRENCY, "[amount]")
+    .replace(AMOUNT_AFTER_MONEY_WORD, "$1$2[amount]")
     .replace(GROUPED_NUMBER, "[amount]")
     .replace(TWO_DECIMALS, "[amount]")
     .replace(

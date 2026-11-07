@@ -30,7 +30,8 @@ Not for:
 
 ## Anatomy and sizes
 
-- Phone: full width less 16px each side, 16px above the phone dock: `bottom-[calc(var(--admin-dock-height,0px)+1rem)]`, the height the frame publishes on the window's root below 768px (#5707). The stack is drawn at the body, so a variable set only on the frame's own box would not reach it. Desktop (`lg`): 420px wide, 80px from the top under the frame's top bar, 24px from the right; the dock is 0 there and the toasts stack from the top.
+- Phone: full width less 16px each side, 16px above the phone dock: the box sits at `bottom-[var(--admin-dock-height,0px)]`, the height the frame publishes on the window's root below 768px (#5707), and the toasts sit in its 16px padding. The stack is drawn at the body, so a variable set only on the frame's own box would not reach it. Desktop (`lg`): 420px wide, 80px from the top under the frame's top bar, 24px from the right; the dock is 0 there and the toasts stack from the top.
+- The box is never taller than the room above the dock (`max-h-[calc(100dvh-var(--admin-dock-height,0px)-2rem)]`) and scrolls inside (`overflow-y-auto`), so on a landscape phone (844 × 390), with three decision toasts, or with a "Report this problem" panel open, Close and Copy for AI stay reachable. The padding leaves the toasts' shadow room in the scroller, and the box still lets the pointer through around them.
 - Each toast is the Toast card's box: `surface`, 1px `line`, `radius-xl`, `shadow-dialog`, padding 14px 10px 14px 16px, and a 36px Close message button (the kit's action and close size, checklist rule 8).
 - Info: the 20px `accent` tick. A wait: the 20px `notice-ink` clock. A failure: its subject in `caption` medium `ink-muted`, then its title in `body` bold `danger`, a refusal's in `ink-muted`.
 - No motion. Light and dark values both reach 4.5:1.
@@ -38,6 +39,7 @@ Not for:
 ## Keyboard and screen readers
 
 - Two live regions are always in the page, drawn at the body: an alert for failures that need a decision, and a polite status for info toasts and waits. Both are `aria-atomic="false"`, so a new toast is read alone, not with every toast already there.
+- A toast's "Report this problem" is `aria-live="off"` inside the region, and says its outcome in a status outside both regions, so its panel is never read as an alert.
 - No toast ever takes focus.
 - Focus never falls to the body (#5710 round 3): when a toast closes or is replaced while focus is inside it (a button pressed, a wait that retried on its own, the page's own change), focus moves to the same toast's Close message if it is still there, else the next toast's (the one before when it was the last), else the page's main panel, focusable for that one move. Focus the page's handler moved itself stays put.
 

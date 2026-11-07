@@ -655,8 +655,14 @@ export function describeError(
   }
 }
 
-/** A correlation id's shape: letters, digits and `._:-`, 6 to 128 long. */
-const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{5,127}$/;
+/**
+ * A correlation id's shape, narrow on purpose because the report prints it
+ * unredacted: a UUID (what E2's server sends), or `req_` and 16 to 52
+ * characters of base32 (A to Z and 2 to 7). Neither fits a phone, an
+ * ObjectId or a name, which the old "any letters and digits" shape let through.
+ */
+const REQUEST_ID =
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|req_[a-z2-7]{16,52})$/i;
 
 export type ErrorFacts = {
   /** The HTTP status, or null when no answer came. */

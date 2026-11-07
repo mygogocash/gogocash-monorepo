@@ -12,6 +12,7 @@ import {
   designMixLabel,
   knownBuildSha,
   loadBuildSha,
+  readReportEnvironment,
   resetBuildShaForTests,
   type ReportEnvironment,
 } from "./problemReport";
@@ -62,6 +63,7 @@ function env(overrides: Partial<ReportEnvironment> = {}): ReportEnvironment {
       { at: NOW - 3000, message: "TypeError: x is undefined", count: 2 },
     ],
     personal: [],
+    failingCall: null,
     ...overrides,
   };
 }
@@ -73,7 +75,7 @@ const conflict = {
     message: "Someone else saved this brand.",
     code: "OFFER_CHANGED",
   },
-  headers: { "x-request-id": "req_01HZX3K9Q2" },
+  headers: { "x-request-id": "req_hzx3k7q2mnbv4wtp" },
 };
 
 afterEach(() => {
@@ -85,23 +87,34 @@ describe("buildProblemReport", () => {
   it("writes every field the card lists, in Markdown, and says nothing was sent", () => {
     const report = buildProblemReport(
       { error: conflict, op: "write", subject: "Brand save" },
-      env(),
+      env({
+        failingCall: {
+          at: NOW - 1000,
+          method: "PATCH",
+          route: "/admin/brands/:id",
+          status: 409,
+          outcome: null,
+          durationMs: 240,
+        },
+      }),
     );
     expect(report.text).toBe(
       [
         "## GoGoCash admin problem report",
         "",
-        "Personal data is removed (names, emails, phones, member and user ids, tokens, cookies, amounts and query values). This report was only copied: nothing was sent.",
+        "Personal data is removed (names the admin pages mark, emails, phones, member and user ids, tokens, cookies, amounts and query values). This report was only copied: nothing was sent.",
         "",
         "### The error",
         "- What failed: Brand save",
         "- Action: write",
         "- Case: conflict",
         "- Words shown: Someone changed it since you opened it.",
+        "- Details shown: Someone else saved this brand.",
         "- Support code: HTTP 409 · OFFER_CHANGED",
         "- HTTP status: 409",
         "- API error code: OFFER_CHANGED",
-        "- Request id: req_01HZX3K9Q2",
+        "- Request id: req_hzx3k7q2mnbv4wtp",
+        "- The failing call: 15:04:04 PATCH /admin/brands/:id → 409 in 240 ms",
         "",
         "### Where and when",
         "- Page: /brands/:id?tab=…&q=…",
@@ -130,7 +143,7 @@ describe("buildProblemReport", () => {
       route: "/brands/:id?tab=…&q=…",
       status: 409,
       errorCode: "OFFER_CHANGED",
-      requestId: "req_01HZX3K9Q2",
+      requestId: "req_hzx3k7q2mnbv4wtp",
     });
   });
 
@@ -258,6 +271,62 @@ describe("buildProblemReport", () => {
     expect(text).toContain("5. 15:04:04 Error g");
   });
 
+  it("names the server's words the line showed under its title", () => {
+    const { text } = buildProblemReport(
+      {
+        error: {
+          status: 400,
+          data: {
+            statusCode: 400,
+            message: ["email must be an email", "somchai@example.com is taken"],
+          },
+          headers: {},
+        },
+      },
+      env(),
+    );
+    expect(text).toContain(
+      "- Words shown: Not done: the server did not accept what was sent.",
+    );
+    expect(text).toMatch(/- Details shown: email must be an email.*\[email\]/);
+    expect(text).not.toContain("somchai");
+    // A case with no details writes no line for them.
+    const refused = buildProblemReport(
+      {
+        error: {
+          status: 403,
+          data: { message: "Only head office." },
+          headers: {},
+        },
+      },
+      env(),
+    );
+    expect(refused.text).not.toContain("- Details shown:");
+  });
+
+  it("writes the failing call only when the log tagged one, redacted", () => {
+    const tagged = buildProblemReport(
+      { error: conflict },
+      env({
+        failingCall: {
+          at: NOW,
+          method: "GET",
+          route: "/admin/lookup/somchai?phone=0812345678",
+          status: null,
+          outcome: "timed out",
+          durationMs: 30000,
+        },
+        personal: ["Somchai"],
+      }),
+    );
+    expect(tagged.text).toContain(
+      "- The failing call: 15:04:05 GET /admin/lookup/[personal]?phone=… → no answer (timed out) after 30000 ms",
+    );
+    expect(buildProblemReport({ error: conflict }, env()).text).not.toContain(
+      "- The failing call:",
+    );
+  });
+
   it("keeps a request id only when it has the shape of one", () => {
     const report = buildProblemReport(
       {
@@ -274,6 +343,60 @@ describe("buildProblemReport", () => {
     );
     expect(report.text).not.toContain("somchai");
   });
+
+  it("refuses a request id that could be a phone, an ObjectId or a name: a UUID or req_ and base32 only", () => {
+    const idOf = (value: string) =>
+      errorFacts({ status: 500, data: {}, headers: { "x-request-id": value } })
+        .requestId;
+    for (const refused of [
+      "0812345678",
+      "66f1c2a9e4b07d3a1c5e8f20",
+      "somchai.jaidee",
+      "req_0812345678",
+      "req_01HZX3K9Q2",
+      "edge-7f3a9c21",
+    ]) {
+      expect(idOf(refused)).toBeNull();
+    }
+    for (const kept of [
+      "3f9c2a1e-7b4d-4e8a-9c6f-1d2e3b4a5c6d",
+      "req_hzx3k7q2mnbv4wtp",
+    ]) {
+      expect(idOf(kept)).toBe(kept);
+    }
+  });
+});
+
+describe("readReportEnvironment", () => {
+  it("removes the admin's own name word by word, but never a role or route word", () => {
+    const environment = readReportEnvironment({
+      role: "superadmin",
+      scopeKind: "hq",
+      ownValues: [
+        "Kunanon Admin",
+        "kunanon@gogocash.co",
+        "665f0c0ffee0000000000c01",
+      ],
+    });
+    const { text } = buildProblemReport(
+      { error: conflict },
+      {
+        ...environment,
+        now: NOW,
+        calls: [],
+        consoleErrors: [
+          {
+            at: NOW,
+            message: "Hello Kunanon, save failed on /admin/brands as Admin",
+            count: 1,
+          },
+        ],
+      },
+    );
+    expect(text).toContain(
+      "1. 15:04:05 Hello [personal], save failed on /admin/brands as Admin",
+    );
+  });
 });
 
 describe("errorFacts", () => {
@@ -281,7 +404,7 @@ describe("errorFacts", () => {
     expect(errorFacts(conflict)).toEqual({
       status: 409,
       code: "OFFER_CHANGED",
-      requestId: "req_01HZX3K9Q2",
+      requestId: "req_hzx3k7q2mnbv4wtp",
     });
   });
 
@@ -291,13 +414,15 @@ describe("errorFacts", () => {
       status: 502,
       statusText: "",
       data: "<html>Bad gateway</html>",
-      headers: new AxiosHeaders({ "X-Request-Id": "edge-7f3a9c21" }),
+      headers: new AxiosHeaders({
+        "X-Request-Id": "3F9C2A1E-7B4D-4E8A-9C6F-1D2E3B4A5C6D",
+      }),
       config: { headers: new AxiosHeaders() },
     };
     expect(errorFacts(error)).toEqual({
       status: 502,
       code: null,
-      requestId: "edge-7f3a9c21",
+      requestId: "3F9C2A1E-7B4D-4E8A-9C6F-1D2E3B4A5C6D",
     });
   });
 

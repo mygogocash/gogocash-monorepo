@@ -24,12 +24,14 @@ export function problemLogWanted(): boolean {
  *   template, status (or why no answer came) and duration. Never a body, a
  *   header, a query value or a raw id;
  * - the last console errors (and uncaught errors and unhandled rejections):
- *   the first line of each, at most 200 characters, with anything that is not
- *   a string, a number or an Error kept as `[object]`.
+ *   the first line of each, redacted whole and then cut to at most 200
+ *   characters at a word, with anything that is not a string, a number or an
+ *   Error kept as `[object]`.
  *
  * Both are redacted as they are kept (`redactForReport`, with the values the
- * page marks as personal at that moment), so a member's name never sits in
- * the log after the admin leaves the member's page.
+ * page marks as personal at that moment), and the report redacts them again
+ * with the values marked when it is copied. A name the page marked at either
+ * moment is removed; a name no page marked is not (names have no shape).
  */
 
 export type LoggedCall = {
@@ -58,6 +60,17 @@ export type LoggedConsoleError = {
 /** Kept per log; the report shows the last 5. */
 const MAX_KEPT = 20;
 const MAX_MESSAGE = 200;
+/** Of a longer first line, only this much is redacted, which bounds the work. */
+const MAX_READ = 1000;
+/**
+ * Marks where a line longer than `MAX_READ` was cut before redaction. A
+ * private-use character: no pattern matches it, so it survives the redaction
+ * unless a match swallowed it (a credential header, a URL or a query value),
+ * and then the part before it was removed with that match.
+ */
+const READ_CUT = "\uE000";
+/** Text this close before the read cut may be a value cut in half: it is dropped. */
+const READ_CUT_MARGIN = 64;
 const METHODS = new Set([
   "GET",
   "POST",
@@ -71,6 +84,8 @@ const METHODS = new Set([
 const calls: LoggedCall[] = [];
 const consoleErrors: LoggedConsoleError[] = [];
 const startedAt = new WeakMap<object, number>();
+/** Each kept call by the axios config that made it (`loggedCallFor`). */
+let callByConfig = new WeakMap<object, LoggedCall>();
 const attached = new WeakSet<object>();
 /** Once per tab: a second install would keep every message twice. */
 let consoleLogInstalled = false;
@@ -126,7 +141,7 @@ function recordCall(
     uri = typeof config.url === "string" ? config.url : "";
   }
   const answered = isHttpStatus(status);
-  keep(calls, {
+  const entry: LoggedCall = {
     at: Date.now(),
     method: methodOf(config.method),
     route: redactForReport(routeTemplate(uri), {
@@ -136,7 +151,22 @@ function recordCall(
     outcome: answered ? null : outcomeOf(error),
     durationMs:
       started === undefined ? null : Math.max(0, Math.round(clock() - started)),
-  });
+  };
+  keep(calls, entry);
+  callByConfig.set(config, entry);
+}
+
+/**
+ * The call that failed with `error`, when the log kept it: read from the
+ * axios config on the error (an AxiosError) or on the answer the shared
+ * client rejects with (an AxiosResponse). Null for an error that carries no
+ * config, such as the client's own "Request timed out." Error.
+ */
+export function loggedCallFor(error: unknown): LoggedCall | null {
+  const config = isObject(error) ? error.config : undefined;
+  if (!isObject(config)) return null;
+  const entry = callByConfig.get(config);
+  return entry ? { ...entry } : null;
 }
 
 /**
@@ -203,13 +233,53 @@ function partWords(part: unknown): string {
   return "[object]";
 }
 
+/**
+ * At most `max` characters, cut after a whole word and ended with `…`: a name
+ * marked only when the report is copied is removed as a whole word, so a word
+ * cut in half would stay. A run with no space in reach is cut where it is.
+ */
+function cutAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max - 1);
+  const atWord = /\s/.test(text.charAt(max - 1))
+    ? head
+    : head.replace(/\S+$/, "");
+  return `${(atWord.trim() ? atWord : head).trimEnd()}…`;
+}
+
+/**
+ * A console line as it is kept: redacted whole, then cut. A line longer than
+ * `MAX_READ` is redacted up to there, and when the redaction shrinks what
+ * comes before that cut into reach of the kept 200 characters, the text just
+ * before the cut is dropped too, since a value cut there matches no pattern.
+ */
+function keptMessage(line: string): string {
+  const personal = personalValuesOnPage();
+  if (line.length <= MAX_READ) {
+    return cutAtWord(redactForReport(line, { personal }), MAX_MESSAGE);
+  }
+  const redacted = redactForReport(`${line.slice(0, MAX_READ)}${READ_CUT}`, {
+    personal,
+  });
+  const cut = redacted.indexOf(READ_CUT);
+  const safe =
+    cut === -1
+      ? redacted
+      : redacted.slice(
+          0,
+          cut < MAX_MESSAGE + READ_CUT_MARGIN
+            ? Math.max(0, cut - READ_CUT_MARGIN)
+            : cut,
+        );
+  const kept = safe.replace(/\S*$/, "").trimEnd();
+  return cutAtWord(kept ? `${kept} …` : "…", MAX_MESSAGE);
+}
+
 function recordConsoleError(parts: readonly unknown[]) {
   const firstLine =
     parts.map(partWords).join(" ").split(/\r?\n/, 1)[0]?.trim() ?? "";
   if (!firstLine) return;
-  const message = redactForReport(firstLine.slice(0, MAX_MESSAGE), {
-    personal: personalValuesOnPage(),
-  });
+  const message = keptMessage(firstLine);
   const last = consoleErrors.at(-1);
   if (last && last.message === message) {
     last.count += 1;
@@ -271,4 +341,5 @@ export function recentConsoleErrors(limit = 5): LoggedConsoleError[] {
 export function clearProblemLog(): void {
   calls.length = 0;
   consoleErrors.length = 0;
+  callByConfig = new WeakMap();
 }

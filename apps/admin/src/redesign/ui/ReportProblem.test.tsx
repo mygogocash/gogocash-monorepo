@@ -25,6 +25,8 @@ import {
   installConsoleErrorLog,
 } from "@/lib/diagnostics/problemLog";
 
+import DetailPanel from "./DetailPanel";
+import Dialog from "./Dialog";
 import ErrorLine from "./ErrorLine";
 import { resetBuildShaForTests } from "./problemReport";
 import ReportProblem from "./ReportProblem";
@@ -154,6 +156,8 @@ describe("Report this problem on the error line", () => {
     render(<ErrorLine error={conflict} onReload={() => {}} />);
     const toggle = screen.getByRole("button", { name: "Report this problem" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // A text button whose target is 36px high, like the kit's boxed controls.
+    expect(toggle).toHaveClass("min-h-9");
     expect(screen.queryByRole("button", { name: "Copy for AI" })).toBeNull();
 
     await act(async () => {
@@ -217,10 +221,15 @@ describe("Report this problem on the error line", () => {
     expect(
       screen.getByText("Could not copy. Select the report below and copy it."),
     ).toHaveAttribute("role", "status");
-    const box = screen.getByRole("textbox", { name: "Problem report" });
+    const box = screen.getByRole("textbox", {
+      name: "Problem report",
+    }) as HTMLTextAreaElement;
     expect(box).toHaveAttribute("readonly");
-    expect((box as HTMLTextAreaElement).value).toContain("- Case: conflict");
+    expect(box.value).toContain("- Case: conflict");
     expect(document.activeElement).toBe(box);
+    // Focused and selected: one Ctrl+C copies the whole report.
+    expect(box.selectionStart).toBe(0);
+    expect(box.selectionEnd).toBe(box.value.length);
   });
 
   it("closes on Escape and gives focus back to the toggle", async () => {
@@ -235,6 +244,99 @@ describe("Report this problem on the error line", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: "Copy for AI" })).toBeNull();
     expect(document.activeElement).toBe(toggle);
+  });
+
+  it("inside a Dialog, Escape in the open panel closes only the panel; with the panel closed it closes the dialog", async () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog title="Edit brand" closeLabel="Close" onClose={onClose}>
+        <ErrorLine error={conflict} />
+      </Dialog>,
+    );
+    const toggle = screen.getByRole("button", { name: "Report this problem" });
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    const copy = screen.getByRole("button", { name: "Copy for AI" });
+    copy.focus();
+    fireEvent.keyDown(copy, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(toggle);
+
+    // The panel is shut, so the next Escape is the dialog's.
+    fireEvent.keyDown(toggle, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("inside a DetailPanel, Escape in the open panel closes only the panel; with the panel closed it closes the side panel", async () => {
+    const onClose = vi.fn();
+    render(
+      <DetailPanel open title="Member" onClose={onClose}>
+        <ErrorLine error={conflict} />
+      </DetailPanel>,
+    );
+    const toggle = screen.getByRole("button", { name: "Report this problem" });
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    const copy = screen.getByRole("button", { name: "Copy for AI" });
+    copy.focus();
+    fireEvent.keyDown(copy, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(toggle);
+
+    fireEvent.keyDown(toggle, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists the calls as they were when the error came, so later refetches do not push the failing call out", async () => {
+    const failing = axios.create({
+      baseURL: "/api/backend",
+      adapter: (async (config) => {
+        throw new AxiosError(
+          "Request failed",
+          "ERR_BAD_REQUEST",
+          config,
+          {},
+          {
+            data: {},
+            status: 409,
+            statusText: "",
+            headers: {},
+            config,
+          },
+        );
+      }) as AxiosAdapter,
+    });
+    attachCallLog(failing);
+    const error = await failing
+      .patch("/admin/brands/66f1c2a9e4b07d3a1c5e8f20")
+      .catch((rejected: unknown) => rejected);
+    render(<ErrorLine error={error} />);
+
+    const refetch = axios.create({
+      baseURL: "/api/backend",
+      adapter: (async (config) => ({
+        data: {},
+        status: 200,
+        statusText: "",
+        headers: {},
+        config,
+      })) as AxiosAdapter,
+    });
+    attachCallLog(refetch);
+    for (let i = 0; i < 6; i += 1) await refetch.get("/admin/brands");
+
+    await openAndCopy();
+    const text = copiedText();
+    expect(text).toMatch(
+      /- The failing call: \S+ PATCH \/admin\/brands\/:id → 409/,
+    );
+    expect(text).toMatch(
+      /### Last 1 API calls \(oldest first\)\n1\. \S+ PATCH \/admin\/brands\/:id → 409/,
+    );
   });
 
   it("forgets 'Copied' when a new error arrives in the same place (a toast replaced under its id)", async () => {
@@ -307,6 +409,79 @@ describe("Report this problem on a toast", () => {
     expect(text).toContain("- Action: read");
     expect(text).toContain("- Case: server");
     expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it("keeps the panel out of the stack's live regions and says the outcome in a status of its own, outside them", async () => {
+    stubBrowser("refused");
+    const toasts: StackToast[] = [
+      {
+        id: "save",
+        tone: "error",
+        subject: "Brand save",
+        error: conflict,
+        op: "write",
+      },
+    ];
+    render(<ToastStack toasts={toasts} onDismiss={() => {}} />);
+    const toast = document.querySelector<HTMLElement>("[data-toast]");
+    await openAndCopy(toast as HTMLElement);
+    // The panel (its caption, the outcome and the 40-line report) is never
+    // read as part of the alert.
+    const alert = screen.getByRole("alert");
+    const panelRoot = within(alert)
+      .getByRole("button", { name: "Report this problem" })
+      .closest("[aria-live]");
+    expect(panelRoot).toHaveAttribute("aria-live", "off");
+    expect(alert.querySelector('[role="status"]')).toBeNull();
+    expect(alert.querySelector('[role="alert"]')).toBeNull();
+    // The outcome is said once, in a status outside every live region.
+    const outcome = screen
+      .getAllByRole("status")
+      .find((node) =>
+        node.textContent?.includes(
+          "Could not copy. Select the report below and copy it.",
+        ),
+      );
+    expect(outcome).toBeDefined();
+    expect(outcome?.closest('[role="alert"]')).toBeNull();
+    expect(outcome?.parentElement?.closest('[role="status"]')).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("textbox", { name: "Problem report" }),
+    );
+  });
+});
+
+describe("Report this problem on a wait line", () => {
+  it("is not nested in the line's status region: the outcome is said outside it", async () => {
+    // Focus stays on a control, so the wait goes into the status region.
+    const { rerender } = render(<button type="button">Save</button>);
+    screen.getByRole("button", { name: "Save" }).focus();
+    rerender(
+      <>
+        <button type="button">Save</button>
+        <ErrorLine
+          error={{ status: 429, data: {}, headers: { "retry-after": "20" } }}
+          onRetry={() => {}}
+        />
+      </>,
+    );
+    await openAndCopy();
+    const region = screen
+      .getAllByRole("status")
+      .find((node) => node.textContent?.includes("Report this problem"));
+    expect(region).toBeDefined();
+    expect(region?.querySelector('[role="status"]')).toBeNull();
+    const panelRoot = within(region as HTMLElement)
+      .getByRole("button", { name: "Report this problem" })
+      .closest("[aria-live]");
+    expect(panelRoot).toHaveAttribute("aria-live", "off");
+    const outcome = screen
+      .getAllByRole("status")
+      .find(
+        (node) => node.textContent === "Copied. Paste it into your AI chat.",
+      );
+    expect(outcome).toBeDefined();
+    expect(region).not.toContainElement(outcome as HTMLElement);
   });
 });
 

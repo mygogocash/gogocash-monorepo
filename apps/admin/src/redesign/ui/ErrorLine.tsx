@@ -3,6 +3,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -17,6 +18,7 @@ import KeepFocus from "./KeepFocus";
 import Notice from "./Notice";
 import RefusalLine from "./RefusalLine";
 import ReportProblem from "./ReportProblem";
+import { ReportOutcomeSlot } from "./reportOutcomeSlot";
 import {
   describeError,
   type DescribeOptions,
@@ -562,6 +564,8 @@ export default function ErrorLine({
   // the box that holds the line counts as lost too, which only the line's own
   // element (its status region) can tell.
   const regionRef = useRef<HTMLDivElement>(null);
+  const [outcomeSlot, setOutcomeSlot] = useState<HTMLElement | null>(null);
+  const outcomes = useMemo(() => ({ slot: outcomeSlot }), [outcomeSlot]);
   useLayoutEffect(() => {
     if (!waits || placed) return;
     const lost = focusIsLost(regionRef.current);
@@ -594,8 +598,14 @@ export default function ErrorLine({
         role="status"
         className={waitLine && !focus ? undefined : "sr-only"}
       >
-        {focus ? null : waitLine}
+        <ReportOutcomeSlot.Provider value={outcomes}>
+          {focus ? null : waitLine}
+        </ReportOutcomeSlot.Provider>
       </div>
+      {/* Outside the status: where the wait line's "Report this problem" says its outcome. */}
+      {waitLine && !focus ? (
+        <div ref={setOutcomeSlot} className="sr-only" />
+      ) : null}
       {shown && !waits ? (
         <DecisionLine
           key={key}

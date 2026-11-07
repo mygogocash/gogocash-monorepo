@@ -6,6 +6,7 @@ import {
 } from "@/config/adminDesignMix";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import {
+  loggedCallFor,
   recentCalls,
   recentConsoleErrors,
   type LoggedCall,
@@ -32,20 +33,22 @@ import {
  * so E7's Send to Super Admin sends the very same report.
  *
  * Fields (the card's list): what failed (a toast's subject), the action, the
- * error case and the words shown, the support code, the HTTP status and the
- * API's error code, the request id, the page's route template, the time in
- * Bangkok, the admin build, the admin's role and scope kind, the design mix,
- * the API mode, the browser, the viewport and theme, the last 5 API calls
- * (method, route template, status and duration only) and the last console
- * errors.
+ * error case, the words and details shown (the server's own words, when the
+ * line showed them), the support code, the HTTP status and the API's error
+ * code, the request id, the failing call when the log tagged it, the page's
+ * route template, the time in Bangkok, the admin build, the admin's role and
+ * scope kind, the design mix, the API mode, the browser, the viewport and
+ * theme, the last 5 API calls as they were when the error came (method,
+ * route template, status and duration only) and the last console errors.
  *
- * Never in it: names, emails, phones, member or user ids, amounts, tokens,
- * cookies, request bodies or query values. Every free-text value passes
- * through `redactForReport` with the values the page marks as personal
- * (`data-personal`) and the admin's own name, email and id; the rest are
- * numbers, the kit's case names, the time and a build sha checked by shape.
- * The request id is kept as the server sent it, only when it has the shape of
- * one (`errorFacts`).
+ * Every free-text value passes through `redactForReport`, which removes
+ * shaped data (emails, phones, ids, tokens, amounts, query values), every
+ * value the page marks as personal (`data-personal`) and the admin's own
+ * name (word by word), email and id. A name no page marked has no shape, so
+ * it is not removed (#5710 E5 marks the rest). The other fields are numbers,
+ * the kit's case names, the time and a build sha checked by shape. The
+ * request id is kept as the server sent it, only when it is a UUID or
+ * `req_` and base32 (`errorFacts`), shapes no phone, id or name fits.
  */
 
 export type ReportEnvironment = {
@@ -65,8 +68,10 @@ export type ReportEnvironment = {
   userAgent: string | null;
   viewport: { width: number; height: number } | null;
   theme: "light" | "dark";
-  /** Oldest first, at most 5 are written. */
+  /** Oldest first, at most 5 are written: the calls as they were when the error came. */
   calls: readonly LoggedCall[];
+  /** The call that failed with this error (`loggedCallFor`); null when the log did not tag one. */
+  failingCall: LoggedCall | null;
   /** Oldest first, at most 5 are written. */
   consoleErrors: readonly LoggedConsoleError[];
   /** Values to remove wherever they appear (`RedactOptions.personal`). */
@@ -203,7 +208,7 @@ export function buildProblemReport(
   const lines: string[] = [
     "## GoGoCash admin problem report",
     "",
-    "Personal data is removed (names, emails, phones, member and user ids, tokens, cookies, amounts and query values). This report was only copied: nothing was sent.",
+    "Personal data is removed (names the admin pages mark, emails, phones, member and user ids, tokens, cookies, amounts and query values). This report was only copied: nothing was sent.",
     "",
     "### The error",
   ];
@@ -214,10 +219,20 @@ export function buildProblemReport(
     `- Action: ${op}`,
     `- Case: ${shown.kind}`,
     `- Words shown: ${clean(shown.title)}`,
+  );
+  if (shown.detail?.trim()) {
+    lines.push(`- Details shown: ${clean(shown.detail.trim())}`);
+  }
+  lines.push(
     `- Support code: ${clean(shown.code)}`,
     `- HTTP status: ${facts.status ?? "none (no answer came back)"}`,
     `- API error code: ${errorCode ?? "none"}`,
     `- Request id: ${facts.requestId ?? "none (the answer carried no x-request-id)"}`,
+  );
+  if (env.failingCall) {
+    lines.push(`- The failing call: ${callLine(env.failingCall, clean)}`);
+  }
+  lines.push(
     "",
     "### Where and when",
     `- Page: ${route}`,
@@ -274,8 +289,19 @@ export type ReportAdmin = {
   ownValues: ReadonlyArray<string | null | undefined>;
 };
 
+/** What the reporter saw when the error came, so later calls do not crowd it out. */
+export type ReportSeen = {
+  /** The error the report is for: its failing call is looked up in the log. */
+  error?: unknown;
+  /** The last calls as they were when the error came; the log's last calls now when not given. */
+  calls?: readonly LoggedCall[];
+};
+
 /** The browser facts for a report, read now. */
-export function readReportEnvironment(admin: ReportAdmin): ReportEnvironment {
+export function readReportEnvironment(
+  admin: ReportAdmin,
+  seen: ReportSeen = {},
+): ReportEnvironment {
   const browser = typeof window === "undefined" ? null : window;
   const nav = (globalThis as { navigator?: { userAgent?: unknown } }).navigator;
   return {
@@ -299,14 +325,13 @@ export function readReportEnvironment(admin: ReportAdmin): ReportEnvironment {
       document.documentElement.classList.contains("dark")
         ? "dark"
         : "light",
-    calls: recentCalls(MAX_LISTED),
+    calls: (seen.calls ?? recentCalls(MAX_LISTED)).slice(-MAX_LISTED),
+    failingCall: loggedCallFor(seen.error),
     consoleErrors: recentConsoleErrors(MAX_LISTED),
-    // The admin's own values whole only: a word of an admin's name ("Admin")
-    // would wipe route words out of every line.
-    personal: [
-      ...personalValuesOnPage(),
-      ...personalValues(admin.ownValues, { words: false }),
-    ],
+    // The admin's own name word by word too ("Hello Kunanon"): a word that
+    // names a role or a route ("Admin") is never removed (`NOT_A_NAME` in
+    // `redact.ts`), so route words stay.
+    personal: [...personalValuesOnPage(), ...personalValues(admin.ownValues)],
   };
 }
 

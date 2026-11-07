@@ -9,7 +9,9 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
+import { createPortal } from "react-dom";
 
+import { recentCalls } from "@/lib/diagnostics/problemLog";
 import { resolveAccessFromSession } from "@/lib/rbac/geoScope";
 
 import Button from "./Button";
@@ -20,6 +22,7 @@ import {
   readReportEnvironment,
   type ReportAdmin,
 } from "./problemReport";
+import { ReportOutcomeSlot } from "./reportOutcomeSlot";
 
 type CopyState = "idle" | "copied" | "failed";
 
@@ -65,10 +68,17 @@ const STATUS_WORDS: Record<CopyState, string> = {
  * - The toggle is a text button with a 36px target; the panel opens under it
  *   in the flow, so it fits a phone-width toast and a dialog alike.
  * - The outcome is said in a status that is on the panel from when it opens.
- *   When the browser refuses the clipboard, the report is shown in a
- *   read-only box, focused and selected, to copy by hand.
- * - Escape closes the panel and puts focus back on the toggle.
+ *   Inside a live region (a toast, a wait line), the part is
+ *   `aria-live="off"` and the status sits outside the region
+ *   (`ReportOutcomeSlot`), so nothing of the panel is read as an alert and
+ *   no status nests in one. When the browser refuses the clipboard, the
+ *   report is shown in a read-only box, focused and selected, to copy by hand.
+ * - Escape closes the panel and puts focus back on the toggle, inside a
+ *   `Dialog` too (`data-owns-escape` while open); the next Escape is the
+ *   dialog's or the side panel's.
  * - A new error on the same line forgets "Copied".
+ * - The report lists the API calls as they were when this error came, so the
+ *   refetches that follow a failed write never push the failing call out.
  */
 export default function ReportProblem({
   error,
@@ -77,10 +87,19 @@ export default function ReportProblem({
   subject,
 }: ReportProblemProps) {
   const admin = useReportAdmin();
+  const region = useContext(ReportOutcomeSlot);
   const panelId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const reportRef = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
+  // The calls as they were when this error arrived (the failing call is the
+  // newest of them), read again only for a new error: React's "adjust state
+  // when a prop changes" pattern, so no effect paints the old list first.
+  const [atError, setAtError] = useState(() => ({
+    error,
+    calls: recentCalls(),
+  }));
+  if (atError.error !== error) setAtError({ error, calls: recentCalls() });
   const [copy, setCopy] = useState<{
     error: unknown;
     state: CopyState;
@@ -104,7 +123,7 @@ export default function ReportProblem({
   const copyForAi = async () => {
     const { text } = buildProblemReport(
       { error, shown, op, subject },
-      readReportEnvironment(admin),
+      readReportEnvironment(admin, { error, calls: atError.calls }),
     );
     try {
       if (!navigator.clipboard?.writeText) throw new Error("No clipboard");
@@ -123,10 +142,15 @@ export default function ReportProblem({
     toggleRef.current?.focus();
   };
 
+  const outcome = STATUS_WORDS[current.state];
+  const outcomeClass = "text-ggc-caption text-ggc-ink m-0";
+
   return (
     <div
       className="flex w-full min-w-0 flex-col items-start gap-1"
       onKeyDown={onKeyDown}
+      aria-live={region ? "off" : undefined}
+      data-owns-escape={open ? "" : undefined}
     >
       <Button
         ref={toggleRef}
@@ -155,9 +179,16 @@ export default function ReportProblem({
             Copies a report for an AI to read, with personal data removed.
             Nothing is sent.
           </p>
-          <p role="status" className="text-ggc-caption text-ggc-ink m-0">
-            {STATUS_WORDS[current.state]}
-          </p>
+          {region ? (
+            // Shown here, said once by the status in the region's slot.
+            <p aria-hidden="true" className={outcomeClass}>
+              {outcome}
+            </p>
+          ) : (
+            <p role="status" className={outcomeClass}>
+              {outcome}
+            </p>
+          )}
           {current.state === "failed" ? (
             <textarea
               ref={reportRef}
@@ -170,6 +201,14 @@ export default function ReportProblem({
           ) : null}
         </div>
       ) : null}
+      {open && region?.slot
+        ? createPortal(
+            <p role="status" className="sr-only">
+              {outcome}
+            </p>,
+            region.slot,
+          )
+        : null}
     </div>
   );
 }

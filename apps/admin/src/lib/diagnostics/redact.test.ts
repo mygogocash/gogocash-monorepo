@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   PERSONAL_DATA_ATTRIBUTE,
+  personalValues,
   personalValuesOnPage,
   redactForReport,
   routeTemplate,
@@ -158,6 +159,43 @@ describe("redactForReport", () => {
     );
   });
 
+  it("removes 8-digit phones and a number glued to a word or an underscore", () => {
+    for (const [text, expected] of [
+      ["SG phone 91234567 failed", "SG phone [number] failed"],
+      ["Phone 9123 4567 taken", "Phone [number] taken"],
+      ["Call user_0812345678 now", "Call user_[number] now"],
+      ["tel0812345678", "tel[number]"],
+      ["member 12345678 frozen", "member [number] frozen"],
+    ]) {
+      expect(redactForReport(text)).toBe(expected);
+    }
+  });
+
+  it("removes an amount in baht words or after a money word, and a whole IP address", () => {
+    expect(redactForReport("Paid 1500 บาท to member")).toBe(
+      "Paid [amount] to member",
+    );
+    expect(redactForReport("Withdraw 500 for member")).toBe(
+      "Withdraw [amount] for member",
+    );
+    expect(redactForReport("balance: 75 left")).toBe("balance: [amount] left");
+    expect(redactForReport("IP 203.0.113.45 blocked")).toBe("IP [ip] blocked");
+  });
+
+  it("keeps the error number in a React or Next.js docs link, never its query values", () => {
+    expect(
+      redactForReport(
+        "Minified React error #418; visit https://react.dev/errors/418?args[]=Somchai for the full message",
+      ),
+    ).toBe(
+      "Minified React error #418; visit https://react.dev/errors/418?args[]=… for the full message",
+    );
+    // Any other host is still a route template.
+    expect(
+      redactForReport("GET https://api.gogocash.co/admin/errors/418"),
+    ).toBe("GET /admin/errors/:id");
+  });
+
   it("removes the values it is given (names the page marks), in any case and as whole words", () => {
     expect(
       redactForReport("Could not save SOMCHAI JAIDEE (somchai)", {
@@ -230,5 +268,38 @@ describe("personalValuesOnPage", () => {
   it("reads nothing when no element is marked", () => {
     document.body.innerHTML = "<p>Somchai Jaidee</p>";
     expect(personalValuesOnPage()).toEqual([]);
+  });
+
+  it("splits the words from the whole of a long value, so its last words are removed too", () => {
+    const address = `${"Long address line ".repeat(8)}Sukhumvit Soi Fifty Five Bangkok`;
+    expect(address.length).toBeGreaterThan(120);
+    const values = personalValues([address]);
+    expect(values).toEqual(
+      expect.arrayContaining(["Sukhumvit", "Fifty", "Five", "Bangkok"]),
+    );
+    expect(
+      redactForReport("Delivered to Sukhumvit Soi Fifty Five Bangkok", {
+        personal: values,
+      }),
+    ).toBe(
+      "Delivered to [personal] [personal] [personal] [personal] [personal]",
+    );
+  });
+
+  it("reads every marked row of a long list, so the last row's first name is still removed", () => {
+    const rows = Array.from({ length: 300 }, (_, i) => {
+      const n = String(i).padStart(3, "0");
+      return `<tr><td ${PERSONAL_DATA_ATTRIBUTE}>Longname${n} Familyname${n}</td><td ${PERSONAL_DATA_ATTRIBUTE}>member${n}@example.com</td></tr>`;
+    });
+    rows.push(
+      `<tr><td ${PERSONAL_DATA_ATTRIBUTE}>Nok Srisuk</td><td ${PERSONAL_DATA_ATTRIBUTE}>nok.s@example.com</td></tr>`,
+    );
+    document.body.innerHTML = `<table><tbody>${rows.join("")}</tbody></table>`;
+    const values = personalValuesOnPage();
+    expect(
+      redactForReport("Could not load Nok Srisuk's wallet (Longname000)", {
+        personal: values,
+      }),
+    ).toBe("Could not load [personal]'s wallet ([personal])");
   });
 });
