@@ -44,6 +44,7 @@ vi.mock("@/hooks/useRoles", () => ({
   }),
 }));
 
+import { FRAME_ICON_PATHS } from "../frame/frameIcons";
 import AccessDeniedPage from "./AccessDeniedPage";
 
 beforeEach(() => {
@@ -74,6 +75,20 @@ describe("1A · Access denied (page 82, #4334)", () => {
     expect(
       screen.getByText("A Super Admin can change your role."),
     ).toBeInTheDocument();
+  });
+
+  it("given the page > then its tile draws the lock, the picture board 1A draws (#5739 I2)", () => {
+    openFrom("/roles");
+    const heading = screen.getByRole("heading", {
+      level: 1,
+      name: "Access denied",
+    });
+    const tile = heading.parentElement?.querySelector(
+      'span[aria-hidden="true"]',
+    );
+    const paths = tile?.querySelectorAll("svg path") ?? [];
+    expect(paths).toHaveLength(1);
+    expect(paths[0].getAttribute("d")).toBe(FRAME_ICON_PATHS.lock);
   });
 
   it("given a page deeper than its menu item > then the menu page is named", () => {

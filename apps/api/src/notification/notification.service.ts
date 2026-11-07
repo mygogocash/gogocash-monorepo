@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { EmailService } from 'src/email/email.service';
+import { emailFailureKind } from 'src/email/email-delivery-error';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { User } from 'src/user/schemas/user.schema';
 import {
@@ -494,6 +495,7 @@ export class NotificationService {
       input.vars ?? {},
       locale,
     );
+    let providerMessageId: string;
     try {
       // Rendered after the ledger claim and inside this try: a render failure
       // resolves to `failed` (claim retained) like any transport failure, so
@@ -507,13 +509,39 @@ export class NotificationService {
         // follow the body rather than contradict it.
         locale: rendered.locale,
       });
-      const { providerMessageId } = await this.emailService.sendEmail({
+      ({ providerMessageId } = await this.emailService.sendEmail({
         to: recipient,
         subject: rendered.subject,
         html,
         text: rendered.text,
         tags: { event: input.event, category: definition.category },
-      });
+        // #5722 slice 1.3: the transport's retries carry one Resend
+        // idempotency key, derived from this occurrence's claim.
+        idempotencyKey,
+      }));
+    } catch (error) {
+      // The claim stays: re-sending a money notification is worse than losing
+      // one. `failed` rows are the operational signal for a manual replay, and
+      // `provider_error_kind` says what kind of failure it was (#5722 slice
+      // 1.3): the transport has already retried what was worth retrying.
+      // `network` and `provider_error` may still have been delivered; see
+      // `EmailProviderErrorKind` before replaying one.
+      const kind = emailFailureKind(error);
+      await this.deliveryModel.updateOne(
+        { idempotency_key: idempotencyKey },
+        { $set: { status: 'failed', provider_error_kind: kind } },
+      );
+      this.logger.error(
+        `Notification transport rejected event ${input.event} (${kind}).`,
+      );
+      return { status: 'failed' };
+    }
+
+    // Resend took the email. Recorded outside the send's try (#5722 review
+    // round 1): a failed write here must not become a `failed` row, the
+    // manual-replay signal, which would email the member twice. The row stays
+    // `claimed`, which nothing replays.
+    try {
       await this.deliveryModel.updateOne(
         { idempotency_key: idempotencyKey },
         {
@@ -524,18 +552,13 @@ export class NotificationService {
           },
         },
       );
-      return { status: 'sent' };
-    } catch {
-      // The claim stays: re-sending a money notification is worse than losing
-      // one. `failed` rows are the operational signal for a manual replay.
-      await this.deliveryModel.updateOne(
-        { idempotency_key: idempotencyKey },
-        { $set: { status: 'failed' } },
-      );
+    } catch (error) {
       this.logger.error(
-        `Notification transport rejected event ${input.event}.`,
+        `Notification sent but not recorded for event ${input.event}: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }; the row stays claimed.`,
       );
-      return { status: 'failed' };
     }
+    return { status: 'sent' };
   }
 }
