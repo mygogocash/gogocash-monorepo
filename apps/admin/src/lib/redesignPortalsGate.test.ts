@@ -39,6 +39,8 @@ const OWN_MODAL: Readonly<Record<string, string>> = {
   "ui/Dialog.tsx": "the kit's modal shell itself",
   // The frame's phone and tablet section sheets are the kit Dialog's sheet
   // placement; the old menu drawer that wrote its own is gone (#5707).
+  "ui/DetailPanelSheet.tsx":
+    "the kit side panel's full-screen sheet below 768px (#5707 S10): the same DetailPanel turns modal in place, with the page around it inert, and lets go from 768px, which the kit Dialog, mounted only while open, cannot do",
 };
 
 /**
@@ -242,7 +244,7 @@ function scan(
       }
     } else if (node.type === "CallExpression") {
       const callee = node.callee as Node;
-      const [first] = node.arguments as unknown[];
+      const [first, second] = node.arguments as unknown[];
       const name =
         callee.type === "Identifier"
           ? (callee.name as string)
@@ -256,6 +258,14 @@ function scan(
         spelled(first)?.toLowerCase() === "dialog"
       ) {
         found("native", node, 'createElement("dialog")');
+      }
+      // `aria-modal` written by script counts as one written in JSX (#5707 S10).
+      if (
+        name === "setAttribute" &&
+        spelled(first) === "aria-modal" &&
+        spelled(second) !== "false"
+      ) {
+        found("modal", node, 'setAttribute("aria-modal")');
       }
       if (name === "require") names(node, spelled(first), true);
       if (name === "mock" || name === "doMock") {
@@ -435,6 +445,8 @@ describe("no pop-up round the kit (#5457)", () => {
         "modal",
       "export const A = () => <div role='dialog' aria-modal />;": "modal",
       "export const A = (open: boolean) => <div aria-modal={open} />;": "modal",
+      'export const A = (el: HTMLElement) => el.setAttribute("aria-modal", "true");':
+        "modal",
     };
     for (const [source, kind] of Object.entries(seen)) {
       expect(kinds(source), source).toEqual([kind]);
@@ -453,6 +465,8 @@ describe("no pop-up round the kit (#5457)", () => {
       'export const A = () => <div role="dialog" aria-labelledby="t" />;',
       'export const A = () => <div role="dialog" aria-modal="false" />;',
       "export const A = () => <div aria-modal={false} />;",
+      'export const A = (el: HTMLElement) => el.setAttribute("aria-modal", "false");',
+      'export const A = (el: HTMLElement) => el.setAttribute("aria-label", "true");',
       'function confirm(reason: string) { return reason; }\nconfirm("x");',
       'const alert = (words: string) => words;\nalert("Saved");',
       "export function B(prompt: () => void) { prompt(); }",

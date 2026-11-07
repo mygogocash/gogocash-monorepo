@@ -15,7 +15,6 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { createPortal } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PHONE_WIDTH, stubViewportWidth } from "../testing/narrowViewport";
@@ -39,14 +38,11 @@ const TITLES: Record<string, string> = {
 function FramedList({
   openId: controlledId,
   lockedPart = false,
-  bodyPart = false,
 }: {
   /** Opens the panel from outside, with no press: a deep link. */
   openId?: string | null;
   /** A part of the page that is inert of its own accord. */
   lockedPart?: boolean;
-  /** A part drawn at the body, as a Dialog or a Toast is. */
-  bodyPart?: boolean;
 }) {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const openId = controlledId === undefined ? pickedId : controlledId;
@@ -87,16 +83,20 @@ function FramedList({
       <nav data-testid="dock">
         <button type="button">More</button>
       </nav>
-      {bodyPart
-        ? createPortal(
-            <div data-testid="body-part">
-              <button type="button">Undo</button>
-            </div>,
-            document.body,
-          )
-        : null}
     </div>
   );
+}
+
+/**
+ * A part drawn straight at the body, beside the page's root, as a Dialog or a
+ * Toast is. Removed after the test.
+ */
+function addBodyPart(): HTMLElement {
+  const part = document.createElement("div");
+  part.dataset.testid = "body-part";
+  part.innerHTML = '<button type="button">Undo</button>';
+  document.body.append(part);
+  return part;
 }
 
 const FOCUSABLE = "button, a[href], input, select, textarea, [tabindex]";
@@ -209,12 +209,17 @@ describe("DetailPanel below 768px: a full-screen sheet (#5707 S10)", () => {
   it("given a part drawn at the body (a dialog or a toast) > when the sheet is open > then it stays live", async () => {
     stubViewportWidth(PHONE_WIDTH);
     const user = userEvent.setup();
-    render(<FramedList bodyPart />);
+    const bodyPart = addBodyPart();
+    try {
+      render(<FramedList />);
 
-    await user.click(screen.getByRole("button", { name: "Review Shopee" }));
+      await user.click(screen.getByRole("button", { name: "Review Shopee" }));
 
-    expect(screen.getByTestId("body-part").closest("[inert]")).toBeNull();
-    expect(screen.getByTestId("frame").closest("[inert]")).toBeNull();
+      expect(bodyPart.closest("[inert]")).toBeNull();
+      expect(screen.getByTestId("frame").closest("[inert]")).toBeNull();
+    } finally {
+      bodyPart.remove();
+    }
   });
 
   it("given a part the page made inert itself > when the sheet closes > then it is still inert", async () => {
