@@ -405,7 +405,7 @@ export default function InventoryPage() {
     <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
       <PageHeader
         title="Inventory"
-        icon="box"
+        icon="layers"
         tile="accent"
         subtitle="Know how many of each product and size the store has, and add stock before it sells out."
         sample

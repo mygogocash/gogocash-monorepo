@@ -402,7 +402,7 @@ export default function StoreProductsPage() {
     <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
       <PageHeader
         title="Products"
-        icon="store"
+        icon="box"
         tile="accent"
         subtitle="Add and look after what the GoGoCash store sells: name, pictures, price, sizes and whether members can buy it."
         sample

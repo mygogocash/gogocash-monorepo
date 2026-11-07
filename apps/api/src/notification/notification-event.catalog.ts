@@ -76,6 +76,12 @@ export interface NotificationEventVars {
   readonly points?: string;
   readonly questName?: string;
   readonly reason?: string;
+  /**
+   * `security.*` only: when it happened, as an ISO-8601 instant (#5722). Like
+   * `dueAt`, an exception to "pre-formatted": each locale's copy shows it on
+   * the Bangkok clock in its own date format, so senders never write a time
+   * text or a zone label of their own.
+   */
   readonly occurredAt?: string;
   readonly detail?: string;
   /**

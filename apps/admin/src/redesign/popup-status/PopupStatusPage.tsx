@@ -207,7 +207,7 @@ export default function PopupStatusPage() {
     <div className="relative mx-auto flex w-full max-w-[1200px] flex-col gap-6">
       <PageHeader
         title="Pop-up status"
-        icon="bell"
+        icon="pulse"
         tile="violet"
         subtitle="See what members get today, and every pop-up or banner place that is not showing — with the reason and a way to fix it."
         actions={

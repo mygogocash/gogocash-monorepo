@@ -38,6 +38,17 @@ const REPO_ROOT = resolve(
   "../../../../../..",
 );
 const read = (path: string) => readFileSync(resolve(REPO_ROOT, path), "utf8");
+
+// The API's copy catalog, which the subject check below runs, imports this
+// module by the API's own `src/` alias; serve it the API's real file.
+vi.mock(
+  "src/utils/bangkok-day",
+  async () =>
+    await import(
+      /* @vite-ignore */ resolve(REPO_ROOT, "apps/api/src/utils/bangkok-day.ts")
+    ),
+);
+
 const CONTRACT = read(
   "packages/contracts/src/admin-v2-settings-inbox-store.ts",
 );

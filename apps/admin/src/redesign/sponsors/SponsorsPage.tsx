@@ -389,7 +389,7 @@ export default function SponsorsPage() {
     <div className="font-ggc text-ggc-body text-ggc-ink relative flex w-full flex-col gap-6">
       <PageHeader
         title="Sponsors"
-        icon="trophy"
+        icon="users"
         tile="gold"
         subtitle="Approve the campaign, mark the slot paid, then put missions live."
         tabs={headerTabs}

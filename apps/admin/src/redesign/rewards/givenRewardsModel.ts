@@ -91,6 +91,8 @@ const SCHEDULE_NOT_GIVEN_WORDS: Readonly<
   member_not_found: "Not paid at its time: no member has this member ID.",
   account_closed:
     "Not paid at its time: the account was closed (anonymized, being deleted, or merged into another account).",
+  account_disabled:
+    "Not paid at its time: the account was disabled, so the member could not sign in.",
   key_conflict: "Not paid at its time: its key already named another reward.",
 };
 

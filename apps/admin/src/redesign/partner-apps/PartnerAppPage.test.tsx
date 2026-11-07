@@ -34,6 +34,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { FRAME_ICON_PATHS } from "../frame/frameIcons";
 import PartnerAppPage from "./PartnerAppPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -130,8 +131,29 @@ describe("PartnerAppPage (#4267 · 1B)", () => {
     expect(screen.getByText("Live keys")).toBeTruthy();
     expect(screen.getByText("No test keys yet.")).toBeTruthy();
     expect(screen.getByText("No live keys yet.")).toBeTruthy();
-    expect(
-      screen.getByRole("link", { name: "← Partner apps" }),
-    ).toHaveAttribute("href", "/partners");
+    expectBackLink();
+  });
+
+  it("given the partner cannot be read > then the back link still draws the arrow icon, not a text arrow", async () => {
+    api.getPartner.mockReset().mockRejectedValue(new Error("Timed out"));
+    renderPage();
+    await screen.findByText(/Timed out/);
+    expectBackLink();
   });
 });
+
+/**
+ * #5739 I1: the back link draws the kit's `arrowLeft`, hidden, as every other
+ * redesign back link does; its name is the words alone, with no "←" read out.
+ */
+function expectBackLink() {
+  const link = screen.getByRole("link", { name: "Partner apps" });
+  expect(link).toHaveAttribute("href", "/partners");
+  const icon = link.querySelector("svg");
+  expect(icon).toHaveAttribute("aria-hidden", "true");
+  expect(icon?.querySelector("path")).toHaveAttribute(
+    "d",
+    FRAME_ICON_PATHS.arrowLeft,
+  );
+  expect(link.textContent).toBe("Partner apps");
+}

@@ -54,6 +54,8 @@ const CATALOG_SAMPLE_VARS: NotificationEventVars = {
   points: '120',
   questName: 'Weekly streak',
   reason: 'account name mismatch',
+  // An ISO instant, the shape live sends carry since #5722, so the words show
+  // the time as members read it: 07:00 on 25 July, Bangkok clock.
   occurredAt: '2026-07-25T00:00:00.000Z',
   detail: 'iPhone · Bangkok',
   dueAt: '2026-08-06T16:59:59.999Z',
