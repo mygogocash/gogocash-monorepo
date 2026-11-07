@@ -114,6 +114,29 @@ describe("check-redesign-guards", () => {
       "Bangkok on one branch only",
       'VIEWER-ZONE-DATE  ::  row.createdAt.toLocaleTimeString("en-GB", { timeZone: isBangkok',
     ],
+    ["a raw duration", "RAW-MOTION  ::  duration-200"],
+    ["a raw curve", "RAW-MOTION  ::  ease-out"],
+    [
+      "a raw duration behind a variant",
+      "RAW-MOTION  ::  hover:duration-[250ms]",
+    ],
+    ["a raw curve behind a variant", "RAW-MOTION  ::  motion-safe:ease-in-out"],
+    ["an arbitrary curve", "RAW-MOTION  ::  ease-[cubic-bezier(0.4,0,0.2,1)]"],
+    ["a duration from a variable", "RAW-MOTION  ::  duration-(--panel-speed)"],
+    [
+      "an arbitrary transition property",
+      "RAW-MOTION  ::  [transition-duration:300ms]",
+    ],
+    ["a raw duration on every child", "RAW-MOTION  ::  *:duration-200"],
+    ["a raw curve on every descendant", "RAW-MOTION  ::  **:ease-out"],
+    [
+      "a raw duration behind a nested-bracket variant",
+      "RAW-MOTION  ::  has-[[data-open]]:duration-300",
+    ],
+    [
+      "a raw curve behind a named group with a nested bracket",
+      "RAW-MOTION  ::  group-has-[[aria-expanded=true]]:ease-in",
+    ],
   ])("given %s > then it exits 1 and names it", (_label, expected) => {
     const result = runGateOnce(fixture("offenders.tsx"));
 
@@ -131,6 +154,27 @@ describe("check-redesign-guards", () => {
       "TEST-QUERY-CLIENT  ::  new RQ.QueryClient()",
     );
     expect(result.stderr).toContain("makeTestQueryClient()");
+  });
+
+  it("given raw motion > then it points at the kit's motion utilities", () => {
+    expect(runGateOnce(fixture("offenders.tsx")).stderr).toContain(
+      "use duration-ggc-* and ease-ggc-*",
+    );
+  });
+
+  /**
+   * #5709 review round 1, L1: the kit's durations and curves shorten and
+   * straighten motion under reduced motion, but only `transition-ggc` stops
+   * movement. Tailwind's `transition-transform` on a kit duration still
+   * slides, so the gate must not say the duration utilities alone are enough.
+   */
+  it("given a failure > then it says only transition-ggc stops movement, and what Tailwind's transitions need", () => {
+    const { stderr } = runGateOnce(fixture("offenders.tsx"));
+    expect(stderr).not.toContain("which respect reduced motion");
+    expect(stderr).toContain(
+      "only transition-ggc stops movement under reduced motion",
+    );
+    expect(stderr).toContain("motion-reduce:transition-none");
   });
 
   it("given a failure > then it says how to suppress a correct exception", () => {
@@ -598,6 +642,169 @@ describe("scanSource", () => {
         problem: "covers no money-to-fixed finding on line 4",
       }),
     ]);
+  });
+
+  /**
+   * Raw motion (#5709 M1): a duration or a curve that is not the kit's token
+   * skips the reduced-motion rule every `duration-ggc-*` and `ease-ggc-*`
+   * utility carries. Caught wherever a class string can be: a JSX attribute, a
+   * template literal, a call's string argument, behind any variant.
+   */
+  it("given raw durations and curves > then each class is a raw-motion finding, named as written", () => {
+    const source = [
+      "export const A = ({ open }) => (",
+      '  <div className="transition-transform duration-200 ease-out">',
+      '    <span className={`md:duration-[250ms] ${open ? "ease-(--curve)" : "group-hover:ease-linear!"}`} />',
+      '    <i className={cn("duration-75", "[transition:opacity_1s]", "!ease-in")} />',
+      '    <b className="[transition-timing-function:ease] data-[open]:duration-initial" />',
+      "  </div>",
+      ");",
+    ].join("\n");
+    const scan = scanSource(source, "src/redesign/x/Row.tsx");
+    expect(scan.findings.map((f) => [f.rule, f.token, f.line])).toEqual([
+      ["raw-motion", "duration-200", 2],
+      ["raw-motion", "ease-out", 2],
+      ["raw-motion", "md:duration-[250ms]", 3],
+      ["raw-motion", "ease-(--curve)", 3],
+      ["raw-motion", "group-hover:ease-linear!", 3],
+      ["raw-motion", "duration-75", 4],
+      ["raw-motion", "[transition:opacity_1s]", 4],
+      ["raw-motion", "!ease-in", 4],
+      ["raw-motion", "[transition-timing-function:ease]", 5],
+      ["raw-motion", "data-[open]:duration-initial", 5],
+    ]);
+  });
+
+  /**
+   * #5709 review round 1, L2: Tailwind v4's `*:` (children) and `**:`
+   * (descendants) variants, and a bracket variant that holds a bracket of its
+   * own (`has-[[data-open]]:`), are variants too.
+   */
+  it("given raw motion behind *:, **: and nested-bracket variants > then each is a raw-motion finding, named as written", () => {
+    const source = [
+      "export const B = () => (",
+      '  <ul className="*:duration-200 **:ease-out">',
+      '    <li className="has-[[data-open]]:duration-300 group-has-[[aria-expanded=true]]:ease-in" />',
+      "  </ul>",
+      ");",
+    ].join("\n");
+    const scan = scanSource(source, "src/redesign/x/List.tsx");
+    expect(scan.findings.map((f) => [f.rule, f.token, f.line])).toEqual([
+      ["raw-motion", "*:duration-200", 2],
+      ["raw-motion", "**:ease-out", 2],
+      ["raw-motion", "has-[[data-open]]:duration-300", 3],
+      ["raw-motion", "group-has-[[aria-expanded=true]]:ease-in", 3],
+    ]);
+  });
+
+  it("given the kit's motion utilities and words that only look like motion > then nothing", () => {
+    expect(
+      rules(
+        [
+          'const a = "transition-ggc duration-ggc-medium ease-ggc-enter hover:ease-ggc-spring";',
+          'const b = "motion-reduce:transition-none transition-colors transition-transform";',
+          'const copy = "A duration-free plan, with ease-of-use and release-out notes";',
+          // The trailing boundary (#5709 review round 1, L3): copy that runs on
+          // past a raw value is not that value.
+          'const more = "Members ease-into a duration-3x plan; ease-outline, duration-200ms-ish";',
+          "const gap = row.duration - 200;",
+          "const easeOut = 1; const durationMs = 200;",
+        ].join("\n"),
+        "src/redesign/x/Row.tsx",
+      ),
+    ).toEqual([]);
+  });
+
+  /**
+   * #5709 review round 2, L1: "ease-in" and "ease-out" are English. JSX text
+   * between tags is copy and never holds a class, and a string that reads as
+   * a sentence (a capital letter, a clause mark, a character no class has) is
+   * copy too, unless it sits where classes go. A file name is not a class.
+   */
+  it("given ease-in, ease-out or a duration in copy > then nothing", () => {
+    expect(
+      rules(
+        [
+          "export const C = ({ name }) => (",
+          "  <div>",
+          "    <p>New members get an ease-in period.</p>",
+          "    <p>",
+          "      ease-out over a duration-200 window",
+          "    </p>",
+          '    <img src="/icons/ease-out.svg" alt="A gradual ease-out of the old plan" />',
+          '    <span title="Plans ease-in, then ease-out">{"An ease-in period"}</span>',
+          "    <i>{`Wait for the ease-out of ${name}.`}</i>",
+          "  </div>",
+          ");",
+          'export const icon = "ease-out.svg";',
+          'export const note = "A gradual ease-out of the old plan";',
+          'export const thai = "ช่วง ease-in ของสมาชิกใหม่";',
+          'export const clause = "members ease-in, then rest";',
+        ].join("\n"),
+        "src/redesign/x/Copy.tsx",
+      ),
+    ).toEqual([]);
+  });
+
+  it("given raw motion where classes go > then it is still found, even beside a capital or a clause mark", () => {
+    const source = [
+      "export const D = ({ label }) => (",
+      '  <div className="Card duration-200" panelClassName="Panel, ease-out">',
+      '    <span className={cn("ease-in Title", label)} />',
+      "    <b className={clsx(`Row ease-in-out ${label}`)} />",
+      "  </div>",
+      ");",
+      'export const STYLE = cva("Base duration-300", { variants: { open: { yes: "Open ease-out" } } });',
+      'export const PANEL = "translate-x-0 duration-150 ease-out";',
+      'export const OPEN = "has-[[data-open]]:duration-300 ease-(--curve)";',
+    ].join("\n");
+    const scan = scanSource(source, "src/redesign/x/Classes.tsx");
+    expect(scan.findings.map((f) => [f.token, f.line])).toEqual([
+      ["duration-200", 2],
+      ["ease-out", 2],
+      ["ease-in", 3],
+      ["ease-in-out", 4],
+      ["duration-300", 7],
+      ["ease-out", 7],
+      ["duration-150", 8],
+      ["ease-out", 8],
+      ["has-[[data-open]]:duration-300", 9],
+      ["ease-(--curve)", 9],
+    ]);
+  });
+
+  /**
+   * The accepted false positive: a lowercase string with no capital and no
+   * clause mark, outside JSX text, looks like a class list. It takes a
+   * `guard-ok: raw-motion`.
+   */
+  it("given a lowercase string fragment such as 'an ease-in period' > then it is still flagged, a known false positive", () => {
+    expect(
+      rules(
+        'export const fragment = "an ease-in period";',
+        "src/redesign/x/Copy.tsx",
+      ),
+    ).toEqual(["raw-motion"]);
+  });
+
+  it("given a test file > then raw-motion stays quiet: a test may name the class it checks", () => {
+    expect(
+      rules(
+        'expect(el.className).not.toContain("duration-200");',
+        "src/redesign/x/Row.test.tsx",
+      ),
+    ).toEqual([]);
+  });
+
+  it("given a guard-ok for raw-motion with a reason > then it covers one raw class on its line", () => {
+    const source = [
+      "// guard-ok: raw-motion the partner's embedded widget keeps its timing",
+      'const c = "duration-150";',
+      'const d = "duration-150";',
+    ].join("\n");
+    const scan = scanSource(source, "src/redesign/x/Row.tsx");
+    expect(scan.findings.map((f) => f.line)).toEqual([3]);
+    expect(scan).toMatchObject({ suppressed: 1, badSuppressions: [] });
   });
 
   /** One hatch, one finding (#5318 round 3 L8). */

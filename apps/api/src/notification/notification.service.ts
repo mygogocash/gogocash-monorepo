@@ -512,6 +512,7 @@ export class NotificationService {
         subject: rendered.subject,
         html,
         text: rendered.text,
+        tags: { event: input.event, category: definition.category },
       });
       await this.deliveryModel.updateOne(
         { idempotency_key: idempotencyKey },

@@ -20,8 +20,10 @@ import {
   hasServerAnswer,
   nothingToDecideWords,
   REASON_CLEARED,
+  releaseLine,
   sameKeepNote,
   unknownSettledBy,
+  waitsForClickProofReread,
 } from "./heldModel";
 
 /** A preview summary whose Keep the server refuses for `refusal` (#5218). */
@@ -152,6 +154,56 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
     );
     expect(closed.map((option) => option.disabled)).toEqual([true, true]);
     expect(closed[1].help).toBe("It is no longer an open hold.");
+  });
+
+  it("a preview that could not read the click proof turns Release off in the founder's words and keeps Keep on, chosen (#5185, founder decision 7 Nov 2026)", () => {
+    const unread = heldPreview(
+      heldRow({
+        user_id: "6650a1b2c3d4e5f6a74f2a91",
+        click_proof: null,
+        release: {
+          possible: false,
+          restores_to: null,
+          refusal: "click_proof_unread",
+        },
+      }),
+    ).summary;
+    const options = decisionOptions(unread);
+    expect(options[0]).toEqual({
+      key: "release",
+      label: "Release",
+      help: "Cannot release. Click proof could not be read. Try again before releasing.",
+      disabled: true,
+      noteOnly: false,
+    });
+    expect(options[1]).toMatchObject({ key: "keep", disabled: false });
+    expect(chosenDecision(null, options)).toBe("keep");
+    expect(chosenDecision("release", options)).toBeNull();
+    expect(waitsForClickProofReread(unread)).toBe(true);
+    expect(releaseLine(unread)).toEqual({
+      text: "Cannot release",
+      sub: "Click proof could not be read. Try again before releasing",
+    });
+    expect(decisionRefusalWords("click_proof_unread")).toBe(
+      "Click proof could not be read. Try again before releasing",
+    );
+    // Only that refusal asks for a re-read: another refusal, or none, never.
+    expect(waitsForClickProofReread(heldPreview(heldRow()).summary)).toBe(
+      false,
+    );
+    expect(
+      waitsForClickProofReread(
+        heldPreview(
+          heldRow({
+            release: {
+              possible: false,
+              restores_to: null,
+              refusal: "fx_pending",
+            },
+          }),
+        ).summary,
+      ),
+    ).toBe(false);
   });
 
   it("keeps the admin's pick while the server allows it; with no pick, Keep while it is open; never Release by itself (#5218 r2, M1)", () => {

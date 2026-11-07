@@ -1,6 +1,11 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
+import {
+  EmailProviderOutcome,
+  EmailProviderOutcomeSchema,
+} from '../../email/email-provider-outcome.schema';
+
 export type NotificationDeliveryDocument =
   HydratedDocument<NotificationDelivery>;
 
@@ -136,6 +141,14 @@ export class NotificationDelivery {
    */
   @Prop({ type: NotificationDeliveryVarsSchema, required: false })
   vars?: NotificationDeliveryVars;
+
+  /**
+   * #5724 slice 3.1: what Resend said after the send (delivered, delayed,
+   * bounced, complained, failed, suppressed), from `POST /webhooks/resend`.
+   * Email rows only; absent until the first event for this message arrives.
+   */
+  @Prop({ type: EmailProviderOutcomeSchema, required: false })
+  provider_outcome?: EmailProviderOutcome;
 }
 
 export const NotificationDeliverySchema =

@@ -32,9 +32,15 @@ type Props = {
    * (/403, /profile, /account-settings) have none until a rail pick (#4354).
    */
   hasMenu: boolean;
-  onPick: (key: FrameSectionKey) => void;
+  onPick: (key: FrameSectionKey, opener: HTMLElement) => void;
   onToggleMenu: () => void;
-  onNavigate?: () => void;
+  /**
+   * The tablet rail (768 to 1023px, #5707): a pick opens that section's
+   * sheet. Each button says it opens a dialog, `shownSection` is the open
+   * page's section (`aria-current="page"` instead of `aria-pressed`), and
+   * `open` is the section whose sheet is open.
+   */
+  sheet?: { open: FrameSectionKey | null };
 };
 
 /**
@@ -49,21 +55,28 @@ export default function FrameRail({
   hasMenu,
   onPick,
   onToggleMenu,
-  onNavigate,
+  sheet,
 }: Props) {
   const top = sections.filter((s) => s.key !== FOOT_SECTION);
   const foot = sections.filter((s) => s.key === FOOT_SECTION);
 
   const railButton = (section: FrameNavSection) => {
     const on = section.key === shownSection;
+    const state = sheet
+      ? {
+          "aria-haspopup": "dialog" as const,
+          "aria-expanded": sheet.open === section.key,
+          "aria-current": on ? ("page" as const) : undefined,
+        }
+      : { "aria-pressed": on };
     return (
       <button
         key={section.key}
         type="button"
         aria-label={section.label}
         title={section.label}
-        aria-pressed={on}
-        onClick={() => onPick(section.key)}
+        {...state}
+        onClick={(event) => onPick(section.key, event.currentTarget)}
         className={`${RAIL_BUTTON} ${on ? RAIL_BUTTON_ON : RAIL_BUTTON_OFF}`}
       >
         <FrameIcon name={section.icon} />
@@ -75,12 +88,11 @@ export default function FrameRail({
     <div className="border-ggc-line flex w-16 shrink-0 flex-col items-center gap-1.5 border-r py-4">
       <Link
         href="/dashboard"
-        onClick={onNavigate}
         aria-label="GoGoCash admin home"
         className="rounded-ggc-lg mb-3.5 flex h-9 w-9 shrink-0"
       >
         {/* Plain <img> files, not inline SVG: the rail is drawn twice (pane
-            and phone drawer), and two inline copies would share filter ids. */}
+            and tablet rail), and two inline copies would share filter ids. */}
         <img
           src={LOGO_LIGHT_SRC}
           alt=""

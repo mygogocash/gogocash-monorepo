@@ -224,6 +224,11 @@ describe('AdminInviteService', () => {
       const mail = sendEmail.mock.calls[0][0];
       expect(mail.to).toBe('new@gogocash.co');
       expect(`${mail.html} ${mail.text}`).toContain('/accept-invite?token=');
+      // #5724 slice 3.1: every send is tagged.
+      expect(mail.tags).toEqual({
+        event: 'admin.invite',
+        category: 'admin_account',
+      });
       expect(`${mail.html} ${mail.text}`).toContain('email=new%40gogocash.co');
 
       const [promoteFilter, promoteUpdate] = findOneAndUpdate.mock.calls[1];
@@ -883,6 +888,10 @@ describe('AdminInviteService', () => {
       const mail = sendEmail.mock.calls[0][0];
       expect(mail.to).toBe('me@gogocash.co');
       expect(`${mail.html} ${mail.text}`).toContain('/reset-password?token=');
+      expect(mail.tags).toEqual({
+        event: 'admin.password_reset',
+        category: 'admin_account',
+      });
       expect(
         (tokenModel as unknown as { create: jest.Mock }).create,
       ).toHaveBeenCalledWith(

@@ -379,7 +379,7 @@ function QuestionWaiting({
   }, [waiting, onCancel]);
   if (!mounted) return null;
   return createPortal(
-    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--admin-dock-height,0px)+1.5rem)] z-50 flex justify-center px-4">
       <div
         className={
           text

@@ -5,6 +5,8 @@ import {
   ADMIN_V2_MEMBER_MERGE_ENTITLEMENT_ID,
   ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
+  ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
@@ -52,7 +54,10 @@ import { formatDateTimeLine } from "../format";
 import { memberLinks } from "../member/memberLinks";
 
 import MemberMergePage from "./MemberMergePage";
-import { __resetSessionMergeIdsForTest } from "./memberMergeModel";
+import {
+  __resetSessionMergeIdsForTest,
+  sessionMergeId,
+} from "./memberMergeModel";
 
 vi.mock("@/lib/api/adminV2SharedApi", () => ({ lookupMember: vi.fn() }));
 vi.mock("@/lib/api/adminV2MemberMergeApi", () => ({
@@ -2170,65 +2175,114 @@ function withheld() {
   };
 }
 
-describe("MemberMergePage > a replay whose result is withheld (review L1 on #5671)", () => {
-  const ID_A = "aaaaaaaa-0000-4000-8000-0000000000a1";
-  const ID_B = "bbbbbbbb-0000-4000-8000-0000000000b2";
+const ID_A = "aaaaaaaa-0000-4000-8000-0000000000a1";
+const ID_B = "bbbbbbbb-0000-4000-8000-0000000000b2";
 
-  /** Merge, get a 500, then press Try again, which `second` answers. */
-  async function failThenTryAgain(second: unknown) {
-    uuid.mockReturnValueOnce(ID_A).mockReturnValueOnce(ID_B);
-    lookup.mockResolvedValue(found(HIT));
-    previewCall.mockResolvedValue(sheet(BEN));
-    writeCall
-      .mockRejectedValueOnce(refusal(500, "Internal server error"))
-      .mockRejectedValueOnce(second)
-      .mockResolvedValue(merged({ duplicate: true }));
-    renderPage();
-    await find("ben.merge@example.com");
-    confirmMerge();
-    await pressMerge();
-    const tryAgain = within(screen.getByRole("alert")).getByRole("button", {
-      name: "Try again",
-    });
-    tryAgain.focus();
-    fireEvent.click(tryAgain);
-    await flush();
-  }
+/**
+ * Merge, get a 500, then press Try again, which `second` answers; every
+ * later write is the 201 replay.
+ */
+async function failThenTryAgain(
+  second: unknown,
+  client: QueryClient = makeQueryClient(),
+) {
+  uuid.mockReturnValueOnce(ID_A).mockReturnValueOnce(ID_B);
+  lookup.mockResolvedValue(found(HIT));
+  previewCall.mockResolvedValue(sheet(BEN));
+  writeCall
+    .mockRejectedValueOnce(refusal(500, "Internal server error"))
+    .mockRejectedValueOnce(second)
+    .mockResolvedValue(merged({ duplicate: true }));
+  const view = renderPage("u1", client);
+  await find("ben.merge@example.com");
+  confirmMerge();
+  await pressMerge();
+  const tryAgain = within(screen.getByRole("alert")).getByRole("button", {
+    name: "Try again",
+  });
+  tryAgain.focus();
+  fireEvent.click(tryAgain);
+  await flush();
+  return view;
+}
 
-  it("Try again meets the replay's coded 403 > the server's sentence and no Try again; the tick clears, focus stays on the page, and the next press sends the same mergeId", async () => {
+/** The sheet drawn after the replay's coded 403 (review L1 on #5694). */
+const withheldBox = () =>
+  screen
+    .getByRole("heading", { level: 2, name: "Accounts merged" })
+    .closest("section") as HTMLElement;
+
+describe("MemberMergePage > a replay whose result is withheld (review L1 on #5671, L1 on #5694)", () => {
+  it("Try again meets the replay's coded 403 > drawn like a 201: no compare sheet, After box, confirm or Merge accounts; the server's sentence under 'Accounts merged', which takes focus", async () => {
     await failThenTryAgain(withheld());
 
-    const box = screen.getByRole("alert");
-    expect(box.textContent).toBe(
-      ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
-    );
+    const box = withheldBox();
+    expect(
+      within(box).getByText(ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE),
+    ).toBeTruthy();
+    // The pre-merge sheet is gone: it would show balances from before the
+    // merge and offer the merge again.
+    expect(
+      screen.queryByRole("table", { name: "Compare the two accounts" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "After the merge" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Merge accounts" })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(
+      screen.queryByRole("textbox", { name: "Why you are merging" }),
+    ).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Other account" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    // Try again is gone with the failure it answered: focus lands on the
-    // sentence, never on the page body.
-    expect(document.activeElement).toBe(box);
-    const tick = tickBox() as HTMLInputElement;
-    expect(tick.checked).toBe(false);
-    expect(tick.disabled).toBe(false);
-    expect(mergeButton().disabled).toBe(true);
-    // Not held like a failure that waits for Try again.
-    expect(findBox().disabled).toBe(false);
-
-    fireEvent.click(tickBox());
-    await pressMerge();
-    // The merge under this id went through, so the id is kept: a send of the
-    // same pair and side replays it instead of starting a new merge.
-    expect(sentBodies().map((body) => body.mergeId)).toEqual([
-      ID_A,
-      ID_A,
-      ID_A,
-    ]);
+    // Try again is gone: focus lands on the heading, which a browser can
+    // focus only with tabindex -1 (review L4 on #5694).
+    const heading = within(box).getByRole("heading", {
+      name: "Accounts merged",
+    });
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(heading);
+    // The merge under this id went through, so the id stays (contract rule
+    // 3): a send of this pair and side replays it.
+    expect(sessionMergeId("u1", OTHER_ID)).toBe(ID_A);
     expect(uuid).toHaveBeenCalledTimes(1);
-    expect(doneBox()).toBeTruthy();
+    expect(writeCall).toHaveBeenCalledTimes(2);
   });
 
-  it("the coded 403 is a definite answer > the other kept side is not held back as 'no answer'", async () => {
-    await failThenTryAgain(withheld());
+  it("the coded 403 drops both members' cached reads, as a 201 does; other reads stay", async () => {
+    const client = makeQueryClient();
+    client.setQueryData(["getWithdrawDetail", OTHER_ID], { stale: true });
+    client.setQueryData(["admin", "wallet", "detail", "u1"], { stale: true });
+    client.setQueryData(["admin", "brands"], ["kept"]);
 
+    await failThenTryAgain(withheld(), client);
+
+    expect(withheldBox()).toBeTruthy();
+    expect(
+      client.getQueryData(["getWithdrawDetail", OTHER_ID]),
+    ).toBeUndefined();
+    expect(
+      client.getQueryData(["admin", "wallet", "detail", "u1"]),
+    ).toBeUndefined();
+    expect(client.getQueryData(["admin", "brands"])).toEqual(["kept"]);
+  });
+
+  it("a reply that is not the coded 403 keeps the sheet > a plain 403 never draws 'Accounts merged'", async () => {
+    await failThenTryAgain(refusal(403, "No access."));
+    expect(
+      screen.queryByRole("heading", { name: "Accounts merged" }),
+    ).toBeNull();
+    expect(compare()).toBeTruthy();
+  });
+
+  it("the coded 403 is a definite answer > on the next visit the other kept side is not held back as 'no answer'", async () => {
+    const client = makeQueryClient();
+    const view = await failThenTryAgain(withheld(), client);
+    view.unmount();
+
+    renderPage("u1", client);
+    await find("ben.merge@example.com");
+    expect(screen.queryByText(unanswered("Alice Smith"))).toBeNull();
     fireEvent.click(swapButton());
     confirmMerge("Ben Lee");
     await pressMerge();
@@ -2243,18 +2297,121 @@ describe("MemberMergePage > a replay whose result is withheld (review L1 on #567
     });
   });
 
-  it("a 403 with no replay code on Try again is still a refusal > the next press gets a new id", async () => {
-    await failThenTryAgain(refusal(403, ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE));
+  // Review round 1 L1 on #5717: after the coded 403 the mark is cleared, so
+  // the next visit's press of the same side is a first press, not a resend.
+  // The coded 403 still means "this id merged the pair": the id stays.
+  it("the coded 403 again on a first press of a later visit > drawn the same, and the id stays for this pair and side", async () => {
+    const client = makeQueryClient();
+    const view = await failThenTryAgain(withheld(), client);
+    view.unmount();
+    writeCall.mockRejectedValueOnce(withheld());
 
-    expect(screen.getByRole("alert").textContent).toBe(
-      ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
-    );
-    fireEvent.click(tickBox());
+    renderPage("u1", client);
+    await find("ben.merge@example.com");
+    confirmMerge();
     await pressMerge();
+
+    expect(
+      within(withheldBox()).getByText(
+        ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
+      ),
+    ).toBeTruthy();
     expect(sentBodies().map((body) => body.mergeId)).toEqual([
       ID_A,
       ID_A,
-      ID_B,
+      ID_A,
     ]);
+    // Contract rule 3: the merge under this id went through, so a refusal's
+    // "new id next time" never applies to it.
+    expect(sessionMergeId("u1", OTHER_ID)).toBe(ID_A);
+    expect(uuid).toHaveBeenCalledTimes(1);
   });
+});
+
+/* ---------- Review L2 and L4 on #5694 (#4336): a refusal on Try again ---------- */
+
+describe("MemberMergePage > a refusal on Try again of a send that got no answer (review L2 on #5694)", () => {
+  it.each([
+    ["the switch off", refusal(403, ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE)],
+    ["the role removed", refusal(403, ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE)],
+    ["a 400", refusal(400, "reason should not be empty")],
+    ["a 413", refusal(413, "request entity too large")],
+  ])(
+    "%s may answer before the mergeId lookup > the 'sent with no answer' mark stays and the page says so; this side sends the same id, the other side is refused",
+    async (_label, refused) => {
+      await failThenTryAgain(refused);
+
+      const box = screen.getByRole("alert");
+      // Try again is gone: focus moves to the refusal, which a browser can
+      // focus only with tabindex -1 (review L4 on #5694).
+      expect(box.getAttribute("tabindex")).toBe("-1");
+      expect(document.activeElement).toBe(box);
+      // The first send may still have merged: the page says so inside the
+      // focused alert, so a screen reader reads it with the server's words,
+      // not "switched off" alone (review round 1 L2 on #5717).
+      expect(within(box).getByText(refused.data.message)).toBeTruthy();
+      expect(within(box).getByText(unanswered("Alice Smith"))).toBeTruthy();
+      expect(screen.getAllByText(unanswered("Alice Smith"))).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect((tickBox() as HTMLInputElement).checked).toBe(false);
+      expect(findBox().disabled).toBe(false);
+
+      // The other kept side would go out with its own new id: refused.
+      fireEvent.click(swapButton());
+      confirmMerge("Ben Lee");
+      await pressMerge();
+      expect(writeCall).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("alert").textContent).toBe(
+        `Nothing was sent. ${unanswered("Alice Smith")}`,
+      );
+
+      // This side sends the same id: if the first send merged, the server
+      // replays it, and nothing moves twice.
+      fireEvent.click(swapButton());
+      confirmMerge("Alice Smith");
+      await pressMerge();
+      expect(sentBodies().map((body) => body.mergeId)).toEqual([
+        ID_A,
+        ID_A,
+        ID_A,
+      ]);
+      expect(uuid).toHaveBeenCalledTimes(1);
+      expect(doneBox()).toBeTruthy();
+    },
+  );
+
+  it.each([
+    ["a 404", refusal(404, ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE)],
+    ["a 409", refusal(409, ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE)],
+    [
+      "the head-office-only 403",
+      {
+        status: 403,
+        data: {
+          statusCode: 403,
+          code: ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
+          message: ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
+        },
+      },
+    ],
+  ])(
+    "%s answers only after the lookup found no finished merge > the earlier send is settled: no note, and the next press gets a new id",
+    async (_label, refused) => {
+      await failThenTryAgain(refused);
+
+      const box = screen.getByRole("alert");
+      expect(box.textContent).toBe(refused.data.message);
+      expect(box.getAttribute("tabindex")).toBe("-1");
+      expect(document.activeElement).toBe(box);
+      expect(screen.queryByText(unanswered("Alice Smith"))).toBeNull();
+
+      fireEvent.click(tickBox());
+      await pressMerge();
+      expect(sentBodies().map((body) => body.mergeId)).toEqual([
+        ID_A,
+        ID_A,
+        ID_B,
+      ]);
+    },
+  );
 });

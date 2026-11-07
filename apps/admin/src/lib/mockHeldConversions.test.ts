@@ -379,6 +379,11 @@ type ReviewRow = {
     other_clicks: number | null;
     first_link_at: string | null;
   } | null;
+  release: {
+    possible: boolean;
+    restores_to: string | null;
+    refusal: string | null;
+  };
 };
 
 function rowsOf(answer: ReturnType<typeof call>): ReviewRow[] {
@@ -431,6 +436,50 @@ describe("mockHeldConversions review facts (#5185)", () => {
     for (const row of reviewed) {
       expect(row.user_id).toMatch(/^[0-9a-f]{24}$/);
     }
+  });
+
+  it("held-decision:unread draws the API's preview when the click proof could not be read: Release off as click_proof_unread, the decide refuses it, Keep still answers (founder decision, 7 Nov 2026)", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "held-decision:unread");
+    const reviewed = summaryOf(
+      post("preview", { conversion_id: "90411", include_review: true }),
+    );
+    expect(reviewed).toMatchObject({
+      user_id: "6650a1b2c3d4e5f6a74f2a91",
+      memberName: { displayName: "nok_sirin", source: "username" },
+      click_proof: null,
+      release: {
+        possible: false,
+        restores_to: null,
+        refusal: "click_proof_unread",
+      },
+      keep: { possible: true },
+    });
+    // The classic panel's preview (no include_review) is refused the same
+    // way, and still carries no member or proof.
+    const classic = summaryOf(post("preview", { conversion_id: "90411" }));
+    expect(classic.release).toEqual({
+      possible: false,
+      restores_to: null,
+      refusal: "click_proof_unread",
+    });
+    expect(classic).not.toHaveProperty("click_proof");
+    // A row the release path refuses anyway keeps its own refusal.
+    expect(
+      summaryOf(post("preview", { conversion_id: "90433" })).release.refusal,
+    ).toBe("original_status_not_releasable");
+    expect(post("decide", decideBody("90411", "release"))?.body).toMatchObject({
+      released: false,
+      reason: "click_proof_unread",
+      operation_status: "refused",
+    });
+    expect(post("decide", decideBody("90411", "keep"))?.body).toMatchObject({
+      kept: true,
+      operation_status: "completed",
+    });
+    vi.unstubAllEnvs();
+    expect(
+      summaryOf(post("preview", { conversion_id: "90411" })).release.possible,
+    ).toBe(true);
   });
 
   it("the preview takes include_review as the API's DTO does: true adds the member and the click proof, any other value adds nothing", () => {

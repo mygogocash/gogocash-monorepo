@@ -39,8 +39,8 @@ const DRAWS_AT_THE_BODY: Readonly<Record<string, string>> = {
  */
 const OWN_MODAL: Readonly<Record<string, string>> = {
   "ui/Dialog.tsx": "the kit's modal shell itself",
-  "frame/AdminFrame.tsx":
-    "the narrow window's menu drawer is the frame's navigation at the window's edge, not a pop-up over the page",
+  // The frame's phone and tablet section sheets are the kit Dialog's sheet
+  // placement; the old menu drawer that wrote its own is gone (#5707).
 };
 
 /**
