@@ -46,6 +46,8 @@ import { MONEY_APPROVAL_KEY } from './money-approval';
 import { AdminEmailsController } from 'src/notification-campaign/admin-emails.controller';
 import { NotificationCampaignAdminController } from 'src/notification-campaign/notification-campaign-admin.controller';
 import { MemberActivityController } from './member-activity/member-activity.controller';
+import { DashboardController } from './dashboard/dashboard.controller';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -2911,6 +2913,87 @@ describe('BE-08 inbox notes and saved replies carry the inbox guards (#4273)', (
           role: 'support',
         }),
       ).toBe(true);
+    }
+  });
+});
+
+/**
+ * #5708 S18 slice 1: GET /admin/dashboard/numbers, the read behind the
+ * WebMCP and Admin MCP tool `get_dashboard_numbers`. Viewer and up, no
+ * permission a custom role could pass on, Admin MCP readable and never
+ * writable, the agent budget and then the route's own limit of 60 a minute,
+ * after the class's sign-in and role guards. Checked with the REAL
+ * RolesGuard on the REAL route metadata.
+ */
+describe('GET /admin/dashboard/numbers is a viewer read for the admin agent (#5708)', () => {
+  const handler = DashboardController.prototype.getNumbers;
+  const guard = new RolesGuard(new Reflector());
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => DashboardController,
+    } as unknown as ExecutionContext);
+
+  it('runs the sign-in and role guards, then the agent budget, then the rate limit', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, DashboardController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      WebMcpBudgetGuard,
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+      windowMs: 60_000,
+      max: 60,
+    });
+  });
+
+  it('declares viewer and no permission', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+  });
+
+  it('is readable through the admin MCP, and never as a write', () => {
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBe(true);
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+  });
+
+  it.each([
+    'viewer',
+    'accountant',
+    'support',
+    'editor',
+    'approver',
+    'admin',
+    'superadmin',
+    'super_admin',
+  ])('admits %s', (role) => {
+    expect(run({ sub: `${role}-1`, role })).toBe(true);
+  });
+
+  it('counts a session with no role as a viewer', () => {
+    expect(run({ sub: 'legacy-1' })).toBe(true);
+  });
+
+  it('refuses a custom role, whatever it holds', () => {
+    expect(() =>
+      run({
+        sub: 'custom-1',
+        role: 'marketing_ops',
+        permissions: ['dashboard:view', 'conversion:view', 'withdraw:approve'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('leaves the other dashboard reads as they were: no budget, no limit, not MCP readable', () => {
+    for (const name of ['getStats', 'getSummary', 'getInsights'] as const) {
+      const other = DashboardController.prototype[name];
+      expect(Reflect.getMetadata(GUARDS_METADATA, other)).toBeUndefined();
+      expect(Reflect.getMetadata(RATE_LIMIT_KEY, other)).toBeUndefined();
+      expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, other)).toBeUndefined();
+      expect(Reflect.getMetadata(ROLES_KEY, other)).toEqual(['viewer']);
     }
   });
 });

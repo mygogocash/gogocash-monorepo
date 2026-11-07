@@ -37,9 +37,10 @@ describe('renderAgentsMd', () => {
     assert.match(out, /knowledge:generate/);
   });
 
-  it('points agents at docs/agents/LESSONS.md before work', () => {
+  it('points agents at the docs/agents/lessons/ folder before work', () => {
     const out = renderAgentsMd(concepts);
-    assert.match(out, /docs\/agents\/LESSONS\.md/);
+    assert.match(out, /docs\/agents\/lessons\//);
+    assert.match(out, /read-only archive/);
     assert.match(out, /agent-lessons/);
   });
 
