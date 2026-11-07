@@ -11,7 +11,9 @@
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -1660,6 +1662,60 @@ describe("1E No members yet", () => {
       await screen.findByText("No members match this search"),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+});
+
+// The list keeps the last answer while the next loads. Once the app's cache
+// has let the unfiltered list go (30 minutes on, or another size), the last
+// answer after Clear filters is the filtered, empty one: not this list's
+// (#5812 review r3, M1).
+describe("1E after Clear filters, while the unfiltered read is out (#5812 review r3, M1)", () => {
+  it("draws the loading rows, never No member is on a paid tier yet", async () => {
+    let held = false;
+    let unfiltered: (value: unknown) => void = () => {};
+    h.get.mockImplementation((url: string, config?: unknown) => {
+      if (url === "/admin/membership/users") {
+        if (paramsOf(config).status) {
+          return Promise.resolve({ data: membersPage([], 0) });
+        }
+        if (held) {
+          return new Promise((resolve) => {
+            unfiltered = resolve;
+          });
+        }
+      }
+      return answer(route(url));
+    });
+    const client = newClient();
+    renderPage(client);
+    await membersTable();
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "expired" },
+    });
+    await screen.findByText("No members match this search");
+    client.removeQueries({
+      predicate: (query) => {
+        const key = JSON.stringify(query.queryKey);
+        return key.includes('"members"') && !key.includes("expired");
+      },
+    });
+    held = true;
+    const before = callsTo("/admin/membership/users").length;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(callsTo("/admin/membership/users").length).toBeGreaterThan(before),
+    );
+    expect(
+      paramsOf(callsTo("/admin/membership/users").at(-1)?.[1]).status,
+    ).toBeUndefined();
+    expect(screen.queryByText("No member is on a paid tier yet")).toBeNull();
+    expect(screen.queryByText("No members match this search")).toBeNull();
+    expect(screen.getByText("Loading members")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () =>
+      unfiltered({ data: membersPage([apiMember(), PLOY_ROW], 2) }),
+    );
+    expect(await membersTable()).toBeTruthy();
   });
 });
 

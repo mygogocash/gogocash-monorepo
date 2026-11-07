@@ -81,7 +81,7 @@ import {
   FIXTURE_SAVE_REFUSED,
   FIXTURE_SUMMARY,
 } from "./feeCouponFixtures";
-import { emptyFeeCouponForm } from "./feeCouponsModel";
+import { emptyFeeCouponForm, isFeeCouponEnded } from "./feeCouponsModel";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
@@ -737,6 +737,33 @@ describe("FeeCouponsPage: Clear filters lets go of the frame too (#5812 review r
     ).toBe("false");
     expect(screen.getByText("Half fee")).toBeTruthy();
     expect(screen.getByText("Ten baht off")).toBeTruthy();
+  });
+});
+
+describe("FeeCouponsPage: a frame that matches nothing (#5812 review r3, L4)", () => {
+  it("says nothing matches with Clear filters, never a header-only table, and Clear filters lets go of the frame", async () => {
+    const notEnded = ALL_ROWS.filter((row) => !isFeeCouponEnded(row));
+    expect(notEnded.length).toBeGreaterThan(0);
+    listRows(notEnded);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Fee coupons" });
+    const ended = screen.getByRole("button", { name: /^Ended/ });
+    await user.click(ended);
+    expect(ended.getAttribute("aria-pressed")).toBe("true");
+    expect(await screen.findByText("No fee coupon matches")).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Fee coupons" })).toBeNull();
+    expect(screen.queryByText("No fee coupons yet")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(
+      await screen.findByRole("table", { name: "Fee coupons" }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: /^Ended/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(document.activeElement).not.toBe(document.body);
   });
 });
 

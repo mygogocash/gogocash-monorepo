@@ -748,7 +748,10 @@ function CountryBrands({
           >
             {getApiErrorMessage(list.error)}
           </StateBox>
-        ) : !list.data ? (
+        ) : !list.data ||
+          // The last list's answer stays on screen while this one loads; its
+          // emptiness is not this list's (#5812 review r3, M1).
+          (list.isPlaceholderData && rows.length === 0) ? (
           <div aria-busy="true">
             <DataTable
               title="Loading brands"

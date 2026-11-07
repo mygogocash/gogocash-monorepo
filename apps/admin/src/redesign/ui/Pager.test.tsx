@@ -92,6 +92,30 @@ describe("kit Pager", () => {
           "50",
         ]);
       });
+
+      // A Show that cannot change anything is drawn off, never live and
+      // silent (#5812 review r3, L6).
+      it("draws Show disabled when the page passes no size handler, and live when it does", () => {
+        render(
+          <Pager
+            title="No size"
+            placement={placement}
+            page={1}
+            pageSize={25}
+            total={80}
+            onPageChange={vi.fn()}
+          />,
+        );
+        const off = within(
+          screen.getByRole("navigation", { name: "No size pages" }),
+        ).getByLabelText("Show") as HTMLSelectElement;
+        expect(off.disabled).toBe(true);
+        renderPager(placement);
+        const live = within(
+          screen.getByRole("navigation", { name: "Claims pages" }),
+        ).getByLabelText("Show") as HTMLSelectElement;
+        expect(live.disabled).toBe(false);
+      });
     });
   }
 });

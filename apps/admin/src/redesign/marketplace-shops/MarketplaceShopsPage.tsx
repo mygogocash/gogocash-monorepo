@@ -349,6 +349,9 @@ export default function MarketplaceShopsPage() {
       />
     );
   } else if (
+    // The last answer stays on screen while this one loads; an empty one is
+    // not this list's, so the filter row stays and waits (#5812 review r3, M1).
+    !listQ.isPlaceholderData &&
     (listQ.data?.total ?? 0) === 0 &&
     !search.trim() &&
     !marketplace &&
@@ -427,7 +430,14 @@ export default function MarketplaceShopsPage() {
           ]}
         />
 
-        {filtered.length === 0 ? (
+        {filtered.length === 0 && listQ.isPlaceholderData ? (
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={4}
+            label="Loading marketplace shops"
+          />
+        ) : filtered.length === 0 ? (
           <StateBlock
             variant="empty"
             title="No shops match"

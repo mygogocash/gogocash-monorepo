@@ -322,6 +322,9 @@ export default function SubscriptionPage() {
           onRetry={isRefusal(listQ.error) ? null : () => void listQ.refetch()}
         />
       );
+    } else if (listQ.isPlaceholderData && listQ.data.total === 0) {
+      // The last list's No match is not this list's answer (#5812 review r3, M1).
+      list = <SubscriptionsLoading />;
     } else if (listQ.data.total === 0) {
       list = filtered ? (
         <StateBlock

@@ -873,6 +873,32 @@ describe("Credit score (#4211)", () => {
     );
   });
 
+  it("Show from page 2 reads page 1 at the size picked, never a page past the end (#5812 review r3, L6)", async () => {
+    h.getCreditScorePage.mockImplementation(async () => ({
+      rows: ROWS,
+      total: 80,
+      updatedSent: false,
+    }));
+    renderPage();
+    await membersTable();
+    fireEvent.click(
+      within(pagerNav("Members by score pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 2, limit: 25 }),
+    );
+    chooseShow(pagerNav("Members by score pages"), 50);
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 50 }),
+    );
+    expect(h.getCreditScorePage).not.toHaveBeenCalledWith({
+      page: 2,
+      limit: 50,
+    });
+  });
+
   it("1E Loading: grey blocks for the frames, the set-up and the list", async () => {
     h.getCreditScorePage.mockReturnValue(new Promise(() => {}));
     h.getCreditScoresSummary.mockReturnValue(new Promise(() => {}));

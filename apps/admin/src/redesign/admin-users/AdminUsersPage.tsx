@@ -813,8 +813,10 @@ export default function AdminUsersPage() {
         pager={
           pagination
             ? {
-                page: pagination.page,
-                pageSize: pagination.limit,
+                // The admin's own choice, not the last answer's, while the
+                // read for it is out (#5812 review r3, L3).
+                page,
+                pageSize,
                 total: pagination.total,
                 onPageChange: setPage,
                 onPageSizeChange: (size: number) => {

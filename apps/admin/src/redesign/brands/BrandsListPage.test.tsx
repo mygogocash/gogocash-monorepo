@@ -1328,6 +1328,47 @@ describe("redesign Brands list", () => {
     }
   });
 
+  // The list keeps the last answer while the next loads. When the app's cache
+  // no longer holds the unfiltered list (30 minutes on, or another size), the
+  // last answer after Clear filters is the filtered one: its emptiness is not
+  // this list's, so the loading rows show (#5812 review r3, M1).
+  it("Clear filters when the unfiltered list is no longer cached > the loading rows while it reads, never 'No brands in Thailand yet' (#5812 review r3, M1)", async () => {
+    const unfiltered = deferred<BrandPagesResponse>();
+    let held = false;
+    mocks.getBrandPages.mockImplementation(async (query: BrandPagesQuery) =>
+      query.search
+        ? page([], 0, query)
+        : held
+          ? unfiltered.promise
+          : page([SHOPEE, LAZADA, BATA], 3, query),
+    );
+    mocks.getBrandListSummary.mockResolvedValue(summaryOf());
+    const { client } = wrap(createElement(BrandsListPage));
+    await screen.findByRole("table", { name: "Brands" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search brands" }), {
+      target: { value: "zalora" },
+    });
+    await screen.findByText('No brands match "zalora" in Thailand');
+    // The app's cache has let the unfiltered answer go.
+    client.removeQueries({
+      predicate: (query) =>
+        query.queryKey[0] === "brand-pages" &&
+        query.queryKey[1] === "list" &&
+        !(query.queryKey[2] as BrandPagesQuery).search,
+    });
+    held = true;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(lastListCall()).toEqual({ country: "TH", page: 1, limit: 25 }),
+    );
+    expect(screen.queryByText("No brands in Thailand yet")).toBeNull();
+    expect(screen.queryByText(/^No brands match/)).toBeNull();
+    expect(screen.getByRole("table", { name: "Loading brands" })).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => unfiltered.resolve(page([SHOPEE], 1)));
+    expect(await screen.findByRole("table", { name: "Brands" })).toBeTruthy();
+  });
+
   // One filter at a time: each one makes the list filtered, so the words say
   // so and Clear filters is offered, never Create brand (#5812 review r2, M1).
   it.each([

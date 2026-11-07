@@ -2283,6 +2283,55 @@ describe("AdminUsersPage: the pager keeps focus while the next read is out (#581
     expect(document.activeElement).toBe(show);
   });
 
+  // The pager draws the admin's own choice, not the last answer's page and
+  // size, while the read for it is out (#5812 review r3, L3).
+  it("Show reads the size picked at once, and Next the page pressed, while the read for it is out (#5812 review r3, L3)", async () => {
+    api.listAdminUsers.mockResolvedValue(page80(25));
+    renderPage();
+    const nav = await findPagerNav("Admin users pages");
+    api.listAdminUsers.mockReturnValue(new Promise(() => {}));
+    chooseShow(nav, 50);
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    expect(within(nav).getByLabelText("Show")).toHaveValue("50");
+    fireEvent.click(within(nav).getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, limit: 50 }),
+      ),
+    );
+    expect(
+      within(nav).getByText("Showing 51 to 80 of 80 results"),
+    ).toBeTruthy();
+  });
+
+  it("Show from page 2 reads page 1 at the size picked, never a page past the end (#5812 review r3, L6)", async () => {
+    api.listAdminUsers.mockImplementation(
+      async ({ page, limit }: { page: number; limit: number }) =>
+        page80(limit, page),
+    );
+    renderPage();
+    const nav = await findPagerNav("Admin users pages");
+    fireEvent.click(within(nav).getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, limit: 25 }),
+      ),
+    );
+    chooseShow(nav, 50);
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    expect(api.listAdminUsers).not.toHaveBeenCalledWith(
+      expect.objectContaining({ page: 2, limit: 50 }),
+    );
+  });
+
   it("a new search after one that found nothing loads, and never answers with the last search's empty list", async () => {
     api.listAdminUsers.mockImplementation(
       async ({ search }: { search?: string }) =>

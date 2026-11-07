@@ -335,6 +335,105 @@ describe("PlatformActivityPage: drawn states", () => {
     );
   });
 
+  // The list keeps the last answer while the next loads. On a new tab that
+  // answer is the other tab's, so its rows (none of them reads) are not this
+  // tab's, and the page waits instead of saying nothing is recorded (#5812
+  // review r3, M1).
+  it("1F while Views of personal data reads > the loading rows, never 'Nothing recorded yet' from the Changes answer (#5812 review r3, M1)", async () => {
+    let answer: (value: AdminV2ActivityListResponse) => void = () => {};
+    api.getPlatformActivity.mockImplementation(
+      (query: { include_reads?: boolean }) =>
+        query.include_reads
+          ? new Promise<AdminV2ActivityListResponse>((resolve) => {
+              answer = resolve;
+            })
+          : Promise.resolve(
+              reply(FIXTURE_LIST.filter((e) => e.access_kind !== "read")),
+            ),
+    );
+    renderPage();
+    await screen.findByText("Changed the withdrawal fee");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Views of personal data" }),
+    );
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ include_reads: true }),
+      ),
+    );
+    expect(screen.queryByText("Nothing recorded yet")).toBeNull();
+    expect(screen.getByText("Loading platform activity")).toBeTruthy();
+    await act(async () => answer(reply([FIXTURE_READ])));
+    expect(await screen.findByText("Viewed a member's activity")).toBeTruthy();
+    expect(screen.queryByText("Loading platform activity")).toBeNull();
+  });
+
+  it("1D Clear filters after a size picked while filtered > the loading rows while the unfiltered read is out, never 'Nothing recorded yet' (#5812 review r3, M1)", async () => {
+    let answer: (value: AdminV2ActivityListResponse) => void = () => {};
+    api.getPlatformActivity.mockImplementation(
+      (query: { action?: string; search?: string; limit: number }) => {
+        if (query.search) return Promise.resolve(reply([]));
+        if (!query.action && query.limit === 50) {
+          return new Promise<AdminV2ActivityListResponse>((resolve) => {
+            answer = resolve;
+          });
+        }
+        return Promise.resolve({
+          ...reply(FIXTURE_LIST.filter((e) => e.access_kind !== "read")),
+          total: 80,
+          limit: query.limit,
+        });
+      },
+    );
+    renderPage();
+    await screen.findByText("Changed the withdrawal fee");
+    const actionBox = screen.getByRole("combobox", {
+      name: "Action",
+    }) as HTMLSelectElement;
+    const ACTION_OPTION =
+      [...actionBox.options].find((option) => option.value)?.value ?? "";
+    expect(ACTION_OPTION).not.toBe("");
+    fireEvent.change(actionBox, { target: { value: ACTION_OPTION } });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: ACTION_OPTION }),
+      ),
+    );
+    const nav = await screen.findByRole("navigation", {
+      name: "Platform activity pages",
+    });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: ACTION_OPTION, limit: 50 }),
+      ),
+    );
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search activity" }),
+      {
+        target: { value: "nothing like this" },
+      },
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: undefined, limit: 50 }),
+      ),
+    );
+    expect(screen.queryByText("Nothing recorded yet")).toBeNull();
+    expect(screen.queryByText("No changes for these filters")).toBeNull();
+    expect(screen.getByText("Loading platform activity")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () =>
+      answer(reply(FIXTURE_LIST.filter((e) => e.access_kind !== "read"))),
+    );
+    expect(await screen.findByText("Changed the withdrawal fee")).toBeTruthy();
+  });
+
   it("1F a read the browser agent made says via browser agent; a page's read does not (#5706 S17)", async () => {
     const user = userEvent.setup();
     api.getPlatformActivity.mockResolvedValue(

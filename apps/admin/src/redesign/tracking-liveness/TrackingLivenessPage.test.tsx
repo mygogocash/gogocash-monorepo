@@ -510,6 +510,27 @@ describe("TrackingLivenessPage: an empty list and Clear filters (#5812 review M3
     },
   );
 
+  // GET /admin/tracking-liveness allows 60 reads a minute per admin. The list
+  // reads once typing pauses, never once per key (#5812 review r3, L2).
+  it("search > reads once typing pauses, never once per key", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Tracking liveness" });
+    const box = screen.getByRole("searchbox", { name: "Search brands" });
+    for (const value of ["s", "sh", "sho", "shop"]) {
+      fireEvent.change(box, { target: { value } });
+    }
+    expect(box).toHaveValue("shop");
+    await waitFor(() =>
+      expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "shop", page: 1 }),
+      ),
+    );
+    const searches = api.getTrackingLivenessList.mock.calls
+      .map(([query]) => (query as { search?: string }).search)
+      .filter(Boolean);
+    expect(searches).toEqual(["shop"]);
+  });
+
   it("Clear filters > lets go of the hop frame, empties the search, reads every brand again and keeps focus off the page body", async () => {
     api.getTrackingLivenessList.mockImplementation(
       async (query: { hop_class?: string; search?: string }) =>
@@ -531,10 +552,14 @@ describe("TrackingLivenessPage: an empty list and Clear filters (#5812 review M3
     ).toBeTruthy();
     await user.clear(screen.getByRole("searchbox", { name: "Search brands" }));
     await user.paste("zz");
-    const clear = await screen.findByRole("button", { name: "Clear filters" });
-    expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
-      expect.objectContaining({ hop_class: "merchant", search: "zz" }),
+    // The search reads once typing pauses (#5812 review r3, L2), so its own
+    // empty answer comes after the frame's.
+    await waitFor(() =>
+      expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ hop_class: "merchant", search: "zz" }),
+      ),
     );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
     const readsBefore = api.getTrackingLivenessList.mock.calls.length;
     await user.click(clear);
     expect(

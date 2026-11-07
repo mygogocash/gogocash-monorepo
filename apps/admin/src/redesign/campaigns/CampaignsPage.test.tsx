@@ -79,6 +79,11 @@ vi.mock("next/link", () => ({
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
+import {
   expectOnCardFace,
   stubViewport,
 } from "@/redesign/testing/stackedViewport";
@@ -2262,5 +2267,39 @@ describe("CampaignsPage: on a phone, below 768px (#5707)", () => {
     expect(
       await screen.findByRole("table", { name: "Campaigns" }),
     ).toBeInTheDocument();
+  });
+});
+
+// The list is paged on the page: Show must change how many rows are drawn
+// (#5812 review r3, L5).
+describe("CampaignsPage: the kit pager (#5812 review r3, L5)", () => {
+  it("Show on page 1, where the list opens, draws as many rows as picked", async () => {
+    const many = Array.from({ length: 30 }, (_, index) =>
+      campaign({
+        id: `cmp-${String(index).padStart(4, "0")}-bbbbbbbb`,
+        name: `Campaign ${index + 1}`,
+      }),
+    );
+    h.list.mockResolvedValue(listOf(many));
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Campaigns" });
+    expect(
+      within(table).getAllByRole("button", { name: /^Open Campaign / }),
+    ).toHaveLength(25);
+    expect(pagerRange(pagerNav("Campaigns pages"))).toBe(
+      "Showing 1 to 25 of 30 results",
+    );
+    chooseShow(pagerNav("Campaigns pages"), 10);
+    await waitFor(() =>
+      expect(pagerRange(pagerNav("Campaigns pages"))).toBe(
+        "Showing 1 to 10 of 30 results",
+      ),
+    );
+    expect(
+      within(screen.getByRole("table", { name: "Campaigns" })).getAllByRole(
+        "button",
+        { name: /^Open Campaign / },
+      ),
+    ).toHaveLength(10);
   });
 });

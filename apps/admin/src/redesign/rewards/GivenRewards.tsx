@@ -514,7 +514,10 @@ export default function GivenRewards({
         </p>
       ) : null}
 
-      {historyQ.isLoading && !historyQ.data ? (
+      {(historyQ.isLoading && !historyQ.data) ||
+      // The last list's answer stays on screen while this one loads; its
+      // emptiness is not this list's (#5812 review r3, M1).
+      (historyQ.isPlaceholderData && rows.length === 0) ? (
         <StateBlock
           variant="loading"
           shape="rows"

@@ -401,7 +401,10 @@ export default function MembershipPage() {
             aria-busy={membersQ.isFetching}
             className="flex min-w-0 flex-col"
           >
-            {membersQ.isPending ? (
+            {membersQ.isPending ||
+            // The last list's answer stays on screen while this one loads;
+            // its emptiness is not this list's (#5812 review r3, M1).
+            (membersQ.isPlaceholderData && membersQ.data.total === 0) ? (
               <RowsLoading />
             ) : membersQ.isError ? (
               <StateBlock

@@ -588,13 +588,24 @@ export default function WithdrawPage() {
           filters={selects}
           height={36}
         />
-        {list.isError ? (
+        {!inScope ? (
+          // The API is never asked for an admin with no market, so the list
+          // is not empty: it was not read (#5812 review r3, L1).
+          <StateBlock
+            variant="empty"
+            title="No market to show"
+            text="Your admin account has no market in its scope, so no withdrawal requests are read. Ask a super admin to add one."
+          />
+        ) : list.isError ? (
           <ErrorLine
             error={list.error}
             fallback="Couldn't load the withdrawal requests."
             onRetry={() => void list.refetch()}
           />
-        ) : inScope && list.isPending ? (
+        ) : list.isPending ||
+          // The last list's answer stays on screen while this one loads; its
+          // emptiness is not this list's (#5812 review r3, M1).
+          (list.isPlaceholderData && rows.length === 0) ? (
           <p
             role="status"
             className="rounded-ggc-xl border-ggc-line text-ggc-ink-muted m-0 border px-4 py-6 text-center"

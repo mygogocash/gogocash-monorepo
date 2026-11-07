@@ -565,8 +565,12 @@ export default function ReferralPayoutsPage() {
     },
   };
 
+  // The last list's answer stays on screen while this one loads; its
+  // emptiness is not this list's (#5812 review r3, M1).
+  const listQ = view === "owed" ? owedQ : ledgerQ;
+
   let body;
-  if (total === undefined) {
+  if (total === undefined || (listQ.isPlaceholderData && total === 0)) {
     body = (
       <StateBlock
         variant="loading"

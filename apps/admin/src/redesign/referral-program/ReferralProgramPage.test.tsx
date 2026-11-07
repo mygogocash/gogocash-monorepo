@@ -437,6 +437,52 @@ describe("Referral program (#4233)", () => {
     );
   });
 
+  // The list keeps the last answer while the next loads. Once the app's cache
+  // has let the unfiltered list go (30 minutes on, or another size), the last
+  // answer after Clear filters is the search's empty one: not this list's
+  // (#5812 review r3, M1).
+  it("1A: Clear filters when the unfiltered list is no longer cached > the loading rows while it reads, never No referrals yet (#5812 review r3, M1)", async () => {
+    let held = false;
+    let unfiltered: (value: ReferralPage) => void = () => {};
+    h.getReferrals.mockImplementation((query: { search: string }) =>
+      query.search
+        ? Promise.resolve(listOf([]))
+        : held
+          ? new Promise<ReferralPage>((resolve) => {
+              unfiltered = resolve;
+            })
+          : Promise.resolve(listOf([MALI, NO_USERNAME])),
+    );
+    const { client } = renderWithAppQueryClient(<ReferralProgramPage />);
+    await screen.findByRole("table", { name: "Referrals" });
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search referrals" }),
+      { target: { value: "zzz" } },
+    );
+    await screen.findByText('No friend matches "zzz"');
+    client.removeQueries({
+      predicate: (query) =>
+        query.queryKey.includes("list") && query.queryKey.at(-1) === "",
+    });
+    held = true;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(h.getReferrals).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 25,
+        search: "",
+      }),
+    );
+    expect(screen.queryByText("No referrals yet")).toBeNull();
+    expect(screen.queryByText('No friend matches "zzz"')).toBeNull();
+    expect(screen.getByText("Loading referrals")).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => unfiltered(listOf([MALI, NO_USERNAME])));
+    expect(
+      await screen.findByRole("table", { name: "Referrals" }),
+    ).toBeInTheDocument();
+  });
+
   it("1A: the search box and the time range reach the server", async () => {
     const user = userEvent.setup();
     renderPage();

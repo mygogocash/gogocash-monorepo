@@ -157,6 +157,12 @@ export default function PlatformActivityPage() {
   const filtersActive = Boolean(
     search.trim() || action || actorId || entityId || from || to,
   );
+  // The last list's answer stays on screen while this one loads. With none of
+  // its events on this tab, it is not this list's answer: wait, never say
+  // nothing is recorded (#5812 review r3, M1).
+  const waiting =
+    (listQ.isLoading && !listQ.data) ||
+    (listQ.isPlaceholderData && events.length === 0);
 
   const clearFilters = () => {
     setSearch("");
@@ -331,7 +337,7 @@ export default function PlatformActivityPage() {
           {activeTab === "personal" ? "Views of personal data" : "Changes"}
         </h2>
 
-        {listQ.isLoading && !listQ.data ? (
+        {waiting ? (
           <StateBlock
             variant="loading"
             shape="rows"
@@ -351,7 +357,7 @@ export default function PlatformActivityPage() {
           />
         ) : null}
 
-        {!listQ.isLoading && !listQ.isError && events.length === 0 ? (
+        {!waiting && !listQ.isError && events.length === 0 ? (
           filtersActive ? (
             <StateBlock
               variant="empty"

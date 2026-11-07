@@ -33,7 +33,10 @@ vi.mock("next/navigation", () => ({
 // `can` answers from the real static role matrix, so a test per role pins
 // the one permission the page gates on (`brands:manage`), not any `:manage`.
 type TestRole = "admin" | "viewer" | "editor" | "accountant";
-const perms = vi.hoisted(() => ({ role: "admin" as TestRole }));
+const perms = vi.hoisted(() => ({
+  role: "admin" as TestRole,
+  countrySet: "all" as "all" | string[],
+}));
 const SESSION_USER: Record<TestRole, { name: string; email: string }> = {
   admin: { name: "admin.ad", email: "admin@gogocash.co" },
   viewer: { name: "analyst", email: "analyst@gogocash.co" },
@@ -49,7 +52,7 @@ vi.mock("@/hooks/usePermissions", async () => {
   const { can } = await import("@/lib/rbac/permissions");
   return {
     usePermissions: () => ({
-      countrySet: "all",
+      countrySet: perms.countrySet,
       can: (permission: Parameters<typeof can>[1]) =>
         can(perms.role, permission),
       isHq: true,
@@ -303,6 +306,7 @@ beforeEach(() => {
   navigation.search = "";
   evidence.enabled = true;
   perms.role = "admin";
+  perms.countrySet = "all";
   api.getMissingOrderStats.mockResolvedValue(STATS);
   api.getMissingOrders.mockResolvedValue(page([NEW, NONE, SENT, REJECTED], 41));
   api.getMissingOrderDetail.mockResolvedValue(NEW);
@@ -332,6 +336,38 @@ describe("Missing conversions (redesign Page 5): list states", () => {
     expect(alert.textContent).toContain("Claims store is down");
     api.getMissingOrders.mockResolvedValue(page([NEW]));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+  });
+
+  it("given an admin with no country in scope > then no read, and the page says why the list is empty, never that no claims exist (#5812 review r3, L1 sibling)", () => {
+    perms.countrySet = [];
+    renderPage();
+    expect(api.getMissingOrders).not.toHaveBeenCalled();
+    expect(screen.getByText("No country to show")).toBeTruthy();
+    expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
+    expect(screen.queryByText("Loading claims…")).toBeNull();
+  });
+
+  it("given it opened on a search with no match > then Clear filters says it is loading while the unfiltered read is out, never 'No missing conversion claims yet.' (#5812 review r3, M1)", async () => {
+    navigation.search = "search=nobody";
+    let answer: (value: ReturnType<typeof page>) => void = () => {};
+    api.getMissingOrders.mockImplementation((query: { search?: string }) =>
+      query.search
+        ? Promise.resolve(page([]))
+        : new Promise((resolve) => {
+            answer = resolve;
+          }),
+    );
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    await waitFor(() => expect(lastListCall()?.search).toBeUndefined());
+    expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
+    expect(screen.queryByText("No claims match these filters.")).toBeNull();
+    expect(screen.getByText("Loading claims…")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => answer(page([NEW])));
     expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
   });
 

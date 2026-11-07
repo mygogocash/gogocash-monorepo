@@ -193,6 +193,42 @@ describe("CategoryPage: drawn states", () => {
     });
   });
 
+  // A search with no match is a filtered list: it says so and offers Clear
+  // filters, never "No categories yet" with Add a category (#5812 review r3,
+  // L7).
+  it("a search with no match says so and offers Clear filters, which empties the search and lists every category again (#5812 review r3, L7)", async () => {
+    const user = userEvent.setup();
+    api.listCategories.mockImplementation(async (search: string) =>
+      search ? [] : [...FIXTURE_LIST],
+    );
+    renderPage();
+    const box = await screen.findByRole("searchbox", {
+      name: "Search categories",
+    });
+    await screen.findByRole("list", { name: "Categories in browse order" });
+    await user.type(box, "zzz");
+    expect(await screen.findByText("No category matches")).toBeTruthy();
+    expect(screen.queryByText("No categories yet")).toBeNull();
+    // Only the header's Add a category: the box offers none.
+    expect(
+      screen.getAllByRole("button", { name: "Add a category" }),
+    ).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(box).toHaveValue("");
+    expect(
+      await screen.findByRole("list", { name: "Categories in browse order" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("No category matches")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("with no category at all > No categories yet and no Clear filters (#5812 review r3, L7)", async () => {
+    api.listCategories.mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findByText("No categories yet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
   it("1E Loading", () => {
     api.listCategories.mockReturnValue(new Promise(() => undefined));
     renderPage();

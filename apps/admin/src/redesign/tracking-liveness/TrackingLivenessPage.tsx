@@ -60,6 +60,7 @@ import {
   sourceTone,
   summaryCount,
 } from "./livenessModel";
+import { useDebouncedState } from "../member/useDebounced";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const QUERY_KEY = ["admin", "tracking-liveness", "redesign"] as const;
@@ -84,8 +85,19 @@ export default function TrackingLivenessPage() {
   const [hopClass, setHopClass] = useState<string>(
     searchParams.get("hop_class") ?? "",
   );
-  const [search, setSearch] = useState(searchParams.get("search") ?? "");
+  const [searchInput, setSearchInput] = useState(
+    searchParams.get("search") ?? "",
+  );
+  // GET /admin/tracking-liveness allows 60 reads a minute: the list reads once
+  // typing pauses, not once per key (#5812 review r3, L2).
+  const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const [page, setPage] = useState(1);
+  // A new search starts at page 1.
+  const [searched, setSearched] = useState(search);
+  if (searched !== search) {
+    setSearched(search);
+    setPage(1);
+  }
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [runId, setRunId] = useState<string | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
@@ -302,11 +314,8 @@ export default function TrackingLivenessPage() {
         <FilterBar
           searchLabel="Search brands"
           searchPlaceholder="Brand name or offer id"
-          searchValue={search}
-          onSearchChange={(value) => {
-            setPage(1);
-            setSearch(value);
-          }}
+          searchValue={searchInput}
+          onSearchChange={setSearchInput}
         />
         {rows.length === 0 && listQuery.isPlaceholderData ? (
           // The last answer had no brands; it is not this read's answer.
@@ -324,7 +333,9 @@ export default function TrackingLivenessPage() {
             onClearFilters={() => {
               setPage(1);
               setHopClass("");
-              setSearch("");
+              setSearchInput("");
+              // Settled at once: no read goes out with the old search.
+              settleSearch("");
             }}
           />
         ) : rows.length === 0 ? (

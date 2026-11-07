@@ -497,7 +497,18 @@ export default function FeeCouponsPage() {
         />
       ) : null}
 
-      {listQ.isSuccess && coupons.length > 0 ? (
+      {listQ.isSuccess && coupons.length > 0 && filtered.length === 0 ? (
+        // A pressed frame that matches none of the coupons: say so, never a
+        // table with a header and no rows (#5812 review r3, L4).
+        <StateBlock
+          variant="empty"
+          title="No fee coupon matches"
+          text="No coupon is in the frame you picked. Clear filters to see every coupon."
+          onClearFilters={clearSearch}
+        />
+      ) : null}
+
+      {listQ.isSuccess && filtered.length > 0 ? (
         <DataTable
           title="Fee coupons"
           columns={columns}

@@ -6,6 +6,7 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -1276,6 +1277,34 @@ describe("1C No match", () => {
       name: "Country",
     }) as HTMLSelectElement;
     expect(country.value).toBe("");
+  });
+
+  // The list keeps the last answer while the next loads. Opened filtered, the
+  // last answer after Clear filters is the filtered, empty one: not the
+  // unfiltered list's, so the page waits (#5812 review r3, M1).
+  it("opened filtered with no match > Clear filters shows the loading rows while the unfiltered read is out, never No conversions yet (#5812 review r3, M1)", async () => {
+    url.params = { search: "nobody" };
+    let unfiltered: (value: ResponseConversion) => void = () => {};
+    api.getConversion.mockImplementation((query: { search?: string }) =>
+      query.search
+        ? Promise.resolve(listOf([]))
+        : new Promise<ResponseConversion>((resolve) => {
+            unfiltered = resolve;
+          }),
+    );
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25 }),
+    );
+    expect(screen.queryByText("No conversions yet")).toBeNull();
+    expect(screen.queryByText("No conversions match these filters")).toBeNull();
+    expect(screen.getByText("Loading conversions")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => unfiltered(listOf([ROW_A])));
+    expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
   });
 
   it("a Country alone with no rows is a filter that matches nothing, not an empty store", async () => {

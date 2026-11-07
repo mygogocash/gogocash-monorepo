@@ -12,6 +12,7 @@ import type {
 } from "@gogocash/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -2349,6 +2350,63 @@ describe("1E No match", () => {
     expect(
       screen.queryByText("No transactions match these filters"),
     ).toBeNull();
+  });
+
+  // The list keeps the last answer while the next loads. A size picked while
+  // filtered means the unfiltered list at that size was never read, so after
+  // Clear filters the last answer is the filtered, empty one: not this list's
+  // (#5812 review r3, M1).
+  it("given Clear filters after a size picked while filtered > then loading while the unfiltered read is out, never No transactions yet (#5812 review r3, M1)", async () => {
+    let unfiltered: (value: AdminV2TransactionsResponse) => void = () => {};
+    api.getTransactionList.mockImplementation(
+      (query: AdminV2TransactionsQuery) => {
+        if (query.limit === 1) {
+          return Promise.resolve(
+            answer([], COUNTS[query.type ?? "conversion"]),
+          );
+        }
+        if (query.flagged) return Promise.resolve(answer([]));
+        if (!query.type && query.limit === 50) {
+          return new Promise<AdminV2TransactionsResponse>((resolve) => {
+            unfiltered = resolve;
+          });
+        }
+        return Promise.resolve(answer(ROWS, 80));
+      },
+    );
+    renderPage();
+    await table();
+    fireEvent.change(screen.getByRole("combobox", { name: "Type" }), {
+      target: { value: "withdrawal" },
+    });
+    await waitFor(() => expect(lastListQuery()?.type).toBe("withdrawal"));
+    await table();
+    fireEvent.change(
+      within(screen.getByRole("navigation", { name: /pages$/ })).getByLabelText(
+        "Show",
+      ),
+      { target: { value: "50" } },
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ type: "withdrawal", limit: 50 }),
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Flags" }), {
+      target: { value: "true" },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 50 }),
+    );
+    expect(screen.queryByText("No transactions yet")).toBeNull();
+    expect(
+      screen.queryByText("No transactions match these filters"),
+    ).toBeNull();
+    expect(screen.getByText("Loading transactions")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => unfiltered(answer(ROWS, 80)));
+    expect(await table()).toBeTruthy();
   });
 
   it("given no transaction at all > then no Clear filters", async () => {

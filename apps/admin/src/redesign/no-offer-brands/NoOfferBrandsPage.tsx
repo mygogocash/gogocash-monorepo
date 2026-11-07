@@ -151,7 +151,12 @@ export default function NoOfferBrandsPage({
   }
 
   let body;
-  if (listQ.isPending && !listQ.data) {
+  if (
+    (listQ.isPending && !listQ.data) ||
+    // The last list's answer stays on screen while this one loads; its
+    // emptiness is not this list's (#5812 review r3, M1).
+    (listQ.isPlaceholderData && total === 0)
+  ) {
     body = (
       <StateBlock
         variant="loading"

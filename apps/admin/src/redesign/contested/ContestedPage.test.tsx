@@ -57,6 +57,12 @@ import { makeQueryClient } from "@/lib/query/queryClient";
 import { EMPTY_VALUE } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
+
 import ContestedPage from "./ContestedPage";
 import {
   A01,
@@ -1272,5 +1278,34 @@ describe("MyCashback contested: stacked cards below 768px (#5707 S12)", () => {
     expect(
       screen.queryByRole("list", { name: "MyCashback accounts" }),
     ).toBeNull();
+  });
+});
+
+// The list is paged on the page: Show must change how many rows are drawn
+// (#5812 review r3, L5).
+describe("MyCashback contested: the kit pager (#5812 review r3, L5)", () => {
+  it("Show on page 1, where the list opens, draws as many accounts as picked", async () => {
+    const rows = Array.from({ length: 30 }, (_, index) =>
+      strandedRow({
+        account_id: `66000000000000000000${String(index).padStart(4, "0")}`,
+        buyer_id: `55${String(index).padStart(8, "0")}`,
+        balance_thb: String(100 + index),
+      }),
+    );
+    answer({
+      data: { rows, total: 30, truncated: false, total_thb: "3435" },
+    });
+    renderPage();
+    const accounts = () =>
+      screen.getAllByRole("button", { name: /^See who claims it, account / });
+    expect(accounts()).toHaveLength(25);
+    expect(pagerRange(pagerNav("MyCashback accounts pages"))).toBe(
+      "Showing 1 to 25 of 30 results",
+    );
+    chooseShow(pagerNav("MyCashback accounts pages"), 10);
+    await waitFor(() => expect(accounts()).toHaveLength(10));
+    expect(pagerRange(pagerNav("MyCashback accounts pages"))).toBe(
+      "Showing 1 to 10 of 30 results",
+    );
   });
 });

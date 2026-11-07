@@ -169,7 +169,12 @@ export default function ReferralsTable({ selectedId, onOpen }: Props) {
         }}
       />
     );
-  } else if (!listQ.data) {
+  } else if (
+    !listQ.data ||
+    // The last list's answer stays on screen while this one loads; its
+    // emptiness is not this list's (#5812 review r3, M1).
+    (listQ.isPlaceholderData && listQ.data.total === 0)
+  ) {
     body = (
       <StateBlock
         variant="loading"
@@ -184,7 +189,11 @@ export default function ReferralsTable({ selectedId, onOpen }: Props) {
         variant="empty"
         title={`No friend matches "${search}"`}
         text="Search by the friend's username, email or whole user ID."
-        onClearFilters={() => setSearchInput("")}
+        onClearFilters={() => {
+          setSearchInput("");
+          // Settled at once, not a typing pause later.
+          setSearch("");
+        }}
       />
     ) : (
       <StateBlock

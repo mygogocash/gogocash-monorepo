@@ -6,6 +6,7 @@
 import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -318,6 +319,53 @@ describe("MarketplaceShopsPage: drawn states", () => {
       ).toBeTruthy();
     },
   );
+
+  // The list keeps the last answer on screen while the next loads. After Clear
+  // filters that answer is the filtered one, so its emptiness is not the
+  // unfiltered list's: the page waits, with the filter row kept and focus in
+  // it (#5812 review r3, M1).
+  it("1E opened on a marketplace with no shop > Clear filters keeps the filter row and focus and says it is loading while the unfiltered read is out, never No shops (#5812 review r3, M1)", async () => {
+    nav.params = new URLSearchParams("marketplace=lazada");
+    nav.replace.mockImplementation((href: string) => {
+      nav.params = new URLSearchParams(
+        href.includes("?") ? href.split("?")[1] : "",
+      );
+    });
+    let answer: (value: ReturnType<typeof listOf>) => void = () => {};
+    api.getShopLinks.mockImplementation((query: { marketplace?: string }) =>
+      query.marketplace
+        ? Promise.resolve(listOf([]))
+        : new Promise((resolve) => {
+            answer = resolve;
+          }),
+    );
+    const client = makeTestQueryClient();
+    const ui = (
+      <QueryClientProvider client={client}>
+        <MarketplaceShopsPage />
+      </QueryClientProvider>
+    );
+    const view = render(ui);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    // The address changed: the router mock does not re-render, so do it here.
+    view.rerender(ui);
+    await waitFor(() =>
+      expect(api.getShopLinks).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ marketplace: "lazada" }),
+      ),
+    );
+    expect(screen.queryByText("No shops")).toBeNull();
+    expect(screen.queryByText("No shops match")).toBeNull();
+    expect(screen.getByText("Loading marketplace shops")).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: "Find a shop" })).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => answer(listOf(FIXTURE_SHOPS_1A)));
+    expect(
+      await screen.findByRole("table", { name: "Marketplace shops" }),
+    ).toBeTruthy();
+  });
 
   it("1E only a search and no shop for it > No shops match, with Clear filters and the search box kept (#5812 review r2, M1)", async () => {
     api.getShopLinks.mockImplementation(async (query: { search?: string }) =>

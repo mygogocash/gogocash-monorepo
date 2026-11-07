@@ -254,7 +254,15 @@ function MissingConversionsPage() {
           ]}
         />
 
-        {listQ.isError ? (
+        {!canFetch ? (
+          // The API is never asked for an admin with no country, so the list
+          // is not empty: it was not read (#5812 review r3, L1).
+          <StateBlock
+            variant="empty"
+            title="No country to show"
+            text="Your admin account has no country in its scope. Ask a super admin to add one."
+          />
+        ) : listQ.isError ? (
           <div className="rounded-ggc-xl border-ggc-line flex flex-col items-start gap-3 border px-4 py-5">
             <p role="alert" className="text-ggc-body text-ggc-danger m-0">
               {`Could not load claims. ${getApiErrorMessage(listQ.error)}`}
@@ -263,7 +271,10 @@ function MissingConversionsPage() {
               Try again
             </Button>
           </div>
-        ) : listQ.isLoading ? (
+        ) : listQ.isLoading ||
+          // The last list's answer stays on screen while this one loads; its
+          // emptiness is not this list's (#5812 review r3, M1).
+          (listQ.isPlaceholderData && rows.length === 0) ? (
           <p
             role="status"
             className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5"

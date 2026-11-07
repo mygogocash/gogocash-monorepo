@@ -12,6 +12,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -936,6 +937,60 @@ describe("SubscriptionPage: filters and pages (review L2)", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
     expect(screen.queryByText("No subscribers yet")).toBeNull();
+  });
+
+  // The list keeps the last answer while the next loads. Once the app's cache
+  // has let the unfiltered list go (30 minutes on, or another size), the last
+  // answer after Clear filters is the filtered, empty one: not this list's
+  // (#5812 review r3, M1).
+  it("Clear filters when the unfiltered list is no longer cached > the loading rows while it reads, never No subscribers yet (#5812 review r3, M1)", async () => {
+    let held = false;
+    let unfiltered: (
+      value: ReturnType<typeof subscriptionsPage>,
+    ) => void = () => {};
+    api.getSubscriptions.mockImplementation((params: { status?: string }) =>
+      params.status
+        ? Promise.resolve(subscriptionsPage([], 0))
+        : held
+          ? new Promise((resolve) => {
+              unfiltered = resolve;
+            })
+          : Promise.resolve(subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 1052)),
+    );
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <SubscriptionPage />
+      </QueryClientProvider>,
+    );
+    await tableRows();
+    fireEvent.change(screen.getByLabelText("Status"), {
+      target: { value: "paused" },
+    });
+    await screen.findByText("No subscriptions match these filters");
+    client.removeQueries({
+      predicate: (query) => {
+        const key = JSON.stringify(query.queryKey);
+        return key.includes('"list"') && !key.includes("paused");
+      },
+    });
+    held = true;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(api.getSubscriptions).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ status: "paused" }),
+      ),
+    );
+    expect(screen.queryByText("No subscribers yet")).toBeNull();
+    expect(
+      screen.queryByText("No subscriptions match these filters"),
+    ).toBeNull();
+    expect(screen.getByText("Loading subscriptions")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () =>
+      unfiltered(subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 1052)),
+    );
+    expect(await tableRows()).toHaveLength(4);
   });
 
   it("a page past the end goes back to page 1", async () => {

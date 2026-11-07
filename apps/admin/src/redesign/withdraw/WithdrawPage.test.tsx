@@ -62,6 +62,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { formatDateTimeLine } from "../format";
+import { makeTestQueryClient } from "../testing/appQueryClient";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import WithdrawPage from "./WithdrawPage";
@@ -448,12 +449,93 @@ describe("WithdrawPage: overview", () => {
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 
-  it("an admin with no market in scope asks the API nothing, as the old page", () => {
+  it("an admin with no market in scope asks the API nothing, as the old page, and is told why the list is empty, never that the queue is (#5812 review r3, L1)", () => {
     h.perms.countrySet = [];
     renderPage();
     expect(h.getWithdraws).not.toHaveBeenCalled();
     expect(h.getWithdrawSummary).not.toHaveBeenCalled();
-    expect(screen.getByText("No withdrawal requests yet.")).toBeTruthy();
+    expect(screen.getByText("No market to show")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Your admin account has no market in its scope, so no withdrawal requests are read. Ask a super admin to add one.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("No withdrawal requests yet.")).toBeNull();
+    expect(screen.queryByText("Loading requests…")).toBeNull();
+  });
+
+  // The list keeps the last answer on screen while the next one loads. After
+  // Clear filters that answer is the filtered one: its empty rows are not the
+  // unfiltered list's, so the page waits instead of saying the queue is empty
+  // (#5812 review r3, M1).
+  it("opened filtered and empty > Clear filters says it is loading while the unfiltered read is out, never 'No withdrawal requests yet.' (#5812 review r3, M1)", async () => {
+    h.search = "status=returned&market=TH";
+    h.replace.mockImplementation((href: string) => {
+      h.search = href.includes("?") ? href.split("?")[1] : "";
+    });
+    let answer: (value: ResponseWithdraws) => void = () => {};
+    h.getWithdraws.mockImplementation(
+      (query: { status?: string; market?: string; limit?: number }) =>
+        query.limit === 1 || query.status || query.market
+          ? Promise.resolve(page([]))
+          : new Promise<ResponseWithdraws>((resolve) => {
+              answer = resolve;
+            }),
+    );
+    const client = makeTestQueryClient();
+    const ui = (
+      <QueryClientProvider client={client}>
+        <WithdrawPage />
+      </QueryClientProvider>
+    );
+    const view = render(ui);
+    expect(
+      await screen.findByText("No requests match these filters."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    // The address changed: the router mock does not re-render, so do it here.
+    view.rerender(ui);
+    await waitFor(() =>
+      expect(h.getWithdraws).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ status: "returned" }),
+      ),
+    );
+    expect(screen.queryByText("No withdrawal requests yet.")).toBeNull();
+    expect(screen.queryByText("No requests match these filters.")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Loading requests…");
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => answer(page([pendingBank], 1)));
+    expect(
+      await screen.findByRole("table", { name: "All requests" }),
+    ).toBeTruthy();
+  });
+
+  it("typed into the search, then Clear filters before the typing pause ends > no read ever carries the typed search (#5812 review r3, L6)", async () => {
+    h.search = "status=returned";
+    h.getWithdraws.mockResolvedValue(page([]));
+    vi.useFakeTimers();
+    try {
+      renderPage();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      const clear = screen.getByRole("button", { name: "Clear filters" });
+      fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: "somchai" },
+      });
+      fireEvent.click(clear);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(h.getWithdraws).not.toHaveBeenCalledWith(
+        expect.objectContaining({ search: "somchai" }),
+      );
+      expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe(
+        "",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

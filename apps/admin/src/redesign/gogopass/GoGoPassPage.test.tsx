@@ -819,6 +819,46 @@ describe("GoGoPassPage: filters and paging, every list read (#5178, review L1, L
     expect(await membersTable()).toBeInTheDocument();
   });
 
+  // The list keeps the last answer while the next loads. Once the app's cache
+  // has let the unfiltered list go (30 minutes on, or another size), the last
+  // answer after Clear filters is the filtered, empty one: not this list's
+  // (#5812 review r3, M1).
+  it("Clear filters when the unfiltered list is no longer cached > the loading rows while it reads, never No members yet (#5812 review r3, M1)", async () => {
+    let held = false;
+    let unfiltered: (value: ReturnType<typeof membersPage>) => void = () => {};
+    api.getGoGoPassMembers.mockImplementation((query: { status?: string }) =>
+      query.status
+        ? Promise.resolve(membersPage([]))
+        : held
+          ? new Promise((resolve) => {
+              unfiltered = resolve;
+            })
+          : Promise.resolve(membersPage()),
+    );
+    const client = makeQueryClient();
+    renderPage(client);
+    await membersTable();
+    fireEvent.change(statusBox(), { target: { value: "expired" } });
+    await screen.findByText("No members match this search");
+    client.removeQueries({
+      predicate: (query) => {
+        const key = JSON.stringify(query.queryKey);
+        return key.includes('"members"') && !key.includes("expired");
+      },
+    });
+    held = true;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 25 }),
+    );
+    expect(screen.queryByText("No members yet")).toBeNull();
+    expect(screen.queryByText("No members match this search")).toBeNull();
+    expect(screen.getByText("Loading GoGoPass members")).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => unfiltered(membersPage()));
+    expect(await membersTable()).toBeInTheDocument();
+  });
+
   it("L2: a page past the end (the list shrank after Next) goes back to page 1 and reads it again: never No members yet", async () => {
     let total = 45;
     api.getGoGoPassMembers.mockImplementation(
