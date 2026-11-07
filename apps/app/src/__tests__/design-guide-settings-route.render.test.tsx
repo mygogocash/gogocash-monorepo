@@ -62,6 +62,7 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
   useMobileSessionSnapshot: () => session,
 }));
 
+import { ApiError } from "@mobile/api/client";
 import {
   REMEMBERED_SIGN_IN_STORAGE_KEY,
   readRememberedSignIn,
@@ -190,6 +191,19 @@ describe("Account Settings look A · on the real page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Request data export" }));
     await waitFor(() => expect(clientPost).toHaveBeenCalledWith("/pdpa/data-export", expect.anything(), undefined, expect.anything()));
     expect(await screen.findByText("Request sent. We'll email your data to s***@example.com")).toBeTruthy();
+  });
+
+  // #5722 (founder decision, 7 Nov 2026): the drawn page runs the same hook, so
+  // a 429 with PDPA_EXPORT_EMAIL_UNCONFIRMED reads the same words here.
+  it("download > given a 429 with PDPA_EXPORT_EMAIL_UNCONFIRMED > says the email could not be confirmed", async () => {
+    const words =
+      "We could not confirm your export email was sent. Check your inbox and spam folder; you can ask again in 24 hours.";
+    clientPost.mockRejectedValue(new ApiError(words, 429, "PDPA_EXPORT_EMAIL_UNCONFIRMED"));
+    await renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Download my data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Request data export" }));
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(screen.queryByText("Could not submit your request. Please try again.")).toBeNull();
   });
 
   it("delete > given Delete account then DELETE > schedules it with the drawn words and signs out", async () => {

@@ -168,4 +168,9 @@ export const FEATURE_ERROR_CODES = [
   // different members, which would credit both (#5559,
   // src/admin/wallets/wallets.service.ts). The admin shows the message.
   'CASHBACK_REQUEST_OWNER_CONFLICT',
+  // A PDPA data export whose email may have been delivered (#5722, founder
+  // decision 7 Nov 2026; src/pdpa/pdpa-export.service.ts): the failed request
+  // (503) and a request within the next 24 hours (429). The app says to check
+  // the inbox, in the member's language (apps/app/src/pdpa/api.ts).
+  'PDPA_EXPORT_EMAIL_UNCONFIRMED',
 ] as const;

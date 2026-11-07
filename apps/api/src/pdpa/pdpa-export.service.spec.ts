@@ -1,5 +1,10 @@
 import { Types } from 'mongoose';
-import { BadRequestException, HttpException } from '@nestjs/common';
+import {
+  ArgumentsHost,
+  BadRequestException,
+  HttpException,
+  Logger,
+} from '@nestjs/common';
 import { fromBuffer } from 'yauzl';
 import type { Entry } from 'yauzl';
 import { PdpaExportService } from './pdpa-export.service';
@@ -7,6 +12,7 @@ import { DataExportRequestSchema } from './schemas/data-export-request.schema';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { EmailDeliveryError } from 'src/email/email-delivery-error';
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
+import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import type { PdpaDataBundle } from './pdpa-gather.service';
 
 const USER_ID = '507f1f77bcf86cd799439011';
@@ -309,18 +315,37 @@ describe('PdpaExportService', () => {
         () => undefined,
         (error: unknown) => error,
       );
+    /**
+     * #5722 (founder decision, 7 Nov 2026): the words a member reads when the
+     * export email may have been delivered, on the failed request and on the
+     * 429 of a request within 24 hours. The app words its toast from the code,
+     * in English, Thai or Vietnamese (apps/app pdpaExportErrorMessage).
+     */
+    const UNCONFIRMED_WORDS =
+      'We could not confirm your export email was sent. Check your inbox and spam folder; you can ask again in 24 hours.';
+    const answerOf = (error: unknown) => ({
+      status: (error as HttpException).getStatus(),
+      body: (error as HttpException).getResponse(),
+    });
 
     it.each([
-      ['no answer in time', 'network'],
-      ['a 5xx', 'provider_error'],
-      ['a 200 without an id', 'no_message_id'],
+      ['no answer in time', new EmailDeliveryError('network')],
+      ['a 5xx', new EmailDeliveryError('provider_error')],
+      ['a 200 without an id', new EmailDeliveryError('no_message_id')],
+      // Review L3 (b): the kind is the LAST attempt's. A retried send whose
+      // last attempt was refused may follow an earlier attempt that went
+      // unanswered, so it counts too.
+      [
+        'a refused last attempt after an earlier attempt that may have delivered',
+        new EmailDeliveryError('rate_limited', true),
+      ],
     ] as const)(
-      'given the export email may have been delivered (%s) > then the request is recorded as possibly delivered, and a second request within 24 hours is refused with no second export',
-      async (_label, kind) => {
+      'given the export email may have been delivered (%s) > then the member reads that it could not be confirmed, the request is recorded as possibly delivered, and a second request within 24 hours is refused with the same words and no second export',
+      async (_label, failure) => {
         const store = exportRequestStore();
         const sendEmail = jest
           .fn()
-          .mockRejectedValueOnce(new EmailDeliveryError(kind))
+          .mockRejectedValueOnce(failure)
           .mockResolvedValue(undefined);
         const { service } = makeExportService({
           requestModel: store,
@@ -330,7 +355,14 @@ describe('PdpaExportService', () => {
         const firstError = await refusalOf(
           service.requestDataExport(USER_ID, 'en'),
         );
-        expect(firstError).toBeInstanceOf(EmailDeliveryError);
+        expect(firstError).toBeInstanceOf(HttpException);
+        expect(answerOf(firstError)).toEqual({
+          status: 503,
+          body: {
+            code: 'PDPA_EXPORT_EMAIL_UNCONFIRMED',
+            message: UNCONFIRMED_WORDS,
+          },
+        });
         expect(store.rows).toEqual([
           expect.objectContaining({
             status: 'failed',
@@ -342,7 +374,13 @@ describe('PdpaExportService', () => {
           service.requestDataExport(USER_ID, 'en'),
         );
         expect(secondError).toBeInstanceOf(HttpException);
-        expect((secondError as HttpException).getStatus()).toBe(429);
+        expect(answerOf(secondError)).toEqual({
+          status: 429,
+          body: {
+            code: 'PDPA_EXPORT_EMAIL_UNCONFIRMED',
+            message: UNCONFIRMED_WORDS,
+          },
+        });
         expect(sendEmail).toHaveBeenCalledTimes(1);
         expect(store.rows).toHaveLength(1);
         // Declared, or Mongoose strips it from the row before it is written.
@@ -399,8 +437,101 @@ describe('PdpaExportService', () => {
 
       const error = await refusalOf(service.requestDataExport(USER_ID, 'en'));
 
-      expect((error as HttpException).getStatus()).toBe(429);
+      expect(answerOf(error)).toEqual({
+        status: 429,
+        body: {
+          code: 'PDPA_EXPORT_EMAIL_UNCONFIRMED',
+          message: UNCONFIRMED_WORDS,
+        },
+      });
       expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('given an export sent 2 hours ago > then a new request is refused with the words it had before, and no code', async () => {
+      const store = exportRequestStore([
+        {
+          userId: new Types.ObjectId(USER_ID),
+          requestedAt: new Date(Date.now() - 2 * HOUR_MS),
+          delivery: 'attachment',
+          status: 'sent',
+        },
+      ]);
+      const { service, sendEmail } = makeExportService({ requestModel: store });
+
+      const error = await refusalOf(service.requestDataExport(USER_ID, 'en'));
+
+      expect(answerOf(error)).toEqual({
+        status: 429,
+        body: 'You already requested a data export in the last 24 hours. Please try again tomorrow.',
+      });
+      expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    // Review L3 (a): a failed row written before #5722 has no
+    // mayHaveBeenDelivered field. It reads as not delivered, so it does not
+    // hold the member back.
+    it('given a failed export from before this change (no mayHaveBeenDelivered field) an hour ago > then a new request goes ahead', async () => {
+      const store = exportRequestStore([
+        {
+          userId: new Types.ObjectId(USER_ID),
+          requestedAt: new Date(Date.now() - HOUR_MS),
+          status: 'failed',
+          sizeBytes: 1024,
+        },
+      ]);
+      const { service, sendEmail } = makeExportService({ requestModel: store });
+
+      await expect(
+        service.requestDataExport(USER_ID, 'en'),
+      ).resolves.toMatchObject({ status: 'sent' });
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the may-have-been-delivered answers > then the global error filter hands the member the code and the words, on the 503 and on the 429', async () => {
+      const errorLog = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const store = exportRequestStore();
+      const sendEmail = jest
+        .fn()
+        .mockRejectedValueOnce(new EmailDeliveryError('network'))
+        .mockResolvedValue(undefined);
+      const { service } = makeExportService({ requestModel: store, sendEmail });
+      const clientAnswer = (exception: unknown) => {
+        const json = jest.fn();
+        const status = jest.fn().mockReturnValue({ json });
+        new SanitisedExceptionFilter().catch(exception, {
+          switchToHttp: () => ({
+            getResponse: () => ({ status }),
+            getRequest: () => ({ method: 'POST', url: '/pdpa/data-export' }),
+          }),
+        } as unknown as ArgumentsHost);
+        return json.mock.calls[0][0] as Record<string, unknown>;
+      };
+
+      let first: Record<string, unknown>;
+      let second: Record<string, unknown>;
+      try {
+        first = clientAnswer(
+          await refusalOf(service.requestDataExport(USER_ID, 'en')),
+        );
+        second = clientAnswer(
+          await refusalOf(service.requestDataExport(USER_ID, 'th')),
+        );
+      } finally {
+        errorLog.mockRestore();
+      }
+
+      for (const [answer, statusCode] of [
+        [first, 503],
+        [second, 429],
+      ] as const) {
+        expect(answer).toMatchObject({
+          statusCode,
+          code: 'PDPA_EXPORT_EMAIL_UNCONFIRMED',
+          message: UNCONFIRMED_WORDS,
+        });
+      }
     });
 
     it('given exports that may have been delivered or were sent more than 24 hours ago > then a new request goes ahead', async () => {

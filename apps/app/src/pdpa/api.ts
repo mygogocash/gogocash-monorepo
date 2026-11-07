@@ -14,6 +14,24 @@ export type PdpaDataExportResponse = {
   delivery: "attachment" | "link";
 };
 
+/**
+ * #5722 (founder decision, 7 Nov 2026): the English a failed data export request
+ * shows, for both settings pages to pass through tc(). An export whose email may
+ * have been delivered answers PDPA_EXPORT_EMAIL_UNCONFIRMED, on its own 503 and on
+ * the 429 of a request within 24 hours, and the member is sent to the inbox
+ * instead of a retry that cannot work for a day. Every other failure keeps the
+ * generic submit line (or the connection line when the request never left).
+ * Reads the shape, like `userErrorMessageFromUnknown`: the code is allowlisted
+ * by the API's error filter and pattern-checked by ApiError.
+ */
+export function pdpaExportErrorMessage(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === "PDPA_EXPORT_EMAIL_UNCONFIRMED") {
+    return pdpaExportErrorMessages.emailUnconfirmed;
+  }
+  return userErrorMessageFromUnknown(error, toastErrorMessages.submitRequestFailed);
+}
+
 export type PdpaBaseClient = {
   get<TResponse = unknown>(path: string): Promise<TResponse>;
   post<TResponse = unknown>(
@@ -91,3 +109,8 @@ export async function recordCookieConsent(
 }
 import type { MobileApiRequestOptions } from "@mobile/api/client";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
+import {
+  pdpaExportErrorMessages,
+  toastErrorMessages,
+  userErrorMessageFromUnknown,
+} from "@mobile/i18n/toastMessages";

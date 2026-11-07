@@ -209,6 +209,7 @@ const PINNED_FEATURE_ERROR_CODES = [
   'BRAND_JOIN_UNDO_CHANGED',
   'GROUPING_UNDO_SPLITS_CAMPAIGN',
   'CASHBACK_REQUEST_OWNER_CONFLICT',
+  'PDPA_EXPORT_EMAIL_UNCONFIRMED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */

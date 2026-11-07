@@ -458,6 +458,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## app
 
+### 2026-11-08 — "Ask again in 24 hours" is "หลังจาก 24 ชั่วโมง" in Thai, not "ใน 24 ชั่วโมง"
+- Lesson: When English says a member can do something again "in N hours" (after a wait), write `หลังจาก N ชั่วโมง` in Thai and `sau N giờ` in Vietnamese, and pin both with `translateCopy`; keep `ใน N ชั่วโมง` for "within N hours", such as a link that expires.
+- Why: The first Thai draft of the PDPA export line read `ขอใหม่ได้อีกครั้งใน 24 ชั่วโมง`, which a Thai member can read as "you can ask again within 24 hours", the opposite of the 429 that refuses for a day.
+- Source: #5722 (#5814, founder decision 7 Nov 2026)
+
 ### 2026-11-06 — The iOS tracking status has three values in JS, not four
 - Lesson: Model the ATT answer as `granted`, `denied` or `undetermined`; expo-tracking-transparency reports iOS "restricted" as `denied`, so an analytics enum or a test that expects `restricted` describes a value the app never sees.
 - Why: The plan listed allow, deny, restricted and already decided; a `restricted` bucket would always read zero and hide restricted devices inside `denied` without saying so.
