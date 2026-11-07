@@ -32,6 +32,13 @@
  *   held-decision     error    500 on preview and decide
  *                     refused  403 with the API's RolesGuard words on both
  *                     stale    the decide answers 409 "This record changed ..."
+ *                     unread   the server could not read the click proof
+ *                              (#5185, founder decision 7 Nov 2026): every
+ *                              preview sends Release off as
+ *                              `click_proof_unread` (a review preview also a
+ *                              null click proof), unless the row's own
+ *                              refusal comes first; the decide refuses such a
+ *                              release with that code; Keep answers as usual
  * "*" applies empty, error and refused; an exact key wins over "*". Unknown
  * states are ignored. Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="held-conversions:board,held-decision:stale" npm run dev
@@ -347,7 +354,7 @@ type MockApiInput = {
 type MockApiResult = { status: number; body: unknown };
 
 type ListState = "board" | "empty" | "error" | "refused";
-type DecisionState = "error" | "refused" | "stale";
+type DecisionState = "error" | "refused" | "stale" | "unread";
 
 const LIST_KEY = "held-conversions";
 const DECISION_KEY = "held-decision";
@@ -403,7 +410,12 @@ function listState(): ListState | null {
 function decisionState(): DecisionState | null {
   const states = mockStates();
   const exact = states.get(DECISION_KEY);
-  if (exact === "error" || exact === "refused" || exact === "stale") {
+  if (
+    exact === "error" ||
+    exact === "refused" ||
+    exact === "stale" ||
+    exact === "unread"
+  ) {
     return exact;
   }
   const any = states.get("*");
@@ -471,9 +483,21 @@ export function keepPreview(row: {
   };
 }
 
+/**
+ * The row as the API answers it when its preview could not read the click
+ * proof (#5185, founder decision 7 Nov 2026): Release off as
+ * `click_proof_unread`, unless the row's own refusal comes first.
+ */
+function unreadRelease(row: NonNullable<ReturnType<typeof boardRow>>) {
+  return row.release.possible
+    ? { possible: false, restores_to: null, refusal: "click_proof_unread" }
+    : row.release;
+}
+
 function previewAnswer(
   body: Record<string, unknown>,
   now: number,
+  state: DecisionState | null,
 ): MockApiResult {
   const extra = unknownField(body, PREVIEW_FIELDS);
   if (extra) {
@@ -489,6 +513,7 @@ function previewAnswer(
   }
   const row = boardRow(id);
   if (!row) return envelope(PREVIEW_ROUTE, 404, NOT_FOUND);
+  const unread = state === "unread";
   return {
     status: 200,
     body: {
@@ -496,7 +521,13 @@ function previewAnswer(
       expires_at: new Date(now + PREVIEW_TTL_MS).toISOString(),
       summary: {
         ...row,
-        ...(asksForReview(body.include_review) ? HELD_BOARD_REVIEW[id] : {}),
+        ...(asksForReview(body.include_review)
+          ? {
+              ...HELD_BOARD_REVIEW[id],
+              ...(unread ? { click_proof: null } : {}),
+            }
+          : {}),
+        ...(unread ? { release: unreadRelease(row) } : {}),
         keep: keepPreview(row),
       },
     },
@@ -567,9 +598,10 @@ function decideAnswer(
   if (state === "stale") return envelope(DECIDE_ROUTE, 409, PREVIEW_STALE);
   const answer = { idempotency_key: key, replayed: false };
   if (body.decision === "release") {
+    const release = state === "unread" ? unreadRelease(row) : row.release;
     return {
       status: 200,
-      body: row.release.possible
+      body: release.possible
         ? {
             released: true,
             conversion_id: id,
@@ -579,7 +611,7 @@ function decideAnswer(
           }
         : {
             released: false,
-            reason: row.release.refusal,
+            reason: release.refusal,
             operation_status: "refused",
             ...answer,
           },
@@ -662,6 +694,6 @@ export function tryMockHeldConversionsRequest(
       ? (input.body as Record<string, unknown>)
       : {};
   return path === PREVIEW_ROUTE
-    ? previewAnswer(body, Date.now())
+    ? previewAnswer(body, Date.now(), state)
     : decideAnswer(body, state);
 }

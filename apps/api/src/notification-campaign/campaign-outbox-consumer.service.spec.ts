@@ -331,6 +331,10 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
 
     expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
     expect(h.emailed).toEqual(['member@example.com']);
+    // #5724 slice 3.1: every send is tagged.
+    expect(h.emailService.sendEmail.mock.calls[0][0]).toMatchObject({
+      tags: { event: 'campaign', category: 'campaign' },
+    });
   });
 
   it('still emails an email-only campaign when the push kill switch is off', async () => {

@@ -181,6 +181,7 @@ export class OpsAlertService {
         subject: rendered.subject,
         html,
         text: rendered.text,
+        tags: { event: input.event, category: 'ops' },
       });
       await this.deliveryModel.updateOne(
         { idempotency_key: idempotencyKey },

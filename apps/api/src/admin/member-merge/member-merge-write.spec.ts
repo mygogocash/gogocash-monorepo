@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Logger,
   NotFoundException,
   NotImplementedException,
@@ -525,6 +526,81 @@ describe('member merge write frame (#4336 slice B1)', () => {
       });
       expect(user(s, IDS.ben).merged_into_user_id).toBeUndefined();
     });
+  });
+
+  /**
+   * Rule 1 and the replay's coded 403 (#4336, review L3 on #5694): only the
+   * replay of a finished id answers `MEMBER_MERGE_REPLAY_OUT_OF_SCOPE`. A
+   * refusal that answers before the lookup says nothing about an earlier
+   * send, so it carries no code even on a retry of a finished id, and the
+   * page keeps that id's "sent with no answer" mark. `toThrow(new X(msg))`
+   * compares only the message, so each answer is compared whole.
+   */
+  describe('every refusal before the mergeId lookup carries no code (review L3 on #5694)', () => {
+    function withoutScope(): MemberMergeWriteInput {
+      const { access: _left, ...rest } = input();
+      return rest as MemberMergeWriteInput;
+    }
+
+    const cases: [
+      string,
+      () => void,
+      () => Promise<AdminV2MemberMergeResponse>,
+      HttpException,
+    ][] = [
+      [
+        'the switch off',
+        () => {
+          process.env.MEMBER_MERGE_ENABLED = '0';
+        },
+        () => runMemberMerge(s.deps, input()),
+        new ForbiddenException(ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE),
+      ],
+      [
+        'a mover missing',
+        () => undefined,
+        () => runMemberMerge({ ...s.deps, movers: undefined }, input()),
+        new NotImplementedException(ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE),
+      ],
+      [
+        'no admin scope',
+        () => undefined,
+        () => runMemberMerge(s.deps, withoutScope()),
+        new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE),
+      ],
+      [
+        'a kept id that is not one',
+        () => undefined,
+        () => runMemberMerge(s.deps, input({ keptUserId: 'nope' })),
+        new BadRequestException(ADMIN_V2_MEMBER_MERGE_BAD_ID_MESSAGE),
+      ],
+      [
+        'the same account twice',
+        () => undefined,
+        () =>
+          runMemberMerge(s.deps, input({ closedUserId: ALICE.toUpperCase() })),
+        new BadRequestException(ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE),
+      ],
+    ];
+
+    it.each(cases)(
+      'a retry of a finished id refused for %s: the plain answer, no code, nothing read or written',
+      async (_label, arrange, retry, plain) => {
+        await runMemberMerge(s.deps, input());
+        const before = state(s);
+        const opsBefore = s.ops.length;
+        const readsBefore = s.reads.length;
+        arrange();
+        const failure = await settle(retry());
+        expect(failure).toBeInstanceOf(plain.constructor);
+        const answer = (failure as HttpException).getResponse();
+        expect(answer).toEqual(plain.getResponse());
+        expect(answer).not.toHaveProperty('code');
+        expect(s.ops.length).toBe(opsBefore);
+        expect(s.reads.length).toBe(readsBefore);
+        expect(state(s)).toEqual(before);
+      },
+    );
   });
 
   /**

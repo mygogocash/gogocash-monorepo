@@ -11,6 +11,7 @@ import { BrandedEmailRenderer } from './branded-email.renderer';
  */
 describe('EmailService (Resend)', () => {
   const FROM = 'GoGoCash <noreply@gogocash.co>';
+  const TEST_TAGS = { event: 'test.event', category: 'test' };
   let service: EmailService;
   let send: jest.Mock;
 
@@ -108,7 +109,12 @@ describe('EmailService (Resend)', () => {
 
   it('sendEmail > forwards to/subject/html to Resend and defaults the from address', async () => {
     await expect(
-      service.sendEmail({ to: 'a@b.co', subject: 'Hi', html: '<p>x</p>' }),
+      service.sendEmail({
+        to: 'a@b.co',
+        subject: 'Hi',
+        html: '<p>x</p>',
+        tags: TEST_TAGS,
+      }),
     ).resolves.toEqual({ providerMessageId: 'email_123' });
 
     expect(send).toHaveBeenCalledWith(
@@ -128,6 +134,7 @@ describe('EmailService (Resend)', () => {
       subject: 'Your data export',
       html: '<p>export</p>',
       attachments: [{ filename: 'gogocash-data-export.zip', content }],
+      tags: TEST_TAGS,
     });
 
     expect(send).toHaveBeenCalledWith(
@@ -158,7 +165,7 @@ describe('EmailService (Resend)', () => {
     send.mockResolvedValueOnce({ data: null, error: null });
 
     await expect(
-      service.sendEmail({ to: 'a@b.co', subject: 'Hi' }),
+      service.sendEmail({ to: 'a@b.co', subject: 'Hi', tags: TEST_TAGS }),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
@@ -168,7 +175,11 @@ describe('EmailService (Resend)', () => {
     );
 
     const error = await service
-      .sendEmail({ to: 'private-recipient@example.com', subject: 'Hi' })
+      .sendEmail({
+        to: 'private-recipient@example.com',
+        subject: 'Hi',
+        tags: TEST_TAGS,
+      })
       .catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(ServiceUnavailableException);
@@ -177,4 +188,83 @@ describe('EmailService (Resend)', () => {
       'private-recipient@example.com',
     );
   });
+
+  // #5724 slice 3.1: every send carries tags, so a Resend webhook event (and
+  // the Resend dashboard) can say which email it was about even when no ledger
+  // row holds its message id (OTP, campaign, PDPA, invites).
+  it('sendEmail > tags the send with its event and category in the characters Resend accepts', async () => {
+    await service.sendEmail({
+      to: 'a@b.co',
+      subject: 'Hi',
+      tags: {
+        event: 'withdrawal.payout_details_requested',
+        category: 'money',
+      },
+    });
+
+    expect(send.mock.calls[0][0].tags).toEqual([
+      { name: 'event', value: 'withdrawal-payout_details_requested' },
+      { name: 'category', value: 'money' },
+    ]);
+  });
+
+  it('sendEmail > a tag value Resend would refuse is rewritten, capped at 256 and never empty', async () => {
+    await service.sendEmail({
+      to: 'a@b.co',
+      subject: 'Hi',
+      tags: { event: `ops.${'x'.repeat(300)} é@`, category: '   ' },
+    });
+
+    const [event, category] = send.mock.calls[0][0].tags as Array<{
+      name: string;
+      value: string;
+    }>;
+    expect(event.value).toMatch(/^[A-Za-z0-9_-]{1,256}$/);
+    expect(event.value).toHaveLength(256);
+    expect(event.value.startsWith('ops-xxx')).toBe(true);
+    expect(category).toEqual({ name: 'category', value: 'unknown' });
+  });
+
+  it.each([
+    [
+      'sendOtp',
+      (s: EmailService) => s.sendOtp('user@example.com', '123456'),
+      'auth-email_code',
+      'otp',
+    ],
+    [
+      'sendMyCashbackLinkOtp',
+      (s: EmailService) =>
+        s.sendMyCashbackLinkOtp({
+          to: 'owner@example.com',
+          otp: '123456',
+          userHint: '…9011',
+        }),
+      'mycashback-link_code',
+      'otp',
+    ],
+    [
+      'sendBetaInvite',
+      (s: EmailService) =>
+        s.sendBetaInvite({
+          to: 'tester@example.com',
+          locale: 'en',
+          url: 'https://play.google.com/apps/testing/co.gogocash.app',
+          userId: 'usr_1',
+          appVersion: '0.3.1',
+        }),
+      'beta-invite',
+      'invite',
+    ],
+  ])(
+    '%s > tags its own event and category',
+    async (_name, run, event, category) => {
+      await run(service);
+
+      expect(send.mock.calls[0][0].tags).toEqual([
+        { name: 'event', value: event },
+        { name: 'category', value: category },
+      ]);
+    },
+  );
 });

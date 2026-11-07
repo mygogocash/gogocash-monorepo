@@ -90,6 +90,11 @@ describe('OpsAlertService', () => {
     expect(payload.to).toEqual([OPS_MAILBOX]);
     expect(payload.subject).toContain('1,500.00 THB');
     expect(payload.html).toContain('New withdrawal request');
+    // #5724 slice 3.1: tagged as an ops alert with its own event key.
+    expect(payload.tags).toEqual({
+      event: 'ops.withdrawal.requested',
+      category: 'ops',
+    });
     expect(deliveryModel.updateOne).toHaveBeenCalledWith(
       { idempotency_key: 'ops.withdrawal.requested:email:withdrawal-1' },
       expect.objectContaining({

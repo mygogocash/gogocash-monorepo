@@ -825,6 +825,55 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     ).not.toHaveBeenCalled();
   });
 
+  /*
+   * #5185 (founder decision, 7 Nov 2026): the decide releases only what its
+   * preview offered. The offer name is not in the preview's state, so it can
+   * change under an unexpired preview without making it stale; a Release on a
+   * preview that refused it is still refused, with the preview's own code.
+   */
+  it("refuses a Release on a preview that refused it, with the preview's code, even when the row would pass now", async () => {
+    const ctx = build({
+      conversion: heldRow({ offer_name: 'referral_bonus_conversion' }),
+    });
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      release: { possible: false, refusal: 'integrity_hold' },
+    });
+    ctx.setConversion(heldRow({ offer_name: 'Shop' }));
+
+    await expect(
+      ctx.service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).resolves.toMatchObject({
+      released: false,
+      reason: 'integrity_hold',
+      operation_status: 'refused',
+    });
+    expect(
+      ctx.adminService.releaseQuarantinedConversion,
+    ).not.toHaveBeenCalled();
+    expect(ctx.adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'conversion.quarantine_release_refused',
+        metadata: expect.objectContaining({ refusal: 'integrity_hold' }),
+      }),
+    );
+  });
+
   it('offers no Release, and says why, for a held row that fails the integrity check (#3484 S1 review L6)', async () => {
     const ctx = build({
       conversion: heldRow({ offer_name: 'referral_bonus_conversion' }),
@@ -1995,9 +2044,13 @@ describe('AdminMoneyOperationsService held rows: member, order date and click pr
     for (const key of ['user_id', 'memberName', 'click_proof']) {
       expect(preview.summary).not.toHaveProperty(key);
     }
+    expect(preview.summary).toMatchObject({ release: { possible: true } });
     expect(JSON.stringify(ctx.previews.docs)).not.toContain('nok.p');
     expect(ctx.userModel.find).not.toHaveBeenCalled();
-    expect(ctx.conversionIngest.issuedMintIds).not.toHaveBeenCalled();
+    // Founder decision (7 Nov 2026): every preview reads the shop Release
+    // depends on, so the classic panel's Release waits for it too; only the
+    // username and the click proof itself stay page 17's.
+    expect(ctx.conversionIngest.issuedMintIds).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -2794,47 +2847,279 @@ describe('AdminMoneyOperationsService held rows: member, order date and click pr
       );
     });
 
-    it('the preview still answers, with an empty click proof, so Release can go ahead on it', async () => {
-      const ctx = build({
-        conversion: order(),
-        users: [{ _id: MEMBER, username: 'nok.p' }],
-        links: [link()],
-      });
-      failAtMerchant(ctx, 'earliestIssuedMintAt', 77);
+    /*
+     * Founder decision (7 Nov 2026): when the click proof could not be read,
+     * Release stays off until a re-read works, and Keep stays available. The
+     * preview says so with its own refusal code, and the decide refuses a
+     * Release with the same code, so no money moves on proof nobody could see.
+     */
+    describe('Release waits for a re-read (founder decision, 7 Nov 2026)', () => {
+      const decide = (
+        ctx: ReturnType<typeof build>,
+        token: string,
+        decision: 'release' | 'keep' = 'release',
+      ) =>
+        ctx.service.decideHeldConversion(
+          {
+            conversion_id: '4242',
+            decision,
+            reason: REASON,
+            confirm: true,
+            preview_token: token,
+            idempotency_key: key(),
+          },
+          ADMIN,
+          HQ_ACCESS,
+        );
 
-      const preview = await ctx.service.previewHeldConversion(
-        '4242',
-        ADMIN,
-        HQ_ACCESS,
-        REVIEW,
-      );
-      expect(preview.summary).toMatchObject({
-        user_id: USER_A,
-        memberName: { displayName: 'nok.p', source: 'username' },
-        click_proof: null,
-        release: { possible: true },
-      });
-      // #5696 review L4: the preview logs its failed shop read once too.
-      expect(warn.mock.calls.map(([line]) => String(line))).toEqual([
-        expect.stringContaining(
-          'held_click_proof_read_failed conversion_id=4242 rows=1 ',
-        ),
-      ]);
+      it.each([
+        ["the hold's links", 'issuedMintIds'],
+        ['the first link', 'earliestIssuedMintAt'],
+      ] as const)(
+        'a failed read of %s still answers the preview, with Release off as click_proof_unread and Keep on',
+        async (_label, method) => {
+          const ctx = build({
+            conversion: order(),
+            users: [{ _id: MEMBER, username: 'nok.p' }],
+            links: [link()],
+          });
+          failAtMerchant(ctx, method, 77);
 
-      const result = await ctx.service.decideHeldConversion(
-        {
-          conversion_id: '4242',
-          decision: 'release',
-          reason: REASON,
-          confirm: true,
-          preview_token: preview.preview_token,
-          idempotency_key: key(),
+          const preview = await ctx.service.previewHeldConversion(
+            '4242',
+            ADMIN,
+            HQ_ACCESS,
+            REVIEW,
+          );
+          expect(preview.summary).toMatchObject({
+            user_id: USER_A,
+            memberName: { displayName: 'nok.p', source: 'username' },
+            click_proof: null,
+            open_hold: true,
+            release: {
+              possible: false,
+              restores_to: null,
+              refusal: 'click_proof_unread',
+            },
+            keep: { possible: true, refusal: null },
+          });
+          expect(preview.preview_token).toEqual(expect.any(String));
+          // #5696 review L4: the preview logs its failed shop read once too.
+          expect(warn.mock.calls.map(([line]) => String(line))).toEqual([
+            expect.stringContaining(
+              'held_click_proof_read_failed conversion_id=4242 rows=1 ',
+            ),
+          ]);
         },
-        ADMIN,
-        HQ_ACCESS,
       );
-      expect(result).toMatchObject({ released: true });
-      expect(ctx.adminService.releaseQuarantinedConversion).toHaveBeenCalled();
+
+      it('the decide refuses a Release on that preview with the same code: nothing is released, the refusal is in Platform activity, and a Keep on the same preview goes through', async () => {
+        const ctx = build({ conversion: order(), links: [link()] });
+        failAtMerchant(ctx, 'issuedMintIds', 77);
+        const preview = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+          REVIEW,
+        );
+
+        await expect(decide(ctx, preview.preview_token)).resolves.toMatchObject(
+          {
+            released: false,
+            reason: 'click_proof_unread',
+            operation_status: 'refused',
+            replayed: false,
+          },
+        );
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).not.toHaveBeenCalled();
+        expect(ctx.adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'conversion.quarantine_release_refused',
+            actor_id: ADMIN.id,
+            entity_id: '4242',
+            metadata: expect.objectContaining({
+              refusal: 'click_proof_unread',
+              reason: REASON,
+            }),
+          }),
+        );
+        expect(ctx.operations.docs[0]).toMatchObject({
+          operation: 'held_conversion.release',
+          status: 'refused',
+        });
+
+        await expect(
+          decide(ctx, preview.preview_token, 'keep'),
+        ).resolves.toMatchObject({ kept: true, operation_status: 'completed' });
+        expect(ctx.conversionIngest.recordQuarantineKeep).toHaveBeenCalledTimes(
+          1,
+        );
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('a re-read that works offers Release again and the decide releases on it, while the first preview still refuses', async () => {
+        const ctx = build({ conversion: order(), links: [link()] });
+        (ctx.conversionIngest.issuedMintIds as jest.Mock).mockRejectedValueOnce(
+          new Error('connection reset'),
+        );
+        const unread = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+          REVIEW,
+        );
+        expect(unread.summary).toMatchObject({
+          click_proof: null,
+          release: { possible: false, refusal: 'click_proof_unread' },
+        });
+
+        const reread = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+          REVIEW,
+        );
+        expect(reread.summary).toMatchObject({
+          click_proof: { this_shop_clicks: 1, first_link_at: at(1) },
+          release: { possible: true, restores_to: 'approved', refusal: null },
+        });
+
+        await expect(decide(ctx, unread.preview_token)).resolves.toMatchObject({
+          released: false,
+          reason: 'click_proof_unread',
+        });
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).not.toHaveBeenCalled();
+        await expect(decide(ctx, reread.preview_token)).resolves.toMatchObject({
+          released: true,
+          operation_status: 'completed',
+        });
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).toHaveBeenCalledTimes(1);
+      });
+
+      it("the classic panel's preview (no include_review) reads the shop too: a failed read turns its Release off with the same code, and still sends no member, name or proof", async () => {
+        const ctx = build({
+          conversion: order(),
+          users: [{ _id: MEMBER, username: 'nok.p' }],
+          links: [link()],
+        });
+        failAtMerchant(ctx, 'earliestIssuedMintAt', 77);
+
+        const preview = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+        );
+        for (const field of ['user_id', 'memberName', 'click_proof']) {
+          expect(preview.summary).not.toHaveProperty(field);
+        }
+        expect(preview.summary).toMatchObject({
+          release: {
+            possible: false,
+            restores_to: null,
+            refusal: 'click_proof_unread',
+          },
+          keep: { possible: true },
+        });
+        expect(ctx.userModel.find).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledTimes(1);
+        await expect(decide(ctx, preview.preview_token)).resolves.toMatchObject(
+          {
+            released: false,
+            reason: 'click_proof_unread',
+            operation_status: 'refused',
+          },
+        );
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('a row the release path refuses anyway keeps its own refusal, and the decide gives that one', async () => {
+        const ctx = build({
+          conversion: order({ ingest_fx_pending: true }),
+          links: [link()],
+        });
+        failAtMerchant(ctx, 'issuedMintIds', 77);
+        const preview = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+          REVIEW,
+        );
+        expect(preview.summary).toMatchObject({
+          click_proof: null,
+          release: { possible: false, refusal: 'fx_pending' },
+        });
+        await expect(decide(ctx, preview.preview_token)).resolves.toMatchObject(
+          { released: false, reason: 'fx_pending' },
+        );
+      });
+
+      it("the row's refusal now comes before the preview's: a row that fails the integrity check since gives integrity_hold", async () => {
+        const ctx = build({ conversion: order(), links: [link()] });
+        failAtMerchant(ctx, 'issuedMintIds', 77);
+        const preview = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+          REVIEW,
+        );
+        expect(preview.summary).toMatchObject({
+          release: { refusal: 'click_proof_unread' },
+        });
+        // The offer name is not in the preview's state, so the token stays.
+        ctx.setConversion(order({ offer_name: 'referral_bonus_conversion' }));
+        await expect(decide(ctx, preview.preview_token)).resolves.toMatchObject(
+          { released: false, reason: 'integrity_hold' },
+        );
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['names no member', { user_id: null, aff_sub1: null }],
+        ['has no readable offer id', { offer_id: null }],
+      ])(
+        'a row that %s reads no shop, so its click proof is not "could not be read" and Release stays possible',
+        async (_label, overrides) => {
+          const ctx = build({ conversion: order(overrides), links: [link()] });
+          (ctx.conversionIngest.issuedMintIds as jest.Mock).mockRejectedValue(
+            new Error('connection reset'),
+          );
+          const preview = await ctx.service.previewHeldConversion(
+            '4242',
+            ADMIN,
+            HQ_ACCESS,
+            REVIEW,
+          );
+          expect(preview.summary).toMatchObject({
+            release: { possible: true, refusal: null },
+          });
+          expect(ctx.conversionIngest.issuedMintIds).not.toHaveBeenCalled();
+          await expect(
+            decide(ctx, preview.preview_token),
+          ).resolves.toMatchObject({ released: true });
+        },
+      );
+
+      it('the list is unchanged: a row whose shop could not be read keeps Release possible there, since the decision reads its own preview', async () => {
+        const ctx = build({ conversion: order(), links: [link()] });
+        failAtMerchant(ctx, 'issuedMintIds', 77);
+        const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+        expect(list.rows[0]).toMatchObject({
+          click_proof: null,
+          release: { possible: true, refusal: null },
+        });
+      });
     });
 
     it('without include_review nothing changes: the shop is never read, so nothing can fail or be logged', async () => {

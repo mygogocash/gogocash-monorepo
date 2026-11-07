@@ -45,7 +45,7 @@ export function DetailPanelLayer({ children }: { children: ReactNode }) {
 export default function DetailPanelDock({ children }: { children: ReactNode }) {
   const layer = useContext(PanelLayerContext);
   const pinned = (
-    <div className="sticky top-[var(--admin-header-bottom,0px)] h-[calc(100dvh-var(--admin-header-bottom,0px)-0.5rem)]">
+    <div className="sticky top-[var(--admin-header-bottom,0px)] h-[calc(100dvh-var(--admin-header-bottom,0px)-var(--admin-dock-height,0px)-0.5rem)]">
       <div className="pointer-events-auto">{children}</div>
     </div>
   );

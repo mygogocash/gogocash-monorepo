@@ -21,6 +21,11 @@ import { PdpaGatherService, type PdpaDataBundle } from './pdpa-gather.service';
 
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const RATE_LIMIT_MS = 24 * 60 * 60 * 1000;
+/** #5724 slice 3.1: the Resend tags on both export emails. */
+const PDPA_EXPORT_EMAIL_TAGS = {
+  event: 'pdpa.data_export',
+  category: 'privacy',
+} as const;
 /**
  * Exported for the retention sweep (#2227): an export object is deletable once
  * this window (plus the sweep's grace) has passed, because the only pointer to
@@ -95,6 +100,7 @@ export class PdpaExportService {
               contentType: 'application/zip',
             },
           ],
+          tags: PDPA_EXPORT_EMAIL_TAGS,
         });
       } else {
         delivery = 'link';
@@ -114,6 +120,7 @@ export class PdpaExportService {
           subject: this.subjectFor(locale),
           html: linkBodyHtml,
           text: this.linkText(locale, downloadUrl),
+          tags: PDPA_EXPORT_EMAIL_TAGS,
         });
       }
     } catch (error) {
