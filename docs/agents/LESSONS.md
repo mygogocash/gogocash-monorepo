@@ -221,6 +221,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — Derive a provider idempotency key from the ledger key and the payload, and retry on the SDK's error result
+- Lesson: When a ledger `idempotency_key` backs a provider's `Idempotency-Key` (Resend), send a hash of that key together with the whole request (a random seed when there is no ledger row), not the key itself; and decide retries from the SDK's error result, since the Resend SDK never throws on a network failure: it returns `error: { statusCode: null, name: 'application_error' }`.
+- Why: Day-keyed occurrence ids (`ops-daily-report:<day>`) repeat in every environment on the same Resend team, and Resend answers a reused key with another payload with 409 `invalid_idempotent_request`, which drops the second email; a raw key can also hold an address or pass Resend's 256-character limit.
+- Source: #5722 (slice 1.3)
+
+### 2026-11-07 — Retries around a provider call that a request waits on need a per-attempt timeout and an overall deadline
+- Lesson: When you add retries around a provider call that a request awaits (Resend from the sign-in alert, the OTP request, the withdrawal request), pass an `AbortSignal` per attempt, race the call against the same timer so a client that ignores the signal cannot hold it, and skip a retry when the time left after its wait is too short; pin it with a fake `send` that never resolves under fake timers.
+- Why: Without them, a Resend 503 that took 2 s held one send for 7.2 s, and a hung connection would end only at undici's 300-second header timeout on each attempt, about 15 minutes for three.
+- Source: #5722 (slice 1.3, review round 1)
+
 ### 2026-11-07 — Send a member notification's time as an ISO instant; the copy catalog formats it
 - Lesson: Put times in `NotificationEventVars` (`dueAt`, `occurredAt`) as one ISO-8601 instant and let each locale in `notification-copy.catalog.ts` show it on the Bangkok clock; never write a time text or a "UTC" label in the sender. Build member date and time text from `BANGKOK_UTC_OFFSET_MS` and written-out month names, not `toLocaleString` with a time pattern or `timeZoneName`: ICU output differs between Node releases. Pass an OTP email the flow's own lifetime from the constant that sets the stored expiry.
 - Why: Senders wrote "2026-11-06 23:30 UTC" in every language, so a Bangkok or Vietnam member read a 06:30 sign-in on the 7th as the night of the 6th; one fixed "5 minutes" told members their 10-minute codes had died. The first fix used `toLocaleString`: Node 26.13 (ICU 79) printed "06:30 น. GMT+7" in Thai, while Node 26.5.1 (CI and the API image) printed "06:30 GMT+7", so CI went red and the proofs showed text production would not send.

@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
+import type { EmailProviderErrorKind } from '../../email/email-delivery-error';
 import {
   EmailProviderOutcome,
   EmailProviderOutcomeSchema,
@@ -130,6 +131,16 @@ export class NotificationDelivery {
 
   @Prop({ type: Date, required: false })
   sent_at?: Date;
+
+  /**
+   * #5722 slice 1.3: why a `failed` email row was not sent, as one plain word
+   * (`rate_limited`, `provider_error`, `network`, `rejected`, ...; see
+   * `EmailProviderErrorKind`). Written with `status: 'failed'` after the
+   * transport's own retries; absent on every other row and on rows written
+   * before this field existed.
+   */
+  @Prop({ type: String, required: false })
+  provider_error_kind?: EmailProviderErrorKind;
 
   /**
    * Set on `in_app` rows so the Activity screen can re-render the copy.
