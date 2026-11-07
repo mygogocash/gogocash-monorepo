@@ -32,6 +32,7 @@ import {
 } from "./frameNav";
 import FrameNavSheet from "./FrameNavSheet";
 import FrameRail from "./FrameRail";
+import FrameThemeSwitch from "./FrameThemeSwitch";
 import FrameSectionMenu from "./FrameSectionMenu";
 import FrameTopBar, { FrameBreadcrumb } from "./FrameTopBar";
 import { PageCrumbsProvider, PagePlaceProvider } from "./pageCrumbs";
@@ -239,7 +240,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
       <nav
         aria-label="Sections"
         data-testid="frame-rail"
-        className="sticky top-0 hidden h-dvh shrink-0 overflow-y-auto md:flex lg:hidden"
+        className="sticky top-0 hidden h-dvh min-h-0 shrink-0 overflow-y-auto md:flex lg:hidden"
       >
         <WithSearch>
           {(search) => (
@@ -263,6 +264,9 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
       >
         <FrameTopBar
           showSearch={showSearch}
+          // Below 768px the switch lives in More; a dock with no More puts it
+          // in the account menu instead (#5705 S5b review L1).
+          phoneThemeSwitch={dock.more.length === 0}
           breadcrumb={
             <Suspense
               fallback={
@@ -321,6 +325,11 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
                   onClose={closeSheet}
                   returnFocus={sheetOpener}
                   pageFocus={pageFocus}
+                  top={
+                    openSheet === "more" ? (
+                      <FrameThemeSwitch variant="row" />
+                    ) : undefined
+                  }
                 />
               ) : null}
             </>
@@ -405,11 +414,15 @@ function FrameNavPane({
     <div className="flex h-full min-h-0 min-w-0 flex-1">
       {/* The rail is the frame's "Sections" landmark at this width, as the
           tablet rail and the phone dock are at theirs (#5705 S6); the section
-          menu beside it is its own "<section> pages" landmark. */}
+          menu beside it is its own "<section> pages" landmark. On a window too
+          short for every rail button, the rail's section list scrolls and its
+          foot (Settings, the switch, Collapse) stays in view; the landmark
+          itself scrolls only on a window too short even for the foot (#5705
+          S5b review M3 and round 2 M1). */}
       <nav
         aria-label="Sections"
         data-testid="frame-pane-rail"
-        className="flex shrink-0"
+        className="flex min-h-0 shrink-0 overflow-y-auto"
       >
         <FrameRail
           sections={sections}

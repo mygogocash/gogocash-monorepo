@@ -33,6 +33,7 @@ const theme = vi.hoisted(() => ({
   theme: "light" as "light" | "dark",
   hasExplicitPreference: false,
   toggleTheme: vi.fn(),
+  setTheme: vi.fn(),
 }));
 
 vi.mock("next-auth/react", () => ({
