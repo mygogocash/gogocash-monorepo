@@ -3,9 +3,9 @@ import { dirname, join, relative, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-// The dark gate's comment mask: it steps over strings, so `accept="image/*"`
+// The class gates' comment mask: it steps over strings, so `accept="image/*"`
 // or a URL opens no comment, and a class quoted in prose is never judged.
-import { maskComments } from "../../scripts/dark-pairing.mjs";
+import { maskComments } from "../../scripts/comment-mask.mjs";
 import { contrastRatio, ggcColour, type Theme } from "./testing/themeColours";
 
 /**
@@ -396,6 +396,19 @@ describe("placeholder walk > samples", () => {
 
     expect(uncolouredPlaceholders(source, file, only(source))).toEqual([
       "sample/Sample.tsx:3",
+    ]);
+  });
+
+  it("reports a raw text box with a placeholder and no className at all", () => {
+    const source = [
+      'export const Bare = () => <input placeholder="Search" />;',
+      'export const Note = () => <textarea placeholder="Why" rows={3} />;',
+      'export const Quiet = () => <input type="checkbox" />;',
+    ].join("\n");
+
+    expect(uncolouredPlaceholders(source, file, only(source))).toEqual([
+      "sample/Sample.tsx:1",
+      "sample/Sample.tsx:2",
     ]);
   });
 

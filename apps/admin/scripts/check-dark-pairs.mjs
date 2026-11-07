@@ -32,12 +32,17 @@
  *
  * Suppress a finding with a `dark-ok:` comment on the same line or within the
  * five lines above, and say WHY. A raw colour needs more: the `dark-ok:`
- * comment must name its value (`dark-ok: #00AA80 reads 5.6:1 on the dark
+ * reason must name its value (`dark-ok: #00AA80 reads 5.6:1 on the dark
  * surface`), so a reason written for one swatch cannot excuse the next one
- * added below it. The design-token ratchet's `design-ok:` never counts: the
+ * added below it. The reason is the text after the marker, to the end of its
+ * comment (a block, or a run of `//` lines) or to the next marker, whichever
+ * comes first; the values in it must equal the class's colour, so a reason for
+ * `#FFF8E1` says nothing of `#fff` (#5705, review round 2). The design-token
+ * ratchet's `design-ok:` never counts, not even below a `dark-ok:` reason: the
  * ratchet asks for it on every new raw hex (`scripts/design-tokens/audit.mjs`),
- * so accepting it made this rule pass every raw colour that passed the ratchet,
- * the 1.7:1 Member hub tile included (#5705, review round 1).
+ * and it names that hex, so accepting it made this rule pass every raw colour
+ * that passed the ratchet, the 1.7:1 Member hub tile included (#5705, review
+ * rounds 1 and 2).
  * Deliberately not a path allowlist: allowlisting
  * a file blinds this check to the next real bug in that file. Five rather than
  * two or three because a prettier-wrapped ternary plus a two-line JSX comment
@@ -49,8 +54,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { scanComments } from "./comment-mask.mjs";
 import {
-  maskComments,
   rawColourValue,
   unpairedLightTokens,
   unpairedRawColourTokens,
@@ -142,47 +147,132 @@ function isSuppressed(lines, lineNumber) {
   return false;
 }
 
-/** Lower case, spaces and underscores dropped: `rgb(234, 240, 251)` = `rgb(234_240_251)`. */
-const squash = (s) => s.toLowerCase().replace(/[\s_]/g, "");
-
 /**
- * The comment text of one line: the characters `maskComments` blanked. Code on
- * the line, the class string included, is left out, so a token can never name
- * its own value.
+ * One colour in one spelling, so a reason and a class compare by value:
+ * lower case, `#rgb` and `#rgba` written out in full (`#fff` = `#ffffff`), and
+ * a function's arguments joined by commas whatever separated them, Tailwind's
+ * `_` included (`rgb(234, 240, 251)` = `rgb(234_240_251)`).
  */
-function commentText(rawLine = "", maskedLine = "") {
-  let out = "";
-  for (let i = 0; i < rawLine.length; i += 1) {
-    if (maskedLine[i] === " " && rawLine[i] !== " ") out += rawLine[i];
+function colourKey(value) {
+  const s = value.toLowerCase().replace(/_/g, " ").trim();
+  const hex = /^#([0-9a-f]+)$/.exec(s);
+  if (hex) {
+    const digits = hex[1];
+    return digits.length === 3 || digits.length === 4
+      ? `#${[...digits].map((d) => d + d).join("")}`
+      : s;
   }
-  return out;
+  const fn = /^([a-z]+)\((.*)\)$/.exec(s);
+  if (!fn) return s;
+  const args = fn[2].split(/[\s,/]+/).filter(Boolean);
+  return `${fn[1]}(${args.join(",")})`;
 }
 
 /**
- * Whether a raw colour has a `dark-ok:` reason that names it: a line in the
- * window carries the marker, and the comments from that line down to the class
- * name the value (`#00AA80`, any case).
+ * The colours a reason names, as `colourKey` spells them: each `#hex` of 3, 4,
+ * 6 or 8 digits standing alone, and each `rgb()`, `rgba()`, `hsl()` or
+ * `hsla()`. Whole values only: `#FFF8E1` names no `#fff`, and `#00AA8080`
+ * no `#00AA80` (#5705, review round 2).
  */
-function hasDarkReasonFor(lines, maskedLines, lineNumber, token) {
+function coloursNamed(reason) {
+  const found = new Set();
+  for (const [hex] of reason.matchAll(/#[0-9a-f]{3,8}(?![0-9a-z_])/gi)) {
+    if ([4, 5, 7, 9].includes(hex.length)) found.add(colourKey(hex));
+  }
+  for (const [fn] of reason.matchAll(/\b(?:rgba?|hsla?)\([^)]*\)/gi)) {
+    found.add(colourKey(fn));
+  }
+  return found;
+}
+
+const DARK_OK = "dark-ok:";
+/** Any gate's reason marker: `dark-ok:`, `design-ok:`, `control-ok:`. */
+const ANY_MARKER = /[a-z]+-ok:/i;
+/** Two `//` comments on consecutive lines, nothing but indent between them. */
+const SAME_RUN = /^\r?\n[ \t]*$/;
+
+/** 1-based line of a byte offset, from the offsets each line starts at. */
+function lineAt(lineStarts, offset) {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (lineStarts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
+}
+
+/**
+ * Every `dark-ok:` reason in a file, as `{ line, colours }`: the marker's
+ * line, and the colours named between the marker and the end of its comment
+ * or the next marker. A comment is a block, or a run of `//` comments on
+ * consecutive lines. So a `design-ok: #EAF0FB` comment added under a reason,
+ * on the next line or at the end of a class line, is never read as part of
+ * it (#5705, review round 2 M1).
+ */
+function darkReasons(raw, spans) {
+  const lineStarts = [0];
+  for (let i = raw.indexOf("\n"); i !== -1; i = raw.indexOf("\n", i + 1)) {
+    lineStarts.push(i + 1);
+  }
+  const comments = [];
+  for (const span of spans) {
+    const run = comments.at(-1);
+    const prev = run?.at(-1);
+    if (
+      prev &&
+      !prev.block &&
+      !span.block &&
+      SAME_RUN.test(raw.slice(prev.end, span.start))
+    ) {
+      run.push(span);
+    } else {
+      comments.push([span]);
+    }
+  }
+  const reasons = [];
+  for (const run of comments) {
+    const start = run[0].start;
+    const text = raw.slice(start, run.at(-1).end);
+    for (
+      let at = text.indexOf(DARK_OK);
+      at !== -1;
+      at = text.indexOf(DARK_OK, at + DARK_OK.length)
+    ) {
+      const rest = text.slice(at + DARK_OK.length);
+      const stop = rest.search(ANY_MARKER);
+      reasons.push({
+        line: lineAt(lineStarts, start + at),
+        colours: coloursNamed(stop === -1 ? rest : rest.slice(0, stop)),
+      });
+    }
+  }
+  return reasons;
+}
+
+/**
+ * Whether a raw colour has a `dark-ok:` reason that names it: the marker sits
+ * on the class's line or within the five lines above, and its reason names
+ * the same colour (`#00AA80`, any case, or `#00aa80` written in full).
+ */
+function hasDarkReasonFor(reasons, lineNumber, token) {
   const value = rawColourValue(token);
   if (!value) return false;
-  const first = Math.max(0, lineNumber - SUPPRESS_LOOKBEHIND);
-  for (let i = lineNumber - 1; i >= first; i -= 1) {
-    if (!lines[i]?.includes("dark-ok:")) continue;
-    let comments = "";
-    for (let j = i; j < lineNumber; j += 1) {
-      comments += commentText(lines[j], maskedLines[j]);
-    }
-    if (squash(comments).includes(squash(value))) return true;
-  }
-  return false;
+  const key = colourKey(value);
+  return reasons.some(
+    (reason) =>
+      reason.line <= lineNumber &&
+      reason.line > lineNumber - SUPPRESS_LOOKBEHIND &&
+      reason.colours.has(key),
+  );
 }
 
 function findingsFor(file) {
   const raw = fs.readFileSync(file, "utf8");
-  const text = maskComments(raw);
+  const { masked: text, spans } = scanComments(raw);
   const lines = raw.split("\n");
-  const maskedLines = text.split("\n");
+  const reasons = darkReasons(raw, spans);
   const relative = path.relative(adminRoot, file);
   const inRedesign = `/${relative.split(path.sep).join("/")}`.includes(
     REDESIGN_DIR,
@@ -198,9 +288,7 @@ function findingsFor(file) {
     // Any `dark-ok:` excuses a ramp surface; a raw colour's must name it.
     const missing = [
       ...(isSuppressed(lines, line) ? [] : light),
-      ...rawColours.filter(
-        (token) => !hasDarkReasonFor(lines, maskedLines, line, token),
-      ),
+      ...rawColours.filter((token) => !hasDarkReasonFor(reasons, line, token)),
     ];
     if (missing.length === 0) continue;
     findings.push({

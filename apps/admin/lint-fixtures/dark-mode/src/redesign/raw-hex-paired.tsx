@@ -72,3 +72,26 @@ export function Reasons() {
     </div>
   );
 }
+
+/** A reason may run over several comment lines, in a `//` run or a block. */
+// dark-ok: the picked chip's fill reads on both grounds:
+// #F3FAEB sits under ink text at 12:1 in dark.
+export const MULTI_LINE_REASON = "bg-[#F3FAEB]";
+
+/**
+ * dark-ok: a block comment's reason runs to its end:
+ * #F3FAEC reads on both grounds.
+ */
+export const BLOCK_REASON = "bg-[#F3FAEC]";
+
+/** A short hex in a reason names the same colour as its long form. */
+// dark-ok: #fff is a white plate behind a partner logo.
+export const WHITE_PLATE = "bg-[#FFFFFF]/90";
+
+export const TRAILING = "bg-[#F3FAED]"; // dark-ok: #F3FAED reads on both grounds.
+
+/** A regex literal after `return` opens no string, so the comment after it is prose. */
+export function hasQuote(s: string) {
+  return /"/.test(s); /* a "bg-[#F3FAEE]" here is prose,
+  and so is "bg-[#F3FAEF]" */
+}

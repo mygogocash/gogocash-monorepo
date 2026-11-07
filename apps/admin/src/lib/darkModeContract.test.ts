@@ -65,10 +65,40 @@ describe("Admin dark-mode pairing contract", () => {
         // (round 1 M1: the ratchet asks for that comment on every raw hex).
         "MISSING[bg-[#EAF0FB]]",
         "MISSING[bg-[#FDEDE6]]",
-        "border-[#C9D8F5]",
-        "text-[#1F2421]",
-        "border-t-[#EEF1E0]",
-        "ring-[#C9D8F1]",
+        // Each family in its own class string, named in the MISSING list
+        // itself, so one family cannot keep a line reported for another
+        // (round 2 L2).
+        "MISSING[border-[#C9D8F5]]",
+        "MISSING[text-[#1F2421]]",
+        "MISSING[border-t-[#EEF1E0]]",
+        "MISSING[ring-[#C9D8F1]]",
+        "MISSING[ring-offset-[#E1E4E0]]",
+        "MISSING[decoration-[#E1E4E1]]",
+        "MISSING[outline-[#E1E4E2]]",
+        "MISSING[divide-[#E1E4E3]]",
+        "MISSING[border-x-[#E1E4E4]]",
+        "MISSING[border-y-[#E1E4E5]]",
+        "MISSING[border-r-[#E1E4E6]]",
+        "MISSING[border-b-[#E1E4E7]]",
+        "MISSING[border-l-[#E1E4E8]]",
+        "MISSING[border-s-[#E1E4E9]]",
+        "MISSING[border-e-[#E1E4EA]]",
+        "MISSING[accent-[#E1E4EB]]",
+        "MISSING[stroke-[#E1E4EC]]",
+        "MISSING[caret-[#E1E4ED]]",
+        "MISSING[fill-[#E1E4EE]]",
+        "MISSING[from-[#E1E4EF]]",
+        "MISSING[via-[#E1E4F0]]",
+        "MISSING[to-[#E1E4F1]]",
+        // Every value shape, and both important marks.
+        "MISSING[bg-[hsl(150,100%,33%)]]",
+        "MISSING[bg-[hsla(150,100%,33%,0.5)]]",
+        "MISSING[bg-[rgba(0,170,128,0.5)]]",
+        "MISSING[bg-[#fffa]]",
+        "MISSING[bg-[#00AA8880]]",
+        "MISSING[bg-[#F3FAE5]!]",
+        "MISSING[!bg-[#F3FAE6]]",
+        "MISSING[bg-[#F3FAE7]/[0.5]]",
         "MISSING[bg-[#FDEDE5]]",
         "MISSING[sm:bg-[#FFFBF9]]",
         "MISSING[placeholder:text-[#757575]]",
@@ -92,6 +122,24 @@ describe("Admin dark-mode pairing contract", () => {
         "MISSING[bg-[#F3FAF2]]",
         "MISSING[bg-[#F3FAF1]]",
         "MISSING[bg-[#F3FAF4]]",
+        // ... and after `image/*` inside a template literal.
+        "MISSING[bg-[#F3FAE8]]",
+        // A new swatch under an existing dark-ok reason does not pass on its
+        // own design-ok comment, above it or at the end of its line, and a
+        // reason ends at the next marker in a line run or a block
+        // (round 2 M1).
+        "MISSING[bg-[#EAF0FD]]",
+        "MISSING[bg-[#EAF0FE]]",
+        "MISSING[bg-[#EAF0FC]]",
+        "MISSING[bg-[#EAF0F8]]",
+        "MISSING[bg-[#EAF0F7]]",
+        // A reason names whole colours: #FFF8E2 is no reason for #fff, and
+        // #00AA8780 none for #00AA87 (round 2 L1).
+        "MISSING[text-[#fff]]",
+        "MISSING[bg-[#00AA87]]",
+        // A reason six lines up, or under the class, is no reason.
+        "MISSING[bg-[#F3FAE9]]",
+        "MISSING[bg-[#F3FAEA]]",
       ]) {
         expect(result.stderr).toContain(token);
       }
@@ -99,8 +147,18 @@ describe("Admin dark-mode pairing contract", () => {
       expect(result.stderr).not.toContain("MISSING[text-ggc-info]");
       // A class quoted in a comment is prose.
       expect(result.stderr).not.toContain("bg-[#F3FAF3]");
-      // The colour the dark-ok reason names is excused.
-      expect(result.stderr).not.toContain("border-[#F3C2AD]");
+      // The colours each dark-ok reason names are excused.
+      for (const excused of [
+        "border-[#F3C2AD]",
+        "bg-[#00AA83]",
+        "bg-[#9AA3A0]",
+        "bg-[#00AA85]",
+        "bg-[#00AA86]",
+        "bg-[#00AA88]",
+        "bg-[#FFF8E2]",
+      ]) {
+        expect(result.stderr).not.toContain(excused);
+      }
       // The way out asks for a dark-ok reason that names the colour.
       expect(result.stderr).toContain("names the colour");
     });

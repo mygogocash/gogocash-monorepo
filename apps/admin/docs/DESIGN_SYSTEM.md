@@ -47,10 +47,15 @@ cards shipped white-on-dark: `DashboardActionCenter.tsx` and
   board swatch carries the reason instead: a `dark-ok:` comment that **names
   the colour** and says why it reads in dark
   (`// dark-ok: #00AA80 reads 5.6:1 on the dark surface…`), so a reason for one
-  swatch never excuses the next one added below it. The `design-ok:` comment
-  does not count here: the design-token ratchet asks for it on every new raw
-  hex, so accepting it would excuse every raw colour that passes the ratchet.
-  A new board swatch therefore carries both comments. The rule is
+  swatch never excuses the next one added below it. The reason is the text
+  after `dark-ok:` up to the end of its comment (a block, or a run of `//`
+  lines) or the next marker, and its colours must equal the class's colour:
+  a reason for `#FFF8E1` says nothing of `#fff`. The `design-ok:` comment
+  does not count here, not even under a `dark-ok:` reason: the design-token
+  ratchet asks for it on every new raw hex, and it names that hex, so
+  accepting it would excuse every raw colour that passes the ratchet. A new
+  board swatch therefore carries both comments, and its `dark-ok:` reason
+  names it. The rule is
   `unpairedRawColourTokens` in `scripts/dark-pairing.mjs`; the fixtures under
   `lint-fixtures/dark-mode/src/redesign/` pin it. The Member hub tiles as they
   shipped before #5729 (`bg-[#EAF0FB] text-ggc-info`, design-ok comment and

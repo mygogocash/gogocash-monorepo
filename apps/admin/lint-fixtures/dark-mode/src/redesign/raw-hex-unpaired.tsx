@@ -29,9 +29,8 @@ export function RawLines() {
   return (
     <div className="rounded-ggc-lg bg-ggc-info-soft border border-[#C9D8F5]">
       <p className="text-[#1F2421]">Dark ink, written raw</p>
-      <p className="border-t border-t-[#EEF1E0] ring-2 ring-[#C9D8F1]">
-        A side border and a ring
-      </p>
+      <p className="border-t border-t-[#EEF1E0]">A side border</p>
+      <p className="ring-2 ring-[#C9D8F1]">A ring</p>
     </div>
   );
 }
@@ -106,3 +105,94 @@ export const RAMP_WITH_DESIGN_REASON = "bg-sky-50 text-ggc-ink";
 // dark-ok: #F3C2AD is the board's rejected line; it reads on both grounds.
 export const NAMED_LINE = "border-[#F3C2AD]";
 export const SPILLED_TO = "placeholder:text-[#767676] text-ggc-ink";
+
+/**
+ * A dark-ok reason names only what its own comment says (round 2 M1). The
+ * ratchet's design-ok comment names its hex too, so a new swatch added under
+ * an existing reason must not pass on its own design-ok line: MemberTimeline's
+ * dot map with a new tone, above it and at the end of its line.
+ */
+const DOT = {
+  // design-ok: #00AA83 and #9AA3A0 are the board's approved and tracked dots.
+  // dark-ok: #00AA83 and #9AA3A0 read 5.6:1 on the dark surface.
+  approved: "bg-[#00AA83]",
+  tracked: "bg-[#9AA3A0]",
+  // design-ok: #EAF0FD is the board's rejected dot.
+  rejected: "bg-[#EAF0FD]",
+  closed: "bg-[#EAF0FE]", // design-ok: #EAF0FE is the board's closed dot.
+} as const;
+export const DOTS = Object.values(DOT);
+
+// A run of line comments ends at the next marker.
+// dark-ok: #00AA85 reads 5.6:1 on the dark surface.
+// design-ok: #EAF0FC is the board's held dot.
+export const RUN = { ok: "bg-[#00AA85]", next: "bg-[#EAF0FC]" };
+
+/**
+ * So does a block comment's reason.
+ * dark-ok: #00AA86 reads 5.6:1 on the dark surface.
+ * design-ok: #EAF0F8 is the board's paid dot.
+ */
+export const BLOCK = { ok: "bg-[#00AA86]", next: "bg-[#EAF0F8]" };
+
+/* dark-ok: #00AA88 reads 5.6:1; a block's reason ends at its close. */
+// #EAF0F7 is the board's late dot, and this line is no part of that reason.
+export const AFTER_BLOCK = { ok: "bg-[#00AA88]", next: "bg-[#EAF0F7]" };
+
+/**
+ * A reason names whole colours (round 2 L1): a reason for #FFF8E2 says
+ * nothing of #fff, and one for #00AA8780 nothing of #00AA87.
+ */
+// dark-ok: #FFF8E2 is the notice fill, and #00AA8780 a half-strength swatch.
+export const NOTICE = "bg-[#FFF8E2]";
+export const NOTICE_INK = "text-[#fff]";
+export const HALF = "bg-[#00AA87]";
+
+/** Every colour family, each in a class string of its own (round 2 L2). */
+export const FAMILY = {
+  ringOffset: "ring-offset-[#E1E4E0]",
+  decoration: "decoration-[#E1E4E1]",
+  outline: "outline-[#E1E4E2]",
+  divide: "divide-[#E1E4E3]",
+  borderX: "border-x-[#E1E4E4]",
+  borderY: "border-y-[#E1E4E5]",
+  borderR: "border-r-[#E1E4E6]",
+  borderB: "border-b-[#E1E4E7]",
+  borderL: "border-l-[#E1E4E8]",
+  borderS: "border-s-[#E1E4E9]",
+  borderE: "border-e-[#E1E4EA]",
+  accent: "accent-[#E1E4EB]",
+  stroke: "stroke-[#E1E4EC]",
+  caret: "caret-[#E1E4ED]",
+  fill: "fill-[#E1E4EE]",
+  from: "from-[#E1E4EF]",
+  via: "via-[#E1E4F0]",
+  to: "to-[#E1E4F1]",
+};
+
+/** Every value shape, and both important marks. */
+export const SHAPE = {
+  hsl: "bg-[hsl(150,100%,33%)]",
+  hsla: "bg-[hsla(150,100%,33%,0.5)]",
+  rgba: "bg-[rgba(0,170,128,0.5)]",
+  hex4: "bg-[#fffa]",
+  hex8: "bg-[#00AA8880]",
+  importantAfter: "bg-[#F3FAE5]!",
+  importantBefore: "!bg-[#F3FAE6]",
+  bracketAlpha: "bg-[#F3FAE7]/[0.5]",
+};
+
+/** A slash-star inside a template literal opens no comment either. */
+export const UPLOAD_HINT = `Drop image/* files here`;
+export const AFTER_TEMPLATE = "bg-[#F3FAE8]";
+
+/** A reason counts on its class's line or the five above: not six, not below. */
+// dark-ok: #F3FAE9 sits six lines above its class, one too many.
+export const FAR_A = 1;
+export const FAR_B = 2;
+export const FAR_C = 3;
+export const FAR_D = 4;
+export const FAR_E = 5;
+export const TOO_FAR = "bg-[#F3FAE9]";
+export const BELOW = "bg-[#F3FAEA]";
+// dark-ok: #F3FAEA is under its class, so it is no reason for it.
