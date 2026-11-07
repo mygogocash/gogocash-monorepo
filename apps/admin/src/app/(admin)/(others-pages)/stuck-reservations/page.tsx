@@ -10,7 +10,7 @@ import {
 import StuckLinksPage from "@/redesign/stuck-links/StuckLinksPage";
 
 export const metadata: Metadata = {
-  title: "Stuck Reservations | GoGoCash Admin",
+  title: "Stuck tracking links | GoGoCash Admin",
 };
 
 export default async function StuckReservationsPage(

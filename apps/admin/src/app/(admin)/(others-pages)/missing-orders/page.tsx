@@ -11,7 +11,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Missing Conversions | GoGoCash Admin",
+  title: "Missing conversions | GoGoCash Admin",
 };
 
 export default async function MissingOrdersPage(props: DefaultAppPageProps) {

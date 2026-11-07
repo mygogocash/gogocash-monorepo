@@ -11,7 +11,7 @@ import {
 import ContestedRedesignPage from "@/redesign/contested/ContestedPage";
 
 export const metadata: Metadata = {
-  title: "Contested MyCashBack accounts | GoGoCash Admin",
+  title: "MyCashback contested | GoGoCash Admin",
 };
 
 export default async function ContestedMyCashbackPage(
@@ -23,11 +23,11 @@ export default async function ContestedMyCashbackPage(
   return (
     <div className="min-w-0">
       <PageBreadcrumb
-        pageTitle="Contested MyCashBack accounts"
+        pageTitle="Contested MyCashback accounts"
         items={[
           { label: "Home", href: "/dashboard" },
-          { label: "MyCashBack Users", href: "/users/mycashback" },
-          { label: "Contested MyCashBack accounts" },
+          { label: "MyCashback users", href: "/users/mycashback" },
+          { label: "Contested MyCashback accounts" },
         ]}
       />
       <div className="mt-6 space-y-6">

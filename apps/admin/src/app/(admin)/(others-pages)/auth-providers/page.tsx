@@ -11,7 +11,7 @@ import {
 import SignInOptionsPage from "@/redesign/sign-in-options/SignInOptionsPage";
 
 export const metadata: Metadata = {
-  title: "Social Login | GoGoCash Admin",
+  title: "Sign-in options | GoGoCash Admin",
 };
 
 export default async function AuthProvidersPage(props: DefaultAppPageProps) {

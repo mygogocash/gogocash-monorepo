@@ -251,7 +251,9 @@ function cardOf(title: string): HTMLElement {
 describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
   it("header > the back arrow, Sample data on the mock API, Edit member and a More actions button that does nothing yet", () => {
     renderHub(ready, true);
-    const back = screen.getByRole("link", { name: "Withdraw requests" });
+    const back = screen.getByRole("link", {
+      name: "Back to Withdraw requests",
+    });
     expect(back.querySelector("path")?.getAttribute("d")).toBe(
       "M19 12H5M11 6l-6 6 6 6",
     );

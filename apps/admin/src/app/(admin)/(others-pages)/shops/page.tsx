@@ -10,7 +10,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Shops | GoGoCash Admin",
+  title: "Marketplace shops | GoGoCash Admin",
 };
 
 /**

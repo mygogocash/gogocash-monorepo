@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -8,13 +9,14 @@ import { isAdminDirectApiEnabled } from "@/lib/adminDirectApi";
 import { performAdminSignOut } from "@/lib/adminSignOut";
 import { apiClient } from "@/lib/api";
 
+import { ACCOUNT_PAGES, frameLabel } from "./frameNav";
 import { isPlainClick } from "./plainClick";
 
 /** The profile menu as page 80 · 1D draws it (owner, 28 Oct 2026). */
 const ENTRIES = [
-  { label: "Admin guide", href: "/support" },
-  { label: "Profile", href: "/profile" },
-  { label: "Account settings", href: "/account-settings" },
+  { label: frameLabel("/support"), href: "/support" },
+  { label: ACCOUNT_PAGES["/profile"], href: "/profile" },
+  { label: ACCOUNT_PAGES["/account-settings"], href: "/account-settings" },
 ] as const;
 
 /** "AD" for Admin, "SJ" for Somchai Jaidee: two letters for the button. */
@@ -43,6 +45,7 @@ export default function FrameProfileMenu() {
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  const pathname = usePathname();
 
   useEffect(() => {
     if (!open) return;
@@ -121,6 +124,7 @@ export default function FrameProfileMenu() {
               <li key={entry.href}>
                 <Link
                   href={entry.href}
+                  aria-current={pathname === entry.href ? "page" : undefined}
                   // A new tab or window leaves this page, and the menu, as
                   // they are (#5707 review round 2 L2).
                   onClick={(event) => {

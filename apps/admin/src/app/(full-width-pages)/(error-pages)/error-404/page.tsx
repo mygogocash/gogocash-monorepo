@@ -11,9 +11,8 @@ import Link from "next/link";
 import React from "react";
 
 export const metadata: Metadata = {
-  title: "Next.js Error 404 | TailAdmin - Next.js Dashboard Template",
-  description:
-    "This is Next.js Error 404 page for TailAdmin - Next.js Tailwind CSS Admin Dashboard Template",
+  title: "Page not found | GoGoCash Admin",
+  description: "The address may be wrong, or the page may have moved.",
 };
 
 export default async function Error404(props: DefaultAppPageProps) {

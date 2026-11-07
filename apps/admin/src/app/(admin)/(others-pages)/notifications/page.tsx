@@ -14,7 +14,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Notifications | GoGoCash Admin",
+  title: "Campaigns and email | GoGoCash Admin",
   description:
     "Compose push, email and in-app update campaigns, list deliverable member emails, and inspect email routing.",
 };

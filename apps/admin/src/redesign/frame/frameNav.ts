@@ -671,9 +671,58 @@ export function resolveFrameLocation(
 export function frameBreadcrumbTrail(location: FrameLocation | null): string[] {
   if (!location) return [];
   const { section, group, item } = location;
-  return !group.title || group.title === section.label
-    ? [section.label, item.label]
-    : [section.label, group.title, item.label];
+  const crumbs = [
+    section.label,
+    ...(group.title ? [group.title] : []),
+    item.label,
+  ];
+  // A crumb that only repeats the one before it adds nothing: Brands › Brands,
+  // Quest › Quests › Quest list (#5705 P2-13).
+  const kept: string[] = [];
+  for (const crumb of crumbs) {
+    if (kept.length === 0 || !repeats(kept[kept.length - 1], crumb)) {
+      kept.push(crumb);
+    }
+  }
+  return kept;
+}
+
+/** The same word, ignoring case and a plural s. */
+function repeats(crumb: string, next: string): boolean {
+  const stem = (text: string) => text.toLowerCase().replace(/s$/, "");
+  return stem(crumb) === stem(next);
+}
+
+/**
+ * The menu's own word for a page: the label of the item that opens `path`.
+ * The headings, the breadcrumb and the menu all read it, so a label has one
+ * spelling (#5705 P2-12). It throws for a path no item opens, so a typo in a
+ * page fails its test instead of drawing a made-up heading.
+ */
+export function frameLabel(path: string): string {
+  for (const section of FRAME_SECTIONS) {
+    for (const group of section.groups) {
+      for (const item of group.items) {
+        if (item.path === path) return item.label;
+      }
+    }
+  }
+  throw new Error(`frameLabel: no menu item opens ${path}`);
+}
+
+/**
+ * The two pages the profile menu opens. They sit outside the menu (pages 82
+ * and 83, #4354), so the rail shows no section, but the bar's breadcrumb still
+ * says where you are (#5705 P2-13).
+ */
+export const ACCOUNT_PAGES = {
+  "/profile": "Profile",
+  "/account-settings": "Account settings",
+} as const;
+
+export function accountPageTrail(pathname: string): string[] | null {
+  const label = (ACCOUNT_PAGES as Readonly<Record<string, string>>)[pathname];
+  return label ? ["Account", label] : null;
 }
 
 /** Pages whose `?view=` opens a sub-page the board names in the breadcrumb. */

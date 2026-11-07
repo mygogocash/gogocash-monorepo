@@ -115,7 +115,7 @@ describe("WithdrawPage: overview", () => {
     h.getWithdraws.mockReturnValue(new Promise(() => {}));
     h.getWithdrawSummary.mockReturnValue(new Promise(() => {}));
     renderPage();
-    expect(screen.getByRole("heading", { name: "Withdrawal requests" }));
+    expect(screen.getByRole("heading", { name: "Withdraw requests" }));
     expect(screen.getByRole("status").textContent).toBe("Loading requests…");
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
   });
@@ -346,7 +346,7 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     renderPage();
     const title = screen.getByRole("heading", {
       level: 1,
-      name: "Withdrawal requests",
+      name: "Withdraw requests",
     });
     const row = title.parentElement;
     const tile = row?.firstElementChild;
@@ -551,7 +551,7 @@ describe("WithdrawPage: sub-pages", () => {
     expect(screen.getByText("To transfer:")).toBeTruthy();
     expect(screen.getByText("≈ 7,095.00 THB").tagName).toBe("STRONG");
     expect(
-      screen.getByRole("link", { name: "All withdrawal requests" }),
+      screen.getByRole("link", { name: "Back to Withdraw requests" }),
     ).toHaveAttribute("href", "/withdraw");
     expect(screen.queryByLabelText("Status")).toBeNull();
   });

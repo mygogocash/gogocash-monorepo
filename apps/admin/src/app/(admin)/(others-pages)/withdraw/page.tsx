@@ -10,7 +10,7 @@ import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import RedesignedWithdrawPage from "@/redesign/withdraw/WithdrawPage";
 
 export const metadata: Metadata = {
-  title: "Offers | TailAdmin - Next.js Dashboard Template",
+  title: "Withdraw requests | GoGoCash Admin",
 };
 
 export default async function WithdrawPage(props: DefaultAppPageProps) {

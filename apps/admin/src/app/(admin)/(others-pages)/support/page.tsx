@@ -9,7 +9,7 @@ import {
 import AdminGuidePage from "@/redesign/admin-guide/AdminGuidePage";
 
 export const metadata: Metadata = {
-  title: "Support | GoGoCash Admin",
+  title: "Admin guide | GoGoCash Admin",
   description:
     "How to use the GoGoCash admin panel. Guide for new administrators.",
 };

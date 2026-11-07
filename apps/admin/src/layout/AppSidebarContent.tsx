@@ -98,22 +98,22 @@ export const navItems: NavItem[] = [
     name: "Users Management",
     subItems: [
       {
-        name: "GoGoCash Users",
+        name: "GoGoCash users",
         path: "/users",
         pro: false,
         permission: "users:view",
       },
       {
-        name: "MyCashBack Users",
+        name: "MyCashback users",
         path: "/users/mycashback",
         pro: false,
         permission: "users:view",
       },
       {
-        // #2889: who owns a funded MyCashBack account nobody is linked to.
+        // #2889: who owns a funded MyCashback account nobody is linked to.
         // Approver floor: Super Admin and Admin no longer list
         // withdraw:approve (#3113) but the API still admits them by rank.
-        name: "MyCashBack Contested",
+        name: "MyCashback contested",
         path: "/users/mycashback/contested",
         pro: false,
         permission: "withdraw:approve",

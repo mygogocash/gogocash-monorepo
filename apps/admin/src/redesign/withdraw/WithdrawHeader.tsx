@@ -1,5 +1,9 @@
+"use client";
+
 import Link from "next/link";
 
+import { useDocumentTitle } from "../frame/documentTitle";
+import { frameLabel } from "../frame/frameNav";
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
 
 type LeadProps = {
@@ -15,6 +19,7 @@ type LeadProps = {
  * the tile). No hairline: the board closes the frames with one instead.
  */
 export function WithdrawLeadHeader({ title, subtitle, sample }: LeadProps) {
+  useDocumentTitle(title);
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-3">
@@ -87,6 +92,7 @@ export function WithdrawSubHeader({
   total,
   tabs,
 }: SubProps) {
+  useDocumentTitle(title);
   const colours = SUB_LOOK[look];
   return (
     <>
@@ -95,7 +101,7 @@ export function WithdrawSubHeader({
         className="text-ggc-accent focus-visible:outline-ggc-focus flex w-fit items-center gap-1.5 font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         <FrameIcon name="arrowLeft" size={16} strokeWidth={2} />
-        All withdrawal requests
+        Back to {frameLabel("/withdraw")}
       </Link>
       <div className="flex flex-wrap items-center gap-3">
         <span

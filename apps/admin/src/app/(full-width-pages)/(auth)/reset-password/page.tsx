@@ -9,7 +9,7 @@ import {
 import ResetPasswordPage from "@/redesign/auth/ResetPasswordPage";
 
 export const metadata: Metadata = {
-  title: "Reset Password | GoGoCash Admin",
+  title: "Reset password | GoGoCash Admin",
   description: "Set a new password for your GoGoCash admin account.",
 };
 

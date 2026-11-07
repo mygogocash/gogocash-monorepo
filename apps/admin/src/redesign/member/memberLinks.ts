@@ -4,6 +4,8 @@
  * page.
  */
 
+import { frameLabel } from "../frame/frameNav";
+
 export type MemberOrigin = {
   href: string;
   label: string;
@@ -43,11 +45,14 @@ function withQuery(
  * (`memberHome`), not this.
  */
 function memberOrigin(from: string | null): MemberOrigin {
-  if (from === "users") return { href: "/users", label: "GoGoCash users" };
+  if (from === "users") return { href: "/users", label: frameLabel("/users") };
   if (from === "mycashback") {
-    return { href: "/users/mycashback", label: "MyCashback users" };
+    return {
+      href: "/users/mycashback",
+      label: frameLabel("/users/mycashback"),
+    };
   }
-  return { href: "/withdraw", label: "Withdraw requests" };
+  return { href: "/withdraw", label: frameLabel("/withdraw") };
 }
 
 /**

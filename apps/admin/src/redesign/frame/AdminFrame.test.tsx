@@ -264,8 +264,24 @@ describe("admin frame > the open page", () => {
     ).toBeNull();
   });
 
+  it.each([
+    ["/profile", "AccountProfile", "Profile"],
+    ["/account-settings", "AccountAccount settings", "Account settings"],
+  ])(
+    "given %s > then the breadcrumb names the account page (#5705 P2-13)",
+    (path, trail, last) => {
+      nav.pathname = path;
+      renderFrame();
+      const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+      expect(crumbs.textContent).toBe(trail);
+      expect(crumbs.querySelector('[aria-current="page"]')?.textContent).toBe(
+        last,
+      );
+    },
+  );
+
   it.each(["/403", "/profile", "/account-settings"])(
-    "given %s, a page outside the menu > then the rail only: no section pressed, no section menu, no breadcrumb (pages 82 and 83, #4354)",
+    "given %s, a page outside the menu > then the rail only: no section pressed, no section menu (pages 82 and 83, #4354)",
     (path) => {
       nav.pathname = path;
       const { container } = renderFrame();
@@ -274,9 +290,11 @@ describe("admin frame > the open page", () => {
       expect(screen.queryAllByRole("navigation", { name: / pages$/ })).toEqual(
         [],
       );
-      expect(
-        screen.queryByRole("navigation", { name: "Breadcrumb" }),
-      ).toBeNull();
+      if (path === "/403") {
+        expect(
+          screen.queryByRole("navigation", { name: "Breadcrumb" }),
+        ).toBeNull();
+      }
       const desktopPane =
         container.querySelector("main")?.previousElementSibling;
       const classes = (desktopPane?.className ?? "").split(/\s+/);

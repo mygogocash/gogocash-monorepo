@@ -12,7 +12,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Popup status | GoGoCash Admin",
+  title: "Pop-up status | GoGoCash Admin",
   description:
     "Modal popup status and inactive home or page-banner placements.",
 };

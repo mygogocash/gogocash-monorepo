@@ -16,6 +16,7 @@ import { marketCellLabel } from "@/lib/marketFilter";
 import type { DataWithdrawsList, WithdrawSummary } from "@/types/api";
 
 import { formatDateTimeLine, formatMoney } from "../format";
+import { frameLabel } from "../frame/frameNav";
 import Button from "../ui/Button";
 import DataTable, {
   TextCell,
@@ -394,7 +395,7 @@ export default function WithdrawPage() {
     header = (
       <>
         <WithdrawLeadHeader
-          title="Withdrawal requests"
+          title={frameLabel("/withdraw")}
           subtitle="Status and method narrow the list; search matches text in the rows below."
           sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
         />

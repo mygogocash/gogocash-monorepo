@@ -40,6 +40,7 @@ import {
   type AxeViolation,
 } from "./agentContract";
 import { BUILT_PAGES, type BuiltPage } from "./builtPages";
+import { titleFindings } from "./pageTitles";
 import { renderBuiltPage } from "./renderBuiltPage";
 import {
   SWEEP_SESSION_ROLE,
@@ -191,6 +192,8 @@ describe("every built redesign page keeps the agent contract", () => {
     // Judged on its loaded state, never on an error block or a refusal.
     expect(unservedReads(page)).toEqual([]);
     expect(agentContractFindings(document.body)).toEqual([]);
+    // #5705 P1-8 and P2-12: the tab title and the menu's own word.
+    expect(titleFindings(page.address, document)).toEqual([]);
     expect(unexplained(page, await axeViolations(document))).toEqual([]);
     pagesSwept += 1;
   });

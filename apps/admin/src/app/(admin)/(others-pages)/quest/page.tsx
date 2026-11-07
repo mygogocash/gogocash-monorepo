@@ -10,7 +10,7 @@ import QuestListPage from "@/redesign/quest-list/QuestListPage";
 import QuestPageClient from "./QuestPageClient";
 
 export const metadata: Metadata = {
-  title: "Quest | GoGoCash Admin",
+  title: "Quest list | GoGoCash Admin",
 };
 
 /**

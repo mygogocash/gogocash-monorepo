@@ -137,20 +137,26 @@ type BreadcrumbProps = {
   trail: readonly string[];
 };
 
-/** "Money › Payouts › Withdraw": section, group, then the open page. */
+/**
+ * "Money › Money out › Withdraw requests": section, group, then the open page.
+ * Where room runs out (768px), only the crumbs between the first and the last
+ * give way, and their full name stays on hover (#5705 P2-13): the section you
+ * are in and the page you are on never lose their words.
+ */
 export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
   if (trail.length === 0) return null;
   return (
     <nav
       aria-label="Breadcrumb"
-      className="text-ggc-body text-ggc-ink-faint flex min-w-0 items-center gap-1.5"
+      className="text-ggc-body text-ggc-ink-faint flex min-w-0 flex-wrap items-center gap-x-1.5"
     >
       {trail.map((crumb, index) => {
         const last = index === trail.length - 1;
+        const middle = index > 0 && !last;
         return (
           <span
             key={`${index}-${crumb}`}
-            className="flex min-w-0 items-center gap-1.5"
+            className={`flex items-center gap-1.5 ${middle ? "min-w-0" : "shrink-0"}`}
           >
             {index > 0 ? (
               <FrameIcon
@@ -160,16 +166,15 @@ export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
                 className="shrink-0"
               />
             ) : null}
-            {last ? (
-              <span
-                aria-current="page"
-                className="text-ggc-ink truncate font-medium"
-              >
-                {crumb}
-              </span>
-            ) : (
-              <span className="truncate">{crumb}</span>
-            )}
+            <span
+              aria-current={last ? "page" : undefined}
+              title={middle ? crumb : undefined}
+              className={`${last ? "text-ggc-ink font-medium" : ""} ${
+                middle ? "max-w-[10rem] truncate" : "break-words"
+              }`.trim()}
+            >
+              {crumb}
+            </span>
           </span>
         );
       })}

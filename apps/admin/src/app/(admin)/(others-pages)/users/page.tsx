@@ -9,14 +9,14 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "GoGoCash Users | GoGoCash Admin",
+  title: "GoGoCash users | GoGoCash Admin",
 };
 
 export default async function UsersPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
   return (
     <div className="min-w-0">
-      <PageBreadcrumb pageTitle="GoGoCash Users" />
+      <PageBreadcrumb pageTitle="GoGoCash users" />
       <div className="mt-6 space-y-6">
         <UsersManagementTabs />
         <Suspense
