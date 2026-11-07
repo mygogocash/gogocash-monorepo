@@ -444,7 +444,7 @@ function MissionFields({
           >
             <span
               aria-hidden="true"
-              className={`bg-ggc-on-accent rounded-ggc-pill h-5 w-5 transition-transform ${
+              className={`bg-ggc-on-accent rounded-ggc-pill h-5 w-5 transition-transform motion-reduce:transition-none ${
                 draft.sponsored_badge_required
                   ? "translate-x-4"
                   : "translate-x-0"

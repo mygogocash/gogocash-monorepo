@@ -69,6 +69,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: The classic composer turned Save back on while it re-read the list after an unclear save (a second press created a duplicate draft), and a save that had landed raised "a newer version was saved" beside "may have been saved".
 - Source: #5265 (#5683 review L1, L2)
 
+### 2026-11-07 — A utility with its own reduced-motion rule keeps its token out of Tailwind's namespaces
+- Lesson: When a custom `@utility` (such as `duration-ggc-*` or `ease-ggc-*`) carries a nested `@media (prefers-reduced-motion: reduce)` block, name its token outside Tailwind's theme namespaces (`--duration-ggc-*`, `--easing-ggc-*`, not `--transition-duration-*` or `--ease-*`), and pin the compiled CSS: one base rule per class, one reduced rule after it.
+- Why: A token under `--ease-*` makes Tailwind generate a second `ease-ggc-*` rule with no reduced-motion block, which can land after the kit's media rule and win, so the page keeps moving for an admin who asked it not to (the M3 mutant in #5709).
+- Source: #5709
+
+### 2026-11-07 — A reduced-motion duration does not stop movement; the property list does
+- Lesson: Under `prefers-reduced-motion`, a duration or curve utility can only shorten or straighten motion. Movement stops only when the transition-property list drops transform (`transition-ggc`'s reduced rule) or the element has `motion-reduce:transition-none`. Say so in the docs, and probe the compiled CSS with Tailwind's own `transition-transform` beside the kit's duration before you claim "every utility" handles it.
+- Why: The Motion card said every kit utility swaps movement for a fade, but `transition-transform duration-ggc-medium` still slid for 120 ms in Chromium, and two switch thumbs already moved that way.
+- Source: #5709 (#5716 review round 1, L1)
+
+### 2026-11-07 — Re-read the card's comments before each fix push: a founder decision rewrites the guide
+- Lesson: Before every push on a card's PR, list the card's comments posted since the PR opened. When one answers a "Founder decision" the card left open, update every persisted place that states the old default (the guide card, both tokens.json copies, the guide README, the PR body) in that push, and pin it with a small doc test.
+- Why: The founder chose an expressive feel and the `motion` library 12 minutes before the round 1 push, but the Motion card still said "subtle and fast" and told M2 to build panels and dialogs in CSS, so the next slice would have undone the decision.
+- Source: #5709 (#5716 review round 2, M1)
+
 ### 2026-11-06 — A failed re-read with cached data says so; key focus on what is drawn, not on the data object
 - Lesson: When a query has cached data and its re-read fails (`isError` with `data` still set), draw a line that says the numbers could not be refreshed and when the server counted them (`asOf`), with Try again; on a 403 drop the cached data and show the refusal. Give a count query that must match a list read again on a tab switch `staleTime: 0`, not only `refetchOnMount: "always"` (a key change is not a mount). Run "focus after Try again" effects on a boolean of what is drawn (`counts !== undefined && stale === null`), never on `[data.counts]`.
 - Why: The Brands list kept the cached counts with no sign a re-read had failed or been refused, and served cached counts on a TH → SG → TH round trip while the list was read again. The query client shares equal data (`structuralSharing`), so a refetch that returns the same counts keeps the same object and an effect keyed on it never runs: focus fell to `<body>`.
