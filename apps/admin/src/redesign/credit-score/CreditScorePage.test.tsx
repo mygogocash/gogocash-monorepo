@@ -68,6 +68,12 @@ vi.mock("@/lib/csvExport", async (importOriginal) => ({
   downloadCsv: h.downloadCsv,
 }));
 
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
+
 import CreditScorePage from "./CreditScorePage";
 import { memberTitle } from "./MemberScorePanel";
 import {
@@ -1678,5 +1684,51 @@ describe("D3 (#3667): a member is named by username, else the user ID", () => {
     expect(memberTitle(row({ userId: "", email: "suda.r@example.com" }))).toBe(
       "the member",
     );
+  });
+});
+
+describe("Credit score below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per member with the email, score and tier, and View in its action group", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "Members by score" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(ROWS.length);
+
+    const card = stackedCard(list, "Score of nattaya.s");
+    expect(card.fact("email").textContent).toContain("nattaya@example.com");
+    expect(card.fact("score").textContent).toContain("912");
+    expect(card.fact("tier").textContent).toContain("Platinum");
+    expect(
+      within(card.actions()).getByRole("button", { name: "View nattaya.s" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the member's panel from the card's View", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const user = userEvent.setup();
+    const list = await screen.findByRole("list", { name: "Members by score" });
+    await user.click(
+      within(stackedCard(list, "Score of jaruwat.t").actions()).getByRole(
+        "button",
+        { name: "View jaruwat.t" },
+      ),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "jaruwat.t" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await membersTable()).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Members by score" })).toBeNull();
   });
 });

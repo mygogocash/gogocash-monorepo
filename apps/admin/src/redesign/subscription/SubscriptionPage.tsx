@@ -344,6 +344,14 @@ export default function SubscriptionPage() {
           rowKey={rowKey}
           selectedKey={panelRow ? rowKey(panelRow) : null}
           minWidth={900}
+          stacked={{
+            title: (row) => `Subscription of ${memberWords(row)}`,
+            status: "status",
+            // The member's ID, not Renewal: the server sends no renewal
+            // date yet, so that cell is the same on every row (#5707 S12).
+            facts: ["plan", "started", "member"],
+            action: "view",
+          }}
           pager={{
             page,
             pageSize: SUBSCRIPTION_PAGE_SIZE,

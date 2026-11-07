@@ -19,14 +19,15 @@ import { FrameIcon } from "./frameIcons";
  * The search box opens Find linked records (page 23, `/ops-search?q=`) with
  * what was typed (#4354); it no longer searches in place. Its look follows the
  * board to the pixel: 36px with a hairline border, the 16px icon 12px inside
- * the border, the text 2px after the icon's 8px gap, the browser's own
- * placeholder grey, and "⌘K" as one word 8px inside the border. Placeholder
- * "Search members, orders" (owner's pick on the AdminShell card).
+ * the border, the text 2px after the icon's 8px gap, and "⌘K" as one word 8px
+ * inside the border. Placeholder "Search members, orders" (owner's pick on the
+ * AdminShell card), in `ink-faint`: the board drew the browser's #757575, which
+ * is 3.85:1 on the dark field, and ink-faint reads 5.44:1 and 6.03:1 (#5705).
  */
 const SEARCH_CLASSES = {
-  // design-ok: #757575 is the placeholder grey the board renders (it sets none).
+  // design-ok: pl-[38px] is the board's text start, past the 16px icon at 13px and its gap.
   input:
-    "h-9 w-full min-w-0 rounded-ggc-md border border-ggc-line bg-ggc-field pr-12 pl-[38px] text-ggc-body text-ggc-ink placeholder:text-[#757575] focus:border-ggc-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent",
+    "h-9 w-full min-w-0 rounded-ggc-md border border-ggc-line bg-ggc-field pr-12 pl-[38px] text-ggc-body text-ggc-ink placeholder:text-ggc-ink-faint focus:border-ggc-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent",
   shortcut:
     "pointer-events-none absolute top-1/2 right-[9px] inline-flex -translate-y-1/2 items-center rounded-ggc-sm border border-ggc-line bg-ggc-subtle px-1.5 py-0.5 text-ggc-caption text-ggc-ink-muted",
   icon: "pointer-events-none absolute top-1/2 left-[13px] flex -translate-y-1/2 text-ggc-ink-faint",
