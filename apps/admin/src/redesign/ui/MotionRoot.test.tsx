@@ -6,7 +6,7 @@
  * the root, the kit draws without motion, never stuck at a starting frame.
  */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { MotionConfigContext } from "motion/react";
+import { MotionConfigContext, useIsPresent } from "motion/react";
 import * as m from "motion/react-m";
 import { useContext } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -136,6 +136,90 @@ describe("KitPresence", () => {
     await waitFor(() => expect(part.isConnected).toBe(false), {
       timeout: 5000,
     });
+  });
+});
+
+describe("KitPresence nested in a leaving part", () => {
+  /** A part that says whether it is still present. */
+  function Inner() {
+    const present = useIsPresent();
+    return (
+      <m.span
+        data-testid="inner"
+        data-present={String(present)}
+        exit={{ opacity: 0, transition: { duration: 0.1 } }}
+      >
+        Inner
+      </m.span>
+    );
+  }
+
+  /**
+   * An outer part that leaves, with a KitPresence of its own inside it, which
+   * holds a part or (`empty`) nothing, as a closed ConfirmDialog in a panel.
+   */
+  function Outer({ open, empty = false }: { open: boolean; empty?: boolean }) {
+    return (
+      <KitPresence>
+        {open ? (
+          <m.div
+            key="outer"
+            data-testid="outer"
+            exit={{ opacity: 0, transition: { duration: 0.1 } }}
+          >
+            <KitPresence>{empty ? null : <Inner key="inner" />}</KitPresence>
+          </m.div>
+        ) : null}
+      </KitPresence>
+    );
+  }
+
+  it("given a loaded motion root and an outer part closed whose own KitPresence holds nothing > then the empty one never holds the outer part back", async () => {
+    const view = render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <Outer open empty />
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    const outer = screen.getByTestId("outer");
+    view.rerender(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <Outer open={false} empty />
+      </MotionRoot>,
+    );
+    await waitFor(() => expect(outer.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+  });
+
+  it("given a loaded motion root and the outer part closed > then the inner part is let go at once too (a dialog in a leaving side panel), and both go once their exits have played", async () => {
+    const view = render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <Outer open />
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    const inner = screen.getByTestId("inner");
+    const outer = screen.getByTestId("outer");
+    expect(inner.dataset.present).toBe("true");
+    view.rerender(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <Outer open={false} />
+      </MotionRoot>,
+    );
+    expect(outer.isConnected).toBe(true);
+    expect(inner.dataset.present).toBe("false");
+    await waitFor(
+      () => {
+        expect(outer.isConnected).toBe(false);
+        expect(inner.isConnected).toBe(false);
+      },
+      { timeout: 5000 },
+    );
   });
 });
 

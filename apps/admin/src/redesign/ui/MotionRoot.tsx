@@ -85,10 +85,15 @@ export function useKitMotion(): { ready: boolean; reduced: boolean } {
  * plays its exit before it goes. Otherwise, outside the frame or before
  * motion has loaded, the part goes in the same render, exactly as plain
  * conditional drawing does, and nothing inside it runs once more.
+ *
+ * Inside a part that is itself leaving (a ConfirmDialog in a side panel that
+ * closes, review round 1), its own part is let go at the same moment and the
+ * outer part waits for it (`propagate`), so a dialog left open in a leaving
+ * panel never keeps focus, Tab or Escape.
  */
 export function KitPresence({ children }: { children: ReactNode }) {
   const { ready } = useKitMotion();
   return ready || children ? (
-    <AnimatePresence>{children}</AnimatePresence>
+    <AnimatePresence propagate>{children}</AnimatePresence>
   ) : null;
 }

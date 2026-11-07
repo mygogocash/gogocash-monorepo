@@ -231,7 +231,8 @@ function controlsIn(dialog: HTMLElement): HTMLElement[] {
  * a sheet rises on a phone and slides in from its start edge from 768px. With
  * reduced motion, only the scrim fades. Focus moves in on the first frame,
  * never after the motion. A page that draws the dialog in KitPresence (or an
- * AnimatePresence) gets the exit too (key each opening, so one opened while
+ * AnimatePresence), as ConfirmDialog, KeyShownOnce and the ProofPhoto viewer
+ * do themselves, gets the exit too (key each opening, so one opened while
  * the last still leaves starts fresh): the moment it is let go, the dialog
  * hands focus back, stops hearing Tab and Escape and turns inert and hidden
  * from assistive tech, so nothing, a money answer included, waits for it to

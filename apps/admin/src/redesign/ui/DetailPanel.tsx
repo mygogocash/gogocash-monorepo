@@ -3,11 +3,13 @@
 import { useIsPresent } from "motion/react";
 import * as m from "motion/react-m";
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
+  useState,
   type ReactNode,
-  type RefObject,
+  type Ref,
 } from "react";
 
 import type { DateInput } from "@/lib/dateFormat";
@@ -102,9 +104,28 @@ export default function DetailPanel({
   footer,
 }: Props) {
   const look = LOOKS[density];
-  const titleId = useId();
+  const baseId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  // Each opening is numbered during render, so a panel opened while the last
+  // still slides out is a new one that starts fresh, never the leaving one
+  // with what was typed before the close (review round 1, L3).
+  const [seen, setSeen] = useState({ open, opening: 0 });
+  if (seen.open !== open) {
+    setSeen({ open, opening: open ? seen.opening + 1 : seen.opening });
+  }
+  // Its own title id per opening: the leaving panel keeps its title, so a
+  // shared id would name the new panel by the old record.
+  const titleId = `${baseId}-${seen.opening}`;
+  // The open panel. A leaving panel lets go of it only while it still holds
+  // it, so the end of its exit never clears the one opened since.
+  const setPanel = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    panelRef.current = node;
+    return () => {
+      if (panelRef.current === node) panelRef.current = null;
+    };
+  }, []);
 
   // Closing (or unmounting) hands focus back to whatever opened the panel.
   useEffect(() => {
@@ -150,12 +171,10 @@ export default function DetailPanel({
   }, [open, onClose]);
 
   // Closed draws nothing; under the kit's motion the panel slides away first.
-  // The key keeps one panel: opened again while it leaves, the same one
-  // comes back.
   return (
     <KitPresence>
       {open ? (
-        <PanelSurface key="panel" panelRef={panelRef} titleId={titleId}>
+        <PanelSurface key={seen.opening} panelRef={setPanel} titleId={titleId}>
           <div
             className={`border-ggc-line flex items-start gap-3 border-b px-5 ${look.header}`}
           >
@@ -214,7 +233,7 @@ function PanelSurface({
   titleId,
   children,
 }: {
-  panelRef: RefObject<HTMLDivElement | null>;
+  panelRef: Ref<HTMLDivElement>;
   titleId: string;
   children: ReactNode;
 }) {

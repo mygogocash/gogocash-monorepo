@@ -29,6 +29,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Held conversions' "re-read drops the row" test went red: its decision's answer line took focus inside the leaving panel and the page never caught focus on the body; a frame sheet reopened mid-exit re-entered the old instance with a stale "link followed" ref.
 - Source: #5709 (M2)
 
+### 2026-11-07 — A part keyed per opening overlaps its leaving copy: give each opening its own ids and refs, and let nested presences follow
+- Lesson: When a kit part leaves through `KitPresence` and is keyed per opening, derive its `aria-labelledby` ids from the opening (`${useId()}-${opening}`), hold any ref shared across openings through a callback ref that clears only its own node, and keep `propagate` on `KitPresence` so a dialog inside a leaving panel is let go with it.
+- Why: In review round 1 of PR #5748 a reopened DetailPanel was named by the leaving panel's title (both had the same id), the leaving panel's unmount cleared the ref of the new one so a record switch stopped moving focus, and without `propagate` a ConfirmDialog with its own presence inside a closing panel stays live and keeps Tab and Escape.
+- Source: #5709 (M2), review round 1 of PR #5748 (M1, L3)
+
 ### 2026-11-07 — A framed redesign page never scrolls sideways: check its controls too
 - Lesson: A width check of an admin redesign page must also test that every visible control sits inside the viewport (one in a sideways scroller counts when the scroller does), as `apps/admin/e2e/width-harness/measure.ts` does, and measure only after animations end.
 - Why: The frame's `main` is `overflow-clip`, so a block wider than the column is cut off while `scrollWidth - innerWidth` stays 0; and the DetailPanel slides in, so a panel measured mid-slide reads 300px off-screen at 1280.

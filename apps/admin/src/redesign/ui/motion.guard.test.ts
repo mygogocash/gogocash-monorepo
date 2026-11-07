@@ -39,26 +39,116 @@ function importsOf(text: string, module: string): string[][] {
   return found;
 }
 
+/**
+ * The only paths of the library admin source may load: `motion/react` for
+ * the root, AnimatePresence and the hooks, and `motion/react-m` for the light
+ * `m` parts. `motion/react-client` is the full `motion` part under other
+ * names, and the bare `motion` and `framer-motion` paths bring the rest.
+ */
+const ALLOWED_MOTION_PATHS = new Set(["motion/react", "motion/react-m"]);
+
+/**
+ * Every way a source names the full `motion` component or a path of the
+ * library outside ALLOWED_MOTION_PATHS (review round 1, L2): a static or
+ * type import, an `export … from`, a side-effect import, `import()` or
+ * `require()` of any `motion` or `framer-motion` path; the `motion` binding
+ * from any of them; and a namespace import's `.motion` member.
+ */
+function motionBreaches(text: string): string[] {
+  const breaches: string[] = [];
+  const pathPattern =
+    /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)["']((?:framer-)?motion(?:\/[^"']*)?)["']/g;
+  for (const match of text.matchAll(pathPattern)) {
+    if (!ALLOWED_MOTION_PATHS.has(match[1])) {
+      breaches.push(`path ${match[1]}`);
+    }
+  }
+  const named =
+    /\b(?:import|export)\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["'](?:framer-)?motion(?:\/[^"']*)?["']/g;
+  for (const match of text.matchAll(named)) {
+    const names = match[1]
+      .split(",")
+      .map((name) => name.trim().replace(/^type\s+/, ""));
+    if (names.some((name) => /^motion(\s+as\s+\w+)?$/.test(name))) {
+      breaches.push("the motion binding");
+    }
+  }
+  const namespace =
+    /\bimport\s*\*\s*as\s*(\w+)\s*from\s*["'](?:framer-)?motion(?:\/react)?["']/g;
+  for (const match of text.matchAll(namespace)) {
+    const member = new RegExp(
+      `\\b${match[1]}\\s*(?:\\.\\s*motion\\b|\\[\\s*["']motion["']\\s*\\])`,
+    );
+    if (member.test(text)) breaches.push(`${match[1]}.motion`);
+  }
+  return breaches;
+}
+
 const where = (names: (p: { path: string; text: string }) => boolean) =>
   sources()
     .filter(names)
     .map((s) => s.path)
     .sort();
 
-describe("motion's lazy-loading contract", () => {
-  it("given every admin source > then none imports framer-motion by its old name", () => {
-    expect(where(({ text }) => /from\s*["']framer-motion/.test(text))).toEqual(
-      [],
-    );
+describe("the full-motion detector (review round 1, L2)", () => {
+  it.each([
+    [`import { motion } from "motion/react";`, "the named binding"],
+    [`import { motion as M } from "motion/react";`, "a renamed binding"],
+    [
+      `import { AnimatePresence, motion } from "motion/react";`,
+      "a binding beside others",
+    ],
+    [`export { motion } from "motion/react";`, "a re-export"],
+    [`import { div } from "motion/react-client";`, "react-client"],
+    [
+      `import * as MC from "motion/react-client";`,
+      "react-client as a namespace",
+    ],
+    [`import "motion/react-client";`, "a side-effect import"],
+    [`const C = await import("motion/react-client");`, "import()"],
+    [`const C = require("motion/react-client");`, "require()"],
+    [`import { animate } from "motion";`, "the bare path"],
+    [`import { motion } from "framer-motion";`, "framer-motion"],
+    [`import { m } from "framer-motion/m";`, "a framer-motion path"],
+    [
+      `import * as M from "motion/react";\nconst x = <M.motion.div />;`,
+      "a namespace's motion member",
+    ],
+    [
+      `import * as M from "motion/react";\nconst P = M["motion"];`,
+      "a namespace's motion member by name",
+    ],
+  ])("given %s (%s) > then it is a breach", (source) => {
+    expect(motionBreaches(source)).not.toEqual([]);
   });
 
-  it("given every admin source > then none imports the full motion component, only the light m one", () => {
+  it.each([
+    [`import * as m from "motion/react-m";\nconst x = <m.div />;`],
+    [`import { AnimatePresence, useIsPresent } from "motion/react";`],
+    [`import * as M from "motion/react";\nconst x = M.AnimatePresence;`],
+    [`import { motionFeatures } from "./motionFeatures";`],
+    [`import MotionRoot from "../ui/MotionRoot";`],
+  ])("given %s > then it is allowed", (source) => {
+    expect(motionBreaches(source)).toEqual([]);
+  });
+});
+
+describe("motion's lazy-loading contract", () => {
+  it("given every admin source > then none imports framer-motion by its old name", () => {
     expect(
       where(({ text }) =>
-        importsOf(text, "motion/react").some((names) =>
-          names.some((name) => /^motion(\s+as\s+\w+)?$/.test(name)),
+        /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["']framer-motion/.test(
+          text,
         ),
       ),
+    ).toEqual([]);
+  });
+
+  it("given every admin source > then none loads the full motion component or a library path beyond motion/react and motion/react-m", () => {
+    expect(
+      sources()
+        .map(({ path, text }) => ({ path, breaches: motionBreaches(text) }))
+        .filter(({ breaches }) => breaches.length > 0),
     ).toEqual([]);
   });
 

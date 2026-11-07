@@ -593,6 +593,86 @@ describe("DetailPanel motion (#5709 M2)", () => {
     expect(screen.getByRole("dialog").getAttribute("style")).toBeNull();
   });
 
+  /** A typed reason in the panel body, keyed by record as Held's decision is. */
+  function ReasonField() {
+    const [text, setText] = useState("");
+    return (
+      <label>
+        Reason
+        <input value={text} onChange={(event) => setText(event.target.value)} />
+      </label>
+    );
+  }
+
+  function ReasonList() {
+    const [openId, setOpenId] = useState<string | null>(null);
+    return (
+      <div className="relative">
+        <button type="button" onClick={() => setOpenId("a")}>
+          Review Shopee
+        </button>
+        <button type="button" onClick={() => setOpenId("b")}>
+          Review Lazada
+        </button>
+        <DetailPanel
+          open={openId !== null}
+          recordId={openId ?? undefined}
+          title={openId === "b" ? "Lazada TH" : "Shopee TH"}
+          closeLabel="Close claim"
+          onClose={() => setOpenId(null)}
+        >
+          <ReasonField key={openId ?? "none"} />
+        </DetailPanel>
+      </div>
+    );
+  }
+
+  it("given the same record opened again while its panel slides out > then a new panel opens and starts fresh: what was typed before the close is gone, as without motion (review round 1, L3)", async () => {
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <ReasonList />
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    const opener = screen.getByRole("button", { name: "Review Shopee" });
+    press(opener);
+    const leaving = screen.getByRole("dialog", { name: "Shopee TH" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), {
+      target: { value: "typed for A" },
+    });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(opener).toHaveFocus();
+    press(opener);
+
+    const panel = screen.getByRole("dialog", { name: "Shopee TH" });
+    expect(panel).not.toBe(leaving);
+    // Each panel is named by its own title, never by the leaving one's.
+    expect(panel.getAttribute("aria-labelledby")).not.toBe(
+      leaving.getAttribute("aria-labelledby"),
+    );
+    expect(leaving.isConnected).toBe(true);
+    expect(leaving.hasAttribute("inert")).toBe(true);
+    expect(panel.hasAttribute("inert")).toBe(false);
+    expect(panel).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
+  });
+
+  it("given a panel opened again while the last one slid out > then once the last one has gone, picking another record still moves focus into the open panel", async () => {
+    const opener = await renderInMotion();
+    press(opener);
+    const leaving = screen.getByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Close claim" }));
+    press(opener);
+    await waitFor(() => expect(leaving.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+    press(screen.getByRole("button", { name: "Review Lazada" }));
+    expect(
+      screen.getByRole("dialog", { name: "Lazada TH · 860.00 THB" }),
+    ).toHaveFocus();
+  });
+
   it("given reduced motion > then a fade only: the panel never slides", async () => {
     stubMedia({ reduced: true });
     const opener = await renderInMotion();

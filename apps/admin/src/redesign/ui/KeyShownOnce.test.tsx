@@ -5,14 +5,17 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MotionReadyProbe, waitForMotion } from "../testing/motion";
 import DetailPanel from "./DetailPanel";
 import KeyShownOnce from "./KeyShownOnce";
+import MotionRoot, { KitPresence } from "./MotionRoot";
 
 const KEY = "ggc_test_000000000000000000000000";
 const TITLE = "New test key for MiniPay";
@@ -262,5 +265,113 @@ describe("redesign KeyShownOnce", () => {
     });
     expect(screen.getByRole("dialog", { name: TITLE })).toBeTruthy();
     expect(screen.getByText(KEY)).toBeTruthy();
+  });
+});
+
+/**
+ * #5709 M2 (review round 1, M1): inside the frame's loaded MotionRoot, Done
+ * plays the dialog's exit, whether the page draws the dialog in KitPresence
+ * and drops it, as PartnerKeysSection does, or keeps passing the key. Focus
+ * is back on the opener at once, the leaving dialog takes no focus, keys or
+ * presses, and once it has faded the key has left the page for good.
+ */
+describe("redesign KeyShownOnce motion (#5709 M2)", () => {
+  /** A page that draws the dialog in KitPresence and drops its key in onDone. */
+  function PresencePage({ onDone }: { onDone: () => void }) {
+    const [secret, setSecret] = useState<string | null>(null);
+    return (
+      <>
+        <button type="button" onClick={() => setSecret(KEY)}>
+          Make a test key
+        </button>
+        <KitPresence>
+          {secret ? (
+            <KeyShownOnce
+              key={secret}
+              title={TITLE}
+              secret={secret}
+              onDone={() => {
+                onDone();
+                setSecret(null);
+              }}
+            />
+          ) : null}
+        </KitPresence>
+      </>
+    );
+  }
+
+  /** A page that keeps passing the key after Done. */
+  function KeepingPage({ onDone }: { onDone: () => void }) {
+    const [shown, setShown] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setShown(true)}>
+          Make a test key
+        </button>
+        {shown ? (
+          <KeyShownOnce title={TITLE} secret={KEY} onDone={onDone} />
+        ) : null}
+      </>
+    );
+  }
+
+  async function openInMotion(page: ReactNode) {
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        {page}
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    const opener = screen.getByRole("button", { name: "Make a test key" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: TITLE });
+    return { opener, dialog, scrim: dialog.parentElement as HTMLElement };
+  }
+
+  it.each([
+    ["drawn in KitPresence by a page that drops the key", "presence"],
+    ["kept on a page that keeps passing the key", "keeping"],
+  ])(
+    "given Done %s in a loaded motion root > then focus is back on the opener at once, the leaving dialog is inert, hidden from assistive tech and deaf to Escape, and once it has faded the key has left the page and never comes back",
+    async (_, kind) => {
+      const onDone = vi.fn();
+      const { opener, dialog, scrim } = await openInMotion(
+        kind === "presence" ? (
+          <PresencePage onDone={onDone} />
+        ) : (
+          <KeepingPage onDone={onDone} />
+        ),
+      );
+      fireEvent.click(screen.getByRole("checkbox", { name: TICK }));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(opener).toHaveFocus();
+      expect(dialog.isConnected).toBe(true);
+      expect(scrim.hasAttribute("inert")).toBe(true);
+      expect(scrim.getAttribute("aria-hidden")).toBe("true");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(onDone).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(dialog.isConnected).toBe(false), {
+        timeout: 5000,
+      });
+      expect(document.body.textContent).not.toContain(KEY);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(opener).toHaveFocus();
+    },
+  );
+
+  it("given Done with no motion root (a page outside the frame) > then the dialog and the key leave the page in the same render, as before", () => {
+    const onDone = vi.fn();
+    render(<KeepingPage onDone={onDone} />);
+    fireEvent.click(screen.getByRole("button", { name: "Make a test key" }));
+    const dialog = screen.getByRole("dialog", { name: TITLE });
+    fireEvent.click(screen.getByRole("checkbox", { name: TICK }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(dialog.isConnected).toBe(false);
+    expect(document.body.textContent).not.toContain(KEY);
   });
 });

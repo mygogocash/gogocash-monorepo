@@ -4,13 +4,21 @@
  * activity, the I checked tick, a button that names the result, Escape, Tab,
  * where focus goes, and where the dialog is drawn (the body, not a page column).
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { MotionReadyProbe, waitForMotion } from "../testing/motion";
 import ConfirmDialog, { type ConfirmDialogProps } from "./ConfirmDialog";
 import DetailPanel from "./DetailPanel";
+import MotionRoot from "./MotionRoot";
 
 afterEach(() => {
   cleanup();
@@ -429,5 +437,212 @@ describe("ConfirmDialog", () => {
     expect(
       screen.getByRole("searchbox", { name: "Search linked records" }),
     ).toHaveFocus();
+  });
+});
+
+/**
+ * #5709 M2 (review round 1, M1): the kit's ConfirmDialog holds its own open
+ * state, so it plays the dialog's exit itself inside the frame's loaded
+ * MotionRoot, as the frame's sheets and the DetailPanel do. Focus is back on
+ * the opener at once, the leaving dialog takes no focus, keys or presses, and
+ * each opening starts fresh, even one made while the last is still leaving.
+ */
+describe("ConfirmDialog motion (#5709 M2)", () => {
+  /** A page whose confirm closes the dialog and prints the answer. */
+  function AnswerPage(extra: Extra) {
+    const [answer, setAnswer] = useState("");
+    return (
+      <>
+        <Page {...extra} onConfirm={() => setAnswer("Shopee TH is off.")} />
+        {answer ? <p role="status">{answer}</p> : null}
+      </>
+    );
+  }
+
+  /**
+   * Renders the page in a loaded MotionRoot (or none) and opens the dialog
+   * from its focused button, before any frame of motion has run.
+   */
+  async function openIn(page: ReactNode, inRoot = true) {
+    render(
+      inRoot ? (
+        <MotionRoot>
+          <MotionReadyProbe />
+          {page}
+        </MotionRoot>
+      ) : (
+        page
+      ),
+    );
+    if (inRoot) await waitForMotion();
+    const opener = screen.getByRole("button", { name: "Switch off" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: TITLE });
+    return { opener, dialog, scrim: dialog.parentElement as HTMLElement };
+  }
+
+  it("given Cancel in a loaded motion root > then focus is back on the opener at once, and the leaving dialog is inert, hidden from assistive tech, deaf to Escape, and gone once it has faded", async () => {
+    const onCancel = vi.fn();
+    const { opener, dialog, scrim } = await openIn(
+      <Page onCancel={onCancel} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(opener).toHaveFocus();
+    expect(dialog.isConnected).toBe(true);
+    expect(scrim.hasAttribute("inert")).toBe(true);
+    expect(scrim.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(dialog.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+    expect(opener).toHaveFocus();
+  });
+
+  it("given a confirm that closes the dialog > then the page's answer is there while the dialog is still leaving", async () => {
+    const { dialog } = await openIn(<AnswerPage />);
+    fireEvent.click(screen.getByRole("button", { name: ACTION }));
+    expect(screen.getByRole("status")).toHaveTextContent("Shopee TH is off.");
+    expect(dialog.isConnected).toBe(true);
+    await waitFor(() => expect(dialog.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+  });
+
+  it("given Cancel with no motion root (a page outside the frame) > then the dialog goes in the same render, as before", async () => {
+    const { opener, dialog } = await openIn(<Page />, false);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(dialog.isConnected).toBe(false);
+    expect(opener).toHaveFocus();
+  });
+
+  it("given a motion root still loading > then Cancel takes the dialog off the page in the same render", () => {
+    render(
+      <MotionRoot>
+        <Page />
+      </MotionRoot>,
+    );
+    const opener = screen.getByRole("button", { name: "Switch off" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: TITLE });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(dialog.isConnected).toBe(false);
+    expect(opener).toHaveFocus();
+  });
+
+  it("given the dialog opened again while the last one leaves > then the new one starts fresh (empty reason, unticked box, button off, focus on the reason) and hears Escape, and the leaving one stays inert", async () => {
+    const sentence = "I checked the brand has no live campaign.";
+    const onCancel = vi.fn();
+    const { opener, dialog: leaving } = await openIn(
+      <Page reason={{ required: true }} check={sentence} onCancel={onCancel} />,
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Typed for the first opening" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: sentence }));
+    expect(screen.getByRole("button", { name: ACTION })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(opener).toHaveFocus();
+    fireEvent.click(opener);
+
+    const dialog = screen.getByRole("dialog", { name: TITLE });
+    expect(dialog).not.toBe(leaving);
+    expect(leaving.isConnected).toBe(true);
+    expect(leaving.parentElement?.hasAttribute("inert")).toBe(true);
+    expect(dialog.parentElement?.hasAttribute("inert")).toBe(false);
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveFocus();
+    expect(screen.getByRole("checkbox", { name: sentence })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: ACTION })).toBeDisabled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onCancel).toHaveBeenCalledTimes(2);
+    expect(opener).toHaveFocus();
+  });
+
+  /**
+   * A side panel whose body owns the dialog, as a page's decision does, and
+   * whose confirm closes the panel without closing the dialog: the dialog
+   * stays open inside the leaving panel.
+   */
+  function DecidingPanel({ onCancel }: { onCancel: () => void }) {
+    const [panelOpen, setPanelOpen] = useState(false);
+    return (
+      <div className="relative">
+        <button type="button" onClick={() => setPanelOpen(true)}>
+          Review Shopee
+        </button>
+        <SearchBox />
+        <DetailPanel
+          open={panelOpen}
+          title="Shopee TH"
+          onClose={() => setPanelOpen(false)}
+        >
+          <Decision onDecided={() => setPanelOpen(false)} onCancel={onCancel} />
+        </DetailPanel>
+      </div>
+    );
+  }
+
+  function Decision({
+    onDecided,
+    onCancel,
+  }: {
+    onDecided: () => void;
+    onCancel: () => void;
+  }) {
+    const [confirming, setConfirming] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setConfirming(true)}>
+          Switch off
+        </button>
+        <ConfirmDialog
+          open={confirming}
+          title={TITLE}
+          consequence={CONSEQUENCE}
+          confirmLabel={ACTION}
+          onConfirm={onDecided}
+          onCancel={onCancel}
+        />
+      </>
+    );
+  }
+
+  it("given a confirm that closes the side panel it was opened from, with the dialog still open inside it > then the dialog leaves with the panel: inert, hidden, deaf to Escape, never pulling focus back, with focus on the panel's opener", async () => {
+    const onCancel = vi.fn();
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <DecidingPanel onCancel={onCancel} />
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    const review = screen.getByRole("button", { name: "Review Shopee" });
+    review.focus();
+    fireEvent.click(review);
+    const inner = screen.getByRole("button", { name: "Switch off" });
+    inner.focus();
+    fireEvent.click(inner);
+    const dialog = screen.getByRole("dialog", { name: TITLE });
+    fireEvent.click(screen.getByRole("button", { name: ACTION }));
+
+    expect(dialog.isConnected).toBe(true);
+    expect(dialog.parentElement?.hasAttribute("inert")).toBe(true);
+    expect(dialog.parentElement?.getAttribute("aria-hidden")).toBe("true");
+    expect(review).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onCancel).not.toHaveBeenCalled();
+    const search = screen.getByRole("searchbox", {
+      name: "Search linked records",
+    });
+    search.focus();
+    expect(search).toHaveFocus();
+    await waitFor(() => expect(dialog.isConnected).toBe(false), {
+      timeout: 5000,
+    });
   });
 });

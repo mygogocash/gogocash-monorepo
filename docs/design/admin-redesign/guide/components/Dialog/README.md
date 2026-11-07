@@ -28,7 +28,7 @@ Not for:
 - `closeFocus`: asked on close, before the opener. A part it names that is on the page and takes focus gets focus instead of the opener; with null, the opener and `returnFocus` as usual. The frame's sheet names the page (`main`) when a link in it was followed, since the page changes under it (#5707).
 - `initialFocus`: the part that takes focus on open when it is not the body's first control (Terms' text box, under its language switch). With none, or one that cannot take focus, the first control does.
 - `children`: the body. `footer`: the buttons.
-- Mount it while it is open: `{open ? <Dialog ... /> : null}`. Everything inside starts fresh on each opening. For the exit motion too, put that line in `KitPresence` (`redesign/ui/MotionRoot.tsx`) and key the dialog per opening (a counter), so one opened while the last still leaves starts fresh. Without the kit's motion, `KitPresence` lets it go at once, as before.
+- Mount it while it is open: `{open ? <Dialog ... /> : null}`. Everything inside starts fresh on each opening. For the exit motion too, put that line in `KitPresence` (`redesign/ui/MotionRoot.tsx`) and key the dialog per opening (a counter), so one opened while the last still leaves starts fresh. Without the kit's motion, `KitPresence` lets it go at once, as before. ConfirmDialog, KeyShownOnce and the ProofPhoto viewer already do this themselves. A `KitPresence` inside a part that is leaving (a dialog left open in a closing side panel) lets its own part go at the same moment.
 
 ## Anatomy and sizes
 
