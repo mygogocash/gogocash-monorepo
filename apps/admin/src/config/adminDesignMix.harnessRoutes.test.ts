@@ -8,6 +8,7 @@ import {
   UNTESTED_PANELS,
   WIDTH_HARNESS_ROUTES,
 } from "../../e2e/width-harness/routes";
+import { handleMockApiRequest } from "../lib/mockApiCore";
 import { FRAME_SECTIONS } from "../redesign/frame/frameNav";
 import { ADMIN_DESIGN_MIX_PIECES } from "./adminDesignMix";
 
@@ -298,6 +299,30 @@ describe("width harness routes", () => {
       }
     }
     expect(problems).toEqual([]);
+  });
+
+  // The harness's own "each declared mock gap still fails" check runs only in
+  // `npm run test:e2e:width`, outside CI; this one runs in CI, so a gap the
+  // mock starts to serve fails here the day the mock changes (#5728 review
+  // round 2, M1). A gap is a read the mock has no endpoint for: a 403 or a
+  // 500 means its reason no longer holds either.
+  it("each declared mock gap still answers 404 from the mock (drop the ones it now serves)", async () => {
+    const stale: string[] = [];
+    for (const r of WIDTH_HARNESS_ROUTES) {
+      for (const gap of r.mockGaps ?? []) {
+        const [method, path] = gap.split(" ");
+        const { status } = await handleMockApiRequest({
+          method,
+          path: path.split("/").filter(Boolean),
+          searchParams: new URLSearchParams(),
+          body: undefined,
+          // The admin the harness signs in as (global-setup.ts).
+          role: "super_admin",
+        });
+        if (status !== 404) stale.push(`${r.url}: ${gap} answers ${status}`);
+      }
+    }
+    expect(stale).toEqual([]);
   });
 
   it("uses known pieces, opens each URL once, and fills every route segment", () => {

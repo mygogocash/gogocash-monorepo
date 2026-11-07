@@ -2,10 +2,7 @@ import {
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
 } from 'src/common/conversion-status';
-import {
-  HOLD_RELEASE_FIELD,
-  holdReleaseOf,
-} from 'src/involve/hold-release-receipt';
+import { hasHoldReleaseField } from 'src/involve/hold-release-receipt';
 import { QUARANTINE_STATUS } from 'src/involve/postback-attribution';
 
 /**
@@ -19,8 +16,14 @@ import { QUARANTINE_STATUS } from 'src/involve/postback-attribution';
  * Two deliberate differences, pinned in member-held-status.spec.ts:
  * - a row waiting for an FX rate (#3097) counts, because its release waits
  *   only for the rate;
- * - a refusal fact that reads null is not a refusal. A projection of a
- *   missing field may read null, and the release only ever writes a string.
+ * - a refusal fact or a receipt that reads null is not one. A projection of
+ *   a missing field may read null, the release only ever writes a string
+ *   refusal and an object receipt, and no writer stores a null receipt.
+ *
+ * #5185 review round 1 (L2): any other receipt, readable or not, closes the
+ * hold, as it does for the Held screen (`hasHoldReleaseField`): the release
+ * and the Keep write only where the row has none, so a malformed receipt is
+ * a hold no release can pay.
  *
  * Every other hold keeps its stored status and its place in the wallet: a
  * partner refusal, an order already compensated (#3114), a security or replay
@@ -53,5 +56,5 @@ export function isHoldStillUnderReview(
   ) {
     return false;
   }
-  return holdReleaseOf({ [HOLD_RELEASE_FIELD]: facts.hold_release }) === null;
+  return facts.hold_release === null || !hasHoldReleaseField(facts);
 }

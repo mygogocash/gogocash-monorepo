@@ -99,6 +99,7 @@ import {
   refreshAccessToken,
   withAccessToken,
 } from "@/lib/adminSession";
+import { answerMockApiInProcess } from "@/lib/inProcessMockApi";
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { multipartPostConfig } from "@/lib/multipartFormHeaders";
 import { AxiosRequestConfig } from "axios";
@@ -1100,7 +1101,6 @@ class ApiClient {
       typeof window !== "undefined" &&
       isStaticHostingClient()
     ) {
-      const { handleMockApiRequest } = await import("@/lib/mockApiCore");
       const u = new URL(url, window.location.origin);
       const prefix = "/api/mock";
       const pathname = u.pathname;
@@ -1108,7 +1108,7 @@ class ApiClient {
         ? pathname.slice(prefix.length).replace(/^\/+/, "")
         : pathname.replace(/^\/+/, "");
       const pathSegments = rest ? rest.split("/").filter(Boolean) : [];
-      const result = await handleMockApiRequest({
+      const result = await answerMockApiInProcess({
         method,
         path: pathSegments,
         searchParams: u.searchParams,
@@ -2898,9 +2898,8 @@ class ApiClient {
     };
 
     if (typeof window !== "undefined" && isStaticHostingClient()) {
-      const { handleMockApiRequest } = await import("@/lib/mockApiCore");
       const body = formDataToMockBody(formData);
-      const result = await handleMockApiRequest({
+      const result = await answerMockApiInProcess({
         method: "POST",
         path: ["offer"],
         searchParams: new URLSearchParams(),
