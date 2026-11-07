@@ -70,6 +70,8 @@ describe("redesign page header", () => {
 
     const subtitle = screen.getByText(/The member is paid only after/);
     expect(subtitle.className).toContain("text-ggc-ink-muted");
+    // Prose keeps a readable measure on a wide page (#5707).
+    expect(subtitle.className).toContain("max-w-[75ch]");
     const chip = screen.getByText("Sample data");
     expect(chip.className).toContain("border-dashed");
     expect(chip.className).toContain("border-ggc-line-strong");

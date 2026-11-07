@@ -36,6 +36,7 @@ import {
   revisionsForSlug,
   type LegalListRow,
 } from "./legalModel";
+import PageContainer from "../ui/PageContainer";
 
 const LEGAL_LIBRARY_KEY = ["admin", "legal-documents"] as const;
 
@@ -315,7 +316,7 @@ export default function LegalPage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1120px] flex-col gap-6">
+    <PageContainer width="reading" className="relative">
       <PageHeader
         title="Legal"
         icon="doc"
@@ -434,6 +435,6 @@ export default function LegalPage() {
           setLifecycleError(null);
         }}
       />
-    </div>
+    </PageContainer>
   );
 }

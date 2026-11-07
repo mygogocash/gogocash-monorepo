@@ -794,10 +794,10 @@ describe("frameSubPageCrumb > a sub-page's own crumb after its page", () => {
 });
 
 describe("frameContentShell > the page area each board draws", () => {
-  it("given the Withdraw page > then the board's 1240px area with 40px under it", () => {
-    expect(frameContentShell("/withdraw").split(/\s+/)).toEqual(
-      expect.arrayContaining(["max-w-[1240px]", "pb-10"]),
-    );
+  it("given the Withdraw page > then the board's 24px above and 40px under, with no width cap", () => {
+    const area = frameContentShell("/withdraw").split(/\s+/);
+    expect(area).toEqual(expect.arrayContaining(["pt-6", "pb-10"]));
+    expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
   });
 
   it("given a member page > then the MemberC board's full width, 20px above and 48px under", () => {
@@ -808,11 +808,11 @@ describe("frameContentShell > the page area each board draws", () => {
     expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
   });
 
-  it("given any other page > then the dashboard board's 1088px area with 48px under it", () => {
+  it("given any other page > then the dashboard board's 24px above and 48px under, with no width cap (the page container sets the width, #5707)", () => {
     for (const path of ["/dashboard", "/profile", "/withdrawals-old"]) {
-      expect(frameContentShell(path).split(/\s+/)).toEqual(
-        expect.arrayContaining(["max-w-[1088px]", "pb-12"]),
-      );
+      const area = frameContentShell(path).split(/\s+/);
+      expect(area).toEqual(expect.arrayContaining(["pt-6", "pb-12"]));
+      expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
     }
   });
 });

@@ -17,6 +17,7 @@ import type { MemberLinks } from "./memberLinks";
 import { activityTimeline, type MemberChip } from "./memberModel";
 import MemberTimeline from "./MemberTimeline";
 import { useDebounced } from "./useDebounced";
+import PageContainer from "../ui/PageContainer";
 
 const TYPE_OPTIONS = ACTIVITY_TYPES.map((group) => group.label);
 
@@ -80,14 +81,14 @@ export default function MemberActivityPage({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="reading" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Activity"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-2.5">
+      <div className="flex flex-col gap-2.5">
         <MemberFilters
           searchLabel="Search activity"
           placeholder="What happened…"
@@ -112,6 +113,6 @@ export default function MemberActivityPage({
         />
         {body}
       </div>
-    </div>
+    </PageContainer>
   );
 }

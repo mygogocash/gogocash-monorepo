@@ -37,6 +37,6 @@ describe("width harness config", () => {
     expect(config.projects?.map((p) => p.name)).toEqual([
       ...WIDTH_HARNESS_PROJECTS,
     ]);
-    expect(WIDTH_HARNESS_PROJECTS).toHaveLength(8);
+    expect(WIDTH_HARNESS_PROJECTS).toHaveLength(10);
   });
 });

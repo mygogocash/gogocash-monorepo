@@ -42,6 +42,7 @@ import {
   toInsightRange,
   type DashboardRangeLabel,
 } from "./dashboardModel";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["redesign-dashboard"] as const;
 const STALE_MS = 60_000;
@@ -254,7 +255,7 @@ export default function PlatformDashboard() {
   }
 
   return (
-    <div className="font-ggc text-ggc-body text-ggc-ink mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide" className="font-ggc text-ggc-body text-ggc-ink">
       <PageHeader
         title="Platform dashboard"
         icon="chart"
@@ -281,6 +282,6 @@ export default function PlatformDashboard() {
       >
         {numbers}
       </PlatformNumbers>
-    </div>
+    </PageContainer>
   );
 }

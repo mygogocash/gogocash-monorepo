@@ -33,6 +33,7 @@ import {
 import { birthTextToIso, profileEditStart } from "./memberEdit";
 import type { MemberLinks } from "./memberLinks";
 import type { MemberChip, MemberUser } from "./memberModel";
+import PageContainer from "../ui/PageContainer";
 
 /** What a save sends, so Save stays off until one of these changes. */
 function contactValues(rows: WithdrawUserEditDraft["emailRows"]): string[] {
@@ -168,7 +169,7 @@ export default function MemberProfileEditPage({
 
   const rowProps = { userId, draft, setDraft, showMockOtpHint };
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="reading" gap="tight">
       <DrillHeader
         backHref={links.profile}
         backLabel="Profile details"
@@ -180,7 +181,7 @@ export default function MemberProfileEditPage({
           </ButtonLink>
         }
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         {plan.deferredChannels.length > 0 ? (
           <Notice tone="rule">
             Unverified email or phone changes will not be saved. You can still
@@ -309,6 +310,6 @@ export default function MemberProfileEditPage({
           ) : null}
         </DrillBlock>
       </div>
-    </div>
+    </PageContainer>
   );
 }

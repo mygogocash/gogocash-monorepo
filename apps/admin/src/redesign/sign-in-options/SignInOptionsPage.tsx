@@ -41,6 +41,7 @@ import {
   switchLabel,
   type CellKey,
 } from "./signInModel";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Sign-in options (redesign tab 72, #4264). Behind
@@ -284,7 +285,7 @@ export default function SignInOptionsPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="reading">
       <PageHeader
         title="Sign-in options"
         icon="key"
@@ -300,7 +301,7 @@ export default function SignInOptionsPage() {
       />
       {body}
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }
 

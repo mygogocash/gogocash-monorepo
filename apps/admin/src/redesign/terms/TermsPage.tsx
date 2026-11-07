@@ -54,6 +54,7 @@ import {
   type TermsRow,
   type TooLongField,
 } from "./termsModel";
+import PageContainer from "../ui/PageContainer";
 
 const TERMS_QUERY_ROOT = ["redesign", "terms"] as const;
 const CATEGORIES_KEY = [...TERMS_QUERY_ROOT, "categories"] as const;
@@ -579,7 +580,7 @@ export default function TermsPage() {
   const pendingCategory = categoryById(pendingEdit);
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5">
+    <PageContainer width="reading" gap="tight">
       <PageHeader
         title="Terms by category"
         icon="doc"
@@ -666,7 +667,7 @@ export default function TermsPage() {
       />
 
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }
 

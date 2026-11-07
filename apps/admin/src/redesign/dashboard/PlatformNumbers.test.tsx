@@ -72,7 +72,7 @@ describe("KpiFrames", () => {
     const classes = (grid?.className ?? "").split(/\s+/);
     expect(classes).toContain("grid-cols-2");
     expect(classes).toContain(
-      "@min-[960px]:grid-cols-[repeat(4,minmax(max-content,1fr))]",
+      "@min-[960px]:grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))]",
     );
   });
 

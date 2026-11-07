@@ -13,6 +13,7 @@ import Button from "../ui/Button";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import AppearanceToggle from "./AppearanceToggle";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Where a password change sends the admin: the marker page 81 reads
@@ -269,7 +270,7 @@ export default function AccountSettingsPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="reading">
       <PageHeader
         title="Account settings"
         icon="sliders"
@@ -444,6 +445,6 @@ export default function AccountSettingsPage() {
         </div>
         <AppearanceToggle />
       </section>
-    </div>
+    </PageContainer>
   );
 }

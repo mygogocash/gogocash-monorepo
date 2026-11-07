@@ -34,6 +34,7 @@ import {
   shopsOverAlert,
   weekOptions,
 } from "./untaggedModel";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Below 768px a shop is a card (#5707 S12): headed by the shop and its
@@ -189,7 +190,7 @@ export default function UntaggedOrdersPage() {
 
   if (!isHq) {
     return (
-      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+      <PageContainer width="wide">
         <PageHeader
           title="Untagged orders"
           icon="tag"
@@ -198,7 +199,7 @@ export default function UntaggedOrdersPage() {
         <Notice tone="rule">
           Untagged orders are visible to head-office admins only.
         </Notice>
-      </div>
+      </PageContainer>
     );
   }
 
@@ -273,13 +274,13 @@ export default function UntaggedOrdersPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Untagged orders"
         icon="tag"
         subtitle="Head office spots a shop whose orders arrive with no member on them (tracking broken), before members complain. Counts only — no order numbers and no member IDs."
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

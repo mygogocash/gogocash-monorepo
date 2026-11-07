@@ -38,6 +38,7 @@ import {
   savedMessage,
   type RejectionNotesTab,
 } from "./rejectionNotesModel";
+import PageContainer from "../ui/PageContainer";
 
 const WAITING_KEY = ["conversion", "rejection-notes", "v2", "waiting"] as const;
 const SAVED_KEY = ["conversion", "rejection-notes", "v2", "saved"] as const;
@@ -217,12 +218,12 @@ export default function RejectionNotesPage() {
 
   if (!isHq) {
     return (
-      <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+      <PageContainer width="wide">
         {header}
         <Notice tone="rule">
           Rejection notes are for head-office admins only.
         </Notice>
-      </div>
+      </PageContainer>
     );
   }
 
@@ -323,7 +324,7 @@ export default function RejectionNotesPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       {header}
       <Notice tone="rule">{canMap ? RULE : `${RULE} ${VIEWER_RULE}`}</Notice>
       {done && done.tab === tab ? (
@@ -357,6 +358,6 @@ export default function RejectionNotesPage() {
           setFailure(null);
         }}
       />
-    </div>
+    </PageContainer>
   );
 }

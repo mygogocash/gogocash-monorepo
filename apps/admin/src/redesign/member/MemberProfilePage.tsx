@@ -20,6 +20,7 @@ import type {
   MemberProfileModel,
   ProfileField,
 } from "./memberModel";
+import PageContainer from "../ui/PageContainer";
 
 const BALANCE_COLUMNS: readonly DataTableColumn<BalanceLine>[] = [
   {
@@ -342,7 +343,7 @@ export default function MemberProfilePage({
 }) {
   const queryClient = useQueryClient();
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="reading" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={model.heading}
@@ -360,7 +361,7 @@ export default function MemberProfilePage({
           )
         }
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <DrillBlock>
           <Pair>
             <PairCard title="User ID">
@@ -417,6 +418,6 @@ export default function MemberProfilePage({
         />
         <MyCashbackBlocks block={model.myCashback} />
       </div>
-    </div>
+    </PageContainer>
   );
 }

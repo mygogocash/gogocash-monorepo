@@ -22,13 +22,14 @@ const FRAME =
   "rounded-ggc-2xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col gap-1.5 border px-6 py-5";
 
 /**
- * The board's four number frames: one row of four, each at least as wide as
- * its own number, one height. That row needs about 960px; with less room
- * (a narrow window) they sit two to a row instead of running off the edge.
- * The wrapper is the container the row measures.
+ * The board's number frames: one row, one height. From 960px of room the
+ * columns are auto-fit, so the four stretch across the row and a wider panel
+ * seats more of them side by side (#5707); with less room (a narrow window)
+ * they sit two to a row instead of running off the edge. The wrapper is the
+ * container the row measures.
  */
 const KPI_GRID =
-  "grid grid-cols-2 items-stretch gap-4 @min-[960px]:grid-cols-[repeat(4,minmax(max-content,1fr))]";
+  "grid grid-cols-2 items-stretch gap-4 @min-[960px]:grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))]";
 
 /** "Up 8.2%" with its arrow, in the direction's ink. */
 function DeltaText({ delta }: { delta: Delta }) {

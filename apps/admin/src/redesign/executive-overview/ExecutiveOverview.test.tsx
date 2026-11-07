@@ -195,11 +195,11 @@ describe("ExecutiveOverview", () => {
     expect(cardText("New members")).toContain("312Down 8.5%");
     expect(cardText("Live brands")).toContain("204of 633Right now");
     expect(cardText("Withdrawal fees kept")).toContain("6,240.00THBAll time");
-    // Four cards to a row, as drawn; two in a narrow window, so a money
-    // figure never runs off its card.
+    // Four cards to a row as drawn and more on a wider panel (auto-fit, #5707);
+    // two in a narrow window, so a money figure never runs off its card.
     expect(sales.parentElement).toHaveClass(
       "grid-cols-2",
-      "@min-[960px]:grid-cols-4",
+      "@min-[960px]:grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))]",
     );
     // A rise in the accent ink with an arrow up, a fall in the danger ink
     // with an arrow down.

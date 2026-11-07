@@ -5,12 +5,13 @@
 
 export type HarnessTheme = "light" | "dark";
 
-/** The four widths, each at a typical height for that device. */
+/** The five widths, each at a typical height for that device. */
 export const WIDTH_HARNESS_VIEWPORTS = [
   { width: 390, height: 844 },
   { width: 768, height: 1024 },
   { width: 1024, height: 768 },
   { width: 1280, height: 800 },
+  { width: 1920, height: 1080 },
 ] as const;
 
 export const WIDTH_HARNESS_THEMES: readonly HarnessTheme[] = ["light", "dark"];
