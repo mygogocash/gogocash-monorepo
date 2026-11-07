@@ -236,12 +236,15 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
      folder.
 3. **Judge every screenshot in that folder.** Open each PNG.
    - **Personal data first.** The mask draws magenta boxes over:
-     - emails, and phone, account, member and id numbers;
+     - emails, IP addresses (IPv4, and IPv6 in full or shortened with `::`),
+       and phone, account, member and id numbers;
      - person columns, in English or Thai headers, row headers included, and
-       a column or fact headed exactly By, Who, Admin or Friend;
+       a column or fact headed exactly By, Who, Admin or Friend, or one or two
+       words then "by" ("Given by", "Sent by"; not "Sort by", "Search by" or
+       "Matched by");
      - the value next to a person label (Name, Account name, Holder, Created
-       by, Owner, Member, Email, Phone and others), as in the Withdraw "Pay
-       to" list;
+       by, Owner, Member, Email, Phone, IP and others), as in the Withdraw
+       "Pay to" list;
      - selects and inputs holding personal data, avatars, and labelled text
        such as `LINE: @id`;
      - name chips next to an initials avatar, such as the member drill-down
@@ -249,16 +252,27 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
        (also "Copy friend user ID" and the like), and any element marked
        `data-pii`.
 
-     On preview, three things are masked whole:
+     On preview, these are masked whole:
      - every open side panel or dialog, titles included, because a panel title
        often holds a member's name;
      - the member hub header (`section[aria-label="Member"]`: full name,
-       initials, username), on member pages and on `/withdraw/[id]`;
+       initials, username);
+     - on a member page (the hub and every `?section=` page on
+       `/withdraw/[id]`, or any page with the hub header), at every width:
+       - the whole breadcrumb (`nav[aria-label="Breadcrumb"]`), which ends
+         with the member's name, or their user ID when they have no name
+         ("Users › GoGoCash users › Somchai Jaidee › Login history");
+       - every link back to the member's hub (same address, no `section`),
+         which is how a section page's back link "← Somchai Jaidee" is drawn;
      - below 768px, the heading of every stacked card the kit DataTable draws
        in place of a row (`li[data-row-key] [data-row-anchor]`). It is the
        row's title, such as "Membership of <name>", "Admin <name>" or "Score
        of <member>", so a name masked in its column at 1280 stays masked at
        390.
+
+     The classic member page (`/withdraw/[id]?classic=1`) is not a redesign
+     page: its heading can show the member's name from `?name=`. Do not
+     capture it.
 
      Free text that names a person outside those places is **not** detected.
      Check every shot for anything left unmasked. If you find any, do not post
@@ -433,9 +447,9 @@ output, a transcript, a comment or a commit, treat both as compromised:
 Prove changes against a LOCAL mock admin, never preview.
 - The mock signs `viewer@...` in as a Viewer.
 - A local base must use a keychain service whose name ends in `-localtest`.
-- On a local base, side panels, the member hub header and stacked card
-  headings are not masked whole, because mock data is fake. The other masking
-  rules still apply.
+- On a local base, side panels, the member hub header, stacked card headings
+  and a member page's breadcrumb and back link are not masked whole, because
+  mock data is fake. The other masking rules still apply.
 - Use a **production build**, as preview does. Under `next dev` the page stays
   on "Loading…". The dev client's HMR WebSocket cannot connect, because Chrome
   can neither resolve the admin host nor, from a page served by Node, open a

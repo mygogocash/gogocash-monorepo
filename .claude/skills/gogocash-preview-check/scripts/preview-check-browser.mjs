@@ -366,29 +366,38 @@ export function guardPage(page) {
 /**
  * Runs in the page. Marks elements that show personal data so the screenshot
  * masks them. Throws if it cannot run, and capture() then takes no screenshot.
- * - text with an email, or a run of 9 to 19 digits (phones, member, account
- *   and id numbers), and "Label: value" text with a person label;
+ * - text with an email, an IPv4 or IPv6 address, or a run of 9 to 19 digits
+ *   (phones, member, account and id numbers), and "Label: value" text with a
+ *   person label;
  * - inputs and selects whose value looks personal;
  * - avatars and photos;
  * - table columns headed by a person label (English or Thai), row headers
- *   included, and a column or fact headed exactly By, Who, Admin or Friend;
+ *   included, a column or fact headed exactly By, Who, Admin or Friend, or
+ *   "<one or two words> by" ("Given by"), and an IP column;
  * - the value next to a person label: dt/dd, and label/value element pairs
  *   such as the Withdraw panel's "Pay to" rows;
  * - the kit's "Copy user ID" member cells, name chips next to an initials
  *   avatar, and any element marked data-pii;
  * - with maskPanels (preview), every open side panel or dialog, titles
- *   included, the member hub header (section[aria-label="Member"]), and the
+ *   included, the member hub header (section[aria-label="Member"]), the
  *   heading of every stacked card the kit DataTable draws below 768px, which
- *   is the row's title, often a member's name ("Membership of <name>").
+ *   is the row's title, often a member's name ("Membership of <name>"), and on
+ *   a member page (/withdraw/<id>, or any page with the hub header) the whole
+ *   breadcrumb and every link back to the member's hub, which carry their
+ *   name or user ID.
  */
 export function tagPersonalData({ attribute, maskPanels }) {
   const STRONG =
-    /\b(account name|account holder|holder|owner|created by|updated by|approved by|requested by|reviewed by|submitted by|assigned to|member|members|e-?mail|phone|mobile|tel|telephone|bank account|account no|account number|promptpay|line id|line|national id|id card|passport|tax id|address|recipient|payee|beneficiary|referrer|referee|inviter|invitee|customer|user|users|username|user id|member id|full name|first name|last name|surname|nickname|contact|date of birth|birthday)\b/i;
+    /\b(account name|account holder|holder|owner|created by|updated by|approved by|requested by|reviewed by|submitted by|assigned to|member|members|e-?mail|phone|mobile|tel|telephone|bank account|account no|account number|promptpay|line id|line|national id|id card|passport|tax id|address|ip|recipient|payee|beneficiary|referrer|referee|inviter|invitee|customer|user|users|username|user id|member id|full name|first name|last name|surname|nickname|contact|date of birth|birthday)\b/i;
   const STRONG_TH = /(ชื่อ|นามสกุล|สมาชิก|ผู้ใช้|อีเมล|โทรศัพท์|เบอร์|ที่อยู่|บัญชี|ผู้ถือ|เจ้าของ|สร้างโดย|ผู้รับ|พร้อมเพย์|บัตรประชาชน|ไลน์)/;
   const WEAK = /\bname\b/i;
   // Short headers that name a person only as the whole label ("By", "Who",
   // "Admin", "Friend"); inside a longer label ("Sort by") they do not.
   const EXACT = /^(by|who|admin|friends?)$/i;
+  // A whole label of one or two words then "by" names who did it ("Given by",
+  // "Sent by", "Marked paid by"), unless it names how a list is sorted,
+  // searched or matched ("Sort by", "Search by", "Matched by").
+  const DONE_BY = /^(?!(?:sort|sorted|order|ordered|group|grouped|filter|filtered|search|find|match|matched)\b)[a-z-]+(?: [a-z-]+)? by$/i;
   const NOT_PERSON =
     /\b(shop|brand|offer|merchant|partner|campaign|quest|category|product|file|programme|program|banner|coupon|rule|role|country|market|page|sponsor|tier|bank)\b/i;
   const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
@@ -397,13 +406,22 @@ export function tagPersonalData({ attribute, maskPanels }) {
   const isPersonLabel = (text) => {
     const t = clean(text).replace(/[:：]$/, "");
     if (!t || t.length > 60) return false;
-    if (STRONG.test(t) || STRONG_TH.test(t) || EXACT.test(t)) return true;
+    if (STRONG.test(t) || STRONG_TH.test(t) || EXACT.test(t) || DONE_BY.test(t)) return true;
     return WEAK.test(t) && !NOT_PERSON.test(t);
   };
+  // A sign-in address: IPv4 (four parts of 0 to 255), or IPv6 written in full
+  // (eight groups) or shortened with "::". A clock ("10:30:45") is neither.
+  const IPV4 = /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])/;
+  const isIpv6 = (t) =>
+    (t.match(/(?<![\w:])[0-9a-f:]{3,}(?![\w:])/gi) ?? []).some((run) => {
+      const groups = run.split(":");
+      if (!/[0-9a-f]/i.test(run) || groups.some((g) => g.length > 4)) return false;
+      return run.includes("::") ? !run.includes(":::") : groups.length === 8;
+    });
   const looksPersonal = (text) => {
     const t = String(text ?? "");
     if (!t) return false;
-    if (EMAIL.test(t)) return true;
+    if (EMAIL.test(t) || IPV4.test(t) || isIpv6(t)) return true;
     const runs = t.match(/\+?\d[\d\s-]{7,}\d/g) ?? [];
     return runs.some((run) => {
       const digits = run.replace(/\D/g, "").length;
@@ -492,6 +510,28 @@ export function tagPersonalData({ attribute, maskPanels }) {
     for (const panel of document.querySelectorAll("[role='dialog'], [role='alertdialog'], [aria-modal='true']")) mark(panel);
     // The member hub header: the member's full name, initials and username.
     for (const header of document.querySelectorAll("section[aria-label='Member']")) mark(header);
+    // A member page: the hub and every ?section= page on /withdraw/<id>
+    // (MemberRoute; a section page has no hub header). The frame breadcrumb
+    // ends with the member's name, or their user ID when they have no name
+    // ("Users › GoGoCash users › Somchai Jaidee › Login history"), and a
+    // section page's back link to the hub is that name too.
+    const here = location.pathname.replace(/\/+$/, "");
+    const memberPath = /^\/withdraw\/[^/]+$/.test(here);
+    if (memberPath || document.querySelector("section[aria-label='Member']")) {
+      for (const crumbs of document.querySelectorAll("nav[aria-label='Breadcrumb']")) mark(crumbs);
+    }
+    if (memberPath) {
+      for (const link of document.querySelectorAll("a[href]")) {
+        let to = null;
+        try {
+          to = new URL(link.getAttribute("href"), location.href);
+        } catch {
+          continue;
+        }
+        const toHub = to.origin === location.origin && to.pathname.replace(/\/+$/, "") === here && !to.searchParams.has("section");
+        if (toHub) mark(link);
+      }
+    }
     // A stacked card's heading (below 768px): the row's title, such as
     // "Membership of <name>", "Admin <name>" or "Score of <member>".
     for (const heading of document.querySelectorAll("li[data-row-key] [data-row-anchor]")) mark(heading);
@@ -562,7 +602,8 @@ export async function applyTheme(context, base, theme) {
  */
 export async function capture({ context, base, url, routeLabel, state, viewport, theme = "light", path, secrets }) {
   // Decided here from the base, not by the caller: preview data is real, so
-  // open side panels, the member header and stacked card headings are masked whole there.
+  // open side panels, the member header, stacked card headings and a member
+  // page's breadcrumb and back link are masked whole there.
   const maskPanels = maskPanelsFor(base);
   const page = await context.newPage();
   guardPage(page);

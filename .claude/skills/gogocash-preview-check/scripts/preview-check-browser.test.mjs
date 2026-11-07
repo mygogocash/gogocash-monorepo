@@ -29,7 +29,7 @@ import {
   launchBrowser,
   tagPersonalData,
 } from "./preview-check-browser.mjs";
-import { makeAdminApi } from "./preview-check-lib.mjs";
+import { captureProblems, makeAdminApi } from "./preview-check-lib.mjs";
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -460,8 +460,9 @@ describe("browser guards", { skip }, () => {
     assert.ok(!marked.includes("drilltitle"), `the page title was masked: ${marked}`);
   });
 
-  it("capture() masks side panels and the member header on preview by itself, and not on a local base (round 4 L2)", async () => {
-    const markup = `<main class="ggc-x"><div role="dialog"><h2>Withdrawal of Somchai Jaidee</h2></div>
+  it("capture() masks side panels, the member header and its breadcrumb on preview by itself, and not on a local base (round 4 L2, round 2 M1)", async () => {
+    const markup = `<header><nav aria-label="Breadcrumb"><span><span>Users</span></span><span><span aria-current="page">Somchai Jaidee</span></span></nav></header>
+      <main class="ggc-x"><div role="dialog"><h2>Withdrawal of Somchai Jaidee</h2></div>
       <section aria-label="Member"><h1>Somchai Jaidee</h1></section></main>`;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pc-panels-"));
     const run = async (base) => {
@@ -488,7 +489,7 @@ describe("browser guards", { skip }, () => {
     const onLocal = await run({ origin: "http://127.0.0.1:9", host: "127.0.0.1:9", kind: "local" });
     fs.rmSync(tmp, { recursive: true, force: true });
     assert.equal(onPreview.maskFailed, false);
-    assert.ok(onPreview.masked >= 2, `preview masked ${onPreview.masked}: the panel and the member header must be masked`);
+    assert.equal(onPreview.masked, 3, `preview masked ${onPreview.masked}: the panel, the member header and the breadcrumb must be masked`);
     assert.equal(onLocal.masked, 0, `local masked ${onLocal.masked}: mock panels stay visible`);
   });
 
@@ -547,20 +548,110 @@ describe("browser guards", { skip }, () => {
     assert.ok(local.includes("cardmember"), `a local base left the Member fact unmasked: ${local}`);
   });
 
-  it("masks person columns and facts headed Friend, By, Who or Admin, and a qualified copy-user-ID cell (round 1 M1 siblings)", async () => {
+  it("masks person columns and facts headed Friend, By, Who, Admin, '<verb> by' or IP, IP addresses, and a qualified copy-user-ID cell (round 1 M1 and round 2 L1 siblings)", async () => {
     const page = await browser.newPage();
     await page.setContent(`
-      <table><thead><tr><th>Friend</th><th>By</th><th>Who</th><th>Admin</th><th>Winners</th><th>Status</th></tr></thead>
+      <table><thead><tr><th>Friend</th><th>By</th><th>Who</th><th>Admin</th><th>Winners</th><th>Status</th><th>Given by</th><th>IP</th></tr></thead>
         <tbody><tr><td id="friend">Kanya Dee</td><td id="by">Napat Wong</td><td id="who">Anan Sukjai</td><td id="admincol">Somchai Jaidee</td>
-        <td id="winners">12 winners</td><td id="status2">Active</td></tr></tbody></table>
-      <dl><div><dt>Friend</dt><dd id="factfriend">Kanya Dee</dd></div><div><dt>Sort by</dt><dd id="sortby">Newest</dd></div></dl>
+        <td id="winners">12 winners</td><td id="status2">Active</td><td id="givenby">Napat Wong</td><td id="ipcol">Not recorded</td></tr></tbody></table>
+      <dl><div><dt>Friend</dt><dd id="factfriend">Kanya Dee</dd></div><div><dt>Sort by</dt><dd id="sortby">Newest</dd></div>
+        <div><dt>IP address</dt><dd id="factip">Not recorded</dd></div><div><dt>Sent by</dt><dd id="sentby">Anan Sukjai</dd></div>
+        <div><dt>Search by</dt><dd id="searchby">Order ID</dd></div><div><dt>Matched by</dt><dd id="matchedby">Email</dd></div></dl>
       <p><span><span id="friendid">665f1c2e9b1e8a00a1b2c3d4</span><button aria-label="Copy friend user ID">copy</button></span></p>
+      <p id="ipv4">Signed in from 203.0.113.45</p>
+      <p id="ipv6">Signed in from 2001:db8::8a2e:370:7334</p>
+      <p id="ipv6full">Signed in from 2001:0db8:85a3:0000:0000:8a2e:0370:7334</p>
+      <p id="clock">Signed in at 10:30:45</p>
+      <p id="version">Build 2.4.1 of 26.10.2026, 999.1.1.1</p>
     `);
     await page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels: false });
     const marked = await markedIds(page);
     await page.close();
-    for (const id of ["friend", "by", "who", "admincol", "factfriend", "friendid"]) assert.ok(marked.includes(id), `${id} not masked: ${marked}`);
-    for (const id of ["winners", "status2", "sortby"]) assert.ok(!marked.includes(id), `${id} masked: ${marked}`);
+    // Round 2 L1: "Given by" names an admin, and IP is a member's sign-in address.
+    for (const id of ["friend", "by", "who", "admincol", "factfriend", "friendid", "givenby", "ipcol", "factip", "sentby", "ipv4", "ipv6", "ipv6full"]) {
+      assert.ok(marked.includes(id), `${id} not masked: ${marked}`);
+    }
+    for (const id of ["winners", "status2", "sortby", "searchby", "matchedby", "clock", "version"]) {
+      assert.ok(!marked.includes(id), `${id} masked: ${marked}`);
+    }
+  });
+
+  /**
+   * The member pages (MemberRoute on /withdraw/[id]): the hub, and one page
+   * per ?section=. The frame's breadcrumb (FrameBreadcrumb in FrameTopBar.tsx)
+   * ends with the member's name, or their user ID when they have no name, and
+   * a section page's back link to the hub is the name too (DrillHeader). A
+   * section page has no hub header.
+   */
+  const MEMBER_ID = "66f1c2a9e4b07d3a1c5e8f20";
+  const breadcrumb = (trail) =>
+    `<header><div><nav aria-label="Breadcrumb">${trail
+      .map(
+        (crumb, i) =>
+          `<span>${i > 0 ? '<svg aria-hidden="true" width="14" height="14"><path d="M1 1h2"/></svg>' : ""}` +
+          `<span id="crumb${i}"${i === trail.length - 1 ? ' aria-current="page"' : ""}>${crumb}</span></span>`,
+      )
+      .join("")}</nav></div></header>`;
+  const backLink = (href, label) =>
+    `<a id="back" href="${href}"><svg aria-hidden="true" width="16" height="16"><path d="M1 1h2"/></svg>${label}</a>`;
+  const MEMBER_PAGES = {
+    [`/withdraw/${MEMBER_ID}?from=users`]:
+      breadcrumb(["Users", "GoGoCash users", "Somchai Jaidee"]) +
+      `<main class="ggc-x">${backLink("/users", "GoGoCash users")}
+        <section aria-label="Member"><h1>Somchai Jaidee</h1></section>
+        <a id="sectionlink" href="/withdraw/${MEMBER_ID}?from=users&section=login">Login history</a></main>`,
+    [`/withdraw/${MEMBER_ID}?from=users&section=login`]:
+      breadcrumb(["Users", "GoGoCash users", "Somchai Jaidee", "Login history"]) +
+      `<main class="ggc-x">${backLink(`/withdraw/${MEMBER_ID}?from=users`, "Somchai Jaidee")}
+        <div><h1 id="title">Login and tracking history</h1><span><span aria-hidden="true">SJ</span>Somchai Jaidee · somchai_j</span></div>
+        <a id="sectionlink" href="/withdraw/${MEMBER_ID}?from=users&section=wallet">Wallet</a></main>`,
+    [`/withdraw/${MEMBER_ID}?section=wallet`]:
+      breadcrumb(["Users", "GoGoCash users", MEMBER_ID, "Wallet"]) +
+      `<main class="ggc-x">${backLink(`/withdraw/${MEMBER_ID}`, MEMBER_ID)}<h1 id="title">Wallet</h1></main>`,
+    "/withdraw?view=pending":
+      breadcrumb(["Money", "Payouts", "Withdraw", "Pending"]) +
+      `<main class="ggc-x">${backLink("/dashboard", "Dashboard")}<h1 id="title">Withdraw requests</h1></main>`,
+  };
+  const tagMemberPage = async (address, width, maskPanels) => {
+    // Chrome resolves nothing here, so each page is answered by the route itself.
+    const base = localBase(9);
+    const context = await browser.newContext({ viewport: { width, height: 800 } });
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      const markup = MEMBER_PAGES[`${url.pathname}${url.search}`] ?? "<p>none</p>";
+      return route.fulfill({ status: 200, contentType: "text/html", body: `<!doctype html><html><body>${markup}</body></html>` });
+    });
+    const page = await context.newPage();
+    await page.goto(`${base.origin}${address}`);
+    await page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels });
+    const marked = await markedIds(page);
+    await context.close();
+    return marked;
+  };
+
+  it("masks the member's name in the breadcrumb and in a section page's back link on preview, at 390 and 1280 (round 2 M1)", async () => {
+    for (const width of [390, 1280]) {
+      const hub = await tagMemberPage(`/withdraw/${MEMBER_ID}?from=users`, width, true);
+      for (const id of ["crumb0", "crumb1", "crumb2"]) assert.ok(hub.includes(id), `hub ${id} not masked at ${width}: ${hub}`);
+      // The hub's back link names the list it came from, not the member.
+      for (const id of ["back", "sectionlink"]) assert.ok(!hub.includes(id), `hub ${id} masked at ${width}: ${hub}`);
+
+      const section = await tagMemberPage(`/withdraw/${MEMBER_ID}?from=users&section=login`, width, true);
+      for (const id of ["crumb2", "crumb3", "back"]) assert.ok(section.includes(id), `login ${id} not masked at ${width}: ${section}`);
+      for (const id of ["title", "sectionlink"]) assert.ok(!section.includes(id), `login ${id} masked at ${width}: ${section}`);
+
+      // A member with no name shows their user ID in both places.
+      const noName = await tagMemberPage(`/withdraw/${MEMBER_ID}?section=wallet`, width, true);
+      for (const id of ["crumb2", "back"]) assert.ok(noName.includes(id), `wallet ${id} not masked at ${width}: ${noName}`);
+      assert.ok(!noName.includes("title"), `wallet title masked at ${width}: ${noName}`);
+
+      // Any other page keeps its breadcrumb and back link visible.
+      const other = await tagMemberPage("/withdraw?view=pending", width, true);
+      for (const id of ["crumb0", "crumb3", "back", "title"]) assert.ok(!other.includes(id), `withdraw ${id} masked at ${width}: ${other}`);
+    }
+    // Mock data is fake: a local base leaves the breadcrumb and back link visible.
+    const local = await tagMemberPage(`/withdraw/${MEMBER_ID}?from=users&section=login`, 390, false);
+    for (const id of ["crumb2", "back"]) assert.ok(!local.includes(id), `local ${id} masked: ${local}`);
   });
 
   it("row:<n> presses the View of stacked card n below 768px, and of table row n from 768px (round 1 M2)", async () => {
@@ -595,6 +686,37 @@ describe("browser guards", { skip }, () => {
     assert.equal(await savedTheme("dark", "http://127.0.0.1:10"), null, "the dark choice was saved on another port");
     assert.equal(await savedTheme("dark", "http://other.localhost:9"), null, "the dark choice was saved on another host");
     assert.equal(await savedTheme("light", base.origin), null, "a light capture saved a theme");
+  });
+
+  it("records the theme as unread, never as light, when the page's theme cannot be read (round 2 L4)", async () => {
+    // The page breaks classList in its own world. The mask runs in the page
+    // too but never reads classList, and the screenshot runs in Playwright's
+    // own world, so the shot is still taken.
+    const markup = `<main class="ggc-x"><p>Hello</p></main>
+      <script>Object.defineProperty(Element.prototype, "classList", { get() { throw new Error("unreadable"); } });</script>`;
+    const base = localBase(9);
+    const context = await browser.newContext();
+    await context.route("**/*", (route) => route.fulfill({ status: 200, contentType: "text/html", body: markup }));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pc-theme-"));
+    const shot = path.join(tmp, "shot.png");
+    const result = await capture({
+      context,
+      base,
+      url: `${base.origin}/`,
+      routeLabel: "/",
+      state: null,
+      viewport: { width: 1280, height: 800 },
+      theme: "dark",
+      path: shot,
+      secrets: [],
+    });
+    await context.close();
+    const written = fs.existsSync(shot);
+    fs.rmSync(tmp, { recursive: true, force: true });
+    assert.equal(result.maskFailed, false);
+    assert.equal(written, true);
+    assert.equal(result.drawnTheme, null);
+    assert.match(captureProblems({ ...result, file: "shot.png" }).join(), /asked for dark, the page's theme could not be read/);
   });
 
   it("takes no screenshot when the mask cannot be applied (M2 fail closed)", async () => {

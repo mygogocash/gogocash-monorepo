@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — A member's name on member pages is in three places: mask the page, not one element
+- Lesson: On `/withdraw/[id]` (the hub and every `?section=` page) the member's name, or their user ID, is in the hub header, the frame breadcrumb (`useFramePageCrumbs` in `MemberRoute.tsx`), and a section page's back link to the hub (`DrillHeader`). A section page has no hub header. When a preview-check mask covers one of them, grep the page's other renderings of the same value (`memberHeading`, `backLabel`, page crumbs) and pin each one with a browser test on a section page too.
+- Why: The mask covered `section[aria-label="Member"]` only. The same name stayed visible in the breadcrumb and back link at every width and theme, and a rule keyed on the hub header would still have missed every section page (#5786 review round 2, M1).
+- Source: #5705 (S7, review round 2 M1 on #5786)
+
 ### 2026-11-07 — A 5xx says "nothing was saved" only when its code says the server refused before writing
 - Lesson: Read a failed write with the error kit (`describeError` in `src/redesign/ui/errorCases.ts`). It says "Not done. Nothing was saved." only for a 5xx whose code is in `REFUSED_BEFORE_WRITE` (sent only before the first write: the admin proxy's `ADMIN_UPSTREAM_*`, Give rewards' `REWARD_BATCH_DISABLED`). Every other 5xx on a write, the API's own envelope included, may have saved: "It may have been saved.", check first, and keep the request key (`requestKey` / `settleRequestKey`). A 409 `IN_FLIGHT` (the same request still running) is read the same way, never as someone else's change.
 - Why: The API's envelope is no proof: `policy-media-write.service.ts` answers 500 "Media write committed without an owner result" after its commit, and the error filter writes "Internal server error" for any unhandled throw, one after the commit included. The first cut of the kit drew "Nothing was saved" over that detail, and a 409 "already in progress" dropped the key, so the next Create would have made a second brand (#5720 review round 1, M1 and M2). Add a code to the set only when every path that sends it refuses before writing.

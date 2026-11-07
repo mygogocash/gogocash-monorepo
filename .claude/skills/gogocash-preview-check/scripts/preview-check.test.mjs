@@ -584,6 +584,8 @@ describe("comment and files", () => {
     assert.match(captureProblems({ ...result, theme: "dark", drawnTheme: "light" }).join(), /asked for dark, page drew light/);
     assert.match(captureProblems({ ...result, theme: "light", drawnTheme: "dark" }).join(), /asked for light, page drew dark/);
     assert.match(captureProblems({ ...result, theme: "dark", drawnTheme: null }).join(), /asked for dark, the page's theme could not be read/);
+    // A light shot is the page's default: an unreadable theme is not flagged (round 2 L4).
+    assert.deepEqual(captureProblems({ ...result, theme: "light", drawnTheme: null }), []);
     // A report written before the theme check has no drawnTheme: no flag.
     assert.deepEqual(captureProblems({ ...result, theme: "dark" }), []);
     const md = buildComment({

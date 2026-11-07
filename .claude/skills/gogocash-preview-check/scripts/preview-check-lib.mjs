@@ -155,7 +155,7 @@ export function makeAdminApi(api, base, accessHeaders = null) {
   };
 }
 
-/** Preview data is real: open side panels, the member header and stacked card headings are masked whole. Mock data is fake. */
+/** Preview data is real: open side panels, the member header, stacked card headings and a member page's breadcrumb and back link are masked whole. Mock data is fake. */
 export function maskPanelsFor(base) {
   return base?.kind !== "local";
 }
