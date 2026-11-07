@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — An access level never changes from a native select in a table row
+- Lesson: Show a role (or any setting that grants access) as words in its row, and change it only in a dialog that names the person, both values and what changes, with Save; after the write, a toast offers Undo through the same request. Pin it with a test that the table holds no `combobox` (Admin users: `roleControlsInTable`).
+- Why: On Windows and Linux Chrome an arrow key on a focused, closed `<select>` changes its value and fires `change`, so one stray key while tabbing sent PATCH /admin/:id. A confirm for only the "risky" pairs still let Viewer to Admin through silently (UX review item 3, 7 Nov 2026).
+- Source: #5705 (UX review item 3)
+
 ### 2026-11-07 — A 5xx says "nothing was saved" only when its code says the server refused before writing
 - Lesson: Read a failed write with the error kit (`describeError` in `src/redesign/ui/errorCases.ts`). It says "Not done. Nothing was saved." only for a 5xx whose code is in `REFUSED_BEFORE_WRITE` (sent only before the first write: the admin proxy's `ADMIN_UPSTREAM_*`, Give rewards' `REWARD_BATCH_DISABLED`). Every other 5xx on a write, the API's own envelope included, may have saved: "It may have been saved.", check first, and keep the request key (`requestKey` / `settleRequestKey`). A 409 `IN_FLIGHT` (the same request still running) is read the same way, never as someone else's change.
 - Why: The API's envelope is no proof: `policy-media-write.service.ts` answers 500 "Media write committed without an owner result" after its commit, and the error filter writes "Internal server error" for any unhandled throw, one after the commit included. The first cut of the kit drew "Nothing was saved" over that detail, and a 409 "already in progress" dropped the key, so the next Create would have made a second brand (#5720 review round 1, M1 and M2). Add a code to the set only when every path that sends it refuses before writing.

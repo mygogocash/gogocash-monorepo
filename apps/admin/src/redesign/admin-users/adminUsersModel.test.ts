@@ -13,9 +13,10 @@ import {
   isSuperAdminRole,
   ownCountriesAsk,
   refusalStatus,
-  roleChangeAsk,
+  roleChangeWords,
   roleLabelFor,
   statusLabel,
+  undoRoleFor,
 } from "./adminUsersModel";
 
 const ROLES: RoleDef[] = [
@@ -181,55 +182,85 @@ describe("adminUsersModel", () => {
     });
   });
 
-  it("asks first for a Super Admin change, your own row and an Accountant grant (#5159 L1)", () => {
-    const ask = (fromRoleId: string, toRoleId: string, ownRow = false) =>
-      roleChangeAsk({
-        name: "mali.t",
+  it("says what a role change does, for every kind of change (#5705)", () => {
+    const words = (fromRoleId: string, toRoleId: string, ownRow = false) =>
+      roleChangeWords({
         fromRoleId,
+        fromLabel: roleLabelFor(fromRoleId, ROLES),
         toRoleId,
         toLabel: roleLabelFor(toRoleId, ROLES),
         ownRow,
         everywhere: false,
         countriesLabel: "Thailand",
       });
-    expect(ask("editor", "viewer")).toBeNull();
-    expect(ask("viewer", "editor")).toBeNull();
-    expect(ask("editor", "super_admin")?.title).toBe(
-      "Make mali.t a Super Admin?",
+    expect(words("editor", "viewer")).toEqual({
+      change: "From Editor to Viewer.",
+      consequence: "They lose access from their next request.",
+    });
+    expect(words("viewer", "admin")).toEqual({
+      change: "From Viewer to Admin.",
+      consequence: "They get more access from their next request.",
+    });
+    expect(words("admin", "editor").consequence).toBe(
+      "They lose access from their next request.",
     );
-    expect(ask("super_admin", "viewer")).toMatchObject({
-      title: "Change mali.t from Super Admin to Viewer?",
-      confirmLabel: "Change to Viewer",
+    // Accountant and custom roles sit beside the ladder, not on it.
+    expect(words("editor", "night_shift").consequence).toBe(
+      "Their access changes from their next request.",
+    );
+    expect(words(ACCOUNTANT_ROLE_ID, "viewer").consequence).toBe(
+      "Their access changes from their next request.",
+    );
+    expect(words("editor", ACCOUNTANT_ROLE_ID)).toEqual({
+      change: "From Editor to Accountant.",
+      consequence:
+        "Their access changes from their next request. Accountants approve withdrawals and money grants. Everywhere else they can only view.",
     });
-    expect(ask("editor", "viewer", true)).toMatchObject({
-      title: "Change your own role to Viewer?",
-      confirmLabel: "Change my role to Viewer",
-    });
-    expect(ask("editor", ACCOUNTANT_ROLE_ID)).toMatchObject({
-      title: "Make mali.t an Accountant?",
-      confirmLabel: "Make Accountant",
-    });
-    expect(ask("super_admin", ACCOUNTANT_ROLE_ID)?.consequence).toMatch(
+    expect(words("editor", "super_admin").consequence).toBe(
+      "Their countries stay Thailand, so from their next request they manage only the admins inside those countries.",
+    );
+    expect(words("super_admin", "viewer").consequence).toBe(
+      "They stop managing admins and roles from their next request.",
+    );
+    expect(words("super_admin", ACCOUNTANT_ROLE_ID).consequence).toMatch(
       /stop managing admins and roles.*Accountants approve withdrawals/,
+    );
+    expect(words("super_admin", "viewer", true).consequence).toBe(
+      "This is your own account. The new role applies from your next request, and you cannot give yourself back a role you lose.",
     );
   });
 
-  it("words the Super Admin ask by the admin's countries, which a role change keeps (#5159 review L5)", () => {
+  it("Undo sends back the role as stored, and never one the server must refuse (#5705)", () => {
+    expect(undoRoleFor("editor", false)).toBe("editor");
+    // The API's own name goes back, not the UI tier the row shows.
+    expect(undoRoleFor("approver", false)).toBe("approver");
+    expect(undoRoleFor("night_shift", false)).toBe("night_shift");
+    // A missing role ranks as viewer at the API.
+    expect(undoRoleFor(undefined, false)).toBe("viewer");
+    // The API refuses a blank role (400).
+    expect(undoRoleFor("", false)).toBeNull();
+    expect(undoRoleFor("  ", false)).toBeNull();
+    // Any change on your own row takes Super Admin away, and PATCH
+    // /admin/:id is Super Admin only, so your own Undo is always refused.
+    expect(undoRoleFor("super_admin", true)).toBeNull();
+  });
+
+  it("words the Super Admin promotion by the admin's countries, which a role change keeps (#5159 review L5)", () => {
     const promote = (everywhere: boolean, countriesLabel: string) =>
-      roleChangeAsk({
-        name: "mali.t",
+      roleChangeWords({
         fromRoleId: "editor",
+        fromLabel: "Editor",
         toRoleId: "super_admin",
         toLabel: "Super Admin",
         ownRow: false,
         everywhere,
         countriesLabel,
-      })?.consequence;
+      }).consequence;
     expect(promote(true, "Everywhere")).toBe(
-      "Their countries stay Everywhere, so they will manage every admin and role.",
+      "Their countries stay Everywhere, so from their next request they manage every admin and role.",
     );
     expect(promote(false, "Thailand, Vietnam")).toBe(
-      "Their countries stay Thailand, Vietnam, so they will manage only the admins inside those countries.",
+      "Their countries stay Thailand, Vietnam, so from their next request they manage only the admins inside those countries.",
     );
     expect(ownCountriesAsk("Thailand")).toEqual({
       title: "Change your own countries to Thailand?",
