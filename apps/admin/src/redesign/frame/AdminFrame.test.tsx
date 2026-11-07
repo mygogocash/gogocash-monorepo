@@ -88,8 +88,9 @@ function renderFrame() {
 
 /** The desktop nav pane (the drawer holds a second copy when it is open). */
 function pane() {
-  const rail = screen.getAllByRole("button", { name: "Money" })[0];
-  const node = rail.closest("div.flex.h-full");
+  // The pane holds the rail's landmark and the section menu beside it. Found
+  // by the landmark, not by class: the rail's own column is `h-full` too.
+  const node = screen.getByTestId("frame-pane-rail").parentElement;
   if (!node) throw new Error("nav pane not found");
   return within(node as HTMLElement);
 }

@@ -17,8 +17,9 @@ const LOGO_DARK_SRC = "/images/logo/gogocash-mark-white.svg";
 const FOOT_SECTION: FrameSectionKey = "settings";
 
 /**
- * 44px and never shrinking: on a window too short for every button the rail
- * scrolls instead, so no button drops under 44px (#5705 S5b review M3).
+ * 44px and never shrinking: on a window too short for every button the
+ * section list scrolls instead, so no button drops under 44px (#5705 S5b
+ * review M3).
  */
 const RAIL_BUTTON =
   "flex h-11 w-11 shrink-0 items-center justify-center rounded-ggc-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent";
@@ -90,10 +91,12 @@ export default function FrameRail({
   };
 
   return (
-    // At least the window's height, and taller when the buttons need it: the
-    // rail's landmark around it scrolls then, and the border runs the whole
-    // scrolled height (review M3).
-    <div className="border-ggc-line flex min-h-full w-16 shrink-0 flex-col items-center gap-1.5 self-start border-r py-4">
+    // Exactly the landmark's height. On a window too short for every button
+    // only the section list gives way and scrolls; the logo, Settings, the
+    // switch and Collapse keep their size and stay in view (#5705 S5b review
+    // round 2 M1: a column that grew past the window and scrolled whole hid
+    // the switch and Collapse below the fold on a laptop-height window).
+    <div className="border-ggc-line flex h-full w-16 shrink-0 flex-col items-center gap-1.5 border-r py-4">
       <Link
         href="/dashboard"
         aria-label="GoGoCash admin home"
@@ -120,7 +123,16 @@ export default function FrameRail({
           className="hidden h-full w-full dark:block"
         />
       </Link>
-      {top.map(railButton)}
+      {/* The one part that shrinks: at its own height on a tall window, so
+          Settings still sits right under the sections, and scrolling on a
+          short one. py-1 and scroll-py-1 keep the focus rings inside the
+          scrolled box, and -my-1 cancels the padding so the buttons sit where
+          they always did. */}
+      {top.length > 0 ? (
+        <div className="-my-1 flex min-h-0 w-full scroll-py-1 flex-col items-center gap-1.5 overflow-y-auto py-1">
+          {top.map(railButton)}
+        </div>
+      ) : null}
       {foot.length > 0 ? (
         <>
           <div
@@ -132,7 +144,9 @@ export default function FrameRail({
       ) : null}
       {/* Day and night, right under Settings (#5705 S5b). */}
       <FrameThemeSwitch variant="rail" />
-      <div className="flex-1" />
+      {/* Pushes Collapse to the foot on a tall window, and is the first
+          thing to give way (to 0) on a short one. */}
+      <div className="min-h-0 flex-1" />
       {/* A page outside the menu has no section menu, so there is nothing to
           collapse or expand until a rail pick shows one (#4354). Gating on
           menuCollapsed would let the button remove itself and drop focus. */}

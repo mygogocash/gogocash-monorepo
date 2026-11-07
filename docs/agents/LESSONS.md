@@ -24,10 +24,10 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
-### 2026-11-07 — An `h-11` button in a full-height flex column shrinks to its icon: give it `shrink-0` and let the column scroll
-- Lesson: In a column that is `h-dvh` tall (the frame's rail), give every fixed-size child `shrink-0`, put `min-h-0 overflow-y-auto` on the landmark around it, and make the column `self-start min-h-full` so its border runs the scrolled height. Check a short window (650 to 720px) in a real browser; happy-dom does no layout, so pin the classes in a test.
-- Why: A flex item's automatic minimum is its content (the 20px icon), not its `h-11`, so one more rail button made every rail button 40.9px at 720px and 35.5px at 650px, while the PR claimed 44px. The tablet rail already had `overflow-y-auto`, but its stretched column never overflowed, so it squeezed too.
-- Source: #5787 (card #5705, review round 1 M3)
+### 2026-11-07 — An `h-11` button in a full-height flex column shrinks to its icon: give it `shrink-0`, pin the foot and scroll only the list
+- Lesson: In a column that is `h-dvh` tall (the frame's rail), give every fixed-size child `shrink-0`, keep the column `h-full`, and wrap only the long list in `min-h-0 overflow-y-auto` (plus `py-1 scroll-py-1` so focus rings are not clipped). The foot (Settings, the day and night switch, Collapse) then stays in view at any height. Never let the whole column grow and scroll: its foot falls below the fold. Check 1366x657 and 1280x720 in a real browser; happy-dom does no layout, so pin the structure in a test.
+- Why: A flex item's automatic minimum is its content (the 20px icon), not its `h-11`, so one more rail button made every rail button 40.9px at 720px and 35.5px at 650px (round 1 M3). The first fix scrolled the whole 761px column, which kept 44px but hid Collapse below about 720px and left 12px of the new switch showing at 1366x657 (round 2 M1).
+- Source: #5787 (card #5705, review round 1 M3 and round 2 M1)
 
 ### 2026-11-07 — A 5xx says "nothing was saved" only when its code says the server refused before writing
 - Lesson: Read a failed write with the error kit (`describeError` in `src/redesign/ui/errorCases.ts`). It says "Not done. Nothing was saved." only for a 5xx whose code is in `REFUSED_BEFORE_WRITE` (sent only before the first write: the admin proxy's `ADMIN_UPSTREAM_*`, Give rewards' `REWARD_BATCH_DISABLED`). Every other 5xx on a write, the API's own envelope included, may have saved: "It may have been saved.", check first, and keep the request key (`requestKey` / `settleRequestKey`). A 409 `IN_FLIGHT` (the same request still running) is read the same way, never as someone else's change.

@@ -265,11 +265,10 @@ describe("AdminFrame > the day and night switch", () => {
     }
   });
 
-  it("given a short window > then no rail control shrinks below 44px and the desktop rail scrolls as the tablet one does (review M3)", async () => {
+  it("given a short window > then no rail control shrinks below 44px (review M3)", async () => {
     renderFrame();
     await screen.findAllByRole("button", { name: "Switch to dark mode" });
     for (const rail of rails()) {
-      // Every control and the divider keep their size; the rail scrolls.
       for (const button of within(rail).getAllByRole("button")) {
         expect(
           button.classList.contains("shrink-0"),
@@ -278,13 +277,70 @@ describe("AdminFrame > the day and night switch", () => {
       }
       const divider = rail.querySelector('[aria-hidden="true"].h-px');
       expect(divider?.classList.contains("shrink-0")).toBe(true);
+    }
+  });
+
+  it("given a short window > then only the section list scrolls, and Settings, the switch and Collapse stay pinned at the rail's foot (review round 2 M1)", async () => {
+    renderFrame();
+    await screen.findAllByRole("button", { name: "Switch to dark mode" });
+    const [desktop, tablet] = rails();
+    for (const rail of [desktop, tablet]) {
+      const column = rail.firstElementChild as HTMLElement;
+      // The column is the landmark's height, never taller, so the landmark
+      // itself does not scroll its foot out of view.
+      expect(column.classList.contains("h-full")).toBe(true);
+      expect(column.classList.contains("min-h-full")).toBe(false);
+      expect(column.classList.contains("self-start")).toBe(false);
+
+      // The sections sit in their own list, which is the part that gives way
+      // and scrolls; its padding keeps the focus rings unclipped.
+      const list = within(rail).getByRole("button", { name: "Home" })
+        .parentElement as HTMLElement;
+      expect(list.parentElement).toBe(column);
+      for (const name of ["overflow-y-auto", "min-h-0", "py-1", "scroll-py-1"])
+        expect(list.classList.contains(name), name).toBe(true);
+      expect(list.classList.contains("shrink-0")).toBe(false);
+      expect(list.classList.contains("flex-1")).toBe(false);
+      const sections = within(list).getAllByRole("button");
+      expect(sections.map((b) => b.getAttribute("aria-label"))).not.toContain(
+        "Settings",
+      );
+      expect(sections.length).toBeGreaterThan(5);
+
+      // Every other part of the column holds its size: the foot controls
+      // are its own children, outside the list, and only the spacer grows.
+      const foot = [
+        within(rail).getByRole("button", { name: "Settings" }),
+        within(rail).getByRole("button", { name: "Switch to dark mode" }),
+      ];
+      const collapse = within(rail).queryByRole("button", {
+        name: "Collapse menu",
+      });
+      if (rail === desktop) expect(collapse).not.toBeNull();
+      if (collapse) foot.push(collapse);
+      for (const control of foot) {
+        expect(
+          control.parentElement,
+          control.getAttribute("aria-label") ?? "",
+        ).toBe(column);
+      }
+      for (const child of column.children) {
+        if (child === list) continue;
+        const grows = child.classList.contains("flex-1");
+        expect(
+          grows
+            ? child.classList.contains("min-h-0")
+            : child.classList.contains("shrink-0"),
+          child.outerHTML.slice(0, 80),
+        ).toBe(true);
+      }
+      expect(
+        [...column.children].filter((c) => c.classList.contains("flex-1")),
+      ).toHaveLength(1);
+
+      // A window too short even for the foot still scrolls, as a last resort.
       expect(rail.classList.contains("overflow-y-auto")).toBe(true);
       expect(rail.classList.contains("min-h-0")).toBe(true);
-      // The rail's own column grows with what it holds, so its border runs
-      // the whole scrolled height, not only the first screen.
-      const column = rail.querySelector("div.border-r") as HTMLElement;
-      expect(column.classList.contains("self-start")).toBe(true);
-      expect(column.classList.contains("min-h-full")).toBe(true);
     }
   });
 
@@ -413,6 +469,16 @@ describe("Account settings' Appearance beside the rail switch (review M2)", () =
     expect(
       screen.getByRole("button", { name: "Switch to light mode" }),
     ).toBeTruthy();
+  });
+
+  it("given nothing saved and a dark computer > then Appearance shows Dark, as the page and the rail switch do (review round 2 L1)", async () => {
+    computerPrefersDark(true);
+    renderBoth();
+    await screen.findByRole("button", { name: "Switch to light mode" });
+    expect(pageIsDark()).toBe(true);
+    expect(checked("Dark")).toBe("true");
+    expect(checked("Light")).toBe("false");
+    expect(window.localStorage.getItem("theme")).toBeNull();
   });
 
   it("given the rail switched first > then Appearance follows it at once", async () => {

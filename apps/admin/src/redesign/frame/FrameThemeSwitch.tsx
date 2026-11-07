@@ -6,7 +6,8 @@ import { FrameIcon } from "./frameIcons";
 
 /**
  * The rail's 44px button, drawn as the other rail buttons are. It never
- * shrinks: on a short window the rail scrolls instead (review M3).
+ * shrinks, and it sits in the rail's pinned foot: on a short window the
+ * section list above it scrolls instead (review M3 and round 2 M1).
  */
 const RAIL_BUTTON =
   "text-ggc-ink-muted hover:bg-ggc-line rounded-ggc-lg flex h-11 w-11 shrink-0 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent";

@@ -405,8 +405,10 @@ function FrameNavPane({
       {/* The rail is the frame's "Sections" landmark at this width, as the
           tablet rail and the phone dock are at theirs (#5705 S6); the section
           menu beside it is its own "<section> pages" landmark. On a window too
-          short for every rail button it scrolls, as the tablet rail does,
-          rather than squeeze the buttons under 44px (#5705 S5b review M3). */}
+          short for every rail button, the rail's section list scrolls and its
+          foot (Settings, the switch, Collapse) stays in view; the landmark
+          itself scrolls only on a window too short even for the foot (#5705
+          S5b review M3 and round 2 M1). */}
       <nav
         aria-label="Sections"
         data-testid="frame-pane-rail"

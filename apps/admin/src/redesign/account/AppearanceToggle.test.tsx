@@ -115,6 +115,22 @@ describe("AppearanceToggle", () => {
     expect(theme.toggleTheme).not.toHaveBeenCalled();
   });
 
+  it("given nothing saved and a dark computer, so the page is dark > then Dark is selected, not Light (review round 2 L1)", () => {
+    theme.theme = "dark";
+    theme.hasExplicitPreference = false;
+    render(<AppearanceToggle />);
+
+    expect(
+      screen.getByRole("radio", { name: "Dark" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(
+      screen.getByRole("radio", { name: "Light" }).getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(
+      screen.getByRole("radio", { name: "Dark" }).getAttribute("tabindex"),
+    ).toBe("0");
+  });
+
   it("given nothing saved, the page light as the computer is, and a press on Light > then Light is saved as a choice through ThemeContext", () => {
     theme.theme = "light";
     theme.hasExplicitPreference = false;
