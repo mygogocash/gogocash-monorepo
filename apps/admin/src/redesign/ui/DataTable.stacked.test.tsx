@@ -13,6 +13,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -177,8 +178,11 @@ function columnsFor(onOpen: (id: string) => void): DataTableColumn<Claim>[] {
   ];
 }
 
+/** A brand repeats on a queue; the order ID tells two of its claims apart. */
+const claimTitle = (row: Claim) => `${row.brand} order ${row.orderId}`;
+
 const stacked: DataTableStacked<Claim> = {
-  title: (row) => row.brand,
+  title: claimTitle,
   status: "status",
   facts: ["filed", "member", "amount"],
   action: "action",
@@ -198,6 +202,13 @@ function renderTable(props: Partial<TableProps> = {}, onOpen = vi.fn()) {
   );
 }
 
+/** Class tokens, so a glued or a missing token fails, not a substring. */
+const classes = (el: Element | null | undefined) =>
+  (el?.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+
+/** Card-mode controls, the pager's too, scroll clear of the phone dock. */
+const DOCK_CLEAR = "[&_*]:scroll-mb-[calc(var(--admin-dock-height,0px)+1rem)]";
+
 describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
   it("given stacked at 390px > then each row is a list item with a heading, in row order, and no table is drawn", () => {
     setViewport(390);
@@ -206,13 +217,19 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     const list = screen.getByRole("list", { name: "Claims" });
     // Explicit: Safari's VoiceOver drops the list role under list-style none.
     expect(list.getAttribute("role")).toBe("list");
+    expect(classes(list)).toEqual(
+      expect.arrayContaining(["list-none", "m-0", "p-0"]),
+    );
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
     expect(
       items.map(
         (item) => within(item).getByRole("heading", { level: 3 }).textContent,
       ),
-    ).toEqual(["Shopee TH", "Lazada TH"]);
+    ).toEqual([
+      "Shopee TH order 1234567890120001",
+      "Lazada TH order 1234567890120002",
+    ]);
   });
 
   it("given a card > then it shows the status pill, the chosen facts under their column headers in order, and the row's action", () => {
@@ -237,7 +254,7 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     ).toBeTruthy();
     expect(within(values[2]).getByText("1,290.00 THB")).toBeTruthy();
     const actions = within(first).getByRole("group", {
-      name: "Actions for Shopee TH",
+      name: "Actions for Shopee TH order 1234567890120001",
     });
     expect(
       within(actions).getByRole("button", {
@@ -254,7 +271,9 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     expect(details).not.toBeNull();
     expect(details?.open).toBe(false);
     const summary = details?.querySelector("summary");
-    expect(summary?.textContent).toBe("More details for Shopee TH");
+    expect(summary?.textContent).toBe(
+      "More details for Shopee TH order 1234567890120001",
+    );
     expect(summary?.className).toContain("min-h-11");
     const more = within(details as HTMLElement);
     expect(more.getAllByRole("term").map((term) => term.textContent)).toEqual([
@@ -268,7 +287,7 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
   it("given any card > then every column of the table is on it exactly once: same data, same actions", () => {
     setViewport(390);
     renderTable({
-      stacked: { title: (row) => row.brand, facts: ["filed", "amount"] },
+      stacked: { title: claimTitle, facts: ["filed", "amount"] },
     });
     for (const item of screen.getAllByRole("listitem")) {
       const keys = Array.from(
@@ -409,10 +428,21 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0);
   });
 
+  it("given a card heading > then a script can focus it (tabIndex -1) but Tab never stops on it", () => {
+    setViewport(390);
+    renderTable({ stacked });
+    for (const heading of screen.getAllByRole("heading", { level: 3 })) {
+      // happy-dom focuses a heading without one; a browser does not.
+      expect(heading.getAttribute("tabindex")).toBe("-1");
+      expect(heading.tabIndex).toBe(-1);
+      expect(heading.hasAttribute("data-row-anchor")).toBe(true);
+    }
+  });
+
   it("given a card with no status or action named > then the heading stands alone and both columns wait under More details", () => {
     setViewport(390);
     renderTable({
-      stacked: { title: (row) => row.brand, facts: ["filed", "amount"] },
+      stacked: { title: claimTitle, facts: ["filed", "amount"] },
     });
     const [first] = screen.getAllByRole("listitem");
     const heading = within(first).getByRole("heading");
@@ -453,7 +483,7 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     expect(() =>
       renderTable({
         stacked: {
-          title: (row) => row.brand,
+          title: claimTitle,
           facts: ["filed", "member", "brand", "amount", "status"] as never,
         },
       }),
@@ -502,21 +532,45 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
       within(pager).getByText("Showing 11 to 20 of 32 results"),
     ).toBeTruthy();
     expect(within(pager).queryByLabelText("Show")).toBeNull();
-    expect(pager.className).not.toContain("border-t");
-    expect(pager.parentElement?.className).toContain("border");
+    // Its own frame draws the line, so the pager drops the row's top line.
+    expect(classes(pager).sort()).toEqual(
+      [
+        "text-ggc-ink-muted",
+        "flex",
+        "flex-wrap",
+        "items-center",
+        "gap-3",
+        "px-4",
+        "py-3",
+      ].sort(),
+    );
+    expect(classes(pager.parentElement)).toEqual(
+      expect.arrayContaining(["border", "border-ggc-line", "overflow-clip"]),
+    );
+    for (const name of ["Previous", "Next"]) {
+      expect(classes(within(pager).getByRole("button", { name }))).toEqual(
+        expect.arrayContaining(["min-h-11", "h-8"]),
+      );
+    }
     fireEvent.click(within(pager).getByRole("button", { name: "Previous" }));
     expect(onPageChange).toHaveBeenCalledWith(1);
   });
 
   it("given the table's pagers > then they keep their 32px controls", () => {
     setViewport(1280);
-    renderTable({
-      stacked,
-      pager: { page: 1, pageSize: 10, total: 32, onPageChange: vi.fn() },
-    });
-    expect(
-      screen.getByRole("button", { name: "Next" }).className,
-    ).not.toContain("min-h-11");
+    for (const pagerPlacement of ["below", "inside"] as const) {
+      const { unmount } = renderTable({
+        stacked,
+        pagerPlacement,
+        pager: { page: 2, pageSize: 10, total: 32, onPageChange: vi.fn() },
+      });
+      for (const name of ["Previous", "Next"]) {
+        const step = screen.getByRole("button", { name });
+        expect(classes(step)).toContain("h-8");
+        expect(classes(step)).not.toContain("min-h-11");
+      }
+      unmount();
+    }
   });
 
   it("given a card's actions > then they are 44px touch targets and stay clear of the phone dock when focused", () => {
@@ -524,10 +578,194 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     renderTable({ stacked });
     const [first] = screen.getAllByRole("listitem");
     const actions = within(first).getByRole("group", {
-      name: "Actions for Shopee TH",
+      name: "Actions for Shopee TH order 1234567890120001",
     });
-    expect(actions.className).toContain("[&_button]:min-h-11");
-    expect(screen.getByRole("list").className).toContain("--admin-dock-height");
+    expect(classes(actions)).toEqual(
+      expect.arrayContaining(["[&_button]:min-h-11", "[&_a]:min-h-11"]),
+    );
+    const clear = screen
+      .getByRole("list", { name: "Claims" })
+      .closest<HTMLElement>('[class*="--admin-dock-height"]');
+    expect(classes(clear)).toContain(DOCK_CLEAR);
+    expect(clear?.contains(actions)).toBe(true);
+  });
+
+  it("given the cards' pager, below or inside > then it scrolls clear of the phone dock like the cards", () => {
+    setViewport(390);
+    for (const pagerPlacement of ["below", "inside"] as const) {
+      const { unmount } = renderTable({
+        stacked,
+        pagerPlacement,
+        pager: { page: 2, pageSize: 10, total: 32, onPageChange: vi.fn() },
+      });
+      const pager = screen.getByRole("navigation", { name: "Claims pages" });
+      const list = screen.getByRole("list", { name: "Claims" });
+      const clear = pager.closest<HTMLElement>(
+        '[class*="--admin-dock-height"]',
+      );
+      // One rule on the cards' root covers the list and the pager.
+      expect(classes(clear)).toContain(DOCK_CLEAR);
+      expect(clear?.contains(list)).toBe(true);
+      unmount();
+    }
+  });
+
+  it("given a viewer who may not act (the action cell draws nothing) > then no card has an empty action group", () => {
+    setViewport(390);
+    const columns = columnsFor(vi.fn()).map((column) =>
+      column.key === "action" ? { ...column, cell: () => null } : column,
+    );
+    render(
+      <DataTable
+        title="Claims"
+        columns={columns}
+        rows={claims}
+        rowKey={(row) => row.id}
+        stacked={stacked}
+      />,
+    );
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      // A details element is a group too, so look for the named one.
+      expect(
+        within(item).queryByRole("group", { name: /^Actions for/ }),
+      ).toBeNull();
+      expect(item.querySelector('[role="group"]')).toBeNull();
+      expect(item.querySelector('[data-column-key="action"]')).toBeNull();
+      // The rest of the card is still drawn.
+      const facts = item.querySelector("dl") as HTMLElement;
+      expect(within(facts).getAllByRole("term")).toHaveLength(3);
+    }
+  });
+
+  it("given cells that draw nothing (false, a list of nothing, an empty string) > then the card gives them no row, and no More details when none is left", () => {
+    setViewport(390);
+    const empty: Record<string, ReactNode> = {
+      member: false,
+      brand: [null, undefined, true],
+      action: "",
+    };
+    const columns = columnsFor(vi.fn()).map((column) =>
+      column.key in empty
+        ? { ...column, cell: () => empty[column.key] }
+        : column,
+    );
+    render(
+      <DataTable
+        title="Claims"
+        columns={columns}
+        rows={claims}
+        rowKey={(row) => row.id}
+        // Member is a fact; brand and action wait under More details.
+        stacked={{
+          title: claimTitle,
+          status: "status",
+          facts: ["filed", "member", "amount"],
+        }}
+      />,
+    );
+    const [first] = screen.getAllByRole("listitem");
+    expect(
+      within(first)
+        .getAllByRole("term")
+        .map((term) => term.textContent),
+    ).toEqual(["Filed", "Sale amount"]);
+    expect(first.querySelector('[data-column-key="member"]')).toBeNull();
+    expect(first.querySelector("details")).toBeNull();
+  });
+
+  it("given every fact draws nothing > then the card draws no empty list under its heading", () => {
+    setViewport(390);
+    const columns = columnsFor(vi.fn()).map((column) =>
+      column.key === "filed" || column.key === "amount"
+        ? { ...column, cell: () => null }
+        : column,
+    );
+    render(
+      <DataTable
+        title="Claims"
+        columns={columns}
+        rows={claims}
+        rowKey={(row) => row.id}
+        stacked={stacked}
+      />,
+    );
+    const [first] = screen.getAllByRole("listitem");
+    const lists = Array.from(first.querySelectorAll("dl"));
+    // Member is still a fact; only the two empty ones are gone.
+    expect(lists).toHaveLength(2);
+    expect(
+      within(lists[0])
+        .getAllByRole("term")
+        .map((term) => term.textContent),
+    ).toEqual(["Member"]);
+    const memberGone = columnsFor(vi.fn()).map((column) =>
+      ["filed", "member", "amount"].includes(column.key)
+        ? { ...column, cell: () => null }
+        : column,
+    );
+    cleanup();
+    render(
+      <DataTable
+        title="Claims"
+        columns={memberGone}
+        rows={claims}
+        rowKey={(row) => row.id}
+        stacked={stacked}
+      />,
+    );
+    const [card] = screen.getAllByRole("listitem");
+    // The only list left is the one under More details.
+    expect(
+      Array.from(card.querySelectorAll("dl")).map((dl) =>
+        Boolean(dl.closest("details")),
+      ),
+    ).toEqual([true]);
+  });
+
+  it("given one column under More details draws nothing > then More details keeps only the columns that draw something", () => {
+    setViewport(390);
+    const columns = columnsFor(vi.fn()).map((column) =>
+      column.key === "action" ? { ...column, cell: () => null } : column,
+    );
+    render(
+      <DataTable
+        title="Claims"
+        columns={columns}
+        rows={claims}
+        rowKey={(row) => row.id}
+        stacked={{ title: claimTitle, facts: ["filed", "amount"] }}
+      />,
+    );
+    const details = screen
+      .getAllByRole("listitem")[0]
+      .querySelector("details") as HTMLElement;
+    expect(
+      within(details)
+        .getAllByRole("term")
+        .map((term) => term.textContent),
+    ).toEqual(["Member", "Brand and order", "Status"]);
+  });
+
+  it("given a status cell that draws nothing > then the heading stands alone", () => {
+    setViewport(390);
+    const columns = columnsFor(vi.fn()).map((column) =>
+      column.key === "status" ? { ...column, cell: () => null } : column,
+    );
+    render(
+      <DataTable
+        title="Claims"
+        columns={columns}
+        rows={claims}
+        rowKey={(row) => row.id}
+        stacked={stacked}
+      />,
+    );
+    const [first] = screen.getAllByRole("listitem");
+    expect(
+      within(first).getByRole("heading").parentElement?.children,
+    ).toHaveLength(1);
   });
 
   it("given reduced motion > then the cards carry no transition or animation", () => {
@@ -590,7 +828,7 @@ describe("redesign DataTable stacked cards: focus across a mode change (#5707 S1
         columns={plain}
         rows={claims}
         rowKey={(row) => row.id}
-        stacked={{ title: (row) => row.brand, facts: ["filed", "amount"] }}
+        stacked={{ title: claimTitle, facts: ["filed", "amount"] }}
       />,
     );
     within(screen.getAllByRole("listitem")[1]).getByRole("heading").focus();
@@ -605,6 +843,66 @@ describe("redesign DataTable stacked cards: focus across a mode change (#5707 S1
     );
   });
 
+  it("given focus on a table row itself, whose card has controls > when the window narrows > then focus lands on the card heading, not its first control", () => {
+    setViewport(1280);
+    renderTable({ stacked });
+    const row = screen.getAllByRole("row")[2];
+    row.tabIndex = -1;
+    row.focus();
+    expect(document.activeElement).toBe(row);
+    setViewport(390);
+    const second = screen.getAllByRole("listitem")[1];
+    expect(document.activeElement).toBe(
+      within(second).getByRole("heading", { level: 3 }),
+    );
+  });
+
+  it("given focus on a part of a cell that is not a control > when the window narrows > then focus lands on the card heading", () => {
+    setViewport(1280);
+    const columns = columnsFor(vi.fn()).map((column) =>
+      column.key === "amount"
+        ? {
+            ...column,
+            cell: (row: Claim) => (
+              <span tabIndex={-1} data-testid={`amount-${row.id}`}>
+                {formatMoney(row.amount)}
+              </span>
+            ),
+          }
+        : column,
+    );
+    render(
+      <DataTable
+        title="Claims"
+        columns={columns}
+        rows={claims}
+        rowKey={(row) => row.id}
+        stacked={stacked}
+      />,
+    );
+    screen.getByTestId("amount-c2").focus();
+    setViewport(390);
+    expect(document.activeElement).toBe(
+      within(screen.getAllByRole("listitem")[1]).getByRole("heading", {
+        level: 3,
+      }),
+    );
+  });
+
+  it("given a table row > then it shows the focus ring a swap's focus needs", () => {
+    setViewport(1280);
+    renderTable({ stacked });
+    for (const row of screen.getAllByRole("row").slice(1)) {
+      expect(classes(row)).toEqual(
+        expect.arrayContaining([
+          "focus-visible:outline-2",
+          "focus-visible:-outline-offset-2",
+          "focus-visible:outline-ggc-focus",
+        ]),
+      );
+    }
+  });
+
   it("given the row took focus for the swap > when focus leaves it > then a later Tab never stops on the row", () => {
     const plain = columnsFor(vi.fn()).filter((column) =>
       ["filed", "amount", "status"].includes(column.key),
@@ -617,7 +915,7 @@ describe("redesign DataTable stacked cards: focus across a mode change (#5707 S1
           columns={plain}
           rows={claims}
           rowKey={(row) => row.id}
-          stacked={{ title: (row) => row.brand, facts: ["filed", "amount"] }}
+          stacked={{ title: claimTitle, facts: ["filed", "amount"] }}
         />
         <button type="button">After</button>
       </>,

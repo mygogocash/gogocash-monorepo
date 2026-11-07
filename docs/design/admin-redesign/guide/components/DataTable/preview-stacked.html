@@ -1,12 +1,14 @@
 <!-- @dsCard group="Data display" height=600 -->
-<!-- Stacked cards below 768px (#5707 S11): the Claims list at 390px, 358px wide inside the 16px gutters. The second card is selected and has More details open. -->
+<!-- Stacked cards below 768px (#5707 S11): the Claims list at 390px, 358px wide inside the 16px gutters. Each heading pairs the brand with its order ID, so two claims for one brand stay apart. The status box takes half the head at most and the heading wraps. The second card is selected and has More details open. -->
 <div style="display:flex; flex-direction:column; gap:10px; color:var(--ink); width:358px; max-width:100%; font-family:var(--font-sans)">
   <ul role="list" aria-label="Claims" style="display:flex; flex-direction:column; gap:10px; margin:0; padding:0; list-style:none">
 
     <li style="display:flex; flex-direction:column; gap:12px; min-width:0; padding:16px; border:1px solid var(--line); border-radius:var(--radius-xl); background:var(--surface)">
       <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; min-width:0">
-        <h3 class="body-strong" tabindex="-1" style="margin:0; min-width:0; overflow-wrap:anywhere">Shopee TH</h3>
-        <span class="caption-strong" style="flex:0 0 auto; padding:2px 8px; border-radius:var(--radius-pill); background:var(--info-soft); color:var(--info)">New</span>
+        <h3 class="body-strong" tabindex="-1" style="margin:0; min-width:0; overflow-wrap:anywhere">Shopee TH order 1234567890120001</h3>
+        <div style="display:flex; flex-direction:column; align-items:flex-end; gap:2px; max-width:50%; min-width:0">
+          <span class="caption-strong" style="padding:2px 8px; border-radius:var(--radius-pill); background:var(--info-soft); color:var(--info)">New</span>
+        </div>
       </div>
       <dl style="display:flex; flex-direction:column; gap:8px; margin:0; min-width:0">
         <div style="display:flex; flex-wrap:wrap; align-items:flex-start; gap:2px 12px; min-width:0">
@@ -33,21 +35,21 @@
       <details style="min-width:0">
         <summary class="label" style="display:flex; align-items:center; gap:4px; width:fit-content; min-height:44px; list-style:none; cursor:pointer; color:var(--accent)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
-          More details
+          More details<span style="position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0"> for Shopee TH order 1234567890120001</span>
         </summary>
       </details>
-      <div role="group" aria-label="Actions for Shopee TH" style="display:flex; flex-wrap:wrap; gap:8px">
+      <div role="group" aria-label="Actions for Shopee TH order 1234567890120001" style="display:flex; flex-wrap:wrap; gap:8px">
         <button type="button" class="label" style="flex:1 1 auto; min-height:44px; padding:0 12px; border:1px solid var(--accent); border-radius:var(--radius-md); background:var(--accent); color:var(--on-accent); cursor:pointer">Review</button>
       </div>
     </li>
 
     <li aria-current="true" style="display:flex; flex-direction:column; gap:12px; min-width:0; padding:16px; border:1px solid var(--line); border-radius:var(--radius-xl); background:var(--accent-tint)">
       <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; min-width:0">
-        <h3 class="body-strong" tabindex="-1" style="margin:0; min-width:0; overflow-wrap:anywhere">Lazada TH</h3>
-        <span style="flex:0 0 auto; display:flex; flex-direction:column; align-items:flex-end; gap:2px">
+        <h3 class="body-strong" tabindex="-1" style="margin:0; min-width:0; overflow-wrap:anywhere">Lazada TH order LZ-5503318842</h3>
+        <div style="display:flex; flex-direction:column; align-items:flex-end; gap:2px; max-width:50%; min-width:0">
           <span class="caption-strong" style="padding:2px 8px; border-radius:var(--radius-pill); background:var(--subtle); color:var(--ink-muted)">Submitted</span>
           <span class="caption" style="color:var(--ink-faint)">13/10/2026</span>
-        </span>
+        </div>
       </div>
       <dl style="display:flex; flex-direction:column; gap:8px; margin:0; min-width:0">
         <div style="display:flex; flex-wrap:wrap; align-items:flex-start; gap:2px 12px; min-width:0">
@@ -74,7 +76,7 @@
       <details open style="min-width:0">
         <summary class="label" style="display:flex; align-items:center; gap:4px; width:fit-content; min-height:44px; list-style:none; cursor:pointer; color:var(--accent)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:rotate(180deg)"><path d="M6 9l6 6 6-6"></path></svg>
-          More details
+          More details<span style="position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0"> for Lazada TH order LZ-5503318842</span>
         </summary>
         <dl style="display:flex; flex-direction:column; gap:8px; margin:0; padding-top:4px; min-width:0">
           <div style="display:flex; flex-wrap:wrap; align-items:flex-start; gap:2px 12px; min-width:0">
@@ -87,7 +89,7 @@
           </div>
         </dl>
       </details>
-      <div role="group" aria-label="Actions for Lazada TH" style="display:flex; flex-wrap:wrap; gap:8px">
+      <div role="group" aria-label="Actions for Lazada TH order LZ-5503318842" style="display:flex; flex-wrap:wrap; gap:8px">
         <button type="button" class="label" style="flex:1 1 auto; min-height:44px; padding:0 12px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-raised); color:var(--ink); cursor:pointer">View</button>
       </div>
     </li>

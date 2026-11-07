@@ -43,7 +43,12 @@ export type DataTablePagerProps = {
  * copy that can drift.
  */
 export type DataTableStacked<Row> = {
-  /** The card's heading, in words: the record's name ("Shopee TH"). */
+  /**
+   * The card's heading, in words that tell this record from every other row
+   * ("Shopee TH order 1234567890120001", never the brand alone). It also names
+   * the card's action group and its More details, so two cards with one title
+   * cannot be told apart by heading or landmark navigation.
+   */
   title: (row: Row) => string;
   /** The column whose cell is the row's status pill, beside the heading. */
   status?: string;
@@ -95,6 +100,8 @@ type Props<Row> = {
 };
 
 const STACK = "flex min-w-0 flex-col gap-2.5";
+/** Card mode only: every control under it scrolls clear of the phone dock. */
+const DOCK_CLEAR = "[&_*]:scroll-mb-[calc(var(--admin-dock-height,0px)+1rem)]";
 const FRAME = "border-ggc-line bg-ggc-surface border";
 const RADIUS = { lg: "rounded-ggc-lg", xl: "rounded-ggc-xl" } as const;
 
@@ -298,13 +305,16 @@ export default function DataTable<Row>({
     return (
       <div
         ref={rootRef}
-        className={[STACK, fill ? "flex-auto" : null].filter(Boolean).join(" ")}
+        // A focused control, on a card or in the pager, scrolls clear of the
+        // phone dock.
+        className={[STACK, DOCK_CLEAR, fill ? "flex-auto" : null]
+          .filter(Boolean)
+          .join(" ")}
       >
         <ul
           role="list"
           aria-label={title}
-          // A focused card control scrolls clear of the phone dock.
-          className="m-0 flex list-none flex-col gap-2.5 p-0 [&_*]:scroll-mb-[calc(var(--admin-dock-height,0px)+1rem)]"
+          className="m-0 flex list-none flex-col gap-2.5 p-0"
         >
           {rows.map((row) => {
             const key = rowKey(row);
@@ -436,17 +446,41 @@ type StackedCardProps<Row> = {
   tinted: boolean;
 };
 
+/** What React draws as nothing: null, undefined, a boolean or "". */
+function drawsNothing(node: ReactNode): boolean {
+  if (
+    node === null ||
+    node === undefined ||
+    typeof node === "boolean" ||
+    node === ""
+  ) {
+    return true;
+  }
+  return Array.isArray(node) && node.every(drawsNothing);
+}
+
+type DrawnCell<Row> = { column: DataTableColumn<Row>; node: ReactNode };
+
+/**
+ * Each column's cell for this row, drawn once. A cell that draws nothing (an
+ * action a viewer may not take is `null`) gets no row, group or More details
+ * on the card, as an empty table cell shows nothing either.
+ */
+function drawCells<Row>(
+  row: Row,
+  columns: readonly DataTableColumn<Row>[],
+): DrawnCell<Row>[] {
+  return columns.flatMap((column) => {
+    const node = column.cell(row);
+    return drawsNothing(node) ? [] : [{ column, node }];
+  });
+}
+
 /** Columns as label and value: each column's header over its own cell. */
-function Facts<Row>({
-  row,
-  columns,
-}: {
-  row: Row;
-  columns: readonly DataTableColumn<Row>[];
-}) {
+function Facts<Row>({ cells }: { cells: readonly DrawnCell<Row>[] }) {
   return (
     <dl className="m-0 flex min-w-0 flex-col gap-2">
-      {columns.map((column) => (
+      {cells.map(({ column, node }) => (
         // The label (88px) and the value (200px or more) share a line when
         // both fit, and the value drops under the label when they do not, so
         // a 24-character ID and its copy button (IdCopy never wraps) stay in
@@ -460,7 +494,7 @@ function Facts<Row>({
           <dt className="text-ggc-caption text-ggc-ink-faint shrink-0 grow-0 basis-22 pt-0.5 font-medium">
             {column.header}
           </dt>
-          <dd className={`m-0 grow basis-50 ${CELL}`}>{column.cell(row)}</dd>
+          <dd className={`m-0 grow basis-50 ${CELL}`}>{node}</dd>
         </div>
       ))}
     </dl>
@@ -471,8 +505,10 @@ function Facts<Row>({
  * One row as a card below 768px (#5707 S11): a list item with the record's
  * heading and its status pill, the chosen facts as label and value, every
  * other column under a closed More details, and the row's primary action in
- * a group named for the record. Every value is the column's own cell. The
- * selected record keeps `accent-tint` and `aria-current`, as its row does.
+ * a group named for the record. Every value is the column's own cell, and a
+ * cell that draws nothing takes no space (a viewer gets no empty action
+ * group). The selected record keeps `accent-tint` and `aria-current`, as its
+ * row does.
  */
 function StackedCard<Row>({
   row,
@@ -484,6 +520,10 @@ function StackedCard<Row>({
   tinted,
 }: StackedCardProps<Row>) {
   const Heading = HEADING[headingLevel];
+  const [status] = parts.status ? drawCells(row, [parts.status]) : [];
+  const facts = drawCells(row, parts.facts);
+  const more = drawCells(row, parts.more);
+  const [action] = parts.action ? drawCells(row, [parts.action]) : [];
   return (
     <li
       data-row-key={rowId}
@@ -501,17 +541,17 @@ function StackedCard<Row>({
         >
           {name}
         </Heading>
-        {parts.status ? (
+        {status ? (
           <div
-            data-column-key={parts.status.key}
+            data-column-key={status.column.key}
             className="flex max-w-[50%] min-w-0 flex-col items-end gap-0.5"
           >
-            {parts.status.cell(row)}
+            {status.node}
           </div>
         ) : null}
       </div>
-      <Facts row={row} columns={parts.facts} />
-      {parts.more.length > 0 ? (
+      {facts.length > 0 ? <Facts cells={facts} /> : null}
+      {more.length > 0 ? (
         <details className="group min-w-0">
           {/* control-ok: phone touch targets of 44px or more (#5707 standard). */}
           <summary
@@ -526,19 +566,19 @@ function StackedCard<Row>({
             More details<span className="sr-only">{` for ${name}`}</span>
           </summary>
           <div className="pt-1">
-            <Facts row={row} columns={parts.more} />
+            <Facts cells={more} />
           </div>
         </details>
       ) : null}
-      {parts.action ? (
+      {action ? (
         // control-ok: phone touch targets of 44px or more (#5707 standard).
         <div
           role="group"
           aria-label={`Actions for ${name}`}
-          data-column-key={parts.action.key}
+          data-column-key={action.column.key}
           className="flex min-w-0 flex-wrap items-center gap-2 [&_a]:min-h-11 [&_button]:min-h-11 [&>*]:flex-auto"
         >
-          {parts.action.cell(row)}
+          {action.node}
         </div>
       ) : null}
     </li>
@@ -620,9 +660,13 @@ function InsidePager({
   return (
     <nav
       aria-label={`${title} pages`}
-      className={`text-ggc-ink-muted flex flex-wrap items-center gap-3 px-4 py-3${
-        touch ? "" : "border-ggc-line border-t"
-      }`}
+      // Joined, never glued: the line is the frame's last row in the table only.
+      className={[
+        "text-ggc-ink-muted flex flex-wrap items-center gap-3 px-4 py-3",
+        touch ? null : "border-ggc-line border-t",
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
       <span className="flex-auto tabular-nums" aria-live="polite">
         {`Showing ${first} to ${last} of ${pager.total} results`}
