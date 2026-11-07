@@ -446,7 +446,13 @@ export default function AdminUsersPage() {
     },
   });
 
+  // One side panel at a time (#5707 S10 review L1): from 768px the list stays
+  // live beside an open panel, and two open panels would both be phone sheets
+  // after a turn to portrait. A panel whose write runs cannot close, so the
+  // other panel's opener is off until its answer is in (`disabled` below).
   const openInvite = () => {
+    setCountriesUser(null);
+    setCountriesDraft(null);
     setInviteDraft(
       emptyInviteDraft(
         scope.kind === "region" ? "country" : "hq",
@@ -518,6 +524,7 @@ export default function AdminUsersPage() {
 
   const openCountries = (user: DataAdminUsers) => {
     setMoreFor(null);
+    setInviteOpen(false);
     setCountriesUser(user);
     setCountriesDraft(countriesDraftFromUser(user));
     setCountriesError(null);
@@ -655,7 +662,8 @@ export default function AdminUsersPage() {
                   <button
                     type="button"
                     role="menuitem"
-                    className="text-ggc-body text-ggc-ink hover:bg-ggc-subtle px-3 py-2 text-left"
+                    className="text-ggc-body text-ggc-ink hover:bg-ggc-subtle disabled:text-ggc-ink-disabled px-3 py-2 text-left disabled:cursor-not-allowed"
+                    disabled={inviteMutation.isPending}
                     onClick={() => openCountries(row.raw)}
                   >
                     Change countries
@@ -765,7 +773,11 @@ export default function AdminUsersPage() {
         }
         action={
           !searchDebounced && canInvite ? (
-            <Button variant="primary" onClick={openInvite}>
+            <Button
+              variant="primary"
+              disabled={countriesMutation.isPending}
+              onClick={openInvite}
+            >
               Invite an admin
             </Button>
           ) : null
@@ -815,6 +827,7 @@ export default function AdminUsersPage() {
             <Button
               variant="primary"
               size="header"
+              disabled={countriesMutation.isPending}
               onClick={openInvite}
               aria-label="Invite an admin"
             >

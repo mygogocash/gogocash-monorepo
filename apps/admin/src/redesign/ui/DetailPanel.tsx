@@ -5,7 +5,12 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { DateInput } from "@/lib/dateFormat";
 
 import { formatDateTimeLine } from "../format";
-import { pressedControl, SheetBack, usePanelSheet } from "./DetailPanelSheet";
+import {
+  handFocusBack,
+  pressedControl,
+  SheetBack,
+  usePanelSheet,
+} from "./DetailPanelSheet";
 import { IconButton } from "./Button";
 
 type Props = {
@@ -90,13 +95,14 @@ export default function DetailPanel({
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
 
-  // Closing (or unmounting) hands focus back to whatever opened the panel.
+  // Closing (or unmounting) hands focus back to whatever opened the panel,
+  // or to another sheet still open over it (#5707 review L1).
   useEffect(() => {
     if (!open) return;
     return () => {
       const opener = openerRef.current;
       openerRef.current = null;
-      if (opener?.isConnected) opener.focus();
+      handFocusBack(opener);
     };
   }, [open]);
 
@@ -138,6 +144,9 @@ export default function DetailPanel({
       ref={panelRef}
       role="dialog"
       aria-labelledby={titleId}
+      // SHEET_MARK: set as it renders, so a second sheet open in the same
+      // commit never makes this one inert (#5707 review L1).
+      data-panel-sheet={sheet ? "" : undefined}
       tabIndex={-1}
       className={`border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex ${PANEL_WIDTH} duration-ggc-small ease-ggc-enter max-w-full flex-col border-l tabular-nums transition-transform outline-none motion-reduce:transition-none starting:translate-x-full`}
     >

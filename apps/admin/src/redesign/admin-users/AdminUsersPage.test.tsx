@@ -2226,3 +2226,106 @@ describe("AdminUsersPage below 768px (#5707 S12)", () => {
     expect(screen.queryByRole("list", { name: "Admin users" })).toBeNull();
   });
 });
+
+describe("AdminUsersPage opens one side panel at a time (#5707 S10 review L1)", () => {
+  // From 768px the list stays live beside an open panel, so both openers can
+  // be pressed. Two open panels would both be phone sheets after a turn to
+  // portrait, so opening one closes the other.
+  it("T59 Change countries closes Invite, and Invite closes Change countries", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await openInvitePanel(user);
+
+    const countries = await openCountriesPanel(user, "mali.t");
+
+    expect(
+      screen.queryByRole("dialog", { name: "Invite an admin" }),
+    ).toBeNull();
+    expect(screen.getAllByRole("dialog")).toEqual([countries]);
+
+    await user.click(screen.getByRole("button", { name: "Invite an admin" }));
+
+    expect(
+      screen.queryByRole("dialog", { name: "Change what mali.t sees" }),
+    ).toBeNull();
+    expect(screen.getAllByRole("dialog")).toEqual([
+      screen.getByRole("dialog", { name: "Invite an admin" }),
+    ]);
+  });
+
+  it("T60 while an invite is sending, Change countries stays off, so the invite's answer is never hidden behind another panel", async () => {
+    let answer!: (value: { message: string }) => void;
+    api.inviteAdminUser.mockReturnValue(
+      new Promise((done) => {
+        answer = done;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openInvitePanel(user);
+    await user.type(
+      within(panel).getByLabelText("Email"),
+      "new.person@gogocash.co",
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Send invite" }),
+    );
+    await waitFor(() => {
+      expect(api.inviteAdminUser).toHaveBeenCalledTimes(1);
+    });
+
+    await user.click(screen.getByRole("button", { name: "More for mali.t" }));
+    const change = screen.getByRole("menuitem", { name: "Change countries" });
+    expect(change).toBeDisabled();
+    await user.click(change);
+
+    expect(
+      screen.getByRole("dialog", { name: "Invite an admin" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("dialog", { name: "Change what mali.t sees" }),
+    ).toBeNull();
+
+    answer({ message: "ok" });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Invite an admin" }),
+      ).toBeNull();
+    });
+  });
+
+  it("T61 while countries are saving, Invite stays off, so the save's answer is never hidden behind another panel", async () => {
+    const { hold } = serveHeld([...USERS, OPS_HEAD]);
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "krit.s");
+    await user.selectOptions(
+      within(panel).getByLabelText("Which countries they see"),
+      "country",
+    );
+    const read = hold("read");
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    const invite = screen.getByRole("button", { name: "Invite an admin" });
+    await waitFor(() => {
+      expect(invite).toBeDisabled();
+    });
+    await user.click(invite);
+
+    expect(
+      screen.queryByRole("dialog", { name: "Invite an admin" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("dialog", { name: "Change what krit.s sees" }),
+    ).toBeTruthy();
+
+    read.release();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Change what krit.s sees" }),
+      ).toBeNull();
+    });
+    expect(invite).toBeEnabled();
+  });
+});

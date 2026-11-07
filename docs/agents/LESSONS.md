@@ -104,6 +104,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: The phone sheet (#5707 S10) makes the list inert while the DetailPanel's passive cleanup focuses the row that opened it; with both in passive cleanups the row stayed inert at focus time and focus fell to the body (mutant M2).
 - Source: card #5707 (S10)
 
+### 2026-11-07 — Render an inert-walk fixture as a fragment so the test container plays the app's root
+- Lesson: A test that checks what a walk "up to the body's child" makes inert must render its fixture as a fragment, so RTL's container (itself a body child) stands where the app's root stands. A fixture with its own root `div` adds a level, and a walk that stops one level early still passes. Likewise, a capture-phase listener that must run before React's handler needs a test where the handler renders inside the click (`flushSync`), because `fireEvent` runs every listener before React renders, so a bubble-phase listener also passes there.
+- Why: Review round 1 of the phone sheet (#5777) had a walk mutant (dock, rail and Skip link left live in the real frame) and a bubble-phase mutant (no opener after a Safari tap in a real browser) both survive the sheet tests.
+- Source: card #5707 (S10, review round 1 M1)
+
 ### 2026-11-07 — A refusal of a resent key settles the earlier send only if it answers after the key lookup
 - Lesson: When a keyed write is sent again after a send that got no answer, free the key and its "sent with no answer" mark only on a refusal the server answers after it looked the key up (here a 404, a 409 or a coded 403). Keep both on any refusal that can answer before the lookup (the switch, the role, the body, its size), and say the first send may still have gone through, inside the `role="alert"` box that takes focus (a sibling `Notice` has no role and is never read out). A coded "it went through, result withheld" answer is drawn like the success page, with the members' cached reads dropped.
 - Why: After #5694 the merge page read the switch-off 403 on Try again as "nothing moved" and dropped the mark, though the first send may have merged; and the coded replay 403 left the pre-merge "After the merge" box, Merge accounts and stale wallet reads on screen.

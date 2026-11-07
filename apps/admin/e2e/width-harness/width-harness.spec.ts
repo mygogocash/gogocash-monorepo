@@ -190,7 +190,9 @@ async function checkPanel(
     await panel
       .getByRole(
         "button",
-        sheet ? { name: "Back", exact: true } : { name: /^Close\b/ },
+        sheet
+          ? { name: "Back to the list", exact: true }
+          : { name: /^Close\b/ },
       )
       .first()
       .click({ timeout: 15_000 });

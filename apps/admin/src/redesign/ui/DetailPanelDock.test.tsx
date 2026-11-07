@@ -1,12 +1,33 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { PHONE_WIDTH, stubViewportWidth } from "../testing/narrowViewport";
+import DetailPanel from "./DetailPanel";
 import DetailPanelDock, { DetailPanelLayer } from "./DetailPanelDock";
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
+
+/** The phone sheet's box classes (#5707 S10), all scoped below 768px. */
+const PHONE_SHEET_BOX = [
+  "max-md:fixed",
+  "max-md:inset-0",
+  "max-md:top-[var(--app-top-inset,0px)]",
+  "max-md:z-45",
+  "max-md:h-auto",
+];
+
+/** The pinned box's classes around the panel content named `name`. */
+function pinnedBox(name: string): string[] {
+  const pinned = screen.getByRole("button", { name }).parentElement
+    ?.parentElement as HTMLElement;
+  return pinned.className.split(/\s+/);
+}
 
 describe("DetailPanelDock", () => {
   it("given a panel > then it sits in a box pinned under the frame's top bar", () => {
@@ -62,44 +83,88 @@ describe("DetailPanelDock", () => {
     expect(pinned.className).toContain("top-[var(--admin-header-bottom,0px)]");
   });
 
-  it.each([
-    ["in the frame's panel layer", true],
-    ["on a page of its own", false],
-  ])(
-    "given a window below 768px, %s > then the box is the full-screen sheet's: fixed to the window under the mock banner's inset, over the top bar and the phone dock, its height the window's (#5707 S10)",
-    (_where, inLayer) => {
-      const dock = (
+  it("given a window below 768px in the frame's panel layer > then the box is the full-screen sheet's: fixed to the window under the mock banner's inset, over the top bar and the phone dock, its height the window's (#5707 S10)", () => {
+    render(
+      <DetailPanelLayer>
         <DetailPanelDock>
-          <button type="button">Back</button>
+          <button type="button">Close claim</button>
         </DetailPanelDock>
-      );
-      render(inLayer ? <DetailPanelLayer>{dock}</DetailPanelLayer> : dock);
+      </DetailPanelLayer>,
+    );
 
-      const pinned = screen.getByRole("button", { name: "Back" }).parentElement
-        ?.parentElement as HTMLElement;
-      const classes = pinned.className.split(/\s+/);
-      expect(classes).toEqual(
-        expect.arrayContaining([
-          "max-md:fixed",
-          "max-md:inset-0",
-          "max-md:top-[var(--app-top-inset,0px)]",
-          "max-md:z-45",
-          "max-md:h-auto",
-        ]),
+    const classes = pinnedBox("Close claim");
+    expect(classes).toEqual(expect.arrayContaining(PHONE_SHEET_BOX));
+    // From 768px it is still the sticky box under the top bar.
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "sticky",
+        "top-[var(--admin-header-bottom,0px)]",
+      ]),
+    );
+    // Every phone class is scoped below 768px, so the desktop box is as before.
+    expect(
+      classes.filter(
+        (name) => /^(fixed|inset-|z-)/.test(name) || name === "h-auto",
+      ),
+    ).toEqual([]);
+  });
+
+  it("given a page of its own (the classic layout, frame off) > then the box stays the sticky one at every width: no window-fixed sheet, since the classic page column keeps a transform that would trap it (review L3)", () => {
+    render(
+      <DetailPanelDock>
+        <button type="button">Close claim</button>
+      </DetailPanelDock>,
+    );
+
+    const classes = pinnedBox("Close claim");
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "sticky",
+        "top-[var(--admin-header-bottom,0px)]",
+      ]),
+    );
+    expect(classes.filter((name) => name.startsWith("max-md:"))).toEqual([]);
+  });
+
+  it("given a page of its own at phone width > when its panel opens > then it is the side panel it was before the sheet: the close icon, no Back, not modal, and nothing around it inert (review L3)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div className="relative">
+          <header data-testid="classic-header">
+            <button type="button">Menu</button>
+          </header>
+          <button type="button" onClick={() => setOpen(true)}>
+            Review Shopee
+          </button>
+          <DetailPanelDock>
+            <DetailPanel
+              open={open}
+              title="Shopee TH"
+              closeLabel="Close claim"
+              onClose={() => setOpen(false)}
+            >
+              <button type="button">Add note</button>
+            </DetailPanel>
+          </DetailPanelDock>
+        </div>
       );
-      // From 768px it is still the sticky box under the top bar.
-      expect(classes).toEqual(
-        expect.arrayContaining([
-          "sticky",
-          "top-[var(--admin-header-bottom,0px)]",
-        ]),
-      );
-      // Every phone class is scoped below 768px, so the desktop box is as before.
-      expect(
-        classes.filter(
-          (name) => /^(fixed|inset-|z-)/.test(name) || name === "h-auto",
-        ),
-      ).toEqual([]);
-    },
-  );
+    }
+    render(<Page />);
+    const row = screen.getByRole("button", { name: "Review Shopee" });
+
+    await user.click(row);
+
+    const panel = screen.getByRole("dialog", { name: "Shopee TH" });
+    expect(panel).not.toHaveAttribute("aria-modal");
+    expect(within(panel).queryByRole("button", { name: /^Back/ })).toBeNull();
+    expect(document.querySelector("[inert]")).toBeNull();
+    await user.click(
+      within(panel).getByRole("button", { name: "Close claim" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(row).toHaveFocus();
+  });
 });

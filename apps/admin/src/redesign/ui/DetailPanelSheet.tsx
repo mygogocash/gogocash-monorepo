@@ -1,10 +1,13 @@
 "use client";
 
 import {
+  createContext,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
   useSyncExternalStore,
+  type ReactNode,
   type RefObject,
 } from "react";
 
@@ -16,6 +19,26 @@ import Button from "./Button";
  * bar and the dock, the panel takes the window's width, and this file makes
  * it modal and gives it Back. From 768px nothing here applies.
  */
+
+const SheetAllowed = createContext(true);
+
+/**
+ * Inside it no panel turns into the phone sheet. DetailPanelDock wraps a page
+ * drawn outside the frame in it: the classic layout's page column keeps a
+ * transform, which traps a window-fixed box in the column (#5707 review L3).
+ */
+export function NoPanelSheet({ children }: { children: ReactNode }) {
+  return (
+    <SheetAllowed.Provider value={false}>{children}</SheetAllowed.Provider>
+  );
+}
+
+/**
+ * Marks an open panel drawn as the sheet. DetailPanel sets it as it renders
+ * (`data-panel-sheet`), so every sheet open in one commit carries it before
+ * any of them takes hold.
+ */
+const SHEET_MARK = "data-panel-sheet";
 
 /** The kit's phone line, the DataTable's too: the side panel from 768px. */
 const SIDE_PANEL_FROM = "(min-width: 768px)";
@@ -39,30 +62,63 @@ const isSheetWidth = () =>
 // The server, and the first paint, draw the side panel, so hydration matches.
 const isSheetWidthOnServer = () => false;
 
+/** How many sheets hold each part they made inert; at 0 it is live again. */
+const holds = new WeakMap<Element, number>();
+
+const holdsASheet = (part: Element) =>
+  part.hasAttribute(SHEET_MARK) || part.querySelector(`[${SHEET_MARK}]`);
+
 /**
  * Everything around the sheet goes inert: at each level from the panel up to
  * the page's root (the frame), every part beside the way up. The body's own
  * parts stay live, so a Dialog or Toast drawn at the body still works over
- * the sheet. A part already inert is left as it was. Returns the undo.
+ * the sheet. A part the page made inert itself is left as it was. Another
+ * open sheet stays live, so two never lock each other out, and a part both
+ * hold stays inert until the last lets go (#5707 review L1). Returns the undo.
  */
 function holdAround(panel: HTMLElement): () => void {
-  const madeInert: Element[] = [];
+  const held: Element[] = [];
   for (
     let node: Element = panel;
     node.parentElement && node.parentElement !== document.body;
     node = node.parentElement
   ) {
     for (const part of Array.from(node.parentElement.children)) {
-      if (part === node || part.hasAttribute("inert")) continue;
-      part.setAttribute("inert", "");
-      madeInert.push(part);
+      if (part === node || holdsASheet(part)) continue;
+      const count = holds.get(part) ?? 0;
+      if (count === 0 && part.hasAttribute("inert")) continue;
+      if (count === 0) part.setAttribute("inert", "");
+      holds.set(part, count + 1);
+      held.push(part);
     }
   }
   panel.setAttribute("aria-modal", "true");
   return () => {
-    for (const part of madeInert) part.removeAttribute("inert");
+    for (const part of held) {
+      const count = (holds.get(part) ?? 1) - 1;
+      if (count > 0) {
+        holds.set(part, count);
+      } else {
+        holds.delete(part);
+        part.removeAttribute("inert");
+      }
+    }
     panel.removeAttribute("aria-modal");
   };
+}
+
+const focusIsLost = () =>
+  document.activeElement === null || document.activeElement === document.body;
+
+/**
+ * Hands focus back to the control that opened a panel as it closes. When it
+ * cannot take focus (gone, or inert under another sheet still open), focus
+ * goes to that sheet rather than the page's body (#5707 review L1).
+ */
+export function handFocusBack(opener: HTMLElement | null) {
+  if (opener?.isConnected) opener.focus();
+  if (!focusIsLost()) return;
+  document.querySelector<HTMLElement>(`[${SHEET_MARK}]`)?.focus();
 }
 
 /**
@@ -74,16 +130,19 @@ function holdAround(panel: HTMLElement): () => void {
  * effect, after the panel has noted the control that opened it and moved
  * focus in. It lets go in a layout effect's cleanup, which runs before the
  * panel's passive cleanup hands focus back: an inert row cannot take focus.
+ * Inside NoPanelSheet it is always false.
  */
 export function usePanelSheet(
   panelRef: RefObject<HTMLElement | null>,
   open: boolean,
 ): boolean {
-  const sheet = useSyncExternalStore(
+  const allowed = useContext(SheetAllowed);
+  const sheetWidth = useSyncExternalStore(
     subscribe,
     isSheetWidth,
     isSheetWidthOnServer,
   );
+  const sheet = allowed && sheetWidth;
   const letGoRef = useRef<(() => void) | null>(null);
 
   useLayoutEffect(() => {
@@ -91,8 +150,13 @@ export function usePanelSheet(
     return () => {
       letGoRef.current?.();
       letGoRef.current = null;
+      // Widened past 768px with focus on Back: Back is gone by now, so focus
+      // sits on the page's body while the panel is still open, so focus it.
+      // On close the panel is gone too, and its own cleanup hands focus back.
+      const panel = panelRef.current;
+      if (panel?.isConnected && focusIsLost()) panel.focus();
     };
-  }, [open, sheet]);
+  }, [open, sheet, panelRef]);
 
   useEffect(() => {
     if (!open || !sheet) return;
@@ -140,7 +204,9 @@ export function pressedControl(): HTMLElement | null {
 
 /**
  * The sheet's Back, top left above the header, in place of the close icon:
- * a 44px touch target (#5707 standard).
+ * a 44px touch target (#5707 standard). Named "Back to the list", so a screen
+ * reader tells it from a panel step's own "Back" (Withdraw's confirm step),
+ * with the visible word first for voice control (#5707 review L4).
  */
 export function SheetBack({ onBack }: { onBack: () => void }) {
   return (
@@ -150,6 +216,7 @@ export function SheetBack({ onBack }: { onBack: () => void }) {
         variant="text"
         icon="arrowLeft"
         className="min-h-11 min-w-11 px-2"
+        aria-label="Back to the list"
         onClick={onBack}
       >
         Back

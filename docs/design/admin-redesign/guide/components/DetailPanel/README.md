@@ -42,10 +42,13 @@ The side panel that slides in over a list at 440px to show one record: a header 
 ## Below 768px (#5707 S10)
 
 - The panel opens as a full-screen sheet: DetailPanelDock fixes its box to the whole window, under the mock banner's inset and over the top bar and the phone dock (z 45; a Dialog, at 50, still opens over it). The panel takes the window's width, and its footer stays pinned under the scrolling body, clear of the home bar.
-- Back, a 44px text button with the left arrow, sits top left above the header, in place of the close icon. Back and Escape close the sheet.
-- The sheet is modal (`aria-modal`): everything around it in the page, the list, the top bar and the dock, is `inert`, so focus stays in the sheet and a screen reader reads only the sheet. Parts drawn at the body (a Dialog, a Toast) stay live.
-- On close, focus returns to the row that opened it. A tap in Safari never focuses the row it presses, so the panel takes the control pressed in the same task as its opener.
-- Crossing 768px while open swaps the two looks in place: the sheet takes hold (focus moves in) or lets go (the list is live again).
+- Back, a 44px text button with the left arrow, sits top left above the header, in place of the close icon. It reads "Back to the list" to a screen reader (the visible word first), so it is never confused with a panel step's own "Back", such as Withdraw's confirm step. Back and Escape close the sheet.
+- The sheet is modal (`aria-modal`): everything around it in the frame, the list, the top bar, the rail, the Skip link and the dock, is `inert`, so focus stays in the sheet and a screen reader reads only the sheet. Parts drawn at the body (a Dialog, a Toast) stay live.
+- On close, focus returns to the control that opened it (a row button, a link, a `role="button"` row or a focusable card). A tap in Safari never focuses the control it presses, so the panel takes the control pressed in the same task as its opener.
+- Crossing 768px while open swaps the two looks in place: the sheet takes hold (focus moves in) or lets go (the list is live again; focus on Back moves into the panel).
+- One panel at a time per page: opening one closes the other. If a page still has two open, the kit keeps both sheets live (the list stays inert until the last closes), so they can never lock each other out.
+- Only inside the frame. A page drawn outside it (the classic layout with the frame piece off) keeps the sticky side panel at every width, because the classic page column keeps a transform that would trap a window-fixed sheet.
+- The system Back gesture (Android Back, an iOS edge swipe) leaves the page rather than closing the sheet, until the open record lives in the address (S13).
 - From 768px nothing changes: the 440px side panel, the close icon, not modal, and the list stays live.
 
 ## Do / Don't
