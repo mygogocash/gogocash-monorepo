@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { formatDateTimeLine } from "../format";
 import DetailPanel, { DetailPanelSection } from "./DetailPanel";
 import StatusPill from "./StatusPill";
 
@@ -243,6 +244,35 @@ describe("DetailPanel", () => {
     expect(screen.getByRole("button", { name: "Close claim" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Add note" })).toHaveFocus();
+  });
+
+  it("filedClock='bangkok' > the Filed line on the Bangkok clock, for a page whose rows are (review M2 on #5806)", () => {
+    // 14:15 UTC is 21:15 in Bangkok, whatever the run's zone.
+    const at = "2026-11-01T14:15:00.000Z";
+    const { rerender } = render(
+      <DetailPanel
+        open
+        title="Fee rate changed"
+        filedAt={at}
+        filedClock="bangkok"
+        onClose={() => {}}
+      >
+        <p>Body</p>
+      </DetailPanel>,
+    );
+    expect(screen.getByText("Filed 01/11/2026 · 21:15")).toBeTruthy();
+    // Without it, the viewer's own clock, as every list cell prints it.
+    rerender(
+      <DetailPanel
+        open
+        title="Fee rate changed"
+        filedAt={at}
+        onClose={() => {}}
+      >
+        <p>Body</p>
+      </DetailPanel>,
+    );
+    expect(screen.getByText(`Filed ${formatDateTimeLine(at)}`)).toBeTruthy();
   });
 
   it("no filedAt > no Filed line", () => {

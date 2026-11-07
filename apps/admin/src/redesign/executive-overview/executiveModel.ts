@@ -94,7 +94,8 @@ const BANGKOK_TIME = new Intl.DateTimeFormat("en-GB", {
  * "01/11/2026 · 21:00": when the numbers were made, on Bangkok's clock, the
  * clock the window's days are named on, so a viewer elsewhere never reads
  * a window that seems to end after its numbers were made. The kit's
- * `dd/mm/yyyy · hh:mm`; unreadable input is the kit's "—".
+ * `dd/mm/yyyy · hh:mm`, with no "(Bangkok time)" after it: the page header's
+ * zone note names the clock once. Unreadable input is the kit's "—".
  */
 export function bangkokDateTime(value: string | null | undefined): string {
   const at = Date.parse(value ?? "");
@@ -106,15 +107,6 @@ export function bangkokDateTime(value: string | null | undefined): string {
     ]),
   );
   return `${parts.day}/${parts.month}/${parts.year} · ${parts.hour}:${parts.minute}`;
-}
-
-/**
- * "01/11/2026 · 21:00": `bangkokDateTime`. The clock is named once, in the
- * page header's "Times in Bangkok time" note, not after each stamp. Unreadable
- * input is only the kit's "—".
- */
-export function bangkokStamp(value: string | null | undefined): string {
-  return bangkokDateTime(value);
 }
 
 /** "2026-10" as a count of months, to step through months. */

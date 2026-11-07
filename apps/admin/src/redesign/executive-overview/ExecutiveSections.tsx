@@ -15,7 +15,7 @@ import {
   CHANGE_WAITING,
   NOT_YET,
   WAITING,
-  bangkokStamp,
+  bangkokDateTime,
   type BrandRow,
   type CardKey,
   type ChartKey,
@@ -758,7 +758,7 @@ export function Risks({
 }) {
   // A time the server does not send, or that is no date, is left out, as the
   // subtitle leaves out its Updated: never "Last checked —.".
-  const checked = bangkokStamp(lastUpdated);
+  const checked = bangkokDateTime(lastUpdated);
   return (
     <section aria-labelledby="exec-risks-title" className={PANEL}>
       <SectionHead

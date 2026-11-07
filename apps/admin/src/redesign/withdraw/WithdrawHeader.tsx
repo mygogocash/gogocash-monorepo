@@ -35,7 +35,7 @@ export function WithdrawLeadHeader({ title, subtitle, sample }: LeadProps) {
         ) : null}
       </div>
       <p className="text-ggc-ink-muted m-0 ml-14">{subtitle}</p>
-      <TimeZoneNote className="ml-14" />
+      <TimeZoneNote clock="viewer" className="ml-14" />
     </div>
   );
 }
@@ -124,7 +124,7 @@ export function WithdrawSubHeader({
           </span>
         ) : null}
       </div>
-      <TimeZoneNote />
+      <TimeZoneNote clock="viewer" />
       <nav
         aria-label={`${title} views`}
         className="border-ggc-line flex flex-wrap gap-6 border-b"

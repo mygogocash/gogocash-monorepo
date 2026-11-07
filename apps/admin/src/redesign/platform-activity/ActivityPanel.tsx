@@ -308,6 +308,8 @@ export default function ActivityPanel({ event, onClose, canViewSlip }: Props) {
       open={open}
       title={title}
       filedAt={event?.occurred_at}
+      // The rows and day headers are on the Bangkok clock; so is this stamp.
+      filedClock="bangkok"
       density="roomy"
       onClose={onClose}
       closeLabel="Close change"

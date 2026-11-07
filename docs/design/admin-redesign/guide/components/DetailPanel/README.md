@@ -11,7 +11,7 @@ The side panel that slides in over a list at 440px to show one record: a header 
 
 - `title`: "Brand · amount", for example "Shopee TH · 1,290.00 THB" (`panel.title`).
 - `status`: the pill text and its colours (`panel.pill`, `panel.pillBg`, `panel.pillFg`). Use only the pairs in `status-language.md`.
-- `filed`: the Filed line, "Filed dd/mm/yyyy · hh:mm" (`panel.sub`).
+- `filed`: the Filed line, "Filed dd/mm/yyyy · hh:mm" (`panel.sub`). In code, `filedAt` prints it on the viewer's own clock, like every list cell. `filedClock="bangkok"` prints it on the Bangkok clock instead, only on a page whose rows are on the Bangkok clock (Platform activity), so the row and its panel show the same time.
 - `close`: the close handler (`panel.close`).
 - `sections`: the body blocks, in order (`panelBlocks`): Progress; Missing conversion details; the action (tick to confirm, only when the admin can act); Partner's answer (only once the partner has answered); Member (name, user ID, email and phone); Partner tracking; Admin notes.
 

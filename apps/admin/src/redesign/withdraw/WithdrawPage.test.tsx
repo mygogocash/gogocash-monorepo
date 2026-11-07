@@ -60,8 +60,15 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
-import { formatDateTimeLine } from "../format";
+// A viewer in Manila (review M1 on #5806): Withdraw's times are on the
+// viewer's clock, so its note must name Manila, never Bangkok time.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE, formatDateTimeLine } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import WithdrawPage from "./WithdrawPage";
 import {
@@ -116,7 +123,8 @@ describe("WithdrawPage: overview", () => {
     h.getWithdrawSummary.mockReturnValue(new Promise(() => {}));
     renderPage();
     expect(screen.getByRole("heading", { name: "Withdrawal requests" }));
-    expect(screen.getAllByText("Times in Bangkok time")).toHaveLength(1);
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     expect(screen.getByRole("status").textContent).toBe("Loading requests…");
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
   });
@@ -550,6 +558,9 @@ describe("WithdrawPage: sub-pages", () => {
       expect.arrayContaining(["h-11", "w-11", "bg-ggc-warning-soft"]),
     );
     expect(screen.getByText("3 to review")).toBeTruthy();
+    // The Pending head carries the one zone note too, on the viewer's clock.
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     expect(screen.getByText("To transfer:")).toBeTruthy();
     expect(screen.getByText("≈ 7,095.00 THB").tagName).toBe("STRONG");
     expect(

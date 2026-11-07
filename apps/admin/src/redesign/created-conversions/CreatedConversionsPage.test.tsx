@@ -20,8 +20,16 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+// A viewer in Manila (review M1 on #5806): the page's times are on the
+// viewer's clock, so its note must name Manila, never Bangkok time.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import CreatedConversionsPage from "./CreatedConversionsPage";
 
 const SAMPLE: ResponseConversion = {
@@ -116,7 +124,8 @@ describe("CreatedConversionsPage boards", () => {
       await screen.findByRole("heading", { name: "Created conversions" }),
     ).toBeTruthy();
     expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
-    expect(screen.getAllByText("Times in Bangkok time")).toHaveLength(1);
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     expect(screen.getByText("Adidas TH - CPS")).toBeTruthy();
     expect(screen.getByText("75.00 THB")).toBeTruthy();
     expect(screen.getByText("84.00 THB")).toBeTruthy();

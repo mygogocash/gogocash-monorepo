@@ -221,23 +221,24 @@ describe("activityModel", () => {
 });
 
 describe("eventTimeLabel (one date per day header)", () => {
-  it("prints the Bangkok time of day only, never the date, in any viewer zone", () => {
-    const saved = process.env.TZ;
-    try {
-      for (const zone of ["UTC", "Asia/Bangkok", "America/Los_Angeles"]) {
-        process.env.TZ = zone;
-        expect([
-          zone,
-          eventTimeLabel({
-            ...FIXTURE_FEE,
-            occurred_at: "2026-11-01T14:05:09.000Z",
-          }),
-        ]).toEqual([zone, "21:05"]);
-      }
-    } finally {
-      if (saved === undefined) delete process.env.TZ;
-      else process.env.TZ = saved;
-    }
+  // The Bangkok formatter is built once, when the module loads, so setting
+  // TZ inside a test would not reach it. The viewer zones are the three-zone
+  // runs (UTC in CI, Asia/Bangkok, America/Los_Angeles): under UTC and Los
+  // Angeles a viewer-clock label reads 14:05 or 07:05, never 21:05.
+  it("prints the Bangkok time of day only, never the date", () => {
+    expect(
+      eventTimeLabel({
+        ...FIXTURE_FEE,
+        occurred_at: "2026-11-01T14:05:09.000Z",
+      }),
+    ).toBe("21:05");
+    // 23:30 UTC is 06:30 on the next Bangkok day, the day header it sits under.
+    expect(
+      eventTimeLabel({
+        ...FIXTURE_FEE,
+        occurred_at: "2026-10-31T23:30:00.000Z",
+      }),
+    ).toBe("06:30");
   });
 
   it("prints one dash for an unreadable time", () => {

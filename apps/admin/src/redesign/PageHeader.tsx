@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { TIME_ZONE_NOTE } from "./format";
+import { timeZoneNoteText, type TimeClock } from "./format";
 import { FrameIcon, type FrameIconName } from "./frame/frameIcons";
 
 export type PageHeaderTab = {
@@ -47,15 +47,31 @@ type Props = {
   /** The page's view tabs; omit for a page without views. */
   tabs?: readonly PageHeaderTab[];
   tabsLabel?: string;
-  /** Adds the one "Times in Bangkok time" line, on a page that shows times. */
-  timeZoneNote?: boolean;
+  /**
+   * Adds the one zone note under the subtitle, on a page that shows times,
+   * set to the clock those times are printed on: `"viewer"` for the kit's
+   * list cells (`DateTimeCell`, `formatDateTimeLine`), `"bangkok"` when every
+   * time on the page is on the Bangkok clock. The line then names that clock
+   * for each viewer (`timeZoneNoteText`).
+   */
+  timeZoneNote?: TimeClock;
 };
 
-/** The zone note's line, for a header that is not `PageHeader`. */
-export function TimeZoneNote({ className = "" }: { className?: string }) {
+/**
+ * The zone note's line, for a header that is not `PageHeader` (Withdraw's
+ * heads): "Times in Bangkok time", or the viewer's own zone when the page's
+ * cells are on a viewer clock that is not Bangkok's.
+ */
+export function TimeZoneNote({
+  clock,
+  className = "",
+}: {
+  clock: TimeClock;
+  className?: string;
+}) {
   return (
     <p className={`text-ggc-caption text-ggc-ink-faint m-0 ${className}`}>
-      {TIME_ZONE_NOTE}
+      {timeZoneNoteText(clock)}
     </p>
   );
 }
@@ -79,7 +95,7 @@ export default function PageHeader({
   pills,
   tabs,
   tabsLabel,
-  timeZoneNote = false,
+  timeZoneNote,
 }: Props) {
   const chip = badge ?? (sample ? "Sample data" : undefined);
   const hasTabs = Boolean(tabs && tabs.length > 0);
@@ -114,7 +130,7 @@ export default function PageHeader({
           {subtitle ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0">{subtitle}</p>
           ) : null}
-          {timeZoneNote ? <TimeZoneNote /> : null}
+          {timeZoneNote ? <TimeZoneNote clock={timeZoneNote} /> : null}
         </div>
         {actions ? (
           <div className="ml-auto flex flex-wrap items-center gap-2">

@@ -77,6 +77,14 @@ vi.mock("@/utils/helper", () => ({
   pathImage: (src: string) => `/media/${src}`,
 }));
 
+// A viewer in Manila (review M1 on #5806): every time on this page is on the
+// Bangkok clock, so its note says Bangkok time for this viewer too.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import PlatformActivityPage, {
   PERSONAL_DATA_TAB_PERMISSION,
 } from "./PlatformActivityPage";
@@ -150,7 +158,8 @@ describe("PlatformActivityPage: drawn states", () => {
     );
     // One zone note in the header; a row carries its time of day only, since
     // the day header above it already names the date.
-    expect(screen.getAllByText("Times in Bangkok time")).toHaveLength(1);
+    expect(screen.getAllByText(BANGKOK_TIME_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(MANILA_NOTE)).toBeNull();
     const rows = screen.getAllByRole("button", { name: /^Open / });
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
@@ -175,6 +184,19 @@ describe("PlatformActivityPage: drawn states", () => {
     expect(
       within(panel).getByRole("button", { name: "Close change" }),
     ).toBeTruthy();
+  });
+
+  it("1B the opened panel's Filed stamp is on the row's Bangkok clock, in every viewer zone (review M2 on #5806)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const row = await screen.findByRole("button", {
+      name: /Open Fee rate changed/i,
+    });
+    // Occurred 10:15 UTC on 28/10: 17:15 in Bangkok, under the Bangkok day.
+    expect(row.textContent).toContain("17:15");
+    await user.click(row);
+    const panel = screen.getByRole("dialog", { name: "Fee rate changed" });
+    expect(within(panel).getByText("Filed 28/10/2026 · 17:15")).toBeTruthy();
   });
 
   it("1C Loading", () => {

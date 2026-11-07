@@ -12,9 +12,9 @@ type Props = {
    */
   variant?: "cell" | "line" | "stack";
   /**
-   * The time to the second. Off by default: a list shows hh:mm. Only a page
-   * that needs it (an audit row) turns it on, and then on every row of that
-   * page.
+   * The time to the second, in every form. Off by default: a list shows
+   * hh:mm. Only a page that needs it (an audit row) turns it on, and then on
+   * every row of that page.
    */
   seconds?: boolean;
 };
@@ -29,7 +29,11 @@ export default function DateTimeCell({
   seconds = false,
 }: Props) {
   if (variant === "line") {
-    return <span className="tabular-nums">{formatDateTimeLine(value)}</span>;
+    return (
+      <span className="tabular-nums">
+        {formatDateTimeLine(value, { seconds })}
+      </span>
+    );
   }
   if (variant === "stack") {
     const { date, time } = formatDateTimeParts(value, { seconds });

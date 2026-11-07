@@ -69,6 +69,14 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+// A viewer in Manila (review M1 on #5806): every time on this page is on the
+// Bangkok clock, so its note says Bangkok time for this viewer too.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import ExecutiveOverview from "./ExecutiveOverview";
 
 function newClient() {
@@ -176,7 +184,8 @@ describe("ExecutiveOverview", () => {
     ).toBeTruthy();
     // Made at 02:30 UTC: 09:30 in Bangkok, the clock the window's days are on.
     expect(document.body.textContent).toContain("Updated 15/10/2026 · 09:30.");
-    expect(screen.getAllByText("Times in Bangkok time")).toHaveLength(1);
+    expect(screen.getAllByText(BANGKOK_TIME_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(MANILA_NOTE)).toBeNull();
     expect(document.body.textContent).not.toContain("(Bangkok time)");
 
     expect(cardText("Sales through GoGoCash")).toContain(
