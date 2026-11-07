@@ -54,13 +54,8 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
-import {
-  cardHeadings,
-  cardNamed,
-  cardParts,
-  stubPhoneWidth,
-  unstubPhoneWidth,
-} from "../testing/stackedCards";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import GivenRewards from "./GivenRewards";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";

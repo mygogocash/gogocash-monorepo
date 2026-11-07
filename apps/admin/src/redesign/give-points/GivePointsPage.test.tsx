@@ -82,7 +82,7 @@ vi.mock("@/lib/api/adminV2MembersQuestApi", () => ({
 import { lookupMember } from "@/lib/api/adminV2SharedApi";
 
 import { formatDateTimeLine } from "../format";
-import { stubPhoneWidth, unstubPhoneWidth } from "../testing/stackedCards";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import GivePointsPage from "./GivePointsPage";
 
 const lookup = vi.mocked(lookupMember);

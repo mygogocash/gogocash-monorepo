@@ -12,13 +12,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  cardHeadings,
-  cardNamed,
-  cardParts,
-  stubPhoneWidth,
-  unstubPhoneWidth,
-} from "../testing/stackedCards";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import MissingConversionsRoute from "./MissingConversionsPage";
 
 const api = vi.hoisted(() => ({

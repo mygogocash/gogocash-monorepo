@@ -22,13 +22,17 @@ How a page adopts it:
      the titles that repeat.
    - `headingLevel: 2` when no h2 sits between the page's h1 and the list; the
      default 3 sits under the list's h2 title.
-2. Test at 390 px with `redesign/testing/stackedCards.ts`: `stubPhoneWidth`,
-   then `cardParts(card)` reads each part from its own slot (the heading and
-   its level, the status beside it, the facts in order, More details, the
-   "Actions for" group). Never find an action, a status or a fact with
-   `within(card).getBy...`: the kit draws every column the card does not name
-   under the closed More details with the same header, so such a test stays
-   green when a part drops out of its slot. At 1280 px: the table and no cards.
+2. Test at 390 px. Set the width with `redesign/testing/narrowViewport.ts`
+   (`stubPhoneWidth` restores only `matchMedia`; `stubViewportWidth` can also
+   resize a mounted page). Read each part from its own slot with
+   `redesign/testing/stackedCard.ts`: `stackedCard(list, title)` (status,
+   actions and facts by column key, and the heading nests under the list's
+   title) or `cardParts(card)` (the heading and its level, the status beside
+   it, the facts in order, More details, the "Actions for" group). Never find
+   an action, a status or a fact with `within(card).getBy...`: the kit draws
+   every column the card does not name under the closed More details with the
+   same header, so such a test stays green when a part drops out of its slot.
+   At 1280 px: the table and no cards.
 3. Add `stacked: "<list name>"` to the page's entry in
    `e2e/width-harness/routes.ts` when the mock draws rows on load. The harness
    then checks cards below 768 px and the table from it.
@@ -77,7 +81,7 @@ Left as they were, with the reason (pinned in
   (`referral-payouts/BonusPanel.tsx`): a three-column table in a panel, which
   S10 turns into a full-screen sheet; not a queue.
 
-## Members (#5758)
+## Members (#5758, merged)
 
 `admin-users`, `credit-score`, `gogopass`, `member` (benefits, conversions,
 freeze, login, profile, referral receipt, referrals, repair inviter, scoring,

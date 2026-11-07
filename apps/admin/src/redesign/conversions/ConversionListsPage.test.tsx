@@ -116,13 +116,8 @@ vi.mock("./conversionListModel", async (importOriginal) => {
   };
 });
 
-import {
-  cardHeadings,
-  cardNamed,
-  cardParts,
-  stubPhoneWidth,
-  unstubPhoneWidth,
-} from "../testing/stackedCards";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import ConversionListsPage from "./ConversionListsPage";
 
 const MEMBER_A = "66f1c2a9e4b07d3a1c5e8f20";

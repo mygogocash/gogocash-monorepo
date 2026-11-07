@@ -58,13 +58,8 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import {
-  cardHeadings,
-  cardNamed,
-  cardParts,
-  stubPhoneWidth,
-  unstubPhoneWidth,
-} from "../testing/stackedCards";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import CommissionPage from "./CommissionPage";
 
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";

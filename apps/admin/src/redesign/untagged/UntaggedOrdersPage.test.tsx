@@ -24,13 +24,8 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => api.permissions,
 }));
 
-import {
-  cardHeadings,
-  cardNamed,
-  cardParts,
-  stubPhoneWidth,
-  unstubPhoneWidth,
-} from "../testing/stackedCards";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import UntaggedOrdersPage from "./UntaggedOrdersPage";
 
 const SAMPLE: UntaggedOrdersReport = {

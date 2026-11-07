@@ -20,13 +20,8 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
-import {
-  cardHeadings,
-  cardNamed,
-  cardParts,
-  stubPhoneWidth,
-  unstubPhoneWidth,
-} from "../testing/stackedCards";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import CreatedConversionsPage from "./CreatedConversionsPage";
 
 const SAMPLE: ResponseConversion = {

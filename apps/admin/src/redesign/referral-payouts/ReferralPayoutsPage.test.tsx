@@ -91,13 +91,8 @@ vi.mock("next/link", () => ({
 }));
 
 import { periodOf } from "./referralPayoutsModel";
-import {
-  cardHeadings,
-  cardNamed,
-  cardParts,
-  stubPhoneWidth,
-  unstubPhoneWidth,
-} from "../testing/stackedCards";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import ReferralPayoutsPage from "./ReferralPayoutsPage";
 
 const INVITER = "64f2a1c9e3b07d5a1c2e9f40";

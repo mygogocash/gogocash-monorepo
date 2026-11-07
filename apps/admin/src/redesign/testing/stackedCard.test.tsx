@@ -7,13 +7,8 @@ import DataTable, {
   type DataTableColumn,
   type DataTableStacked,
 } from "../ui/DataTable";
-import {
-  cardHeadings,
-  cardNamed,
-  cardParts,
-  stubPhoneWidth,
-  unstubPhoneWidth,
-} from "./stackedCards";
+import { stubPhoneWidth, unstubPhoneWidth } from "./narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "./stackedCard";
 
 type Row = { id: string; status: string; a: string; b: string; c: string };
 
@@ -75,7 +70,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("stackedCards: the phone width stub (#5707 S12)", () => {
+describe("stackedCard: the phone width stub (#5707 S12)", () => {
   it("answers the kit's min-width query from the width, and reads any other query as no match", () => {
     stubPhoneWidth(390);
     expect(window.matchMedia("(min-width: 768px)").matches).toBe(false);
@@ -106,7 +101,7 @@ describe("stackedCards: the phone width stub (#5707 S12)", () => {
   });
 });
 
-describe("stackedCards: cardParts reads each part from its own slot (#5707 S12)", () => {
+describe("stackedCard: cardParts reads each part from its own slot (#5707 S12)", () => {
   it("reads the heading and its level, the status beside it, the facts in order, More details and the action group", () => {
     stubPhoneWidth(390);
     const { container } = renderList({
@@ -146,6 +141,35 @@ describe("stackedCards: cardParts reads each part from its own slot (#5707 S12)"
     // The trap the helper exists for: the words are still in the card.
     expect(card.textContent).toContain("Pending");
     expect(card.textContent).toContain("Open r1");
+  });
+
+  it("action() finds a control only inside the Actions for group, never one under More details", () => {
+    stubPhoneWidth(390);
+    const { container } = render(
+      <DataTable
+        title="Things"
+        columns={[
+          ...COLUMNS,
+          {
+            key: "edit",
+            header: "Edit",
+            width: W,
+            cell: (row) => <button type="button">{`Edit ${row.id}`}</button>,
+          },
+        ]}
+        rows={ROWS}
+        rowKey={(row) => row.id}
+        stacked={{
+          title: (row) => `Thing ${row.id}`,
+          facts: ["a", "b"],
+          action: "action",
+        }}
+      />,
+    );
+    const parts = cardParts(cardNamed(container, "Things", "Thing r1"));
+    expect(parts.action("Open r1").textContent).toBe("Open r1");
+    expect(parts.more).toContain("Edit");
+    expect(() => parts.action("Edit r1")).toThrow();
   });
 
   it("cardNamed throws for a heading no card has", () => {
