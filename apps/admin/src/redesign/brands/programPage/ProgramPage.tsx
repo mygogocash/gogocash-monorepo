@@ -149,7 +149,7 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
   if (offerQuery.isError || !offer) {
     return (
       <StateBox
-        icon="crossCircle"
+        icon="warning"
         title="This program could not be loaded"
         alert
         action={

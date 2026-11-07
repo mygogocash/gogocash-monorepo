@@ -26,6 +26,18 @@ function same(left: unknown, right: unknown): boolean {
   return String(left) === String(right);
 }
 
+// A dotted key reads into embedded documents, as Mongo does (#5185 review
+// round 1: the release's write guard pins `raw.original_conversion_status`).
+function valueAt(doc: Doc, key: string): unknown {
+  return key
+    .split('.')
+    .reduce<unknown>(
+      (node, part) =>
+        node && typeof node === 'object' ? (node as Doc)[part] : undefined,
+      doc,
+    );
+}
+
 function matches(doc: Doc, filter: Doc): boolean {
   return Object.entries(filter).every(([key, condition]) => {
     if (key === '$and') {
@@ -34,7 +46,7 @@ function matches(doc: Doc, filter: Doc): boolean {
     if (key === '$or') {
       return (condition as Doc[]).some((part) => matches(doc, part));
     }
-    const value = doc[key];
+    const value = valueAt(doc, key);
     if (
       condition &&
       typeof condition === 'object' &&
@@ -43,6 +55,12 @@ function matches(doc: Doc, filter: Doc): boolean {
     ) {
       return Object.entries(condition as Doc).every(([operator, operand]) => {
         if (operator === '$exists') return (value !== undefined) === operand;
+        // Mongo's `$ne` also matches a document without the field.
+        if (operator === '$ne') {
+          return operand === null
+            ? value !== undefined && value !== null
+            : value === undefined || !same(value, operand);
+        }
         if (operator === '$in') {
           return (operand as unknown[]).some((option) =>
             option === null

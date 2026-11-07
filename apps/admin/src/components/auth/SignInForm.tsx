@@ -117,7 +117,9 @@ export default function SignInForm() {
     }
   };
   return (
-    <div className="flex w-full flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
+    // The page's one main landmark: sign in sits outside the frame, whose
+    // <main> every other page shares (#5708, the agent contract).
+    <main className="flex w-full flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center pt-6 sm:pt-8">
         <div className="w-full text-center">
           <div className="mb-6 flex justify-center sm:mb-8">
@@ -254,6 +256,6 @@ export default function SignInForm() {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

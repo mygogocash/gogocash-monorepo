@@ -6,6 +6,7 @@ import type {
 } from "@/types/adminModules";
 
 import { EMPTY_VALUE, formatDateTimeParts } from "../format";
+import { FrameIcon } from "../frame/frameIcons";
 import { bonusWords } from "../referral-payouts/referralPayoutsModel";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import IdCopy from "../ui/IdCopy";
@@ -136,9 +137,11 @@ export default function MemberReferralReceipt({
               under it are the h3. */}
           <h3 className="text-ggc-card-title text-ggc-ink m-0 flex flex-wrap items-center gap-2 font-bold">
             <span>{inviter.name || EMPTY_VALUE}</span>
-            <span aria-hidden="true" className="text-ggc-ink-faint">
-              →
-            </span>
+            <FrameIcon
+              name="chevronRight"
+              size={16}
+              className="text-ggc-ink-faint"
+            />
             <span className="sr-only">invited</span>
             <span>{friend.name || EMPTY_VALUE}</span>
           </h3>

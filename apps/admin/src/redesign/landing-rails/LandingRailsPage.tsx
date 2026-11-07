@@ -297,10 +297,7 @@ export default function LandingRailsPage() {
                         {item.seeAll}
                       </span>
                     </div>
-                    <div
-                      className="flex items-center gap-1"
-                      aria-label={`${item.brandCount} brands`}
-                    >
+                    <div className="flex items-center gap-1">
                       {previewIds.map((offerId) => {
                         const offer = offerById.get(offerId);
                         const logoPath = offer

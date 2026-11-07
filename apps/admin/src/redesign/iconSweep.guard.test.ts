@@ -69,14 +69,9 @@ const BOARD_HEADER_ICONS: Readonly<Record<string, BoardHeader>> = {
   // rewards") draws coins.
   "Rewards and compensation": { icon: "gift", board: "Rewards.dc.html" },
   // Dashboard.dc.html (tab 7) draws a bar chart with centred bars (x 5, 12,
-  // 19), not `chart` (x 5, 11, 17, the menu's drawing on tabs 1 and 9). The
-  // header keeps `chart`, the picture its menu line shows, until founder
-  // design question 3 on #5744 picks one drawing for both.
-  "Platform dashboard": {
-    icon: "chart",
-    board: "Dashboard.dc.html",
-    variant: "M5 20V11M12 20V5M19 20v-6M3 20h18",
-  },
+  // 19). Founder decision of 7 Nov 2026 (#5739 I2): that drawing is `chart`
+  // everywhere, the menu line too.
+  "Platform dashboard": { icon: "chart", board: "Dashboard.dc.html" },
   // Brands.dc.html (tab 6): the shop front, and the plus on Create brand.
   Brands: { icon: "store", board: "Brands.dc.html" },
   "Create brand": { icon: "plus", board: "Brands.dc.html" },
@@ -122,12 +117,21 @@ const ICON_GLYPHS = /[←↑↓✓✔✕✖✗✘]/gu;
 
 /** The text marks a card or board itself draws as characters, by file. */
 const CARD_TEXT_MARKS: Readonly<Record<string, string>> = {
-  // The ProgressSteps card (and the Missing board's steps): ✓ done and ✕
-  // failed in the step dot; NumberedSteps reuses the ✓.
-  "ui/ProgressSteps.tsx": "✓✕",
-  // MemberC.dc.html: the default bank account's "✓ Default" pill.
-  "member/MemberWithdrawalsPage.tsx": "✓",
+  // None since #5739 I2: the step dots and the "Default" pill draw FrameIcon
+  // `check` and `close` (founder decision of 7 Nov 2026).
 };
+
+/** Files whose lone "→" is a data separator the server sends, not a label. */
+const ARROW_SEPARATOR_FILES = new Set(["refresh/refreshModel.ts"]);
+
+/**
+ * A forward arrow typed as the last thing a label says ("Open membership
+ * admin →") or alone between two names. `A → B` inside a sentence stays: it
+ * reads as the word "to".
+ */
+function typedForwardArrow(text: string): boolean {
+  return /(^|\s)→\s*$/u.test(text);
+}
 
 type Node = {
   type: string;
@@ -558,6 +562,55 @@ describe("icon sweep of src/redesign (#5739 I1)", () => {
     // Equal both ways: a new glyph fails, and so does a mark the list keeps
     // after its card stops drawing it.
     expect(drawn).toEqual(allowed);
+  });
+
+  it("given the forward-arrow reading > then it flags a trailing or lone arrow and passes one inside a sentence", () => {
+    expect(typedForwardArrow("Open membership admin →")).toBe(true);
+    expect(typedForwardArrow("→")).toBe(true);
+    expect(typedForwardArrow("  →  ")).toBe(true);
+    expect(typedForwardArrow("Before → after")).toBe(false);
+    expect(typedForwardArrow("pending→approved")).toBe(false);
+  });
+
+  it("given text in a redesign source file > then no forward arrow ends a label or stands alone", () => {
+    const found: string[] = [];
+    const sources = [
+      ...SCANNED.map(({ file, ast }) => ({ file, ast })),
+      ...sourceFiles(REDESIGN, ".ts").map((path) => ({
+        file: relative(REDESIGN, path),
+        ast: parse(readFileSync(path, "utf8"), {
+          loc: true,
+          range: true,
+          sourceType: "module",
+          ecmaVersion: "latest",
+        }) as unknown as Node,
+      })),
+    ];
+    for (const { file, ast } of sources) {
+      walk(ast, (n) => {
+        if (n.type === "TemplateLiteral") {
+          // Only the tail: "A → ${b}" is a sentence, "${a} →" is a label.
+          const quasis = n.quasis as Node[];
+          const tail = (quasis[quasis.length - 1].value as { cooked: string })
+            .cooked;
+          if (typedForwardArrow(tail)) found.push(`${file}:${lineOf(n)}`);
+          return;
+        }
+        const text =
+          n.type === "JSXText" ||
+          (n.type === "Literal" && typeof n.value === "string")
+            ? (n.value as string)
+            : null;
+        if (
+          text !== null &&
+          !ARROW_SEPARATOR_FILES.has(file) &&
+          typedForwardArrow(text)
+        ) {
+          found.push(`${file}:${lineOf(n)} ${JSON.stringify(text.trim())}`);
+        }
+      });
+    }
+    expect(found).toEqual([]);
   });
 
   it("given docs/design/icon-names.md > then every admin name it lists is a FrameIcon name", () => {
