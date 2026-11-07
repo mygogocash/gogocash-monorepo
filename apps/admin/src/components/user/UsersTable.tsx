@@ -383,6 +383,7 @@ export default function UsersTable() {
           </SortByDropdown>
           <SearchBar
             tone={tone}
+            aria-label={framed ? "Search users" : undefined}
             placeholder="Search by email, user ID, or phone"
             value={query.search}
             onChange={(e) => handleSearch(e.target.value)}

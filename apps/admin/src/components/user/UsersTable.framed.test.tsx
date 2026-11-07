@@ -140,6 +140,12 @@ describe("UsersTable inside the redesigned frame", () => {
     expect(screen.getByText("test@example.com")).toBeTruthy();
   });
 
+  it("names the search field", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
+    await renderTable();
+    expect(screen.getByRole("textbox", { name: "Search users" })).toBeTruthy();
+  });
+
   it("titles the list one level under the page H1", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
     await renderTable();
@@ -163,6 +169,7 @@ describe("UsersTable with the frame off", () => {
     );
     expect(table.querySelector("th")?.className).toContain("px-6 py-3");
     expect(table.parentElement?.getAttribute("role")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Search users" })).toBeNull();
     expect(
       screen.getByRole("heading", { level: 3, name: "GoGoCash Users" }),
     ).toBeTruthy();
