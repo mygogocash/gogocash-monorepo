@@ -9,6 +9,7 @@ import {
 import { test } from "./fixtures";
 import {
   controlsOutsideViewport,
+  measureCardTargets,
   measurePageWidth,
   type WidthProblem,
 } from "./measure";
@@ -25,7 +26,7 @@ import {
 
 /**
  * The admin redesign width harness (#5705 S8). Every built redesign route, on
- * the MOCK admin with NEXT_PUBLIC_ADMIN_DESIGN_MIX=all, at 390, 768, 1024 and
+ * the MOCK admin with NEXT_PUBLIC_ADMIN_DESIGN_MIX=all, at 360, 390, 768, 1024 and
  * 1280 px in light and dark (one Playwright project per width and theme, see
  * playwright.width.config.ts). Each test first checks that the page drew what
  * it claims, and stops when it did not: the HTTP status, no redirect, the
@@ -113,6 +114,15 @@ async function checkStacked(page: Page, name: string): Promise<void> {
       `the ${name} list is not also ${phone ? "a table" : "cards"}`,
     )
     .toHaveCount(0);
+  // Below 768 px the cards' controls are phone touch targets (#5707).
+  if (phone) {
+    expect
+      .soft(
+        words(await page.evaluate(measureCardTargets)),
+        `every control on the ${name} cards is 44px and no pill in an action group is stretched`,
+      )
+      .toEqual([]);
+  }
 }
 
 async function checkPanel(

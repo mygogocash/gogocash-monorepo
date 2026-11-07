@@ -13,7 +13,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import MissingConversionsRoute from "./MissingConversionsPage";
 
 const api = vi.hoisted(() => ({

@@ -20,7 +20,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 import type { DataAdminUsers, RoleDef } from "@/types/api";
 import {
   SEA_ADMIN_REGION,
@@ -2208,6 +2208,11 @@ describe("AdminUsersPage below 768px (#5707 S12)", () => {
     expect(
       within(card.fact("role")).getByLabelText("Role for mali.t"),
     ).toBeTruthy();
+    // ...and a 44px touch target on the card (#5707 follow-up: a select among
+    // a card's facts is lifted like the action-group selects).
+    const role = within(card.fact("role")).getByLabelText("Role for mali.t");
+    expect(role.tagName).toBe("SELECT");
+    expect(card.fact("role").classList).toContain("[&_select]:min-h-11");
 
     await user.click(
       within(card.actions()).getByRole("button", { name: "More for mali.t" }),

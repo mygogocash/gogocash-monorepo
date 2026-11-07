@@ -35,10 +35,15 @@ type Props = {
   labelWidth?: 128 | 140 | 170;
 };
 
+/**
+ * The label stacks over the value below 400px, where a 170px label left a
+ * value about 98px wide at 360px (#5707); from 400px the label column is the
+ * chosen width.
+ */
 const ROW_COLUMNS = {
-  128: "grid-cols-[128px_minmax(0,1fr)]",
-  140: "grid-cols-[140px_minmax(0,1fr)]",
-  170: "grid-cols-[170px_minmax(0,1fr)]",
+  128: "grid-cols-1 min-[400px]:grid-cols-[128px_minmax(0,1fr)]",
+  140: "grid-cols-1 min-[400px]:grid-cols-[140px_minmax(0,1fr)]",
+  170: "grid-cols-1 min-[400px]:grid-cols-[170px_minmax(0,1fr)]",
 };
 
 const VALUE_TONE = {
@@ -63,7 +68,7 @@ function Row({
       className={`grid min-h-8 items-center gap-2 ${ROW_COLUMNS[labelWidth]}`}
     >
       <dt className="text-ggc-body text-ggc-ink-muted">{item.label}</dt>
-      <dd className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)_28px] items-center gap-2">
+      <dd className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)_28px] items-center gap-2 max-md:grid-cols-[minmax(0,1fr)_44px]">
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           {hasValue ? <span className={valueText}>{item.value}</span> : null}
           {item.pill ? <StatusPill status={item.pill} /> : null}
@@ -82,7 +87,7 @@ function Row({
 
 /**
  * The KeyValueList card: one record's facts in a bordered block, label left,
- * value right, the copy button in its own 28px column. Groups after the first
+ * value right, the copy button in its own 28px column (44px below 768px). Groups after the first
  * start with a hairline; from about 632px the rows flow into two columns.
  */
 export default function KeyValueList({

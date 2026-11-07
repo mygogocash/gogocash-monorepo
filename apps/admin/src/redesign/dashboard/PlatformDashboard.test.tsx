@@ -21,7 +21,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { cardParts } from "@/redesign/testing/stackedCard";
+import { cardParts } from "@/redesign/testing/stackedCards";
 import type { AdminV2DashboardInsightsAnswer } from "@/lib/api/adminV2MoneyHomeApi";
 import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 import { roleCan } from "@/lib/rbac/roleStore";

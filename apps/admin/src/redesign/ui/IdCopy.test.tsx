@@ -52,6 +52,39 @@ describe("redesign IdCopy", () => {
     expect(button.className).toContain("-my-1");
   });
 
+  it("given a phone below 768px > then both copy buttons are 44px touch targets, and from 768px they keep the 24px and 28px look", () => {
+    for (const [size, desktop] of [
+      ["id", "h-6 w-6"],
+      ["id-body", "h-7 w-7"],
+    ] as const) {
+      const { unmount } = render(
+        <IdCopy id="AGD-90031275" copyLabel="Copy order ID" size={size} />,
+      );
+      const classes = screen
+        .getByRole("button", { name: "Copy order ID" })
+        .className.split(/\s+/);
+      // The 44px comes from the phone variant only (#5707): nothing is added
+      // without `max-md:`, so the desktop box is the one it always was.
+      expect(classes).toEqual(
+        expect.arrayContaining([
+          "max-md:min-h-11",
+          "max-md:min-w-11",
+          ...desktop.split(" "),
+        ]),
+      );
+      expect(classes).not.toContain("min-h-11");
+      expect(classes).not.toContain("min-w-11");
+      unmount();
+    }
+  });
+
+  it("given the table size on a phone > then the button's pull-up margin is off, so the 44px box does not sit on the next line", () => {
+    render(<IdCopy id="AGD-90031275" copyLabel="Copy order ID" />);
+    expect(
+      screen.getByRole("button", { name: "Copy order ID" }).className,
+    ).toContain("max-md:my-0");
+  });
+
   it("given the body size > then 14px mono that wraps, and a 28px button", () => {
     render(
       <IdCopy id="AGD-90031275" copyLabel="Copy order ID" size="id-body" />,

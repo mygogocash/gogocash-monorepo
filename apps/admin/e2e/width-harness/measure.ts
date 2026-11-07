@@ -136,3 +136,62 @@ export function controlsOutsideViewport(scope: string | null): WidthProblem[] {
   }
   return problems;
 }
+
+/**
+ * Phone touch targets on a page's stacked cards (#5707 S12 follow-up): every
+ * copy button, every select and every control in an "Actions for" group is at
+ * least 44px each way, and nothing in an action group that is not a button or
+ * a link (a status pill such as Roles' "Built in") grows to fill the line.
+ * Hidden or inert controls are left out; a control under a closed More
+ * details has no box and is skipped with them.
+ */
+export function measureCardTargets(): WidthProblem[] {
+  const MIN = 44;
+  const problems: WidthProblem[] = [];
+  const name = (el: Element): string => {
+    const label = (el.getAttribute("aria-label") ?? "").trim();
+    const text = label || (el.textContent ?? "").replace(/\s+/g, " ").trim();
+    return `${el.tagName.toLowerCase()} "${text.slice(0, 48)}"`;
+  };
+  const cards = Array.from(document.querySelectorAll("ul > li[data-row-key]"));
+  for (const card of cards) {
+    const targets = Array.from(
+      card.querySelectorAll(
+        'button[aria-label^="Copy"], select, [role="group"][aria-label^="Actions for"] :is(a[href], button, select)',
+      ),
+    );
+    for (const el of targets) {
+      if (
+        !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+      ) {
+        continue;
+      }
+      if (el.closest("[inert]")) continue;
+      const box = el.getBoundingClientRect();
+      if (box.width < 2 || box.height < 2) continue;
+      if (box.height < MIN - 0.5 || box.width < MIN - 0.5) {
+        problems.push({
+          what: `${name(el)} is ${Math.round(box.width)} by ${Math.round(box.height)}px, under ${MIN}`,
+          left: Math.round(box.left),
+          right: Math.round(box.right),
+        });
+      }
+    }
+    for (const group of Array.from(
+      card.querySelectorAll('[role="group"][aria-label^="Actions for"]'),
+    )) {
+      for (const child of Array.from(group.children)) {
+        if (child.matches("a[href], button")) continue;
+        if (getComputedStyle(child).flexGrow !== "0") {
+          const box = child.getBoundingClientRect();
+          problems.push({
+            what: `${name(child)} in an action group grows to fill the line`,
+            left: Math.round(box.left),
+            right: Math.round(box.right),
+          });
+        }
+      }
+    }
+  }
+  return problems;
+}

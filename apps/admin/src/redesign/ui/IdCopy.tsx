@@ -16,7 +16,8 @@ type CopyButtonProps = {
   label: string;
   /**
    * 24 is the table size (`margin: -4px 0`, so a 16px ID line stays 16px);
-   * 28 is the detail-list size at the row end.
+   * 28 is the detail-list size at the row end. Below 768px both are 44px
+   * touch targets (#5707); from 768px the look is unchanged.
    */
   size?: 24 | 28;
   /**
@@ -67,7 +68,9 @@ export function CopyButton({
   const look = withText
     ? // control-ok: the guide's 32px small button.
       "h-8 gap-1.5 rounded-ggc-md border border-ggc-line bg-ggc-surface-raised px-3 text-ggc-control-sm text-ggc-ink"
-    : `rounded-ggc-sm border-0 bg-transparent p-0 text-ggc-ink-muted ${size === 24 ? "-my-1 h-6 w-6" : "h-7 w-7"}`;
+    : `rounded-ggc-sm border-0 bg-transparent p-0 text-ggc-ink-muted ${
+        size === 24 ? "-my-1 h-6 w-6 max-md:my-0" : "h-7 w-7"
+      } max-md:min-h-11 max-md:min-w-11`;
   return (
     <>
       <button
