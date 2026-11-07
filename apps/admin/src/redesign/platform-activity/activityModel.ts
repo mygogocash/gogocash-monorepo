@@ -321,6 +321,15 @@ export function isReadEvent(event: AdminV2ActivityEvent): boolean {
   return event.access_kind === "read";
 }
 
+/**
+ * #5706 S17: "via browser agent" on a read the admin's in-page WebMCP agent
+ * made (the API stores `via: "webmcp"`); null on a page's read, on a change,
+ * and on any value this page does not know.
+ */
+export function viaLabel(event: AdminV2ActivityEvent): string | null {
+  return event.via === "webmcp" ? "via browser agent" : null;
+}
+
 export function isTopBrandsSaved(event: AdminV2ActivityEvent): boolean {
   return event.action === "top_brands.saved";
 }
