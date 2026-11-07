@@ -442,6 +442,8 @@ export default function CouponsPage() {
             status: "status",
             facts: ["brand", "discount", "valid"],
             action: "actions",
+            // The page's h1 is the only heading above the list.
+            headingLevel: 2,
           }}
           pager={{
             page: pageSafe,

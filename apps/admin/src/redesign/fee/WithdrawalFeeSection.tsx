@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { COMMON_CURRENCIES } from "@/data/feeRegionPresets";
 import apiClient from "@/lib/api";
@@ -124,6 +124,8 @@ function WithdrawalView({ fee }: { fee: FeeStructure }) {
         minWidth={560}
         stacked={{
           title: (row) => countryName(row.countryCode),
+          // The country cell is the card's name: no More details for it.
+          titleColumn: "country",
           facts: ["currency", "fee", "minimum"],
         }}
       />
@@ -153,11 +155,6 @@ function currencyOptions(...current: string[]): FormFieldOption[] {
   return [...codes].map((code) => ({ value: code, label: code }));
 }
 
-/** A row's name in labels: the country, or "the new row" before one is picked. */
-function nameOf(row: CountryDraft): string {
-  return row.countryCode ? countryName(row.countryCode) : "the new row";
-}
-
 /** Invalid only once something is typed; an empty field shows its rule in the plain look. */
 function look(text: string, error: string | undefined) {
   return error && text.trim() !== "" ? "invalid" : "default";
@@ -172,6 +169,12 @@ function WithdrawalEditor({ fee, onCancel, onSaved }: Props) {
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const lastAdded = useRef<string | null>(null);
+  // The new row's country takes focus once, on the render that adds it. The
+  // table remounts as cards when the window crosses 768px (#5707 S12), and
+  // autoFocus would take focus again from the field that had it.
+  useEffect(() => {
+    lastAdded.current = null;
+  }, [draft.countries]);
 
   const errors = useMemo(() => validateWithdrawal(draft), [draft]);
   const invalid = hasWithdrawalErrors(errors);
@@ -184,6 +187,20 @@ function WithdrawalEditor({ fee, onCancel, onSaved }: Props) {
     () => [{ value: "", label: "Pick a country" }, ...countryOptions()],
     [],
   );
+  // Unsaved rows by number, so two new rows never share a label or a card
+  // name (#5707 S12).
+  const newRowNumbers = useMemo(() => {
+    const numbers = new Map<string, number>();
+    for (const row of draft.countries) {
+      if (!row.source) numbers.set(row.key, numbers.size + 1);
+    }
+    return numbers;
+  }, [draft.countries]);
+  const newRowName = (row: CountryDraft) =>
+    `new row ${newRowNumbers.get(row.key) ?? 1}`;
+  /** A row's name in labels: its country, or "new row 1" before one is picked. */
+  const nameOf = (row: CountryDraft) =>
+    row.countryCode ? countryName(row.countryCode) : newRowName(row);
 
   const setRow = (key: string, patch: Partial<CountryDraft>) =>
     setDraft((current) => ({
@@ -254,7 +271,7 @@ function WithdrawalEditor({ fee, onCancel, onSaved }: Props) {
         return (
           <FormField
             as="select"
-            label="Country for the new row"
+            label={`Country for ${newRowName(row)}`}
             hideLabel
             options={allCountries}
             value={row.countryCode}
@@ -337,7 +354,7 @@ function WithdrawalEditor({ fee, onCancel, onSaved }: Props) {
         if (!row.source) {
           return (
             <IconButton
-              label="Remove the new row"
+              label={`Remove ${newRowName(row)}`}
               icon="close"
               size={36}
               onClick={() => removeRow(row.key)}
@@ -435,7 +452,12 @@ function WithdrawalEditor({ fee, onCancel, onSaved }: Props) {
         isHighlighted={(row) => row.source === null}
         minWidth={760}
         stacked={{
-          title: (row) => nameOf(row),
+          title: (row) =>
+            row.countryCode
+              ? countryName(row.countryCode)
+              : `New row ${newRowNumbers.get(row.key) ?? 1}`,
+          // A new row may pick a country already listed (the check says so).
+          tieBreak: (row) => (row.source ? "saved" : newRowName(row)),
           // The country is a fact too: a new row's country is a select.
           facts: ["country", "currency", "fee", "minimum"],
           action: "action",

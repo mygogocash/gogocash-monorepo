@@ -14,7 +14,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 const api = vi.hoisted(() => ({
   getTrackingLinks: vi.fn(),
@@ -200,14 +204,20 @@ describe("TrackingLinksPage: permissions", () => {
 describe("TrackingLinksPage below 768px (#5707 S12)", () => {
   usePhoneWindow();
 
-  it("draws each link as a card with its shop, partner and View button", async () => {
+  it("draws each link as an h2 card named for its shop and member, with its partner and View button", async () => {
     renderPage();
     await screen.findByRole("list", { name: "User tracking links" });
     const cards = expectCards(
       "User tracking links",
-      /^Banana IT TH - CPS link by /,
+      "Banana IT TH - CPS link by 68bf99fed9667685c1637608",
+      2,
     );
+    // The shop column says only what the name says: no More details.
+    expectCardParts(cards[0], {
+      facts: ["Member", "Partner", "Clicks", "Made"],
+      folded: [],
+      action: "View",
+    });
     expect(within(cards[0]).getByText("Involve")).toBeTruthy();
-    expect(within(cards[0]).getByRole("button", { name: "View" })).toBeTruthy();
   });
 });

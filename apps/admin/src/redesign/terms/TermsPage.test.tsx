@@ -16,7 +16,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { ResCategoryList } from "@/types/category";
@@ -1242,16 +1246,18 @@ describe("TermsPage: the lower findings of review round 2", () => {
 describe("TermsPage below 768px (#5707 S12)", () => {
   usePhoneWindow();
 
-  it("draws each category as a card with its terms, languages and Edit button", async () => {
+  it("draws each category as a card with its terms, languages and Edit button, and no More details that only repeats its name", async () => {
     renderPage();
     await screen.findByRole("list", { name: "Terms by category" });
     const cards = expectCards("Terms by category", "Fashion");
     expect(cards).toHaveLength(3);
+    expectCardParts(cards[0], {
+      facts: ["Terms", "Languages"],
+      folded: [],
+      action: "Edit terms for Fashion",
+    });
     expect(within(cards[0]).getByText("Written")).toBeTruthy();
     expect(within(cards[0]).getByText("English, Thai")).toBeTruthy();
-    expect(
-      within(cards[0]).getByRole("button", { name: "Edit terms for Fashion" }),
-    ).toBeTruthy();
     expect(within(cards[2]).getByText("Not written yet")).toBeTruthy();
   });
 
@@ -1260,6 +1266,7 @@ describe("TermsPage below 768px (#5707 S12)", () => {
     renderPage();
     await screen.findByRole("list", { name: "Terms by category" });
     const cards = expectCards("Terms by category", "Fashion");
+    expectCardParts(cards[0], { facts: ["Terms", "Languages"], folded: [] });
     expect(
       screen.queryByRole("button", { name: /^Edit terms for/ }),
     ).toBeNull();

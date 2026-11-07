@@ -9,7 +9,11 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import type {
   AdminV2BrandListCounts,
@@ -1415,15 +1419,21 @@ describe("redesign Brands list below 768px (#5707 S12)", () => {
     const cards = expectCards("Brands", "Shopee TH");
     expect(cards).toHaveLength(3);
     const shopee = cards[0];
+    expectCardParts(shopee, {
+      status: "Live",
+      facts: ["Programs", "Main link", "Customers see"],
+      folded: ["Brand"],
+      action: "Open Shopee TH",
+    });
     expect(within(shopee).getByText("2 programs")).toBeInTheDocument();
     expect(within(shopee).getByText("4.00%")).toBeInTheDocument();
-    expect(within(shopee).getByText("Live")).toBeInTheDocument();
     expect(
       within(shopee).getByRole("link", { name: "Open Shopee TH" }),
     ).toHaveAttribute("href", "/brands/brand/brand-shopee/TH");
     expect(
       within(cards[1]).getByText("Pick one of 2 programs"),
     ).toBeInTheDocument();
+    expectCardParts(cards[2], { status: "Inactive", action: "Open Bata TH" });
     expect(
       within(cards[2]).getByRole("link", { name: "Open Bata TH" }),
     ).toHaveAttribute("href", "/brands/bata-offer");

@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — happy-dom finds what a closed `<details>` holds: pin a stacked card's parts by place
+- Lesson: In a page test, `getByRole` and `getByText` still find a button or a pill folded under a card's closed "More details", so `within(card).getByRole("button", …)` passes whether the action is on the card or folded. Pin each card's status, facts, folded parts and action with `expectCardParts` (`redesign/testing/stackedCards.ts`), and keep card names unique (`expectCards` fails on a repeat).
+- Why: 21 of 23 card-part mutants (status pill or primary action folded, a fact swapped, `stacked` removed) survived the page tests of the first Brands and partners S12 PR.
+- Source: #5760
+
 ### 2026-11-07 — A redesign page header shows its board's icon, else its menu line's
 - Lesson: When a redesign page has no board of its own, give its PageHeader the icon of its menu line in `frameNav.ts`; when its board draws a header tile, use that board's icon. `iconSweep.guard.test.ts` reads every PageHeader and fails a mismatch.
 - Why: 17 page headers picked their own icon (Products drew a shop front, Sponsors a trophy, Pop-up status a bell), so the menu and the page it opened showed two pictures for one meaning.

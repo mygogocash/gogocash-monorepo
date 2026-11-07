@@ -25,6 +25,7 @@ import { pathImage } from "@/utils/helper";
 
 import BrandLogo from "../brands/BrandLogo";
 import { ErrorLine, SectionHead } from "../brands/parts";
+import { formatDateTimeLine } from "../format";
 import PageHeader from "../PageHeader";
 import Button, { ButtonLink } from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
@@ -556,7 +557,11 @@ function GroupLinksTool({
             rowKey={(record) => record._id}
             minWidth={640}
             stacked={{
-              title: (record) => groupedSummary(record),
+              // A brand is grouped into more than once: the time tells two
+              // groupings apart, and the kit numbers any still shared.
+              title: (record) =>
+                `${groupedSummary(record)}, ${formatDateTimeLine(record.applied_at)}`,
+              titleColumn: "grouping",
               facts: ["when", "by"],
               action: "undo",
             }}

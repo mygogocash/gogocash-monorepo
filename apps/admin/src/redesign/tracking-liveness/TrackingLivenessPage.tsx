@@ -317,6 +317,8 @@ export default function TrackingLivenessPage() {
               status: "members",
               facts: ["ids", "lands", "tested"],
               action: "action",
+              // The page's h1 is the only heading above the list.
+              headingLevel: 2,
             }}
             pager={{
               page,

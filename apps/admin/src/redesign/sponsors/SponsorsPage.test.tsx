@@ -14,7 +14,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import {
   FIXTURE_ACCOUNTS,
@@ -307,28 +311,70 @@ describe("SponsorsPage: drawn states", () => {
 describe("SponsorsPage below 768px (#5707 S12)", () => {
   usePhoneWindow();
 
-  it("draws each campaign as a card with its month, quest, status and Approve or Mark slot paid", async () => {
+  it("draws each campaign as a card: sponsor, month and package as its name, its status pill, month and quest, and Approve or Mark slot paid", async () => {
     renderPage();
     await screen.findByRole("list", { name: "Campaigns" });
-    const cards = expectCards("Campaigns", /./);
+    // Two Shopee Thailand campaigns share a month and a package: the status
+    // tells them apart, so their "Actions for" groups differ too (M1).
+    const cards = expectCards(
+      "Campaigns",
+      "Shopee Thailand, 2026-10 Spark, Waiting for approval",
+      2,
+    );
     expect(
-      within(
-        cards.find((c) => c.textContent?.includes("Waiting for approval"))!,
-      ).getByRole("button", { name: "Approve" }),
-    ).toBeTruthy();
+      cards.map((card) => within(card).getByRole("heading").textContent),
+    ).toEqual([
+      "Shopee Thailand, 2026-10 Spark, Waiting for approval",
+      "Lazada, 2026-11 Launch",
+      "Shopee Thailand, 2026-10 Spark, Live",
+    ]);
+    expectCardParts(cards[0], {
+      status: "Waiting for approval",
+      facts: ["Month", "Quest"],
+      folded: [],
+      action: "Approve",
+    });
+    expectCardParts(cards[1], {
+      status: "Waiting for payment",
+      facts: ["Month", "Quest"],
+      folded: [],
+      action: "Mark slot paid",
+    });
+    expectCardParts(cards[2], { status: "Live", folded: [] });
     expect(
-      within(
-        cards.find((c) => c.textContent?.includes("Waiting for payment"))!,
-      ).getByRole("button", { name: "Mark slot paid" }),
-    ).toBeTruthy();
+      within(cards[2]).queryByRole("group", { name: /^Actions for/ }),
+    ).toBeNull();
+    expect(within(cards[0]).getByText("GGQ October 2026")).toBeTruthy();
     expect(screen.queryByText("quest_oct")).toBeNull();
+  });
+
+  it("draws each sponsor as a card with its status and tax ID, and no More details that only repeats its name", async () => {
+    nav.tab = "sponsors";
+    renderPage();
+    await screen.findByRole("list", { name: "Sponsors" });
+    const cards = expectCards("Sponsors", "Shopee Thailand", 2);
+    expect(cards).toHaveLength(2);
+    expectCardParts(cards[0], { facts: ["Status", "Tax ID"], folded: [] });
+    expect(within(cards[0]).getByText("Active")).toBeTruthy();
+    expect(within(cards[0]).getByText("0105558000001")).toBeTruthy();
+    expect(within(cards[1]).getByRole("heading").textContent).toBe("Lazada");
   });
 
   it("draws missions with their Go live gate, and invoices with their money cut", async () => {
     nav.tab = "missions";
     const first = renderPage();
     await screen.findByRole("list", { name: "Missions" });
-    const missions = expectCards("Missions", /./);
+    const missions = expectCards("Missions", "ช้อป Shopee", 2);
+    expectCardParts(missions[0], {
+      facts: ["Sponsored badge", "Status"],
+      folded: [],
+      action: "Go live",
+    });
+    expectCardParts(missions[2], {
+      facts: ["Sponsored badge", "Status"],
+      folded: [],
+      action: "Pause",
+    });
     const live = missions.flatMap((card) =>
       within(card).queryAllByRole("button", { name: "Go live" }),
     );
@@ -339,10 +385,76 @@ describe("SponsorsPage below 768px (#5707 S12)", () => {
     nav.tab = "invoices";
     renderPage();
     await screen.findByRole("list", { name: "Invoices" });
-    const invoices = expectCards("Invoices", /^(CPA|Slot) invoice /);
+    const invoices = expectCards("Invoices", "Slot invoice inv_slot", 2);
+    for (const card of invoices) {
+      expectCardParts(card, {
+        facts: ["Amount", "Status", "Paid sign-ups", "Id"],
+        folded: [],
+      });
+    }
     const text = invoices.map((card) => card.textContent ?? "");
     expect(text.some((t) => t.includes("1,290.99 THB"))).toBe(true);
     expect(text.some((t) => t.includes("500.50 THB"))).toBe(true);
     expect(text.some((t) => t.includes("Waiting on the server"))).toBe(true);
+  });
+
+  it("given two missions or two sponsors with one name > then their cards add the status or the tax ID", async () => {
+    stubLists({
+      accounts: [
+        FIXTURE_ACCOUNTS[0],
+        {
+          ...FIXTURE_ACCOUNTS[0],
+          _id: "acc_shopee_2",
+          tax_id: "0105558000009",
+        },
+      ],
+      missions: [
+        FIXTURE_MISSIONS_1C[0],
+        {
+          ...FIXTURE_MISSIONS_1C[2],
+          title_th: FIXTURE_MISSIONS_1C[0].title_th,
+        },
+      ],
+    });
+    nav.tab = "missions";
+    const first = renderPage();
+    await screen.findByRole("list", { name: "Missions" });
+    const missions = expectCards("Missions", "ช้อป Shopee, Approved", 2);
+    expect(within(missions[1]).getByRole("heading").textContent).toBe(
+      "ช้อป Shopee, Live",
+    );
+    expectCardParts(missions[1], { action: "Pause" });
+    first.unmount();
+
+    nav.tab = "sponsors";
+    renderPage();
+    await screen.findByRole("list", { name: "Sponsors" });
+    const sponsors = expectCards(
+      "Sponsors",
+      "Shopee Thailand, tax ID 0105558000001",
+      2,
+    );
+    expect(within(sponsors[1]).getByRole("heading").textContent).toBe(
+      "Shopee Thailand, tax ID 0105558000009",
+    );
+  });
+
+  it("draws each tap or sign-up as a card with billable, click and when, and no table", async () => {
+    nav.tab = "taps";
+    renderPage();
+    await screen.findByRole("list", { name: "Taps and sign-ups" });
+    const cards = expectCards("Taps and sign-ups", "click event evt_1", 2);
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      expectCardParts(card, {
+        facts: ["Billable", "Click", "When"],
+        folded: [],
+      });
+    }
+    expect(within(cards[1]).getByRole("heading").textContent).toBe(
+      "confirm event evt_2",
+    );
+    expect(within(cards[1]).getByText("confirmed_cpa")).toBeTruthy();
+    expect(within(cards[1]).getByText("clk_def")).toBeTruthy();
   });
 });

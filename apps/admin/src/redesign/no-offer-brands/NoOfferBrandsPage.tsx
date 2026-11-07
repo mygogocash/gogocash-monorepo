@@ -209,6 +209,8 @@ export default function NoOfferBrandsPage({
           title: (row) => row.name,
           facts: ["shop", "brand"],
           action: "actions",
+          // The page's h1 is the only heading above the list.
+          headingLevel: 2,
         }}
         pager={{
           page,

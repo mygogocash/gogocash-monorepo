@@ -16,7 +16,13 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCards, expectShown, usePhoneWindow } from "../ui/phoneWindow";
+import { setViewportWidth } from "@/redesign/testing/narrowViewport";
+import {
+  expectCardParts,
+  expectCards,
+  expectShown,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { FeeRateHistoryResponse, ResponseFee } from "@/types/api";
@@ -469,11 +475,11 @@ describe("1C · Withdrawal fee on edit mode (page 8, #4200)", () => {
     );
     const table = screen.getByRole("table", { name: "Countries" });
     const newRow = within(table)
-      .getByRole("combobox", { name: "Country for the new row" })
+      .getByRole("combobox", { name: "Country for new row 1" })
       .closest("tr") as HTMLElement;
     expect(newRow.className).toContain("bg-ggc-accent-tint");
     await userEvent.selectOptions(
-      within(newRow).getByRole("combobox", { name: "Country for the new row" }),
+      within(newRow).getByRole("combobox", { name: "Country for new row 1" }),
       "KH",
     );
     await userEvent.type(
@@ -728,9 +734,18 @@ describe("Fee structure below 768px (#5707 S12)", () => {
     renderPage();
     await screen.findByRole("list", { name: "Change history" });
     const countries = expectCards("Countries", "Thailand");
-    expect(within(countries[0]).getByText("Minimum withdrawal")).toBeTruthy();
+    // The country column says only the card's name: it is not folded again.
+    expectCardParts(countries[0], {
+      facts: ["Currency", "Withdrawal fee", "Minimum withdrawal"],
+      folded: [],
+    });
     expect(within(countries[0]).getByText("THB")).toBeTruthy();
-    const history = expectCards("Change history", "Change by ploy.k");
+    // A change is named for when and by whom, so one admin's changes differ.
+    const history = expectCards("Change history", /^Change on .+ by ploy\.k$/);
+    expectCardParts(history[0], {
+      facts: ["When", "Who", "What changed"],
+      folded: [],
+    });
     expect(within(history[0]).getByText("Super admin")).toBeTruthy();
     expect(
       within(history[0]).getByText("Minimum withdrawal · Thailand"),
@@ -738,7 +753,48 @@ describe("Fee structure below 768px (#5707 S12)", () => {
     expect(within(history[0]).getByText("100.00 THB → 50.00 THB")).toBeTruthy();
   });
 
-  it("the withdrawal editor keeps every field and the Action menu on a card, new rows included", async () => {
+  it("the withdrawal editor keeps every field and the Action menu on a card, and numbers each new row", async () => {
+    renderPage();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit withdrawal fee" }),
+    );
+    const add = screen.getByRole("button", { name: "Add a country" });
+    await userEvent.click(add);
+    await userEvent.click(add);
+    const cards = expectCards("Countries", "Thailand");
+    const names = cards.map(
+      (card) => within(card).getByRole("heading").textContent,
+    );
+    expect(names.slice(-2)).toEqual(["New row 1", "New row 2"]);
+    const fresh = cards[cards.length - 2];
+    // The new row's country select is a fact, not hidden under More details.
+    expectCardParts(fresh, {
+      facts: ["Country", "Currency", "Withdrawal fee", "Minimum withdrawal"],
+      folded: [],
+      action: "Remove new row 1",
+    });
+    expectShown(
+      within(fresh).getByRole("combobox", { name: "Country for new row 1" }),
+    );
+    expect(
+      within(cards[cards.length - 1]).getByRole("combobox", {
+        name: "Country for new row 2",
+      }),
+    ).toBeTruthy();
+    expectCardParts(cards[0], {
+      facts: ["Country", "Currency", "Withdrawal fee", "Minimum withdrawal"],
+      folded: [],
+      action: "Action for Thailand",
+    });
+    expect(
+      within(cards[0]).getByRole("textbox", {
+        name: "Minimum withdrawal for Thailand",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("given a new row picks a country already listed > then the two cards still have different names", async () => {
     renderPage();
     await settle();
     await userEvent.click(
@@ -747,29 +803,42 @@ describe("Fee structure below 768px (#5707 S12)", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Add a country" }),
     );
-    const cards = expectCards("Countries", "Thailand");
-    const fresh = cards.find((card) =>
-      within(card).queryByRole("combobox", { name: "Country for the new row" }),
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "Country for new row 1" }),
+      "TH",
     );
-    // The new row's country select is a fact, not hidden under More details.
-    expect(fresh).toBeTruthy();
-    expectShown(
-      within(fresh as HTMLElement).getByRole("combobox", {
-        name: "Country for the new row",
-      }),
-    );
-    expectShown(
-      within(fresh as HTMLElement).getByRole("button", {
-        name: "Remove the new row",
-      }),
-    );
+    const cards = expectCards("Countries", "Thailand, saved");
     expect(
-      within(cards[0]).getByRole("textbox", {
-        name: "Minimum withdrawal for Thailand",
-      }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Action for Vietnam" }),
-    ).toBeTruthy();
+      within(cards[cards.length - 1]).getByRole("heading").textContent,
+    ).toBe("Thailand, new row 1");
+  });
+
+  it("after Add a country, crossing 768px keeps focus on the field that had it, not the new row's country", async () => {
+    renderPage();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit withdrawal fee" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add a country" }),
+    );
+    // Add a country still puts focus on the new row's country once.
+    expect(document.activeElement).toBe(
+      screen.getByRole("combobox", { name: "Country for new row 1" }),
+    );
+    const minimum = screen.getByRole("textbox", {
+      name: "Minimum withdrawal for Thailand",
+    });
+    minimum.focus();
+    setViewportWidth(1024);
+    expect(screen.getByRole("table", { name: "Countries" })).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("textbox", { name: "Minimum withdrawal for Thailand" }),
+    );
+    setViewportWidth(390);
+    expect(screen.getByRole("list", { name: "Countries" })).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("textbox", { name: "Minimum withdrawal for Thailand" }),
+    );
   });
 });

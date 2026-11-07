@@ -307,6 +307,8 @@ export default function LegalPage() {
           status: "status",
           facts: ["where", "version", "start", "country"],
           action: "open",
+          // The page's h1 is the only heading above the list.
+          headingLevel: 2,
         }}
       />
     );

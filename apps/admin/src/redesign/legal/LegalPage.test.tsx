@@ -13,7 +13,11 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 import type { AdminV2LegalDocumentsResponse } from "@gogocash/contracts";
 
 const api = vi.hoisted(() => ({
@@ -355,21 +359,29 @@ describe("LegalPage boards", () => {
 describe("LegalPage below 768px (#5707 S12)", () => {
   usePhoneWindow();
 
-  it("draws each document as a card with its status, version, start, country and Open button", async () => {
+  it("draws each document as an h2 card with its status, version, start, country and Open button", async () => {
     renderPage();
     await screen.findByRole("list", { name: "Legal documents" });
-    const cards = expectCards("Legal documents", /./);
+    const cards = expectCards("Legal documents", /./, 2);
     const terms = cards.find((card) =>
       within(card).queryByRole("heading", { name: "Terms of Service" }),
     );
     expect(terms).toBeTruthy();
+    expectCardParts(terms as HTMLElement, {
+      status: "Draft",
+      facts: ["Where members see it", "Version", "Start", "Country"],
+      folded: ["Document"],
+      action: "Open",
+    });
     expect(
       within(terms as HTMLElement).getByText("All countries"),
     ).toBeTruthy();
-    for (const card of cards) {
-      expect(within(card).getByRole("button", { name: "Open" })).toBeTruthy();
-    }
-    expect(screen.getByText("Draft")).toBeTruthy();
-    expect(screen.getByText("Starts later")).toBeTruthy();
+    const privacy = cards.find((card) =>
+      within(card).queryByRole("heading", { name: "Privacy Notice" }),
+    );
+    expectCardParts(privacy as HTMLElement, {
+      status: "Starts later",
+      action: "Open",
+    });
   });
 });

@@ -13,7 +13,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCards, expectShown, usePhoneWindow } from "../ui/phoneWindow";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 const api = vi.hoisted(() => ({
   getTrackingLivenessList: vi.fn(),
@@ -400,18 +404,19 @@ describe("TrackingLivenessPage: the classic page's three actions (#5474)", () =>
 describe("TrackingLivenessPage below 768px (#5707 S12)", () => {
   usePhoneWindow();
 
-  it("draws each brand as a card with where it lands, when it was tested and its row actions", async () => {
+  it("draws each brand as an h2 card with where it lands, when it was tested and its row actions", async () => {
     renderPage();
     await screen.findByRole("list", { name: "Tracking liveness" });
-    const cards = expectCards("Tracking liveness", /Double A/);
+    const cards = expectCards("Tracking liveness", "Double A", 2);
     // Whether members see the brand is the card's status pill, not a fold.
-    expectShown(within(cards[0]).getByText(/^(Shown|Hidden|Unknown)$/));
+    expectCardParts(cards[0], {
+      status: "Hidden",
+      facts: ["Offer", "Where it lands", "Last tested"],
+      folded: ["Brand"],
+      action: "Test again Double A",
+    });
     const text = cards.map((card) => card.textContent ?? "");
     expect(text.some((t) => t.includes("Trip.com"))).toBe(true);
     expect(text.some((t) => t.includes("AccessTrade"))).toBe(true);
-    // The same row action as the table: a button named for its brand.
-    expect(
-      within(cards[0]).getAllByRole("button", { name: /Double A/ }).length,
-    ).toBeGreaterThan(0);
   });
 });

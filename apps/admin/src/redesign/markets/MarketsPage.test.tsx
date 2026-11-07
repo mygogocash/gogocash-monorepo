@@ -20,7 +20,12 @@ import {
   onlineManager,
 } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCards, expectShown, usePhoneWindow } from "../ui/phoneWindow";
+import {
+  expectCardParts,
+  expectCards,
+  expectShown,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -3530,6 +3535,11 @@ describe("MarketsPage below 768px (#5707 S12)", () => {
     await screen.findByRole("list", { name: "Countries" });
     const cards = expectCards("Countries", "Thailand (TH)");
     expect(cards).toHaveLength(4);
+    expectCardParts(cards[0], {
+      facts: ["New sign-ups", "Withdrawals", "Fee rule", "Legal"],
+      folded: ["Country", "App menu"],
+      action: "Open Thailand",
+    });
     expect(
       within(cards[0])
         .getByRole("link", { name: "Open Thailand" })

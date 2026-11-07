@@ -13,7 +13,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCards, expectShown, usePhoneWindow } from "../ui/phoneWindow";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 const api = vi.hoisted(() => ({
   listNoOfferBrands: vi.fn(),
@@ -258,16 +262,16 @@ describe("NoOfferBrandsPage: drawn states", () => {
 describe("NoOfferBrandsPage below 768px (#5707 S12)", () => {
   usePhoneWindow();
 
-  it("draws each brand as a card with its shop page and Link a program button", async () => {
+  it("draws each brand as an h2 card with its shop page and Link a program button", async () => {
     renderPage();
     await screen.findByRole("list", { name: "No program yet" });
-    const cards = expectCards("No program yet", "Aisle");
+    const cards = expectCards("No program yet", "Aisle", 2);
+    expectCardParts(cards[0], {
+      facts: ["Shop page", "Brand"],
+      folded: [],
+      action: "Link a program for Aisle",
+    });
     expect(within(cards[0]).getByText("/shop/aisle")).toBeTruthy();
-    expectShown(
-      within(cards[0]).getByRole("button", {
-        name: "Link a program for Aisle",
-      }),
-    );
   });
 
   it("a viewer's card has no Link a program button", async () => {

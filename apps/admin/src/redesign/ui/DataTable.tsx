@@ -47,9 +47,24 @@ export type DataTableStacked<Row> = {
    * The card's heading, in words that tell this record from every other row
    * ("Shopee TH order 1234567890120001", never the brand alone). It also names
    * the card's action group and its More details, so two cards with one title
-   * cannot be told apart by heading or landmark navigation.
+   * cannot be told apart by heading or landmark navigation: give the words
+   * that tell rows apart here or in `tieBreak`.
    */
   title: (row: Row) => string;
+  /**
+   * Words that tell two rows with the same title apart (a month, a time, a
+   * code), added after the title only on the rows whose title another row
+   * on the list shares (#5707 S12). Titles still shared after it are
+   * numbered in list order, so no two cards ever share a name.
+   */
+  tieBreak?: (row: Row) => string;
+  /**
+   * The column whose cell says only what the title says (a sponsor's name
+   * under a title that is that name). The card leaves it off, so More
+   * details never opens on a repeat of the heading (#5707 S12). Never name a
+   * column whose cell adds an ID, a caption or a control.
+   */
+  titleColumn?: string;
   /** The column whose cell is the row's status pill, beside the heading. */
   status?: string;
   /** Two to four columns, each shown under its header, in this order. */
@@ -305,11 +320,48 @@ function stackedColumns<Row>(
     }
     return column;
   };
+  // The title's own column: used, so it is neither drawn nor folded.
+  if (stacked.titleColumn !== undefined) pick(stacked.titleColumn);
   const status = stacked.status === undefined ? null : pick(stacked.status);
   const facts = stacked.facts.map(pick);
   const action = stacked.action === undefined ? null : pick(stacked.action);
   const more = columns.filter((column) => !used.has(column.key));
   return { status, facts, action, more };
+}
+
+/** How many times each name appears in `names`. */
+function counts(names: readonly string[]): Map<string, number> {
+  const seen = new Map<string, number>();
+  for (const name of names) seen.set(name, (seen.get(name) ?? 0) + 1);
+  return seen;
+}
+
+/**
+ * Each card's name, in row order. A title another row shares gets the
+ * tie-break after it; a name still shared then gets its place among its
+ * twins, "(1)", "(2)", so no two cards, action groups or More details on one
+ * list share a name (the `title` rule, #5707 S12).
+ */
+function cardNames<Row>(
+  rows: readonly Row[],
+  stacked: DataTableStacked<Row>,
+): string[] {
+  const titles = rows.map((row) => stacked.title(row));
+  const titleCounts = counts(titles);
+  const { tieBreak } = stacked;
+  const broken = titles.map((title, index) =>
+    tieBreak && (titleCounts.get(title) ?? 0) > 1
+      ? `${title}, ${tieBreak(rows[index])}`
+      : title,
+  );
+  const brokenCounts = counts(broken);
+  const place = new Map<string, number>();
+  return broken.map((name) => {
+    if ((brokenCounts.get(name) ?? 0) < 2) return name;
+    const next = (place.get(name) ?? 0) + 1;
+    place.set(name, next);
+    return `${name} (${next})`;
+  });
 }
 
 /**
@@ -343,6 +395,7 @@ export default function DataTable<Row>({
   const parts = stacked ? stackedColumns(columns, stacked) : null;
   const tableMode = useTableMode(stacked !== undefined, rootRef, spotRef);
   const cards = !tableMode && stacked !== undefined && parts !== null;
+  const names = cards ? cardNames(rows, stacked) : [];
   const inside = pagerPlacement === "inside";
 
   useLayoutEffect(() => {
@@ -378,7 +431,7 @@ export default function DataTable<Row>({
           aria-label={title}
           className="m-0 flex list-none flex-col gap-2.5 p-0"
         >
-          {rows.map((row) => {
+          {rows.map((row, index) => {
             const key = rowKey(row);
             const selected = selectedKey !== null && key === selectedKey;
             return (
@@ -386,7 +439,7 @@ export default function DataTable<Row>({
                 key={key}
                 row={row}
                 rowId={key}
-                name={stacked.title(row)}
+                name={names[index]}
                 headingLevel={stacked.headingLevel ?? 3}
                 parts={parts}
                 selected={selected}

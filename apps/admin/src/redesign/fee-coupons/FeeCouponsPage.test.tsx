@@ -15,7 +15,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from "@gogocash/contracts";
 
@@ -996,10 +1000,10 @@ describe("FeeCouponsPage: an Admin switches off any coupon (#5216)", () => {
 describe("FeeCouponsPage below 768px (#5707 S12)", () => {
   usePhoneWindow();
 
-  it("draws each fee coupon as a card with what it takes off, usage, window, status and its actions", async () => {
+  it("draws each fee coupon as an h2 card with what it takes off, usage, window, status and its actions", async () => {
     renderPage();
     await screen.findByRole("list", { name: "Fee coupons" });
-    const cards = expectCards("Fee coupons", /./);
+    const cards = expectCards("Fee coupons", /./, 2);
     const text = cards.map((card) => card.textContent ?? "");
     expect(text.some((t) => t.includes("12 free withdrawals"))).toBe(true);
     expect(text.some((t) => t.includes("Made by the system"))).toBe(true);
@@ -1015,8 +1019,28 @@ describe("FeeCouponsPage below 768px (#5707 S12)", () => {
     const half = cards.find((card) =>
       within(card).queryByRole("heading", { name: "Half fee" }),
     ) as HTMLElement;
-    expect(
-      within(half).getByRole("button", { name: "Switch off" }),
-    ).toBeTruthy();
+    expectCardParts(half, {
+      status: "Live",
+      facts: ["Takes off", "Used", "THB waived", "Window"],
+      folded: ["Coupon", "Per member"],
+      action: "Switch off",
+    });
+  });
+
+  it("given two coupons made by the system > then each card adds its code, so their Switch off groups differ", async () => {
+    const system = FIXTURE_FEE_COUPONS.find((row) => row.name === "")!;
+    api.listFeeCoupons.mockResolvedValue({
+      data: [system, { ...system, _id: "wfc-system-2", code: "SYS002" }],
+      total: 2,
+      page: 1,
+      limit: 100,
+    });
+    renderPage();
+    await screen.findByRole("list", { name: "Fee coupons" });
+    const cards = expectCards("Fee coupons", "Made by the system, SYS001", 2);
+    expect(within(cards[1]).getByRole("heading").textContent).toBe(
+      "Made by the system, SYS002",
+    );
+    expectCardParts(cards[1], { action: "Switch off" });
   });
 });

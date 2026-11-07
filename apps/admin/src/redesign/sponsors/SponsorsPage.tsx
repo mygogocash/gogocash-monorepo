@@ -52,8 +52,10 @@ import {
   buildAccountNameMap,
   buildQuestNameMap,
   campaignAction,
+  campaignCardTitle,
   campaignDraftProblems,
   campaignStatusPill,
+  campaignStatusWord,
   canGoLive,
   emptyCampaignDraft,
   emptyMissionDraft,
@@ -580,7 +582,11 @@ function SponsorsAccountsTable({ rows }: { rows: SponsorAccountRow[] }) {
       rowKey={(row) => idString(row._id)}
       stacked={{
         title: (row) => sponsorAccountName(row),
+        tieBreak: (row) => `tax ID ${row.tax_id || idString(row._id)}`,
+        titleColumn: "name",
         facts: ["status", "tax"],
+        // The page's h1 is the only heading above the list.
+        headingLevel: 2,
       }}
     />
   );
@@ -727,10 +733,15 @@ function SponsorsCampaignsTable({
       rows={rows}
       rowKey={(row) => idString(row._id)}
       stacked={{
-        title: (row) => resolveCampaignSponsorName(row, accountNames),
+        title: (row) => campaignCardTitle(row, accountNames),
+        // One sponsor can book one month and package twice (a draft beside a
+        // paid booking): its status tells the two apart.
+        tieBreak: (row) => campaignStatusWord(row.status),
+        titleColumn: "sponsor",
         status: "status",
         facts: ["month", "quest"],
         action: "action",
+        headingLevel: 2,
       }}
     />
   );
@@ -889,8 +900,12 @@ function SponsorsMissionsTable({
       rowKey={(row) => idString(row._id)}
       stacked={{
         title: (row) => missionTitle(row),
+        // A sponsor's mission title can repeat month to month.
+        tieBreak: (row) => missionStatusWord(row.status),
+        titleColumn: "title",
         facts: ["badge", "status"],
         action: "action",
+        headingLevel: 2,
       }}
     />
   );
@@ -958,7 +973,9 @@ function SponsorsEventsTable({ rows }: { rows: SponsorAttributionEventRow[] }) {
       rowKey={(row) => idString(row._id)}
       stacked={{
         title: (row) => `${row.type} event ${idString(row._id)}`,
+        titleColumn: "type",
         facts: ["billable", "click", "when"],
+        headingLevel: 2,
       }}
     />
   );
@@ -1041,7 +1058,9 @@ function SponsorsInvoicesTable({ rows }: { rows: SponsorInvoiceRow[] }) {
       stacked={{
         title: (row) =>
           `${row.kind === "cpa" ? "CPA" : "Slot"} invoice ${idString(row._id)}`,
+        titleColumn: "kind",
         facts: ["amount", "status", "lock", "id"],
+        headingLevel: 2,
       }}
     />
   );

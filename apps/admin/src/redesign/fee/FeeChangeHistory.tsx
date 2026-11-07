@@ -7,6 +7,7 @@ import apiClient from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { FeeRateHistoryEntry } from "@/types/api";
 
+import { formatDateTimeLine } from "../format";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import Notice from "../ui/Notice";
@@ -94,8 +95,9 @@ export default function FeeChangeHistory() {
           rowKey={(entry) => entry.id}
           minWidth={640}
           stacked={{
+            // One admin makes many changes: when tells them apart.
             title: (entry) =>
-              `Change by ${entry.actor.label ?? entry.actor.id ?? "Unknown admin"}`,
+              `Change on ${formatDateTimeLine(entry.occurred_at)} by ${entry.actor.label ?? entry.actor.id ?? "Unknown admin"}`,
             facts: ["when", "who", "what"],
           }}
           pager={{

@@ -258,6 +258,8 @@ export default function ProgramRulesPage() {
               title: (row) => row.name || row.offer_id,
               facts: ["countries", "recorded", "partner"],
               action: "open",
+              // The page's h1 is the only heading above the list.
+              headingLevel: 2,
             }}
           />
         )}

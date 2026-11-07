@@ -564,6 +564,8 @@ export default function TermsPage() {
               density="compact"
               stacked={{
                 title: (row) => row.name,
+                // The category cell is its icon and this name.
+                titleColumn: "category",
                 facts: ["terms", "languages"],
                 action: mayWrite ? "actions" : undefined,
               }}

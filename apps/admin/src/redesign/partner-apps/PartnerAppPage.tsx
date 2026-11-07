@@ -222,6 +222,8 @@ export default function PartnerAppPage({ partnerKey }: { partnerKey: string }) {
             density="list"
             stacked={{
               title: (row) => `Action ${row.action_key}`,
+              // The action cell is the key alone, already in the title.
+              titleColumn: "action",
               facts: ["verification", "rank", "value", "cap"],
             }}
           />

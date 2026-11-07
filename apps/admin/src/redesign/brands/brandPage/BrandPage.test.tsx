@@ -11,7 +11,11 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCards, usePhoneWindow } from "../../ui/phoneWindow";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { BrandPageView, BrandProgramme } from "@/types/brandPages";
@@ -973,12 +977,18 @@ describe("who may change Brand info (#4356)", () => {
 describe("redesign brand page programs below 768px (#5707 S12)", () => {
   usePhoneWindow();
 
-  it("draws each program as a card with its status, rate, approval and Open link", async () => {
+  it("draws each program as a card named for its program and partner, with its status, rate, approval and Open link", async () => {
     renderPage();
     await screen.findByRole("list", { name: "Programs" });
-    const cards = expectCards("Programs", /Shopee TH/);
+    const cards = expectCards("Programs", "Shopee TH - CPS, Involve Asia");
     expect(cards.length).toBeGreaterThan(1);
     expect(screen.queryByRole("table", { name: "Programs" })).toBeNull();
+    expectCardParts(cards[0], {
+      status: "Live",
+      facts: ["Customers see", "Approval", "Country"],
+      folded: ["Program"],
+      action: "Open Shopee TH - CPS",
+    });
     for (const card of cards) {
       expect(
         within(card).getByRole("link", { name: /^Open / }),

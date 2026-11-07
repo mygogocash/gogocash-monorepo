@@ -14,7 +14,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import {
   FIXTURE_PROGRAMMES,
@@ -291,20 +295,21 @@ describe("MarketplaceShopsPage: permissions", () => {
 describe("MarketplaceShopsPage below 768px (#5707 S12)", () => {
   usePhoneWindow();
 
-  it("draws each shop as a card with its marketplace, programme, cashback, status and Edit button", async () => {
+  it("draws each shop as an h2 card with its marketplace, programme, cashback, status and Edit button", async () => {
     renderPage();
     await screen.findByRole("list", { name: "Marketplace shops" });
-    const cards = expectCards("Marketplace shops", /./);
+    const cards = expectCards("Marketplace shops", /./, 2);
     expect(cards).toHaveLength(3);
     const xiaomi = cards.find((card) =>
       within(card).queryByRole("heading", { name: "Xiaomi Thailand" }),
     );
     expect(xiaomi).toBeTruthy();
-    expect(
-      within(xiaomi as HTMLElement).getByRole("button", {
-        name: /^Edit Xiaomi Thailand/,
-      }),
-    ).toBeTruthy();
+    expectCardParts(xiaomi as HTMLElement, {
+      status: "On",
+      facts: ["Marketplace", "Programme", "Cashback", "Extra rate dates"],
+      folded: ["Shop"],
+      action: "Edit Xiaomi Thailand",
+    });
     expect(
       cards.map((card) => within(card).getByRole("heading").textContent).sort(),
     ).toEqual(["Samsung Official Store", "Uniqlo Official", "Xiaomi Thailand"]);

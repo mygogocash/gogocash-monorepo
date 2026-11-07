@@ -3,6 +3,8 @@ import type { AdminDesignMixPiece } from "../../src/config/adminDesignMix";
 /**
  * The button that opens a page's side panel: the first button in the page area
  * whose accessible name matches, inside a table when `inTable` is set.
+ * A page whose table becomes cards below 768px (`stacked`, #5707 S12) leaves
+ * `inTable` off: the opener is a card's button at 390 and a row's from 768.
  * `folder` is the `src/redesign` folder that draws the panel, so
  * `adminDesignMix.harnessRoutes.test.ts` can tell a panel no URL opens.
  */
@@ -322,14 +324,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/shops",
     heading: "Marketplace shops",
     pieces: ["marketplace-shops"],
-    panel: { name: /^Edit /, folder: "marketplace-shops", inTable: true },
+    panel: { name: /^Edit /, folder: "marketplace-shops" },
   },
   {
     route: "/brands",
     url: "/brands?tab=deeplink",
     heading: "User tracking links",
     pieces: ["tracking-links"],
-    panel: { name: /^View$/, folder: "tracking-links", inTable: true },
+    panel: { name: /^View$/, folder: "tracking-links" },
   },
   {
     route: "/stuck-reservations",
@@ -383,14 +385,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/coupon",
     heading: "Coupons",
     pieces: ["coupons"],
-    panel: { name: /^View /, folder: "coupons", inTable: true },
+    panel: { name: /^View /, folder: "coupons" },
   },
   {
     route: "/coupon/withdraw-fee",
     url: "/coupon/withdraw-fee",
     heading: "Withdraw fee coupons",
     pieces: ["fee-coupons"],
-    panel: { name: /^Edit$/, folder: "fee-coupons", inTable: true },
+    panel: { name: /^Edit$/, folder: "fee-coupons" },
   },
   {
     route: "/notifications",
@@ -554,7 +556,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/legal",
     heading: "Legal",
     pieces: ["legal"],
-    panel: { name: /^Open$/, folder: "legal", inTable: true },
+    panel: { name: /^Open$/, folder: "legal" },
   },
   {
     route: "/feature-status",

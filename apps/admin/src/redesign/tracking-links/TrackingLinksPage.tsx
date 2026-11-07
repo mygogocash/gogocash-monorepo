@@ -172,8 +172,12 @@ export default function TrackingLinksPage() {
           selectedKey={openId}
           stacked={{
             title: (row) => `${row.shop} link by ${row.userId}`,
+            // The shop cell says only what the title says.
+            titleColumn: "shop",
             facts: ["member", "partner", "clicks", "made"],
             action: "actions",
+            // The page's h1 is the only heading above the list.
+            headingLevel: 2,
           }}
           pager={{
             page,

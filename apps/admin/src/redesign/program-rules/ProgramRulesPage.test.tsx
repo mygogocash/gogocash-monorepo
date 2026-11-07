@@ -7,7 +7,11 @@ import type { ComponentProps } from "react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { expectCards, usePhoneWindow } from "../ui/phoneWindow";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import type { ProgrammeRulesReport } from "@/lib/api/programmeRulesApi";
 
@@ -264,7 +268,7 @@ describe("ProgramRulesPage: drawn states (#4225)", () => {
 describe("ProgramRulesPage below 768px (#5707 S12)", () => {
   usePhoneWindow();
 
-  it("draws each program as a card with its rules and the Open program link", () => {
+  it("draws each program as an h2 card with its rules and the Open program link", () => {
     hook.useProgrammeRulesReport.mockReturnValue({
       isLoading: false,
       isError: false,
@@ -272,7 +276,12 @@ describe("ProgramRulesPage below 768px (#5707 S12)", () => {
       refetch: vi.fn(),
     });
     render(<ProgramRulesPage />);
-    const cards = expectCards("Prohibit cashback", "Lazada TH");
+    const cards = expectCards("Prohibit cashback", "Lazada TH", 2);
+    expectCardParts(cards[0], {
+      facts: ["Countries", "Our recorded rule", "Partner's terms"],
+      folded: ["Program"],
+      action: "Open program Lazada TH",
+    });
     expect(within(cards[0]).getByText("involve:4648")).toBeTruthy();
     expect(
       within(cards[0])
