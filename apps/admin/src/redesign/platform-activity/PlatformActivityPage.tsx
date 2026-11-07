@@ -30,6 +30,7 @@ import {
   eventTimeLabel,
   groupByDay,
   isReadEvent,
+  viaLabel,
   type ActivityTab,
 } from "./activityModel";
 import {
@@ -421,12 +422,15 @@ function ActivityRow({
   onOpen: () => void;
 }) {
   const area = actionArea(event.action);
+  const via = viaLabel(event);
   return (
     <button
       type="button"
       onClick={onOpen}
       aria-pressed={selected}
-      aria-label={`Open ${actionLabel(event.action, event.summary)}`}
+      aria-label={`Open ${actionLabel(event.action, event.summary)}${
+        via ? `, ${via}` : ""
+      }`}
       className={`font-ggc flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors ${
         selected ? "bg-ggc-accent-soft" : "hover:bg-ggc-subtle bg-ggc-surface"
       } focus-visible:outline-ggc-focus focus-visible:outline-2 focus-visible:outline-offset-[-2px]`}
@@ -450,6 +454,12 @@ function ActivityRow({
             <>
               <span aria-hidden>·</span>
               <span>{event.actor_label}</span>
+            </>
+          ) : null}
+          {via ? (
+            <>
+              <span aria-hidden>·</span>
+              <span>{via}</span>
             </>
           ) : null}
         </span>

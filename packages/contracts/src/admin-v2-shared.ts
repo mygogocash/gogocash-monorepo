@@ -500,6 +500,19 @@ export interface AdminV2ActivityQuery {
   include_reads?: boolean;
 }
 
+/**
+ * #5706 S17: the header the admin's in-page WebMCP client sends on every
+ * request it makes through the admin's same-origin proxy. The API reads it
+ * only to write `via` on the read entry; it grants nothing (no role, country
+ * scope, rate-limit bucket or guard reads it). A page can send it too, which
+ * only marks that page's own read as the agent's.
+ */
+export const ADMIN_AGENT_HEADER = "x-admin-agent";
+
+/** #5706 S17: the values `via` takes; the header value the API stores as one. */
+export const ADMIN_V2_ACTIVITY_VIA = ["webmcp"] as const;
+export type AdminV2ActivityVia = (typeof ADMIN_V2_ACTIVITY_VIA)[number];
+
 /** A stored value; objects and lists arrive as their JSON text. */
 export type AdminV2ActivityValue = string | number | boolean | null;
 
@@ -534,6 +547,11 @@ export interface AdminV2ActivityEvent {
   /** Redacted by the API's metadata allowlist. */
   metadata: Record<string, unknown>;
   access_kind?: "read" | "write";
+  /**
+   * #5706 S17: "webmcp" on a read the admin's in-page browser agent made.
+   * Absent on a page's read, on every change, and on entries written before.
+   */
+  via?: AdminV2ActivityVia;
   /** Reads only: when the read row expires. */
   expire_at?: string;
   /** Mongo's version key on stored rows; ignore it. */

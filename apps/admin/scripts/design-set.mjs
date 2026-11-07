@@ -7,7 +7,10 @@
  * to the on-set one that replaces it. A test pins the two together so they cannot
  * drift apart.
  *
- * Consumed by `check-design-set.mjs`, which is the whole-tree gate.
+ * Consumed by `check-design-set.mjs`, which is the whole-tree gate, and by the
+ * design-token ratchet `scripts/design-tokens/audit.mjs`. Both read a file
+ * through `designSetChunks` and `isSuppressed` below, so they agree on which
+ * classes the gate sees and which `design-ok:` comments it honours (#3357).
  */
 
 /** The eight role classes. Using one of these is always correct. */
@@ -467,5 +470,90 @@ export function designSetViolations(chunk, { file = "" } = {}) {
     found.push({ rule: "color", token, use: `text-${nearestColor(color)}` });
   }
 
+  return found;
+}
+
+/*
+ * How the gate reads a file. These lived as private copies in
+ * check-design-set.mjs and in the token audit, kept equal by a text comparison
+ * that did not pin how either used them. They live here once instead.
+ */
+
+const SUPPRESS_MARK = "design-ok:";
+const SUPPRESS_LOOKBEHIND = 6; // the line itself plus five above
+
+/**
+ * Blanks out comment bodies while preserving every byte offset and newline, so
+ * line numbers stay exact. Without this, a JSDoc block that documents class
+ * strings in prose is reported as real code.
+ */
+function maskComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (match) =>
+    match.replace(/[^\n]/g, " "),
+  );
+}
+
+/**
+ * Candidate class chunks with their offsets. Quoted strings are taken whole;
+ * template literals are split on `${...}` so an interpolation cannot glue two
+ * unrelated class groups into one chunk.
+ */
+function extractChunks(text) {
+  const chunks = [];
+  const quoted = /(["'])((?:\\.|(?!\1)[^\\\n])*)\1/g;
+  for (let m; (m = quoted.exec(text));) {
+    chunks.push({ value: m[2], index: m.index });
+  }
+  const template = /`((?:\\.|[^`\\])*)`/g;
+  for (let m; (m = template.exec(text));) {
+    const body = m[1];
+    const start = m.index + 1;
+    let cursor = 0;
+    for (const part of body.split(/\$\{[^}]*\}/g)) {
+      const at = body.indexOf(part, cursor);
+      const offset = at === -1 ? cursor : at;
+      chunks.push({ value: part, index: start + offset });
+      cursor = offset + part.length;
+    }
+  }
+  return chunks;
+}
+
+function lineOf(text, index) {
+  let line = 1;
+  for (let i = 0; i < index; i += 1) if (text[i] === "\n") line += 1;
+  return line;
+}
+
+/**
+ * Whether a `design-ok:` comment sits on 1-based `lineNumber` or within the
+ * five lines above it. `lines` is the file split on "\n".
+ */
+export function isSuppressed(lines, lineNumber) {
+  const first = Math.max(0, lineNumber - SUPPRESS_LOOKBEHIND);
+  for (let i = lineNumber - 1; i >= first; i -= 1) {
+    if (lines[i]?.includes(SUPPRESS_MARK)) return true;
+  }
+  return false;
+}
+
+/**
+ * Every class chunk in one file that breaks the set and carries no
+ * `design-ok:` comment, as `{ index, line, value, violations }`. `index` is the
+ * chunk's offset in `source`: the opening quote of a quoted chunk, the first
+ * character of a template part. Comments are masked first, so a class after
+ * `https://` on the same line is never seen.
+ */
+export function designSetChunks(source, { file = "" } = {}) {
+  const text = maskComments(source);
+  const lines = source.split("\n");
+  const found = [];
+  for (const chunk of extractChunks(text)) {
+    const violations = designSetViolations(chunk.value, { file });
+    if (violations.length === 0) continue;
+    const line = lineOf(text, chunk.index);
+    if (isSuppressed(lines, line)) continue;
+    found.push({ index: chunk.index, line, value: chunk.value, violations });
+  }
   return found;
 }

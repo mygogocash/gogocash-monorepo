@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ApiRoleFloor } from "@/lib/rbac/roles";
 
+import { WEBMCP_CALLS_PER_TOOL_PER_MINUTE } from "./callBudget";
 import { WEBMCP_TOOL_ROLE_FLOORS, webMcpToolsForRole } from "./toolRoleFloors";
 
 describe("webMcpToolsForRole", () => {
@@ -195,11 +196,22 @@ function handler(name: string): string {
   return TOOLS.slice(from, from + signature.length + next);
 }
 
+/** A source line that is only a comment. */
+function isComment(line: string): boolean {
+  const trimmed = line.trim();
+  return (
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/*") ||
+    trimmed.startsWith("*")
+  );
+}
+
 /**
- * The decorators on the one route `get` names: the member's lines from the
- * end of the one before it to its own header, comments dropped.
+ * The lines of the one route `get` names: the member's lines from the end of
+ * the one before it to its own header, trimmed, comments dropped. A decorator
+ * written over several lines keeps all of them.
  */
-function routeDecorators(source: string, get: string): string[] {
+function routeLines(source: string, get: string): string[] {
   const lines = source.split("\n");
   const at = lines.flatMap((line, index) =>
     line === `  ${get}` ? [index] : [],
@@ -225,8 +237,50 @@ function routeDecorators(source: string, get: string): string[] {
 
   return lines
     .slice(first, last)
-    .map((line) => line.trim())
-    .filter((line) => line.startsWith("@"));
+    .filter((line) => !isComment(line))
+    .map((line) => line.trim());
+}
+
+/** The decorators on the one route `get` names (see `routeLines`). */
+function routeDecorators(source: string, get: string): string[] {
+  return routeLines(source, get).filter((line) => line.startsWith("@"));
+}
+
+/**
+ * The controller class's own decorators, from the first one above
+ * `@Controller(` to `export class`, comments dropped.
+ */
+function classDecoratorLines(source: string): string[] {
+  const lines = source.split("\n");
+  const at = lines.flatMap((line, index) =>
+    line.startsWith("@Controller(") ? [index] : [],
+  );
+  expect(at, "one controller class").toHaveLength(1);
+
+  let first = at[0];
+  while (first > 0) {
+    const above = lines[first - 1];
+    if (!isComment(above)) {
+      const trimmed = above.trim();
+      if (trimmed === "" || trimmed.endsWith(";") || trimmed.endsWith("}")) {
+        break;
+      }
+    }
+    first -= 1;
+  }
+  let last = at[0];
+  while (
+    last < lines.length &&
+    !/^export (default )?class /.test(lines[last])
+  ) {
+    last += 1;
+  }
+  expect(last, "the controller has a class").toBeLessThan(lines.length);
+
+  return lines
+    .slice(first, last)
+    .filter((line) => !isComment(line))
+    .map((line) => line.trim());
 }
 
 describe("WebMCP tool floors match the API", () => {
@@ -250,4 +304,135 @@ describe("WebMCP tool floors match the API", () => {
       ]);
     },
   );
+});
+
+/**
+ * #5706 S15: the agent's per-tool budget is at most half of its route's API
+ * rate limit. The agent and the operator's page share that limit's bucket
+ * (one browser, one client address through the proxy), so the page keeps at
+ * least as many calls a minute as the agent can spend, and agent load alone
+ * never answers the page with a 429. A route no `RateLimitGuard` covers has
+ * no bucket to share. The guard with no `@RateLimit` applies its default of
+ * 20 a minute, which the budget alone would use up, so such a route fails
+ * here. A budget written any other way (a shared `key`, a
+ * per-admin bucket, several lines) fails here until someone checks it.
+ */
+describe("the WebMCP call budget leaves the page at least half of each route's rate limit (#5706 S15)", () => {
+  const PLAIN_LIMIT = /^@RateLimit\(\{ windowMs: ([\d_]+), max: (\d+) \}\)$/;
+
+  function perMinute(windowMs: string, max: string): number {
+    return (Number(max) * 60_000) / Number(windowMs.replaceAll("_", ""));
+  }
+
+  /**
+   * What `RateLimitGuard` applies to a route that has the guard but no
+   * `@RateLimit`, read from the API so the two cannot drift
+   * (#5706 review r1 L3).
+   */
+  const GUARD_DEFAULT_PER_MINUTE = (() => {
+    const match = read("apps/api/src/auth/rate-limit.guard.ts").match(
+      /\nconst DEFAULTS: RateLimitOptions = \{ windowMs: ([\d_]+), max: (\d+) \};\n/,
+    );
+    expect(match, "RateLimitGuard's DEFAULTS").toBeTruthy();
+    return perMinute(match![1], match![2]);
+  })();
+
+  /**
+   * The calls a minute the route `get` in `source` allows, or null when no
+   * `RateLimitGuard` covers it. The guard on the route or on its controller
+   * class with no `@RateLimit` still limits the route, at its default.
+   */
+  function limitPerMinute(
+    source: string,
+    get: string,
+    name: string,
+  ): number | null {
+    expect(
+      source.split("\n").filter((line) => line.startsWith("@RateLimit")),
+      `${name}: no controller-wide budget`,
+    ).toEqual([]);
+    const route = routeLines(source, get);
+    const limits = route.filter((line) => line.startsWith("@RateLimit"));
+    expect(limits.length, `${name} has at most one budget`).toBeLessThan(2);
+    if (limits.length === 0) {
+      const guarded = [...route, ...classDecoratorLines(source)].some((line) =>
+        /\bRateLimitGuard\b/.test(line),
+      );
+      return guarded ? GUARD_DEFAULT_PER_MINUTE : null;
+    }
+    const match = limits[0].match(PLAIN_LIMIT);
+    expect(match, `${name}: ${limits[0]}`).toBeTruthy();
+    return perMinute(match![1], match![2]);
+  }
+
+  function routeLimitPerMinute(name: string): number | null {
+    const route = BACKING_ROUTES[name];
+    return limitPerMinute(read(`apps/api/src/${route.file}`), route.get, name);
+  }
+
+  it("counts RateLimitGuard with no @RateLimit as the guard's default, 20 a minute (#5706 review r1 L3)", () => {
+    const source = [
+      "@UseGuards(AuthAdminGuard, RolesGuard)",
+      "@Controller('admin')",
+      "export class AdminController {",
+      "  @Get('profile')",
+      "  @UseGuards(RateLimitGuard)",
+      "  @Roles('viewer')",
+      "  getProfile() {}",
+      "  @Get('banner-home')",
+      "  @UseGuards(",
+      "    AdminForwarderGuard,",
+      "    RateLimitGuard,",
+      "  )",
+      "  getBanners() {}",
+      "  @Get('get-fee-rate')",
+      "  // Not RateLimitGuard: a comment never counts.",
+      "  getFeeRate() {}",
+      "}",
+    ].join("\n");
+
+    expect(limitPerMinute(source, "@Get('profile')", "profile")).toBe(20);
+    expect(limitPerMinute(source, "@Get('banner-home')", "banners")).toBe(20);
+    expect(limitPerMinute(source, "@Get('get-fee-rate')", "fee")).toBeNull();
+    expect(
+      limitPerMinute(
+        source.replace(
+          "@UseGuards(AuthAdminGuard, RolesGuard)",
+          "@UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)",
+        ),
+        "@Get('get-fee-rate')",
+        "fee",
+      ),
+    ).toBe(20);
+    expect(
+      limitPerMinute(
+        source.replace(
+          "  @UseGuards(RateLimitGuard)\n",
+          "  @UseGuards(RateLimitGuard)\n  @RateLimit({ windowMs: 60_000, max: 60 })\n",
+        ),
+        "@Get('profile')",
+        "profile",
+      ),
+    ).toBe(60);
+  });
+
+  it.each(Object.keys(BACKING_ROUTES))("%s", (name) => {
+    const perMinute = routeLimitPerMinute(name);
+    if (perMinute === null) return;
+    expect(WEBMCP_CALLS_PER_TOOL_PER_MINUTE * 2).toBeLessThanOrEqual(perMinute);
+  });
+
+  it("reads the routes that have a rate limit today: 60 a minute each", () => {
+    const limited = Object.fromEntries(
+      Object.keys(BACKING_ROUTES).flatMap((name) => {
+        const perMinute = routeLimitPerMinute(name);
+        return perMinute === null ? [] : [[name, perMinute]];
+      }),
+    );
+    expect(limited).toEqual({
+      search_users: 60,
+      list_withdrawals: 60,
+      list_missing_orders: 60,
+    });
+  });
 });
