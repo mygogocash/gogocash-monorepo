@@ -178,8 +178,9 @@ export default function WithdrawPage() {
       if (next === appliedRef.current) return;
       appliedRef.current = next;
       setAppliedSearch(next);
-      // A new search is a new list, so it starts at page 1.
-      address.replace({ page: null });
+      // A new search is a new list: page 1, and the open request closes, as
+      // on a page or filter change.
+      address.replace({ page: null, open: null });
     }, SEARCH_DEBOUNCE_MS);
   };
 
@@ -212,9 +213,20 @@ export default function WithdrawPage() {
   // The open request is `open=<id>` in the address. It opens only from a row
   // the server sent this admin (the list, or the row they picked if a re-read
   // dropped it), so an id in a link is never fetched on its own. A new view,
-  // filter or page drops it: an address only names a request on its page.
+  // filter, search or page drops it: an address only names a request on its
+  // page.
   const [picked, setPicked] = useState<DataWithdrawsList | null>(null);
   const openId = address.openId;
+  // The picked row belongs to the panel it opened. Once the address names
+  // another request or none (Close, a decision, Back), it is forgotten, so
+  // Forward never draws a request as it was before a decision. It is checked
+  // when the address changes, not on every render: in the app the click that
+  // picks a row renders once before its address lands.
+  const [shownOpenId, setShownOpenId] = useState(openId);
+  if (openId !== shownOpenId) {
+    setShownOpenId(openId);
+    if (picked !== null && picked._id !== openId) setPicked(null);
+  }
   const openRow = openId
     ? (rows.find((row) => row._id === openId) ??
       (picked?._id === openId ? picked : null))
@@ -227,11 +239,13 @@ export default function WithdrawPage() {
   const settled = inScope && list.isSuccess && !list.isPlaceholderData;
   const stalePage = settled && page > 1 && rows.length === 0;
   const staleOpen = settled && openId !== null && openRow === null;
-  const { replace } = address;
+  const staleId = staleOpen ? openId : null;
+  const { replace, dropRecord } = address;
   useEffect(() => {
     if (stalePage) replace({ page: null, open: null });
-    else if (staleOpen) replace({ open: null });
-  }, [stalePage, staleOpen, replace]);
+    // Only while the address still names it: a request opened since stays.
+    else if (staleId !== null) dropRecord(staleId);
+  }, [stalePage, staleId, replace, dropRecord]);
 
   // Closing hands focus back to the opener; a deep-linked request has none,
   // so focus goes to its row's button, or to the list's title.

@@ -15,13 +15,30 @@ import { useMemo, useSyncExternalStore } from "react";
  * and set the address a test starts at with `startAt("/withdraw?page=2")`.
  * happy-dom keeps one history per test file, so compare `history.length`
  * before and after, never with a fixed number.
+ *
+ * Next applies each write in a transition, so in the app the page renders
+ * once with the state a click set and the address from before it. By default
+ * this mock applies a write at once; `lagAddress()` makes it apply writes a
+ * task later, as the app does, for a test of that render.
  */
 
 const listeners = new Set<() => void>();
 let patched = false;
+let lag = false;
+/** The address the router has applied: what `useSearchParams` reads. */
+let applied = { search: "", pathname: "" };
+
+function apply() {
+  applied = {
+    search: window.location.search,
+    pathname: window.location.pathname,
+  };
+  for (const listener of listeners) listener();
+}
 
 function notify() {
-  for (const listener of listeners) listener();
+  if (lag) setTimeout(apply, 0);
+  else apply();
 }
 
 /** Every history write tells the listeners, as Next's patched history does. */
@@ -53,15 +70,29 @@ function subscribe(listener: () => void) {
 function useLocationPart(part: "search" | "pathname") {
   return useSyncExternalStore(
     subscribe,
-    () => window.location[part],
+    () => applied[part],
     () => "",
   );
 }
 
-/** Points the address at `href` before a render, with no new history entry. */
+/**
+ * Points the address at `href` before a render, with no new history entry.
+ * Each test starts with writes applied at once.
+ */
 export function startAt(href: string) {
   patchHistory();
+  lag = false;
   window.history.replaceState(null, "", href);
+  apply();
+}
+
+/**
+ * From now until the next `startAt`, history writes, Back and Forward reach
+ * the page a task later, as Next applies them in a transition. Wait for them
+ * with `await act(() => new Promise((r) => setTimeout(r, 0)))`.
+ */
+export function lagAddress() {
+  lag = true;
 }
 
 /** The address as the admin sees it: path and query. */
@@ -69,10 +100,26 @@ export function address() {
   return `${window.location.pathname}${window.location.search}`;
 }
 
+/** Next's `ReadonlyURLSearchParams`: reading works, and a write throws. */
+class ReadonlySearchParams extends URLSearchParams {
+  append(): never {
+    throw new Error("Method unavailable on `ReadonlyURLSearchParams`.");
+  }
+  delete(): never {
+    throw new Error("Method unavailable on `ReadonlyURLSearchParams`.");
+  }
+  set(): never {
+    throw new Error("Method unavailable on `ReadonlyURLSearchParams`.");
+  }
+  sort(): never {
+    throw new Error("Method unavailable on `ReadonlyURLSearchParams`.");
+  }
+}
+
 export const addressNavigationMock = {
   useSearchParams: () => {
     const search = useLocationPart("search");
-    return useMemo(() => new URLSearchParams(search), [search]);
+    return useMemo(() => new ReadonlySearchParams(search), [search]);
   },
   usePathname: () => useLocationPart("pathname"),
   useRouter: () => ({

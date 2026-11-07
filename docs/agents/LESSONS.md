@@ -29,6 +29,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Next 16 patches both calls to keep `useSearchParams` in step, but skips that step for a state that already carries its `__NA` mark, so passing `history.state` back moves the address while the page keeps drawing the old query.
 - Source: card #5707 (S13)
 
+### 2026-11-07 — The address lands a render after the click that wrote it: never judge state set in that click against it
+- Lesson: State a click sets beside a history write (a picked row) renders once with the old `useSearchParams`, so forget such state only when the address changes, drop a stale `open` with `useAddressView`'s `dropRecord(id)` (not `replace({ open: null })`), and test that render with `lagAddress()` from `redesign/testing/addressHistory.ts`.
+- Why: Next 16 applies `pushState`, `replaceState` and Back in `startTransition`; a check run on every render (or a stale-id effect) dropped the row or the newly opened `open=` in the app while every test, whose mock applied writes at once, stayed green.
+- Source: #5782 review round 1 (M1, L1)
+
 ### 2026-11-07 — Two PRs add one test helper: keep the merged side's API, then run its callers
 - Lesson: When an add/add conflict hits a shared test helper (`redesign/testing/*.ts`), never resolve it by "keep my version, it is a superset" from reading. Merge `origin/main`, keep every export and every return shape main's version has, and run main's callers of it (`git grep` the import) before you push or write the note.
 - Why: #5760's note said its `narrowViewport.ts` was a superset of #5758's, but its `stubViewportWidth` returned nothing while main's `MemberWalletPage.test.tsx` used the returned `resize`, so keeping it turned main's test red with a TypeError.

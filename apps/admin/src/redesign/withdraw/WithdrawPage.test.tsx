@@ -9,7 +9,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import type { Permission } from "@/lib/rbac";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
@@ -63,7 +71,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 import { makeQueryClient } from "@/lib/query/queryClient";
 
 import { formatDateTimeLine } from "../format";
-import { address, startAt } from "../testing/addressHistory";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import WithdrawPage from "./WithdrawPage";
@@ -934,6 +942,183 @@ describe("WithdrawPage: the view lives in the address (#5707 S13)", () => {
     renderPage();
     expect(h.getWithdraws).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Forward after a decision opens nothing: a decided request is never drawn from the row picked before it", async () => {
+    startAt("/withdraw?view=pending&tab=review");
+    let decided = false;
+    h.getWithdraws.mockImplementation(async (query) => {
+      if (query.status === "awaiting_payout_details") return page([], 0);
+      return decided ? page([], 0) : page([pendingBank], 1);
+    });
+    h.patch.mockImplementation(async () => {
+      decided = true;
+      return { data: {} };
+    });
+    renderPage();
+    fireEvent.click(await reviewSomchai());
+    fireEvent.click(screen.getByRole("radio", { name: /^Reject/ }));
+    fireEvent.change(screen.getByLabelText("Reason for rejection"), {
+      target: { value: "Wrong account" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reject withdrawal" }));
+    expect(
+      await screen.findByText("Rejected the request from somchai.p."),
+    ).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
+    expect(address()).toBe("/withdraw?view=pending&tab=review");
+
+    act(() => window.history.forward());
+    await act(async () => {});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+    await vi.waitFor(() =>
+      expect(address()).toBe("/withdraw?view=pending&tab=review"),
+    );
+    expect(h.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it("after the API accepts, the panel closes at once, before the browser answers Back, so a second click cannot send again", async () => {
+    // A browser answers Back a task later, with popstate.
+    const realBack = window.history.back.bind(window.history);
+    const pending: ReturnType<typeof setTimeout>[] = [];
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {
+      pending.push(setTimeout(realBack, 80));
+    });
+    onTestFinished(() => {
+      pending.forEach(clearTimeout);
+      back.mockRestore();
+    });
+    h.patch.mockResolvedValue({ data: {} });
+    renderPage();
+    fireEvent.click(await reviewSomchai());
+    fireEvent.click(screen.getByRole("radio", { name: /^Reject/ }));
+    fireEvent.change(screen.getByLabelText("Reason for rejection"), {
+      target: { value: "Wrong account" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reject withdrawal" }));
+    expect(
+      await screen.findByText("Rejected the request from somchai.p."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Reject withdrawal" }),
+    ).toBeNull();
+    expect(address()).toBe("/withdraw?open=w-pending");
+    expect(document.activeElement).not.toBe(document.body);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+    expect(address()).toBe("/withdraw");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it("a new search closes the open request and drops it from the address with the page", async () => {
+    startAt("/withdraw?page=2");
+    renderPage();
+    fireEvent.click(await reviewSomchai());
+    expect(address()).toBe("/withdraw?page=2&open=w-pending");
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "zzz" },
+    });
+    await typingPause();
+    expect(address()).toBe("/withdraw");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.getWithdraws).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: "zzz", page: 1 }),
+    );
+  });
+
+  it("a stale page that names a request drops both, so the request is not opened on page 1", async () => {
+    startAt("/withdraw?page=9&open=w-pending");
+    h.getWithdraws.mockImplementation(async (query) =>
+      query.page === 9 ? page([], 38) : page([pendingBank], 38),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    await act(async () => {});
+    expect(address()).toBe("/withdraw");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closing a request whose row has left the list moves focus to the list's title", async () => {
+    const { client } = renderPage();
+    fireEvent.click(await reviewSomchai());
+    h.getWithdraws.mockResolvedValue(page([awaitingBank, approvedBank], 37));
+    await act(() => client.refetchQueries());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Review request from somchai.p" }),
+      ).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Close withdrawal" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const title = screen.getByRole("heading", {
+      level: 2,
+      name: "All requests",
+    });
+    expect(title.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(title);
+  });
+
+  it("a filter picked while a deep-linked request is open keeps focus on the filter", async () => {
+    startAt("/withdraw?open=w-pending");
+    renderPage();
+    await screen.findByRole("dialog", { name: "Review withdrawal" });
+    const status = screen.getByLabelText("Status");
+    status.focus();
+    fireEvent.change(status, { target: { value: "returned" } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(status);
+  });
+
+  describe("in the app the address lands a task after the click that wrote it", () => {
+    const landed = () =>
+      act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    it("a request picked before its address lands still stays open when a re-read drops it", async () => {
+      const { client } = renderPage();
+      const review = await reviewSomchai();
+      lagAddress();
+      fireEvent.click(review);
+      await landed();
+      expect(address()).toBe("/withdraw?open=w-pending");
+      expect(screen.getByRole("dialog", { name: "Review withdrawal" }));
+      h.getWithdraws.mockResolvedValue(page([awaitingBank, approvedBank], 37));
+      await act(() => client.refetchQueries());
+      await landed();
+      expect(
+        screen.getByRole("dialog", { name: "Review withdrawal" }),
+      ).toBeTruthy();
+      expect(address()).toBe("/withdraw?open=w-pending");
+    });
+
+    it("Review on another request, while the open one has left the list, opens the new one and keeps it in the address", async () => {
+      const { client } = renderPage();
+      fireEvent.click(await reviewSomchai());
+      h.getWithdraws.mockResolvedValue(page([awaitingBank, approvedBank], 37));
+      await act(() => client.refetchQueries());
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", {
+            name: "Review request from somchai.p",
+          }),
+        ).toBeNull(),
+      );
+      lagAddress();
+      const other = screen
+        .getAllByRole("button", { name: /^(Review|View) request from / })
+        .find((button) => button.dataset.withdrawOpen === awaitingBank._id);
+      expect(other).toBeTruthy();
+      fireEvent.click(other!);
+      await landed();
+      await landed();
+      expect(address()).toBe(`/withdraw?open=${awaitingBank._id}`);
+      const row = screen
+        .getAllByRole("row")
+        .find((r) => r.getAttribute("aria-current") === "true");
+      expect(row?.textContent).not.toContain("somchai.p");
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    });
   });
 
   it("nothing personal reaches the address: only the view's keys, and the request as its id", async () => {

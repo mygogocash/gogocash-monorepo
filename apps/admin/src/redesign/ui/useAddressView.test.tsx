@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock(
   "next/navigation",
   async () => (await import("../testing/addressHistory")).addressNavigationMock,
 );
 
-import { address, startAt } from "../testing/addressHistory";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import { useAddressView } from "./useAddressView";
 
 function renderAddress(href: string) {
@@ -242,5 +242,79 @@ describe("useAddressView: views and the open record are history entries", () => 
     act(() => result.current.closeRecord());
     expect(back).not.toHaveBeenCalled();
     expect(address()).toBe("/withdraw");
+  });
+
+  it("Close after opening another record still steps Back, so no dead Back step is left", () => {
+    const { result } = renderAddress("/withdraw?page=2");
+    act(() => result.current.openRecord("w-1"));
+    act(() => result.current.openRecord("w-2"));
+    const back = vi.spyOn(window.history, "back");
+    const replace = vi.spyOn(window.history, "replaceState");
+    act(() => result.current.closeRecord());
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+    expect(result.current.openId).toBeNull();
+    expect(address()).toBe("/withdraw?page=2");
+  });
+
+  it("closeRecord reads the record as closed at once, before the browser answers Back", async () => {
+    const { result } = renderAddress("/withdraw?status=pending");
+    act(() => result.current.openRecord("w-8"));
+    // A browser answers Back a task later, with popstate.
+    const realBack = window.history.back.bind(window.history);
+    const pending: ReturnType<typeof setTimeout>[] = [];
+    vi.spyOn(window.history, "back").mockImplementation(() => {
+      pending.push(setTimeout(realBack, 20));
+    });
+    onTestFinished(() => pending.forEach(clearTimeout));
+    act(() => result.current.closeRecord());
+    expect(result.current.openId).toBeNull();
+    expect(address()).toBe("/withdraw?status=pending&open=w-8");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(address()).toBe("/withdraw?status=pending");
+    expect(result.current.openId).toBeNull();
+    // Once Back has landed, the same record opens again.
+    act(() => result.current.openRecord("w-8"));
+    expect(result.current.openId).toBe("w-8");
+  });
+
+  it("dropRecord drops the record in place only while the address still names it", () => {
+    const { result } = renderAddress("/withdraw?page=2&open=w-1");
+    const before = window.history.length;
+    act(() => result.current.dropRecord("w-9"));
+    expect(address()).toBe("/withdraw?page=2&open=w-1");
+    act(() => result.current.dropRecord("w-1"));
+    expect(address()).toBe("/withdraw?page=2");
+    expect(result.current.openId).toBeNull();
+    expect(window.history.length).toBe(before);
+  });
+
+  it("push to the address already shown adds no entry, as Next's router.push does", () => {
+    const { result } = renderAddress("/withdraw?view=pending&tab=review");
+    const before = window.history.length;
+    act(() => result.current.push("/withdraw?view=pending&tab=review"));
+    expect(window.history.length).toBe(before);
+    act(() => result.current.push("/withdraw"));
+    expect(window.history.length).toBe(before + 1);
+  });
+});
+
+describe("useAddressView: the address as Next's router hands it over", () => {
+  it("params are read-only, as Next's are: a write goes through replace or push", () => {
+    const { result } = renderAddress("/withdraw?status=pending");
+    // @ts-expect-error Next's ReadonlyURLSearchParams.set takes no arguments.
+    expect(() => result.current.params.set("status", "approved")).toThrow();
+    expect(address()).toBe("/withdraw?status=pending");
+    expect(result.current.params.get("status")).toBe("pending");
+  });
+
+  it("in the app the address lands a task after a write: the page reads the old one until then", async () => {
+    const { result } = renderAddress("/withdraw");
+    lagAddress();
+    act(() => result.current.openRecord("w-3"));
+    expect(address()).toBe("/withdraw?open=w-3");
+    expect(result.current.openId).toBeNull();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(result.current.openId).toBe("w-3");
   });
 });
