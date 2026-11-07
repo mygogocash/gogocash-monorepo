@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
@@ -568,5 +569,225 @@ describe('NotificationService.dispatch over a fake Resend client', () => {
       { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
       { $set: { status: 'failed', provider_error_kind: 'rejected' } },
     );
+  });
+});
+
+/**
+ * #5724 slice 3.2: a hard bounce or a complaint marked the member's address
+ * undeliverable (`email_undeliverable_at`, a reason, and the fingerprint of
+ * the address it names). Member notices to that address resolve
+ * `skipped_undeliverable` with no provider call, the email ledger records the
+ * skip and why, and the mark is per address: a changed address sends.
+ */
+describe('NotificationService.dispatch > an undeliverable address (#5724 slice 3.2)', () => {
+  const ADDRESS = 'member@example.com';
+  const fingerprintOf = (address: string) =>
+    createHash('sha256').update(address.trim().toLowerCase()).digest('hex');
+  const markedMember = (overrides: Record<string, unknown> = {}) => ({
+    _id: USER_ID,
+    email: ADDRESS,
+    email_verified: true,
+    email_undeliverable_at: new Date('2026-11-07T01:02:00.000Z'),
+    email_undeliverable_reason: 'hard_bounce',
+    email_undeliverable_fingerprint: fingerprintOf(ADDRESS),
+    ...overrides,
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('given a bounced member > then it is skipped without a provider call, and the ledger records the skip and its reason', async () => {
+    const h = await buildHarness({ user: markedMember() });
+
+    const result = await h.service.dispatch({
+      userId: USER_ID,
+      event: 'withdrawal.paid',
+      occurrenceId: 'withdraw-1',
+    });
+
+    expect(result.status).toBe('skipped_undeliverable');
+    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+    expect(claimsFor(h.deliveryModel.create, 'email')).toEqual([
+      {
+        user_id: new Types.ObjectId(USER_ID),
+        event_key: 'withdrawal.paid',
+        channel: 'email',
+        // Not the occurrence's own claim: once the mark is cleared, a retry
+        // of the same occurrence still sends.
+        idempotency_key: 'withdrawal.paid:email:withdraw-1:undeliverable',
+        status: 'skipped',
+        skip_reason: 'undeliverable',
+        undeliverable_reason: 'hard_bounce',
+      },
+    ]);
+    expect(h.deliveryModel.updateOne).not.toHaveBeenCalled();
+    // The member's own Activity record is not about email and still lands.
+    expect(claimsFor(h.deliveryModel.create, 'in_app')).toHaveLength(1);
+  });
+
+  it('given a complaint > then the skip names the complaint', async () => {
+    const h = await buildHarness({
+      user: markedMember({ email_undeliverable_reason: 'complaint' }),
+    });
+
+    await expect(
+      h.service.dispatch({
+        userId: USER_ID,
+        event: 'withdrawal.paid',
+        occurrenceId: 'withdraw-1',
+      }),
+    ).resolves.toEqual({ status: 'skipped_undeliverable' });
+    expect(claimsFor(h.deliveryModel.create, 'email')[0]).toMatchObject({
+      undeliverable_reason: 'complaint',
+    });
+  });
+
+  it('given a notice sent whatever the preference (alwaysSend) > then it is skipped too', async () => {
+    const h = await buildHarness({ user: markedMember(), preference: null });
+
+    const result = await h.service.dispatch({
+      userId: USER_ID,
+      event: 'withdrawal.payout_details_requested',
+      occurrenceId: 'withdraw-1:2026-11-16T03:10:00.000Z',
+    });
+
+    expect(result.status).toBe('skipped_undeliverable');
+    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('given the member changed address after the mark > then the new address sends (the mark is per address, not per member)', async () => {
+    const h = await buildHarness({
+      user: markedMember({ email: 'new.address@example.com' }),
+    });
+
+    const result = await h.service.dispatch({
+      userId: USER_ID,
+      event: 'withdrawal.paid',
+      occurrenceId: 'withdraw-1',
+    });
+
+    expect(result.status).toBe('sent');
+    expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
+    expect(h.emailService.sendEmail.mock.calls[0][0].to).toBe(
+      'new.address@example.com',
+    );
+    expect(claimsFor(h.deliveryModel.create, 'email')[0]).toMatchObject({
+      idempotency_key: 'withdrawal.paid:email:withdraw-1',
+      status: 'claimed',
+    });
+  });
+
+  it('given the same address in other case or with spaces > then it is still skipped', async () => {
+    const h = await buildHarness({
+      user: markedMember({ email: ' Member@Example.com ' }),
+    });
+
+    await expect(
+      h.service.dispatch({
+        userId: USER_ID,
+        event: 'withdrawal.paid',
+        occurrenceId: 'withdraw-1',
+      }),
+    ).resolves.toEqual({ status: 'skipped_undeliverable' });
+    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('given a cleared mark (no mark time) > then it sends', async () => {
+    const h = await buildHarness({
+      user: {
+        _id: USER_ID,
+        email: ADDRESS,
+        email_verified: true,
+        email_undeliverable_cleared_at: new Date('2026-11-08T03:00:00.000Z'),
+      },
+    });
+
+    await expect(
+      h.service.dispatch({
+        userId: USER_ID,
+        event: 'withdrawal.paid',
+        occurrenceId: 'withdraw-1',
+      }),
+    ).resolves.toEqual({ status: 'sent' });
+  });
+
+  it('given a member who opted out as well > then opted out wins and no skip row is written', async () => {
+    const h = await buildHarness({
+      user: markedMember(),
+      preference: { user_id: USER_ID, email_enabled: false },
+    });
+
+    const result = await h.service.dispatch({
+      userId: USER_ID,
+      event: 'cashback.confirmed',
+      occurrenceId: 'conv-9',
+    });
+
+    expect(result.status).toBe('skipped_opted_out');
+    expect(claimsFor(h.deliveryModel.create, 'email')).toHaveLength(0);
+  });
+
+  it('given the same occurrence again while marked > then the skip row is not written twice and it is still skipped', async () => {
+    const h = await buildHarness({ user: markedMember() });
+    h.deliveryModel.create.mockImplementation(
+      async (doc: { channel: string }) => {
+        if (doc.channel === 'email') {
+          throw Object.assign(new Error('E11000 duplicate key'), {
+            code: 11000,
+          });
+        }
+        return [{ _id: new Types.ObjectId() }];
+      },
+    );
+
+    await expect(
+      h.service.dispatch({
+        userId: USER_ID,
+        event: 'withdrawal.paid',
+        occurrenceId: 'withdraw-1',
+      }),
+    ).resolves.toEqual({ status: 'skipped_undeliverable' });
+    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('given the skip row cannot be written > then it is still skipped (never failed, the replay signal) and the log names no address', async () => {
+    const logged: string[] = [];
+    for (const method of ['log', 'warn', 'error'] as const) {
+      jest
+        .spyOn(Logger.prototype, method)
+        .mockImplementation((...args: unknown[]) => {
+          logged.push(args.map(String).join(' '));
+        });
+    }
+    const h = await buildHarness({ user: markedMember() });
+    h.deliveryModel.create.mockImplementation(
+      async (doc: { channel: string }) => {
+        if (doc.channel === 'email') {
+          throw Object.assign(new Error(`write failed for ${ADDRESS}`), {
+            name: 'MongoNetworkError',
+          });
+        }
+        return [{ _id: new Types.ObjectId() }];
+      },
+    );
+
+    await expect(
+      h.service.dispatch({
+        userId: USER_ID,
+        event: 'withdrawal.paid',
+        occurrenceId: 'withdraw-1',
+      }),
+    ).resolves.toEqual({ status: 'skipped_undeliverable' });
+    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+    expect(logged.join('\n')).toContain('withdrawal.paid');
+    expect(logged.join('\n')).not.toContain(ADDRESS);
+  });
+
+  it('PIN: the ledger schema declares the skip fields, or Mongoose would strip them', () => {
+    expect(NotificationDeliverySchema.path('skip_reason')).toBeDefined();
+    expect(
+      NotificationDeliverySchema.path('undeliverable_reason'),
+    ).toBeDefined();
   });
 });

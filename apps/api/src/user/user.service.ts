@@ -107,6 +107,7 @@ import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.s
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
 import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
+import { clearEmailUndeliverable as clearUndeliverableMark } from 'src/email/email-undeliverable';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
@@ -1430,6 +1431,17 @@ export class UserService {
     limit = 2,
   ): Promise<number> {
     return this.userModel.countDocuments(data, { limit }).exec();
+  }
+
+  /**
+   * #5724 slice 3.2: a correct code to `address` proves it receives mail, so
+   * the undeliverable mark on that address (a hard bounce or a complaint from
+   * the Resend webhook) is cleared and member notices to it send again. Only a
+   * mark naming that address is touched; see `src/email/email-undeliverable.ts`.
+   * Returns how many accounts were cleared. Logs nothing.
+   */
+  clearEmailUndeliverable(address: string, now = new Date()): Promise<number> {
+    return clearUndeliverableMark(this.userModel, address, now);
   }
 
   /**
@@ -3400,6 +3412,12 @@ export class UserService {
               email: '',
               // #3670: when that email was attached. It goes with the address.
               email_linked_at: '',
+              // #5724 slice 3.2: the undeliverable mark names the address by
+              // its fingerprint, so it goes with the address too.
+              email_undeliverable_at: '',
+              email_undeliverable_reason: '',
+              email_undeliverable_fingerprint: '',
+              email_undeliverable_cleared_at: '',
               mobile: '',
               membership_tier: '',
               revenuecat_app_user_id: '',

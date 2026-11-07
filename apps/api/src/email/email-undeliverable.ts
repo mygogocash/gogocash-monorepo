@@ -1,0 +1,181 @@
+import { createHash } from 'node:crypto';
+import type { Model, Types } from 'mongoose';
+
+import type { User } from '../user/schemas/user.schema';
+
+/**
+ * Undeliverable addresses (#5724 slice 3.2).
+ *
+ * A hard bounce (Resend bounce type `Permanent`) or a complaint on a member
+ * email marks the member's address undeliverable on the `users` document:
+ * `email_undeliverable_at` (the first time), `email_undeliverable_reason` and
+ * `email_undeliverable_fingerprint`, the address it names. While the member
+ * still has that address, member notices to it resolve
+ * `skipped_undeliverable` with no provider call (`NotificationService`).
+ *
+ * The mark is per address, not per member. The fingerprint is compared with
+ * the address the member has at send time, so once the address changes, by
+ * any path (the member's own change, an admin contact save, a sign-in that
+ * fills it), notices send again. A correct code to the address (POST
+ * /auth/email/verify-otp) proves it receives mail and clears the mark;
+ * `email_undeliverable_cleared_at` then keeps a late event about an email sent
+ * before that proof from marking it again.
+ *
+ * Nothing here logs, stores or returns an address. The fingerprint is a
+ * sha256 of the trimmed, lower-cased address, kept on the same document as
+ * the address itself, never exported, and removed with it on erasure.
+ */
+
+export const EMAIL_UNDELIVERABLE_REASONS = [
+  'hard_bounce',
+  'complaint',
+] as const;
+export type EmailUndeliverableReason =
+  (typeof EMAIL_UNDELIVERABLE_REASONS)[number];
+
+/** One address, whatever its case or surrounding spaces; null when blank. */
+export function emailAddressFingerprint(address: unknown): string | null {
+  if (typeof address !== 'string') return null;
+  const normalized = address.trim().toLowerCase();
+  if (!normalized) return null;
+  return createHash('sha256').update(normalized).digest('hex');
+}
+
+/**
+ * Why a Resend event makes the address undeliverable, or null when it does
+ * not. Only a `Permanent` bounce (any sub-type, including Resend's own
+ * suppression list) and a complaint count; a `Transient` or `Undetermined`
+ * bounce, a delay, a failed or a suppressed send do not.
+ */
+export function undeliverableReasonOf(event: {
+  type: string;
+  bounceType?: string;
+  /** Not read: every `Permanent` sub-type counts. */
+  bounceSubType?: string;
+}): EmailUndeliverableReason | null {
+  if (event.type === 'email.complained') return 'complaint';
+  if (
+    event.type === 'email.bounced' &&
+    event.bounceType?.trim().toLowerCase() === 'permanent'
+  ) {
+    return 'hard_bounce';
+  }
+  return null;
+}
+
+type MarkedUser = {
+  email?: unknown;
+  email_undeliverable_at?: unknown;
+  email_undeliverable_reason?: unknown;
+  email_undeliverable_fingerprint?: unknown;
+};
+
+/**
+ * The mark that applies to the member now: set, and naming the address the
+ * member has. A mark for an address the member no longer has is ignored.
+ */
+export function activeUndeliverableMark(
+  user: MarkedUser | null | undefined,
+): { at: Date; reason: EmailUndeliverableReason } | null {
+  if (!user || !(user.email_undeliverable_at instanceof Date)) return null;
+  const current = emailAddressFingerprint(user.email);
+  if (!current || current !== user.email_undeliverable_fingerprint) {
+    return null;
+  }
+  const reason = EMAIL_UNDELIVERABLE_REASONS.includes(
+    user.email_undeliverable_reason as EmailUndeliverableReason,
+  )
+    ? (user.email_undeliverable_reason as EmailUndeliverableReason)
+    : 'hard_bounce';
+  return { at: user.email_undeliverable_at, reason };
+}
+
+export type MarkUndeliverableOutcome =
+  'marked' | 'unchanged' | 'not_current_address';
+
+/**
+ * Marks the member's address, when the event is about the address the member
+ * has now (its recipient's fingerprint matches). One compare-and-set:
+ * - `email` is the address just read, so a change that lands meanwhile wins;
+ * - an address already marked keeps its first time and reason;
+ * - an address cleared at or after the email was sent is not marked again
+ *   (a row with no send time can mark only an address never cleared).
+ */
+export async function markEmailUndeliverable(
+  users: Model<User>,
+  input: {
+    userId: Types.ObjectId;
+    reason: EmailUndeliverableReason;
+    at: Date;
+    sentAt: Date | null;
+    recipientFingerprint: string | undefined;
+  },
+): Promise<MarkUndeliverableOutcome> {
+  const user = (await users
+    .findById(input.userId)
+    .select({ email: 1 })
+    .lean()) as { email?: unknown } | null;
+  const email = typeof user?.email === 'string' ? user.email : null;
+  const fingerprint = emailAddressFingerprint(email);
+  if (
+    !fingerprint ||
+    !input.recipientFingerprint ||
+    fingerprint !== input.recipientFingerprint
+  ) {
+    return 'not_current_address';
+  }
+  const result = await users.updateOne(
+    {
+      _id: input.userId,
+      email,
+      email_undeliverable_fingerprint: { $ne: fingerprint },
+      ...(input.sentAt
+        ? {
+            $or: [
+              { email_undeliverable_cleared_at: null },
+              { email_undeliverable_cleared_at: { $lt: input.sentAt } },
+            ],
+          }
+        : { email_undeliverable_cleared_at: null }),
+    },
+    {
+      $set: {
+        email_undeliverable_at: input.at,
+        email_undeliverable_reason: input.reason,
+        email_undeliverable_fingerprint: fingerprint,
+      },
+    },
+  );
+  return result.modifiedCount > 0 ? 'marked' : 'unchanged';
+}
+
+/**
+ * Clears the mark on one address: a correct code to it proves it receives
+ * mail. Found through the `email` index (the address as typed and
+ * lower-cased, the way every writer stores it) and the fingerprint, so only
+ * a mark naming that address is touched. Returns how many were cleared.
+ */
+export async function clearEmailUndeliverable(
+  users: Model<User>,
+  address: string,
+  now: Date,
+): Promise<number> {
+  const fingerprint = emailAddressFingerprint(address);
+  if (!fingerprint) return 0;
+  const typed = address.trim();
+  const result = await users.updateMany(
+    {
+      email: { $in: [...new Set([typed, typed.toLowerCase()])] },
+      email_undeliverable_fingerprint: fingerprint,
+    },
+    {
+      $set: { email_undeliverable_cleared_at: now },
+      $unset: {
+        email_undeliverable_at: '',
+        email_undeliverable_reason: '',
+        email_undeliverable_fingerprint: '',
+      },
+    },
+  );
+  return result.modifiedCount;
+}

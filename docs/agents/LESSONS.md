@@ -341,6 +341,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: #5696 caught the shop reads per row, but the one username read still failed page 17's whole list, and with the `deeplinks` or `offers` read down each of up to 500 rows retried its own shop and logged its own warning.
 - Source: #5185 (#5696 review L1, L4)
 
+### 2026-11-07 — A per-address mark stores the address's fingerprint and is compared at send time
+- Lesson: When a mark belongs to an address rather than a member (a bounce, a complaint), store a sha256 of the trimmed, lower-cased address beside it and apply the mark only while the member's current address has that fingerprint; write it with a compare-and-set on the address just read, and keep a clear time so a late event about an earlier email cannot mark it again.
+- Why: A member-level flag would keep suppressing after the member changes address by any of the many paths that write `email` (own change, admin save, sign-in fill), and hooking every writer to clear it is the kind of rule one new path forgets.
+- Source: #5724 (slice 3.2, suppression)
+
 ### 2026-11-06 — Read the helper before copying "the same rule as X"
 - Lesson: When a ticket or a founder answer says a write follows another route's rule, read that route's scope calls before copying them, and build what the answer describes; the fee coupon writes call `assertCanMutateGlobal` and `assertInScope(['TH'])`, so they refuse a Thailand team, while "a Thailand-scoped Super Admin manages the THB tiers" needs `assertCanMutateThbList` alone.
 - Why: Copying the coupon calls for the tiers and plans would have refused the very Thailand team the founder's answer allowed, and every spec written from the coupon code would have pinned that refusal.

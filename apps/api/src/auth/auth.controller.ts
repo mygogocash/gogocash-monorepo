@@ -1193,6 +1193,20 @@ export class AuthController {
       throw new UnauthorizedException('Invalid OTP code');
     }
 
+    // #5724 slice 3.2: a correct code to this address proves it receives mail,
+    // so an undeliverable mark on it (a hard bounce or a complaint) is cleared
+    // and member notices to it send again. Best effort: a failed clear never
+    // fails the verification, and the log names the error, never the address.
+    try {
+      await this.users?.clearEmailUndeliverable(body.email);
+    } catch (error) {
+      this.logger.warn(
+        `Undeliverable mark not cleared after a verified code: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }`,
+      );
+    }
+
     // STEP 2: Generate temporary token (5 minutes) for registration
     // No auto-login — frontend uses this token with /line-login to complete signup
     const tempToken = await this.auth.generateTempToken(body.email);
