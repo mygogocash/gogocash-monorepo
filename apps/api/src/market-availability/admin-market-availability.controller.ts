@@ -17,6 +17,7 @@ import { AdminMcpRead } from '../admin/admin-mcp-write';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
+import { WebMcpBudgetGuard } from '../auth/webmcp-budget.guard';
 import type { AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
 import { UpdateMarketAvailabilityDto } from './dto/update-market-availability.dto';
@@ -83,6 +84,7 @@ export class AdminMarketAvailabilityController {
   @Get()
   @Roles('viewer')
   @AdminMcpRead()
+  @UseGuards(WebMcpBudgetGuard)
   read() {
     return this.availabilityService.getView();
   }
@@ -91,13 +93,15 @@ export class AdminMarketAvailabilityController {
    * #4361 (BE-02, page 71): the counts for the Markets confirm pop-ups, per
    * country the list shows (`MarketsSummaryService.summary`). The list's
    * guards exactly: `viewer` and readable through the admin MCP, with no
-   * permission, no rate limit and no read row. Unlike the list, each admin
+   * permission, no rate limit and no read row, and the browser agent's budget
+   * (#5706 L1). Unlike the list, each admin
    * gets its own countries only; head office gets every one. No query is
    * read, as the list reads none.
    */
   @Get('summary')
   @Roles('viewer')
   @AdminMcpRead()
+  @UseGuards(WebMcpBudgetGuard)
   async summary(@Req() req: Request) {
     const access = await this.requireMarketsSummaryAccess(req);
     return this.summaryService.summary(access, new Date());

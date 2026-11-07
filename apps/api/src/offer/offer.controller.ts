@@ -34,6 +34,7 @@ import { Roles } from 'src/admin/roles.decorator';
 import { RequirePermission } from 'src/admin/permissions.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { UpdateCouponDto } from './dto/update-offer.dto';
 
@@ -374,7 +375,7 @@ export class OfferController {
     return this.offerService.listClaimBrandOptions(country);
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, WebMcpBudgetGuard)
   @Roles('viewer')
   @AdminMcpRead()
   @ApiSecurity('access-token')
@@ -466,7 +467,7 @@ export class OfferController {
     );
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, WebMcpBudgetGuard)
   @Roles('viewer')
   @AdminMcpRead()
   @ApiSecurity('access-token')

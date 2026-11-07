@@ -26,7 +26,7 @@ The list table for admin pages: a header row, rows of stacked cells, a selected 
 
 ## Anatomy and sizes
 
-- Frame: `overflow-x: auto`, 1px `line` border, `radius-xl` (12px), `surface` fill. The table inside has a 1000px minimum width on the page, so it scrolls sideways within the frame. The frame keeps the table from pushing the page sideways.
+- Frame: `overflow-x: auto`, 1px `line` border, `radius-xl` (12px), `surface` fill. The table inside has a 1000px minimum width on the page, so it scrolls sideways within the frame. The frame keeps the table from pushing the page sideways. While it scrolls, the frame is a scroll region with edge fades (see below).
 - Header row: `subtle` fill, 36px high (`space-10` above and below, `space-16` at the sides), `caption-strong` text in `ink-faint`.
 - Body rows: `space-12` above and below, `space-16` at the sides, a 1px `line` top border. Cells align to the top. The fill is `transparent`, or `accent-tint` for the selected row or a row just given.
 - Columns: 12px apart (`space-12`). On Page 5: Filed 96px, Member 204px, Brand and order `minmax(0, 1.4fr)`, Sale amount 110px, Status `minmax(0, 1fr)`, action 84px.
@@ -46,6 +46,17 @@ The list table for admin pages: a header row, rows of stacked cells, a selected 
 - Row action: "Review" (primary) for a record waiting on the admin, "View" (secondary) for the rest.
 - Tracking note: a caption line under the order ID, such as "*Shop Now link failed" or "*No tracking found". It is never a pill.
 - Status with a caption: "Submitted" with the submit date under the pill.
+
+## Scroll region (#5705)
+
+Every table gets this from the kit; a page passes nothing.
+
+- **Only while it scrolls.** When the table is wider than its frame (its minimum width is more than the frame's visible width, by more than 1px), the frame becomes a region named "<title>, scrolls sideways", for example "Claims, scrolls sideways", and a tab stop of its own. A table that fits gets no region, no tab stop, no label and no fade. The server and the first paint draw a table that fits; the browser measures the frame straight after, again after every render, on every scroll, and whenever the frame or the table is resized (a window turned, zoomed or resized).
+- **Keyboard.** Tab reaches the frame before the controls in its rows, so a table whose cells hold no control can still be scrolled. With the frame focused, ArrowLeft and ArrowRight move 40px and Home and End go to the first and last column. The frame takes these keys only on itself, with no modifier, and only while it scrolls: a control in a row keeps its own keys, Alt+ArrowLeft stays the browser's Back, and every other key goes to the page. The jump is instant, never smooth, so reduced motion needs nothing.
+- **Edge fade.** Each side that is cut off shows a 32px fade from the frame's own `surface` to transparent: only the right at the start, both part way, only the left at the end. Half a pixel short of an end (a zoomed window) counts as the end. The fade uses the frame's own fill token, so it matches the frame in light and dark. It stays on its edge of the visible frame while the table scrolls under it, covers the table's full height, is hidden from screen readers and lets clicks through. Nothing moves.
+- **Focus ring.** The focused frame shows the `focus` ring 2px outside its border, where no fade covers it. On the board with the pager inside (Withdraw), the card draws the ring for the columns' region; the pager stays out of the region and out of the fades.
+- **Focus is never lost.** If the table comes to fit while the frame holds focus (a wider window), the frame stays focusable until focus leaves it, then stops being a tab stop. With stacked cards, focus on the region moves to the cards' list when the window crosses below 768px, and back to the region when it crosses back.
+- **Stacked cards** below 768px have no region and no fade; they do not scroll sideways.
 
 ## Stacked cards below 768px (#5707)
 
@@ -79,6 +90,7 @@ Preview: `preview-stacked.html`, the Claims list at 390px.
 - Do give every status a pill that states its state in words, using the pairs in status-language.md.
 - Do write headers in sentence case: "Brand and order", "Sale amount".
 - Don't squeeze the columns below the 1000px width or hide columns to fit. Let the frame scroll sideways, or, on a list or queue page, opt in to stacked cards below 768px.
+- Don't wrap a DataTable in a scroller of your own, or add your own tab stop, label or fade to its frame. The kit's frame is the scroll region.
 - Don't leave a column off a stacked card to hide it. A column the card does not name stays under More details.
 - Don't add a notice that repeats the status, date or amount a row already shows.
 - Don't join a date and time with " · " in a table cell. Pass the time as `sub`, so it sits on its own line.

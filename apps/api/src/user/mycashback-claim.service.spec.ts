@@ -1,5 +1,15 @@
-import { ForbiddenException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { verifyFirebaseIdToken } from 'src/auth/firebase-admin.provider';
+import { verifyOtpHash } from 'src/common/otp-hash';
+import type { EmailService } from 'src/email/email.service';
+import {
+  codeInEmail,
+  emailServiceWithFakeResend,
+  settleOnFakeClock,
+} from 'src/email/testing/fake-resend';
 import { MyCashbackClaimService } from './mycashback-claim.service';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
@@ -124,5 +134,94 @@ describe('MyCashbackClaimService transition cutoff', () => {
     const livesMs = update.$set.expiresAt.getTime() - before;
     expect(livesMs).toBeGreaterThan(9 * 60_000);
     expect(livesMs).toBeLessThanOrEqual(10 * 60_000 + 1_000);
+  });
+
+  /**
+   * #5722 slice 1.3b (#5747 review L3): Resend took the code email, but its
+   * answer did not come back inside the send's time limit. The member most
+   * likely has the email, so the code must keep working. Linking is closed
+   * today; the gate is lifted for these tests only, to reach the send.
+   */
+  describe('email claim request > through the real EmailService and a fake Resend', () => {
+    const claimServiceSendingWith = (real: EmailService) => {
+      const claims = new MyCashbackClaimService(
+        otpModel as never,
+        userModel as never,
+        myCashbackModel as never,
+        real,
+      );
+      jest
+        .spyOn(
+          claims as unknown as { assertNewLinkingClosed: () => void },
+          'assertNewLinkingClosed',
+        )
+        .mockImplementation(() => undefined);
+      return claims;
+    };
+
+    beforeEach(() => {
+      userModel.exists.mockResolvedValue({ _id: 'u' });
+      myCashbackModel.find.mockReturnValue({
+        select: () => ({
+          limit: () => ({
+            lean: () => ({
+              exec: async () => [{ _id: 'mcb-1', email: 'owner@example.com' }],
+            }),
+          }),
+        }),
+      });
+      otpModel.findOneAndUpdate.mockReturnValue({ exec: async () => ({}) });
+      otpModel.deleteOne.mockReturnValue({
+        exec: async () => ({ deletedCount: 1 }),
+      });
+    });
+
+    it('given Resend accepts the email and then times out > then the code is kept, still works, and the answer says to check the inbox', async () => {
+      const { emailService: real, requests } = emailServiceWithFakeResend(
+        'accepts-then-times-out',
+      );
+      const claims = claimServiceSendingWith(real);
+
+      const outcome = await settleOnFakeClock(() =>
+        claims.requestEmailClaim(
+          '507f1f77bcf86cd799439011',
+          'owner@example.com',
+        ),
+      );
+
+      expect(requests.length).toBeGreaterThan(0);
+      expect(otpModel.deleteOne).not.toHaveBeenCalled();
+      const storedHash = (
+        otpModel.findOneAndUpdate.mock.calls[0][1] as {
+          $set: { otpHash: string };
+        }
+      ).$set.otpHash;
+      await expect(
+        verifyOtpHash(codeInEmail(requests[0]), storedHash),
+      ).resolves.toBe(true);
+      expect(outcome.error).toBeInstanceOf(ServiceUnavailableException);
+      expect((outcome.error as Error).message).toBe(
+        'We could not confirm that the code email was sent. Check your inbox and spam folder: if it arrived, the code works for 10 minutes. If it has not arrived, try again shortly.',
+      );
+    });
+
+    it('given a 400 refusal (the email was certainly not sent) > then the code is deleted and the answer is the usual 503', async () => {
+      const { emailService: real } = emailServiceWithFakeResend({
+        refuses: { statusCode: 400, name: 'validation_error' },
+      });
+      const claims = claimServiceSendingWith(real);
+
+      const outcome = await settleOnFakeClock(() =>
+        claims.requestEmailClaim(
+          '507f1f77bcf86cd799439011',
+          'owner@example.com',
+        ),
+      );
+
+      expect(otpModel.deleteOne).toHaveBeenCalledTimes(1);
+      expect((outcome.error as Error).message).toBe(
+        'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.',
+      );
+    });
   });
 });

@@ -17,6 +17,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 import type { ReferralClaim } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({
@@ -377,7 +381,13 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     ).length;
   }
 
-  it("an approval answered after Escape shows on the page, naming the inviter, and takes focus", async () => {
+  /*
+   * The five focus bodies below run twice: here on the table, and in "on a
+   * phone" at the end of this block, where each claim is a stacked card below
+   * 768px with no `role="row"` (#5707 review round 1, M1). One body per case,
+   * so the two runs cannot drift apart.
+   */
+  async function approvalAfterEscapeTakesFocus() {
     serve({ pending: WAITING });
     const user = userEvent.setup();
     renderOnAppClient();
@@ -393,9 +403,14 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
       screen.getByRole("status", { name: ANSWERS_REGION }),
     ).toBeEmptyDOMElement();
     expect(screen.queryByText(UNKNOWN_LINE)).toBeNull();
-  });
+  }
 
-  it("a refusal answered after Escape shows on the page in words, naming the inviter, and takes focus until a claim is opened", async () => {
+  it(
+    "an approval answered after Escape shows on the page, naming the inviter, and takes focus",
+    approvalAfterEscapeTakesFocus,
+  );
+
+  async function refusalAfterEscapeTakesFocus() {
     serve({ pending: WAITING });
     const user = userEvent.setup();
     renderOnAppClient();
@@ -408,9 +423,14 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     // Opening a claim starts afresh: the line goes.
     await openClaim(user, "Review claim from niran.k");
     expect(screen.queryByText(REFUSED_LINE)).toBeNull();
-  });
+  }
 
-  it("an approval answered after Escape, with focus on the claim's own row's Copy user ID, takes focus on its line when the answer's read drops that row (#5226 L1)", async () => {
+  it(
+    "a refusal answered after Escape shows on the page in words, naming the inviter, and takes focus until a claim is opened",
+    refusalAfterEscapeTakesFocus,
+  );
+
+  async function approvalFromOwnRowCopyTakesFocus() {
     const reads = heldReads([...WAITING]);
     const user = userEvent.setup();
     renderOnAppClient();
@@ -434,7 +454,12 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expect(
       screen.getByRole("status", { name: ANSWERS_REGION }),
     ).toBeEmptyDOMElement();
-  });
+  }
+
+  it(
+    "an approval answered after Escape, with focus on the claim's own row's Copy user ID, takes focus on its line when the answer's read drops that row (#5226 L1)",
+    approvalFromOwnRowCopyTakesFocus,
+  );
 
   it("a 500 in the API's own shape, answered after Escape, says the decision may have been saved, naming the inviter", async () => {
     serve({ pending: WAITING });
@@ -1617,7 +1642,7 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expectReadByFocusOnly(line);
   });
 
-  it("a read that closes the open panel while focus is on that claim's own row gives focus to the line, never the page body", async () => {
+  async function panelClosedFromOwnRowGivesLineFocus() {
     const reads = heldReads([...WAITING]);
     const user = userEvent.setup();
     const { client } = renderOnAppClient();
@@ -1640,37 +1665,49 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expect(document.activeElement).not.toBe(document.body);
     expect(region).toBeEmptyDOMElement();
     expect(touched()).toBe(0);
-  });
+  }
 
-  it.each([
+  it(
+    "a read that closes the open panel while focus is on that claim's own row gives focus to the line, never the page body",
+    panelClosedFromOwnRowGivesLineFocus,
+  );
+
+  const OTHER_ROW_FOCUS: [where: string, name: string][] = [
     ["its Review button", "Review claim from niran.k"],
     ["the friend's Copy user ID button in its row", "Copy user ID of ploy.s"],
-  ])(
+  ];
+
+  async function panelClosedDroppingOtherRowGivesLineFocus(
+    _where: string,
+    name: string,
+  ) {
+    const reads = heldReads([...WAITING]);
+    const user = userEvent.setup();
+    const { client } = renderOnAppClient();
+    await openClaim(user, "Review claim from somchai.j");
+    const other = screen.getByRole("button", { name });
+    act(() => other.focus());
+    expect(other).toHaveFocus();
+    const touched = watchRegion(
+      screen.getByRole("status", { name: LEFT_REGION }),
+    );
+    // The read drops the open claim and the row holding focus.
+    reads.rows = reads.rows.filter(
+      (row) => row.id !== OLDEST.id && row.id !== NEWEST.id,
+    );
+    void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const line = await screen.findByText(LEFT_LINE);
+    await waitFor(() => expect(line).toHaveFocus());
+    expectReadByFocusOnly(line);
+    expect(other).not.toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(touched()).toBe(0);
+  }
+
+  it.each(OTHER_ROW_FOCUS)(
     "a read that closes the open panel and drops another row, with focus on %s, gives focus to the line, never the page body",
-    async (_where, name) => {
-      const reads = heldReads([...WAITING]);
-      const user = userEvent.setup();
-      const { client } = renderOnAppClient();
-      await openClaim(user, "Review claim from somchai.j");
-      const other = screen.getByRole("button", { name });
-      act(() => other.focus());
-      expect(other).toHaveFocus();
-      const touched = watchRegion(
-        screen.getByRole("status", { name: LEFT_REGION }),
-      );
-      // The read drops the open claim and the row holding focus.
-      reads.rows = reads.rows.filter(
-        (row) => row.id !== OLDEST.id && row.id !== NEWEST.id,
-      );
-      void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      const line = await screen.findByText(LEFT_LINE);
-      await waitFor(() => expect(line).toHaveFocus());
-      expectReadByFocusOnly(line);
-      expect(other).not.toBeInTheDocument();
-      expect(document.activeElement).not.toBe(document.body);
-      expect(touched()).toBe(0);
-    },
+    panelClosedDroppingOtherRowGivesLineFocus,
   );
 
   it("a read that closes the open panel while focus is on the page body gives focus to the line, outside the region", async () => {
@@ -2100,6 +2137,47 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expect(listReads()).toBe(before + 2);
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
       UNKNOWN_READ_IN_PANEL,
+    );
+  });
+
+  describe("on a phone, where each claim is a stacked card below 768px (#5707 review round 1, M1)", () => {
+    beforeEach(() => stubViewport(390));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("the claims are cards with no table and no row role, so the tests below run on the cards", async () => {
+      serve({ pending: WAITING });
+      renderOnAppClient();
+      const list = await screen.findByRole("list", { name: "Invite claims" });
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(screen.queryAllByRole("row")).toHaveLength(0);
+      expect(within(list).getAllByRole("listitem")).toHaveLength(
+        WAITING.length,
+      );
+    });
+
+    it(
+      "an approval answered after Escape, with focus back on the card's Review button, takes focus on its line, never the page body",
+      approvalAfterEscapeTakesFocus,
+    );
+
+    it(
+      "a refusal answered after Escape, with focus back on the card's Review button, takes focus on its words",
+      refusalAfterEscapeTakesFocus,
+    );
+
+    it(
+      "an approval answered after Escape, with focus on the card's Copy user ID, takes focus on its line when the answer's read drops that card",
+      approvalFromOwnRowCopyTakesFocus,
+    );
+
+    it(
+      "a read that closes the open panel while focus is on that claim's own card gives focus to the line, never the page body",
+      panelClosedFromOwnRowGivesLineFocus,
+    );
+
+    it.each(OTHER_ROW_FOCUS)(
+      "a read that closes the open panel and drops another card, with focus on %s, gives focus to the line, never the page body",
+      panelClosedDroppingOtherRowGivesLineFocus,
     );
   });
 });
@@ -2893,5 +2971,73 @@ describe("Invite claims: members without a username (D3, #3667)", () => {
       within(dialog).getAllByRole("button", { name: "Copy user ID" }),
     ).toHaveLength(2);
     expect(within(dialog).queryByText(/username|unknown member/i)).toBeNull();
+  });
+});
+
+describe("Invite claims on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each claim is a card with the same facts and the same Review action as the table row", async () => {
+    stubViewport(390);
+    serve({ pending: WAITING, approved: [APPROVED], rejected: [REJECTED] });
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Invite claims" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    // The heading names the friend too, so two claims by one inviter read
+    // apart (#5707 review round 1, L4); it is an h3 under the h2 "Claims".
+    expect(
+      within(items[0]).getByRole("heading", {
+        level: 3,
+        name: "Claim from somchai.j for mali.t",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(items[1]).getByRole("heading", {
+        level: 3,
+        name: "Claim from wanida.c for noknok•••, no account found",
+      }),
+    ).toBeInTheDocument();
+    expect(within(items[0]).getByText("By User ID")).toBeInTheDocument();
+    expect(within(items[0]).getByText("Strong match")).toBeInTheDocument();
+    expect(within(items[0]).getByText("mali.t")).toBeInTheDocument();
+    expect(within(items[0]).getByText("5 days")).toHaveClass(
+      "text-ggc-warning",
+    );
+    expect(within(items[1]).getByText("No account found")).toBeInTheDocument();
+    // Every fact on the card's face, never under More details (L1).
+    expectOnCardFace(items[0], {
+      filed: "5 days",
+      inviter: "somchai.j",
+      named: "By User ID",
+      friend: "mali.t",
+    });
+    expectOnCardFace(items[1], {
+      named: "By email",
+      friend: "No account found",
+    });
+    const review = within(items[0]).getByRole("button", {
+      name: "Review claim from somchai.j",
+    });
+    expect(review.closest("details")).toBeNull();
+  });
+
+  it("Review on a card opens the same decision panel", async () => {
+    stubViewport(390);
+    serve({ pending: WAITING, approved: [APPROVED], rejected: [REJECTED] });
+    renderPage();
+    const user = userEvent.setup();
+    const panel = await openClaim(user, "Review claim from somchai.j");
+    expect(panel).toBeInTheDocument();
+  });
+
+  it("from 768px it is the table", async () => {
+    stubViewport(768);
+    serve({ pending: WAITING });
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Invite claims" }),
+    ).toBeInTheDocument();
   });
 });

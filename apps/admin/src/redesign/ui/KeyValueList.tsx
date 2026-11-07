@@ -108,7 +108,7 @@ export default function KeyValueList({
                 {part.title}
               </span>
             ) : null}
-            <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-x-8 gap-y-0.5">
+            <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-x-8 gap-y-0.5">
               {part.items.map((item) => (
                 <Row key={item.label} item={item} labelWidth={labelWidth} />
               ))}

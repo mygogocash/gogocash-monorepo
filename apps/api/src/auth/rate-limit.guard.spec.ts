@@ -2,6 +2,10 @@ import 'reflect-metadata';
 import { ExecutionContext, HttpException, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
+import {
+  fakeMongoRateLimitStore,
+  laterTickMemoryStore,
+} from 'src/test-support/async-rate-limit-stores';
 import { RateLimit } from './rate-limit.decorator';
 import {
   RATE_LIMIT_KEY,
@@ -9,7 +13,11 @@ import {
   RateLimitOptions,
   rateLimitClientKey,
 } from './rate-limit.guard';
-import { setSharedRateLimitStore } from './rate-limit.store';
+import {
+  isThenable,
+  type RateLimitHitStore,
+  setSharedRateLimitStore,
+} from './rate-limit.store';
 
 /**
  * The guard's bucket key is `${routeKey}::${clientKey}` — two independent
@@ -747,5 +755,152 @@ describe('RateLimitGuard trusted admin forwarder', () => {
       );
       expect(response.bucket).toBe('client:edge-unverified');
     });
+  });
+});
+
+/**
+ * #5706 review r1 M1, the same hole next door: production's Mongo store
+ * answers with a Promise, so RateLimitGuard's async branches are the ones
+ * that refuse in production: one bucket, and a principal or login-subject
+ * bucket followed by the client ceiling. Every case above meets the
+ * in-memory store, which answers at once, and `rate-limit.store.spec.ts`
+ * runs one bucket only.
+ */
+describe.each<[string, () => RateLimitHitStore]>([
+  ['the in-memory budget answered on a later tick', laterTickMemoryStore],
+  [
+    'the production MongoRateLimitHitStore over a fake collection',
+    fakeMongoRateLimitStore,
+  ],
+])('RateLimitGuard on an async store: %s', (_name, makeStore) => {
+  const ORIGINAL = {
+    edge: process.env.CF_EDGE_SECRET,
+    e2e: process.env.E2E_DISABLE_RATE_LIMIT,
+  };
+
+  beforeEach(() => {
+    process.env.CF_EDGE_SECRET = 'edge-secret';
+    delete process.env.E2E_DISABLE_RATE_LIMIT;
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    setSharedRateLimitStore(makeStore());
+  });
+
+  afterEach(() => {
+    if (ORIGINAL.edge === undefined) delete process.env.CF_EDGE_SECRET;
+    else process.env.CF_EDGE_SECRET = ORIGINAL.edge;
+    if (ORIGINAL.e2e === undefined) delete process.env.E2E_DISABLE_RATE_LIMIT;
+    else process.env.E2E_DISABLE_RATE_LIMIT = ORIGINAL.e2e;
+    jest.restoreAllMocks();
+  });
+
+  const guardWith = (opts: RateLimitOptions) =>
+    new RateLimitGuard({
+      getAllAndOverride: jest.fn().mockReturnValue(opts),
+    } as unknown as Reflector);
+
+  const ctx = (userId?: string, body?: unknown): ExecutionContext =>
+    ({
+      switchToHttp: () => ({
+        getRequest: () => ({
+          route: { path: '/involve/create-affiliate' },
+          headers: {},
+          socket: { remoteAddress: '10.0.0.1' },
+          user: userId ? { sub: userId } : undefined,
+          body,
+        }),
+        getResponse: () => ({ setHeader: jest.fn() }),
+      }),
+      getHandler: () => function createAffiliate() {},
+      getClass: () => class {},
+    }) as unknown as ExecutionContext;
+
+  const allowed = async (answer: boolean | Promise<boolean>) => {
+    expect(isThenable(answer)).toBe(true);
+    await expect(answer).resolves.toBe(true);
+  };
+
+  const bucketOf = async (
+    answer: boolean | Promise<boolean>,
+  ): Promise<unknown> => {
+    try {
+      await answer;
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getStatus()).toBe(429);
+      return ((error as HttpException).getResponse() as { bucket?: unknown })
+        .bucket;
+    }
+    throw new Error('expected the limiter to reject');
+  };
+
+  it('refuses past a plain client budget', async () => {
+    const guard = guardWith({ windowMs: 60_000, max: 2 });
+
+    await allowed(guard.canActivate(ctx()));
+    await allowed(guard.canActivate(ctx()));
+    expect(await bucketOf(guard.canActivate(ctx()))).toBe(
+      'client:edge-unverified',
+    );
+  });
+
+  it("refuses a member past their own budget, and leaves another member's alone", async () => {
+    const guard = guardWith({
+      windowMs: 60_000,
+      max: 1,
+      authenticatedPrincipal: { maxPerClient: 10 },
+    });
+
+    await allowed(guard.canActivate(ctx('user-a')));
+    expect(await bucketOf(guard.canActivate(ctx('user-a')))).toBe('principal');
+    await allowed(guard.canActivate(ctx('user-b')));
+  });
+
+  it('refuses past the client ceiling across members: the second bucket refuses too', async () => {
+    const guard = guardWith({
+      windowMs: 60_000,
+      max: 5,
+      authenticatedPrincipal: { maxPerClient: 2 },
+    });
+
+    await allowed(guard.canActivate(ctx('user-a')));
+    await allowed(guard.canActivate(ctx('user-b')));
+    expect(await bucketOf(guard.canActivate(ctx('user-c')))).toBe(
+      'client:edge-unverified',
+    );
+  });
+
+  it('does not spend the client ceiling when the principal budget refuses', async () => {
+    const guard = guardWith({
+      windowMs: 60_000,
+      max: 1,
+      authenticatedPrincipal: { maxPerClient: 2 },
+    });
+
+    await allowed(guard.canActivate(ctx('user-a')));
+    expect(await bucketOf(guard.canActivate(ctx('user-a')))).toBe('principal');
+    await allowed(guard.canActivate(ctx('user-b')));
+  });
+
+  it('refuses one email past its subject budget, and a flood of emails at the client ceiling', async () => {
+    const guard = guardWith({
+      windowMs: 60_000,
+      max: 2,
+      bodySubject: { field: 'email', maxPerClient: 4 },
+    });
+    const owner = { email: 'owner@gogocash.co' };
+
+    await allowed(guard.canActivate(ctx(undefined, owner)));
+    await allowed(guard.canActivate(ctx(undefined, owner)));
+    expect(await bucketOf(guard.canActivate(ctx(undefined, owner)))).toBe(
+      'subject:edge-unverified',
+    );
+
+    await allowed(guard.canActivate(ctx(undefined, { email: 'x1@spam.io' })));
+    await allowed(guard.canActivate(ctx(undefined, { email: 'x2@spam.io' })));
+    expect(
+      await bucketOf(
+        guard.canActivate(ctx(undefined, { email: 'x3@spam.io' })),
+      ),
+    ).toBe('client:edge-unverified');
   });
 });
