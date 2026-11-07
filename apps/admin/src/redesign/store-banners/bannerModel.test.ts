@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   bannerDateSub,
   bannerStatusWord,
+  bannerTieBreak,
   draftFromBanner,
   draftToPayload,
   emptyDraft,
@@ -18,6 +19,18 @@ describe("store banner model", () => {
     expect(bannerStatusWord("published")).toBe("Live");
     expect(bannerStatusWord("draft")).toBe("Draft");
     expect(bannerStatusWord("archived")).toBe("Archived");
+  });
+
+  it("tells banners with one title apart by place, device and language, leaving out a language it lacks (review round 1, L1)", () => {
+    expect(bannerTieBreak(FIXTURE_LIST[0])).toBe(
+      "Home, top, All devices, Thai",
+    );
+    // No language set: place and device only.
+    expect(bannerTieBreak(FIXTURE_LIST[1])).toBe("Home, grid, Mobile");
+    // A language the form does not list keeps the server's code.
+    expect(bannerTieBreak({ ...FIXTURE_LIST[1], locale: " ms " })).toBe(
+      "Home, grid, Mobile, ms",
+    );
   });
 
   it("maps place words to the board labels", () => {

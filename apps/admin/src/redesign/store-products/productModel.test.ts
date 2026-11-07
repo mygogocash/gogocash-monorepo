@@ -14,11 +14,22 @@ import {
   paginateProducts,
   productNameSub,
   productStatusWord,
+  productTieBreak,
   satangToThbInput,
   thbToSatang,
 } from "./productModel";
 
 describe("store products model", () => {
+  it("tells products with one title apart by the SKU, else the slug (review round 1, L1)", () => {
+    expect(
+      productTieBreak({ default_sku: " GH-EAR-001 ", slug: "earbuds" }),
+    ).toBe("SKU GH-EAR-001");
+    expect(productTieBreak({ default_sku: "  ", slug: "earbuds" })).toBe(
+      "earbuds",
+    );
+    expect(productTieBreak({ slug: "earbuds" })).toBe("earbuds");
+  });
+
   it("maps status words Live, Draft, Archived", () => {
     expect(productStatusWord("published")).toBe("Live");
     expect(productStatusWord("draft")).toBe("Draft");

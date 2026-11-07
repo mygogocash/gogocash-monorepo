@@ -1204,6 +1204,11 @@ export type BrandRow = {
   /** "30,580.00 THB", one per currency. */
   commission: string[];
   conversions: string;
+  /**
+   * Words that tell two brands with one name apart on the stacked cards
+   * (#5707 S12): the partner and the offer, never shown otherwise.
+   */
+  tieBreak: string;
 };
 
 /** The board draws five brands; "View all" opens the rest. */
@@ -1268,6 +1273,7 @@ export function buildBrands(answer: Answer): BrandRow[] {
           formatMoney(line.payout, currencyUnit(line.currency)),
         ),
         conversions: formatCount(offer.conversions),
+        tieBreak: `${offer.networkId} offer ${offer.offerId}`,
       };
     });
 }

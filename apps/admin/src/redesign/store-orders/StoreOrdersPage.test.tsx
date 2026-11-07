@@ -66,6 +66,11 @@ import {
 } from "./orderFixtures";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -295,5 +300,64 @@ describe("StoreOrdersPage: drawn states", () => {
     expect(
       within(panel).getByRole("button", { name: "Start packing" }),
     ).toBeTruthy();
+  });
+});
+
+describe("StoreOrdersPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per order under the page's h1, with its status, member, total, date and both actions", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Store orders" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(
+      FIXTURE_LIST.length,
+    );
+
+    const card = stackedCard(list, "Order GG-100241");
+    expect(card.heading.tagName).toBe("H2");
+    expect(within(card.status()).getByText("To pack")).toBeTruthy();
+    expect(card.fact("total").textContent).toBe("1,490.00 THB");
+    expect(card.fact("member").textContent).toContain("somchai.k");
+    expect(card.fact("made").textContent).toBeTruthy();
+    expect(
+      within(card.actions()).getByRole("button", {
+        name: "Start packing GG-100241",
+      }),
+    ).toBeTruthy();
+
+    await user.click(
+      within(card.actions()).getByRole("button", { name: "Open GG-100241" }),
+    );
+    expect(screen.getByRole("dialog", { name: "GG-100241" })).toBeTruthy();
+  });
+
+  it("runs the next step from the card, once", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Store orders" });
+    await user.click(
+      within(stackedCard(list, "Order GG-100241").actions()).getByRole(
+        "button",
+        { name: "Start packing GG-100241" },
+      ),
+    );
+    await waitFor(() =>
+      expect(api.setStoreOrderStatus).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Store orders" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Store orders" })).toBeNull();
   });
 });

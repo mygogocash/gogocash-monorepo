@@ -7,6 +7,8 @@ import {
   ADMIN_V2_COMMERCE_ORDER_STATUSES,
   ADMIN_V2_COMMERCE_PAYMENT_STATUSES,
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
+  ADMIN_V2_EMAIL_SYSTEM_AUDIENCES,
+  ADMIN_V2_EMAIL_WORD_LOCALES,
   ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE,
   ADMIN_V2_INBOX_NOTE_NOT_FOUND_MESSAGE,
   ADMIN_V2_INBOX_PHOTO_NOT_FOUND_MESSAGE,
@@ -36,6 +38,17 @@ const REPO_ROOT = resolve(
   "../../../../../..",
 );
 const read = (path: string) => readFileSync(resolve(REPO_ROOT, path), "utf8");
+
+// The API's copy catalog, which the subject check below runs, imports this
+// module by the API's own `src/` alias; serve it the API's real file.
+vi.mock(
+  "src/utils/bangkok-day",
+  async () =>
+    await import(
+      /* @vite-ignore */ resolve(REPO_ROOT, "apps/api/src/utils/bangkok-day.ts")
+    ),
+);
+
 const CONTRACT = read(
   "packages/contracts/src/admin-v2-settings-inbox-store.ts",
 );
@@ -48,6 +61,13 @@ const API_PRODUCT_SCHEMA = read(
 const API_LEGAL_LOCALES = read("apps/api/src/legal-documents/legal-locales.ts");
 const API_EVENT_CATALOG = read(
   "apps/api/src/notification/notification-event.catalog.ts",
+);
+const API_SYSTEM_EMAILS = read("apps/api/src/email/system-email.catalog.ts");
+const API_ADMIN_EMAILS_SERVICE = read(
+  "apps/api/src/notification-campaign/admin-emails.service.ts",
+);
+const API_OPS_ALERT_CATALOG = read(
+  "apps/api/src/ops-alert/ops-alert-event.catalog.ts",
 );
 const API_USER_ADMIN_SCHEMA = read(
   "apps/api/src/admin/user-admin/schemas/user-admin.schema.ts",
@@ -419,8 +439,10 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
     for (const event of events) {
       expectShape(event, fields(CONTRACT, "AdminV2EmailCatalogEvent"), "event");
       const words = event.words as Record<string, Obj>;
-      expect(Object.keys(words).sort()).toEqual(["en", "th"]);
-      for (const locale of ["en", "th"]) {
+      expect(Object.keys(words).sort()).toEqual(
+        [...ADMIN_V2_EMAIL_WORD_LOCALES].sort(),
+      );
+      for (const locale of ADMIN_V2_EMAIL_WORD_LOCALES) {
         expectShape(
           words[locale],
           fields(CONTRACT, "AdminV2EmailWords"),
@@ -456,6 +478,117 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
       expect(event.always_send, key).toBe(alwaysSend === "true");
       expect(event.label, key).toBe(label);
     }
+  });
+
+  it("message catalog (#5723): sent_by_code, system emails and the ops count match the API source", async () => {
+    const res = await call("GET", "admin/emails/catalog");
+    const body = res.body as {
+      events: Obj[];
+      system_emails: Obj[];
+      ops_alert_count: number;
+    };
+
+    // `sent_by_code` per event, from NOTIFICATION_EVENT_SENT_BY_CODE.
+    const sentMap = API_EVENT_CATALOG.match(
+      /export const NOTIFICATION_EVENT_SENT_BY_CODE: [\s\S]*?= \{([\s\S]*?)\n\};/,
+    );
+    expect(sentMap, "NOTIFICATION_EVENT_SENT_BY_CODE").toBeTruthy();
+    const sentByKey = Object.fromEntries(
+      [...sentMap![1]!.matchAll(/^\s*'([a-z_.]+)': (true|false),/gm)].map(
+        (m) => [m[1]!, m[2] === "true"],
+      ),
+    );
+    expect(Object.keys(sentByKey)).toHaveLength(body.events.length);
+    for (const event of body.events) {
+      const key = String(event.key);
+      expect(event.sent_by_code, key).toBe(sentByKey[key]);
+    }
+
+    // System emails, from email/system-email.catalog.ts, in order.
+    const rows = [
+      ...API_SYSTEM_EMAILS.matchAll(
+        /\{\s*key: '([^']+)',\s*label: '([^']+)',\s*audience: '(\w+)',\s*when:\s*(?:'([^']*)'|"([^"]*)"),\s*languages: \[([^\]]*)\],\s*sentFrom: \[([^\]]*)\],?\s*\}/g,
+      ),
+    ].map((m) => ({
+      key: m[1]!,
+      label: m[2]!,
+      audience: m[3]!,
+      when: m[4] ?? m[5]!,
+      languages: [...m[6]!.matchAll(/'([a-z]+)'/g)].map((l) => l[1]!),
+      sent_by_code: m[7]!.trim().length > 0,
+    }));
+    expect(rows.length, "rows parsed from the API source").toBe(9);
+    expect(body.system_emails).toEqual(rows);
+    for (const email of body.system_emails) {
+      expectShape(
+        email,
+        fields(CONTRACT, "AdminV2EmailSystemEmail"),
+        String(email.key),
+      );
+      expect(ADMIN_V2_EMAIL_SYSTEM_AUDIENCES).toContain(email.audience);
+    }
+
+    // Ops alerts, from OPS_ALERT_EVENT_KEYS.
+    const opsKeys = API_OPS_ALERT_CATALOG.match(
+      /export const OPS_ALERT_EVENT_KEYS = \[([\s\S]*?)\] as const;/,
+    );
+    expect(opsKeys, "OPS_ALERT_EVENT_KEYS").toBeTruthy();
+    expect(body.ops_alert_count).toBe(
+      [...opsKeys![1]!.matchAll(/'[a-z_.]+'/g)].length,
+    );
+  });
+
+  it("message catalog (#5723 review L4): each subject, in every language, is what the API renders", async () => {
+    // The API's own copy catalog, run on the catalog's sample values. It
+    // imports nothing but `@gogocash/contracts`, so it runs here as it is.
+    const copy = (await import(
+      /* @vite-ignore */ resolve(
+        REPO_ROOT,
+        "apps/api/src/notification/notification-copy.catalog.ts",
+      )
+    )) as {
+      renderNotificationCopy: (
+        key: string,
+        vars: Record<string, string>,
+        locale: string,
+      ) => { locale: string; subject: string };
+    };
+    const varsBlock = API_ADMIN_EMAILS_SERVICE.match(
+      /const CATALOG_SAMPLE_VARS: NotificationEventVars = \{([\s\S]*?)\n\};/,
+    );
+    expect(varsBlock, "CATALOG_SAMPLE_VARS").toBeTruthy();
+    const vars = Object.fromEntries(
+      [...varsBlock![1]!.matchAll(/^\s*(\w+): '([^']*)',/gm)].map((m) => [
+        m[1]!,
+        m[2]!,
+      ]),
+    );
+    expect(Object.keys(vars).length, "sample values parsed").toBeGreaterThan(5);
+
+    const res = await call("GET", "admin/emails/catalog");
+    const events = (res.body as { events: Obj[] }).events;
+    expect(events.length).toBeGreaterThan(0);
+    const differences: string[] = [];
+    for (const event of events) {
+      const words = event.words as Record<string, Obj>;
+      for (const locale of ADMIN_V2_EMAIL_WORD_LOCALES) {
+        const rendered = copy.renderNotificationCopy(
+          String(event.key),
+          vars,
+          locale,
+        );
+        const mock = words[locale]!;
+        if (
+          mock.subject !== rendered.subject ||
+          mock.locale !== rendered.locale
+        ) {
+          differences.push(
+            `${String(event.key)} ${locale}: mock ${JSON.stringify([mock.locale, mock.subject])}, API ${JSON.stringify([rendered.locale, rendered.subject])}`,
+          );
+        }
+      }
+    }
+    expect(differences).toEqual([]);
   });
 
   it("reserved role ids cover the API's own role vocabulary", () => {

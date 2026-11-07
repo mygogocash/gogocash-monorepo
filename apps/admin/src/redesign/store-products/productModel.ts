@@ -78,6 +78,19 @@ export function availableUnits(product: AdminV2CatalogProduct): number {
   );
 }
 
+/**
+ * The words that tell two products with one title apart on the stacked cards
+ * (#5707 S12): titles repeat, while the SKU, else the slug (which the server
+ * keeps unique), is the product's own. Store overview's Sold out uses it too.
+ */
+export function productTieBreak(product: {
+  default_sku?: string;
+  slug: string;
+}): string {
+  const sku = product.default_sku?.trim();
+  return sku ? `SKU ${sku}` : product.slug;
+}
+
 /** Name cell sub-line: single SKU, or "N sizes". */
 export function productNameSub(product: AdminV2CatalogProduct): string {
   const sizes = product.variants?.length ?? 0;

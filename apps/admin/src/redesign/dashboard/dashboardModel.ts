@@ -743,6 +743,11 @@ export type ShareRow = {
   /** "30,580.00 THB", one per currency (D22); empty when not available. */
   payout: string[];
   logo: { initials: string; tone: LogoTone; url: string | null };
+  /**
+   * Words that tell this row from another with the same name on the stacked
+   * cards (#5707 S12): the offer or the partner, never shown otherwise.
+   */
+  tieBreak?: string;
 };
 
 /**
@@ -804,6 +809,7 @@ export function buildShareRows(
     payout: number;
     moneyByCurrency?: readonly CurrencyMoney[];
     logoUrl?: string | null;
+    tieBreak?: string;
   }[],
   totalConversions: number,
   kind: "brand" | "partner",
@@ -827,6 +833,7 @@ export function buildShareRows(
           kind === "brand" ? BRAND_TONES[rank % BRAND_TONES.length] : "plain",
         url: kind === "brand" ? safeLogoUrl(row.logoUrl) : null,
       },
+      tieBreak: row.tieBreak,
     };
   });
 }
