@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -128,5 +128,24 @@ describe("ResetPasswordForm link email check (#5109)", () => {
     );
     expect(screen.getByText(MARKUP_SUBTITLE)).toBeInTheDocument();
     expect(document.querySelector("img[src='x']")).toBeNull();
+  });
+
+  // Forgot password, reset password and accept invite sit outside the frame,
+  // whose <main> every other page shares; with the `auth` piece off (every
+  // lane today) this shell is their only content landmark (#5728 review, L3).
+  it("AuthShell > is the page's one main landmark, holding the title and the form", () => {
+    render(
+      <AuthShell title="Reset password" subtitle="Choose a new password.">
+        <form aria-label="Reset password form" />
+      </AuthShell>,
+    );
+    const [main, ...more] = screen.getAllByRole("main");
+    expect(more).toEqual([]);
+    expect(
+      within(main).getByRole("heading", { level: 1, name: "Reset password" }),
+    ).toBeInTheDocument();
+    expect(
+      within(main).getByRole("form", { name: "Reset password form" }),
+    ).toBeInTheDocument();
   });
 });

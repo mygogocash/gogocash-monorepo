@@ -9,6 +9,7 @@
  */
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
 import { isAdminApiConfigured, normalizeAdminApiUrl } from "@/lib/adminApiMode";
+import { answerMockApiInProcess } from "@/lib/inProcessMockApi";
 import {
   isStaticExportBuild,
   isStaticHostingClient,
@@ -272,9 +273,7 @@ export function installFirebaseStaticShims(): void {
             body = undefined;
           }
         }
-        // On demand: keeps the mock API (~400 KB of source) out of real pages.
-        const { handleMockApiRequest } = await import("@/lib/mockApiCore");
-        const result = await handleMockApiRequest({
+        const result = await answerMockApiInProcess({
           method,
           path: pathSegments,
           searchParams: u.searchParams,

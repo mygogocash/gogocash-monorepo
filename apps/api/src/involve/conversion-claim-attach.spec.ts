@@ -565,6 +565,149 @@ describe('attachClaimMemberToUnattributedConversion (#3103)', () => {
       ),
     ).resolves.toEqual({ attached: false, reason: 'not_found' });
   });
+
+  /*
+   * #5185 review round 1, M1 (the claim-attach half): the attach checks the
+   * row, reads the member and the order's compensation, then writes a copy
+   * of the row it read. A network rejection landing in between kept the row
+   * held with `raw.original_conversion_status: rejected`, and the stale copy
+   * brought it back as approved for the member. The write now lands only on
+   * the row it checked; a loser writes nothing and answers from the row as
+   * it is now.
+   */
+  describe('the row changes between the checks and the write (#5185 round 1, M1)', () => {
+    const GUARD = {
+      conversion_status: 'quarantined',
+      flag_reason: 'unattributed_manual_link',
+      'raw.original_conversion_status': 'approved',
+      'raw.original_flag_reason': { $exists: false },
+      ingest_fx_pending: { $ne: true },
+      add_point: { $ne: true },
+      payout: 30,
+      sale_amount: 1000,
+      currency: 'THB',
+    };
+
+    /** The lifecycle refused the write; the row now reads as `rowNow`. */
+    function lostRace(rowNow: Row | null) {
+      const built = build(HELD_ROW, {
+        outcome: { outcome: 'precondition_failed' },
+      });
+      built.conversionModel.findOne
+        .mockImplementationOnce(() => queryReturning(HELD_ROW))
+        .mockImplementationOnce(() => queryReturning(rowNow));
+      return built;
+    }
+
+    it('asks the lifecycle to write only on the row it checked: held for this reason, the original it restores, and the same money', async () => {
+      const { service, lifecycle } = build(HELD_ROW);
+
+      await expect(
+        claimAttach(service).attachClaimMemberToUnattributedConversion(
+          '900003516',
+          attachInput(),
+        ),
+      ).resolves.toMatchObject({ attached: true });
+      const [, options] = lifecycle.ingest.mock.calls[0] as unknown as [
+        Row,
+        Row,
+      ];
+      expect(options.onlyIfStoredMatches).toEqual(GUARD);
+    });
+
+    it('the network rejected the order meanwhile: original_status_not_releasable, no audit, nothing written', async () => {
+      const input = attachInput();
+      const { service, conversionModel } = lostRace({
+        ...HELD_ROW,
+        raw: { original_conversion_status: 'rejected' },
+      });
+
+      await expect(
+        claimAttach(service).attachClaimMemberToUnattributedConversion(
+          '900003516',
+          input,
+        ),
+      ).resolves.toEqual({
+        attached: false,
+        reason: 'original_status_not_releasable',
+        restored_status: 'rejected',
+      });
+      expect(input.audit).not.toHaveBeenCalled();
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('the same request attached it meanwhile (a double press): the first answer replays', async () => {
+      const input = attachInput();
+      const { service } = lostRace({
+        ...HELD_ROW,
+        conversion_status: 'approved',
+        flagged: false,
+        user_id: new Types.ObjectId(USER_ID),
+        attribution_source: 'member_claim',
+        raw: {
+          original_conversion_status: 'approved',
+          claim_attached_user_id: USER_ID,
+          claim_attach_idempotency_key: KEY,
+        },
+      });
+
+      await expect(
+        claimAttach(service).attachClaimMemberToUnattributedConversion(
+          '900003516',
+          input,
+        ),
+      ).resolves.toEqual({
+        attached: true,
+        replayed: true,
+        conversion_id: '900003516',
+        user_id: USER_ID,
+        restored_status: 'approved',
+      });
+      expect(input.audit).not.toHaveBeenCalled();
+    });
+
+    it('another member was attached meanwhile: already_attached_other_user', async () => {
+      const { service } = lostRace({
+        ...HELD_ROW,
+        conversion_status: 'approved',
+        user_id: new Types.ObjectId(OTHER_USER_ID),
+        attribution_source: 'member_claim',
+      });
+
+      await expect(
+        claimAttach(service).attachClaimMemberToUnattributedConversion(
+          '900003516',
+          attachInput(),
+        ),
+      ).resolves.toEqual({
+        attached: false,
+        reason: 'already_attached_other_user',
+        user_id: OTHER_USER_ID,
+      });
+    });
+
+    it('a row that could still be attached (its amount changed) answers preview_stale, so the admin previews the new amount', async () => {
+      const { service } = lostRace({ ...HELD_ROW, payout: 45 });
+
+      await expect(
+        claimAttach(service).attachClaimMemberToUnattributedConversion(
+          '900003516',
+          attachInput(),
+        ),
+      ).resolves.toEqual({ attached: false, reason: 'preview_stale' });
+    });
+
+    it('a row that is gone answers not_found', async () => {
+      const { service } = lostRace(null);
+
+      await expect(
+        claimAttach(service).attachClaimMemberToUnattributedConversion(
+          '900003516',
+          attachInput(),
+        ),
+      ).resolves.toEqual({ attached: false, reason: 'not_found' });
+    });
+  });
 });
 
 describe('claim-attach approval time (#3107 D3)', () => {

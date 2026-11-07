@@ -202,6 +202,11 @@ export default function MemberConversions({
           rows={shown.slice((current - 1) * pageSize, current * pageSize)}
           rowKey={(row) => row.key}
           minWidth={1340}
+          stacked={{
+            title: (row) => `Conversion ${row.n} ${row.offer}`,
+            status: "status",
+            facts: ["offer", "sale", "user", "date"],
+          }}
           pager={{
             page: current,
             pageSize,

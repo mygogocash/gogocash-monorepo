@@ -15,6 +15,7 @@ import {
   isValidWalletFreezeReason,
 } from "@/lib/walletAdjustment";
 
+import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import StatusPill from "../ui/StatusPill";
@@ -188,6 +189,21 @@ export default function MemberFreeze({
             rows={lines}
             rowKey={(row) => row.id}
             minWidth={720}
+            stacked={{
+              // What happened, when and who: a freeze and an unfreeze in one
+              // minute still read apart (#5707 S12).
+              title: (row) =>
+                [
+                  row.action.label,
+                  row.date,
+                  row.time,
+                  row.by.startsWith(EMPTY_VALUE) ? "" : `by ${row.by}`,
+                ]
+                  .filter(Boolean)
+                  .join(" "),
+              status: "action",
+              facts: ["date", "reason", "by"],
+            }}
           />
         )}
       </DrillBlock>
