@@ -79,3 +79,16 @@ function installWebStorage(name: "localStorage" | "sessionStorage"): void {
 
 installWebStorage("localStorage");
 installWebStorage("sessionStorage");
+
+// Web Animations off in happy-dom, so the kit's `motion` parts (#5709 M2)
+// animate frame by frame, as motion does in a browser without them. happy-dom's
+// own `Element.animate` never finishes a transform, and when motion cancels an
+// animation it rejects the `finished` promise without marking it handled (the
+// spec marks it handled), which vitest reports as an unhandled error and fails
+// the run. Contract pinned by src/redesign/ui/MotionRoot.test.tsx.
+const testWindow = (
+  globalThis as { window?: { Element?: { prototype: object } } }
+).window;
+if (testWindow?.Element && "animate" in testWindow.Element.prototype) {
+  delete (testWindow.Element.prototype as { animate?: unknown }).animate;
+}

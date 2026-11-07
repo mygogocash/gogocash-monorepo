@@ -1,11 +1,21 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useIsPresent } from "motion/react";
+import * as m from "motion/react-m";
+import {
+  useEffect,
+  useId,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import type { DateInput } from "@/lib/dateFormat";
 
 import { formatDateTimeLine } from "../format";
 import { IconButton } from "./Button";
+import { KitPresence, useKitMotion } from "./MotionRoot";
+import { surfaceMotionProps } from "./motionTokens";
 
 type Props = {
   /** Closed renders nothing, and the list takes the full width. */
@@ -41,6 +51,14 @@ type Props = {
 /** One width on every page and in both densities (28 Oct 2026, #4194 / #4350). */
 const PANEL_WIDTH = "w-[440px]";
 
+/**
+ * The CSS slide (#5709 M1) for a panel the kit's motion does not move: one on
+ * a page outside the frame, or opened before motion has loaded. Off under
+ * reduced motion.
+ */
+const CSS_SLIDE =
+  "duration-ggc-small ease-ggc-enter transition-transform motion-reduce:transition-none starting:translate-x-full";
+
 const LOOKS = {
   compact: {
     header: "py-4",
@@ -63,6 +81,12 @@ const LOOKS = {
  * it under the frame's top bar. A non-modal dialog named
  * by its title: focus moves in on open and back to the opener on close, and
  * Escape closes it. The slide is off under reduced motion.
+ *
+ * Motion (#5709 M2): inside the frame's MotionRoot, once motion has loaded,
+ * the panel slides and fades in from its right edge and slides out on close
+ * (a fade only with reduced motion); elsewhere it keeps M1's CSS slide. Focus
+ * moves in and back at once, never after the motion, and the leaving panel is
+ * inert and hidden from assistive tech while it slides away.
  */
 export default function DetailPanel({
   open,
@@ -85,10 +109,19 @@ export default function DetailPanel({
   // Closing (or unmounting) hands focus back to whatever opened the panel.
   useEffect(() => {
     if (!open) return;
+    const panel = panelRef.current;
     return () => {
       const opener = openerRef.current;
       openerRef.current = null;
       if (opener?.isConnected) opener.focus();
+      // With the opener gone (a re-read dropped its row), focus left in a
+      // panel that slides out (#5709 M2) drops to the page body at once, as
+      // it did when the panel left at once, so a page that catches that
+      // (Held conversions' outcome, #5218) still does.
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && panel?.contains(active)) {
+        active.blur();
+      }
     };
   }, [open]);
 
@@ -116,55 +149,90 @@ export default function DetailPanel({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
-  if (!open) return null;
-
+  // Closed draws nothing; under the kit's motion the panel slides away first.
+  // The key keeps one panel: opened again while it leaves, the same one
+  // comes back.
   return (
-    <div
+    <KitPresence>
+      {open ? (
+        <PanelSurface key="panel" panelRef={panelRef} titleId={titleId}>
+          <div
+            className={`border-ggc-line flex items-start gap-3 border-b px-5 ${look.header}`}
+          >
+            <div className={`flex min-w-0 flex-auto flex-col ${look.titleGap}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2
+                  id={titleId}
+                  className="text-ggc-section-title m-0 font-bold"
+                >
+                  {title}
+                </h2>
+                {status}
+              </div>
+              {filedAt ? (
+                <span className="text-ggc-caption text-ggc-ink-faint">
+                  {`Filed ${formatDateTimeLine(filedAt)}`}
+                </span>
+              ) : null}
+              {meta}
+            </div>
+            <IconButton
+              label={closeLabel}
+              icon="close"
+              size={36}
+              onClick={onClose}
+              bordered={density === "roomy"}
+              muted
+            />
+          </div>
+          <div
+            className={`flex min-h-0 flex-auto flex-col overflow-y-auto ${look.body}`}
+          >
+            {children}
+          </div>
+          {footer ? (
+            <div
+              className={`border-ggc-line flex flex-col border-t px-5 py-4 ${look.footer}`}
+            >
+              {footer}
+            </div>
+          ) : null}
+        </PanelSurface>
+      ) : null}
+    </KitPresence>
+  );
+}
+
+/**
+ * The panel itself, inside KitPresence. Under the kit's motion it slides and
+ * fades from its right edge, and once let go it is inert and hidden from
+ * assistive tech while it slides out, so nothing in it, a field's own focus
+ * move included, takes focus or a press any more.
+ */
+function PanelSurface({
+  panelRef,
+  titleId,
+  children,
+}: {
+  panelRef: RefObject<HTMLDivElement | null>;
+  titleId: string;
+  children: ReactNode;
+}) {
+  const present = useIsPresent();
+  const { ready, reduced } = useKitMotion();
+  return (
+    <m.div
+      {...(ready ? surfaceMotionProps("panel", reduced) : {})}
       ref={panelRef}
       role="dialog"
       aria-labelledby={titleId}
+      aria-hidden={present ? undefined : true}
+      inert={!present}
       tabIndex={-1}
-      className={`border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex ${PANEL_WIDTH} duration-ggc-small ease-ggc-enter max-w-full flex-col border-l tabular-nums transition-transform outline-none motion-reduce:transition-none starting:translate-x-full`}
+      className={`border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex ${PANEL_WIDTH} max-w-full flex-col border-l tabular-nums outline-none ${ready ? "" : CSS_SLIDE}`}
     >
-      <div
-        className={`border-ggc-line flex items-start gap-3 border-b px-5 ${look.header}`}
-      >
-        <div className={`flex min-w-0 flex-auto flex-col ${look.titleGap}`}>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 id={titleId} className="text-ggc-section-title m-0 font-bold">
-              {title}
-            </h2>
-            {status}
-          </div>
-          {filedAt ? (
-            <span className="text-ggc-caption text-ggc-ink-faint">
-              {`Filed ${formatDateTimeLine(filedAt)}`}
-            </span>
-          ) : null}
-          {meta}
-        </div>
-        <IconButton
-          label={closeLabel}
-          icon="close"
-          size={36}
-          onClick={onClose}
-          bordered={density === "roomy"}
-          muted
-        />
-      </div>
-      <div
-        className={`flex min-h-0 flex-auto flex-col overflow-y-auto ${look.body}`}
-      >
-        {children}
-      </div>
-      {footer ? (
-        <div
-          className={`border-ggc-line flex flex-col border-t px-5 py-4 ${look.footer}`}
-        >
-          {footer}
-        </div>
-      ) : null}
-    </div>
+      {children}
+    </m.div>
   );
 }
 

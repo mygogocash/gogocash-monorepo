@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — An exit animation keeps the leaving part mounted: make it inert, move focus out, and skip it when nothing moves
+- Lesson: A kit part that leaves through `AnimatePresence` stays mounted and keeps running its own effects; give it `inert` as a prop (an effect is too late: a child's effect focuses first), hand focus back in the close effect and `blur()` what is still inside, and draw it through `KitPresence` so it unmounts in the same render when motion is off. Key a dialog per opening so one reopened while the last leaves starts fresh.
+- Why: Held conversions' "re-read drops the row" test went red: its decision's answer line took focus inside the leaving panel and the page never caught focus on the body; a frame sheet reopened mid-exit re-entered the old instance with a stale "link followed" ref.
+- Source: #5709 (M2)
+
 ### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
 - Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
 - Why: Comparing `on === pathname` only hides it; Back and then Forward to that page brought the frame's Money sheet back uninvited and the Dialog pulled focus to its first link. A test that changes the path once passes on the bug.
@@ -508,6 +513,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — happy-dom's Web Animations break `motion`; its blur() refuses a disabled control
+- Lesson: `apps/admin/vitest.setup.ts` removes happy-dom's `Element.animate`, so `motion` animates frame by frame on rAF; drive a first frame with `fireEvent.click` on a focused opener and read inline styles before any frame runs. Do not rely on `blur()` to move focus off a control the page turned off: happy-dom ignores it.
+- Why: happy-dom rejects a cancelled animation's `finished` promise unhandled (vitest fails the run) and never finishes a transform; `fireEvent.click` does not focus the button, so a test of "focus back on the opener" fails for the wrong reason without `focus()` first.
+- Source: #5709 (M2)
 
 ### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
 - Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.

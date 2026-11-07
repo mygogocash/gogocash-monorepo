@@ -34,7 +34,7 @@ The side panel that slides in over a list at 440px to show one record: a header 
 ## States
 
 - Closed: the panel is not rendered and the list uses the full width.
-- Open: the panel slides in from the right with `shadow-panel`. The opened row is highlighted in `accent-tint`. The opening is one of the two motions in the system (the dialog is the other). Reduced motion turns it off.
+- Open: the panel slides and fades in from its right edge with `shadow-panel`, and slides out again on close (`motion`, #5709 M2; see the Motion card). Focus moves in and back at once, never after the motion, and the leaving panel takes no focus or press. The opened row is highlighted in `accent-tint`. Reduced motion: a short fade, no slide. Outside the frame, or before motion has loaded, it keeps the CSS slide in, which reduced motion turns off.
 - The action block appears only when the admin can act on the claim.
 - Partner's answer appears only after the partner has answered.
 - A claim already sent shows the green "Submitted by" banner (Notice). A claim with no tracking shows the amber notice (Notice).

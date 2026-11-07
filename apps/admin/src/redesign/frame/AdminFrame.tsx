@@ -17,6 +17,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { publishAdminSidebarRight } from "@/lib/adminResponsive";
 
 import { DetailPanelLayer } from "../ui/DetailPanelDock";
+import MotionRoot, { KitPresence } from "../ui/MotionRoot";
 import FrameDock, { type FrameSheetKey } from "./FrameDock";
 import {
   dockSections,
@@ -73,8 +74,22 @@ function focusablePage(main: HTMLElement | null): HTMLElement | null {
  * Phones and tablets (#5707): below 768px a bottom dock (FrameDock) and from
  * 768 to 1023px the rail alone; either opens a section's pages in a sheet
  * (FrameNavSheet). From 1024px the rail and section menu are unchanged.
+ *
+ * Motion (#5709 M2): the frame is the kit's MotionRoot, so every page in it
+ * follows the device's reduced-motion setting through `motion`, and its side
+ * panels and dialogs move once motion's lazily loaded features arrive. A
+ * section sheet rises, and drops away when it closes.
  */
 export default function AdminFrame({ children }: { children: ReactNode }) {
+  return (
+    <MotionRoot>
+      <FrameBody>{children}</FrameBody>
+    </MotionRoot>
+  );
+}
+
+/** The frame itself, inside the kit's motion root. */
+function FrameBody({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { can, apiRole } = usePermissions();
   const sections = useMemo(
@@ -91,20 +106,25 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   // it, in the same render, without an effect. It is dropped, not only hidden,
   // so Back and then Forward to that page never opens it again uninvited and
   // pulls focus into it (review round 2 M1). Only the path counts: a page's
-  // own query change leaves it open.
+  // own query change leaves it open. Each opening is numbered, so one opened
+  // while the last still drops away (#5709 M2) is a new sheet that starts
+  // fresh, as a Dialog does on each opening, never the leaving one again.
   const [sheet, setSheet] = useState<{
     key: FrameSheetKey;
     on: string;
+    opening: number;
   } | null>(null);
   if (sheet && sheet.on !== pathname) setSheet(null);
   const openSheet = sheet?.key ?? null;
+  const openings = useRef(0);
   // The button that opened it. A tap on iOS Safari never focuses a button,
   // so the Dialog cannot find its opener by focus alone.
   const sheetOpenerRef = useRef<HTMLElement | null>(null);
   const showSheet = useCallback(
     (key: FrameSheetKey, opener: HTMLElement) => {
       sheetOpenerRef.current = opener;
-      setSheet({ key, on: pathname });
+      openings.current += 1;
+      setSheet({ key, on: pathname, opening: openings.current });
     },
     [pathname],
   );
@@ -281,16 +301,21 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
                 hidden={keyboardOpen}
                 onOpen={showSheet}
               />
-              {shown.length > 0 ? (
-                <FrameNavSheet
-                  title={openSheet === "more" ? "More" : shown[0].label}
-                  sections={shown}
-                  currentPath={location?.item.path ?? null}
-                  onClose={closeSheet}
-                  returnFocus={sheetOpener}
-                  pageFocus={pageFocus}
-                />
-              ) : null}
+              {/* The sheet drops away as it closes; focus is back on its
+                  button at once. */}
+              <KitPresence>
+                {sheet && shown.length > 0 ? (
+                  <FrameNavSheet
+                    key={sheet.opening}
+                    title={openSheet === "more" ? "More" : shown[0].label}
+                    sections={shown}
+                    currentPath={location?.item.path ?? null}
+                    onClose={closeSheet}
+                    returnFocus={sheetOpener}
+                    pageFocus={pageFocus}
+                  />
+                ) : null}
+              </KitPresence>
             </>
           );
         }}

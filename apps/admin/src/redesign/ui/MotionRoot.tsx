@@ -1,0 +1,94 @@
+"use client";
+
+import {
+  AnimatePresence,
+  LazyMotion,
+  MotionConfig,
+  useReducedMotionConfig,
+  type FeatureBundle,
+} from "motion/react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
+
+let features: Promise<FeatureBundle> | null = null;
+
+/**
+ * motion's features, asked for once per page: a chunk of their own, so the
+ * page draws first. LazyMotion and MotionRoot share the one request.
+ */
+function loadFeatures(): Promise<FeatureBundle> {
+  features ??= import("./motionFeatures").then((mod) => mod.default);
+  return features;
+}
+
+const MotionReady = createContext(false);
+
+/**
+ * The kit's motion root (#5709 M2), at the root of the admin frame. It sets
+ * `motion` to follow the device's reduced-motion setting everywhere inside
+ * (`MotionConfig reducedMotion="user"`), loads motion's features lazily for
+ * the kit's light `m` parts (`LazyMotion`; `strict` refuses the full `motion`
+ * part in development, which would pull every feature into the first load),
+ * and tells the kit through `useKitMotion` once they have arrived.
+ *
+ * Until then, and on a page outside the frame, the kit draws without motion:
+ * a part that opens before the features arrive is simply there, never held at
+ * its first frame.
+ */
+export default function MotionRoot({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let live = true;
+    // LazyMotion asked first (a child's effect runs before its parent's), so
+    // it has taken the features in before this says the kit may move.
+    loadFeatures().then(
+      () => {
+        if (live) setReady(true);
+      },
+      () => {
+        // The chunk did not load: LazyMotion's own request reports it, and
+        // the kit carries on without motion, as on reduced motion.
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  return (
+    <MotionConfig reducedMotion="user">
+      <LazyMotion features={loadFeatures} strict>
+        <MotionReady.Provider value={ready}>{children}</MotionReady.Provider>
+      </LazyMotion>
+    </MotionConfig>
+  );
+}
+
+/**
+ * For a kit part that moves: `ready` once MotionRoot has loaded motion's
+ * features (never outside the frame), and `reduced` when the device asks for
+ * reduced motion, so the part fades instead of moving.
+ */
+export function useKitMotion(): { ready: boolean; reduced: boolean } {
+  const ready = useContext(MotionReady);
+  const reduced = useReducedMotionConfig() === true;
+  return { ready, reduced };
+}
+
+/**
+ * Where a kit part that leaves with motion is drawn: `{open ? <Part key=… />
+ * : null}`. While the kit's motion runs it is an AnimatePresence, so the part
+ * plays its exit before it goes. Otherwise, outside the frame or before
+ * motion has loaded, the part goes in the same render, exactly as plain
+ * conditional drawing does, and nothing inside it runs once more.
+ */
+export function KitPresence({ children }: { children: ReactNode }) {
+  const { ready } = useKitMotion();
+  return ready || children ? (
+    <AnimatePresence>{children}</AnimatePresence>
+  ) : null;
+}

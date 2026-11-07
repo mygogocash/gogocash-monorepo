@@ -3,12 +3,20 @@
  * The DetailPanel card: the 440px side panel as a non-modal dialog. Its
  * header, the Filed line, Escape, and where focus goes on open and close.
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { MotionReadyProbe, stubMedia, waitForMotion } from "../testing/motion";
 import DetailPanel, { DetailPanelSection } from "./DetailPanel";
+import MotionRoot from "./MotionRoot";
 import StatusPill from "./StatusPill";
 
 afterEach(() => {
@@ -377,5 +385,224 @@ describe("DetailPanel", () => {
     expect(heading.className).toContain("text-ggc-card-title");
     expect(screen.getByRole("button", { name: "Add note" })).toBeTruthy();
     expect(screen.getByText("Note body")).toBeTruthy();
+  });
+});
+
+/**
+ * #5709 M2: inside the frame's MotionRoot, once motion has loaded, the panel
+ * slides and fades in from its right edge and slides out again on close.
+ * Focus moves in on open and back to the opener on close at once, never after
+ * the motion, and the leaving panel takes no focus, keys or presses.
+ */
+describe("DetailPanel motion (#5709 M2)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function renderInMotion() {
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <List />
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    return screen.getByRole("button", { name: "Review Shopee" });
+  }
+
+  /** A press on a focused button, before any frame of motion has run. */
+  function press(button: HTMLElement) {
+    button.focus();
+    fireEvent.click(button);
+  }
+
+  it("given a panel opening > then it slides and fades in from its right edge with focus in it from the first frame, and its CSS slide is off so the two never fight", async () => {
+    const opener = await renderInMotion();
+    press(opener);
+    const panel = screen.getByRole("dialog");
+    expect(panel).toHaveFocus();
+    expect(panel.style.transform).toBe("translateX(100%)");
+    expect(panel.style.opacity).toBe("0");
+    const classes = panel.className.split(/\s+/);
+    for (const css of [
+      "starting:translate-x-full",
+      "transition-transform",
+      "duration-ggc-small",
+      "ease-ggc-enter",
+    ]) {
+      expect(classes).not.toContain(css);
+    }
+    await waitFor(
+      () => {
+        expect(panel.style.transform).toBe("none");
+        expect(panel.style.opacity).toBe("1");
+      },
+      { timeout: 5000 },
+    );
+    expect(panel).toHaveFocus();
+  });
+
+  it("given the panel closed > then focus is back on the opener at once, and the leaving panel is inert, hidden from assistive tech, deaf to Escape, and gone once it has slid out", async () => {
+    const onClose = vi.fn();
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <List onClose={onClose} />
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    const opener = screen.getByRole("button", { name: "Review Shopee" });
+    press(opener);
+    const panel = screen.getByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Close claim" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(opener).toHaveFocus();
+    expect(panel.isConnected).toBe(true);
+    expect(panel.hasAttribute("inert")).toBe(true);
+    expect(panel.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(panel.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+    expect(opener).toHaveFocus();
+  });
+
+  it("given the panel opened again while it slides out > then it comes back, takes focus, and Escape closes it to the latest opener", async () => {
+    const opener = await renderInMotion();
+    press(opener);
+    fireEvent.click(screen.getByRole("button", { name: "Close claim" }));
+    const second = screen.getByRole("button", { name: "Review Lazada" });
+    press(second);
+    const panel = screen.getByRole("dialog", {
+      name: "Lazada TH · 860.00 THB",
+    });
+    expect(panel.hasAttribute("inert")).toBe(false);
+    expect(panel).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(second).toHaveFocus();
+  });
+
+  /** The panel's answer line, which takes focus as it appears, as Held's does. */
+  function AnswerLine() {
+    const ref = useRef<HTMLParagraphElement>(null);
+    useEffect(() => {
+      ref.current?.focus();
+    }, []);
+    return (
+      <p ref={ref} role="alert" tabIndex={-1}>
+        This record changed.
+      </p>
+    );
+  }
+
+  /** The panel's decision, which shows its own answer line once it is sent. */
+  function Decision({ onDecided }: { onDecided: () => void }) {
+    const [answered, setAnswered] = useState(false);
+    return (
+      <>
+        {answered ? <AnswerLine /> : null}
+        <button
+          type="button"
+          onClick={() => {
+            setAnswered(true);
+            onDecided();
+          }}
+        >
+          Keep on hold
+        </button>
+      </>
+    );
+  }
+
+  /**
+   * A list whose decision drops the open row, its Review button with it,
+   * while the decision in the closing panel shows its answer line.
+   */
+  function DroppingList() {
+    const [open, setOpen] = useState(false);
+    const [listed, setListed] = useState(true);
+    return (
+      <div className="relative">
+        {listed ? (
+          <button type="button" onClick={() => setOpen(true)}>
+            Review Shopee
+          </button>
+        ) : null}
+        <DetailPanel
+          open={open}
+          title="Shopee TH"
+          onClose={() => setOpen(false)}
+        >
+          <Decision
+            onDecided={() => {
+              setListed(false);
+              setOpen(false);
+            }}
+          />
+        </DetailPanel>
+      </div>
+    );
+  }
+
+  it.each([
+    ["in a loaded motion root", true],
+    ["with no motion root", false],
+  ])(
+    "given the panel closed %s while its opener has left the page (a re-read dropped the row) > then focus leaves the panel for the page body at once, where the page can take it, and a line in the leaving panel cannot take it back (Held conversions, #5218)",
+    async (_, inRoot) => {
+      render(
+        inRoot ? (
+          <MotionRoot>
+            <MotionReadyProbe />
+            <DroppingList />
+          </MotionRoot>
+        ) : (
+          <DroppingList />
+        ),
+      );
+      if (inRoot) await waitForMotion();
+      press(screen.getByRole("button", { name: "Review Shopee" }));
+      const panel = screen.getByRole("dialog");
+      press(screen.getByRole("button", { name: "Keep on hold" }));
+      if (inRoot) expect(panel.isConnected).toBe(true);
+      expect(document.activeElement).toBe(document.body);
+    },
+  );
+
+  it("given no motion root (a page outside the frame) > then the panel is drawn in place with its CSS slide, never held at a first frame", () => {
+    render(
+      <DetailPanel open title="Shopee TH" onClose={() => {}}>
+        <p>Body</p>
+      </DetailPanel>,
+    );
+    const panel = screen.getByRole("dialog");
+    expect(panel.getAttribute("style")).toBeNull();
+    expect(panel.className.split(/\s+/)).toContain("starting:translate-x-full");
+  });
+
+  it("given a motion root still loading > then a panel opened now is drawn in place, never held at a first frame", () => {
+    render(
+      <MotionRoot>
+        <DetailPanel open title="Shopee TH" onClose={() => {}}>
+          <p>Body</p>
+        </DetailPanel>
+      </MotionRoot>,
+    );
+    expect(screen.getByRole("dialog").getAttribute("style")).toBeNull();
+  });
+
+  it("given reduced motion > then a fade only: the panel never slides", async () => {
+    stubMedia({ reduced: true });
+    const opener = await renderInMotion();
+    press(opener);
+    const panel = screen.getByRole("dialog");
+    expect(panel.style.opacity).toBe("0");
+    expect(panel.style.transform).toBe("");
+    await waitFor(() => expect(panel.style.opacity).toBe("1"), {
+      timeout: 5000,
+    });
+    expect(panel.style.transform).toBe("");
   });
 });
