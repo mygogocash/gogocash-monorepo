@@ -432,6 +432,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Round 2 made `--check` fail unless `ceilings.app` equalled the baseline, so two drift fixes each changed `"app": 5323` to `5322`; both merged cleanly and main held 5,321 under 5,322, failing the admin lint, the app suite and the delivery suite for every later PR.
 - Source: #3357 (PR #5662 review round 3: M1)
 
+### 2026-11-07 — The raise path needs the same care as the fix path: stamp it with what it agrees to
+- Lesson: When a ratchet lets a reviewed change raise a cap, make the raise write something unique to that change (here `"app": { "max": N, "raisedFor": "<hash of the exact new baseline>" }`, printed by the refused rewrite), never only the new number, and give new baseline rows the file hash as changed rows have. Then pin it with a test that merges two growth branches with real `git merge` and expects a conflict.
+- Why: Round 3 fixed the fix path, but two agreed growths each changed the ceiling from N to N+1, git merged the identical edit once, and main ended over its ceiling; a ceiling lowered in the same change also counted as agreement, and a raise committed before the rewrite was refused for good.
+- Source: #3357 (PR #5662 review round 4: M2, L2)
+
+### 2026-11-07 — A source scan treats every token definition as a token, not only the ones in `@theme`
+- Lesson: When a literal scan skips token definitions, list every place tokens are defined (in the admin, `@theme` and the `.dark` rule that `ggcTokens.css.test.ts` pins to tokens.json) and skip custom properties set there, with a test both ways (`--color-x: #123` in `.dark` does not count, `.dark .foo { color: #123 }` does).
+- Why: The `.dark` block counted as 44 findings "to migrate" that never could be, and #5729's new dark scrim token turned the ratchet PR's CI gate red on the merge ref.
+- Source: #3357 (PR #5662 review round 4: H1, M1)
+
 ### 2026-11-06 — A check that must agree with another check imports its reading code
 - Lesson: When one source scan must see a file exactly as another gate does, move the gate's reading functions into a module with no side effects and import them in both; pin the agreement by running both on one fixture, not by comparing function text.
 - Why: The token audit kept text copies of the design-set gate's comment masking and chunk extraction; a test kept the text equal but not the `design-ok:` window or how the copies were called, so the two could disagree with every test green.

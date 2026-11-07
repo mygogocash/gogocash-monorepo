@@ -19,7 +19,8 @@ import { describe, expect, it } from "vitest";
  * smaller baseline; leave the app's ceiling in policy.json alone, so two fixes
  * never edit the same line (a separate ratchet change lowers it). A baseline
  * over its ceiling fails here too, and the rewrite never grows a baseline
- * without a ceiling change. Reference: docs/frontend/token-drift-audit.md.
+ * without the stamped ceiling line it prints. Reference:
+ * docs/frontend/token-drift-audit.md.
  */
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

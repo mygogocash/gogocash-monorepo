@@ -13,8 +13,9 @@
  * scanned without anyone listing it. Tests, test helpers and type declarations
  * are skipped. TypeScript and JavaScript are parsed with the TypeScript
  * compiler, so comments, regular expressions and JSX text never count and the
- * line of every finding is exact. In CSS, comments and `@theme` blocks (the
- * token definitions) are skipped, and `@apply` class lists are read.
+ * line of every finding is exact. In CSS, comments, `@theme` blocks and the
+ * custom properties a `:root` or `.dark` rule sets (the token definitions) are
+ * skipped, and `@apply` class lists are read.
  *
  * WHAT COUNTS.
  *   color       #rgb, #rgba, #rrggbb or #rrggbbaa, or rgb(), rgba(), hsl() or
@@ -71,17 +72,20 @@
  * number). `--check` fails over a ceiling. `--write-baseline` refuses to go
  * over a ceiling, or over the previous baseline's total for an app (the file,
  * or the copy committed at HEAD when the file is gone or holds conflict
- * markers), unless this change sets that app's ceiling: growth is a policy
- * change a reviewer sees. A count that changes carries its file's hash, so
- * two fixes of one entry conflict in git instead of merging into a count that
- * is too high. A new finding is called a move only when a stale entry of its
- * category and value comes from a file that no longer exists. `--root <dir>`
- * scans another checkout with that checkout's own policy.json (the tests use
- * fixtures).
+ * markers), and prints the ceiling line that agrees to it:
+ * `{ "max": N, "raisedFor": "<stamp of that exact baseline>" }`. Growth is a
+ * policy change a reviewer sees, and two growths write different lines, so
+ * the second merge conflicts instead of leaving main over its ceiling. A count
+ * that changes, or a new entry, carries its file's hash, so two fixes of one
+ * entry conflict in git instead of merging into a count that is too high. A
+ * new finding is called a move only when a stale entry of its category and
+ * value comes from a file that no longer exists. `--root <dir>` scans another
+ * checkout with that checkout's own policy.json (the tests use fixtures).
  *
  * Exit codes: 0 report printed, check clean or baseline written; 1 `--check`
  * found new or stale entries or a baseline over its ceiling, or
- * `--write-baseline` would go over a ceiling or grow a baseline; 2 bad
+ * `--write-baseline` would go over a ceiling or grow a baseline without the
+ * stamped ceiling line; 2 bad
  * arguments, policy or baseline, or no ceiling for a scanned app.
  */
 import { execFileSync } from "node:child_process";
@@ -508,23 +512,116 @@ function compilePolicy(policy) {
       values: new Set(rule.values.map(normaliseValue)),
     };
   });
-  // Each app's baseline total, exactly: a rewrite cannot grow it without a
-  // one-number policy change a reviewer sees, and `--check` fails until a
-  // fix lowers it.
-  const ceilings = policy.ceilings === undefined ? {} : policy.ceilings;
-  if (
-    typeof ceilings !== "object" ||
-    ceilings === null ||
-    Array.isArray(ceilings) ||
-    Object.entries(ceilings).some(
-      ([app, n]) => !Object.hasOwn(APPS, app) || !Number.isInteger(n) || n < 0,
-    )
-  ) {
+  // Each app's cap on its baseline total: a whole number, or, after a growth a
+  // reviewer agreed to, `{ "max": N, "raisedFor": "<stamp>" }` as the refused
+  // rewrite printed it (see stampOf). Read as `{ max, raisedFor }`.
+  const raw = policy.ceilings === undefined ? {} : policy.ceilings;
+  const isWhole = (n) => Number.isInteger(n) && n >= 0;
+  const ceilingOf = (value) => {
+    if (isWhole(value)) return { max: value, raisedFor: null };
+    const stamped =
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value) &&
+      Object.keys(value).sort().join(",") === "max,raisedFor" &&
+      isWhole(value.max) &&
+      typeof value.raisedFor === "string" &&
+      STAMP.test(value.raisedFor);
+    return stamped ? { max: value.max, raisedFor: value.raisedFor } : null;
+  };
+  const ceilings = {};
+  const entries =
+    typeof raw === "object" && raw !== null && !Array.isArray(raw)
+      ? Object.entries(raw)
+      : null;
+  for (const [app, value] of entries ?? []) {
+    ceilings[app] = Object.hasOwn(APPS, app) ? ceilingOf(value) : null;
+  }
+  if (entries === null || Object.values(ceilings).includes(null)) {
     throw new Error(
-      `ceilings must give each app (${Object.keys(APPS).join(", ")}) a whole number of findings`,
+      `ceilings must give each app (${Object.keys(APPS).join(", ")}) a whole number of findings, ` +
+        'or { "max": <whole number>, "raisedFor": "<12 hex digits>" }',
     );
   }
   return { tokenFiles, allow, ceilings };
+}
+
+/** A raise's stamp: 12 lowercase hex digits. */
+const STAMP = /^[0-9a-f]{12}$/;
+
+/**
+ * The stamp of one app's rows in a baseline, exactly as written (`sourceHash`
+ * included). A growth is agreed only when that app's ceiling carries the stamp
+ * of the baseline it grows to, so two growths from one main write different
+ * ceiling lines and the second merge conflicts. A raise by hand to the same
+ * number would merge as one edit and leave main over its ceiling (#5662 round
+ * 4, M2), and a stamp agrees to that one baseline and nothing after it.
+ */
+function stampOf(rows) {
+  return crypto
+    .createHash("sha256")
+    .update(rows.map((e) => JSON.stringify(e)).join("\n"))
+    .digest("hex")
+    .slice(0, 12);
+}
+
+/** A rule whose selectors are all `:root` or `.dark`: a theme's token block. */
+const TOKEN_BLOCK = /^(?::root|\.dark)(?:\s*,\s*(?::root|\.dark))*$/;
+
+/**
+ * CSS with the custom properties a token block sets blanked: `--name: value;`
+ * directly inside a rule spelled `:root` or `.dark` (in any `@layer` or
+ * `@media`) defines a token, as `@theme` does. The admin's dark values sit in
+ * such a block (#4358), pinned to tokens.json by ggcTokens.css.test.ts, so a
+ * new dark token is not drift (#5662 round 4, M1). Every other declaration in
+ * the block, and every custom property in any other rule (`.dark .x`, a rule
+ * nested in the block, `html`), still counts. Newlines are kept.
+ */
+function blankTokenDeclarations(css, blank) {
+  let text = css;
+  for (let open = css.indexOf("{"); open !== -1; open = css.indexOf("{", open + 1)) {
+    const from =
+      Math.max(
+        css.lastIndexOf("{", open - 1),
+        css.lastIndexOf("}", open - 1),
+        css.lastIndexOf(";", open - 1),
+      ) + 1;
+    if (!TOKEN_BLOCK.test(css.slice(from, open).trim())) continue;
+    // Walk the block's own declarations: split on `;` outside brackets and
+    // strings, skip nested rules, stop at the block's `}`.
+    let start = open + 1;
+    let depth = 0;
+    let parens = 0;
+    let quote = null;
+    const declaration = (end) => {
+      if (/^\s*--[\w-]+\s*:/.test(css.slice(start, end))) {
+        text = text.slice(0, start) + blank(css.slice(start, end)) + text.slice(end);
+      }
+    };
+    for (let at = open + 1; at < css.length; at += 1) {
+      const c = css[at];
+      if (quote) {
+        if (c === "\\") at += 1;
+        else if (c === quote) quote = null;
+      } else if (c === '"' || c === "'") quote = c;
+      else if (c === "(") parens += 1;
+      else if (c === ")") parens = Math.max(0, parens - 1);
+      else if (parens > 0) continue;
+      else if (c === "{") depth += 1;
+      else if (c === "}") {
+        if (depth === 0) {
+          declaration(at);
+          break;
+        }
+        depth -= 1;
+        if (depth === 0) start = at + 1;
+      } else if (c === ";" && depth === 0) {
+        declaration(at + 1);
+        start = at + 1;
+      }
+    }
+  }
+  return text;
 }
 
 /**
@@ -606,6 +703,7 @@ function rawFindings(source, file) {
         blank(text.slice(at, end + 1)) +
         text.slice(end + 1);
     }
+    text = blankTokenDeclarations(text, blank);
     addColors(text, 0, { styleValue: false, cssLike: true });
     addCssDeclarations(text, 0);
     for (const match of text.matchAll(CSS_APPLY)) {
@@ -1077,12 +1175,15 @@ function isBaseline(json) {
 
 /**
  * One finding per line, so fixing a value removes or edits one line of the
- * baseline and a review reads the diff at a glance. Fixes in different
- * entries touch different lines and merge. Two fixes of different copies in
+ * baseline and a review reads the diff at a glance. Fixes in entries that are
+ * not next to each other touch separate lines and merge; git takes changes to
+ * neighbouring lines as one change, so fixes of two neighbours conflict, and a
+ * rewrite on the merged tree resolves it. Two fixes of different copies in
  * one entry would both write the same lower count, which git merges as one
  * change into a count that is too high; so a changed count carries the hash
  * of the file it was counted in (`sourceHash`), the two lines differ, and the
- * second merge conflicts instead (#5662 round 3).
+ * second merge conflicts instead (#5662 round 3). A new entry carries it too,
+ * so two growths that add one value to one file conflict as well (round 4).
  */
 function formatBaseline(findings) {
   if (findings.length === 0) return '{\n  "findings": []\n}\n';
@@ -1145,18 +1246,6 @@ function previousBaseline(file, repoRoot) {
     }
   }
   return null;
-}
-
-/** The ceilings in the policy committed at HEAD, or null outside git. */
-function committedCeilings(repoRoot) {
-  try {
-    const ceilings = JSON.parse(
-      committedText(repoRoot, path.join(repoRoot, POLICY_REL)),
-    )?.ceilings;
-    return ceilings && typeof ceilings === "object" ? ceilings : null;
-  } catch {
-    return null;
-  }
 }
 
 /** The stdout note for a baseline under its ceiling; nothing to do in a fix. */
@@ -1247,7 +1336,8 @@ function main(argv) {
   const totalsOf = (entries) =>
     apps.map((name) => ({
       name,
-      ceiling: ceilings[name],
+      ceiling: ceilings[name].max,
+      raisedFor: ceilings[name].raisedFor,
       total: entries
         .filter((e) => e.file.startsWith(`${APPS[name].root}/`))
         .reduce((s, e) => s + (e.count ?? 1), 0),
@@ -1289,50 +1379,10 @@ function main(argv) {
         byText(a.value, b.value),
     );
 
-    // The ceiling is a cap that a fix leaves alone, so between ratchet changes
-    // it sits above the baseline. The previous baseline is what stops a rewrite
-    // from filling that gap: a rewrite may only shrink an app's total or keep
-    // it (a move), unless this change sets that app's ceiling, which a
-    // reviewer sees (#5662 round 3, M1).
     const previous = previousBaseline(opts["write-baseline"], repoRoot);
-    const totals = totalsOf(findings);
-    const previousTotals = previous ? totalsOf(previous.findings) : null;
-    const headCeilings = previous ? committedCeilings(repoRoot) : null;
-    const over = [];
-    const grew = [];
-    const agreed = [];
-    totals.forEach((t, i) => {
-      const from = previousTotals?.[i].total ?? null;
-      if (t.total > t.ceiling) over.push(t);
-      else if (from !== null && t.total > from) {
-        const setHere =
-          headCeilings !== null && headCeilings[t.name] !== t.ceiling;
-        (setHere ? agreed : grew).push({ ...t, from });
-      }
-    });
-    if (over.length + grew.length > 0) {
-      for (const { name, ceiling, total } of over) {
-        console.error(
-          `audit: not written: the ${name} baseline would hold ${total} finding(s), over its ceiling of ${ceiling} in ${POLICY_REL}.`,
-        );
-      }
-      for (const { name, from, total } of grew) {
-        console.error(
-          `audit: not written: the ${name} baseline would grow from ${from} to ${total} finding(s).`,
-        );
-      }
-      console.error(
-        "A baseline only shrinks. Fix the new finding instead: use a token, add a " +
-          "`design-ok:` comment saying why the literal is right, or propose an allow " +
-          "rule in policy.json. Growth takes a policy change a reviewer agrees to: when " +
-          `the audit itself counts more, set the app's ceiling in ${POLICY_REL} to the ` +
-          "new total in the same change and rewrite again.",
-      );
-      return 1;
-    }
 
-    // A count that changed carries the hash of its file (see formatBaseline);
-    // an unchanged entry keeps its line as it was.
+    // A count that changed, or a new entry, carries the hash of its file (see
+    // formatBaseline); an unchanged entry keeps its line as it was.
     const was = new Map();
     for (const e of previous?.findings ?? []) {
       const key = fingerprint(e);
@@ -1345,8 +1395,9 @@ function main(argv) {
     const hashes = new Map();
     for (const entry of findings) {
       const before = was.get(fingerprint(entry));
-      if (!before) continue;
-      if (before.count === entry.count) {
+      // A first baseline has nothing to merge with, so it carries no hashes.
+      if (!before && !previous) continue;
+      if (before && before.count === entry.count) {
         if (before.sourceHash !== undefined) {
           entry.sourceHash = before.sourceHash;
         }
@@ -1365,6 +1416,55 @@ function main(argv) {
       entry.sourceHash = hashes.get(entry.file);
     }
 
+    // The ceiling is a cap that a fix leaves alone, so between ratchet changes
+    // it sits above the baseline. The previous baseline is what stops a rewrite
+    // from filling that gap: a rewrite may only shrink an app's total or keep
+    // it (a move) (#5662 round 3, M1). Growth, or a total over the ceiling,
+    // takes the ceiling line this refusal prints, stamped with the exact
+    // baseline it agrees to, so two growths conflict in git (round 4, M2).
+    // Nothing is compared with HEAD, so committing that line first is fine.
+    const totals = totalsOf(findings);
+    const previousTotals = previous ? totalsOf(previous.findings) : null;
+    const refused = [];
+    const agreed = [];
+    totals.forEach((t, i) => {
+      const from = previousTotals?.[i].total ?? null;
+      const over = t.total > t.ceiling;
+      if (!over && (from === null || t.total <= from)) return;
+      const stamp = stampOf(
+        findings.filter((e) => e.file.startsWith(`${APPS[t.name].root}/`)),
+      );
+      if (!over && t.raisedFor === stamp) agreed.push({ ...t, from });
+      else refused.push({ ...t, from, over, stamp });
+    });
+    if (refused.length > 0) {
+      for (const { name, ceiling, total, from, over } of refused) {
+        console.error(
+          over
+            ? `audit: not written: the ${name} baseline would hold ${total} finding(s), over its ceiling of ${ceiling} in ${POLICY_REL}.`
+            : `audit: not written: the ${name} baseline would grow from ${from} to ${total} finding(s).`,
+        );
+      }
+      console.error(
+        "A baseline only shrinks. Fix the new finding instead: use a token, add a " +
+          "`design-ok:` comment saying why the literal is right, or propose an allow " +
+          "rule in policy.json. Growth takes a policy change a reviewer agrees to: when " +
+          "the audit itself counts more, set these ceilings in the same change and " +
+          `rewrite again (in ${POLICY_REL}):`,
+      );
+      for (const { name, ceiling, total, stamp } of refused) {
+        console.error(
+          `  "${name}": { "max": ${Math.max(ceiling, total)}, "raisedFor": "${stamp}" }`,
+        );
+      }
+      console.error(
+        "The stamp names this exact baseline, so two changes that each grow one " +
+          "conflict in git instead of merging over the ceiling. A ceiling raised by " +
+          "hand agrees to nothing.",
+      );
+      return 1;
+    }
+
     fs.writeFileSync(opts["write-baseline"], formatBaseline(findings));
     const total = findings.reduce((s, e) => s + e.count, 0);
     const before = previousTotals?.reduce((s, t) => s + t.total, 0) ?? null;
@@ -1372,10 +1472,10 @@ function main(argv) {
       `audit: baseline written with ${total} uncovered finding(s) across ${findings.length} fingerprint(s)` +
         (before === null ? "." : `, from ${before} to ${total}.`),
     );
-    for (const { name, ceiling, from, total: appTotal } of agreed) {
+    for (const { name, from, total: appTotal } of agreed) {
       console.error(
-        `audit: the ${name} baseline grew from ${from} to ${appTotal} finding(s), which this ` +
-          `change's ceilings.${name} of ${ceiling} allows. A reviewer must agree to every new entry.`,
+        `audit: the ${name} baseline grew from ${from} to ${appTotal} finding(s), which the ` +
+          `raisedFor stamp on ceilings.${name} agrees to. A reviewer must agree to every new entry.`,
       );
     }
     for (const t of totals) {
@@ -1444,7 +1544,11 @@ function main(argv) {
       console.error(
         `\nThe ${name} baseline holds ${total} finding(s), over its ceiling of ${ceiling} ` +
           `in ${POLICY_REL}. A baseline only shrinks: take the new entries out and fix ` +
-          "them. Raise a ceiling only in a change a reviewer agrees to.\n",
+          "them. Raise a ceiling only in a change a reviewer agrees to. On main this " +
+          "means two changes that each grew it merged with no conflict, which a " +
+          "ceiling or baseline edited by hand allows. To recover, fix the extra " +
+          "entries, or run `npm run design-tokens:baseline` on the merged tree: it " +
+          "prints the ceiling line a reviewer must agree to.\n",
       );
     }
     if (added.length + stale.length + over.length > 0) return 1;

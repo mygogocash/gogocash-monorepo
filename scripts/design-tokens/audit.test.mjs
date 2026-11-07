@@ -23,8 +23,8 @@ const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const POLICY = JSON.parse(
   readFileSync(new URL("./policy.json", import.meta.url), "utf8"),
 );
-const run = (args, script = SCRIPT) =>
-  spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+const run = (args, script = SCRIPT, env = process.env) =>
+  spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env });
 const tempDir = (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "design-tokens-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -38,7 +38,27 @@ const POLICY_FILE = "scripts/design-tokens/policy.json";
  */
 const writePolicy = (root, policy) => {
   mkdirSync(path.join(root, path.dirname(POLICY_FILE)), { recursive: true });
-  writeFileSync(path.join(root, POLICY_FILE), JSON.stringify(policy));
+  // One ceiling per line, as in the shipped policy, so a merge test sees the
+  // lines git sees there.
+  writeFileSync(
+    path.join(root, POLICY_FILE),
+    `${JSON.stringify(policy, null, 2)}\n`,
+  );
+};
+const readPolicy = (root) =>
+  JSON.parse(readFileSync(path.join(root, POLICY_FILE), "utf8"));
+/** The ceiling line a refused rewrite asks for, as printed: `"app": { … }`. */
+const askedCeiling = (result, app) => {
+  const line = new RegExp(`^ {2}"${app}": (\\{.*\\})$`, "m").exec(
+    result.stderr,
+  )?.[1];
+  assert.ok(line, `no ceiling line for ${app} in: ${result.stderr}`);
+  return JSON.parse(line);
+};
+/** Sets one app's ceiling in a fixture's policy, the rest as it was. */
+const setCeiling = (root, app, ceiling) => {
+  const policy = readPolicy(root);
+  writePolicy(root, { ...policy, ceilings: { ...policy.ceilings, [app]: ceiling } });
 };
 /** A throwaway repository holding the given files and a policy with these ceilings. */
 const fixtureRepo = (t, files, ceilings = {}) => {
@@ -378,6 +398,59 @@ test("in CSS, @theme blocks are the tokens and everything else counts", () => {
     "5:radius:0.75rem",
     "5:spacing:12 8",
   ]);
+});
+
+test("in CSS, a custom property set in a :root or .dark rule is a token definition, like @theme; every other declaration counts", () => {
+  // The admin's dark values (#4358) sit in `.dark`, pinned to tokens.json by
+  // ggcTokens.css.test.ts, so a new dark token is not drift (#5662 round 4, M1).
+  const css = [
+    "@layer base {",
+    "  .dark {",
+    "    --color-ggc-x: #123456;",
+    "    --ggc-shadow-y: 0 1px 2px rgba(0, 0, 0, 0.5);",
+    "    --ggc-multi: var(",
+    "      --a,",
+    "      #abcdef",
+    "    );",
+    "    color: #fedcba;",
+    "    --glyph: url(data:x;y), #777777;",
+    '    --quoted: "a;b" #888888;',
+    "  }",
+    "}",
+    ":root,\n.dark{ --color-z: #111111; padding: 12px }",
+    ".dark .foo { color: #123456; --local: #222222; }",
+    ".dark { .nested { --n: #333333; --n2: #999999; } --after: #666666; }",
+    "html { --h: #444444; }",
+    "@media (min-width: 1px) { :root { --m: #555555 } }",
+  ].join("\n");
+  assert.deepEqual(brief(scanSource(css, "apps/admin/src/app/globals.css")), [
+    "9:color:#FEDCBA",
+    "15:spacing:12",
+    "16:color:#123456",
+    "16:color:#222222",
+    "17:color:#333333",
+    "17:color:#999999",
+    "18:color:#444444",
+  ]);
+});
+
+test("the admin stylesheet's .dark token block counts nothing, and its other rules still count", () => {
+  const file = "apps/admin/src/app/globals.css";
+  const source = readFileSync(path.join(REPO, file), "utf8");
+  const lines = source.split("\n");
+  const start = lines.findIndex((l) => /^\s*\.dark\s*\{\s*$/.test(l)) + 1;
+  const end = start + lines.slice(start).findIndex((l) => /^\s*\}\s*$/.test(l));
+  assert.ok(start > 0 && end > start, "globals.css has a .dark token block");
+  const tokens = lines
+    .slice(start, end)
+    .filter((l) => /^\s*--[\w-]+:.*(?:#[0-9a-f]{3,8}\b|rgba?\()/i.test(l));
+  assert.ok(tokens.length >= 40, `${tokens.length} dark colour tokens`);
+  const found = scanSource(source, file, POLICY);
+  assert.deepEqual(
+    found.filter((f) => f.line > start && f.line <= end + 1),
+    [],
+  );
+  assert.ok(found.some((f) => f.line > end + 1), "the rest of the file counts");
 });
 
 test("the ratchet fails on new findings, reports fixed ones as stale, and ignores other apps", () => {
@@ -943,6 +1016,13 @@ test("--check fails when a baseline holds more than its ceiling, even with no ne
       `admin baseline holds ${ceiling + 1} finding\\(s\\), over its ceiling of ${ceiling}`,
     ),
   );
+  // On main this follows two growths that merged with no conflict; the
+  // message says so and how to recover (#5662 round 4, M2).
+  assert.match(check.stderr, /two changes that each grew it merged/);
+  assert.match(
+    check.stderr,
+    /npm run design-tokens:baseline` on the merged tree.*prints the ceiling line/s,
+  );
 
   // Each app is held to its own ceiling: the customer app's entries in a
   // shared baseline never count against the admin's.
@@ -1110,17 +1190,241 @@ test("two drift fixes merge with no conflict and leave the check green, and the 
   assert.equal(markers.status, 1, "conflict markers: the committed copy counts");
   assert.match(markers.stderr, /would grow from 2 to 3/);
 
-  // Growth a reviewer agrees to (the audit itself counts more) changes the
-  // app's ceiling in the same change.
+  // Growth a reviewer agrees to (the audit itself counts more) sets the
+  // ceiling line the refusal prints, in the same change. Under the ceiling
+  // the cap stays where it is; only the stamp is new.
   writeFileSync(baseline, committed);
-  writePolicy(root, { ceilings: { admin: 0, app: 3 } });
+  const refused = rewrite();
+  assert.equal(refused.status, 1);
+  const asked = askedCeiling(refused, "app");
+  assert.deepEqual(Object.keys(asked), ["max", "raisedFor"]);
+  assert.equal(asked.max, 4);
+  assert.match(asked.raisedFor, /^[0-9a-f]{12}$/);
+  setCeiling(root, "app", asked);
   const agreed = rewrite();
   assert.equal(agreed.status, 0, agreed.stderr);
   assert.match(
     agreed.stderr,
-    /the app baseline grew from 2 to 3 finding\(s\), which this change's ceilings\.app of 3 allows/,
+    /the app baseline grew from 2 to 3 finding\(s\), which the raisedFor stamp on ceilings\.app agrees to/,
   );
   assert.equal(totalOf(baseline), 3);
+  const check = run([...args, "--check", baseline]);
+  assert.equal(check.status, 0, check.stderr);
+});
+
+/** One `#123456` in each named screen. */
+const screensOf = (...names) =>
+  Object.fromEntries(
+    names.map((n) => [
+      `apps/app/src/screens/${n}.tsx`,
+      'export const s = { color: "#123456" };\n',
+    ]),
+  );
+/** Main with these files, their baseline and an app ceiling of `ceiling`, committed. */
+const growthRepo = (t, files, ceiling) => {
+  const root = fixtureRepo(t, files, { app: ceiling });
+  const baseline = path.join(root, BASELINE_APP);
+  const args = ["--root", root, "--app", "app"];
+  const rewrite = () => run([...args, "--write-baseline", baseline]);
+  const check = () => run([...args, "--check", baseline]);
+  assert.equal(rewrite().status, 0);
+  commitAll(root);
+  return { root, baseline, rewrite, check };
+};
+
+test("two agreed growths stamp different ceiling lines, so the second merge conflicts instead of leaving main over its ceiling", (t) => {
+  const { root, baseline, rewrite, check } = growthRepo(
+    t,
+    screensOf("A", "H", "P", "Z"),
+    4,
+  );
+  const stamps = [];
+  for (const [branch, screen] of [
+    ["grow-1", "D"],
+    ["grow-2", "S"],
+  ]) {
+    gitOk(root, "checkout", "-q", "-b", branch, "main");
+    writeFileSync(
+      path.join(root, `apps/app/src/screens/${screen}.tsx`),
+      'export const s = { color: "#abcdef" };\n',
+    );
+    // The edit both PRs used to make, "app": 4 to 5, no longer agrees to
+    // anything: it is the one git merges as one (#5662 round 4, M2).
+    setCeiling(root, "app", 5);
+    const byHand = rewrite();
+    assert.equal(byHand.status, 1, "a ceiling raised by hand agrees to nothing");
+    assert.match(byHand.stderr, /would hold 5 finding\(s\), over its ceiling of 4|would grow from 4 to 5/);
+    const asked = askedCeiling(byHand, "app");
+    assert.equal(asked.max, 5);
+    stamps.push(asked.raisedFor);
+    setCeiling(root, "app", asked);
+    const written = rewrite();
+    assert.equal(written.status, 0, written.stderr);
+    assert.equal(check().status, 0);
+    gitOk(root, "add", "-A");
+    gitOk(root, "commit", "-q", "-m", branch);
+  }
+  assert.notEqual(stamps[0], stamps[1]);
+
+  gitOk(root, "checkout", "-q", "main");
+  gitOk(root, "merge", "-q", "--no-ff", "--no-edit", "grow-1");
+  const second = git(root, "merge", "-q", "--no-ff", "--no-edit", "grow-2");
+  assert.notEqual(second.status, 0, "an identical ceiling line would merge into 6 over 5");
+  assert.equal(
+    gitOk(root, "diff", "--name-only", "--diff-filter=U"),
+    `${POLICY_FILE}\n`,
+    "the rows are far apart, so only the ceiling conflicts",
+  );
+
+  // The way out: keep main's ceiling and agree to the second growth on the
+  // merged tree, which asks for a ceiling of 6.
+  gitOk(root, "checkout", "--ours", "--", POLICY_FILE);
+  assert.equal(totalOf(baseline), 6);
+  const over = rewrite();
+  assert.equal(over.status, 1);
+  assert.match(over.stderr, /would hold 6 finding\(s\), over its ceiling of 5/);
+  const asked = askedCeiling(over, "app");
+  assert.equal(asked.max, 6);
+  setCeiling(root, "app", asked);
+  assert.equal(rewrite().status, 0);
+  const merged = check();
+  assert.equal(merged.status, 0, merged.stderr);
+});
+
+test("two growths that add the same value to the same file write different rows, so the second merge conflicts", (t) => {
+  const screen = "apps/app/src/screens/A.tsx";
+  const body = [
+    "export const a = 1;",
+    "export const b = 2;",
+    'export const s = { color: "#123456" };',
+    "export const c = 3;",
+    "export const d = 4;",
+  ];
+  const { root, rewrite } = growthRepo(
+    t,
+    { [screen]: `${body.join("\n")}\n` },
+    1,
+  );
+  const added = 'export const n = { color: "#abcdef" };';
+  for (const [branch, lines] of [
+    ["grow-top", [added, ...body]],
+    ["grow-bottom", [...body, added]],
+  ]) {
+    gitOk(root, "checkout", "-q", "-b", branch, "main");
+    writeFileSync(path.join(root, screen), `${lines.join("\n")}\n`);
+    const refused = rewrite();
+    assert.equal(refused.status, 1);
+    setCeiling(root, "app", askedCeiling(refused, "app"));
+    assert.equal(rewrite().status, 0);
+    gitOk(root, "commit", "-q", "-a", "-m", branch);
+  }
+  gitOk(root, "checkout", "-q", "main");
+  gitOk(root, "merge", "-q", "--no-ff", "--no-edit", "grow-top");
+  const second = git(root, "merge", "-q", "--no-ff", "--no-edit", "grow-bottom");
+  // The screen merges clean with two copies; one identical row would record one.
+  assert.notEqual(second.status, 0, "a new row carries its file's hash");
+  assert.match(
+    gitOk(root, "diff", "--name-only", "--diff-filter=U"),
+    new RegExp(BASELINE_APP.replace(/[./]/g, "\\$&")),
+  );
+});
+
+test("a ceiling lowered or raised by hand agrees to no growth; the stamped line does, committed first or not, for that baseline only", (t) => {
+  const { root, baseline, rewrite } = growthRepo(t, screensOf("A", "B"), 4);
+  const committed = readFileSync(baseline, "utf8");
+  writeFileSync(
+    path.join(root, "apps/app/src/screens/C.tsx"),
+    'export const s = { color: "#abcdef" };\n',
+  );
+  // A ratchet change (4 to 3) is not a vote for the new literal beside it.
+  setCeiling(root, "app", 3);
+  const lowered = rewrite();
+  assert.equal(lowered.status, 1);
+  assert.match(lowered.stderr, /would grow from 2 to 3 finding\(s\)/);
+  assert.equal(readFileSync(baseline, "utf8"), committed);
+  const asked = askedCeiling(lowered, "app");
+  assert.equal(asked.max, 3);
+
+  // The right stamp under a max below the new total is still over the cap.
+  setCeiling(root, "app", { ...asked, max: 2 });
+  const under = rewrite();
+  assert.equal(under.status, 1);
+  assert.match(under.stderr, /would hold 3 finding\(s\), over its ceiling of 2/);
+  assert.deepEqual(askedCeiling(under, "app"), asked);
+
+  // The stamped line, committed before the rewrite (#5662 round 4, L2).
+  setCeiling(root, "app", asked);
+  gitOk(root, "commit", "-q", "-a", "-m", "agree to the growth first");
+  const agreed = rewrite();
+  assert.equal(agreed.status, 0, agreed.stderr);
+  assert.equal(totalOf(baseline), 3);
+
+  // The stamp names that baseline, so it agrees to nothing more.
+  writeFileSync(
+    path.join(root, "apps/app/src/screens/D.tsx"),
+    'export const s = { color: "#abcdef" };\n',
+  );
+  const more = rewrite();
+  assert.equal(more.status, 1);
+  assert.match(more.stderr, /over its ceiling of 3/);
+  const next = askedCeiling(more, "app");
+  assert.equal(next.max, 4);
+  assert.notEqual(next.raisedFor, readPolicy(root).ceilings.app.raisedFor);
+
+  // Nor to the same literal fixed and then written again elsewhere in its
+  // file: the new row carries the file's new hash, and so does the stamp.
+  rmSync(path.join(root, "apps/app/src/screens/D.tsx"));
+  writeFileSync(path.join(root, "apps/app/src/screens/C.tsx"), "export {};\n");
+  assert.equal(rewrite().status, 0, "the fix shrinks the baseline to 2");
+  writeFileSync(
+    path.join(root, "apps/app/src/screens/C.tsx"),
+    'export const n = 1;\nexport const s = { color: "#abcdef" };\n',
+  );
+  const back = rewrite();
+  assert.equal(back.status, 1, "the stamp agreed to the first copy only");
+  assert.match(back.stderr, /would grow from 2 to 3 finding\(s\)/);
+});
+
+test("a rewrite run from a git hook reads the fixture's own commit, not the repository GIT_DIR names", (t) => {
+  // pre-push sets GIT_DIR for the real checkout; a fixture is its own repo.
+  const { root, baseline } = growthRepo(t, screensOf("A"), 1);
+  const other = fixtureRepo(t, { [BASELINE_APP]: EMPTY_BASELINE });
+  commitAll(other);
+  rmSync(baseline);
+  const env = { ...process.env, GIT_DIR: path.join(other, ".git") };
+  const hooked = run(
+    ["--root", root, "--app", "app", "--write-baseline", baseline],
+    SCRIPT,
+    env,
+  );
+  assert.equal(hooked.status, 0, `the fixture's committed 1, not the other 0: ${hooked.stderr}`);
+  assert.equal(totalOf(baseline), 1);
+});
+
+test("a fixture inside another checkout never reads that checkout's commit", (t) => {
+  const outer = tempDir(t);
+  writeFileSync(path.join(outer, "baseline.json"), EMPTY_BASELINE);
+  commitAll(outer);
+  const root = path.join(outer, "fixture");
+  writePolicy(root, { ceilings: { admin: 0, app: 1 } });
+  mkdirSync(path.join(root, "apps/app/src/screens"), { recursive: true });
+  writeFileSync(
+    path.join(root, "apps/app/src/screens/A.tsx"),
+    'export const s = { color: "#123456" };\n',
+  );
+  // No baseline file in the fixture: there is no previous one, so a first
+  // write under the ceiling goes through. Read from the outer repository,
+  // `baseline.json` (0) would refuse it as growth.
+  const first = run([
+    "--root",
+    root,
+    "--app",
+    "app",
+    "--write-baseline",
+    path.join(root, "baseline.json"),
+  ]);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(totalOf(path.join(root, "baseline.json")), 1);
 });
 
 test("two fixes of the same entry conflict on its line instead of merging into a count that is too high", (t) => {
@@ -1235,9 +1539,23 @@ test("a rewrite of both apps refuses when either one would go over its ceiling o
   assert.match(grow.stderr, /the app baseline would grow from 0 to 1 finding\(s\)/);
   assert.doesNotMatch(grow.stderr, /the admin baseline/);
   assert.equal(readFileSync(baseline, "utf8"), held);
+  // The stamp covers the app's own rows only, so the app's own run asks for
+  // the same line as the run of both.
+  const own = run([
+    "--root",
+    root,
+    "--app",
+    "app",
+    "--write-baseline",
+    baseline,
+  ]);
+  assert.equal(own.status, 1);
+  assert.deepEqual(askedCeiling(own, "app"), askedCeiling(grow, "app"));
+  assert.doesNotMatch(grow.stderr, /^ {2}"admin":/m);
 });
 
-test("a policy ceiling is a whole number for a known app", () => {
+test("a policy ceiling is a whole number, or a whole max with a raisedFor stamp, for a known app", () => {
+  const stamp = "0123456789ab";
   for (const ceilings of [
     { admin: -1 },
     { admin: 1.5 },
@@ -1246,6 +1564,13 @@ test("a policy ceiling is a whole number for a known app", () => {
     [1],
     [],
     null,
+    { admin: { max: 3 } },
+    { admin: { raisedFor: stamp } },
+    { admin: { max: -1, raisedFor: stamp } },
+    { admin: { max: 3, raisedFor: "0123456789" } },
+    { admin: { max: 3, raisedFor: "0123456789AB" } },
+    { admin: { max: 3, raisedFor: stamp, by: "me" } },
+    { admin: [3, stamp] },
   ]) {
     assert.throws(
       () => scanSource("", APP, { ceilings }),
@@ -1254,6 +1579,9 @@ test("a policy ceiling is a whole number for a known app", () => {
     );
   }
   assert.doesNotThrow(() => scanSource("", APP, { ceilings: { admin: 0 } }));
+  assert.doesNotThrow(() =>
+    scanSource("", APP, { ceilings: { admin: { max: 3, raisedFor: stamp } } }),
+  );
 });
 
 test("the shipped policy gives each app a ceiling at or above its baseline", () => {
@@ -1264,8 +1592,10 @@ test("the shipped policy gives each app a ceiling at or above its baseline", () 
     const total = totalOf(
       path.join(REPO, `scripts/design-tokens/baseline.${app}.json`),
     );
-    assert.ok(Number.isInteger(POLICY.ceilings?.[app]), `${app} has a ceiling`);
-    assert.ok(total <= POLICY.ceilings[app], `${app}: ${total} over ${POLICY.ceilings[app]}`);
+    const ceiling = POLICY.ceilings?.[app];
+    const max = typeof ceiling === "object" ? ceiling?.max : ceiling;
+    assert.ok(Number.isInteger(max), `${app} has a ceiling`);
+    assert.ok(total <= max, `${app}: ${total} over ${max}`);
   }
 });
 

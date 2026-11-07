@@ -1,7 +1,7 @@
 {
   "version": 4,
   "ceilings": {
-    "admin": 194,
+    "admin": 150,
     "app": 5323
   },
   "tokenFiles": [
