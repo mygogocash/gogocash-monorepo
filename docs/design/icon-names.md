@@ -19,7 +19,12 @@ design or ticket says "the wallet icon", use the names in the row below.
   from the approved boards (#3957). The Platform dashboard adds its own tile
   and arrow icons through `DashboardIcon`
   (`apps/admin/src/redesign/dashboard/dashboardIcons.tsx`). Both take a
-  `name`; the admin column below lists those names.
+  `name`; the admin column below lists those names. The Icons guide card
+  (`docs/design/admin-redesign/guide/components/Icons/`) shows every name at
+  16, 20 and 24px in light and dark, with the rules the audit pins (#5739): a
+  page header shows the icon its own board draws, otherwise its menu line's
+  icon; icons draw in `currentColor` and are `aria-hidden`; icon-only buttons
+  carry the name.
 - **Classic admin.** The 57 SVG files in `apps/admin/src/icons/`, loaded by
   `@svgr/webpack` (the `turbopack.rules` and `webpack()` entries in
   `apps/admin/next.config.ts`), serve only the classic pages; no redesign file
@@ -36,8 +41,8 @@ design or ticket says "the wallet icon", use the names in the row below.
 | Brand | `Storefront` | `Storefront` | `store` | App: the desktop header's shops link, the default brand tile on missing-order pages. Admin: the Brands section, Brands and Shops pages. `Store` in the app is the same glyph; prefer `Storefront`. |
 | Status: waiting | `Hourglass` | `Hourglass` | `clock` | App: the Pending, MyCashback and withdrawable cards in Wallet, the review tab of missing orders. Admin: Held conversions, the withdraw Pending page; the dashboard's `DashboardIcon` `clock`. |
 | Status: done | `CheckCircle` | `CheckCircle` | `checkCircle` | App: missing order sent. Admin: the withdraw Transferred page, a found link in Create brand. Admin toasts use `tickCircle`, a slightly smaller tick in the same circle. |
-| Status: refused or failed | `XCircle` | `XCircle` | `crossCircle` | Admin: a list or page that failed to load, a link not found. The app shows `XCircle` today only as a clear-field button. |
-| Status: needs attention | `AlertCircle` | `WarningCircle` | `warning` | App: a screen that could not load (`CustomerRouteState`). Admin: MyCashback contested, Missing conversions, No-offer brands; the dashboard's `DashboardIcon` `alert`. |
+| Status: refused or failed | `XCircle` | `XCircle` | `crossCircle` | Admin: the Brands pages' box for a list that failed to load, a Member ID or link not found. The kit's StateBlock "Could not load" box draws `warning`, as its card says. The app shows `XCircle` today only as a clear-field button. |
+| Status: needs attention | `AlertCircle` | `WarningCircle` | `warning` | App: a screen that could not load (`CustomerRouteState`). Admin: the menu lines and page headers of MyCashback contested and No-offer brands, the Missing conversions menu line (its page header draws its board's magnifier with a minus, `searchMinus`); the dashboard's `DashboardIcon` `alert`. |
 
 Names in the app column are wrapper exports, never phosphor imports. If a new
 shared concept needs an icon, add a row here in the same PR that adds the

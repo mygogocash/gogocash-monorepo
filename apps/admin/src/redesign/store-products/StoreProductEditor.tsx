@@ -105,7 +105,7 @@ export default function StoreProductEditor({
     <div className="relative mx-auto flex w-full max-w-[880px] flex-col gap-6 pb-28">
       <PageHeader
         title={title}
-        icon="store"
+        icon="box"
         tile="accent"
         subtitle="Shop, name, price, sizes and whether members can buy it."
         actions={

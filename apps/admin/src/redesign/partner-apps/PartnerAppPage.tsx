@@ -6,6 +6,7 @@ import Link from "next/link";
 import { getPartner } from "@/lib/api/partnersApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
+import { FrameIcon } from "../frame/frameIcons";
 import PageHeader from "../PageHeader";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import StateBlock from "../ui/StateBlock";
@@ -78,6 +79,22 @@ const ACTION_COLUMNS: readonly DataTableColumn<ActionRow>[] = [
 ];
 
 /**
+ * Back to the list, drawn as every redesign back link is: the kit's arrow
+ * icon, hidden, and the words, never a typed "←" (#5739 I1).
+ */
+function BackToPartners() {
+  return (
+    <Link
+      href="/partners"
+      className="text-ggc-body text-ggc-accent focus-visible:outline-ggc-focus inline-flex w-fit items-center gap-1.5 font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
+    >
+      <FrameIcon name="arrowLeft" size={16} strokeWidth={2} />
+      Partner apps
+    </Link>
+  );
+}
+
+/**
  * Page 75 · 1B, a partner opened (#4267): actions, how we check them, and the
  * partner's test and live keys. Behind
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=partner-apps on `/partners/[key]`.
@@ -105,12 +122,7 @@ export default function PartnerAppPage({ partnerKey }: { partnerKey: string }) {
   if (partnerQuery.isError || !partnerQuery.data) {
     return (
       <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
-        <Link
-          href="/partners"
-          className="text-ggc-body text-ggc-accent focus-visible:outline-ggc-focus w-fit font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
-        >
-          ← Partner apps
-        </Link>
+        <BackToPartners />
         <StateBlock
           variant="error"
           what="this partner"
@@ -140,17 +152,10 @@ export default function PartnerAppPage({ partnerKey }: { partnerKey: string }) {
 
   return (
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
-      <div>
-        <Link
-          href="/partners"
-          className="text-ggc-body text-ggc-accent focus-visible:outline-ggc-focus inline-flex font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
-        >
-          ← Partner apps
-        </Link>
-      </div>
+      <BackToPartners />
       <PageHeader
         title={partner.display_name}
-        icon="key"
+        icon="link"
         pills={
           status.status ? (
             <StatusPill status={status.status} />

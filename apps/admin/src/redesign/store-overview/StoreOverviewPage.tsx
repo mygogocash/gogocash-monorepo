@@ -358,7 +358,7 @@ export default function StoreOverviewPage() {
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
       <PageHeader
         title="Store overview"
-        icon="store"
+        icon="chart"
         subtitle="See the GoGoCash store at a glance and know what needs you today: orders to pack or send, and products that sold out."
       />
       {body}
