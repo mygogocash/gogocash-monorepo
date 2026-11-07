@@ -411,7 +411,7 @@ describe("Missing conversions: the claims list", () => {
     ).toBeTruthy();
 
     expect(screen.getByText("4 of 41")).toBeTruthy();
-    expect(screen.getByText("Showing 1 to 10 of 41 results")).toBeTruthy();
+    expect(screen.getByText("Showing 1 to 25 of 41 results")).toBeTruthy();
     // No assignment anywhere (owner, 15 Oct 2026).
     expect(screen.queryByText(/Assign/)).toBeNull();
     expect(screen.queryByRole("columnheader", { name: "Assigned" })).toBeNull();
@@ -739,6 +739,35 @@ describe("Missing conversions: the claims list", () => {
       await screen.findByText("No claims match these filters."),
     ).toBeTruthy();
     expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
+  });
+
+  it("given filters that match nothing > then Clear filters empties the search and the Partner and lists again", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    api.getMissingOrders.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search claims" }), {
+      target: { value: "nothing" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "impact" },
+    });
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    api.getMissingOrders.mockResolvedValue(
+      page([NEW, NONE, SENT, REJECTED], 41),
+    );
+    fireEvent.click(clear);
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search claims",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Partner" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
   });
 });
 

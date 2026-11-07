@@ -317,6 +317,7 @@ export default function FlashSalePage() {
             variant="empty"
             title="No flash sales match"
             text="Nothing matches this frame. Press it again to see every sale."
+            onClearFilters={() => setFrame(null)}
           />
         ) : (
           <DataTable

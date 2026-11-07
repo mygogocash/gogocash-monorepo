@@ -9,12 +9,9 @@ import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import StateBlock from "../ui/StateBlock";
-import {
-  MEMBER_EMAILS_PAGE_SIZE,
-  maskEmail,
-  serverWords,
-} from "./campaignsModel";
+import { maskEmail, serverWords } from "./campaignsModel";
 import { useMemberEmails } from "./useCampaignsData";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const COLUMNS: DataTableColumn<NotificationCampaignEmailRow>[] = [
   {
@@ -52,7 +49,8 @@ const COLUMNS: DataTableColumn<NotificationCampaignEmailRow>[] = [
  */
 export default function MemberEmails({ market }: { market: string }) {
   const [page, setPage] = useState(1);
-  const query = useMemberEmails(market, page);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const query = useMemberEmails(market, page, pageSize);
   const where = marketDisplayName(market);
   const list = query.data;
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -94,7 +92,7 @@ export default function MemberEmails({ market }: { market: string }) {
   } else {
     // Masked addresses repeat (s***@gmail.com), so a card's heading also
     // says where the member sits in the whole list, across pages (#5707).
-    const first = (page - 1) * MEMBER_EMAILS_PAGE_SIZE + 1;
+    const first = (page - 1) * pageSize + 1;
     const place = new Map(list.members.map((row, i) => [row.id, first + i]));
     body = (
       <DataTable
@@ -111,9 +109,13 @@ export default function MemberEmails({ market }: { market: string }) {
         }}
         pager={{
           page,
-          pageSize: MEMBER_EMAILS_PAGE_SIZE,
+          pageSize,
           total: list.pagination.total,
           onPageChange: goToPage,
+          onPageSizeChange: (size: number) => {
+            setPageSize(size);
+            goToPage(1);
+          },
         }}
       />
     );

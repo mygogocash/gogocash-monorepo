@@ -52,11 +52,10 @@ import {
   type ClaimAnswer,
   type ClaimTab,
 } from "./inviteClaimsModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const SUBTITLE =
   "Members who say a friend they invited was not counted. Approving sets the inviter on the friend's account, so the inviter earns from the friend's next approved purchases only.";
-
-const PAGE_SIZE = 10;
 
 /**
  * How long the kept lines' region stays empty after the page mounts: a
@@ -188,14 +187,19 @@ function focusLeavesWithPanel(rows: readonly ReferralClaim[]): boolean {
  * /admin/referral-claims/:id/decide (Admin and Super admin); the API stays
  * the enforcement. Nothing here pays anyone.
  */
-export default function InviteClaimsPage() {
+export default function InviteClaimsPage({
+  initialPageSize = DEFAULT_PAGE_SIZE,
+}: {
+  /** Rows per page to start with; the kit's 25 unless a test wants fewer. */
+  initialPageSize?: number;
+} = {}) {
   const { apiRole } = usePermissions();
   const canDecide = canDecideClaims(apiRole);
   const queryClient = useQueryClient();
   const [clock, setClock] = useState(() => Date.now());
   const [tab, setTab] = useState<ClaimTab>("pending");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [pageSize, setPageSize] = useState<number>(initialPageSize);
   const [selected, setSelected] = useState<ReferralClaim | null>(null);
   // The open panel's claim, for an answer that lands after its panel closed
   // or another claim's panel opened.

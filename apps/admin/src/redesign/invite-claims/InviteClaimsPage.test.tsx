@@ -188,7 +188,7 @@ function renderPage() {
   const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <InviteClaimsPage />
+      <InviteClaimsPage initialPageSize={10} />
     </QueryClientProvider>,
   );
 }
@@ -202,7 +202,7 @@ function renderOnAppClient() {
   const client = makeQueryClient();
   const view = render(
     <QueryClientProvider client={client}>
-      <InviteClaimsPage />
+      <InviteClaimsPage initialPageSize={10} />
     </QueryClientProvider>,
   );
   return { client, ...view };
@@ -1099,7 +1099,7 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     const before = listReads();
     render(
       <QueryClientProvider client={client}>
-        <InviteClaimsPage />
+        <InviteClaimsPage initialPageSize={10} />
       </QueryClientProvider>,
     );
     expect(await screen.findByText(UNKNOWN_LINE)).toBeInTheDocument();
@@ -1263,7 +1263,7 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
   function mountAgain(client: ReturnType<typeof makeQueryClient>) {
     return render(
       <QueryClientProvider client={client}>
-        <InviteClaimsPage />
+        <InviteClaimsPage initialPageSize={10} />
       </QueryClientProvider>,
     );
   }

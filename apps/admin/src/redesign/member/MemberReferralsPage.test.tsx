@@ -241,7 +241,7 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     await waitFor(() =>
       expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
         page: 1,
-        limit: 5,
+        limit: 25,
         search: "nicha",
       }),
     );
@@ -289,7 +289,7 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     await waitFor(() =>
       expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
         page: 1,
-        limit: 5,
+        limit: 25,
         conversions: "at_limit",
       }),
     );
@@ -311,7 +311,7 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
       await waitFor(() =>
         expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
           page: 1,
-          limit: 5,
+          limit: 25,
           joined_from: "2026-09-28",
         }),
       );

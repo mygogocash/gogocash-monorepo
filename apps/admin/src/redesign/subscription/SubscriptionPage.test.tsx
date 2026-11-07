@@ -253,7 +253,7 @@ describe("SubscriptionPage: drawn states", () => {
     // The member's email never names them.
     expect(document.body.textContent).not.toContain("@example.com");
 
-    expect(screen.getByText("Showing 1 to 10 of 1052 results")).toBeTruthy();
+    expect(screen.getByText("Showing 1 to 25 of 1052 results")).toBeTruthy();
   });
 
   it("1B A plan on edit mode: the pop-up with the plan's values", async () => {
@@ -783,14 +783,14 @@ describe("SubscriptionPage: filters", () => {
     await tableRows();
     expect(api.getSubscriptions).toHaveBeenLastCalledWith({
       page: 1,
-      limit: 10,
+      limit: 25,
     });
 
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() =>
       expect(api.getSubscriptions).toHaveBeenLastCalledWith({
         page: 2,
-        limit: 10,
+        limit: 25,
       }),
     );
 
@@ -798,7 +798,7 @@ describe("SubscriptionPage: filters", () => {
     await waitFor(() =>
       expect(api.getSubscriptions).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "paused",
       }),
     );
@@ -808,7 +808,7 @@ describe("SubscriptionPage: filters", () => {
     await waitFor(() =>
       expect(api.getSubscriptions).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "paused",
         planId: PLAN_YEARLY.id,
       }),
@@ -821,7 +821,7 @@ describe("SubscriptionPage: filters", () => {
     await waitFor(() =>
       expect(api.getSubscriptions).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "paused",
         planId: PLAN_YEARLY.id,
         search: "pim",
@@ -899,22 +899,22 @@ describe("SubscriptionPage: filters and pages (review L2)", () => {
     // The list shrank after the pager was drawn: page 2 comes back empty.
     api.getSubscriptions.mockImplementation(async (params: { page: number }) =>
       params.page === 1
-        ? subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 12)
-        : subscriptionsPage([], 12, params.page),
+        ? subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 30)
+        : subscriptionsPage([], 30, params.page),
     );
     const user = userEvent.setup();
     renderPage();
     await tableRows();
-    expect(screen.getByText("Showing 1 to 10 of 12 results")).toBeTruthy();
+    expect(screen.getByText("Showing 1 to 25 of 30 results")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() =>
       expect(api.getSubscriptions).toHaveBeenCalledWith({
         page: 2,
-        limit: 10,
+        limit: 25,
       }),
     );
     expect(
-      await screen.findByText("Showing 1 to 10 of 12 results"),
+      await screen.findByText("Showing 1 to 25 of 30 results"),
     ).toBeTruthy();
     expect(await tableRows()).toHaveLength(4);
   });
@@ -1146,7 +1146,7 @@ describe("SubscriptionPage: the shapes the Nest API serves (review H1, #5286)", 
         expect(url).toBe("/admin/subscription/subscriptions");
         expect(Object.fromEntries(config.params)).toEqual({
           page: "1",
-          limit: "10",
+          limit: "25",
           planId: API_PLAN_PLUS._id,
         });
       });

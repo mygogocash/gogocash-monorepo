@@ -13,6 +13,8 @@ import {
   filterConversions,
   type ConversionLine,
 } from "./memberWallet";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import StateBlock from "../ui/StateBlock";
 
 const Muted = ({ children }: { children: string }) => (
   <span className="text-ggc-body text-ggc-ink-faint">{children}</span>
@@ -119,8 +121,6 @@ const COLUMNS: readonly DataTableColumn<ConversionLine>[] = [
 const HEAD_LINK =
   "inline-flex h-9 shrink-0 items-center rounded-ggc-md border border-ggc-line bg-ggc-surface px-3 font-ggc text-ggc-body font-medium text-ggc-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
 
-const PAGE_SIZES = [5, 10, 15, 20] as const;
-
 const unique = (values: readonly string[]) => [...new Set(values)];
 
 /** Board 4A's All conversions: filters, ten rows a page, the reward link. */
@@ -138,7 +138,7 @@ export default function MemberConversions({
     search: "",
   });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const shown = filterConversions(lines, filter, new Date());
   const pages = Math.max(1, Math.ceil(shown.length / pageSize));
   const current = Math.min(page, pages);
@@ -190,11 +190,25 @@ export default function MemberConversions({
       {loading ? (
         <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
       ) : shown.length === 0 ? (
-        <p className="text-ggc-body text-ggc-ink-muted m-0">
-          {lines.length === 0
-            ? "No conversions yet."
-            : "No conversions match these filters."}
-        </p>
+        lines.length === 0 ? (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            No conversions yet.
+          </p>
+        ) : (
+          <StateBlock
+            variant="empty"
+            title="No conversions match these filters."
+            onClearFilters={() => {
+              setFilter({
+                type: "",
+                status: "",
+                period: "Last 6 months",
+                search: "",
+              });
+              setPage(1);
+            }}
+          />
+        )
       ) : (
         <DataTable
           title="All conversions"
@@ -211,7 +225,6 @@ export default function MemberConversions({
             page: current,
             pageSize,
             total: shown.length,
-            pageSizeOptions: PAGE_SIZES,
             onPageChange: setPage,
             onPageSizeChange: (size) => {
               setPageSize(size);

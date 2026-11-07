@@ -55,9 +55,9 @@ import {
   sourceTone,
   summaryCount,
 } from "./livenessModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const QUERY_KEY = ["admin", "tracking-liveness", "redesign"] as const;
-const PAGE_SIZE = 25;
 
 /**
  * Page 42, Tracking liveness (#4230): catch brands whose tracking link no
@@ -81,6 +81,7 @@ export default function TrackingLivenessPage() {
   );
   const [search, setSearch] = useState(searchParams.get("search") ?? "");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [runId, setRunId] = useState<string | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
   const [relinkRow, setRelinkRow] = useState<TrackingLivenessRow | null>(null);
@@ -100,7 +101,7 @@ export default function TrackingLivenessPage() {
     queryFn: () =>
       getTrackingLivenessList({
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         hop_class: hopClass || undefined,
         search: search || undefined,
       }),
@@ -303,6 +304,11 @@ export default function TrackingLivenessPage() {
             variant="empty"
             title="No brands match"
             text="Clear the hop filter or search to see every brand again."
+            onClearFilters={() => {
+              setPage(1);
+              setHopClass("");
+              setSearch("");
+            }}
           />
         ) : (
           <DataTable
@@ -324,9 +330,13 @@ export default function TrackingLivenessPage() {
             }}
             pager={{
               page,
-              pageSize: PAGE_SIZE,
+              pageSize: pageSize,
               total,
               onPageChange: setPage,
+              onPageSizeChange: (size: number) => {
+                setPageSize(size);
+                setPage(1);
+              },
             }}
           />
         )}

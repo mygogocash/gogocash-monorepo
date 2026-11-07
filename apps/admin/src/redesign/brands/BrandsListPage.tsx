@@ -43,8 +43,7 @@ import {
 } from "./brandsDisplay";
 import CountryPicker from "./CountryPicker";
 import StateBox from "./StateBox";
-
-const PAGE_SIZES = [10, 25, 50] as const;
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /** The program states with a frame of their own (S7 from #3112, #3971). */
 type FrameState = Extract<
@@ -492,7 +491,7 @@ function CountryBrands({
   const [status, setStatus] = useState<StatusFilter>("");
   const [multi, setMulti] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const query: BrandPagesQuery = {
     country: code,
@@ -769,9 +768,23 @@ function CountryBrands({
                   : `No brands in ${name} yet`
             }
             action={
-              <ButtonLink href="/brands/create-brand" variant="secondary">
-                Create brand
-              </ButtonLink>
+              filtered ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setSearch("");
+                    setStatus("");
+                    setMulti(false);
+                    resetPage();
+                  }}
+                >
+                  Clear filters
+                </Button>
+              ) : (
+                <ButtonLink href="/brands/create-brand" variant="secondary">
+                  Create brand
+                </ButtonLink>
+              )
             }
           >
             {filtered
@@ -795,7 +808,6 @@ function CountryBrands({
               page,
               pageSize,
               total: shownTotal,
-              pageSizeOptions: PAGE_SIZES,
               onPageChange: setPage,
               onPageSizeChange: (size) => {
                 setPageSize(size);

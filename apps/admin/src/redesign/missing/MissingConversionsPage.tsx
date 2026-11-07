@@ -50,6 +50,8 @@ import {
   type PartnerFilter,
   type StageFilter,
 } from "./claimView";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import StateBlock from "../ui/StateBlock";
 
 const RANGE_PRESET = {
   "7D": "7d",
@@ -119,7 +121,7 @@ function MissingConversionsPage() {
   const [partner, setPartner] = useState<PartnerFilter>("");
   const [range, setRange] = useState<FiledRange>("All");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   // A new search starts at page 1.
   const [searched, setSearched] = useState(search);
@@ -274,11 +276,23 @@ function MissingConversionsPage() {
             Loading claims…
           </p>
         ) : rows.length === 0 ? (
-          <p className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5">
-            {search || stage || partner || ranged
-              ? "No claims match these filters."
-              : "No missing conversion claims yet."}
-          </p>
+          search || stage || partner || ranged ? (
+            <StateBlock
+              variant="empty"
+              title="No claims match these filters."
+              onClearFilters={() => {
+                setSearchInput("");
+                setStage("");
+                setPartner("");
+                setRange("All");
+                setPage(1);
+              }}
+            />
+          ) : (
+            <p className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5">
+              No missing conversion claims yet.
+            </p>
+          )
         ) : (
           <DataTable
             title="Claims"

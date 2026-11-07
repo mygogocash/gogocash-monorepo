@@ -109,7 +109,7 @@ function renderPage() {
 
 /** Waits long enough for a second read to show in the call count. */
 function settle() {
-  return new Promise((resolve) => setTimeout(resolve, 50));
+  return new Promise((resolve) => setTimeout(resolve, 25));
 }
 
 /** 120 member emails: page 1 of 3. */
@@ -146,7 +146,7 @@ describe("Member emails (#4239, slice 2)", () => {
     const table = await within(section).findByRole("table", {
       name: "Member emails",
     });
-    expect(h.members).toHaveBeenCalledWith("TH", 1, 50);
+    expect(h.members).toHaveBeenCalledWith("TH", 1, 25);
     expect(within(table).getByText("a***@example.test")).toBeInTheDocument();
     expect(within(table).getByText("b***@example.test")).toBeInTheDocument();
     expect(within(table).getByText("GoGoPass Plus")).toBeInTheDocument();
@@ -204,7 +204,7 @@ describe("Member emails (#4239, slice 2)", () => {
     expect(
       within(section).getByText("Internal server error"),
     ).toBeInTheDocument();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 25));
     expect(h.members).toHaveBeenCalledTimes(1);
   });
 
@@ -245,7 +245,7 @@ describe("Member emails (#4239, slice 2)", () => {
     await within(section).findByRole("table", { name: "Member emails" });
     await user.click(within(section).getByRole("button", { name: "Next" }));
     await waitFor(() =>
-      expect(h.members).toHaveBeenLastCalledWith("TH", 2, 50),
+      expect(h.members).toHaveBeenLastCalledWith("TH", 2, 25),
     );
   });
 });
@@ -288,7 +288,7 @@ describe("Member emails: the cache, the classic tab and the pager (#5265)", () =
       within(section).getByRole("heading", { name: "Member emails" }),
     ).toHaveFocus();
     await waitFor(() =>
-      expect(h.members).toHaveBeenLastCalledWith("TH", 2, 50),
+      expect(h.members).toHaveBeenLastCalledWith("TH", 2, 25),
     );
   });
 
@@ -312,7 +312,7 @@ describe("Member emails: the cache, the classic tab and the pager (#5265)", () =
     expect(
       await within(section).findByRole("table", { name: "Member emails" }),
     ).toBeInTheDocument();
-    expect(h.members).toHaveBeenLastCalledWith("TH", 1, 50);
+    expect(h.members).toHaveBeenLastCalledWith("TH", 1, 25);
     expect(
       within(section).getByRole("heading", { name: "Member emails" }),
     ).toHaveFocus();
@@ -342,7 +342,7 @@ describe("Member emails: the cache, the classic tab and the pager (#5265)", () =
     expect(
       await within(section).findByRole("table", { name: "Member emails" }),
     ).toBeInTheDocument();
-    expect(h.members).toHaveBeenLastCalledWith("TH", 1, 50);
+    expect(h.members).toHaveBeenLastCalledWith("TH", 1, 25);
   });
 
   it("a market change starts the board again on page 1, read for the new market", async () => {
@@ -353,12 +353,12 @@ describe("Member emails: the cache, the classic tab and the pager (#5265)", () =
     await within(section).findByRole("table", { name: "Member emails" });
     await user.click(within(section).getByRole("button", { name: "Next" }));
     await waitFor(() =>
-      expect(h.members).toHaveBeenLastCalledWith("TH", 2, 50),
+      expect(h.members).toHaveBeenLastCalledWith("TH", 2, 25),
     );
     h.search = "market=VN";
     rerender();
     await waitFor(() =>
-      expect(h.members).toHaveBeenLastCalledWith("VN", 1, 50),
+      expect(h.members).toHaveBeenLastCalledWith("VN", 1, 25),
     );
   });
 });
@@ -429,7 +429,7 @@ describe("Member emails on a phone, below 768px (#5707)", () => {
     await user.click(within(section).getByRole("button", { name: "Next" }));
     const next = await within(section).findByRole("heading", {
       level: 3,
-      name: "Member 51, b***@example.test",
+      name: "Member 26, b***@example.test",
     });
     expect(next).toBeInTheDocument();
     expect(document.body.innerHTML.includes("bart@example.test")).toBe(false);

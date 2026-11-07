@@ -34,8 +34,7 @@ import {
   type QuestListKindUi,
   type QuestListStatusUi,
 } from "./questListModel";
-
-const PAGE_SIZE = 20;
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /**
  * Page 58, Quest list (#4248): find any quest, see if it is running, and open
@@ -52,6 +51,7 @@ export default function QuestListPage() {
   const [status, setStatus] = useState<QuestListStatusUi>("");
   const [kind, setKind] = useState<QuestListKindUi>("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const listQ = useQuery({
     queryKey: questListQueryKey,
@@ -78,7 +78,7 @@ export default function QuestListPage() {
   );
 
   const paged = useMemo(
-    () => paginateQuestList(filtered, page, PAGE_SIZE),
+    () => paginateQuestList(filtered, page, pageSize),
     [filtered, page],
   );
 
@@ -277,9 +277,13 @@ export default function QuestListPage() {
             }}
             pager={{
               page: paged.page,
-              pageSize: PAGE_SIZE,
+              pageSize: pageSize,
               total: paged.total,
               onPageChange: setPage,
+              onPageSizeChange: (size: number) => {
+                setPageSize(size);
+                setPage(1);
+              },
             }}
           />
         )}

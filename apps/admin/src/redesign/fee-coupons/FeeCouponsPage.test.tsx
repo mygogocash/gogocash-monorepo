@@ -645,7 +645,9 @@ describe("FeeCouponsPage: an empty list (#5158 review L3)", () => {
       for (const other of WORDS.filter((each) => each !== words)) {
         expect(screen.queryByText(other)).toBeNull();
       }
-      expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Clear filters" }),
+      ).toBeNull();
     },
   );
 });
@@ -657,7 +659,7 @@ describe("FeeCouponsPage: a search that finds nothing", () => {
     ["an Admin", "admin", "approver", 1],
     ["a Viewer", "viewer", "viewer", 0],
   ])(
-    "%s reads that nothing matches, not that none exist, and Clear search lists them again",
+    "%s reads that nothing matches, not that none exist, and Clear filters lists them again",
     async (_label, role, apiRole, adds) => {
       signIn(role, apiRole);
       // The server searches code and name; "zzz" matches neither.
@@ -690,7 +692,7 @@ describe("FeeCouponsPage: a search that finds nothing", () => {
         screen.queryAllByRole("button", { name: "Add a fee coupon" }),
       ).toHaveLength(adds);
 
-      await user.click(screen.getByRole("button", { name: "Clear search" }));
+      await user.click(screen.getByRole("button", { name: "Clear filters" }));
       await screen.findByText("Twenty percent");
       expect(box).toHaveValue("");
       expect(screen.queryByText("No fee coupon matches")).toBeNull();

@@ -1,6 +1,5 @@
 "use client";
 
-import { ADMIN_V2_SIGN_INS_DEFAULT_LIMIT } from "@gogocash/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -27,6 +26,7 @@ import type { MemberLinks } from "./memberLinks";
 import { trackingLines, type TrackingLine } from "./memberLogin";
 import type { MemberChip } from "./memberModel";
 import { useDebounced } from "./useDebounced";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const Mono = ({ children }: { children: string }) => (
   <span className="font-ggc-mono text-ggc-id-body text-ggc-ink [overflow-wrap:anywhere]">
@@ -128,10 +128,6 @@ const TRACKING_COLUMNS: readonly DataTableColumn<TrackingLine>[] = [
   },
 ];
 
-const PAGE_SIZES = [5, 10, 15, 20] as const;
-/** The sign-in read takes up to 100 a page; 20 is its default. */
-const SIGN_IN_PAGE_SIZES = [10, 20, 50] as const;
-
 const Note = ({ children }: { children: string }) => (
   <p className="text-ggc-body text-ggc-ink-muted m-0">{children}</p>
 );
@@ -185,9 +181,7 @@ export default function MemberLoginPage({
   const [paging, setPaging] = useState({ filters, page: 1 });
   if (paging.filters !== filters) setPaging({ filters, page: 1 });
   const logPage = paging.page;
-  const [logSize, setLogSize] = useState<number>(
-    ADMIN_V2_SIGN_INS_DEFAULT_LIMIT,
-  );
+  const [logSize, setLogSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const logQuery = signInsQuery({
     from: periodStartDay(period, new Date()),
     ip,
@@ -206,7 +200,7 @@ export default function MemberLoginPage({
     retry: false,
   });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const trackingQ = useQuery({
     queryKey: ["admin", "tracking-links", "user", userId, page, pageSize],
     queryFn: () => getTrackingLinks({ userId, page, limit: pageSize }),
@@ -259,7 +253,6 @@ export default function MemberLoginPage({
           page: logPage,
           pageSize: logSize,
           total,
-          pageSizeOptions: SIGN_IN_PAGE_SIZES,
           onPageChange: (next) => setPaging({ filters, page: next }),
           onPageSizeChange: (size) => {
             setLogSize(size);
@@ -310,7 +303,6 @@ export default function MemberLoginPage({
           page,
           pageSize,
           total: trackingQ.data?.total ?? tracking.length,
-          pageSizeOptions: PAGE_SIZES,
           onPageChange: setPage,
           onPageSizeChange: (size) => {
             setPageSize(size);

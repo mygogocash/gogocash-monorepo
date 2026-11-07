@@ -29,7 +29,6 @@ import {
 } from "../format";
 
 /** The section of the leaderboard a page of the table shows, 10 rows first. */
-export const WINNERS_PAGE_SIZES = [10, 25, 50] as const;
 
 type GateQuest = Pick<
   ResponseQuestDate,

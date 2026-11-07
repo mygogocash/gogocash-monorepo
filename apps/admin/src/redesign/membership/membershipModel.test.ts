@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 import type { UserMembership } from "@/types/adminModules";
 
 import {
-  MEMBERSHIP_PAGE_SIZE,
   MEMBER_STATUS_OPTIONS,
   autoRenewWords,
   checkTierDraft,
@@ -374,15 +373,14 @@ describe("members", () => {
     expect(parseMemberStatus("paused")).toBe("");
   });
 
-  it("asks for one page of 20, leaving out an empty search and Any status", () => {
-    expect(MEMBERSHIP_PAGE_SIZE).toBe(20);
+  it("asks for one page of 25, leaving out an empty search and Any status", () => {
     expect(membersQuery({ search: "  ", status: "", page: 2 })).toEqual({
       page: 2,
-      limit: 20,
+      limit: 25,
     });
     expect(
       membersQuery({ search: " somchai ", status: "active", page: 1 }),
-    ).toEqual({ page: 1, limit: 20, search: "somchai", status: "active" });
+    ).toEqual({ page: 1, limit: 25, search: "somchai", status: "active" });
     expect(summaryQuery({ search: " somchai ", status: "active" })).toEqual({
       search: "somchai",
       status: "active",

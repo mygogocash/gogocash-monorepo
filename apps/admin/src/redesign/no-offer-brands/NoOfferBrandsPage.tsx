@@ -39,8 +39,8 @@ import {
   type NoOfferFilter,
   type NoOfferListRow,
 } from "./noOfferModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
-const PAGE_SIZE = 10;
 const QUERY_KEY = ["brands", "no-offer"] as const;
 
 export type NoOfferBrandsPageProps = {
@@ -59,17 +59,18 @@ export default function NoOfferBrandsPage({
   const [filter, setFilter] = useState<NoOfferFilter>("No program yet");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [linkBrandId, setLinkBrandId] = useState<string | null>(
     initialLinkBrandId ?? null,
   );
   const [linkedNotice, setLinkedNotice] = useState<string | null>(null);
 
   const listQ = useQuery({
-    queryKey: [...QUERY_KEY, { filter, search, page, limit: PAGE_SIZE }],
+    queryKey: [...QUERY_KEY, { filter, search, page, limit: pageSize }],
     queryFn: () =>
       listNoOfferBrands({
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         search,
         filter,
       }),
@@ -214,9 +215,13 @@ export default function NoOfferBrandsPage({
         }}
         pager={{
           page,
-          pageSize: PAGE_SIZE,
+          pageSize: pageSize,
           total,
           onPageChange: setPage,
+          onPageSizeChange: (size: number) => {
+            setPageSize(size);
+            setPage(1);
+          },
         }}
       />
     );

@@ -59,7 +59,6 @@ export const GIVEN_REWARDS_STATUS_OPTIONS: readonly {
   { value: "all", label: "All statuses" },
 ] as const;
 
-export const GIVEN_REWARDS_PAGE_SIZE = 20;
 const GIVEN_REWARDS_SEARCH_MAX = 100;
 
 /** The line for every status but `scheduled`: the server's newest first. */

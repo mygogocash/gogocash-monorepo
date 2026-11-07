@@ -667,7 +667,10 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     expect(
       within(pager).getByText("Showing 11 to 20 of 32 results"),
     ).toBeTruthy();
-    expect(within(pager).queryByLabelText("Show")).toBeNull();
+    // The board's pager has the page-size choice too (#5707 item 22).
+    expect(within(pager).getByLabelText("Show").className).toContain(
+      "min-h-11",
+    );
     // Its own frame draws the line, so the pager drops the row's top line.
     expect(classes(pager).sort()).toEqual(
       [

@@ -483,6 +483,20 @@ export default function ProgramsSection({
               ? "No programs match these filters"
               : `No programs in ${countryLabel(page.view)}`
           }
+          action={
+            filtered ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSearch("");
+                  setStatus("");
+                  setPartner("");
+                }}
+              >
+                Clear filters
+              </Button>
+            ) : undefined
+          }
         >
           {filtered ? "Change the words or filters." : undefined}
         </StateBox>

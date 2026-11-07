@@ -21,8 +21,8 @@ import {
 } from "./referralProgramModel";
 import { RefusalWords, useTryAgainFocus } from "./tryAgainFocus";
 import { useReferralList } from "./useReferralProgramData";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
-const PAGE_SIZE = 10;
 const SEARCH_DEBOUNCE_MS = 300;
 
 type Props = {
@@ -116,7 +116,7 @@ export default function ReferralsTable({ selectedId, onOpen }: Props) {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   useEffect(() => {
     const timer = setTimeout(

@@ -46,7 +46,6 @@ import ReadProblem, { RefreshProblem } from "./ReadProblem";
 import SubscriberPanel from "./SubscriberPanel";
 import {
   STATUS_FILTER_OPTIONS,
-  SUBSCRIPTION_PAGE_SIZE,
   SUBSCRIPTION_QUERY_ROOT,
   memberWords,
   newPlanBody,
@@ -67,6 +66,7 @@ import {
   type PlanDraft,
   type StatusFilter,
 } from "./subscriptionModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const SUBTITLE =
   "Plans members pay for again and again, with their free trial.";
@@ -130,6 +130,7 @@ export default function SubscriptionPage() {
   const [status, setStatus] = useState<StatusFilter>("");
   const [planId, setPlanId] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   // Any new filter starts at page 1 (render-time adjust; no effect).
   const filterKey = `${status}|${planId}|${search}`;
   const [pagedFor, setPagedFor] = useState(filterKey);
@@ -139,7 +140,7 @@ export default function SubscriptionPage() {
   }
   const filtered = search !== "" || status !== "" || planId !== "";
 
-  const query = subscriptionsQuery({ page, search, status, planId });
+  const query = subscriptionsQuery({ page, search, status, planId, pageSize });
   const listQ = useQuery({
     queryKey: [...SUBSCRIPTION_QUERY_ROOT, "list", query],
     queryFn: () => getSubscriptions(query),
@@ -354,9 +355,13 @@ export default function SubscriptionPage() {
           }}
           pager={{
             page,
-            pageSize: SUBSCRIPTION_PAGE_SIZE,
+            pageSize: pageSize,
             total: listQ.data.total,
             onPageChange: setPage,
+            onPageSizeChange: (size: number) => {
+              setPageSize(size);
+              setPage(1);
+            },
           }}
           pagerPlacement="inside"
         />

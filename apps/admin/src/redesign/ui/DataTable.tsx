@@ -15,6 +15,7 @@ import {
 
 import { FrameIcon } from "../frame/frameIcons";
 import IdCopy from "./IdCopy";
+import Pager, { type PagerProps } from "./Pager";
 
 export type DataTableColumn<Row> = {
   key: string;
@@ -29,15 +30,7 @@ export type DataTableColumn<Row> = {
   cell: (row: Row) => ReactNode;
 };
 
-export type DataTablePagerProps = {
-  /** 1-based. */
-  page: number;
-  pageSize: number;
-  total: number;
-  pageSizeOptions?: readonly number[];
-  onPageChange: (page: number) => void;
-  onPageSizeChange?: (pageSize: number) => void;
-};
+export type DataTablePagerProps = PagerProps;
 
 /**
  * Stacked cards below 768px (#5707 S11), opted into one page at a time. Each
@@ -502,11 +495,11 @@ export default function DataTable<Row>({
       )}
       {cards && pager && inside ? (
         <div className={`${FRAME} ${RADIUS[radius]} overflow-clip`}>
-          <InsidePager title={title} touch {...pager} />
+          <Pager title={title} placement="inside" touch {...pager} />
         </div>
       ) : null}
       {pager && !inside ? (
-        <DataTablePager title={title} touch={cards} {...pager} />
+        <Pager title={title} touch={cards} {...pager} />
       ) : null}
     </div>
   );
@@ -786,7 +779,9 @@ function TableFrame<Row>({
         .join(" ")}
     >
       {scroller}
-      {insidePager ? <InsidePager title={title} {...insidePager} /> : null}
+      {insidePager ? (
+        <Pager title={title} placement="inside" {...insidePager} />
+      ) : null}
     </div>
   );
 }
@@ -990,165 +985,5 @@ export function TextCell({ children, strong, sub, id, foot }: TextCellProps) {
         <span className="text-ggc-caption text-ggc-ink-faint">{foot}</span>
       ) : null}
     </span>
-  );
-}
-
-const PAGER_BOX =
-  "rounded-ggc-md border border-ggc-line text-ggc-body focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
-
-/**
- * `touch` (the stacked cards below 768px, #5707): every pager control is a
- * 44px touch target, and the board's pager has a frame of its own, so it
- * drops the line it draws as the frame's last row.
- */
-type PagerLook = { title: string; touch?: boolean };
-
-/** control-ok: phone touch targets of 44px or more (#5707 standard). */
-const TOUCH = "min-h-11";
-
-function pageWindow({
-  page,
-  pageSize,
-  total,
-}: Pick<DataTablePagerProps, "page" | "pageSize" | "total">) {
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  const current = Math.min(Math.max(1, page), pages);
-  const first = total === 0 ? 0 : (current - 1) * pageSize + 1;
-  const last = Math.min(current * pageSize, total);
-  return { pages, current, first, last };
-}
-
-/**
- * The Withdraw board's pager, the frame's last row: "Showing 1 to 10 of 38
- * results", Previous, "Page 1 of 4", Next. 32px steps in 13/18 text; a step
- * at either end greys to `subtle` with `ink-faint` words.
- */
-function InsidePager({
-  title,
-  touch = false,
-  ...pager
-}: DataTablePagerProps & PagerLook) {
-  const { pages, current, first, last } = pageWindow(pager);
-  // control-ok: the board's 32px pager step.
-  const step = `${PAGER_BOX} h-8 px-3 text-ggc-control-sm bg-ggc-surface-raised text-ggc-ink disabled:cursor-not-allowed disabled:bg-ggc-subtle disabled:text-ggc-ink-faint${touch ? ` ${TOUCH}` : ""}`;
-  return (
-    <nav
-      aria-label={`${title} pages`}
-      // Joined, never glued: the line is the frame's last row in the table only.
-      className={[
-        "text-ggc-ink-muted flex flex-wrap items-center gap-3 px-4 py-3",
-        touch ? null : "border-ggc-line border-t",
-      ]
-        .filter(Boolean)
-        .join(" ")}
-    >
-      <span className="flex-auto tabular-nums" aria-live="polite">
-        {`Showing ${first} to ${last} of ${pager.total} results`}
-      </span>
-      <button
-        type="button"
-        data-pager-control="previous"
-        className={step}
-        disabled={current <= 1}
-        onClick={() => pager.onPageChange(current - 1)}
-      >
-        Previous
-      </button>
-      <span aria-current="page" className="tabular-nums">
-        {`Page ${current} of ${pages}`}
-      </span>
-      <button
-        type="button"
-        data-pager-control="next"
-        className={step}
-        disabled={current >= pages}
-        onClick={() => pager.onPageChange(current + 1)}
-      >
-        Next
-      </button>
-    </nav>
-  );
-}
-
-/**
- * The pager: "Show 10", "Showing 1 to 10 of 32 results", Previous, "Page 1
- * of 4", Next. Controls are 32px with a `line` border; Previous and Next are
- * body weight, and at either end they are disabled in `ink-faint`.
- */
-function DataTablePager({
-  title,
-  touch = false,
-  page,
-  pageSize,
-  total,
-  pageSizeOptions = [10, 25, 50],
-  onPageChange,
-  onPageSizeChange,
-}: DataTablePagerProps & PagerLook) {
-  const { pages, current, first, last } = pageWindow({
-    page,
-    pageSize,
-    total,
-  });
-  const options = pageSizeOptions.includes(pageSize)
-    ? pageSizeOptions
-    : [...pageSizeOptions, pageSize].sort((a, b) => a - b);
-  // control-ok: the guide's 32px pager control (`control-height-sm`).
-  const step = `${PAGER_BOX} h-8 bg-ggc-surface-raised px-3 text-ggc-ink disabled:cursor-not-allowed disabled:text-ggc-ink-faint${touch ? ` ${TOUCH}` : ""}`;
-
-  return (
-    <nav
-      aria-label={`${title} pages`}
-      className="text-ggc-body text-ggc-ink-muted flex flex-wrap items-center gap-x-4 gap-y-2"
-    >
-      <label className="flex items-center gap-2">
-        Show
-        {/* control-ok: the guide's 32px pager control (`control-height-sm`). */}
-        <select
-          value={pageSize}
-          onChange={(event) => onPageSizeChange?.(Number(event.target.value))}
-          disabled={!onPageSizeChange}
-          className={`${PAGER_BOX} bg-ggc-field text-ggc-ink h-8 px-2${touch ? ` ${TOUCH}` : ""}`}
-          data-pager-control="size"
-        >
-          {options.map((size) => (
-            <option key={size} value={size}>
-              {size}
-            </option>
-          ))}
-        </select>
-      </label>
-      <span className="flex-auto tabular-nums" aria-live="polite">
-        Showing {first} to {last} of {total} results
-      </span>
-      <button
-        type="button"
-        data-pager-control="previous"
-        className={step}
-        disabled={current <= 1}
-        onClick={() => onPageChange(current - 1)}
-      >
-        Previous
-      </button>
-      <span className="tabular-nums">
-        Page{" "}
-        <span
-          aria-current="page"
-          className="rounded-ggc-md border-ggc-line text-ggc-ink inline-block min-w-8 border px-2 py-[5px] text-center"
-        >
-          {current}
-        </span>{" "}
-        of {pages}
-      </span>
-      <button
-        type="button"
-        data-pager-control="next"
-        className={step}
-        disabled={current >= pages}
-        onClick={() => onPageChange(current + 1)}
-      >
-        Next
-      </button>
-    </nav>
   );
 }

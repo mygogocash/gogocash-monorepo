@@ -79,7 +79,7 @@ function page(
 ): ResponseWithdraws {
   return {
     data,
-    pagination: { page: 1, limit: 10, total, totalPages: 1 },
+    pagination: { page: 1, limit: 25, total, totalPages: 1 },
   };
 }
 
@@ -234,7 +234,7 @@ describe("WithdrawPage: overview", () => {
       market: undefined,
       search: undefined,
       page: 1,
-      limit: 10,
+      limit: 25,
     });
   });
 
@@ -327,6 +327,35 @@ describe("WithdrawPage: overview", () => {
       await screen.findByText("No requests match these filters."),
     ).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("empty with a filter > the words say it is the filter, and Clear filters clears Status, method and market in the address", async () => {
+    h.search = "status=pending&method=crypto&market=TH";
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    expect(
+      await screen.findByText("No requests match these filters."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(h.replace).toHaveBeenCalledWith("/withdraw", { scroll: false });
+  });
+
+  it("empty with a search > Clear filters empties the search box", async () => {
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    const box = (await screen.findByRole("searchbox")) as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "nobody" } });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    expect(box.value).toBe("");
+  });
+
+  it("empty with no filter > keeps its own words and offers no Clear filters", async () => {
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    await screen.findByText("No requests match these filters.");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 
   it("an admin with no market in scope asks the API nothing, as the old page", () => {
@@ -507,14 +536,21 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     const frame = table.parentElement?.parentElement as HTMLElement;
     expect(frame.className.split(/\s+/)).toContain("border");
     expect(
-      within(frame).getByText("Showing 1 to 10 of 38 results"),
+      within(frame).getByText("Showing 1 to 25 of 38 results"),
     ).toBeTruthy();
-    expect(within(frame).getByText("Page 1 of 4")).toBeTruthy();
+    expect(within(frame).getByText("Page 1 of 2")).toBeTruthy();
     expect(
       within(frame).getByRole("button", { name: "Previous" }),
     ).toBeDisabled();
     expect(within(frame).getByRole("button", { name: "Next" })).toBeEnabled();
-    expect(screen.queryByText("Show")).toBeNull();
+    // The board's pager has the page-size choice, 25 rows to start (#5707).
+    const show = within(frame).getByLabelText("Show") as HTMLSelectElement;
+    expect(show.value).toBe("25");
+    expect(Array.from(show.options).map((option) => option.value)).toEqual([
+      "10",
+      "25",
+      "50",
+    ]);
   });
 });
 
@@ -535,7 +571,7 @@ describe("WithdrawPage: sub-pages", () => {
       sort: "oldest",
       search: undefined,
       page: 1,
-      limit: 10,
+      limit: 25,
     });
     expect(await screen.findByRole("link", { name: "To review 3" }));
     expect(

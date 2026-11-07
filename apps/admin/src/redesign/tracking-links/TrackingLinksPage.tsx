@@ -19,8 +19,7 @@ import {
   buildTrackingLinkListRow,
   type TrackingLinkListRow,
 } from "./trackingLinksModel";
-
-const PAGE_SIZE = 20;
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /**
  * Page 40 · User tracking links (#4228).
@@ -36,6 +35,7 @@ export default function TrackingLinksPage() {
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [openId, setOpenId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -49,7 +49,7 @@ export default function TrackingLinksPage() {
   const listQ = useQuery({
     queryKey: ["admin", "tracking-links", "redesign", page, debounced],
     queryFn: () =>
-      getTrackingLinks({ page, limit: PAGE_SIZE, search: debounced }),
+      getTrackingLinks({ page, limit: pageSize, search: debounced }),
     retry: false,
   });
 
@@ -158,6 +158,15 @@ export default function TrackingLinksPage() {
               ? "No tracking links match this search. Try another User ID, email or source."
               : "When members open shops through GoGoCash, their links show up here."
           }
+          onClearFilters={
+            debounced
+              ? () => {
+                  setSearch("");
+                  setDebounced("");
+                  setPage(1);
+                }
+              : undefined
+          }
         />
       ) : null}
 
@@ -183,9 +192,13 @@ export default function TrackingLinksPage() {
           }}
           pager={{
             page,
-            pageSize: PAGE_SIZE,
+            pageSize: pageSize,
             total,
             onPageChange: setPage,
+            onPageSizeChange: (size: number) => {
+              setPageSize(size);
+              setPage(1);
+            },
           }}
         />
       ) : null}

@@ -497,7 +497,7 @@ describe("GoGoPassPage: drawn states (#4214)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await membersTable();
     await waitFor(() => {
-      expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 20 });
+      expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 25 });
     });
     expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("");
   });
@@ -618,7 +618,7 @@ describe("GoGoPassPage: search, status and pager (AC 6)", () => {
   it("search sends q after a typing pause, trimmed; left out when empty", async () => {
     renderPage();
     await membersTable();
-    expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 20 });
+    expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 25 });
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search members" }),
       {
@@ -626,12 +626,12 @@ describe("GoGoPassPage: search, status and pager (AC 6)", () => {
       },
     );
     // Not on every key: nothing new until the pause.
-    expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 20 });
+    expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 25 });
     await waitFor(() => {
       expect(lastMembersQuery()).toStrictEqual({
         q: "somchai",
         page: 1,
-        limit: 20,
+        limit: 25,
       });
     });
   });
@@ -644,7 +644,7 @@ describe("GoGoPassPage: search, status and pager (AC 6)", () => {
     await membersTable();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => {
-      expect(lastMembersQuery()).toStrictEqual({ page: 2, limit: 20 });
+      expect(lastMembersQuery()).toStrictEqual({ page: 2, limit: 25 });
     });
     const status = screen.getByRole("combobox", { name: "Status" });
     fireEvent.change(status, { target: { value: "cancelled" } });
@@ -652,27 +652,27 @@ describe("GoGoPassPage: search, status and pager (AC 6)", () => {
       expect(lastMembersQuery()).toStrictEqual({
         status: "cancelled",
         page: 1,
-        limit: 20,
+        limit: 25,
       });
     });
     fireEvent.change(status, { target: { value: "" } });
     await waitFor(() => {
-      expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 20 });
+      expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 25 });
     });
   });
 
-  it("the pager sends page and limit 20; a new search goes back to page 1", async () => {
+  it("the pager sends page and limit 25; a new search goes back to page 1", async () => {
     api.getGoGoPassMembers.mockResolvedValue(
       membersPage(undefined, { total: 45 }),
     );
     renderPage();
     await membersTable();
     expect(
-      screen.getByText("Showing 1 to 20 of 45 results"),
+      screen.getByText("Showing 1 to 25 of 45 results"),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => {
-      expect(lastMembersQuery()).toStrictEqual({ page: 2, limit: 20 });
+      expect(lastMembersQuery()).toStrictEqual({ page: 2, limit: 25 });
     });
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search members" }),
@@ -684,7 +684,7 @@ describe("GoGoPassPage: search, status and pager (AC 6)", () => {
       expect(lastMembersQuery()).toStrictEqual({
         q: "niran",
         page: 1,
-        limit: 20,
+        limit: 25,
       });
     });
   });
@@ -730,12 +730,12 @@ describe("GoGoPassPage: filters and paging, every list read (#5178, review L1, L
     [
       "a status",
       () => fireEvent.change(statusBox(), { target: { value: "cancelled" } }),
-      { status: "cancelled", page: 1, limit: 20 },
+      { status: "cancelled", page: 1, limit: 25 },
     ],
     [
       "a search",
       () => fireEvent.change(searchBox(), { target: { value: "niran" } }),
-      { q: "niran", page: 1, limit: 20 },
+      { q: "niran", page: 1, limit: 25 },
     ],
   ])(
     "L6: %s picked on page 2 reads page 1 of the new filter only, never its page 2",
@@ -747,7 +747,7 @@ describe("GoGoPassPage: filters and paging, every list read (#5178, review L1, L
       await membersTable();
       fireEvent.click(screen.getByRole("button", { name: "Next" }));
       await waitFor(() => {
-        expect(lastMembersQuery()).toStrictEqual({ page: 2, limit: 20 });
+        expect(lastMembersQuery()).toStrictEqual({ page: 2, limit: 25 });
       });
       const before = membersQueries().length;
 
@@ -775,7 +775,7 @@ describe("GoGoPassPage: filters and paging, every list read (#5178, review L1, L
         q: "somchai",
         status: "expired",
         page: 1,
-        limit: 20,
+        limit: 25,
       });
     });
     await screen.findByText("No members match this search");
@@ -803,7 +803,7 @@ describe("GoGoPassPage: filters and paging, every list read (#5178, review L1, L
     renderPage(makeQueryClient());
     await membersTable();
     expect(
-      screen.getByText("Showing 1 to 20 of 45 results"),
+      screen.getByText("Showing 1 to 25 of 45 results"),
     ).toBeInTheDocument();
     const before = membersQueries().length;
 
@@ -816,8 +816,8 @@ describe("GoGoPassPage: filters and paging, every list read (#5178, review L1, L
     expect(screen.queryByText("No members yet")).toBeNull();
     // Page 1 is read again: the cached one still says 45.
     expect(membersQueries().slice(before)).toStrictEqual([
-      { page: 2, limit: 20 },
-      { page: 1, limit: 20 },
+      { page: 2, limit: 25 },
+      { page: 1, limit: 25 },
     ]);
     expect(
       (screen.getByRole("button", { name: "Next" }) as HTMLButtonElement)
@@ -834,7 +834,7 @@ describe("GoGoPassPage: filters and paging, every list read (#5178, review L1, L
     expect(screen.queryByText("No members yet")).toBeNull();
     expect(screen.getByText("Showing 1 to 3 of 3 results")).toBeInTheDocument();
     await settle();
-    expect(membersQueries()).toStrictEqual([{ page: 1, limit: 20 }]);
+    expect(membersQueries()).toStrictEqual([{ page: 1, limit: 25 }]);
   });
 });
 

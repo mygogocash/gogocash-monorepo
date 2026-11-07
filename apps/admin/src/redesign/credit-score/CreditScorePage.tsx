@@ -31,7 +31,6 @@ import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
 import { getCreditScorePage, getScoringConfig } from "./creditScoreApi";
 import {
-  CREDIT_PAGE_SIZE,
   CREDIT_QUERY_ROOT,
   DEFAULT_MAX_SCORE,
   canChangeScore,
@@ -50,6 +49,7 @@ import {
 } from "./creditScoreModel";
 import MemberScorePanel, { memberTitle } from "./MemberScorePanel";
 import ScoringSection from "./ScoringSection";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /** The top score is the stored `max_score`, not a fixed 1,000 (review L6 on #5252). */
 function subtitle(maxScore: number): string {
@@ -124,6 +124,7 @@ export default function CreditScorePage() {
 
   // Any new filter starts at page 1 (render-time adjust, no effect).
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const filterKey = JSON.stringify(filters);
   const [pagedFor, setPagedFor] = useState(filterKey);
   if (pagedFor !== filterKey) {
@@ -131,7 +132,7 @@ export default function CreditScorePage() {
     setPage(1);
   }
 
-  const listQuery = creditListQuery(filters, page);
+  const listQuery = creditListQuery(filters, page, pageSize);
   const listQ = useQuery({
     queryKey: [...CREDIT_QUERY_ROOT, "list", listQuery],
     queryFn: () => getCreditScorePage(listQuery),
@@ -230,9 +231,13 @@ export default function CreditScorePage() {
         }}
         pager={{
           page,
-          pageSize: CREDIT_PAGE_SIZE,
+          pageSize: pageSize,
           total: listQ.data.total,
           onPageChange: setPage,
+          onPageSizeChange: (size: number) => {
+            setPageSize(size);
+            setPage(1);
+          },
         }}
         pagerPlacement="inside"
       />

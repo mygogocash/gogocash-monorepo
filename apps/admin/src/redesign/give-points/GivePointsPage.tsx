@@ -41,6 +41,7 @@ import {
   pointsNameCheck,
   pointsWords,
 } from "./givePointsModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const NO_GIVER =
   "Giving points needs a Super Admin or the Accountant at head office.";
@@ -372,7 +373,7 @@ const GIVEN_COLUMNS: readonly DataTableColumn<never>[] = [
 /** Paging as drawn on board 1A, greyed with the list: never hidden. */
 const GIVEN_PAGER: DataTablePagerProps = {
   page: 1,
-  pageSize: 10,
+  pageSize: DEFAULT_PAGE_SIZE,
   total: 0,
   onPageChange: keepGiveNow,
 };

@@ -17,6 +17,7 @@ import type { MemberLinks } from "./memberLinks";
 import { activityTimeline, type MemberChip } from "./memberModel";
 import MemberTimeline from "./MemberTimeline";
 import { useDebounced } from "./useDebounced";
+import StateBlock from "../ui/StateBlock";
 
 const TYPE_OPTIONS = ACTIVITY_TYPES.map((group) => group.label);
 
@@ -67,7 +68,15 @@ export default function MemberActivityPage({
       />
     );
   } else if (events.length === 0) {
-    body = <Note>No activity matches these filters.</Note>;
+    body = (
+      <StateBlock
+        variant="empty"
+        title="No activity matches these filters."
+        onClearFilters={() =>
+          setFilter({ type: "", period: "Last 30 days", search: "" })
+        }
+      />
+    );
   } else {
     body = (
       <>

@@ -255,9 +255,14 @@ export default function SearchRulesPage() {
           ))}
         </ul>
         {rows.length === 0 ? (
-          <p className="text-ggc-body text-ggc-ink-muted m-0">
-            No rules match that filter.
-          </p>
+          <StateBlock
+            variant="empty"
+            title="No rules match that filter."
+            onClearFilters={() => {
+              setQuery("");
+              setTreatmentFilter(null);
+            }}
+          />
         ) : null}
       </div>
     );

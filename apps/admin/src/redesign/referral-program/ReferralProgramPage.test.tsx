@@ -194,7 +194,7 @@ function listOf(rows: Referral[]): ReferralPage {
   return {
     data: rows,
     page: 1,
-    limit: 10,
+    limit: 25,
     total: rows.length,
     totalPages: 1,
     maxConversions: 10,
@@ -406,7 +406,7 @@ describe("Referral program (#4233)", () => {
     ).toBeInTheDocument();
     expect(h.getReferrals).toHaveBeenCalledWith({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "",
     });
   });
@@ -422,7 +422,7 @@ describe("Referral program (#4233)", () => {
     await waitFor(() =>
       expect(h.getReferrals).toHaveBeenCalledWith({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "mali",
       }),
     );

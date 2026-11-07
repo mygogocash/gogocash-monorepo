@@ -355,18 +355,18 @@ describe("1A Winners", () => {
     );
   });
 
-  it("pages the list, 10 rows first", async () => {
+  it("pages the list, 25 rows first", async () => {
     const user = userEvent.setup();
     api.fetchQuestLeaderboard.mockResolvedValue(
-      leaderboardFor(FIXTURE_FINAL_QUEST, manyRows(12)),
+      leaderboardFor(FIXTURE_FINAL_QUEST, manyRows(30)),
     );
     renderPage();
     const tableEl = await table();
 
-    expect(screen.getByText("Showing 1 to 10 of 12 results")).toBeTruthy();
-    expect(within(tableEl).queryByText("Member 11")).toBeNull();
+    expect(screen.getByText("Showing 1 to 25 of 30 results")).toBeTruthy();
+    expect(within(tableEl).queryByText("Member 26")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Next" }));
-    expect(within(await table()).getByText("Member 11")).toBeTruthy();
+    expect(within(await table()).getByText("Member 26")).toBeTruthy();
   });
 
   it("given page 2 of one quest > then another quest opens on page 1", async () => {
@@ -375,13 +375,13 @@ describe("1A Winners", () => {
     api.fetchQuestLeaderboard.mockImplementation(async (id: string) =>
       leaderboardFor(
         id === AUGUST_QUEST._id ? AUGUST_QUEST : FIXTURE_FINAL_QUEST,
-        manyRows(12),
+        manyRows(30),
       ),
     );
     renderPage();
     await table();
     await user.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("Showing 11 to 12 of 12 results")).toBeTruthy();
+    expect(screen.getByText("Showing 26 to 30 of 30 results")).toBeTruthy();
 
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Quest" }),
@@ -392,7 +392,7 @@ describe("1A Winners", () => {
       expect(api.fetchQuestLeaderboard).toHaveBeenCalledWith(AUGUST_QUEST._id),
     );
     expect(
-      await screen.findByText("Showing 1 to 10 of 12 results"),
+      await screen.findByText("Showing 1 to 25 of 30 results"),
     ).toBeTruthy();
   });
 

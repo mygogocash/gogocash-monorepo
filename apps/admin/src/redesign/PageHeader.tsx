@@ -1,7 +1,7 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { FrameIcon, type FrameIconName } from "./frame/frameIcons";
+import Tabs from "./ui/Tabs";
 
 export type PageHeaderTab = {
   label: string;
@@ -109,25 +109,15 @@ export default function PageHeader({
         ) : null}
       </div>
       {hasTabs && tabs ? (
-        <nav
-          aria-label={tabsLabel ?? `${title} views`}
-          className="border-ggc-line flex flex-wrap gap-6 border-b"
-        >
-          {tabs.map((tab) => (
-            <Link
-              key={tab.href}
-              href={tab.href}
-              aria-current={tab.current ? "page" : undefined}
-              className={`text-ggc-body focus-visible:outline-ggc-focus -mb-px pb-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 ${
-                tab.current
-                  ? "border-ggc-ink text-ggc-ink border-b-2 font-bold"
-                  : "text-ggc-ink-muted hover:text-ggc-ink"
-              }`}
-            >
-              {tab.label}
-            </Link>
-          ))}
-        </nav>
+        <Tabs
+          label={tabsLabel ?? `${title} views`}
+          items={tabs.map((tab) => ({
+            key: tab.href,
+            label: tab.label,
+            href: tab.href,
+            current: tab.current,
+          }))}
+        />
       ) : null}
     </div>
   );

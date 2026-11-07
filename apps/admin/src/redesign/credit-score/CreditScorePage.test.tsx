@@ -372,7 +372,7 @@ describe("Credit score (#4211)", () => {
     expect(screen.getByText("Highest score first.")).toBeInTheDocument();
     expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
       page: 1,
-      limit: 20,
+      limit: 25,
     });
     expect(h.getCreditScoresSummary).toHaveBeenLastCalledWith({});
     // No member is open, so no member read goes out.
@@ -832,7 +832,7 @@ describe("Credit score (#4211)", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await membersTable()).toBeInTheDocument();
     expect(screen.getByLabelText("Score from")).toHaveValue(null);
-    expect(lastListQuery()).toEqual({ page: 1, limit: 20 });
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
   });
 
   it("1D: a score range that ends below its start is not read", async () => {
@@ -845,7 +845,7 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
         minScore: 800,
       }),
     );
@@ -854,7 +854,7 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
       }),
     );
     for (const [query] of h.getCreditScorePage.mock.calls) {
@@ -1018,7 +1018,7 @@ describe("Credit score (#4211)", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await membersTable()).toBeInTheDocument();
     await waitFor(() =>
-      expect(lastListQuery()).toEqual({ page: 1, limit: 20 }),
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25 }),
     );
     for (const [query] of h.getCreditScorePage.mock.calls.slice(before)) {
       expect(query).not.toHaveProperty("minScore");
@@ -1037,9 +1037,9 @@ describe("Credit score (#4211)", () => {
     );
     h.getCreditScorePage.mockImplementation(async (query: ListQuery) => {
       const picked = many.filter((item) => matches(item, query));
-      const start = (Number(query.page) - 1) * 20;
+      const start = (Number(query.page) - 1) * 25;
       return {
-        rows: picked.slice(start, start + 20),
+        rows: picked.slice(start, start + 25),
         total: picked.length,
         updatedSent: false,
       };
@@ -1054,14 +1054,14 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
         tier: "Gold",
       }),
     );
     for (const [query] of h.getCreditScorePage.mock.calls) {
       expect(query, "page 2 of the new filter was asked for").not.toEqual({
         page: 2,
-        limit: 20,
+        limit: 25,
         tier: "Gold",
       });
     }
@@ -1095,7 +1095,7 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
       }),
     );
   });

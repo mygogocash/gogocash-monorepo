@@ -37,10 +37,11 @@ import MemberReferralReceipt from "./MemberReferralReceipt";
 import MemberRepairInviter from "./MemberRepairInviter";
 import MemberStat from "./MemberStat";
 import { useDebounced } from "./useDebounced";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import StateBlock from "../ui/StateBlock";
 
 const CARD =
   "border-ggc-line rounded-ggc-xl bg-ggc-surface flex min-w-0 flex-col gap-0.5 border px-4 py-3.5";
-const PAGE_SIZES = [5, 10, 15, 20] as const;
 
 function friendColumns(
   open: (line: FriendLine) => void,
@@ -165,7 +166,7 @@ export default function MemberReferralsPage({
   links: MemberLinks;
 }) {
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [searchInput, setSearchInput] = useState("");
   const [conversions, setConversions] = useState("");
   const [joined, setJoined] = useState("");
@@ -216,11 +217,20 @@ export default function MemberReferralsPage({
       />
     );
   } else if (friends.length === 0) {
-    friendsBody = (
+    friendsBody = filtered ? (
+      <StateBlock
+        variant="empty"
+        title="No friends match the search or filters."
+        onClearFilters={() => {
+          setSearchInput("");
+          setConversions("");
+          setJoined("");
+          setPage(1);
+        }}
+      />
+    ) : (
       <p className="text-ggc-body text-ggc-ink-muted m-0">
-        {filtered
-          ? "No friends match the search or filters."
-          : "This member has not invited anyone yet."}
+        This member has not invited anyone yet.
       </p>
     );
   } else {
@@ -240,7 +250,6 @@ export default function MemberReferralsPage({
           page,
           pageSize,
           total,
-          pageSizeOptions: PAGE_SIZES,
           onPageChange: setPage,
           onPageSizeChange: (size) => {
             setPageSize(size);

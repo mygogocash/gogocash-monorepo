@@ -424,6 +424,38 @@ describe("PlatformActivityPage: drawn states", () => {
   });
 });
 
+describe("PlatformActivityPage: the kit pager (#5707)", () => {
+  it("reads 25 a page, shows the kit Pager with Show, and re-reads from page 1 at the size picked", async () => {
+    api.getPlatformActivity.mockResolvedValue({
+      ...reply(FIXTURE_LIST),
+      total: 80,
+    });
+    renderPage();
+    await loaded();
+    expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, limit: 25 }),
+    );
+    const nav = screen.getByRole("navigation", {
+      name: "Platform activity pages",
+    });
+    expect(within(nav).getByText("Showing 1 to 25 of 80 results")).toBeTruthy();
+    fireEvent.click(within(nav).getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, limit: 25 }),
+      ),
+    );
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+  });
+});
+
 describe("PlatformActivityPage: permissions", () => {
   it("viewer (analyst@gogocash.co) loads with no Export, and personal tab follows users:view", async () => {
     perms.role = "viewer";

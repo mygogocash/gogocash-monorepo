@@ -63,8 +63,8 @@ import {
   type PayoutView,
 } from "./referralPayoutsModel";
 import { getLiveReferralRules } from "./referralRulesApi";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
-const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
 const SEARCH_LABEL = "Search User ID or conversion ID";
 /** The kit's member column: a 24-character User ID and its copy button fit. */
@@ -319,7 +319,7 @@ export default function ReferralPayoutsPage() {
   const [search, setSearch] = useState("");
   const [reason, setReason] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<OpenBonus | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportNote, setExportNote] = useState<ExportNote | null>(null);

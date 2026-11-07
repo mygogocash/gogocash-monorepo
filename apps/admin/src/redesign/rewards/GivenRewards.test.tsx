@@ -296,13 +296,13 @@ describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", (
     expect(screen.getByLabelText("Status")).toHaveValue("given");
     expect(api.getRewardHistory.mock.calls.at(-1)?.[0]).toEqual({
       page: 1,
-      limit: 20,
+      limit: 25,
     });
     await user.selectOptions(screen.getByLabelText("Status"), "scheduled");
     await waitFor(() =>
       expect(api.getRewardHistory.mock.calls.at(-1)?.[0]).toEqual({
         page: 1,
-        limit: 20,
+        limit: 25,
         status: "scheduled",
       }),
     );

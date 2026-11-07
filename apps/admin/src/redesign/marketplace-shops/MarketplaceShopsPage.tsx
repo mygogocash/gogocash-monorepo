@@ -44,7 +44,6 @@ import XtraImportPanel from "./XtraImportPanel";
 import {
   MARKETPLACE_FRAME_META,
   MARKETPLACE_SHOPS_QUERY_KEY,
-  PAGE_SIZE,
   asMarketplace,
   changedFields,
   countryName,
@@ -65,6 +64,7 @@ import {
   type MarketplaceFrameKey,
   type ShopLinkDraft,
 } from "./marketplaceShopsModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 type EditorState =
   | { kind: "closed" }
@@ -94,6 +94,7 @@ export default function MarketplaceShopsPage() {
 
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [frame, setFrame] = useState<MarketplaceFrameKey | null>(null);
   const [editor, setEditor] = useState<EditorState>({ kind: "closed" });
   const [importing, setImporting] = useState(false);
@@ -102,7 +103,7 @@ export default function MarketplaceShopsPage() {
 
   const query: ShopLinksQuery = {
     page,
-    limit: PAGE_SIZE,
+    limit: pageSize,
     ...(marketplace ? { marketplace } : {}),
     ...(country ? { country } : {}),
     ...(search.trim() ? { search: search.trim() } : {}),
@@ -139,6 +140,19 @@ export default function MarketplaceShopsPage() {
     },
     [pathname, router, searchParams],
   );
+
+  // Clear filters: the search, the frame and both selects at once, in one
+  // address change (two replaces in a row would each start from the old one).
+  const clearFilters = useCallback(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("marketplace");
+    params.delete("country");
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    setSearch("");
+    setFrame(null);
+    setPage(1);
+  }, [pathname, router, searchParams]);
 
   const setCountry = useCallback(
     (value: string) => {
@@ -419,6 +433,7 @@ export default function MarketplaceShopsPage() {
             variant="empty"
             title="No shops match"
             text="Nothing matches these filters. Clear a frame or search to see every shop."
+            onClearFilters={clearFilters}
           />
         ) : (
           <DataTable
@@ -441,9 +456,13 @@ export default function MarketplaceShopsPage() {
               totalPages > 1
                 ? {
                     page,
-                    pageSize: PAGE_SIZE,
+                    pageSize: pageSize,
                     total,
                     onPageChange: setPage,
+                    onPageSizeChange: (size: number) => {
+                      setPageSize(size);
+                      setPage(1);
+                    },
                   }
                 : undefined
             }

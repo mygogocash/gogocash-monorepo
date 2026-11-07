@@ -24,6 +24,7 @@ import {
   createdShopName,
   createdStatusPill,
 } from "./createdModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /**
  * Created conversions (redesign tab 21, #4206). Behind
@@ -32,8 +33,6 @@ import {
  * Boards: 1A list, 1B nothing yet, 1C loading, 1D could not load. Read only —
  * adding by hand stays switched off. No summary frames.
  */
-
-const PAGE_SIZE = 10;
 
 /**
  * Below 768px a conversion is a card (#5707 S12): headed by its ID, with when,
@@ -50,10 +49,11 @@ const CREATED_STACKED: DataTableStacked<DataConversion> = {
 
 export default function CreatedConversionsPage() {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const query = useQuery<ResponseConversion>({
-    queryKey: ["conversion", "created", { page, limit: PAGE_SIZE }] as const,
-    queryFn: () => apiClient.getCreatedConversions({ page, limit: PAGE_SIZE }),
+    queryKey: ["conversion", "created", { page, limit: pageSize }] as const,
+    queryFn: () => apiClient.getCreatedConversions({ page, limit: pageSize }),
     placeholderData: keepPreviousData,
     retry: false,
   });
@@ -170,9 +170,13 @@ export default function CreatedConversionsPage() {
         stacked={CREATED_STACKED}
         pager={{
           page,
-          pageSize: PAGE_SIZE,
+          pageSize: pageSize,
           total,
           onPageChange: setPage,
+          onPageSizeChange: (size: number) => {
+            setPageSize(size);
+            setPage(1);
+          },
         }}
       />
     );

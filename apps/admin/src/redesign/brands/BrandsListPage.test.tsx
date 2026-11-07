@@ -152,7 +152,7 @@ function page(
   total: number,
   query: Partial<BrandPagesQuery> = {},
 ): BrandPagesResponse {
-  const limit = query.limit ?? 10;
+  const limit = query.limit ?? 25;
   return {
     data: rows,
     page: query.page ?? 1,
@@ -359,7 +359,7 @@ describe("redesign Brands list", () => {
     ).toHaveAttribute("href", "/brands/bata-offer");
 
     expect(screen.getByText("3 of 3")).toBeInTheDocument();
-    expect(lastListCall()).toEqual({ country: "TH", page: 1, limit: 10 });
+    expect(lastListCall()).toEqual({ country: "TH", page: 1, limit: 25 });
   });
 
   it("counts the whole country from the summary route, with no list reads for the frames", async () => {
@@ -373,7 +373,7 @@ describe("redesign Brands list", () => {
     // The summary takes the country only: any other key is a 400.
     expect(mocks.getBrandListSummary.mock.calls).toEqual([[{ country: "TH" }]]);
     // Every list read is the table's own: no `limit: 1` count reads.
-    expect(listCalls()).toEqual([{ country: "TH", page: 1, limit: 10 }]);
+    expect(listCalls()).toEqual([{ country: "TH", page: 1, limit: 25 }]);
   });
 
   it("draws Programs in the country from every program state, with rejected and cashback not allowed as inactive", async () => {
@@ -502,9 +502,9 @@ describe("redesign Brands list", () => {
   ])(
     "filters the list to %s from its frame, from page 1, and back",
     async (label, state, listName, title) => {
-      answer([SHOPEE, LAZADA, BATA], 23);
+      answer([SHOPEE, LAZADA, BATA], 60);
       wrap(createElement(BrandsListPage));
-      await screen.findByText("Showing 1 to 10 of 23 results");
+      await screen.findByText("Showing 1 to 25 of 60 results");
       await act(async () => {});
       fireEvent.click(screen.getByRole("button", { name: "Next" }));
       await waitFor(() => expect(lastListCall()?.page).toBe(2));
@@ -516,7 +516,7 @@ describe("redesign Brands list", () => {
         expect(lastListCall()).toEqual({
           country: "TH",
           page: 1,
-          limit: 10,
+          limit: 25,
           state,
         }),
       );
@@ -567,7 +567,7 @@ describe("redesign Brands list", () => {
       expect(lastListCall()).toEqual({
         country: "TH",
         page: 1,
-        limit: 10,
+        limit: 25,
         state: "hidden_by_partner",
       }),
     );
@@ -579,7 +579,7 @@ describe("redesign Brands list", () => {
       expect(lastListCall()).toEqual({
         country: "TH",
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "live",
       }),
     );
@@ -591,7 +591,7 @@ describe("redesign Brands list", () => {
       expect(lastListCall()).toEqual({
         country: "TH",
         page: 1,
-        limit: 10,
+        limit: 25,
         state: "pending_review",
       }),
     );
@@ -600,9 +600,9 @@ describe("redesign Brands list", () => {
   it.each(["pending_review", "hidden_by_partner", "cashback_not_allowed"])(
     "goes back to page 1 when the Status filter picks %s",
     async (state) => {
-      answer([SHOPEE, LAZADA, BATA], 23);
+      answer([SHOPEE, LAZADA, BATA], 60);
       wrap(createElement(BrandsListPage));
-      await screen.findByText("Showing 1 to 10 of 23 results");
+      await screen.findByText("Showing 1 to 25 of 60 results");
       await act(async () => {});
       fireEvent.click(screen.getByRole("button", { name: "Next" }));
       await waitFor(() => expect(lastListCall()?.page).toBe(2));
@@ -614,7 +614,7 @@ describe("redesign Brands list", () => {
         expect(lastListCall()).toEqual({
           country: "TH",
           page: 1,
-          limit: 10,
+          limit: 25,
           state,
         }),
       );
@@ -1080,7 +1080,7 @@ describe("redesign Brands list", () => {
       expect(lastListCall()).toEqual({
         country: "TH",
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "inactive",
       }),
     );
@@ -1122,7 +1122,7 @@ describe("redesign Brands list", () => {
       expect(lastListCall()).toEqual({
         country: "TH",
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "live",
         multi: "true",
         search: "shopee",
@@ -1131,18 +1131,18 @@ describe("redesign Brands list", () => {
   });
 
   it("pages through the API and resets to page 1 when the page size changes", async () => {
-    answer([SHOPEE, LAZADA, BATA], 23);
+    answer([SHOPEE, LAZADA, BATA], 60);
     wrap(createElement(BrandsListPage));
-    await screen.findByText("Showing 1 to 10 of 23 results");
+    await screen.findByText("Showing 1 to 25 of 60 results");
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(lastListCall()?.page).toBe(2));
 
     fireEvent.change(screen.getByRole("combobox", { name: "Show" }), {
-      target: { value: "25" },
+      target: { value: "50" },
     });
     await waitFor(() =>
-      expect(lastListCall()).toEqual({ country: "TH", page: 1, limit: 25 }),
+      expect(lastListCall()).toEqual({ country: "TH", page: 1, limit: 50 }),
     );
   });
 
@@ -1262,6 +1262,29 @@ describe("redesign Brands list", () => {
     await screen.findByRole("table", { name: "Brands" });
     const heading = screen.getByRole("heading", { name: "Brands", level: 2 });
     await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  it("a filtered empty list offers Clear filters, which empties the search and the Status filter; an unfiltered one does not", async () => {
+    answer([], 0);
+    wrap(createElement(BrandsListPage));
+    await screen.findByText("No brands in Thailand yet");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search brands" }), {
+      target: { value: "zalora" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "inactive" },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    expect(
+      screen.getByRole("searchbox", { name: "Search brands" }),
+    ).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("");
+    expect(
+      await screen.findByText("No brands in Thailand yet"),
+    ).toBeInTheDocument();
   });
 
   it("keeps the search row when a search finds nothing", async () => {

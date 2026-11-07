@@ -24,6 +24,7 @@ import DataTable, {
 } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import FilterBar, {
   type FilterBarSelect,
   type FilterBarSelects,
@@ -60,6 +61,7 @@ import {
   useWithdrawList,
   useWithdrawSummary,
 } from "./useWithdrawData";
+import StateBlock from "../ui/StateBlock";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -173,7 +175,11 @@ export default function WithdrawPage() {
 
   // Paging belongs to one list: a new view, filter or search starts at page 1.
   const listKey = `${viewHref}|${appliedSearch}`;
-  const [paging, setPaging] = useState({ key: listKey, page: 1, size: 10 });
+  const [paging, setPaging] = useState({
+    key: listKey,
+    page: 1,
+    size: DEFAULT_PAGE_SIZE,
+  });
   const page = paging.key === listKey ? paging.page : 1;
   const pageSize = paging.size;
 
@@ -219,6 +225,18 @@ export default function WithdrawPage() {
     router.replace(withdrawHref(view, { ...filters, ...patch }), {
       scroll: false,
     });
+
+  // Clear filters: Status, Payout method and Market in the address, and the
+  // search box, so the list is the view's own again.
+  const isFiltered = Boolean(
+    appliedSearch || filters.status || filters.method || filters.market,
+  );
+  const clearFilters = () => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    setSearch("");
+    setAppliedSearch("");
+    router.replace(withdrawHref(view, {}), { scroll: false });
+  };
 
   const data = summary.data;
   const statusSelect: FilterBarSelect = {
@@ -580,9 +598,21 @@ export default function WithdrawPage() {
             Loading requests…
           </p>
         ) : rows.length === 0 ? (
-          <p className="rounded-ggc-xl border-ggc-line text-ggc-ink-muted m-0 border border-dashed px-4 py-6 text-center">
-            {emptyText}
-          </p>
+          isFiltered ? (
+            <StateBlock
+              variant="empty"
+              title={
+                view.view === "transferred"
+                  ? "No transferred request matches these filters."
+                  : "No requests match these filters."
+              }
+              onClearFilters={clearFilters}
+            />
+          ) : (
+            <p className="rounded-ggc-xl border-ggc-line text-ggc-ink-muted m-0 border border-dashed px-4 py-6 text-center">
+              {emptyText}
+            </p>
+          )
         ) : (
           <DataTable
             title={tableTitle}
