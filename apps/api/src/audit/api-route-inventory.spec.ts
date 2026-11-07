@@ -3223,14 +3223,24 @@ describe('API route inventory', () => {
   });
 
   // #4703: the viewer member lists carry GET /user's guards, its rate limit
-  // included (on the handler; their class guards are unchanged).
+  // included (on the handler; their class guards are unchanged). GET /user
+  // also spends the browser agent's budget (#5706 L1), which none of the
+  // others is a WebMCP tool for.
   it('classifies the viewer member lists exactly like GET /user (#4703)', () => {
     const memberList = {
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
       roles: ['viewer'],
     };
-    expect(findRoute(inventory, 'GET', '/user')).toMatchObject(memberList);
+    expect(findRoute(inventory, 'GET', '/user')).toMatchObject({
+      ...memberList,
+      guards: [
+        'AuthAdminGuard',
+        'RolesGuard',
+        'WebMcpBudgetGuard',
+        'RateLimitGuard',
+      ],
+    });
     for (const path of [
       '/admin/credit-scores',
       '/admin/wallets',
@@ -3251,9 +3261,16 @@ describe('API route inventory', () => {
       guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
       roles: ['viewer'],
     };
-    expect(findRoute(inventory, 'GET', '/admin/missing-orders')).toMatchObject(
-      rateLimitedViewerRead,
-    );
+    // #5706 L1: the list is a WebMCP tool; its budget runs before the limit.
+    expect(findRoute(inventory, 'GET', '/admin/missing-orders')).toMatchObject({
+      ...rateLimitedViewerRead,
+      guards: [
+        'AuthAdminGuard',
+        'RolesGuard',
+        'WebMcpBudgetGuard',
+        'RateLimitGuard',
+      ],
+    });
     expect(
       findRoute(inventory, 'GET', '/admin/missing-orders/{id}'),
     ).toMatchObject(rateLimitedViewerRead);
@@ -3375,7 +3392,7 @@ describe('API route inventory', () => {
     expect(summary).toMatchObject({
       classification: 'role-gated',
       controller: 'AdminMarketAvailabilityController',
-      guards: ['AuthAdminGuard', 'RolesGuard'],
+      guards: ['AuthAdminGuard', 'RolesGuard', 'WebMcpBudgetGuard'],
       roles: ['viewer'],
     });
   });
@@ -3422,8 +3439,46 @@ describe('API route inventory', () => {
     expect(summary).toMatchObject({
       classification: 'role-gated',
       controller: 'AdminController',
-      guards: ['AuthAdminGuard', 'RolesGuard', 'AuthAdminGuard', 'RolesGuard'],
+      guards: [
+        'AuthAdminGuard',
+        'RolesGuard',
+        'AuthAdminGuard',
+        'RolesGuard',
+        'WebMcpBudgetGuard',
+      ],
       roles: ['viewer'],
     });
+  });
+
+  // 2026-11-07, #5706 L1: the 12 routes behind the admin's WebMCP read tools
+  // (viewer, country scoped as before, Admin MCP readable, read logs
+  // unchanged) and the two summaries that mirror their lists spend the
+  // browser agent's budget. WebMcpBudgetGuard only refuses, so each stays
+  // role-gated at viewer; no route, path or count changes.
+  it('classifies the WebMCP read routes with the agent budget (#5706 L1)', () => {
+    for (const path of [
+      '/admin/profile',
+      '/offer/admin',
+      '/offer/admin/{id}',
+      '/user',
+      '/admin/conversion-all',
+      '/admin/conversion-all/summary',
+      '/admin/withdraw-all',
+      '/admin/missing-orders',
+      '/admin/banner-home',
+      '/point/admin-get-quest',
+      '/admin/market-availability',
+      '/admin/market-availability/summary',
+      '/admin/get-fee-rate',
+      '/admin/activity',
+    ]) {
+      const route = findRoute(inventory, 'GET', path);
+      expect({ path, ...route }).toMatchObject({
+        path,
+        classification: 'role-gated',
+        roles: ['viewer'],
+      });
+      expect(route.guards).toContain('WebMcpBudgetGuard');
+    }
   });
 });
