@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -200,29 +201,45 @@ function CaseWords({
 /**
  * "Ref: <id>" under the support code (#5710 E2): the API's correlation id for
  * the failed request, which support finds on the server's log lines for it,
- * and a copy button that copies exactly the id. Drawn only when the answer
- * carried a valid id (`ErrorCase.requestId`). It sits outside a decision
- * line's alert, so the alert reads the words and the code, not a button.
- * Copying answers nothing about the failure: it never closes a toast. The id
- * wraps anywhere, so a phone never scrolls sideways.
+ * and a 36px copy button, "Copy reference", described by the Ref, that copies
+ * exactly the id. Drawn only when the answer carried a valid id
+ * (`ErrorCase.requestId`).
+ *
+ * A live region never reads the id aloud (review round 1, L1): a decision
+ * line draws the Ref outside its alert, and inside a toast or a wait line
+ * (`live`) its text is hidden from screen readers, which reach it as the copy
+ * button's description instead. Copying answers nothing about the failure:
+ * it never closes a toast. The id wraps anywhere, so a phone never scrolls
+ * sideways.
  */
 function RefLine({
   shown,
   place,
+  live,
 }: {
   shown: ErrorCase;
   place: "line" | "toast";
+  /** The row sits inside a live region (a toast, a wait line). */
+  live: boolean;
 }) {
+  const textId = useId();
   const id = shown.requestId;
   if (!id) return null;
   return (
     <div className="flex min-w-0 items-center gap-0.5">
       <p
+        id={textId}
+        aria-hidden={live ? true : undefined}
         className={`${lookOf(shown, place).code} min-w-0 [overflow-wrap:anywhere]`}
       >
         {`Ref: ${id}`}
       </p>
-      <CopyButton value={id} label={`Copy reference ${id}`} size={24} />
+      <CopyButton
+        value={id}
+        label="Copy reference"
+        describedBy={textId}
+        size={36}
+      />
     </div>
   );
 }
@@ -372,7 +389,7 @@ export function ErrorCaseView({
   return (
     <>
       <CaseWait key={round} {...props} />
-      <RefLine shown={props.shown} place={props.place} />
+      <RefLine shown={props.shown} place={props.place} live />
       <CaseActions
         shown={props.shown}
         actions={props.actions}
@@ -477,7 +494,7 @@ function DecisionLine({
         <p className="text-ggc-caption text-ggc-ink-faint font-ggc-mono m-0">
           {shown.code}
         </p>
-        <RefLine shown={shown} place="line" />
+        <RefLine shown={shown} place="line" live={false} />
       </div>
     );
   }
@@ -493,7 +510,7 @@ function DecisionLine({
         >
           <CaseWords shown={shown} left={null} canRetry={false} place="line" />
         </div>
-        <RefLine shown={shown} place="line" />
+        <RefLine shown={shown} place="line" live={false} />
       </div>
       <CaseActions shown={shown} actions={actions} />
     </div>

@@ -45,7 +45,9 @@ A read (`op="read"`) never mentions saving: "Could not load. The server had a pr
 
 Every case shows a support code under the words, in `caption` mono `ink-faint`: "HTTP 409 · OFFER_CHANGED", "HTTP 500", "No answer · timed out", "Offline". No case ever reads "Something went wrong" or axios's own English ("Request failed with status code 500"); `npm run lint:redesign-guards` refuses both in `src/redesign`.
 
-**Ref (#5710 E2).** When the failed answer carries the API's correlation id (`x-request-id`, which the API sets on every response and writes on its log lines for that request), the line shows "Ref: 3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c" under the support code, with a 24px copy button ("Copy reference ..."), so support can find the request in the server's log. The kit reads the id from the response headers, or from `requestId` on `apiClient`'s Error, and draws it only when it is a UUID (`normalizeRequestId` in `@gogocash/contracts`): no answer, offline, or a header that is anything else draws no Ref. The id holds no personal data. It sits outside the failure's alert, so the alert reads the words and the code, not a button, and it wraps anywhere on a phone.
+**Ref (#5710 E2).** When the failed answer carries the API's correlation id (`x-request-id`, which the API sets on every response and writes on its log lines for that request), the line shows "Ref: 3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c" under the support code, with a 36px copy button named "Copy reference" and described by the Ref, so support can find the request in the server's log. The kit reads the id from the response headers, from `requestId` on `apiClient`'s error (every apiClient method that turns an axios failure into an error keeps it), or from an empty 200 thrown as `new EmptyAnswerError(res)` with its response. It draws the id only when it is a UUID (`normalizeRequestId` in `@gogocash/contracts`): no answer, offline, or a header that is anything else draws no Ref. The admin proxy makes an id for every request it sends to the API, so its own 502 when the API cannot be reached, and an edge 502 or 504, carry one too. The id holds no personal data, and it wraps anywhere on a phone.
+
+A live region never reads the id aloud: a failure draws the Ref outside its alert, so the alert reads the words and the code; inside a wait line (its status region, or its focus slot) the Ref's text is hidden from screen readers, which reach it as the copy button's description.
 
 ## What you provide
 
@@ -61,7 +63,7 @@ Every case shows a support code under the words, in `caption` mono `ink-faint`: 
 
 ## Anatomy and sizes
 
-- A failure: the title in `body` `danger` (500), the detail in `body` `ink-muted`, the code below, the Ref row (when there is an id) 2px under it, then the buttons (kit `Button` `secondary` `sm`, 36px) in a row 8px below.
+- A failure: the title in `body` `danger` (500), the detail in `body` `ink-muted`, the code below, the Ref row (when there is an id: the Ref in the code's style and its 36px copy button, 2px apart) 2px under it, then the buttons (kit `Button` `secondary` `sm`, 36px) in a row 8px below.
 - A refusal: the RefusalLine (`body` `ink-muted`, never `danger`), the code and the Ref row.
 - A wait (rate limited, offline): the amber Notice (`rule`), every part in `notice-ink`.
 - No motion. Light and dark values both reach 4.5:1 (`errorKitContrast.test.tsx`).

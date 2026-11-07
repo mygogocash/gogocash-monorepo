@@ -714,6 +714,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-07 — Drive the real axios through a stub adapter; never fake its errors with plain-object headers
+- Lesson: A test of code that reads an axios failure's response (`apiClient`, the error kit) sets `axios.defaults.adapter` (or `axios.create({ adapter })`) to a stub that throws `new AxiosError(..., response)`, or uses the `fetch` adapter with `env.fetch`, so axios itself turns the headers into `AxiosHeaders` (`lib/api.request-id.test.ts`). Do not `vi.mock("axios")` and reject with `{ response: { headers: {...} } }`.
+- Why: A real failure carries an `AxiosHeaders` instance, read through `.get`. With plain-object headers, a mutant that broke the `.get` branch kept 310/310 tests green, so every "Ref" could have vanished in production with CI passing.
+- Source: #5792 (review round 1, L3)
+
 ### 2026-11-07 — A "who sends this" source scan must parse, and must prove removing the sender goes red
 - Lesson: Scan the API's source with `apps/api/src/test-support/source-scan.ts` (swc, already a devDependency): `valueStrings` skips types, property names, `case` labels and comparisons, and `emailSendSites` ties each send to its method. Add a test that edits the real source in memory to remove the only sender and expects the scan to come back empty.
 - Why: A text regex counted the `withdrawal.*` type union as a sender and checked files, not sends, so removing the only `withdrawal.approved` sender or the admin password reset send left the catalog specs green while the admin page said "Sent".

@@ -469,6 +469,30 @@ describe("ToastStack: how long a toast stays", () => {
   });
 });
 
+/**
+ * What a screen reader reads out of a live region as it changes: its text and
+ * each control's name, never a part marked `aria-hidden`.
+ */
+function announced(region: Element): string {
+  const parts: string[] = [];
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      parts.push(node.textContent ?? "");
+      return;
+    }
+    if (!(node instanceof Element)) return;
+    if (node.getAttribute("aria-hidden") === "true") return;
+    const label = node.getAttribute("aria-label");
+    if (label) {
+      parts.push(` ${label} `);
+      return;
+    }
+    node.childNodes.forEach(walk);
+  };
+  walk(region);
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
 describe("ToastStack: Ref, the correlation id under the support code (#5710 E2)", () => {
   const ID = "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c";
   const writeText = vi.fn<(text: string) => Promise<void>>();
@@ -509,10 +533,16 @@ describe("ToastStack: Ref, the correlation id under the support code (#5710 E2)"
     expect(
       code.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    // Review round 1, L1: the alert reads the failure, never the 36-character id.
+    expect(announced(alerts())).toContain("HTTP 500");
+    expect(announced(alerts())).not.toContain(ID);
+    const copy = toast.getByRole("button", { name: "Copy reference" });
+    expect(copy).toHaveAccessibleDescription(`Ref: ${ID}`);
+    // Review round 1, L4: the kit's 36px control, as Close message beside it.
+    expect(copy.className).toContain("h-9");
+    expect(copy.className).toContain("w-9");
     await act(async () => {
-      fireEvent.click(
-        toast.getByRole("button", { name: `Copy reference ${ID}` }),
-      );
+      fireEvent.click(copy);
     });
     expect(writeText).toHaveBeenCalledWith(ID);
     // Unlike the case's buttons, copying is no answer to it: the toast stays.
@@ -538,11 +568,15 @@ describe("ToastStack: Ref, the correlation id under the support code (#5710 E2)"
         onDismiss={() => {}}
       />,
     );
+    const status = document.body.querySelector(
+      '[role="status"]',
+    ) as HTMLElement;
+    expect(within(status).getByText(`Ref: ${ID}`)).toBeInTheDocument();
+    expect(announced(status)).toContain("HTTP 429");
+    expect(announced(status)).not.toContain(ID);
     expect(
-      within(
-        document.body.querySelector('[role="status"]') as HTMLElement,
-      ).getByText(`Ref: ${ID}`),
-    ).toBeInTheDocument();
+      within(status).getByRole("button", { name: "Copy reference" }),
+    ).toHaveAccessibleDescription(`Ref: ${ID}`);
   });
 
   it("an error toast with no id, or an info toast > no Ref", () => {

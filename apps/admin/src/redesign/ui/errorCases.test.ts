@@ -1155,6 +1155,43 @@ describe("the correlation id (#5710 E2)", () => {
     },
   );
 
+  it("an empty 200 > the id the API sent with it, so 'It may have been saved' has a Ref (review round 1, L2)", async () => {
+    // The 200 as the admin client resolves it: the response, AxiosHeaders included.
+    const ok = await axios
+      .create({
+        adapter: "fetch",
+        env: {
+          fetch: async () =>
+            new Response("", {
+              status: 200,
+              headers: { "X-Request-Id": ID.toUpperCase() },
+            }),
+        },
+      })
+      .get("https://api.example.test/admin/offer/o1");
+
+    const shown = describeError(new EmptyAnswerError(ok));
+
+    expect(shown.kind).toBe("noAnswer");
+    expect(shown.requestId).toBe(ID);
+    expect(
+      describeError(new EmptyAnswerError({ headers: { "x-request-id": ID } }))
+        .requestId,
+    ).toBe(ID);
+  });
+
+  it.each<[string, EmptyAnswerError]>([
+    ["no response given", new EmptyAnswerError()],
+    ["a response with no header", new EmptyAnswerError({ headers: {} })],
+    [
+      "a header that is not a UUID",
+      new EmptyAnswerError({ headers: { "x-request-id": "a@b.co" } }),
+    ],
+  ])("an empty 200 with %s > no id", (_label, error) => {
+    expect(describeError(error).requestId).toBeNull();
+    expect(describeError(error).kind).toBe("noAnswer");
+  });
+
   it("no answer, offline, or an answer with no header > no id", () => {
     expect(describeError(new Error("Network Error")).requestId).toBeNull();
     expect(

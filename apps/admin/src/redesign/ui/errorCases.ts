@@ -140,12 +140,21 @@ export type ErrorCase = {
 /**
  * A 200 that came back empty where the page needed an answer: the server may
  * have done it, so the kit reads it as no answer. The page throws it from its
- * own request function: `if (!res.data) throw new EmptyAnswerError();`.
+ * own request function with the response it got:
+ * `if (!res.data) throw new EmptyAnswerError(res);`. The response's
+ * `x-request-id` stays on it as `requestId` (#5710 E2), so "It may have been
+ * saved" shows the Ref support needs to find the request in the server's log.
  */
 export class EmptyAnswerError extends Error {
-  constructor() {
+  /** The API's correlation id from the empty answer; null when it carried none. */
+  readonly requestId: string | null;
+
+  constructor(answer?: { headers?: unknown } | null) {
     super("The server sent an empty answer.");
     this.name = "EmptyAnswerError";
+    this.requestId = normalizeRequestId(
+      headerValue(answer?.headers, REQUEST_ID_HEADER),
+    );
   }
 }
 
@@ -330,11 +339,12 @@ function headerValue(headers: unknown, name: string): string | null {
 
 /**
  * The API's correlation id for this answer (#5710 E2): its `x-request-id`
- * header, or the `requestId` `apiClient` kept from it. Only a UUID is drawn
- * (`normalizeRequestId`), so a header from an edge or a proxy can never put
- * free text on the screen.
+ * header, or the `requestId` `apiClient` or `EmptyAnswerError` kept from it.
+ * Only a UUID is drawn (`normalizeRequestId`), so a header from an edge or a
+ * proxy can never put free text on the screen.
  */
-function requestIdOf(answer: HttpAnswer | null): string | null {
+function requestIdOf(error: unknown, answer: HttpAnswer | null): string | null {
+  if (error instanceof EmptyAnswerError) return error.requestId;
   if (!answer) return null;
   return normalizeRequestId(
     answer.thrown
@@ -569,7 +579,7 @@ export function describeError(
   const answer = httpAnswer(error);
   return {
     ...caseOf(error, answer, options),
-    requestId: requestIdOf(answer),
+    requestId: requestIdOf(error, answer),
   };
 }
 
