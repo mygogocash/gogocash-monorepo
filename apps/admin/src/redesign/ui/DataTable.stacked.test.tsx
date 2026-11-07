@@ -523,6 +523,118 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     ).toThrow(/"status"/);
   });
 
+  it("given a titleColumn > then that column is left off the card, and no More details only repeats the heading (#5707 S12)", () => {
+    setViewport(390);
+    renderTable({
+      stacked: {
+        title: (row) => row.brand,
+        titleColumn: "brand",
+        status: "status",
+        facts: ["filed", "member", "amount"],
+        action: "action",
+      },
+    });
+    const [first] = screen.getAllByRole("listitem");
+    expect(within(first).getByRole("heading").textContent).toBe("Shopee TH");
+    expect(first.querySelector('[data-column-key="brand"]')).toBeNull();
+    expect(first.querySelector("details")).toBeNull();
+    // The table keeps the column.
+    setViewport(1280);
+    expect(
+      screen.getByRole("columnheader", { name: "Brand and order" }),
+    ).toBeTruthy();
+  });
+
+  it("given a titleColumn no column has, or one the card also names > then it throws, naming it", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() =>
+      renderTable({ stacked: { ...stacked, titleColumn: "brnd" } }),
+    ).toThrow(/"brnd"/);
+    expect(() =>
+      renderTable({ stacked: { ...stacked, titleColumn: "status" } }),
+    ).toThrow(/"status" is used twice/);
+  });
+
+  it("given two rows with one title and a tieBreak > then only those two cards add it, and their action groups and More details differ (#5707 S12)", () => {
+    setViewport(390);
+    const rows: Claim[] = [
+      claims[0],
+      { ...claims[0], id: "c3", orderId: "1234567890120003" },
+      claims[1],
+    ];
+    renderTable({
+      rows,
+      stacked: {
+        ...stacked,
+        title: (row) => row.brand,
+        tieBreak: (row) => `order ${row.orderId}`,
+      },
+    });
+    const names = screen
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(names).toEqual([
+      "Shopee TH, order 1234567890120001",
+      "Shopee TH, order 1234567890120003",
+      "Lazada TH",
+    ]);
+    expect(
+      screen.getByRole("group", {
+        name: "Actions for Shopee TH, order 1234567890120003",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("for Shopee TH, order 1234567890120001", {
+        exact: false,
+      }),
+    ).toBeTruthy();
+  });
+
+  it("given titles still shared, with no tieBreak or after it > then each of those cards is numbered in list order, so no two cards share a name", () => {
+    setViewport(390);
+    const rows: Claim[] = [
+      claims[0],
+      { ...claims[0], id: "c3" },
+      claims[1],
+      { ...claims[0], id: "c4" },
+    ];
+    renderTable({ rows, stacked: { ...stacked, title: (row) => row.brand } });
+    expect(
+      screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+    ).toEqual(["Shopee TH (1)", "Shopee TH (2)", "Lazada TH", "Shopee TH (3)"]);
+    cleanup();
+    renderTable({
+      rows,
+      stacked: {
+        ...stacked,
+        title: (row) => row.brand,
+        // c1, c3 and c4 share one order ID, so the tie-break is shared too.
+        tieBreak: (row) => `order ${row.orderId}`,
+      },
+    });
+    expect(
+      screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+    ).toEqual([
+      "Shopee TH, order 1234567890120001 (1)",
+      "Shopee TH, order 1234567890120001 (2)",
+      "Lazada TH",
+      "Shopee TH, order 1234567890120001 (3)",
+    ]);
+  });
+
+  it("given unique titles > then no card adds a tieBreak or a number", () => {
+    setViewport(390);
+    const tieBreak = vi.fn(() => "never");
+    renderTable({ stacked: { ...stacked, tieBreak } });
+    expect(
+      screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+    ).toEqual([
+      "Shopee TH order 1234567890120001",
+      "Lazada TH order 1234567890120002",
+    ]);
+    expect(tieBreak).not.toHaveBeenCalled();
+  });
+
   it("given the pager below > then the cards keep it, with the same range and moves, at 44px", () => {
     const onPageChange = vi.fn();
     setViewport(390);
@@ -611,6 +723,8 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
         // An icon-only button (a 32px More) is 44px wide too (#5758 L3).
         "[&_button]:min-w-11",
         "[&_a]:min-w-11",
+        // A select too (the Reason type box, #5707 review round 1, L6).
+        "[&_select]:min-h-11",
       ]),
     );
     const clear = screen
@@ -618,6 +732,37 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
       .closest<HTMLElement>('[class*="--admin-dock-height"]');
     expect(classes(clear)).toContain(DOCK_CLEAR);
     expect(clear?.contains(actions)).toBe(true);
+  });
+
+  it("given a fact that holds a field > then its input, select and textarea are 44px touch targets on the card, and a checkbox is not stretched", () => {
+    setViewport(390);
+    const fieldCell: DataTableColumn<Claim>["cell"] = (row) => (
+      <>
+        <input aria-label={`Amount for ${row.orderId}`} className="h-9" />
+        <select aria-label={`Currency for ${row.orderId}`} className="h-9">
+          <option>THB</option>
+        </select>
+      </>
+    );
+    renderTable({ stacked, columns: withCell("amount", fieldCell) });
+    const [first] = screen.getAllByRole("listitem");
+    const value = within(first)
+      .getByRole("textbox", { name: "Amount for 1234567890120001" })
+      .closest("dd");
+    expect(value).not.toBeNull();
+    expect(
+      within(value as HTMLElement).getByRole("combobox", {
+        name: "Currency for 1234567890120001",
+      }),
+    ).toBeTruthy();
+    expect(classes(value)).toEqual(
+      expect.arrayContaining([
+        "[&_input:not([type=checkbox]):not([type=radio])]:min-h-11",
+        "[&_select]:min-h-11",
+        "[&_textarea]:min-h-11",
+      ]),
+    );
+    expect(classes(value)).not.toContain("[&_input]:min-h-11");
   });
 
   it("given the cards' pager, below or inside > then it scrolls clear of the phone dock like the cards", () => {
@@ -849,6 +994,7 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
         "[&_a]:min-w-11",
         "[&_button]:min-h-11",
         "[&_button]:min-w-11",
+        "[&_select]:min-h-11",
         "[&>*]:flex-auto",
         "empty:hidden",
       ].sort(),

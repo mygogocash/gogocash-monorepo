@@ -130,6 +130,28 @@ export function inviterWord(
   return memberWords(claim.inviterName, claim.inviterId);
 }
 
+/**
+ * A claim's card heading below 768px (#5707): the inviter and the friend, so
+ * two claims by one inviter read apart. It also names the card's action
+ * group and More details. With no account found, the detail the inviter gave
+ * names the friend.
+ */
+export function claimCardTitle(
+  claim: Pick<
+    ReferralClaim,
+    "inviterName" | "inviterId" | "claimantName" | "claimantId" | "masked"
+  >,
+): string {
+  const from = `Claim from ${inviterWord(claim)}`;
+  if (claim.claimantId.trim() !== "") {
+    return `${from} for ${memberWords(claim.claimantName, claim.claimantId)}`;
+  }
+  const detail = claim.masked.trim();
+  return detail
+    ? `${from} for ${detail}, no account found`
+    : `${from}, no account found`;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Decision 2 on #4236: a waiting claim's age turns amber after 3 days. */

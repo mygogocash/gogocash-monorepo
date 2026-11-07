@@ -187,6 +187,14 @@ export default function PageBannersPage() {
           rowKey={(row) => row.key}
           selectedKey={editing ? `${editing.targetId}:${editing.slot}` : null}
           minWidth={900}
+          stacked={{
+            title: (row) => `${row.pageLabel}, ${row.slotLabel}`,
+            // Only the page's h1 is above this list.
+            headingLevel: 2,
+            status: "status",
+            facts: ["page", "picture", "opens"],
+            action: "action",
+          }}
           density="list"
         />
       )}

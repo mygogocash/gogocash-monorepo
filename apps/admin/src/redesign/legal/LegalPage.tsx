@@ -302,6 +302,14 @@ export default function LegalPage() {
         rows={rows}
         rowKey={(row) => row.slug}
         density="list"
+        stacked={{
+          title: (row) => row.title,
+          status: "status",
+          facts: ["where", "version", "start", "country"],
+          action: "open",
+          // The page's h1 is the only heading above the list.
+          headingLevel: 2,
+        }}
       />
     );
   }

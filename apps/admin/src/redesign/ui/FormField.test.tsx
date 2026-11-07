@@ -39,6 +39,26 @@ describe("FormField", () => {
     ).toBe(true);
   });
 
+  it('hideLabel "from-md" shows the label below 768px, where a stacked card draws no column header, and keeps it for screen readers only from 768px (#5707 review round 1, L6)', () => {
+    render(
+      <FormField
+        as="select"
+        label="Reason type"
+        hideLabel="from-md"
+        aria-label="Reason type for “Returned item”"
+        options={[{ value: "other", label: "Other" }]}
+      />,
+    );
+    const select = screen.getByRole("combobox", {
+      name: "Reason type for “Returned item”",
+    });
+    const label = screen.getByText("Reason type");
+    expect(label.tagName).toBe("LABEL");
+    expect(label).toHaveAttribute("for", select.id);
+    expect(label.classList.contains("sr-only")).toBe(false);
+    expect(label.classList.contains("md:sr-only")).toBe(true);
+  });
+
   it("an optional field says so in its label, and the placeholder stays a hint", () => {
     render(
       <FormField

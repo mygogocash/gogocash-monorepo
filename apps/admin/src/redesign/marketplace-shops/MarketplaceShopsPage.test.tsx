@@ -14,6 +14,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import {
   FIXTURE_PROGRAMMES,
@@ -284,5 +289,47 @@ describe("MarketplaceShopsPage: permissions", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByRole("dialog", { name: "Add a shop" })).toBeTruthy();
+  });
+});
+
+describe("MarketplaceShopsPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each shop as an h2 card with its marketplace, programme, cashback, status and Edit button", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Marketplace shops" });
+    const cards = expectCards("Marketplace shops", /./, 2);
+    expect(cards).toHaveLength(3);
+    const xiaomi = cards.find((card) =>
+      within(card).queryByRole("heading", { name: "Xiaomi Thailand" }),
+    );
+    expect(xiaomi).toBeTruthy();
+    expectCardParts(xiaomi as HTMLElement, {
+      status: "On",
+      facts: ["Marketplace", "Programme", "Cashback", "Extra rate dates"],
+      folded: ["Shop"],
+      action: "Edit Xiaomi Thailand",
+    });
+    expect(
+      cards.map((card) => within(card).getByRole("heading").textContent).sort(),
+    ).toEqual(["Samsung Official Store", "Uniqlo Official", "Xiaomi Thailand"]);
+  });
+
+  it("given one shop name on two marketplaces > then each card adds its marketplace and country", async () => {
+    api.getShopLinks.mockResolvedValue(
+      listOf([
+        FIXTURE_SHOPS_1A[0],
+        {
+          ...FIXTURE_SHOPS_1A[1],
+          shop_name: FIXTURE_SHOPS_1A[0].shop_name,
+        },
+      ]),
+    );
+    renderPage();
+    await screen.findByRole("list", { name: "Marketplace shops" });
+    const cards = expectCards("Marketplace shops", /^Xiaomi Thailand, /, 2);
+    expect(
+      cards.map((card) => within(card).getByRole("heading").textContent).sort(),
+    ).toEqual(["Xiaomi Thailand, Lazada TH", "Xiaomi Thailand, Shopee TH"]);
   });
 });
