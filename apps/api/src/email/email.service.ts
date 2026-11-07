@@ -387,15 +387,24 @@ export class EmailService {
 
   /**
    * Send a verification OTP (English template). Used by the LINE-signup
-   * email-OTP flow (POST /auth/email/request-otp).
+   * email-OTP flow (POST /auth/email/request-otp), the member MyCashback claim
+   * and the approver's contact-change code.
+   *
+   * `validForMinutes` is the caller's own code lifetime (#5722): the sign-up
+   * code lives 5 minutes and the other two live 10, and one fixed "5 minutes"
+   * told those members their code had died while it still worked.
    */
-  async sendOtp(email: string, otp: string): Promise<void> {
-    const html = await this.branded.renderOtp(otp);
+  async sendOtp(
+    email: string,
+    otp: string,
+    validForMinutes: number,
+  ): Promise<void> {
+    const html = await this.branded.renderOtp(otp, validForMinutes);
     await this.sendEmail({
       to: email,
       subject: 'Your GOGOCASH Verification Code',
       html,
-      text: `Your GOGOCASH verification code is ${otp}. It expires in 5 minutes.`,
+      text: `Your GOGOCASH verification code is ${otp}. It expires in ${validForMinutes} minutes.`,
       tags: { event: 'auth.email_code', category: 'otp' },
     });
   }
@@ -404,21 +413,26 @@ export class EmailService {
    * Admin MyCashback link OTP. Separate from sendOtp: that template tells the
    * customer never to share the code with staff, which is the opposite of this
    * flow.
+   *
+   * `validForMinutes` is the sender's own code lifetime, from the constant that
+   * sets the stored expiry, like `sendOtp` (#5722 review round 1).
    */
   async sendMyCashbackLinkOtp(opts: {
     to: string;
     otp: string;
     userHint: string;
+    validForMinutes: number;
   }): Promise<void> {
     const html = await this.branded.renderMyCashbackLinkOtp(
       opts.otp,
       opts.userHint,
+      opts.validForMinutes,
     );
     await this.sendEmail({
       to: opts.to,
       subject: 'Your GoGoCash MyCashback link code',
       html,
-      text: `A GoGoCash operator asked to attach your MyCashback balance to account ${opts.userHint}. Your code is ${opts.otp}. It expires in 10 minutes. Give it to that operator. If nobody contacted you, ignore this email.`,
+      text: `A GoGoCash operator asked to attach your MyCashback balance to account ${opts.userHint}. Your code is ${opts.otp}. It expires in ${opts.validForMinutes} minutes. Give it to that operator. If nobody contacted you, ignore this email.`,
       tags: { event: 'mycashback.link_code', category: 'otp' },
     });
   }

@@ -8,8 +8,12 @@ import {
   EmailOtpVerificationDocument,
 } from './schemas/email-otp.schema';
 
-/** Lifetime of an EmailOtpVerification code. */
-const EMAIL_OTP_TTL_MS = 5 * 60_000;
+/**
+ * Lifetime of an EmailOtpVerification code, in minutes. The code email states
+ * this same number (#5722), so the copy cannot drift from the stored expiry.
+ */
+export const EMAIL_OTP_TTL_MINUTES = 5;
+const EMAIL_OTP_TTL_MS = EMAIL_OTP_TTL_MINUTES * 60_000;
 
 /**
  * How long before another code may be sent to the same address.

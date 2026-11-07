@@ -328,6 +328,8 @@ export class ScheduledRewardPayoutService {
             late,
           },
           refuseClosedAccount: true,
+          // #5376: disabled since it was kept, so not given at its time.
+          refuseDisabledAccount: true,
           beforeWrite: async (session) => {
             await this.refuseConversionKey(payout, session);
             // #5484 review LOW-3: a key a money approver released never pays

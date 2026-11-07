@@ -46,6 +46,7 @@ describe('EmailService (Resend)', () => {
       to: 'owner@example.com',
       otp: '123456',
       userHint: '…9011',
+      validForMinutes: 10,
     });
 
     expect(send).toHaveBeenCalledTimes(1);
@@ -60,7 +61,7 @@ describe('EmailService (Resend)', () => {
   });
 
   it('sendOtp > given an email+code > sends via Resend from the configured address', async () => {
-    await service.sendOtp('user@example.com', '123456');
+    await service.sendOtp('user@example.com', '123456', 5);
 
     expect(send).toHaveBeenCalledTimes(1);
     const payload = send.mock.calls[0][0];
@@ -69,6 +70,49 @@ describe('EmailService (Resend)', () => {
     expect(payload.subject).toMatch(/verification/i);
     expect(`${payload.html ?? ''} ${payload.text ?? ''}`).toContain('123456');
   });
+
+  /**
+   * #5722 slice 1.1: one template serves three flows. The sign-up code lives
+   * 5 minutes; the MyCashback claim code (M2) and the approver's contact-change
+   * code (M3) live 10. The email said 5 for all three.
+   */
+  it.each([5, 10])(
+    'sendOtp > given a code that lives %i minutes > then the HTML and the text both say so',
+    async (minutes) => {
+      await service.sendOtp('user@example.com', '123456', minutes);
+
+      const payload = send.mock.calls[0][0];
+      const other = minutes === 5 ? 10 : 5;
+      expect(payload.html).toContain(`expires in ${minutes} minutes`);
+      expect(payload.text).toContain(`expires in ${minutes} minutes`);
+      expect(payload.html).not.toContain(`${other} minutes`);
+      expect(payload.text).not.toContain(`${other} minutes`);
+    },
+  );
+
+  /**
+   * #5722 review round 1 (L3): the operator's MyCashback link code states the
+   * minutes its sender stores as the expiry, not a literal "10 minutes" that
+   * would stay behind if the expiry changed.
+   */
+  it.each([10, 7])(
+    'sendMyCashbackLinkOtp > given a code that lives %i minutes > then the HTML and the text both say so',
+    async (minutes) => {
+      await service.sendMyCashbackLinkOtp({
+        to: 'owner@example.com',
+        otp: '123456',
+        userHint: '…9011',
+        validForMinutes: minutes,
+      });
+
+      const payload = send.mock.calls[0][0];
+      const other = minutes === 10 ? 7 : 10;
+      expect(payload.html).toContain(`valid for ${minutes} minutes`);
+      expect(payload.text).toContain(`expires in ${minutes} minutes`);
+      expect(payload.html).not.toContain(`${other} minutes`);
+      expect(payload.text).not.toContain(`${other} minutes`);
+    },
+  );
 
   it('sendBetaInvite > sends the localized invite with join URL + traceability chips in the payload', async () => {
     await service.sendBetaInvite({
@@ -157,7 +201,7 @@ describe('EmailService (Resend)', () => {
     });
 
     const error = await service
-      .sendOtp('user@example.com', '123456')
+      .sendOtp('user@example.com', '123456', 5)
       .catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(ServiceUnavailableException);
@@ -239,7 +283,7 @@ describe('EmailService (Resend)', () => {
   it.each([
     [
       'sendOtp',
-      (s: EmailService) => s.sendOtp('user@example.com', '123456'),
+      (s: EmailService) => s.sendOtp('user@example.com', '123456', 5),
       'auth-email_code',
       'otp',
     ],
@@ -250,6 +294,7 @@ describe('EmailService (Resend)', () => {
           to: 'owner@example.com',
           otp: '123456',
           userHint: '…9011',
+          validForMinutes: 10,
         }),
       'mycashback-link_code',
       'otp',
