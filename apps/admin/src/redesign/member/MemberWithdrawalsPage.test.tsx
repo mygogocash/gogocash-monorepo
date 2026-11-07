@@ -214,7 +214,7 @@ describe("MemberWithdrawalsPage below 768px (#5707 S12)", () => {
     expect(screen.queryByRole("table", { name: "Payout methods" })).toBeNull();
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     const card = stackedCard(list, "Payout method 1");
-    expect(card.status().textContent).toBe("✓ Default");
+    expect(card.status().textContent).toBe("Default");
     expect(card.fact("bank").textContent).toContain("Kasikorn Bank");
     expect(card.fact("name").textContent).toContain("สมชาย ใจดี");
     expect(
