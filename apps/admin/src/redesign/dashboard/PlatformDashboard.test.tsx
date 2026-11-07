@@ -1266,6 +1266,353 @@ describe("PlatformDashboard", () => {
   });
 });
 
+describe("PlatformDashboard: Needs you today after a refusal or a retry (#5798 review round 1)", () => {
+  const TRY_AGAIN = "Try again: Needs you today";
+  const PILL = /Could not check \d of \d/;
+  const REFUSED = {
+    status: 403,
+    data: {
+      statusCode: 403,
+      message: ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+      timestamp: "2026-11-01T00:00:00.000Z",
+      path: "/admin/dashboard/insights?range=REDACTED",
+    },
+  };
+  const HELD_REFUSED = {
+    status: 403,
+    data: { statusCode: 403, message: "Held conversions are HQ only." },
+  };
+
+  type Outcome<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+  /** A read held until the test answers or fails it. */
+  function hold<T>() {
+    let settle!: (outcome: Outcome<T>) => void;
+    const outcome = new Promise<Outcome<T>>((resolve) => {
+      settle = resolve;
+    });
+    return {
+      read: async () => {
+        const done = await outcome;
+        if (!done.ok) throw done.error;
+        return done.value;
+      },
+      answer: (value: T) => act(async () => settle({ ok: true, value })),
+      fail: (error: unknown) => act(async () => settle({ ok: false, error })),
+    };
+  }
+
+  const heading = () =>
+    screen.getByRole("heading", { name: /Needs you today/ });
+
+  /**
+   * One macrotask: TanStack hands its updates to React on a timer, so a read
+   * that starts on a click draws its pending state only after one.
+   */
+  const tick = () =>
+    act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+
+  describe("M1: a refusal and a missing figure offer no Try again", () => {
+    it("a 403 on the withdrawals source shows the server's words in grey, is left out of the count, and no Try again shows anywhere", async () => {
+      api.getDashboardInsights.mockRejectedValue(REFUSED);
+      renderPage();
+
+      const line = await screen.findByText(
+        `Withdrawals: ${ADMIN_V2_OUT_OF_SCOPE_MESSAGE}`,
+      );
+      expect(line.className).toContain("text-ggc-ink-muted");
+      expect(line.className).not.toContain("text-ggc-danger");
+      await screen.findByRole("button", { name: /2 tasks need your action/ });
+      expect(screen.queryByText(/^Could not check withdrawals/)).toBeNull();
+      expect(screen.queryByText(PILL)).toBeNull();
+      // The numbers panel's sibling: the same refusal, in its own words.
+      expect(screen.getByText(ADMIN_V2_OUT_OF_SCOPE_MESSAGE)).toBeTruthy();
+      expect(screen.queryAllByRole("button", { name: /Try again/ })).toEqual(
+        [],
+      );
+    });
+
+    it("refused sources and nothing else to do: never the green Nothing to do, and no warning that can never clear", async () => {
+      api.getDashboardInsights.mockRejectedValue(REFUSED);
+      api.getMissingOrderStats.mockResolvedValue({ byStatus: {} });
+      api.listHeldConversions.mockRejectedValue(HELD_REFUSED);
+      renderPage();
+
+      expect(
+        await screen.findByText(
+          "Held conversions: Held conversions are HQ only.",
+        ),
+      ).toBeTruthy();
+      await screen.findByText(`Withdrawals: ${ADMIN_V2_OUT_OF_SCOPE_MESSAGE}`);
+      expect(screen.queryByText("Checking")).toBeNull();
+      expect(screen.queryByText("Nothing to do")).toBeNull();
+      expect(screen.queryByText(PILL)).toBeNull();
+      expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+    });
+
+    it("a 403 beside a failure: the count leaves the refusal out, and Try again asks only the source that can answer differently", async () => {
+      api.listHeldConversions.mockRejectedValue(HELD_REFUSED);
+      api.getMissingOrderStats.mockRejectedValue(new Error("Claims down."));
+      renderPage();
+
+      expect(await screen.findByText("Could not check 1 of 2")).toBeTruthy();
+      api.getMissingOrderStats.mockClear();
+      api.listHeldConversions.mockClear();
+      api.getDashboardInsights.mockClear();
+      api.getMissingOrderStats.mockResolvedValue(MISSING);
+      fireEvent.click(screen.getByRole("button", { name: TRY_AGAIN }));
+
+      await waitFor(() =>
+        expect(api.getMissingOrderStats).toHaveBeenCalledTimes(1),
+      );
+      await waitFor(() => expect(screen.queryByText(PILL)).toBeNull());
+      expect(api.listHeldConversions).not.toHaveBeenCalled();
+      expect(api.getDashboardInsights).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+    });
+
+    it("a server that does not send the bank-details figure: still counted as not checked, but no Try again, which cannot make it appear", async () => {
+      const answer = insights();
+      delete (answer as Partial<Answer>).awaitingPayoutDetailsByCurrency;
+      api.getDashboardInsights.mockResolvedValue(answer);
+      renderPage();
+
+      expect(await screen.findByText("Could not check 1 of 3")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Could not check bank details requests: This server does not total them yet.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+    });
+
+    it("the missing figure beside a failure: Try again asks only the failed source, never insights for a figure it does not send", async () => {
+      const answer = insights();
+      delete (answer as Partial<Answer>).awaitingPayoutDetailsByCurrency;
+      api.getDashboardInsights.mockResolvedValue(answer);
+      api.listHeldConversions.mockRejectedValue(new Error("Held down."));
+      renderPage();
+
+      expect(await screen.findByText("Could not check 2 of 3")).toBeTruthy();
+      api.getDashboardInsights.mockClear();
+      api.listHeldConversions.mockClear();
+      api.listHeldConversions.mockResolvedValue(HELD);
+      fireEvent.click(screen.getByRole("button", { name: TRY_AGAIN }));
+
+      await waitFor(() =>
+        expect(api.listHeldConversions).toHaveBeenCalledTimes(1),
+      );
+      await screen.findByText("Could not check 1 of 3");
+      expect(api.getDashboardInsights).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("M2: focus stays off <body> after Try again", () => {
+    it("the retry fails again with nothing cached: focus stays on the same Try again during the read and after it, and a second press sends nothing", async () => {
+      api.getDashboardInsights.mockRejectedValue(new Error("Insights down."));
+      api.getMissingOrderStats.mockRejectedValue(new Error("Claims down."));
+      api.listHeldConversions.mockRejectedValue(new Error("Held down."));
+      renderPage();
+      await screen.findByText("Could not check 3 of 3");
+      const button = screen.getByRole("button", { name: TRY_AGAIN });
+      button.focus();
+
+      const insightsRead = hold<Answer>();
+      const missingRead = hold<typeof MISSING>();
+      const heldRead = hold<typeof HELD>();
+      api.getDashboardInsights.mockImplementation(insightsRead.read);
+      api.getMissingOrderStats.mockImplementation(missingRead.read);
+      api.listHeldConversions.mockImplementation(heldRead.read);
+      api.getDashboardInsights.mockClear();
+      api.getMissingOrderStats.mockClear();
+      api.listHeldConversions.mockClear();
+      fireEvent.click(button);
+      await tick();
+
+      // During the read: the same button, busy, still holding focus, and no
+      // count until every source has answered again.
+      expect(button.isConnected).toBe(true);
+      expect(document.activeElement).toBe(button);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByText("Checking")).toBeTruthy();
+      expect(screen.queryByText(PILL)).toBeNull();
+      const calls = () => [
+        api.getDashboardInsights.mock.calls.length,
+        api.getMissingOrderStats.mock.calls.length,
+        api.listHeldConversions.mock.calls.length,
+      ];
+      const sent = calls();
+      expect(sent).toEqual([1, 1, 1]);
+      fireEvent.click(button);
+      await tick();
+      expect(calls()).toEqual(sent);
+
+      await insightsRead.fail(new Error("Insights down again."));
+      await missingRead.fail(new Error("Claims down again."));
+      await heldRead.fail(new Error("Held down again."));
+
+      expect(await screen.findByText("Could not check 3 of 3")).toBeTruthy();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(button);
+      expect(button.getAttribute("aria-disabled")).toBeNull();
+    });
+
+    it("the retry succeeds: Try again leaves and focus moves to the Needs you today heading, never <body>", async () => {
+      api.listHeldConversions.mockRejectedValue(new Error("Held down."));
+      renderPage();
+      await screen.findByText("Could not check 1 of 3");
+      const button = screen.getByRole("button", { name: TRY_AGAIN });
+      button.focus();
+
+      const heldRead = hold<typeof HELD>();
+      api.listHeldConversions.mockImplementation(heldRead.read);
+      fireEvent.click(button);
+      await tick();
+      expect(document.activeElement).toBe(button);
+
+      await heldRead.answer(HELD);
+      await screen.findByRole("button", { name: /5 tasks need your action/ });
+      expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(heading());
+    });
+
+    it("the retry comes back refused: Try again leaves, focus moves to the heading, and the line turns into the server's words", async () => {
+      api.listHeldConversions.mockRejectedValue(new Error("Held down."));
+      renderPage();
+      await screen.findByText("Could not check 1 of 3");
+      const button = screen.getByRole("button", { name: TRY_AGAIN });
+      button.focus();
+
+      const heldRead = hold<typeof HELD>();
+      api.listHeldConversions.mockImplementation(heldRead.read);
+      fireEvent.click(button);
+      await tick();
+      await heldRead.fail(HELD_REFUSED);
+
+      expect(
+        await screen.findByText(
+          "Held conversions: Held conversions are HQ only.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(heading());
+    });
+
+    it.each([
+      ["fails again", false],
+      ["succeeds", true],
+    ])(
+      "the numbers panel's Try again (a sibling) %s: focus never falls to <body>, during the read or after it",
+      async (_label, succeeds) => {
+        api.getDashboardInsights.mockRejectedValue(
+          new Error("Dashboard data is temporarily unavailable."),
+        );
+        renderPage();
+        const button = await screen.findByRole("button", { name: "Try again" });
+        button.focus();
+
+        const read = hold<Answer>();
+        api.getDashboardInsights.mockImplementation(read.read);
+        fireEvent.click(button);
+        await tick();
+        expect(document.activeElement).not.toBe(document.body);
+
+        if (succeeds) {
+          await read.answer(insights());
+          await screen.findByText("1,284");
+        } else {
+          await read.fail(new Error("Still unavailable."));
+          await screen.findByRole("button", { name: "Try again" });
+        }
+        expect(document.activeElement).not.toBe(document.body);
+        expect(document.activeElement).toBe(
+          screen.getByRole("heading", { name: "How the platform did" }),
+        );
+      },
+    );
+  });
+
+  it("L1: the open task list stays while Try again reads a failed source again", async () => {
+    api.listHeldConversions.mockRejectedValue(new Error("Held down."));
+    renderPage();
+    const toggle = await screen.findByRole("button", {
+      name: /4 tasks need your action/,
+    });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    const heldRead = hold<typeof HELD>();
+    api.listHeldConversions.mockImplementation(heldRead.read);
+    fireEvent.click(screen.getByRole("button", { name: TRY_AGAIN }));
+    await tick();
+
+    expect(document.getElementById("dashboard-todo-list")).not.toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: /4 tasks need your action/ })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(screen.queryByText("Checking")).toBeNull();
+
+    await heldRead.answer(HELD);
+    await screen.findByRole("button", { name: /5 tasks need your action/ });
+  });
+
+  describe("L2: the guards no test pinned", () => {
+    it("M01: Try again reads insights again after the bank-details figure came back null, busy while it reads, and the line goes once it comes", async () => {
+      const answer = insights();
+      answer.awaitingPayoutDetailsByCurrency = null;
+      api.getDashboardInsights.mockResolvedValue(answer);
+      renderPage();
+      await screen.findByText("Could not check 1 of 3");
+      api.getDashboardInsights.mockClear();
+      const read = hold<Answer>();
+      api.getDashboardInsights.mockImplementation(read.read);
+      const button = screen.getByRole("button", { name: TRY_AGAIN });
+      button.focus();
+
+      fireEvent.click(button);
+      await tick();
+
+      expect(api.getDashboardInsights).toHaveBeenCalledTimes(1);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.queryByText(PILL)).toBeNull();
+      fireEvent.click(button);
+      await tick();
+      expect(api.getDashboardInsights).toHaveBeenCalledTimes(1);
+
+      await read.answer(insights());
+      await waitFor(() => expect(screen.queryByText(PILL)).toBeNull());
+      expect(screen.queryByText(/bank details requests/)).toBeNull();
+      expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+      expect(document.activeElement).toBe(heading());
+    });
+
+    it("M02: an admin who may not read held conversions counts only the sources they may read: Could not check 1 of 2", async () => {
+      permissions.denied = new Set(["conversion:view"]);
+      api.getDashboardInsights.mockRejectedValue(new Error("Insights down."));
+      renderPage();
+
+      expect(await screen.findByText("Could not check 1 of 2")).toBeTruthy();
+      expect(api.listHeldConversions).not.toHaveBeenCalled();
+    });
+
+    it("M04: an admin who may not open withdrawals gets no warning when the insights read fails, though the page still asks it for the numbers", async () => {
+      permissions.denied = new Set(["withdraw:view"]);
+      api.getDashboardInsights.mockRejectedValue(new Error("Insights down."));
+      renderPage();
+
+      await screen.findByRole("button", { name: /2 tasks need your action/ });
+      await screen.findByText("Insights down.");
+      expect(api.getDashboardInsights).toHaveBeenCalled();
+      expect(screen.queryByText(PILL)).toBeNull();
+      expect(screen.queryByText(/Could not check withdrawals/)).toBeNull();
+      expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+    });
+  });
+});
+
 // The share grid's phone width is pinned by the `ui/autoFitGridTracks.test.ts`
 // sweep on main (review round 1, L4), so only the cards are pinned here.
 describe("PlatformDashboard at 390px (#5707 S12)", () => {

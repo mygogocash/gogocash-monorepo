@@ -21,6 +21,8 @@ import type { DashboardInsightRange } from "@/types/api";
 
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
+import RefusalLine from "../ui/RefusalLine";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import ConversionsChart from "./ConversionsChart";
 import {
   readNeedsYouTodayChoice,
@@ -144,33 +146,54 @@ export default function PlatformDashboard() {
     { label: "missing conversion claims", on: mayMissing, query: missingStats },
     { label: "held conversions", on: mayHeld, query: held },
   ] as const;
-  const checking = sources.some((s) => s.on && s.query.isPending);
-  const failures: TaskSourceFailure[] = sources
+  // A source read again after it failed has no rows to keep, so TanStack puts
+  // it back to pending; `isFetched` tells that re-read from a first read. Only
+  // a first read folds the list (#5798 review round 1, L1).
+  const pendingSources = sources.filter((s) => s.on && s.query.isPending);
+  const checking = pendingSources.some((s) => !s.query.isFetched);
+  // A refusal (a 403) is the server's answer, and trying again cannot change
+  // it (checklist rule 11): it shows the server's words, offers no Try again,
+  // and is left out of the count, as a source the permission check leaves out
+  // is (#5798 review round 1, M1).
+  const refused = (s: (typeof sources)[number]) =>
+    s.on && s.query.isError && isRefusal(s.query.error);
+  const failures = sources
     .filter((s) => s.on && s.query.isError)
-    .map((s) => ({
-      label: s.label,
-      message: getApiErrorMessage(s.query.error, "It did not answer."),
-    }));
+    .map((s): TaskSourceFailure =>
+      refused(s)
+        ? {
+            label: s.label,
+            kind: "refused",
+            message: refusalWords(s.query.error),
+          }
+        : {
+            label: s.label,
+            kind: "failed",
+            message: getApiErrorMessage(s.query.error, "It did not answer."),
+          },
+    );
   // A source whose last read failed shows its failure line and none of the
   // rows an earlier read gave, so no old amount sits beside "Could not check".
   const answered = <T,>(on: boolean, query: { data?: T; isError: boolean }) =>
     on && !query.isError ? query.data : null;
   const taskInsights = answered(mayWithdraw, everyCountry);
+  // Insights answered, so the withdrawals read did not fail: the bank-details
+  // figure is that source's only line, and each line is one source (L3).
   const bankDetails = taskInsights ? bankDetailsFailure(taskInsights) : null;
   if (bankDetails) {
-    failures.push({ label: "bank details requests", message: bankDetails });
+    failures.push({ label: "bank details requests", ...bankDetails });
   }
-  // A source counts as not checked when its read failed, and the withdrawals
-  // source also when it answered without the bank-details figure.
-  const failedSources =
-    sources.filter((s) => s.on && s.query.isError).length +
-    (bankDetails && !(sources[0].on && sources[0].query.isError) ? 1 : 0);
-  const totalSources = sources.filter((s) => s.on).length;
+  const rereading =
+    pendingSources.some((s) => s.query.isFetched) ||
+    (bankDetails?.kind === "failed" && everyCountry.isFetching);
+  const totalSources = sources.filter((s) => s.on && !refused(s)).length;
+  // Only what can read differently next time: never a refusal, and never the
+  // figure an older server does not send.
   const retryFailed = () => {
     for (const s of sources) {
-      if (s.on && s.query.isError) void s.query.refetch();
+      if (s.on && s.query.isError && !refused(s)) void s.query.refetch();
     }
-    if (bankDetails) void everyCountry.refetch();
+    if (bankDetails?.kind === "failed") void everyCountry.refetch();
   };
   const tasks = buildTasks({
     insights: taskInsights,
@@ -205,6 +228,10 @@ export default function PlatformDashboard() {
         You have no countries assigned, so there are no numbers to show.
       </p>
     );
+  } else if (view.isError && isRefusal(view.error)) {
+    // Trying again cannot change a refusal (rule 11): the server's words, and
+    // no Try again (#5798 review round 1, M1's sibling).
+    numbers = <RefusalLine error={view.error} />;
   } else if (view.isError) {
     numbers = (
       <div className="rounded-ggc-2xl border-ggc-line bg-ggc-surface flex flex-wrap items-center gap-3 border px-6 py-5">
@@ -287,8 +314,8 @@ export default function PlatformDashboard() {
       <NeedsYouToday
         tasks={tasks}
         checking={checking}
+        rereading={rereading}
         failures={failures}
-        failedSources={failedSources}
         totalSources={totalSources}
         onRetry={retryFailed}
         open={tasksOpenNow}

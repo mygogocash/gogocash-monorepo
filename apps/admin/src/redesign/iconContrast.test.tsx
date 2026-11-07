@@ -173,8 +173,8 @@ describe("standalone icons meet 3:1 in light and dark (#5739 I1)", () => {
       <NeedsYouToday
         tasks={[TASK("warning"), TASK("info"), TASK("neutral")]}
         checking={false}
+        rereading={false}
         failures={[]}
-        failedSources={0}
         totalSources={3}
         onRetry={() => {}}
         open
