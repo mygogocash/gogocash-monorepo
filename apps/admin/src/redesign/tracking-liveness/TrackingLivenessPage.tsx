@@ -312,6 +312,16 @@ export default function TrackingLivenessPage() {
             rowKey={(row) => row._id}
             minWidth={960}
             density="list"
+            stacked={{
+              title: (row) => brandTitle(row),
+              // One brand name on two offers: the offer ID tells them apart.
+              tieBreak: (row) => `offer ${offerIdLine(row)}`,
+              status: "members",
+              facts: ["ids", "lands", "tested"],
+              action: "action",
+              // The page's h1 is the only heading above the list.
+              headingLevel: 2,
+            }}
             pager={{
               page,
               pageSize: PAGE_SIZE,

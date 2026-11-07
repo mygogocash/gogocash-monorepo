@@ -101,6 +101,11 @@ import {
   questListQueryKey,
 } from "@/lib/query/questQueries";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  expectOnCardFace,
+  moreDetailsColumns,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 import type { QuestLeaderboardResponse } from "@/types/quest";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
@@ -1572,5 +1577,59 @@ describe("D3 (#3667): a winner is named by username, else the user ID", () => {
     expect(done.textContent).toBe(
       "Paid 800.00 THB into Krit's wallet for rank 2.",
     );
+  });
+});
+
+describe("Winners on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each winner is a card with the member, email, points, prize and the same Pay action", async () => {
+    stubViewport(390);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Winners" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    const krit = items.find((item) =>
+      within(item).queryByRole("heading", { name: "Rank 2, Krit" }),
+    ) as HTMLElement;
+    expect(krit).toBeTruthy();
+    expect(within(krit).getByText("krit@example.com")).toBeTruthy();
+    expect(
+      within(krit).getByRole("button", { name: "Copy email of Krit" }),
+    ).toBeTruthy();
+    expect(within(krit).getByText("2,000")).toBeTruthy();
+    expect(within(krit).getByText("800.00 THB")).toBeTruthy();
+    expect(within(krit).getByText("Unpaid")).toBeTruthy();
+    // Every fact on the card's face (#5707 review round 1, L1). The rank is
+    // one of them, so More details holds the member's user ID and its Copy,
+    // never only the heading's rank (L5).
+    expectOnCardFace(krit, {
+      rank: "2",
+      email: "krit@example.com",
+      points: "2,000",
+      prize: "800.00 THB",
+    });
+    expect(moreDetailsColumns(krit)).toEqual(["member"]);
+    const pay = within(krit).getByRole("button", {
+      name: "Pay into wallet for rank 2, Krit",
+    });
+    expect(pay.closest("details")).toBeNull();
+    await user.click(pay);
+    expect(await screen.findByRole("dialog", PAY_PANEL)).toBeTruthy();
+
+    const ploy = items.find((item) =>
+      within(item).queryByText("Ploy"),
+    ) as HTMLElement;
+    expect(within(ploy).getByText("Paid")).toBeTruthy();
+    expect(
+      within(ploy).queryByRole("button", { name: /Pay into wallet/ }),
+    ).toBeNull();
+  });
+
+  it("from 768px it is the table", async () => {
+    stubViewport(768);
+    renderPage();
+    expect(await table()).toBeTruthy();
   });
 });

@@ -437,6 +437,16 @@ export default function CouponsPage() {
           }
           density="list"
           minWidth={1100}
+          stacked={{
+            title: (row) => row.name,
+            // Names repeat across brands ("Welcome 10%" for two shops).
+            tieBreak: (row) => row.brand,
+            status: "status",
+            facts: ["brand", "discount", "valid"],
+            action: "actions",
+            // The page's h1 is the only heading above the list.
+            headingLevel: 2,
+          }}
           pager={{
             page: pageSafe,
             pageSize: PAGE_SIZE,

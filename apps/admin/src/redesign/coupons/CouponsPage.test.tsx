@@ -14,6 +14,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 const api = vi.hoisted(() => ({
   listCoupons: vi.fn(),
@@ -337,5 +342,61 @@ describe("CouponNumbersPanel record gate", () => {
       within(panel).getByRole("button", { name: "Record a use" }),
     ).toBeTruthy();
     expect(FIXTURE_LIVE.name).toBe("Save ten");
+  });
+});
+
+describe("CouponsPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each coupon as an h2 card with its brand, discount, validity, status and View button", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Coupons" });
+    // The page's h1 is the only heading above the list.
+    const cards = expectCards("Coupons", /./, 2);
+    const saveTen = cards.find((card) =>
+      within(card).queryByRole("heading", { name: "Save ten" }),
+    );
+    expect(saveTen).toBeTruthy();
+    expectCardParts(saveTen as HTMLElement, {
+      status: "Live",
+      facts: ["Brand", "Discount", "Valid"],
+      folded: ["Coupon", "Code copies"],
+      action: "View Save ten",
+    });
+    expect(
+      cards.some((card) =>
+        within(card).queryByRole("heading", { name: "August twenty" }),
+      ),
+    ).toBe(true);
+    expect(
+      cards.some((card) =>
+        within(card).queryByRole("heading", { name: "June five" }),
+      ),
+    ).toBe(true);
+  });
+
+  it("given two brands' coupons share a name > then each card adds its brand, never a bare number", async () => {
+    api.listCoupons.mockResolvedValue(
+      couponListResponse([
+        { ...FIXTURE_LIVE, name: "Welcome 10%" },
+        {
+          ...FIXTURE_LIVE,
+          _id: "c-live-lazada",
+          code: "LZ10",
+          name: "Welcome 10%",
+          offer_id: {
+            _id: "o-lazada",
+            offer_name: "Lazada TH",
+            offer_name_display: "Lazada TH",
+          },
+        },
+      ]),
+    );
+    renderPage();
+    await screen.findByRole("list", { name: "Coupons" });
+    const cards = expectCards("Coupons", /^Welcome 10%, /, 2);
+    expect(
+      cards.map((card) => within(card).getByRole("heading").textContent).sort(),
+    ).toEqual(["Welcome 10%, Lazada TH", "Welcome 10%, Shopee TH"]);
   });
 });

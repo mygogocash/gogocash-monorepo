@@ -216,7 +216,7 @@ export default function BrandInfoSection({
       />
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       {editing ? (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] items-stretch gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] items-stretch gap-4">
           <div className="rounded-ggc-xl border-ggc-line border px-4 py-1">
             <EditRow label="Name">
               <FormField
@@ -340,7 +340,7 @@ export default function BrandInfoSection({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] items-stretch gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] items-stretch gap-4">
           <KeyValueList
             labelWidth={140}
             parts={[
