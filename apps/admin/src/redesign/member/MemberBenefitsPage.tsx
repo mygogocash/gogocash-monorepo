@@ -147,7 +147,7 @@ export default function MemberBenefitsPage({
     setFilter((current) => ({ ...current, [key]: value }));
 
   return (
-    <PageContainer width="reading" gap="tight">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}

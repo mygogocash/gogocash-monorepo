@@ -122,6 +122,7 @@ export default function DetailPanel({
     <div
       ref={panelRef}
       role="dialog"
+      data-detail-panel=""
       aria-labelledby={titleId}
       tabIndex={-1}
       className={`border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex ${PANEL_WIDTH} duration-ggc-small ease-ggc-enter max-w-full flex-col border-l tabular-nums transition-transform outline-none motion-reduce:transition-none starting:translate-x-full`}

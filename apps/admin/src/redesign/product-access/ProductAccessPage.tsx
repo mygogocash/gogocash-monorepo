@@ -151,7 +151,7 @@ export default function ProductAccessPage() {
   }
 
   return (
-    <PageContainer width="reading">
+    <PageContainer width="wide">
       <PageHeader title="Product access" icon="lock" subtitle={SUBTITLE} />
       {body}
       <Toast message={toast} onClose={() => setToast(null)} />

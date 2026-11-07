@@ -2,6 +2,8 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { gridColumnsAt, gridRowsAt } from "@/redesign/testing/gridColumns";
+
 import { KpiFrames } from "./PlatformNumbers";
 import type { KpiFrame } from "./dashboardModel";
 
@@ -69,11 +71,18 @@ describe("KpiFrames", () => {
   it("given room for the board's row > then the four frames sit in one row at their own widths; else two to a row, never cut off", () => {
     render(<KpiFrames frames={frames} />);
     const grid = screen.getByText("Conversions").closest("div")?.parentElement;
-    const classes = (grid?.className ?? "").split(/\s+/);
-    expect(classes).toContain("grid-cols-2");
-    expect(classes).toContain(
-      "@min-[960px]:grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))]",
-    );
+    const row = grid?.className ?? "";
+    expect(grid?.children).toHaveLength(4);
+    // Two to a row below 960px of room, one row of four from it, at every
+    // wider panel too (the frames stretch across the row).
+    expect(gridRowsAt(row, 600, 4)).toEqual([2, 2]);
+    for (const room of [960, 1309, 1549, 2400]) {
+      expect(gridRowsAt(row, room, 4), `${room}px of room`).toEqual([4]);
+      // Each frame is at least as wide as its own number: a 9-digit figure
+      // widens its own frame instead of running past its border (#5707
+      // review round 1, L3).
+      expect(gridColumnsAt(row, room).floor).toBe("max-content");
+    }
   });
 
   it("given a change > then each frame shows it under the number, as on the board", () => {

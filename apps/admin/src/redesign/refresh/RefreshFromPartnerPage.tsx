@@ -368,7 +368,7 @@ export default function RefreshFromPartnerPage() {
   }
 
   return (
-    <PageContainer width="reading">
+    <PageContainer width="wide">
       <PageHeader
         title="Refresh from partner"
         icon="refresh"

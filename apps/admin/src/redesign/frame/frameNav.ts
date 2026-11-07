@@ -700,8 +700,18 @@ export function frameSubPageCrumb(
  * 48px under. A page without its own board keeps the dashboard's. The area has
  * no width cap (#5707): the page's own `PageContainer` decides, `wide` using
  * the whole panel and `reading` stopping at 1040px.
+ *
+ * The side panel docks over the right 440px of the main panel. From a 1760px
+ * window (a main panel about 1440px wide) an open docked panel keeps that
+ * strip clear: the shell's right padding grows to the panel's width plus the
+ * usual 24px, so the list's last column and row actions stay visible
+ * (#5707 review round 1, L1). Narrower, the panel covers the list's right
+ * edge as before.
  */
-const CONTENT_SHELL = "w-full min-w-0 px-4 sm:px-6";
+// design-ok: 464px is the side panel's 440px (`panel-width`, DetailPanel's
+// w-[440px]) plus the shell's own 24px padding.
+const CONTENT_SHELL =
+  "w-full min-w-0 px-4 sm:px-6 min-[1760px]:group-has-[[data-panel-layer]_[data-detail-panel]]/panel-layer:pr-[464px]";
 const PAGE_AREAS: Readonly<Record<string, string>> = {
   "/withdraw": "pt-6 pb-10",
 };

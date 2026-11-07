@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — A fixed set of cards gets fixed columns, never auto-fit, once the page can be wide
+- Lesson: When a page fills the window (`PageContainer width="wide"`), give a known number of cards (8 scorecards, 4 number frames, 3 or 4 info cards) columns that divide it (`@min-[960px]:grid-cols-4`), and pin the rows with `gridRowsAt` from `src/redesign/testing/gridColumns.ts` at several rooms (960, 1069, 1309, 1549px), not the class text. Keep auto-fit for lists whose length comes from data.
+- Why: `repeat(auto-fit,minmax(200px,1fr))` follows the room, so the Executive overview's 8 cards broke 5 + 3, 6 + 2 and 7 + 1 at 1440 to 1920px, each narrower than in the old 1040px page, and the test that pinned the class string pinned the defect (#5788 review round 1, M1).
+- Source: card #5707 (S14, review round 1 M1 on #5788)
+
 ### 2026-11-07 — A 5xx says "nothing was saved" only when its code says the server refused before writing
 - Lesson: Read a failed write with the error kit (`describeError` in `src/redesign/ui/errorCases.ts`). It says "Not done. Nothing was saved." only for a 5xx whose code is in `REFUSED_BEFORE_WRITE` (sent only before the first write: the admin proxy's `ADMIN_UPSTREAM_*`, Give rewards' `REWARD_BATCH_DISABLED`). Every other 5xx on a write, the API's own envelope included, may have saved: "It may have been saved.", check first, and keep the request key (`requestKey` / `settleRequestKey`). A 409 `IN_FLIGHT` (the same request still running) is read the same way, never as someone else's change.
 - Why: The API's envelope is no proof: `policy-media-write.service.ts` answers 500 "Media write committed without an owner result" after its commit, and the error filter writes "Internal server error" for any unhandled throw, one after the commit included. The first cut of the kit drew "Nothing was saved" over that detail, and a 409 "already in progress" dropped the key, so the next Create would have made a second brand (#5720 review round 1, M1 and M2). Add a code to the set only when every path that sends it refuses before writing.
@@ -708,6 +713,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — happy-dom's `:has()` ignores a descendant combinator inside it
+- Lesson: To test the DOM state a CSS `:has(A B)` rule reads, run the inner selector with `element.querySelector("A B")`, not `element.matches(":has(A B)")`.
+- Why: In happy-dom 21, `matches(":has([data-panel-layer] .nothing)")` answers true for an element with no such descendant, so a test of "no open panel" fails on code that works in every browser (the side panel's reserved strip, #5788 review round 1, L1).
+- Source: card #5707 (S14, review round 1 L1 on #5788)
 
 ### 2026-11-07 — A "who sends this" source scan must parse, and must prove removing the sender goes red
 - Lesson: Scan the API's source with `apps/api/src/test-support/source-scan.ts` (swc, already a devDependency): `valueStrings` skips types, property names, `case` labels and comparisons, and `emailSendSites` ties each send to its method. Add a test that edits the real source in memory to remove the only sender and expects the scan to come back empty.

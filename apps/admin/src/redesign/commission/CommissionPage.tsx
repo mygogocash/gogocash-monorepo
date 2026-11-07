@@ -474,7 +474,7 @@ export default function CommissionPage() {
   }
 
   return (
-    <PageContainer width="reading">
+    <PageContainer width="wide">
       <PageHeader
         title="Commission"
         icon="coins"

@@ -442,7 +442,7 @@ export default function GivePointsPage() {
   const mayGive = isHq && canGivePoints(role, apiRole);
 
   return (
-    <PageContainer width="reading">
+    <PageContainer width="wide">
       <PageHeader
         title={GIVE_POINTS_TITLE}
         icon="coins"

@@ -195,38 +195,57 @@ function Legacy({
   );
 }
 
+/**
+ * The general information cards in even rows: one, then two to a row from
+ * 692px of room, then all of them in one row once each gets 340px. Auto-fit
+ * columns would wrap four cards 3 + 1 at about 1440px on the wide page
+ * (#5707 review round 1). Three cards sit 2 + 1 until the three fit.
+ */
+function infoGrid(count: number): string {
+  const base = "grid grid-cols-1 items-stretch gap-3 @min-[692px]:grid-cols-2";
+  if (count === 3) return `${base} @min-[1044px]:grid-cols-3`;
+  if (count >= 4) return `${base} @min-[1396px]:grid-cols-4`;
+  return base;
+}
+
 /** General information: cards of 120px labels, a 28px copy column. */
 function InfoCards({ cards }: { cards: MemberProfileModel["cards"] }) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-stretch gap-3">
-      {cards.map((card) => (
-        <div key={card.title} className={`${CARD} gap-0.5 px-4 py-3.5`}>
-          <span className="text-ggc-body text-ggc-ink pb-1.5 font-bold">
-            {card.title}
-          </span>
-          {card.fields.map((field) => (
-            <div
-              key={field.label}
-              className="grid min-h-[30px] items-start gap-3"
-              style={{ gridTemplateColumns: "120px minmax(0, 1fr) 28px" }}
-            >
-              <span className="text-ggc-body text-ggc-ink-muted pt-1">
-                {field.label}
-              </span>
-              <span className="flex min-w-0 flex-wrap items-center gap-1.5 pt-1">
-                <FieldValue field={field} lines />
-              </span>
-              {field.copy ? (
-                <CopyButton
-                  value={field.copy.text}
-                  label={field.copy.label}
-                  size={28}
-                />
-              ) : null}
-            </div>
-          ))}
-        </div>
-      ))}
+    <div className="@container">
+      <div className={infoGrid(cards.length)}>
+        {cards.map((card) => (
+          <div
+            key={card.title}
+            data-info-card
+            className={`${CARD} gap-0.5 px-4 py-3.5`}
+          >
+            <span className="text-ggc-body text-ggc-ink pb-1.5 font-bold">
+              {card.title}
+            </span>
+            {card.fields.map((field) => (
+              <div
+                key={field.label}
+                className="grid min-h-[30px] items-start gap-3"
+                style={{ gridTemplateColumns: "120px minmax(0, 1fr) 28px" }}
+              >
+                <span className="text-ggc-body text-ggc-ink-muted pt-1">
+                  {field.label}
+                </span>
+                <span className="flex min-w-0 flex-wrap items-center gap-1.5 pt-1">
+                  <FieldValue field={field} lines />
+                </span>
+                {field.copy ? (
+                  <CopyButton
+                    value={field.copy.text}
+                    label={field.copy.label}
+                    size={28}
+                  />
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -343,7 +362,7 @@ export default function MemberProfilePage({
 }) {
   const queryClient = useQueryClient();
   return (
-    <PageContainer width="reading" gap="tight">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={model.heading}

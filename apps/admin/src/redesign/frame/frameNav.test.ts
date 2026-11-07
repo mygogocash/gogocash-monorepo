@@ -808,6 +808,20 @@ describe("frameContentShell > the page area each board draws", () => {
     expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
   });
 
+  it("given a main panel about 1440px wide or more > then an open docked side panel keeps its 440px clear of the page, 24px gap included (#5707 review round 1, L1)", () => {
+    for (const path of [
+      "/withdraw",
+      "/dashboard",
+      "/withdraw/66f1c2a9e4b07d3a1c5e8f20",
+    ]) {
+      expect(frameContentShell(path).split(/\s+/)).toContain(
+        "min-[1760px]:group-has-[[data-panel-layer]_[data-detail-panel]]/panel-layer:pr-[464px]",
+      );
+    }
+    // The selector inside is the one DetailPanelDock.test runs against an
+    // open, a closed and an undocked panel: "[data-panel-layer] [data-detail-panel]".
+  });
+
   it("given any other page > then the dashboard board's 24px above and 48px under, with no width cap (the page container sets the width, #5707)", () => {
     for (const path of ["/dashboard", "/profile", "/withdrawals-old"]) {
       const area = frameContentShell(path).split(/\s+/);

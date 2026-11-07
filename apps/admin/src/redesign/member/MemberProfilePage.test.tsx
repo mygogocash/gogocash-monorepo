@@ -12,6 +12,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { gridRowsAt } from "@/redesign/testing/gridColumns";
 import { stackedCard } from "@/redesign/testing/stackedCard";
 
 vi.mock("@/hooks/usePermissions", () => ({
@@ -150,6 +151,44 @@ describe("MemberProfilePage as the MemberC board draws it (2A, owner, 25 Oct 202
       "99/1 Sukhumvit Rd\nBangkok 10110\nThailand",
     );
   });
+
+  it.each([
+    ["four cards", {}, 4],
+    [
+      "three cards (no Benefits and scoring)",
+      { creditScoreEnabled: false, gogoPassEnabled: false },
+      3,
+    ],
+  ] as const)(
+    "general information > %s sit in even rows at every width of the wide page, never 3 + 1 (#5707 review round 1)",
+    (_name, patch, count) => {
+      renderPage(patch);
+      const general = screen
+        .getByRole("heading", { name: "General information" })
+        .closest("section") as HTMLElement;
+      const card = within(general)
+        .getByText("Address")
+        .closest("[data-info-card]") as HTMLElement;
+      const grid = card.parentElement as HTMLElement;
+      expect(grid.children).toHaveLength(count);
+      for (const room of [320, 700, 960, 1069, 1309, 1549, 1840, 2400]) {
+        const rows = gridRowsAt(grid.className, room, count);
+        const label = `${room}px of room: ${rows.join(" + ")}`;
+        // Every row holds the same number of cards; three cards may sit
+        // 2 + 1 until the three fit side by side.
+        expect(
+          rows.every((n) => n === rows[0]) ||
+            (count === 3 && rows.join() === "2,1"),
+          label,
+        ).toBe(true);
+      }
+      // All of them in one row once they fit, on a 1440px and a 1920px window.
+      expect(gridRowsAt(grid.className, 1069, count)).toEqual(
+        count === 3 ? [3] : [2, 2],
+      );
+      expect(gridRowsAt(grid.className, 1549, count)).toEqual([count]);
+    },
+  );
 
   it("mycashback profile > a section of three columns with its own heading, then the balances table", () => {
     renderPage();

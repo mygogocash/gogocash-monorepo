@@ -372,7 +372,7 @@ export default function BulkAttachPage() {
   }
 
   return (
-    <PageContainer width="reading">
+    <PageContainer width="wide">
       <PageHeader
         title="Bulk attach Impact links"
         icon="layers"

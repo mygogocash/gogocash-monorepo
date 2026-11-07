@@ -323,7 +323,7 @@ export default function MemberLoginPage({
   }
 
   return (
-    <PageContainer width="reading" gap="tight">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}

@@ -274,9 +274,11 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
             </Suspense>
           }
         />
-        {/* The boards' content column, from the panel's left edge, not
-            centred: each board's own width and bottom space. A page's side
-            panel docks in the layer around it, edge to edge. */}
+        {/* The boards' content column: the main panel's whole width, with
+            each board's own space above and below. The page's PageContainer
+            sets its width, wide or reading (#5707). A page's side panel docks
+            in the layer around it, edge to edge; from a 1760px window the
+            column keeps an open panel's width clear. */}
         <DetailPanelLayer>
           <div className={frameContentShell(pathname)}>
             <PagePlaceProvider value={setPagePlace}>

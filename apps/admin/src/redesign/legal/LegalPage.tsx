@@ -316,7 +316,7 @@ export default function LegalPage() {
   }
 
   return (
-    <PageContainer width="reading" className="relative">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Legal"
         icon="doc"

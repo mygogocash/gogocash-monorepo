@@ -277,7 +277,7 @@ export default function MemberWithdrawalsPage({
   };
 
   return (
-    <PageContainer width="reading" gap="tight">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}

@@ -183,7 +183,7 @@ export default function AlertRoutingPage() {
   }
 
   return (
-    <PageContainer width="reading">
+    <PageContainer width="wide">
       <PageHeader
         title="Alert routing"
         icon="bellAlert"

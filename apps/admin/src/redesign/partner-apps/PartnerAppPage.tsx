@@ -109,7 +109,7 @@ export default function PartnerAppPage({ partnerKey }: { partnerKey: string }) {
 
   if (partnerQuery.isPending) {
     return (
-      <PageContainer width="reading">
+      <PageContainer width="wide">
         <StateBlock
           variant="loading"
           shape="lines"
@@ -122,7 +122,7 @@ export default function PartnerAppPage({ partnerKey }: { partnerKey: string }) {
 
   if (partnerQuery.isError || !partnerQuery.data) {
     return (
-      <PageContainer width="reading">
+      <PageContainer width="wide">
         <BackToPartners />
         <StateBlock
           variant="error"
@@ -152,7 +152,7 @@ export default function PartnerAppPage({ partnerKey }: { partnerKey: string }) {
   }));
 
   return (
-    <PageContainer width="reading">
+    <PageContainer width="wide">
       <BackToPartners />
       <PageHeader
         title={partner.display_name}

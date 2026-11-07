@@ -149,7 +149,7 @@ export default function FeeStructurePage() {
   }
 
   return (
-    <PageContainer width="reading">
+    <PageContainer width="wide">
       <PageHeader
         title="Fee structure"
         icon="receipt"

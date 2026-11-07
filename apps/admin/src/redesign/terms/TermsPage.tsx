@@ -580,7 +580,7 @@ export default function TermsPage() {
   const pendingCategory = categoryById(pendingEdit);
 
   return (
-    <PageContainer width="reading" gap="tight">
+    <PageContainer width="wide" gap="tight">
       <PageHeader
         title="Terms by category"
         icon="doc"
