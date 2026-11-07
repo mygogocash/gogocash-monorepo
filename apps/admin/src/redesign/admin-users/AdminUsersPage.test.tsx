@@ -321,6 +321,55 @@ describe("AdminUsersPage boards", () => {
     });
   });
 
+  describe.each(["Remove", "Reset password"])(
+    "#5710 UX 16: %s opened from the row's More menu",
+    (item) => {
+      it.each(["Cancel", "Escape"])(
+        "%s > focus goes back to the row's More button, not the page body",
+        async (how) => {
+          const user = userEvent.setup();
+          renderPage();
+          const more = await screen.findByRole("button", {
+            name: "More for mali.t",
+          });
+          await user.click(more);
+          await user.click(screen.getByRole("menuitem", { name: item }));
+          expect(screen.getByRole("dialog")).toBeTruthy();
+          if (how === "Cancel") {
+            await user.click(screen.getByRole("button", { name: "Cancel" }));
+          } else {
+            await user.keyboard("{Escape}");
+          }
+          expect(screen.queryByRole("dialog")).toBeNull();
+          expect(
+            screen.getByRole("button", { name: "More for mali.t" }),
+          ).toHaveFocus();
+        },
+      );
+    },
+  );
+
+  it("#5710 UX 16: Remove confirmed, the row is gone > focus goes to the page's main panel, not the body", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={makeTestQueryClient()}>
+        <main>
+          <AdminUsersPage />
+        </main>
+      </QueryClientProvider>,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "More for mali.t" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Remove admin" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(document.querySelector("main"));
+  });
+
   it("1F Remove an admin asks first and cannot be undone", async () => {
     const user = userEvent.setup();
     renderPage();

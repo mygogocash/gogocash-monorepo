@@ -12,6 +12,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import MissingConversionsRoute from "./MissingConversionsPage";
@@ -316,11 +318,38 @@ afterEach(() => {
 });
 
 describe("Missing conversions (redesign Page 5): list states", () => {
-  it("given the list is loading > then a loading line, no table", () => {
+  it("given the list is loading > then skeleton rows and a dash in the count badge, no table (#5710 UX 17)", () => {
     api.getMissingOrders.mockReturnValue(new Promise(() => {}));
-    renderPage();
-    expect(screen.getByText("Loading claims…")).toBeTruthy();
+    const { container } = renderPage();
+    expect(screen.getByText("Loading claims")).toBeTruthy();
+    expect(container.querySelectorAll('[data-block="row"]').length).toBe(5);
+    expect(screen.queryByText("Loading claims…")).toBeNull();
+    expect(
+      within(
+        screen.getByRole("heading", { name: "Claims" }).parentElement!,
+      ).getByText("—"),
+    ).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("given a re-read fails while the old page is held > then the count badge shows a dash, not the old count", async () => {
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MissingConversionsRoute />
+      </QueryClientProvider>,
+    );
+    const heading = await screen.findByRole("heading", { name: "Claims" });
+    expect(
+      await within(heading.parentElement!).findByText("4 of 41"),
+    ).toBeTruthy();
+    api.getMissingOrders.mockRejectedValue(axiosError(503, "Down"));
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await screen.findByText("Could not load claims");
+    expect(within(heading.parentElement!).getByText("—")).toBeTruthy();
+    expect(within(heading.parentElement!).queryByText("4 of 41")).toBeNull();
   });
 
   it("given the list fails > then the API's reason and a retry that reads again", async () => {
@@ -328,8 +357,17 @@ describe("Missing conversions (redesign Page 5): list states", () => {
       axiosError(500, "Claims store is down"),
     );
     renderPage();
-    const alert = await screen.findByText(/Could not load claims\./);
-    expect(alert.textContent).toContain("Claims store is down");
+    expect(await screen.findByText("Could not load claims")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Claims store is down",
+    );
+    // One error block for the area, and the count says it does not know.
+    expect(screen.getAllByRole("alert").length).toBe(1);
+    expect(
+      within(
+        screen.getByRole("heading", { name: "Claims" }).parentElement!,
+      ).getByText("—"),
+    ).toBeTruthy();
     api.getMissingOrders.mockResolvedValue(page([NEW]));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
@@ -1294,9 +1332,10 @@ describe("Missing conversions: permissions and keyboard", () => {
       ),
     );
     renderPage();
-    expect(
-      (await screen.findByText(/Could not load claims\./)).textContent,
-    ).toContain("You don't have permission for this action.");
+    expect(await screen.findByText("Could not load claims")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "You don't have permission for this action.",
+    );
   });
 
   it("given Esc in the claim panel > then it closes and focus returns to the row's button", async () => {

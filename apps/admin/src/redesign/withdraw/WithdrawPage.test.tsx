@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -60,6 +61,8 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
 import { formatDateTimeLine } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
@@ -111,13 +114,101 @@ afterEach(() => {
 });
 
 describe("WithdrawPage: overview", () => {
-  it("loading > the frames show dashes and the list says it is loading", () => {
+  it("loading > the frames and the count badge show dashes, and the list is skeleton rows (#5710 UX 17)", () => {
     h.getWithdraws.mockReturnValue(new Promise(() => {}));
     h.getWithdrawSummary.mockReturnValue(new Promise(() => {}));
-    renderPage();
+    const { container } = renderPage();
     expect(screen.getByRole("heading", { name: "Withdrawal requests" }));
-    expect(screen.getByRole("status").textContent).toBe("Loading requests…");
+    expect(screen.getByText("Loading withdrawal requests")).toBeTruthy();
+    expect(container.querySelectorAll('[data-block="row"]').length).toBe(5);
+    expect(screen.queryByText("Loading requests…")).toBeNull();
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("— total")).toBeTruthy();
+    expect(screen.queryByText("0 total")).toBeNull();
+  });
+
+  describe("#5710 UX 17: a failed read shows a dash and one error block per area", () => {
+    const down = {
+      status: 503,
+      data: { message: "Withdraw service is down." },
+      headers: {},
+    };
+
+    it("both reads fail > the badge says '— total' and exactly one error block is drawn", async () => {
+      h.getWithdraws.mockRejectedValue(down);
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      expect(screen.getAllByRole("alert").length).toBe(1);
+      expect(screen.getByText("— total")).toBeTruthy();
+      expect(screen.queryByText("0 total")).toBeNull();
+      expect(screen.queryByText("Loading requests…")).toBeNull();
+    });
+
+    it("only the list fails > one error block, a dash in the badge, the frames keep their numbers", async () => {
+      h.getWithdraws.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      expect(screen.getAllByRole("alert").length).toBe(1);
+      expect(screen.getByText("— total")).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: /^Pending: 3 requests/ }),
+      ).toBeTruthy();
+    });
+
+    it("only the totals fail > one error block, and the list shows its real count", async () => {
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      expect(screen.getAllByRole("alert").length).toBe(1);
+      expect(await screen.findByText("38 total")).toBeTruthy();
+    });
+
+    it("a re-read fails while the old page is still held > the badge drops the old count for a dash", async () => {
+      const client = makeTestQueryClient();
+      render(
+        <QueryClientProvider client={client}>
+          <WithdrawPage />
+        </QueryClientProvider>,
+      );
+      expect(await screen.findByText("38 total")).toBeTruthy();
+      h.getWithdraws.mockRejectedValue(down);
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      await screen.findByRole("alert");
+      expect(screen.getByText("— total")).toBeTruthy();
+      expect(screen.queryByText("38 total")).toBeNull();
+    });
+
+    it("Try again after both failed > asks both reads again", async () => {
+      h.getWithdraws.mockRejectedValue(down);
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      const lists = h.getWithdraws.mock.calls.length;
+      const totals = h.getWithdrawSummary.mock.calls.length;
+      h.getWithdraws.mockResolvedValue(page([pendingBank], 1));
+      h.getWithdrawSummary.mockResolvedValue(summary);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("1 total")).toBeTruthy();
+      expect(h.getWithdraws.mock.calls.length).toBeGreaterThan(lists);
+      expect(h.getWithdrawSummary.mock.calls.length).toBeGreaterThan(totals);
+    });
+
+    it("a sub-page's chip and tab counts are dashes while the totals load or failed, never 0", async () => {
+      h.search = "view=pending&tab=review";
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await waitFor(() => expect(h.getWithdrawSummary).toHaveBeenCalled());
+      await act(async () => {});
+      const nav = screen.getByRole("navigation", { name: "Pending views" });
+      expect(
+        within(nav).getByRole("link", { name: /To review/ }),
+      ).toHaveTextContent("To review —");
+      expect(screen.getByText("— to review")).toBeTruthy();
+      expect(screen.queryByText(/^0 to review$/)).toBeNull();
+    });
   });
 
   it("data > Pending and Transferred frames carry the one THB line, the oldest wait and the method shares", async () => {
@@ -308,7 +399,9 @@ describe("WithdrawPage: overview", () => {
 
   it("error > the API's reason, and Try again asks again", async () => {
     h.getWithdraws.mockRejectedValue({
-      response: { data: { message: "Withdraw service is unavailable." } },
+      status: 503,
+      data: { message: "Withdraw service is unavailable." },
+      headers: {},
     });
     renderPage();
     const alert = await screen.findByText("Withdraw service is unavailable.");

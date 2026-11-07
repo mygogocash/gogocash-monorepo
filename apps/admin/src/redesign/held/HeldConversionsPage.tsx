@@ -9,7 +9,6 @@ import type {
   HeldConversionRow,
   HeldReason,
 } from "@/lib/api/moneyOperationsApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
@@ -204,7 +203,7 @@ export default function HeldConversionsPage() {
       <StateBlock
         variant="error"
         what="held conversions"
-        reason={getApiErrorMessage(query.error, "the server did not answer.")}
+        error={query.error}
         onRetry={() => void query.refetch()}
       />
     );

@@ -896,7 +896,10 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       screen.queryByRole("button", { name: "Review held conversion 90401" }),
     ).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
-    expect(done.closest('[tabindex="-1"]')).toHaveFocus();
+    // The E1 error line that replaces the list takes the lost focus itself
+    // (#5710 UX 17), and the outcome line stays on the page above it.
+    expect(screen.getByRole("alert")).toHaveFocus();
+    expect(done).toBeInTheDocument();
   });
 
   it("after no answer to a Keep, opening the row again on a preview that shows it kept with the note sent settles the line, and nothing is chosen (#5218 r2 L2, round 3)", async () => {

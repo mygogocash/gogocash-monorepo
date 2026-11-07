@@ -31,6 +31,7 @@ import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import type { StatusTone } from "../ui/statusTones";
 import PageBannerEditor from "./PageBannerEditor";
@@ -167,18 +168,23 @@ export default function PageBannersPage() {
       {saved ? <Notice tone="confirmation">{saved}</Notice> : null}
 
       {loadError ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-          Could not load page banners. Please try again.
-        </p>
-      ) : null}
-
-      {loading ? (
-        <p
-          role="status"
-          className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5"
-        >
-          Loading page banners…
-        </p>
+        <StateBlock
+          variant="error"
+          what="page banners"
+          error={loadError}
+          onRetry={() => {
+            targetQueries.forEach((query) => {
+              if (query.isError) void query.refetch();
+            });
+          }}
+        />
+      ) : loading ? (
+        <StateBlock
+          variant="loading"
+          shape="rows"
+          count={5}
+          label="Loading page banners"
+        />
       ) : (
         <DataTable
           title="Page banners"

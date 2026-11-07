@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { FrameIcon } from "../frame/frameIcons";
 import Button from "./Button";
+import ErrorLine from "./ErrorLine";
 
 /** `rows` for a table or list, `frames` for summary frames, `lines` for a text block or a panel section. */
 export type StateBlockShape = "rows" | "frames" | "lines";
@@ -33,8 +34,16 @@ export type StateBlockProps =
       variant: "error";
       /** What did not load, after "Could not load": "brands" reads "Could not load brands". */
       what: string;
-      /** The API's reason as it came: `getApiErrorMessage(error)`. */
-      reason: string;
+      /** The API's reason as it came: `getApiErrorMessage(error)`. Used when the page has no `error` to give. */
+      reason?: string;
+      /**
+       * What the read failed with, as the client rejected it (#5710 UX 17).
+       * The block then draws the E1 error kit's line for it (`ErrorLine`: the
+       * case's words, the support code and only the buttons that case
+       * allows) in place of `reason` and a Try again of its own, so every
+       * list page fails in the same words.
+       */
+      error?: unknown;
       onRetry: () => void;
     }
   | {
@@ -170,6 +179,19 @@ export default function StateBlock(props: StateBlockProps) {
       </div>
     );
   }
+  if (props.variant === "error" && props.error !== undefined) {
+    return (
+      <div className={BOX}>
+        <FrameIcon name="warning" size={28} className="text-ggc-ink-faint" />
+        <p className="text-ggc-body text-ggc-ink m-0 font-bold">
+          {`Could not load ${props.what}`}
+        </p>
+        <div className="max-w-[420px] text-left">
+          <ErrorLine error={props.error} op="read" onRetry={props.onRetry} />
+        </div>
+      </div>
+    );
+  }
   if (props.variant === "error") {
     return (
       <div role="alert" className={BOX}>
@@ -178,7 +200,7 @@ export default function StateBlock(props: StateBlockProps) {
           {`Could not load ${props.what}`}
         </p>
         <p className="text-ggc-body text-ggc-ink-muted m-0 max-w-[420px]">
-          {props.reason}
+          {props.reason ?? "The server did not answer."}
         </p>
         <div className="mt-2">
           <Button variant="secondary" onClick={props.onRetry}>

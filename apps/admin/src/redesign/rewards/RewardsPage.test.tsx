@@ -808,6 +808,26 @@ describe("RewardsPage (#4373 slice 1)", () => {
     },
   );
 
+  it("#5710 UX 17: Given rewards shows a dash in its count badge while it loads and after it failed, never 0", async () => {
+    mocks.getRewardHistory.mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    const heading = await screen.findByRole("heading", {
+      name: "Given rewards",
+    });
+    expect(within(heading.parentElement!).getByText("—")).toBeTruthy();
+    cleanup();
+    mocks.getRewardHistory.mockImplementation(async () => {
+      throw { status: 503, data: { message: "Down." }, headers: {} };
+    });
+    renderPage();
+    const failed = await screen.findByRole("heading", {
+      name: "Given rewards",
+    });
+    await screen.findByText("Could not load given rewards");
+    expect(within(failed.parentElement!).getByText("—")).toBeTruthy();
+    expect(within(failed.parentElement!).queryByText(/of 0/)).toBeNull();
+  });
+
   it("a type frame filters Given rewards to its type, and a second press shows every type", async () => {
     const user = userEvent.setup();
     renderPage();

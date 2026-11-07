@@ -109,6 +109,35 @@ describe("PageBannersPage board states", () => {
     navMock.push.mockReset();
   });
 
+  it("loading > skeleton rows with a status label, not a bare line (#5710 UX 17)", async () => {
+    fetchMock.fetcher.mockImplementation(() => new Promise(() => {}));
+    let view!: ReturnType<typeof renderPage>;
+    await act(async () => {
+      view = renderPage();
+    });
+    expect(screen.getByText("Loading page banners")).toBeInTheDocument();
+    expect(view.container.querySelectorAll('[data-block="row"]').length).toBe(
+      5,
+    );
+    expect(screen.queryByText("Loading page banners…")).toBeNull();
+  });
+
+  it("failed > one error block in place of the table, not an alert above an empty one (#5710 UX 17)", async () => {
+    fetchMock.fetcher.mockRejectedValue({
+      status: 503,
+      data: { message: "Banners are down." },
+      headers: {},
+    });
+    await act(async () => {
+      renderPage();
+    });
+    expect(
+      await screen.findByText("Could not load page banners"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("alert").length).toBe(1);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
   it("1A Page banners > lists the three pages' slides with Edit", async () => {
     await act(async () => {
       renderPage();

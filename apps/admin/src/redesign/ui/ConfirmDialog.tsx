@@ -33,6 +33,12 @@ export type ConfirmDialogProps = {
   onConfirm: (reason: string) => void;
   /** Cancel or Escape. The page sets `open` to false. */
   onCancel: () => void;
+  /**
+   * Where focus goes on close when the opener has left the page, as a menu
+   * item does once it has been pressed: the row's More button. With none,
+   * focus goes to the page's main panel (#5710, WCAG 2.4.3).
+   */
+  returnFocus?: () => HTMLElement | null;
 };
 
 const CHECKBOX =
@@ -45,7 +51,8 @@ const CHECKBOX =
  * drawn in the kit Dialog, which holds the shell's rules: focus moves in on
  * open (the reason, else the tick, else Cancel), Tab stays inside, Escape
  * cancels before the page sees it, a focus move behind the dialog comes back
- * (#5309), and focus goes back to the opener on close.
+ * (#5309), and focus goes back to the opener on close, else to `returnFocus`, else to
+ * the page's main panel.
  */
 export default function ConfirmDialog(props: ConfirmDialogProps) {
   if (!props.open) return null;
@@ -65,6 +72,7 @@ function OpenConfirmDialog({
   error,
   onConfirm,
   onCancel,
+  returnFocus,
 }: ConfirmDialogProps) {
   const consequenceId = useId();
   const [reasonText, setReasonText] = useState("");
@@ -81,6 +89,7 @@ function OpenConfirmDialog({
       describedBy={consequenceId}
       busy={busy}
       onClose={onCancel}
+      returnFocus={returnFocus}
       footer={
         <>
           <Button variant="secondary" disabled={busy} onClick={onCancel}>

@@ -20,6 +20,7 @@ import {
 } from "@/lib/rbac/roles";
 import type { DataAdminUsers, RoleDef } from "@/types/api";
 
+import { focusablePage } from "../frame/focusablePage";
 import PageHeader from "../PageHeader";
 import Button, { IconButton } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
@@ -165,6 +166,14 @@ export default function AdminUsersPage() {
 
   const [moreFor, setMoreFor] = useState<MoreTarget | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
+  // Each row's More button, so a dialog opened from its menu hands focus back
+  // to it: the menu item that opened the dialog is gone (#5710, WCAG 2.4.3).
+  const moreButtons = useRef(new Map<string, HTMLElement>());
+  const pageRef = useRef<HTMLDivElement>(null);
+  // The admin the open dialog is about, and whether it removed them: a
+  // removed admin's row is going, so focus goes to the page instead.
+  const dialogRowId = useRef<string | null>(null);
+  const removedRow = useRef(false);
 
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [confirmUser, setConfirmUser] = useState<DataAdminUsers | null>(null);
@@ -425,6 +434,7 @@ export default function AdminUsersPage() {
   const removeMutation = useMutation({
     mutationFn: async (user: DataAdminUsers) => deleteAdminUser(user._id),
     onSuccess: async () => {
+      removedRow.current = true;
       setConfirmKind(null);
       setConfirmUser(null);
       setConfirmError(null);
@@ -526,6 +536,8 @@ export default function AdminUsersPage() {
 
   const openReset = (user: DataAdminUsers) => {
     setMoreFor(null);
+    dialogRowId.current = user._id;
+    removedRow.current = false;
     setConfirmUser(user);
     setConfirmError(null);
     setConfirmKind("reset");
@@ -533,6 +545,8 @@ export default function AdminUsersPage() {
 
   const openRemove = (user: DataAdminUsers) => {
     setMoreFor(null);
+    dialogRowId.current = user._id;
+    removedRow.current = false;
     setConfirmUser(user);
     setConfirmError(null);
     setConfirmKind("remove");
@@ -630,6 +644,10 @@ export default function AdminUsersPage() {
         return (
           <div className="relative">
             <IconButton
+              ref={(node) => {
+                if (node) moreButtons.current.set(row.id, node);
+                else moreButtons.current.delete(row.id);
+              }}
               label={`More for ${row.name}`}
               icon="more"
               size={32}
@@ -805,7 +823,10 @@ export default function AdminUsersPage() {
   }
 
   return (
-    <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
+    <div
+      ref={pageRef}
+      className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5"
+    >
       <PageHeader
         title="Admin users"
         icon="user"
@@ -897,6 +918,16 @@ export default function AdminUsersPage() {
         tone={confirmKind === "remove" ? "danger" : "primary"}
         busy={confirmBusy}
         error={confirmError}
+        returnFocus={() => {
+          // The row's More button, unless the row is going (Remove went
+          // through) or has left the page; then the page's main panel.
+          const button = removedRow.current
+            ? undefined
+            : moreButtons.current.get(dialogRowId.current ?? "");
+          return (
+            button ?? focusablePage(pageRef.current?.closest("main") ?? null)
+          );
+        }}
         onCancel={() => {
           if (confirmBusy) return;
           setConfirmKind(null);

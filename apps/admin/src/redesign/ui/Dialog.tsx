@@ -11,6 +11,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { focusablePage } from "../frame/focusablePage";
+
 import { IconButton } from "./Button";
 
 /** The widths the boards draw: 520 for a question or a short form, up to 760 for side-by-side content. */
@@ -39,7 +41,12 @@ export type DialogProps = {
   busy?: boolean;
   /** Escape and the close icon, never while busy. The page closes the dialog by unmounting it. */
   onClose: () => void;
-  /** Where focus goes on close when the opener has left the page or cannot take focus, or nothing had focus as the dialog opened. */
+  /**
+   * Where focus goes on close when the opener has left the page or cannot take
+   * focus, or nothing had focus as the dialog opened: a row's More button for
+   * a dialog opened from its menu. With none, or one that cannot take focus,
+   * focus goes to the page's main panel, never the body (#5710, WCAG 2.4.3).
+   */
   returnFocus?: () => HTMLElement | null;
   /**
    * Asked on close, before the opener: a part it names that is on the page and
@@ -215,7 +222,8 @@ function controlsIn(dialog: HTMLElement): HTMLElement[] {
  * While busy, focus rests on the dialog and Tab keeps it there. A focus move
  * behind it (Cmd/Ctrl+K to the search box, a script) comes back to the control
  * that had it (#5309). On close, focus goes to the part `closeFocus` names,
- * else back to the opener, or to `returnFocus` when the opener has gone. A
+ * else back to the opener, or to `returnFocus` when the opener has gone, or
+ * to the page's main panel when neither can take it (#5710). A
  * dialog drawn anew while open (a new key) keeps
  * the opener of the one it replaces. With a dialog open over another, only the
  * top one does these things. It is drawn at the body, so a transformed page
@@ -398,6 +406,13 @@ function OpenDialog({
       if (opener?.isConnected) opener.focus();
       if (document.activeElement !== opener) {
         latest.current.returnFocus?.()?.focus();
+      }
+      // Still on the body: the opener was a menu item that left the page and
+      // the page named nowhere. The page's main panel takes focus, so a
+      // keyboard user does not start again from the top (WCAG 2.4.3).
+      const now = document.activeElement;
+      if (!now || now === document.body) {
+        focusablePage(document.querySelector("main"))?.focus();
       }
     };
   }, [firstOpener]);

@@ -35,6 +35,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import CountBadge from "../ui/CountBadge";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import FilterBar from "../ui/FilterBar";
@@ -401,11 +402,10 @@ export default function GivenRewards({
         >
           Given rewards
         </h2>
-        {historyQ.data ? (
-          <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2 py-0.5 tabular-nums">
-            {`${rows.length} of ${total}`}
-          </span>
-        ) : null}
+        <CountBadge
+          value={historyQ.data ? `${rows.length} of ${total}` : undefined}
+          failed={historyQ.isError}
+        />
         <div className="ml-auto">
           <Button
             type="button"

@@ -70,6 +70,24 @@ describe("StateBlock", () => {
     expect(onClearFilters).toHaveBeenCalledTimes(1);
   });
 
+  it("could not load with the error itself (#5710 UX 17) > the E1 error kit's one block: the area's name, the case's words and support code, and one Try again", () => {
+    const onRetry = vi.fn();
+    render(
+      <StateBlock
+        variant="error"
+        what="held conversions"
+        error={{ status: 503, data: { message: "Down." }, headers: {} }}
+        onRetry={onRetry}
+      />,
+    );
+    expect(screen.getByText("Could not load held conversions")).toBeTruthy();
+    expect(screen.getAllByRole("alert").length).toBe(1);
+    expect(screen.getByText(/HTTP 503/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole("button", { name: "Try again" }).length).toBe(1);
+  });
+
   it("could not load > an alert with the API's reason as it came, and Try again", () => {
     const onRetry = vi.fn();
     const reason =

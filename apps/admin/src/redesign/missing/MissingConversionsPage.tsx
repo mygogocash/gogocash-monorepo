@@ -18,6 +18,7 @@ import type { MissingOrderClaim } from "@/types/adminModules";
 import PageHeader from "../PageHeader";
 import { formatDateTimeLine, formatMoney } from "../format";
 import Button from "../ui/Button";
+import CountBadge from "../ui/CountBadge";
 import DataTable, {
   TextCell,
   type DataTableColumn,
@@ -29,6 +30,7 @@ import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import MemberCell from "../ui/MemberCell";
 import RangeToggle, { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
+import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames, {
   type SummaryTotal,
@@ -209,11 +211,10 @@ function MissingConversionsPage() {
           >
             Claims
           </h2>
-          {listQ.data ? (
-            <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2 py-0.5 tabular-nums">
-              {`${rows.length} of ${total}`}
-            </span>
-          ) : null}
+          <CountBadge
+            value={listQ.data ? `${rows.length} of ${total}` : undefined}
+            failed={listQ.isError}
+          />
           <div className="ml-auto">
             <RangeToggle
               label="Filed in"
@@ -258,21 +259,19 @@ function MissingConversionsPage() {
         />
 
         {listQ.isError ? (
-          <div className="rounded-ggc-xl border-ggc-line flex flex-col items-start gap-3 border px-4 py-5">
-            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-              {`Could not load claims. ${getApiErrorMessage(listQ.error)}`}
-            </p>
-            <Button variant="secondary" onClick={() => void listQ.refetch()}>
-              Try again
-            </Button>
-          </div>
+          <StateBlock
+            variant="error"
+            what="claims"
+            error={listQ.error}
+            onRetry={() => void listQ.refetch()}
+          />
         ) : listQ.isLoading ? (
-          <p
-            role="status"
-            className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5"
-          >
-            Loading claims…
-          </p>
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={5}
+            label="Loading claims"
+          />
         ) : rows.length === 0 ? (
           <p className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5">
             {search || stage || partner || ranged
