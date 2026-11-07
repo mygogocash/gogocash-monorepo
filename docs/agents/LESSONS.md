@@ -29,6 +29,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: The invite funnel's 380px track sat in a 340px column at 390, so the frame's `overflow-clip` cut 24px off every card while the page never scrolled, and once the tables became cards their copy buttons sat on the left, inside the viewport.
 - Source: #5707 (PR #5761 review round 1, M2)
 
+### 2026-11-07 — Test a stacked card's parts by where they sit, not by their text
+- Lesson: In a page test below 768px, read each card part through `stackedCard()` (`redesign/testing/stackedCard.ts`): the whole heading, `status()` in the head, `actions()` in the "Actions for" group and `fact()` on the face. Never `card.textContent` or `getByText`.
+- Why: Under happy-dom a closed `<details>` hides nothing, so a pill or a button moved under More details still matches text and `fireEvent.click`; 17 of 17 page-config mutants on PR #5758 stayed green that way.
+- Source: card #5707 (S12 Members, PR #5758 review round 1 M1)
+
 ### 2026-11-07 — A redesign page header shows its board's icon, else its menu line's
 - Lesson: When a redesign page has no board of its own, give its PageHeader the icon of its menu line in `frameNav.ts`; when its board draws a header tile, use that board's icon. `iconSweep.guard.test.ts` reads every PageHeader and fails a mismatch.
 - Why: 17 page headers picked their own icon (Products drew a shop front, Sponsors a trophy, Pop-up status a bell), so the menu and the page it opened showed two pictures for one meaning.
@@ -38,6 +43,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: When a parser sweep checks a rule across files, push every element it cannot resolve (a dynamic title, an unknown name) to a list and assert that list is empty or equals a named allowlist. Back a claim about a board ("the board draws X") with a test that reads the board file.
 - Why: `iconSweep.guard.test.ts` skipped headers with dynamic titles, so 2 of the PR's 19 header fixes could be reverted with every test green, and a comment said a board drew `chart` when it drew a variant.
 - Source: #5739 (PR #5744 review round 1)
+
+### 2026-11-07 — Two page lists drift: derive the second one, and pin an e2e mock gap in CI
+- Lesson: A test that walks every admin redesign page takes its URLs and mock gaps from `WIDTH_HARNESS_ROUTES` (`e2e/width-harness/routes.ts`), as the agent-contract sweep does (`redesign/testing/builtPages.ts`); a vitest pin checks each declared `mockGaps` read still answers 404 from `handleMockApiRequest`, and a gap excuses only that 404.
+- Why: The sweep's own list and the harness's differed on 3 ids within a day, and the sweep's mock fixes left 4 harness gaps stale; the harness runs outside CI, so only its manual run would have failed, 32 times.
+- Source: #5728 (card #5708, review round 2 M1, L1, L4)
 
 ### 2026-11-07 — A framed redesign page never scrolls sideways: check its controls too
 - Lesson: A width check of an admin redesign page must also test that every visible control sits inside the viewport (one in a sideways scroller counts when the scroller does), as `apps/admin/e2e/width-harness/measure.ts` does, and measure only after animations end.
@@ -58,6 +68,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Build a class list with a condition as `[base, cond ? "a b" : null].filter(Boolean).join(" ")`, not `` `base py-3${cond ? "" : "a b"}` ``, and pin the element's class tokens as an exact set (`className.split(/\s+/)`), not with `toContain` on the string.
 - Why: A missing leading space turned the kit DataTable's inside pager into `py-3border-ggc-line border-t`, so every Withdraw, Members and Subscription pager lost its padding and line colour at every width, while a `toContain("border-t")` test stayed green.
 - Source: card #5707 (S11 stacked cards, review round 1 M1)
+
+### 2026-11-07 — `vi.mock` does not reach concurrent `import()` calls from one module: mock a statically imported door
+- Lesson: When code loads a module on demand (`await import("@/lib/mockApiCore")`) and several calls fire together, Vitest 4 hands every call after the first the unmocked file (it tracks the mock on one shared call stack per importer; its own source says it "will not work if user does Promise.all(import(), import())"). Route such loads through one small module that callers import statically (`answerMockApiInProcess` in `lib/inProcessMockApi.ts`), mock that module, and pin with a source scan that nothing else loads the target. A page-render sweep also records every mock answer and fails on a refusal or error, so a page is never judged on its error block.
+- Why: The agent-contract sweep stubbed the session role on `mockApiCore`; page 17's three reads fired together, went out with no role, and the page was swept on "You don't have permission"; 10 other addresses were swept on mock 404s with no one noticing.
+- Source: #5728 (card #5708, review round 1 M1)
+
+### 2026-11-07 — A custom axios adapter must reject what `validateStatus` refuses
+- Lesson: An adapter that answers in-process (the static review build's `firebaseStaticMockAdapter`) applies `config.validateStatus` and throws an `AxiosError` carrying the response, as axios's own `core/settle.js` does.
+- Why: Axios leaves the status check to the adapter; the static adapter returned a mock 404 as data, so pages read `{ message }` as their rows and crashed (`rows.filter is not a function` on Store shops) instead of drawing their error state.
+- Source: #5708 (S19, agent-contract sweep)
 
 ### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
 - Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
@@ -93,6 +113,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Put a suppression comment on or directly above the line it covers, never after it; when you add lines above a raw-hex constant, run `npm run lint:ci` before pushing.
 - Why: `PANEL_TEXTAREA`'s `#757575` passed only because the `#F3C2AE` comment above `PANEL_RETURNED` sat within five lines; one added comment line pushed it out and `lint:design-set` failed.
 - Source: card #5705 (S2)
+
+### 2026-11-07 — A gate must not accept the comment another gate demands on every hit
+- Lesson: When a new lint rule takes a reason comment, accept only its own marker (`dark-ok:` for `check-dark-pairs`), never one that another gate already requires on the same code (`design-ok:`, which the token ratchet asks for on every new raw hex), and make the reason name the value it excuses. Prove it by replaying the gate on the code as it was before the bug was fixed (`git archive <sha>^ <dir>`), reason comments included.
+- Why: The first redesign raw-colour rule took `design-ok:`, so it passed 18 of the 22 raw colours it was built to catch, the 1.7:1 Member hub tile included; its planted fixture had dropped the comment the real tile carried, so the test stayed green.
+- Source: card #5705 (PR #5753 review round 1, M1)
+
+### 2026-11-07 — A reason comment speaks only in its own words: read it from the marker to the end of its comment
+- Lesson: When a gate asks a reason comment to name the value it excuses, read the value only from that comment (after the marker, to the end of the block or `//` run, stopping at any other `*-ok:` marker), never from every comment between the marker and the code, and compare whole values (`#fff` written out is `#ffffff`, not a prefix of `#fff8e1`). Pin it with a fixture that adds a new value under an existing reason with its own `design-ok:` comment naming it.
+- Why: Round 1's dark gate joined every comment from a `dark-ok:` line down to the class, so a new swatch's `design-ok: #EAF0FB` comment, written under the existing `MemberTimeline` reason, excused the 1.7:1 tile; and a substring match let a reason for `#FFF8E1` excuse `text-[#fff]`.
+- Source: card #5705 (PR #5753 review round 2, M1 and L1)
 
 ### 2026-11-07 — Clearing and setting the same error in one press is no change: flush the clear
 - Lesson: When a check run at the press (not a server answer) can find the same problem twice, `setError(null)` then `setError(words)` in one handler batch into no change, so the alert stays the same node and is not read out again. Draw the clear first with `flushSync(() => setError(null))` from `react-dom`, then set the words, and pin it with "the second alert is a new node".
@@ -415,6 +445,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-07 — A write that copies the row back must guard every field it copies, not only the state it checked
+- Lesson: When a reviewed write spreads the row it read (`...stored`) into the lifecycle, its `onlyIfStoredMatches` must also pin what it copies back that decides money: the original status it restores and the amounts and currency (`releaseWriteGuard`, `claimAttachWriteGuard`). Add equality only for a value of the schema's type, because Mongoose casts the filter value and a legacy string amount would never match. Answer the loser by re-running the same row checks on the row as it is now.
+- Why: The open-hold guard covered status, reason and receipt only. A network rejection that landed during the click-proof read kept the row held and set its original to `rejected`; the stale copy wrote `approved` back and the order was payable again.
+- Source: card #5185 (PR #5746 review round 1, M1)
+
+### 2026-11-07 — A check made before a slow read is only a guess; put it in the write
+- Lesson: When a money write checks the row, then does a slow read (a shop read, a lookup), then writes through the conversion lifecycle, pass the check as `onlyIfStoredMatches` so it becomes a clause of the write (legacy update filter; task-v2 in-transaction read plus compare-and-set), and answer the loser from the row as it is now. Prove it with a real-Mongo probe that lines both calls up at the slow read (`release-quarantined-race.mongo.spec.ts`).
+- Why: The conversion table's Release read the click proof between its checks and its write, so two presses both released: two `released: true` answers and two audit rows on the legacy writer, and a `lifecycle_rejected` stamp on a released row on task-v2. A lock on one route misses the other routes that write the same row.
+- Source: card #5185 (#5740 review L4)
+
 ### 2026-11-06 — A new member refusal on a reward writer needs its row code and its key-refusal code
 - Lesson: When a reward credit gains a refusal (a coded 403 from `commitWalletAdjustment` or the single give), also map its code in `notGivenCodeOf` (list rows and later payouts), in `recordRefusedRow`, and in `rewardKeyRefusalCode`, with the contract codes (`ADMIN_V2_REWARD_NOT_GIVEN_CODES`, `..._SCHEDULE_NOT_GIVEN_CODES`, `..._KEY_REFUSAL_CODES`) and the admin's words in the same PR.
 - Why: An unmapped refusal reads as a commit of unknown result, so a list row answers `failed` (send the same key again, forever) and the single give's refused key is never recorded, so a money approver can never release it.
@@ -608,6 +648,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — A spy on `Storage.prototype` does nothing under happy-dom
+- Lesson: To test code with browser storage blocked under happy-dom, replace the global with `Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new DOMException("…", "SecurityError"); } })` (or a `value` whose methods throw) and put the saved descriptor back in `afterEach`; never `vi.spyOn(Storage.prototype, "getItem")`.
+- Why: happy-dom's `localStorage` is a Proxy that binds each method onto the instance, so the prototype spy never runs and the "storage throws" test passed with the unguarded read still in place. Chrome also throws on reading `localStorage` itself, which a method spy cannot reproduce.
+- Source: card #5705 (S5)
+
+### 2026-11-07 — Query by role one role string at a time in happy-dom
+- Lesson: Give Testing Library's `queryAllByRole` a role string, never a function (`(role) => set.has(role)`); loop over the roles you need. Pin any "finds nothing" accessibility check with a planted breach it must find.
+- Why: A function role becomes an invalid CSS selector inside Testing Library; happy-dom rejects it, and the agent-contract check's unnamed-control rule found nothing on 93 pages until a planted unnamed button showed it was blind.
+- Source: #5708 (S19, agent-contract sweep)
 
 ### 2026-11-07 — A second `jest.spyOn` on the same method is the first spy, calls and all
 - Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.

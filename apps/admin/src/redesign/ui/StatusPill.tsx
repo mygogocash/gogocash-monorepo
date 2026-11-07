@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
 import {
   STATUS_TONE_CLASSES,
   STATUS_TONES,
@@ -23,6 +24,8 @@ type Props = (
 ) & {
   /** One caption fact under the pill: a date, "Not paid yet", a reason. */
   sub?: ReactNode;
+  /** A 12px line icon before the words, in the pill's ink (a tick on "Default"). */
+  icon?: FrameIconName;
   /** A 6px dot in the pill's own colour before the words (Withdraw board). */
   dot?: boolean;
   /**
@@ -43,12 +46,12 @@ const PILL =
  * caption line 2px under it. Static: no hover or pressed look.
  */
 export default function StatusPill(props: Props) {
-  const { sub, dot = false, toneClass, slim = false } = props;
+  const { sub, dot = false, icon, toneClass, slim = false } = props;
   const label = props.status ?? props.label;
   const tone = props.status ? STATUS_TONES[props.status] : props.tone;
   const pill = (
     <span
-      className={`${PILL} ${slim ? "px-[7px] py-px" : "px-2 py-0.5"} ${dot ? "gap-1.5" : ""} ${toneClass ?? STATUS_TONE_CLASSES[tone]}`}
+      className={`${PILL} ${slim ? "px-[7px] py-px" : "px-2 py-0.5"} ${dot ? "gap-1.5" : icon ? "gap-1" : ""} ${toneClass ?? STATUS_TONE_CLASSES[tone]}`}
     >
       {dot ? (
         <span
@@ -56,6 +59,7 @@ export default function StatusPill(props: Props) {
           className="rounded-ggc-pill h-1.5 w-1.5 shrink-0 bg-current"
         />
       ) : null}
+      {icon ? <FrameIcon name={icon} size={12} strokeWidth={2.25} /> : null}
       {label}
     </span>
   );

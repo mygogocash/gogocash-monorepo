@@ -17,7 +17,9 @@ export const FRAME_ICON_PATHS = {
     "M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13",
   sliders:
     "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4",
-  chart: "M5 20V11M11 20V5M17 20v-6M3 20h18",
+  // Centred bars (x 5, 12, 19), as the Dashboard board draws it; the menu
+  // line and the page header share it (founder decision, 7 Nov 2026, #5739).
+  chart: "M5 20V11M12 20V5M19 20v-6M3 20h18",
   pulse: "M3 12h4l3-7 4 14 3-7h4",
   flag: "M5 21V4M5 4h11l-2 4 2 4H5",
   swap: "M4 8h13l-3-3M20 16H7l3 3",

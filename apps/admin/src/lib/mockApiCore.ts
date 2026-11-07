@@ -2597,6 +2597,27 @@ function handleMockGET(
     });
   }
 
+  /*
+   * The open read the app's referral card and Referral payouts' rule line use
+   * (`ReferralProgrammeService.getForApp`): the rate the engine pays, its
+   * conversion limit and window, and whether a new sign-up earns a bonus, from
+   * the same numbers the admin page above saves. `copy` is the API's resolved
+   * overrides; the mock does not re-implement the wording rules (see above),
+   * so it answers none, which is the API's answer before any are saved.
+   */
+  if (joined === "point/referral-programme") {
+    return ok({
+      referral_bonus_percent:
+        mockReferralReward.inviter_reward_percent ?? mockReferralBonusPercent(),
+      inviter_max_conversions: mockReferralReward.inviter_max_conversions ?? 10,
+      friend_purchase_window_days:
+        mockReferralReward.friend_purchase_window_days ?? 90,
+      referral_bonus_enabled:
+        mockReferralSwitches.referral_bonus_enabled ?? false,
+      copy: { en: {}, th: {} },
+    });
+  }
+
   if (joined === "admin/banner-home") {
     const market = (searchParams.get("market") ?? "").trim().toUpperCase();
     if (
@@ -2716,6 +2737,58 @@ function handleMockGET(
 
   if (joined === "admin/catalog/shops") {
     return ok(mockCatalogShops);
+  }
+
+  // #3112: each partner's short-list guard (`PartnerListsService.status`), as
+  // the API answers with a good run on record and no list refused: the
+  // minimum is 80% of the last good list, rounded up (`shortListMinimum`), and
+  // there is nothing to accept. Every admin may read it.
+  if (joined === "admin/partner-lists") {
+    return ok({
+      data: [
+        { source: "involve", partner: "Involve", count: 1240 },
+        { source: "optimise", partner: "Optimise", count: 310 },
+      ].map(({ source, partner, count }) => ({
+        source,
+        partner,
+        last_good_count: count,
+        last_good_at: "2026-11-06T19:00:00.000Z",
+        minimum_count: Math.ceil((count * 80) / 100),
+        refused: null,
+        can_accept: false,
+        cannot_accept_reason: "nothing_refused",
+        last_accepted: null,
+      })),
+    });
+  }
+
+  // Every brand, not shops only (#4255, `listAdminBrands`): Store shops' Make
+  // a shop picker, so a brand with no shop link can still be chosen.
+  if (joined === "admin/catalog/brands") {
+    return ok([...mockCatalogShops, ...mockCatalogBrandsWithoutShop]);
+  }
+
+  // A quest's per-task clicks and views (`QuestTaskInsightsService
+  // .getInsights`). The mock records no first-party events, so it answers as
+  // the API does for a quest nobody has opened yet: no task rows, zero totals,
+  // and no click-through rate (no views).
+  if (
+    path.length === 4 &&
+    path[0] === "point" &&
+    path[1] === "quest-tasks" &&
+    path[3] === "insights"
+  ) {
+    return ok({
+      tasks: [],
+      totals: {
+        clicks: 0,
+        clickPeople: 0,
+        clickPeopleAuthed: 0,
+        views: 0,
+        viewPeople: 0,
+        clickThroughRatePct: null,
+      },
+    });
   }
 
   if (joined === "admin/catalog/products") {
@@ -5172,6 +5245,15 @@ const mockCatalogShops: CatalogShop[] = [
     shop_status: "draft",
     shop_visible: false,
     fulfillment_owner: "gogocash",
+  },
+];
+
+/** Brands with no shop link yet: off the shops list, on the brands list. */
+const mockCatalogBrandsWithoutShop: CatalogShop[] = [
+  {
+    _id: "cs3",
+    brand_name: "BookNook TH",
+    brand_slug: "booknook-th",
   },
 ];
 

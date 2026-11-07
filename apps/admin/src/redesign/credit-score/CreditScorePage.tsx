@@ -223,6 +223,11 @@ export default function CreditScorePage() {
         rowKey={(row) => row.userId}
         selectedKey={openMember?.userId ?? null}
         minWidth={900}
+        stacked={{
+          title: (row) => `Score of ${memberTitle(row)}`,
+          facts: ["email", "score", "tier"],
+          action: "view",
+        }}
         pager={{
           page,
           pageSize: CREDIT_PAGE_SIZE,

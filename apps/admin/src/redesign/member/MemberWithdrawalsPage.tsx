@@ -115,7 +115,7 @@ const METHOD_COLUMNS: readonly DataTableColumn<PayoutMethodLine>[] = [
     width: "90px",
     cell: (row) =>
       row.isDefault ? (
-        <StatusPill label="✓ Default" tone="positive" />
+        <StatusPill label="Default" tone="positive" icon="check" />
       ) : (
         <Muted>—</Muted>
       ),
@@ -329,6 +329,11 @@ export default function MemberWithdrawalsPage({
               rows={methods}
               rowKey={(row) => row.id}
               minWidth={860}
+              stacked={{
+                title: (row) => `Payout method ${row.n}`,
+                status: "default",
+                facts: ["bank", "name", "number", "method"],
+              }}
             />
           )}
         </DrillBlock>
@@ -385,6 +390,12 @@ export default function MemberWithdrawalsPage({
               rowKey={(row) => row.id}
               selectedKey={openId}
               minWidth={1220}
+              stacked={{
+                title: (row) => `Withdrawal request ${row.n}`,
+                status: "status",
+                facts: ["wallet", "requested", "net", "date"],
+                action: "action",
+              }}
               pager={{
                 page: current,
                 pageSize,

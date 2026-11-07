@@ -682,8 +682,9 @@ function StackedCard<Row>({
           data-column-key={action.column.key}
           // A component that returns null for a viewer leaves the group empty:
           // hidden, so no screen reader hears an empty "Actions for" group.
+          // An icon-only control (a 32px More) is 44px wide as well (#5758).
           // A select in the group (a row's type box) is lifted to 44px too.
-          className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden [&_a]:min-h-11 [&_button]:min-h-11 [&_select]:min-h-11 [&>*]:flex-auto"
+          className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden [&_a]:min-h-11 [&_a]:min-w-11 [&_button]:min-h-11 [&_button]:min-w-11 [&_select]:min-h-11 [&>*]:flex-auto"
         >
           {action.node}
         </div>

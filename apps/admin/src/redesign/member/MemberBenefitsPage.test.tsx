@@ -11,10 +11,16 @@ import {
 import toast from "react-hot-toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FRAME_ICON_PATHS } from "../frame/frameIcons";
 import MemberBenefitsPage from "./MemberBenefitsPage";
 import { memberLinks } from "./memberLinks";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 import { contrastRatio, drawnColour } from "@/redesign/testing/themeColours";
 
 const api = vi.hoisted(() => ({
@@ -226,11 +232,14 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
     expect(within(card).getByText("Active")).toBeTruthy();
     expect(within(card).getByText("01/10/2026 to 31/10/2026")).toBeTruthy();
     expect(within(card).getByText("500.00 THB")).toBeTruthy();
-    expect(
-      within(card)
-        .getByRole("link", { name: "Open membership admin →" })
-        .getAttribute("href"),
-    ).toBe("/membership");
+    const adminLink = within(card).getByRole("link", {
+      name: "Open membership admin",
+    });
+    expect(adminLink.getAttribute("href")).toBe("/membership");
+    // The forward mark is an icon, not a typed arrow (#5739 I2).
+    expect(adminLink.querySelector("svg path")?.getAttribute("d")).toBe(
+      FRAME_ICON_PATHS.chevronRight,
+    );
     const actions = within(card).getByLabelText("Actions") as HTMLSelectElement;
     expect([...actions.options].map((o) => o.text)).toEqual([
       "Choose…",
@@ -740,5 +749,57 @@ describe("the subscription card prefers the member's active subscription (#5514)
     const card = await benefitCard("Monthly");
     expect(within(card).getByText("Active")).toBeTruthy();
     expect(within(card).queryByText("Cancelled")).toBeNull();
+  });
+});
+
+describe("MemberBenefitsPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("audit > a card per override headed by the change and when, with the reason and admin, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Audit" });
+    expect(screen.queryByRole("table", { name: "Audit" })).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    const card = stackedCard(list, "Override 690 → 700, 02/08/2026 14:10");
+    expect(card.fact("change").textContent).toBe("690 → 700");
+    expect(card.fact("reason").textContent).toBe("Goodwill");
+    expect(card.fact("by").textContent).toContain("nok.s · Approver");
+    expect(card.fact("by").textContent).toContain("admin-7");
+  });
+
+  it("billing history > a purchase and its refund on one day get two titles, each with its status in the head", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    http.get.mockResolvedValue(
+      billingBody([
+        ledgerRow({ id: "satang", price_minor: 4900 }),
+        ledgerRow({ id: "refund", price_minor: -4900 }),
+      ]),
+    );
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Billing history" });
+    expect(screen.queryByRole("table", { name: "Billing history" })).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    const bought = stackedCard(
+      list,
+      "Billing 15/10/2026 gogopass_plus_monthly 49.00 THB Renewal",
+    );
+    const refunded = stackedCard(
+      list,
+      "Billing 15/10/2026 gogopass_plus_monthly -49.00 THB Renewal",
+    );
+    expect(bought.card).not.toBe(refunded.card);
+    expect(bought.status().textContent).toBe("Renewal");
+    expect(bought.fact("amount").textContent).toBe("49.00 THB");
+    expect(refunded.fact("amount").textContent).toBe("-49.00 THB");
+  });
+
+  it("keeps the audit table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Audit" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Audit" })).toBeNull();
   });
 });

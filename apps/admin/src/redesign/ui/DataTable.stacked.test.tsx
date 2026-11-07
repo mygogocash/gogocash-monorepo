@@ -605,10 +605,13 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
       name: "Actions for Shopee TH order 1234567890120001",
     });
     expect(classes(actions)).toEqual(
-      // A select too (the Reason type box, #5707 review round 1, L6).
       expect.arrayContaining([
         "[&_button]:min-h-11",
         "[&_a]:min-h-11",
+        // An icon-only button (a 32px More) is 44px wide too (#5758 L3).
+        "[&_button]:min-w-11",
+        "[&_a]:min-w-11",
+        // A select too (the Reason type box, #5707 review round 1, L6).
         "[&_select]:min-h-11",
       ]),
     );
@@ -845,7 +848,9 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
         "items-center",
         "gap-2",
         "[&_a]:min-h-11",
+        "[&_a]:min-w-11",
         "[&_button]:min-h-11",
+        "[&_button]:min-w-11",
         "[&_select]:min-h-11",
         "[&>*]:flex-auto",
         "empty:hidden",

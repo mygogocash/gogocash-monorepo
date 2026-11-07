@@ -9,10 +9,16 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FRAME_ICON_PATHS } from "../frame/frameIcons";
 import MemberWithdrawalsPage from "./MemberWithdrawalsPage";
 import { memberLinks } from "./memberLinks";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 
 const h = vi.hoisted(() => ({ fetcherPost: vi.fn() }));
 
@@ -134,7 +140,12 @@ describe("MemberWithdrawalsPage as board 5A draws it (owner, 25 Oct 2026)", () =
     const table = await screen.findByRole("table", { name: "Payout methods" });
     expect(within(table).getByText("Kasikorn Bank")).toBeTruthy();
     expect(within(table).getByText("สมชาย ใจดี")).toBeTruthy();
-    expect(within(table).getByText("✓ Default")).toBeTruthy();
+    // The pill's tick is the check icon, not a typed mark (#5739 I2).
+    const pill = within(table).getByText("Default", { selector: "span" });
+    expect(pill.textContent).toBe("Default");
+    expect(pill.querySelector("svg path")?.getAttribute("d")).toBe(
+      FRAME_ICON_PATHS.check,
+    );
     expect(screen.getByText("1 saved")).toBeTruthy();
     // The member's payout form asks for no address (owner, 25 Oct 2026).
     expect(
@@ -188,5 +199,63 @@ describe("MemberWithdrawalsPage as board 5A draws it (owner, 25 Oct 2026)", () =
     );
     expect(within(table).queryByRole("button", { name: "View" })).toBeNull();
     expect(within(table).getByRole("button", { name: "Update" })).toBeTruthy();
+  });
+});
+
+describe("MemberWithdrawalsPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("payout methods > a card per account with both names, and Default in its head", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Payout methods" });
+    expect(screen.queryByRole("table", { name: "Payout methods" })).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    const card = stackedCard(list, "Payout method 1");
+    expect(card.status().textContent).toBe("Default");
+    expect(card.fact("bank").textContent).toContain("Kasikorn Bank");
+    expect(card.fact("name").textContent).toContain("สมชาย ใจดี");
+    expect(
+      within(card.fact("number")).getByRole("button", {
+        name: "Copy account number",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("requests > each card has its status in the head and Update in its action group, which opens the review panel", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", {
+      name: "Withdrawal requests",
+    });
+    expect(
+      screen.queryByRole("table", { name: "Withdrawal requests" }),
+    ).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    const first = stackedCard(list, "Withdrawal request 1");
+    expect(first.status().textContent).toContain("Pending");
+    expect(first.fact("wallet").textContent).toBe("GGC + MCB");
+    expect(first.fact("requested").textContent).toBe("2,300.00 THB");
+    expect(first.fact("net").textContent).toBe("2,280.00 THB");
+    expect(
+      stackedCard(list, "Withdrawal request 2").status().textContent,
+    ).toContain("Approved");
+    fireEvent.click(
+      within(first.actions()).getByRole("button", { name: "Update" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Review withdrawal" }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the tables from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Payout methods" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Payout methods" })).toBeNull();
   });
 });
