@@ -86,7 +86,11 @@ ENV NODE_ENV=production
 # CVE-2026-85091; Alpine v3.24 main carries 1.3.2-r1 (checked against the
 # v3.24 main APKINDEX). Pinned on this same line so the layer that moves it is
 # the one that already runs as root.
-RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r1 zlib=1.3.2-r1
+#
+# musl, musl-utils: node:26.5.1-alpine ships 1.2.6-r2, which Trivy flags HIGH as
+# CVE-2026-107891 in musl-utils; the fix is 1.2.6-r3. Both come from one source
+# package, so they are pinned together on this same line.
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r1 musl=1.2.6-r3 musl-utils=1.2.6-r3 zlib=1.3.2-r1
 
 # Drop npm/npx from the RUNTIME image. Nothing here runs them: the start command
 # is `node -r dist/analytics/tracing.bootstrap.js dist/main` (apps/api/railway.json),

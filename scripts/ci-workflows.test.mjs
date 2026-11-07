@@ -285,6 +285,29 @@ test('api runtime image pins zlib=1.3.2-r1 on the same apk layer (CVE-2026-85091
   );
 });
 
+test('api runtime image pins musl and musl-utils to 1.2.6-r3 on the same apk layer (CVE-2026-107891)', () => {
+  /*
+   * Trivy flagged musl-utils CVE-2026-107891 HIGH on the gogocash-api candidate
+   * (installed 1.2.6-r2, fixed in 1.2.6-r3), which turned the Images lane red.
+   * musl and musl-utils ship from one source package, so both are pinned
+   * together on the same apk line as the zlib pin.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  assert.notEqual(runtimeStart, -1, 'apps/api/Dockerfile must declare a node:alpine runtime stage');
+  const runtime = source.slice(runtimeStart);
+
+  const apkLine = runtime.match(/^RUN apk add --no-cache --upgrade [^\n]*libcrypto3 libssl3[^\n]*$/m);
+  assert.ok(apkLine, 'apps/api/Dockerfile runtime must keep the libcrypto3/libssl3 upgrade on one apk line');
+  for (const pkg of ['musl', 'musl-utils']) {
+    assert.match(
+      apkLine[0],
+      new RegExp(`\\s${pkg}=1\\.2\\.6-r3(\\s|$)`),
+      `apps/api/Dockerfile runtime must pin ${pkg}=1.2.6-r3 on the libcrypto3/libssl3 apk line (CVE-2026-107891)`,
+    );
+  }
+});
+
 test('api runtime image ships no TypeScript compiler (its Go binary carries stdlib CVEs)', () => {
   /*
    * TypeScript 7 is written in Go, so `tsc` is a native binary and Trivy scans
