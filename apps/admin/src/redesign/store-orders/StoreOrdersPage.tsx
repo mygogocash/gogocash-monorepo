@@ -236,6 +236,7 @@ export default function StoreOrdersPage() {
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
+        timeZoneNote
         title="Store orders"
         icon="receipt"
         tile="accent"

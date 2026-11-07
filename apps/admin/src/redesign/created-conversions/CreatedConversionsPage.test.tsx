@@ -116,6 +116,7 @@ describe("CreatedConversionsPage boards", () => {
       await screen.findByRole("heading", { name: "Created conversions" }),
     ).toBeTruthy();
     expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
+    expect(screen.getAllByText("Times in Bangkok time")).toHaveLength(1);
     expect(screen.getByText("Adidas TH - CPS")).toBeTruthy();
     expect(screen.getByText("75.00 THB")).toBeTruthy();
     expect(screen.getByText("84.00 THB")).toBeTruthy();

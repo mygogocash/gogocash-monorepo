@@ -116,6 +116,7 @@ describe("WithdrawPage: overview", () => {
     h.getWithdrawSummary.mockReturnValue(new Promise(() => {}));
     renderPage();
     expect(screen.getByRole("heading", { name: "Withdrawal requests" }));
+    expect(screen.getAllByText("Times in Bangkok time")).toHaveLength(1);
     expect(screen.getByRole("status").textContent).toBe("Loading requests…");
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
   });
@@ -452,7 +453,7 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     expect(classesOf(headers[6])).toContain("text-right");
   });
 
-  it("rows > order line, seconds on the time, a dotted pill, and pay-to with no copy button", async () => {
+  it("rows > order line, no seconds on the time, a dotted pill, and pay-to with no copy button", async () => {
     h.getWithdraws.mockResolvedValue(
       page([{ ...approvedBank, conversion_id: [48211, 48230] }], 38),
     );
@@ -462,7 +463,8 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     expect(
       within(row).getByText("Order: GGC · Conversion IDs: 48211, 48230"),
     ).toBeTruthy();
-    expect(within(row).getByText(/^\d{2}:\d{2}:\d{2}$/)).toBeTruthy();
+    expect(within(row).getByText(/^\d{2}:\d{2}$/)).toBeTruthy();
+    expect(within(row).queryByText(/^\d{2}:\d{2}:\d{2}$/)).toBeNull();
     const pill = within(row).getByText("Approved");
     expect(pill.querySelector("[aria-hidden='true']")).toBeTruthy();
     expect(

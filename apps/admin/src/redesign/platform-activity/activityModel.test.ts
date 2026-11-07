@@ -18,6 +18,7 @@ import {
   bangkokDayKey,
   changeLine,
   changesStatus,
+  eventTimeLabel,
   groupByDay,
   isApprovedWithdrawal,
   memberUserIdFromEvent,
@@ -216,5 +217,32 @@ describe("activityModel", () => {
         action: "transaction.flag",
       }),
     ).toBeNull();
+  });
+});
+
+describe("eventTimeLabel (one date per day header)", () => {
+  it("prints the Bangkok time of day only, never the date, in any viewer zone", () => {
+    const saved = process.env.TZ;
+    try {
+      for (const zone of ["UTC", "Asia/Bangkok", "America/Los_Angeles"]) {
+        process.env.TZ = zone;
+        expect([
+          zone,
+          eventTimeLabel({
+            ...FIXTURE_FEE,
+            occurred_at: "2026-11-01T14:05:09.000Z",
+          }),
+        ]).toEqual([zone, "21:05"]);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.TZ;
+      else process.env.TZ = saved;
+    }
+  });
+
+  it("prints one dash for an unreadable time", () => {
+    expect(eventTimeLabel({ ...FIXTURE_FEE, occurred_at: "not a date" })).toBe(
+      "—",
+    );
   });
 });

@@ -109,13 +109,12 @@ export function bangkokDateTime(value: string | null | undefined): string {
 }
 
 /**
- * "01/11/2026 · 21:00 (Bangkok time)": `bangkokDateTime` with its clock
- * named, since page 7 prints its Updated time on the viewer's own clock.
- * Unreadable input is only the kit's "—", never "— (Bangkok time)".
+ * "01/11/2026 · 21:00": `bangkokDateTime`. The clock is named once, in the
+ * page header's "Times in Bangkok time" note, not after each stamp. Unreadable
+ * input is only the kit's "—".
  */
 export function bangkokStamp(value: string | null | undefined): string {
-  const text = bangkokDateTime(value);
-  return text === EMPTY_VALUE ? text : `${text} (Bangkok time)`;
+  return bangkokDateTime(value);
 }
 
 /** "2026-10" as a count of months, to step through months. */

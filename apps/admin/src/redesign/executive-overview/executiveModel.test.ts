@@ -2918,12 +2918,12 @@ describe("bangkokDateTime", () => {
     expect(bangkokDateTime(undefined)).toBe("—");
   });
 
-  it("names its clock, since page 7 prints the viewer's own: an unreadable time is only the kit's dash", () => {
+  it("prints the Bangkok clock with no suffix (the page header names the zone): an unreadable time is only the kit's dash", () => {
     for (const zone of VIEWER_ZONES) {
       inZone(zone, () => {
         expect([zone, bangkokStamp("2026-11-01T14:00:00.000Z")]).toEqual([
           zone,
-          "01/11/2026 · 21:00 (Bangkok time)",
+          "01/11/2026 · 21:00",
         ]);
       });
     }

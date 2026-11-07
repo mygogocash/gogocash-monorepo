@@ -212,6 +212,7 @@ export default function ExecutiveOverview() {
   return (
     <div className="font-ggc text-ggc-body text-ggc-ink mx-auto flex w-full max-w-[1040px] flex-col gap-6">
       <PageHeader
+        timeZoneNote
         title={EXECUTIVE_OVERVIEW_TITLE}
         icon="grid"
         subtitle={`${PURPOSE}${updated}`}

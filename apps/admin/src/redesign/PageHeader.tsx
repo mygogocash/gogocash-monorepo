@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { TIME_ZONE_NOTE } from "./format";
 import { FrameIcon, type FrameIconName } from "./frame/frameIcons";
 
 export type PageHeaderTab = {
@@ -46,7 +47,18 @@ type Props = {
   /** The page's view tabs; omit for a page without views. */
   tabs?: readonly PageHeaderTab[];
   tabsLabel?: string;
+  /** Adds the one "Times in Bangkok time" line, on a page that shows times. */
+  timeZoneNote?: boolean;
 };
+
+/** The zone note's line, for a header that is not `PageHeader`. */
+export function TimeZoneNote({ className = "" }: { className?: string }) {
+  return (
+    <p className={`text-ggc-caption text-ggc-ink-faint m-0 ${className}`}>
+      {TIME_ZONE_NOTE}
+    </p>
+  );
+}
 
 /**
  * The PageHeader card: a 40px tinted icon tile, the one H1, the dashed Sample
@@ -67,6 +79,7 @@ export default function PageHeader({
   pills,
   tabs,
   tabsLabel,
+  timeZoneNote = false,
 }: Props) {
   const chip = badge ?? (sample ? "Sample data" : undefined);
   const hasTabs = Boolean(tabs && tabs.length > 0);
@@ -101,6 +114,7 @@ export default function PageHeader({
           {subtitle ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0">{subtitle}</p>
           ) : null}
+          {timeZoneNote ? <TimeZoneNote /> : null}
         </div>
         {actions ? (
           <div className="ml-auto flex flex-wrap items-center gap-2">

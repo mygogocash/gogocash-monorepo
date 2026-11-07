@@ -36,4 +36,18 @@ describe("redesign DateTimeCell", () => {
     const { container } = render(<DateTimeCell value="nope" />);
     expect(container.textContent).toBe("—");
   });
+
+  it("given the stack form > then no seconds, as every other list", () => {
+    const at = new Date(2026, 9, 14, 20, 41, 7);
+    const { container } = render(<DateTimeCell value={at} variant="stack" />);
+    expect(container.textContent).toBe("14/10/202620:41");
+  });
+
+  it("given the stack form with seconds asked for > then the time to the second", () => {
+    const at = new Date(2026, 9, 14, 20, 41, 7);
+    const { container } = render(
+      <DateTimeCell value={at} variant="stack" seconds />,
+    );
+    expect(container.textContent).toBe("14/10/202620:41:07");
+  });
 });

@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
+import { TimeZoneNote } from "../PageHeader";
 
 type LeadProps = {
   title: string;
@@ -34,6 +35,7 @@ export function WithdrawLeadHeader({ title, subtitle, sample }: LeadProps) {
         ) : null}
       </div>
       <p className="text-ggc-ink-muted m-0 ml-14">{subtitle}</p>
+      <TimeZoneNote className="ml-14" />
     </div>
   );
 }
@@ -122,6 +124,7 @@ export function WithdrawSubHeader({
           </span>
         ) : null}
       </div>
+      <TimeZoneNote />
       <nav
         aria-label={`${title} views`}
         className="border-ggc-line flex flex-wrap gap-6 border-b"

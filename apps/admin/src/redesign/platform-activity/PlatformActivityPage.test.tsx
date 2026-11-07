@@ -148,6 +148,15 @@ describe("PlatformActivityPage: drawn states", () => {
     expect(screen.getAllByRole("heading", { level: 3 }).length).toBeGreaterThan(
       0,
     );
+    // One zone note in the header; a row carries its time of day only, since
+    // the day header above it already names the date.
+    expect(screen.getAllByText("Times in Bangkok time")).toHaveLength(1);
+    const rows = screen.getAllByRole("button", { name: /^Open / });
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.textContent).not.toMatch(/\d{2}\/\d{2}\/\d{4}/);
+      expect(row.textContent).toMatch(/\d{2}:\d{2}/);
+    }
   });
 
   it("1B One change opened", async () => {

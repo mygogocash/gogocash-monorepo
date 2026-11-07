@@ -172,6 +172,7 @@ export default function PlatformActivityPage() {
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
+        timeZoneNote
         title="Platform activity"
         icon="pulse"
         tile="accent"

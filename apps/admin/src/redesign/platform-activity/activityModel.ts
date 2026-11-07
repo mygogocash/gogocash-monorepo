@@ -9,7 +9,7 @@ import type {
   AdminV2ActivityValue,
 } from "@gogocash/contracts";
 
-import { EMPTY_VALUE, formatDateTimeLine } from "../format";
+import { EMPTY_VALUE, formatBangkokTime } from "../format";
 
 export type ActivityArea =
   | "Money"
@@ -313,8 +313,9 @@ export function eventSentence(event: AdminV2ActivityEvent): string {
   return event.summary?.trim() || actionLabel(event.action);
 }
 
+/** `21:05` on the Bangkok clock: the day header above the row has the date. */
 export function eventTimeLabel(event: AdminV2ActivityEvent): string {
-  return formatDateTimeLine(event.occurred_at);
+  return formatBangkokTime(event.occurred_at);
 }
 
 export function isReadEvent(event: AdminV2ActivityEvent): boolean {

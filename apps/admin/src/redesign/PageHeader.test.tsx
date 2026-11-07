@@ -127,4 +127,18 @@ describe("redesign page header", () => {
     const titleRow = screen.getByRole("heading", { level: 1 }).parentElement;
     expect(titleRow?.textContent).toBe("Shopee THLiveSample data");
   });
+
+  it("given timeZoneNote > then one 'Times in Bangkok time' line, and none without it", () => {
+    const { rerender } = render(
+      <PageHeader
+        title="Withdraw"
+        icon="wallet"
+        subtitle="Rule"
+        timeZoneNote
+      />,
+    );
+    expect(screen.getAllByText("Times in Bangkok time")).toHaveLength(1);
+    rerender(<PageHeader title="Withdraw" icon="wallet" subtitle="Rule" />);
+    expect(screen.queryByText("Times in Bangkok time")).toBeNull();
+  });
 });

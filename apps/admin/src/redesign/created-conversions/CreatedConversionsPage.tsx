@@ -181,6 +181,7 @@ export default function CreatedConversionsPage() {
   return (
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
       <PageHeader
+        timeZoneNote
         title="Created conversions"
         icon="plus"
         subtitle="Look up a conversion an admin added by hand, or an old quest reward paid as a conversion, and see why it was added. Read only — adding by hand is switched off."

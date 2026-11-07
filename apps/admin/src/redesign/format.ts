@@ -16,6 +16,12 @@ import { formatDate, formatTime, type DateInput } from "@/lib/dateFormat";
 
 export const EMPTY_VALUE = "—";
 
+/**
+ * The one zone note a page header carries where the page shows times
+ * (`PageHeader`'s `timeZoneNote`). No row repeats it.
+ */
+export const TIME_ZONE_NOTE = "Times in Bangkok time";
+
 export type DateTimeParts = { date: string; time: string };
 
 /**
@@ -35,6 +41,30 @@ export function formatDateTimeParts(
 export function formatDateTimeLine(value: DateInput): string {
   const { date, time } = formatDateTimeParts(value);
   return time ? `${date} · ${time}` : date;
+}
+
+const BANGKOK_CLOCK = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Bangkok",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+/**
+ * `21:05`: the time of day on the Bangkok clock, whatever the viewer's zone,
+ * for a row under a Bangkok day header (Platform activity). Unreadable input
+ * is one "—".
+ */
+export function formatBangkokTime(value: DateInput): string {
+  if (value === null || value === undefined || value === "") return EMPTY_VALUE;
+  const at = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(at.getTime())) return EMPTY_VALUE;
+  const parts = BANGKOK_CLOCK.formatToParts(at);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  // Some engines print midnight as "24" with hour12 off.
+  const hour = get("hour") === "24" ? "00" : get("hour");
+  return `${hour}:${get("minute")}`;
 }
 
 const NUMERIC_STRING = /^(-?)(\d+)(?:\.(\d+))?$/;
