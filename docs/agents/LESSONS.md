@@ -44,6 +44,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: The browser drops focus to the body when the focused element leaves the page; a press handler cannot fix it, since the page removes the part later, may replace it (a toast that moves region remounts), or may remove it from its own code. Every button in the error kit's toasts and the Toast card's Close message did this (#5720 review round 3, M1).
 - Source: #5710 (E1, review round 3 M1 on #5720)
 
+### 2026-11-07 — A redesign page header shows its board's icon, else its menu line's
+- Lesson: When a redesign page has no board of its own, give its PageHeader the icon of its menu line in `frameNav.ts`; when its board draws a header tile, use that board's icon. `iconSweep.guard.test.ts` reads every PageHeader and fails a mismatch.
+- Why: 17 page headers picked their own icon (Products drew a shop front, Sponsors a trophy, Pop-up status a bell), so the menu and the page it opened showed two pictures for one meaning.
+- Source: #5739
+
+### 2026-11-07 — A source sweep must list what it cannot read, never skip it
+- Lesson: When a parser sweep checks a rule across files, push every element it cannot resolve (a dynamic title, an unknown name) to a list and assert that list is empty or equals a named allowlist. Back a claim about a board ("the board draws X") with a test that reads the board file.
+- Why: `iconSweep.guard.test.ts` skipped headers with dynamic titles, so 2 of the PR's 19 header fixes could be reverted with every test green, and a comment said a board drew `chart` when it drew a variant.
+- Source: #5739 (PR #5744 review round 1)
+
 ### 2026-11-07 — A framed redesign page never scrolls sideways: check its controls too
 - Lesson: A width check of an admin redesign page must also test that every visible control sits inside the viewport (one in a sideways scroller counts when the scroller does), as `apps/admin/e2e/width-harness/measure.ts` does, and measure only after animations end.
 - Why: The frame's `main` is `overflow-clip`, so a block wider than the column is cut off while `scrollWidth - innerWidth` stays 0; and the DetailPanel slides in, so a panel measured mid-slide reads 300px off-screen at 1280.
@@ -53,6 +63,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Before a browser check measures a page on the mock admin, assert the HTTP status, that the browser stayed on that path, and the page's `h1`. Also fail on any `/api/mock/*` response of 400 or more that the route does not declare (`page.on("response")`), as `apps/admin/e2e/width-harness/width-harness.spec.ts` does.
 - Why: The first width harness passed a 404 typo URL and seven pages that drew "Mock endpoint not found" where their data should be. Searching the page text for that message found 7 pages. The response listener found 11, because a read made by a side panel, or one whose error is never shown, does not print the message.
 - Source: card #5705 (S8), review round 1 of PR #5741
+
+### 2026-11-07 — A responsive mode swap keeps focus only on nodes that keep their slot
+- Lesson: When a component draws two layouts from JS (cards below 768px, a table above), render one root with the same child slots in both branches (`{cards ? <ul/> : <Table/>}{cards && inside ? <Pager/> : null}{below ? <Pager/> : null}`) so a shared part such as the pager keeps its node, and record a focus spot (row, column, control index, or pager control) for every part that changes parent. Test each focusable part across the line in both directions, asserting the same element or the same named control, never only "not body".
+- Why: Two early returns put the pager below at child 2 in one branch and child 1 in the other, so React remounted it and a focused Next dropped to `<body>` on a phone rotation; the focus tests covered only rows, and a cell with Approve and Reject restored to the first control.
+- Source: card #5707 (S11 stacked cards, review round 2 M1 and L1)
+
+### 2026-11-07 — Join conditional class names; never glue them onto a template literal
+- Lesson: Build a class list with a condition as `[base, cond ? "a b" : null].filter(Boolean).join(" ")`, not `` `base py-3${cond ? "" : "a b"}` ``, and pin the element's class tokens as an exact set (`className.split(/\s+/)`), not with `toContain` on the string.
+- Why: A missing leading space turned the kit DataTable's inside pager into `py-3border-ggc-line border-t`, so every Withdraw, Members and Subscription pager lost its padding and line colour at every width, while a `toContain("border-t")` test stayed green.
+- Source: card #5707 (S11 stacked cards, review round 1 M1)
 
 ### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
 - Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
@@ -400,6 +420,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-06 — A new member refusal on a reward writer needs its row code and its key-refusal code
+- Lesson: When a reward credit gains a refusal (a coded 403 from `commitWalletAdjustment` or the single give), also map its code in `notGivenCodeOf` (list rows and later payouts), in `recordRefusedRow`, and in `rewardKeyRefusalCode`, with the contract codes (`ADMIN_V2_REWARD_NOT_GIVEN_CODES`, `..._SCHEDULE_NOT_GIVEN_CODES`, `..._KEY_REFUSAL_CODES`) and the admin's words in the same PR.
+- Why: An unmapped refusal reads as a commit of unknown result, so a list row answers `failed` (send the same key again, forever) and the single give's refused key is never recorded, so a money approver can never release it.
+- Source: #5376
+
 ### 2026-11-07 — A refusal that comes from a read, not from the row, lives in the stored preview
 - Lesson: When Release depends on something the server read at preview time (the held click proof) and not on a field of the row, put the refusal in the stored preview's summary and make the decide refuse what its preview did not offer (`previewedReleaseRefusal`). Run that read on every preview: never let a client flag such as `include_review` decide whether the gate runs.
 - Why: The decide cannot rebuild a failed read from the row, so without the stored refusal it releases on proof nobody saw; and a gate that runs only when the client asks for the facts is skipped by any caller that leaves the flag out (the classic Held panel).
@@ -507,6 +532,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-06 — Count a granular web route from Metro's async-import lists
+- Lesson: With Expo granular chunking, a route's first load is the `index.html` scripts plus every chunk in the `"paths":{"<module id>":[...]}` list that loads the route and each layout above it (the list names the module's own chunk first); stop with an error when a granular route or layout chunk has no list.
+- Why: Counting only the chunks whose source map names the route or a layout missed the 130 to 150 `__shared` chunks each route loads, so Home read 318 KB instead of about 1,570 KB and five web budgets had about 1.4 MB of headroom.
+- Source: #3359 review round 2 (H2), after #5668 (`scripts/perf-budgets.mjs`)
+
+### 2026-11-06 — Key a per-push diff workflow on the commit, and fail closed on an empty filter
+- Lesson: A workflow that path-filters each push against its own pre-push commit must use `concurrency: group: <name>-${{ github.head_ref || github.sha }}`, and the step that reads `dorny/paths-filter` outputs must exit 1 when an output is neither `true` nor `false`.
+- Why: Keyed on `github.ref` with `cancel-in-progress`, a newer preview push cancelled the older push's run and measured only its own diff, so the older change went unmeasured; and `${WEB_CHANGED:-false}` turned a renamed filter step into skipped builds that looked green.
+- Source: #3359 review round 1 (`.depot/workflows/perf-budgets.yml`)
+
+### 2026-11-06 — Read Metro web source maps through their sections
+- Lesson: To find which customer web chunk holds a file, read `sources` inside each `sections[].map` of the `.js.map` (Metro writes indexed maps), and size bundles only after removing the `//# sourceMappingURL` and `//# debugId` lines a source-map export adds.
+- Why: A top-level `sources` lookup finds nothing in a Metro map, so every route looked absent; sizing with the comment lines left in overcounts every file against a production build.
+- Source: #3359 (`scripts/perf-budgets.mjs`)
+
 ### 2026-11-06 — Run a whole-tree test suite after the parallel run, not inside it
 - Lesson: When a `node --test` file scans whole trees in child processes, chain it after the shared run (`node --test <others> && node --test <heavy>`) and test the CLI on fixture repos, not the real tree; a ratchet that a rewrite command can grow needs that command to refuse growth over the previous baseline (and a ceiling only a reviewed change can raise), or the first fix leaves a gap the next rewrite fills with new findings and a green check.
 - Why: Adding the token audit's suite to the delivery job's parallel run starved `mongo-r2-backup.test.mjs`, whose child has a 3 s budget, on the 4-vCPU runner, and the CI gate went red on a PR that never touched backups. In round 2 a baseline fixed from 3 to 1 under a ceiling of 194 took 5 new literals through `--write-baseline` with exit 0.
@@ -578,6 +618,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.
 - Why: `jest.spyOn` on a method that is already a spy returns that spy, so earlier calls count. The real-Mongo release spec read "2 calls" for a release that made none, and only failed because the count was exact.
 - Source: card #5185 (conversion-table Release)
+
+### 2026-11-07 — happy-dom's matchMedia never reports a window that narrows from a desktop
+- Lesson: To test a component that follows `window.matchMedia(...)` across a resize, stub `matchMedia` with a strict fake that keeps its own width, answers only the query the component uses and notifies listeners whose answer changed (`DataTable.stacked.test.tsx`), instead of `window.happyDOM.setViewport`.
+- Why: happy-dom 21's `MediaQueryList` starts each change listener from "no match" whatever the width, so a listener added while wide never hears the window narrow; desktop-to-phone tests fail on code that works in every browser, and phone-to-desktop tests pass by accident.
+- Source: card #5707 (S11, the DataTable's stacked cards)
 
 ### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
 - Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.
