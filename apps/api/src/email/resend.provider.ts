@@ -12,22 +12,45 @@ export const RESEND_CLIENT = 'RESEND_CLIENT';
 /** Minimal surface EmailService depends on — the wrapper we own and mock. */
 export interface ResendLike {
   emails: {
-    send: (payload: {
-      from: string;
-      to: string | string[];
-      subject: string;
-      html?: string;
-      text?: string;
-      attachments?: Array<{
-        filename: string;
-        content: Buffer | string;
-        contentType?: string;
-      }>;
-      /** #5724 slice 3.1: event and category, echoed back on webhook events. */
-      tags?: Array<{ name: string; value: string }>;
-    }) => Promise<{
+    send: (
+      payload: {
+        from: string;
+        to: string | string[];
+        subject: string;
+        html?: string;
+        text?: string;
+        attachments?: Array<{
+          filename: string;
+          content: Buffer | string;
+          contentType?: string;
+        }>;
+        /** #5724 slice 3.1: event and category, echoed back on webhook events. */
+        tags?: Array<{ name: string; value: string }>;
+      },
+      /**
+       * #5722 slice 1.3: sent as the `Idempotency-Key` header. Resend keeps a
+       * key for 24 hours and answers a repeat with the first result instead
+       * of sending again, so a retry after a lost answer cannot email twice.
+       *
+       * `signal` (#5722 review round 1) aborts the request at the attempt's
+       * time limit. The SDK hands it to `fetch` and reports the abort as
+       * `application_error` with a null status, like any lost answer.
+       */
+      options?: { idempotencyKey?: string; signal?: AbortSignal },
+    ) => Promise<{
       data: { id: string } | null;
-      error: { message: string } | null;
+      /**
+       * The SDK's error: the HTTP status (null when no answer came back) and
+       * Resend's error name, such as `rate_limit_exceeded`. The message can
+       * repeat the recipient, so it is never logged.
+       */
+      error: {
+        message: string;
+        statusCode?: number | null;
+        name?: string;
+      } | null;
+      /** Response headers, lower-cased (`retry-after`); null without an answer. */
+      headers?: Record<string, string> | null;
     }>;
   };
   /**
@@ -59,7 +82,13 @@ const createUnavailableResendClient = (logger: Logger): ResendLike => ({
       );
       return {
         data: null,
-        error: { message: 'Transactional email provider is not configured' },
+        // Named like the SDK's own missing-key error, so the send records
+        // `not_configured` and does not retry (#5722 slice 1.3).
+        error: {
+          message: 'Transactional email provider is not configured',
+          statusCode: null,
+          name: 'missing_api_key',
+        },
       };
     },
   },
