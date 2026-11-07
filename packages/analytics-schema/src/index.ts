@@ -1531,6 +1531,27 @@ export interface RewardedAdOutcomeProps extends RewardedAdFunnelProps {
   outcome: RewardedAdOutcome;
 }
 
+/**
+ * The iOS App Tracking Transparency status (#4009). expo-tracking-transparency
+ * reports iOS "restricted" as `denied`, so the two cannot be told apart.
+ */
+export const REWARDED_AD_TRACKING_STATUSES = ["granted", "denied", "undetermined"] as const;
+export type RewardedAdTrackingStatus = (typeof REWARDED_AD_TRACKING_STATUSES)[number];
+
+/**
+ * Sent on iOS when a Watch tap starts the ads SDK (once per app session), with
+ * the tracking status before the Watch-time ask and after it
+ * (apps/app/src/ads/rewardedAdClient.ios.ts). A `status_before` other than
+ * `undetermined` means the member had already answered, usually at the launch
+ * ask, so no prompt showed and both are equal. Every ad request stays
+ * non-personalised, so this only measures the opt-in rate. Statuses only:
+ * never the advertising ID.
+ */
+export interface RewardedAdTrackingAnswerProps {
+  status_before: RewardedAdTrackingStatus;
+  status_after: RewardedAdTrackingStatus;
+}
+
 // -----------------------------------------------------------------------------
 // EVENT DICTIONARY MAP
 // -----------------------------------------------------------------------------
@@ -1726,6 +1747,8 @@ export interface EventPayloadMap {
   rewarded_ad_loaded: RewardedAdLoadedProps;
   rewarded_ad_finished: RewardedAdFinishedProps;
   rewarded_ad_outcome: RewardedAdOutcomeProps;
+  // iOS tracking (ATT) answer at the Watch tap that starts the ads SDK
+  rewarded_ad_tracking_answer: RewardedAdTrackingAnswerProps;
 }
 
 export type EventName = keyof EventPayloadMap;
@@ -1935,6 +1958,7 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   rewarded_ad_loaded: ["PH"],
   rewarded_ad_finished: ["PH"],
   rewarded_ad_outcome: ["PH"],
+  rewarded_ad_tracking_answer: ["PH"],
 };
 
 // -----------------------------------------------------------------------------

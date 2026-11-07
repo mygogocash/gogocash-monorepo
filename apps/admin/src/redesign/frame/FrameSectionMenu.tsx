@@ -9,15 +9,10 @@ type Props = {
   section: FrameNavSection;
   /** Path of the menu item for the page that is open, if it is in this section. */
   currentPath: string | null;
-  onNavigate?: () => void;
 };
 
 /** One section's grouped page list, beside the rail. */
-export default function FrameSectionMenu({
-  section,
-  currentPath,
-  onNavigate,
-}: Props) {
+export default function FrameSectionMenu({ section, currentPath }: Props) {
   return (
     <nav
       aria-label={`${section.label} pages`}
@@ -39,7 +34,6 @@ export default function FrameSectionMenu({
               <Link
                 key={item.path}
                 href={item.path}
-                onClick={onNavigate}
                 aria-current={current ? "page" : undefined}
                 className={`rounded-ggc-md text-ggc-body focus-visible:outline-ggc-accent flex items-center gap-2.5 px-2 py-[7px] focus-visible:outline-2 focus-visible:outline-offset-2 ${
                   current

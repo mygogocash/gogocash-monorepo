@@ -48,6 +48,10 @@ export type HeldReason =
 /**
  * Why Release is not offered, in the order the server's reviewed release
  * checks. `fx_pending`: the row is still waiting for an exchange rate.
+ * `click_proof_unread` (#5185, founder decision 7 Nov 2026), checked after
+ * the others and sent by the preview only: the server could not read the
+ * row's click proof this time, so Release stays off until a new preview
+ * reads it; the decide refuses a Release on that preview with the same code.
  */
 export type HeldReleaseRefusal =
   | "already_released"
@@ -58,12 +62,15 @@ export type HeldReleaseRefusal =
   | "original_status_not_releasable"
   | "integrity_hold"
   | "programme_hold"
-  | "refused_earlier";
+  | "refused_earlier"
+  | "click_proof_unread";
 
 /**
  * #5185: board 1B's click proof for a held row, sent only on request
- * (`include_review`). Both counts take the member's clicks from `window_days`
- * (30) before the order up to the order: on this shop (the member's links the
+ * (`include_review`). Both counts take the member's clicks in the
+ * `window_days` (30) up to the earlier of the order time and the row's first
+ * ingest (`held_since`), so a late Involve time cannot count taps made after
+ * the order reached us: on this shop (the member's links the
  * hold itself accepts for the order: its network, merchant and offer, and an
  * Involve card's relinked identity) and on every other link of the member. A
  * count is null when the order date cannot be read. `first_link_at` is the
@@ -105,7 +112,11 @@ export type HeldConversionRow = {
   /** #5185: the order's network; null means Involve, the schema's default. */
   source?: string | null;
   evidence: EvidenceBucket;
-  /** #5185, only with `include_review`: null when the row names no member. */
+  /**
+   * #5185, only with `include_review`: null when the row names no member
+   * (`user_id` null too), or when the server could not read the member's
+   * shop this time (`user_id` set; the list and the preview still answer).
+   */
   click_proof?: HeldClickProof | null;
   open_hold: boolean;
   original_conversion_status: string | null;

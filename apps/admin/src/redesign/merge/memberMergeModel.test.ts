@@ -2,8 +2,11 @@ import {
   ADMIN_V2_MEMBER_MERGE_BOTH_PASS_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_ENTITLEMENT_ID,
   ADMIN_V2_MEMBER_MERGE_FACTS,
+  ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
   ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
   adminV2MemberMergeFrozenMessage,
   type AdminV2MemberMergeAccount,
   type AdminV2MemberMergeGoGoPass,
@@ -29,7 +32,10 @@ import {
   pictureTypeOf,
   __resetSessionMergeIdsForTest,
   forgetSessionMergeId,
+  markMergeAnswered,
   markMergeSent,
+  mergeRefusalSettlesEarlierSend,
+  mergeReplayWithheld,
   sessionMergeId,
   toMergeRequest,
   unansweredMergeKept,
@@ -701,3 +707,136 @@ describe("mergeDoneView > board 10D, what the 201 says moved", () => {
     );
   });
 });
+
+describe("mergeReplayWithheld > the replay's coded 403: the merge went through (review L1 on #5671)", () => {
+  const coded = (status: number, code: unknown) => ({
+    status,
+    data: {
+      statusCode: status,
+      code,
+      message: ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
+    },
+  });
+
+  it("true for a 403 that carries the replay code, as the admin client rejects it", () => {
+    expect(
+      mergeReplayWithheld(
+        coded(403, ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE),
+      ),
+    ).toBe(true);
+  });
+
+  it("true for a raw axios error that carries it on response", () => {
+    expect(
+      mergeReplayWithheld({
+        message: "Request failed with status code 403",
+        response: coded(403, ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE),
+      }),
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "a plain 403 (a new merge outside the markets)",
+      {
+        status: 403,
+        data: {
+          statusCode: 403,
+          message: "This record is outside your assigned markets.",
+        },
+      },
+    ],
+    [
+      "the head-office-only 403",
+      coded(403, ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE),
+    ],
+    [
+      "the code on another status",
+      coded(409, ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE),
+    ],
+    ["a 403 with no body", { status: 403 }],
+    ["a network error", new Error("Couldn't reach the server.")],
+    ["nothing", null],
+  ])("false for %s", (_label, error) => {
+    expect(mergeReplayWithheld(error)).toBe(false);
+  });
+});
+
+describe("markMergeAnswered > the pair is answered and its id stays (review L1 on #5671)", () => {
+  afterEach(() => {
+    __resetSessionMergeIdsForTest();
+    vi.restoreAllMocks();
+  });
+
+  it("drops the no-answer mark for that side only, and keeps its mergeId", () => {
+    vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(
+      "aaaaaaaa-0000-4000-8000-000000000001",
+    );
+    const id = sessionMergeId("u1", "u4");
+    markMergeSent("u1", "u4");
+    // The other side's answer says nothing about this one.
+    markMergeAnswered("u4", "u1");
+    expect(unansweredMergeKept("u1", "u4")).toBe("u1");
+    markMergeAnswered("u1", "u4");
+    expect(unansweredMergeKept("u1", "u4")).toBeNull();
+    expect(sessionMergeId("u1", "u4")).toBe(id);
+  });
+});
+
+describe("mergeRefusalSettlesEarlierSend > only a refusal after the mergeId lookup settles an earlier send (review L2 on #5694)", () => {
+  const answer = (status: number, code?: string) => ({
+    status,
+    data: {
+      statusCode: status,
+      message: "Refused.",
+      ...(code === undefined ? {} : { code }),
+    },
+  });
+
+  it.each([
+    ["a 404 (an account not found)", answer(404)],
+    ["a 409 (a block, or the id used for another pair)", answer(409)],
+    [
+      "the head-office-only 403 (checked on the locked rows)",
+      answer(403, ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE),
+    ],
+    [
+      "a 409 as a raw axios error",
+      { message: "Request failed", response: answer(409) },
+    ],
+    [
+      "the head-office-only 403 as a raw axios error",
+      {
+        message: "Request failed",
+        response: answer(403, ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE),
+      },
+    ],
+  ])(
+    "true for %s: the lookup ran and found no finished merge",
+    (_label, error) => {
+      expect(mergeRefusalSettlesEarlierSend(error)).toBe(true);
+    },
+  );
+
+  it.each([
+    [
+      "the switch off (a plain 403)",
+      refusalOf(403, ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE),
+    ],
+    ["the role removed (a plain 403)", answer(403)],
+    ["a 400 (the body, or the same account twice)", answer(400)],
+    ["a 413 (the body too large, or pictures while switched off)", answer(413)],
+    [
+      "the head-office-only code on another status",
+      answer(400, ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE),
+    ],
+    ["a 403 with no body", { status: 403 }],
+    ["nothing", null],
+  ])("false for %s: it may answer before the lookup", (_label, error) => {
+    expect(mergeRefusalSettlesEarlierSend(error)).toBe(false);
+  });
+});
+
+function refusalOf(status: number, message: string) {
+  return { status, data: { statusCode: status, message } };
+}

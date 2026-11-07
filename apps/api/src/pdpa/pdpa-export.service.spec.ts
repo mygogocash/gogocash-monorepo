@@ -229,6 +229,11 @@ describe('PdpaExportService', () => {
       }),
     );
     expect(sendEmail.mock.calls[0][0].attachments).toBeUndefined();
+    // #5724 slice 3.1: every send is tagged.
+    expect(sendEmail.mock.calls[0][0].tags).toEqual({
+      event: 'pdpa.data_export',
+      category: 'privacy',
+    });
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         delivery: 'link',

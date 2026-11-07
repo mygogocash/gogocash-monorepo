@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
@@ -67,27 +67,110 @@ const KEPT_LINES_DELAY_MS = 100;
 /** The kept settled lines' region, named for a screen reader. */
 const KEPT_LINES_LABEL = "Answers that came while you were away";
 
+/** The region a settled answer's line goes into while the page shows. */
+const ANSWERS_LABEL = "Answers to your decisions";
+
+/** The region the line about a read that closed the open panel goes into. */
+const LEFT_LABEL = "Changes to the open claim";
+
 /** The page's line about a decision: settled (green) or refused or failed (red words). */
 type Said = {
   /** The claim answered. */
   id: string;
   text: string;
   refused: boolean;
-  /** Off when another claim's panel was open: the answer leaves its focus there. */
+  /**
+   * Decided as the answer lands. On: the line takes focus and is read by that
+   * alone, so a settled line stays out of the polite region (in it, a screen
+   * reader could read it twice). Off: focus stays where it is, and the region
+   * reads a settled line.
+   */
+  focus: boolean;
+  n: number;
+};
+
+/** The line that says a list read closed the open panel. */
+type Left = {
+  text: string;
+  /** Decided as the panel closes, as for {@link Said}. */
   focus: boolean;
   n: number;
 };
 
 /**
- * An answer's line takes focus only from the page body, or from its own
- * claim's Review or View button: closing the claim's panel hands focus back
- * there, and a settled answer can take that row off the list. Focus the admin
- * moved anywhere else, such as another claim's row, stays there (#5226).
+ * Marks the page's own answer lines, the ones it moves focus to. Focus on one
+ * is where the page put it, not where the admin moved it, and the next answer
+ * may replace that line in the same update (#5226 review round 2).
  */
-function focusIsFree(claimId: string): boolean {
+const ANSWER_LINE = { "data-answer-line": "" } as const;
+
+/**
+ * Marks the box around this page's own claim panel. Focus in it leaves with
+ * the panel; focus in any other dialog, such as the frame's Admin menu
+ * drawer, is focus the admin moved (#5226 review round 3).
+ */
+const CLAIM_PANEL = { "data-claim-panel": "" } as const;
+
+/**
+ * Whether the page has lost focus: it is on nothing, on the page body (where
+ * a control the last update removed leaves it), or on a control that update
+ * turned off, such as the pager's Previous or Next. Chromium moves focus from
+ * a control that turns off to the page body only at its next rendering
+ * update, so right after the commit it is still on that control (#5226
+ * review round 3).
+ */
+function focusIsLost(): boolean {
   const active = document.activeElement;
   if (active === null || active === document.body) return true;
-  return active instanceof HTMLElement && active.dataset.claimId === claimId;
+  return active.matches(":disabled");
+}
+
+/**
+ * An answer's line takes focus only from the page body, from one of the
+ * page's own answer lines, or from any control in its own claim's row (the
+ * Review or View button, the Copy user ID buttons): closing the claim's panel
+ * hands focus back to the row, and a settled answer can take that row off the
+ * list. Focus the admin moved anywhere else, such as another claim's row,
+ * stays there (#5226).
+ *
+ * Read as the answer lands, before the update that shows it: focus on a line
+ * that update replaces must count as free, or it falls to the page body.
+ */
+function focusIsFree(claimId: string): boolean {
+  if (focusIsLost()) return true;
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return false;
+  if (active.dataset.answerLine !== undefined) return true;
+  return rowClaimId(active) === claimId;
+}
+
+/**
+ * The claim of the list row that holds `active`, read from the row's Review
+ * or View button, or null when `active` is in no claim's row.
+ */
+function rowClaimId(active: Element): string | null {
+  const row = active.closest('[role="row"]');
+  const button = row?.querySelector<HTMLElement>("[data-claim-id]");
+  return button?.dataset.claimId ?? null;
+}
+
+/**
+ * Whether focus leaves with a panel a list read closes: it is in this page's
+ * panel, nowhere, or in a row the same read takes off the list, the closed
+ * claim's own row included. The claim's own button left the list with it, so
+ * focus has no opener to go back to, and the line about the close takes it.
+ * Focus the admin moved anywhere the read keeps, another dialog included,
+ * stays there. Read only as the read closes the panel, before the update that
+ * removes those rows, which never happens on the server: no panel is open
+ * there. The same update can take away more than these, such as the whole
+ * table when the tab empties, so the page checks again after it.
+ */
+function focusLeavesWithPanel(rows: readonly ReferralClaim[]): boolean {
+  const active = document.activeElement;
+  if (active === null || focusIsLost()) return true;
+  if (active.closest("[data-claim-panel]") !== null) return true;
+  const rowId = rowClaimId(active);
+  return rowId !== null && !rows.some((row) => row.id === rowId);
 }
 
 /**
@@ -123,34 +206,60 @@ export default function InviteClaimsPage() {
   // store kept per query client, so opening, closing or a remount of the
   // page never clears them; a newer answer for the claim replaces its hold.
   const held = useHeldClaims(queryClient);
-  const [unsureFocus, setUnsureFocus] = useState<{
+  // The latest no-clear-answer line for a claim whose panel was not open.
+  const [unsure, setUnsure] = useState<{
     id: string;
+    /** Decided as the answer lands, as for {@link Said}. */
+    focus: boolean;
     n: number;
   } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const alertRef = useRef<HTMLParagraphElement>(null);
   const unsureRef = useRef<HTMLParagraphElement>(null);
-  // The line that says a list read closed the open panel.
-  const [left, setLeft] = useState<{ text: string; n: number } | null>(null);
+  const [left, setLeft] = useState<Left | null>(null);
   const leftRef = useRef<HTMLParagraphElement>(null);
+
+  // Where a line goes is decided as its answer or read lands, before the
+  // update that shows it, so a line that takes focus never passes through
+  // its polite region. That update can also take away the control focus was
+  // on, beyond what the decision foresaw: the whole table and its pager when
+  // the tab empties, or a pager button it turns off. So each decision is
+  // checked again once the update is on the page, before paint: a line that
+  // was to take no focus takes it when focus was lost, moving from its region
+  // to its focus slot, so it is still read once (#5226 review round 3).
+  useLayoutEffect(() => {
+    if (said && !said.focus && focusIsLost()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- focus is only known lost once the update is on the page
+      setSaid({ ...said, focus: true });
+    }
+  }, [said]);
+  useLayoutEffect(() => {
+    if (left && !left.focus && focusIsLost()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- focus is only known lost once the update is on the page
+      setLeft({ ...left, focus: true });
+    }
+  }, [left]);
 
   // A settled decision closes the panel and its row may leave the list, so
   // focus goes to the message instead, which also reads it out. An answer
   // for another claim leaves an open panel's focus where it is, and one that
-  // lands after its panel closed leaves focus the admin moved.
+  // lands after its panel closed leaves focus the admin moved (decided in
+  // `answered`, as the answer lands), unless the page lost focus.
   useEffect(() => {
-    if (!said?.focus || !focusIsFree(said.id)) return;
+    if (!said?.focus) return;
     if (said.refused) alertRef.current?.focus();
     else doneRef.current?.focus();
   }, [said]);
 
   // A no-clear-answer line takes focus as it appears, unless a panel is open
-  // or the admin moved focus since its panel closed.
+  // or the admin moved focus since its panel closed, and the page still has
+  // it. The line is an alert either way, so it needs no slot of its own.
   useEffect(() => {
-    if (unsureFocus && focusIsFree(unsureFocus.id)) {
+    if (!unsure) return;
+    if (unsure.focus ? focusIsFree(unsure.id) : focusIsLost()) {
       unsureRef.current?.focus();
     }
-  }, [unsureFocus]);
+  }, [unsure]);
 
   // The kept lines' region mounts empty and takes its words a moment later,
   // so a screen reader reads them; they never take focus (#5226).
@@ -162,11 +271,10 @@ export default function InviteClaimsPage() {
 
   // A read that closed the open panel took focus with it: the line that says
   // so takes it, never the page body (rule 8). Focus the admin moved
-  // elsewhere stays there.
+  // elsewhere stays there (decided as the panel closes, and checked again
+  // after the update above).
   useEffect(() => {
-    if (!left) return;
-    const active = document.activeElement;
-    if (active === null || active === document.body) leftRef.current?.focus();
+    if (left?.focus) leftRef.current?.focus();
   }, [left]);
 
   const waitingCount = useClaimCount("pending");
@@ -230,8 +338,10 @@ export default function InviteClaimsPage() {
       : undefined;
   if (selected && listQ.data && !listQ.isPlaceholderData && !listed) {
     setSelected(null);
+    const focus = focusLeavesWithPanel(listQ.data.items);
     setLeft((previous) => ({
       text: leftListWords(inviterWord(selected)),
+      focus,
       n: (previous?.n ?? 0) + 1,
     }));
   }
@@ -282,7 +392,13 @@ export default function InviteClaimsPage() {
 
   function answered(claim: ReferralClaim, answer: ClaimAnswer) {
     const own = openId.current === claim.id;
-    const focus = own || openId.current === null;
+    // Decided now, so a line that takes focus never goes into the polite
+    // region: its own panel closes and hands focus back to the claim's
+    // button, which the line takes; with no panel open, only when focus is
+    // still free, which it is on an earlier answer's line this one replaces.
+    // Another claim's open panel keeps focus, even on this claim's own
+    // button; a line decided off still takes focus if the update loses it.
+    const focus = own || (openId.current === null && focusIsFree(claim.id));
     // Away from its panel, the line names the claim's inviter.
     const named = (text: string) =>
       own ? text : `Claim from ${inviterWord(claim)}: ${text}`;
@@ -303,9 +419,10 @@ export default function InviteClaimsPage() {
           text: DECISION_UNKNOWN,
           n: (previous?.n ?? 0) + 1,
         }));
-      } else if (focus) {
-        setUnsureFocus((previous) => ({
+      } else {
+        setUnsure((previous) => ({
           id: claim.id,
+          focus,
           n: (previous?.n ?? 0) + 1,
         }));
       }
@@ -332,6 +449,13 @@ export default function InviteClaimsPage() {
   const missed = useAnswers(queryClient, answered);
   const keptDone = missed.filter((line) => !line.refused);
   const keptRefused = missed.filter((line) => line.refused);
+  // A line that takes focus is read by it; one that takes none goes into its
+  // polite region, so each is read once (#5226 review round 1).
+  const settled = said && !said.refused ? said : null;
+  const focusDone = settled?.focus ? settled : null;
+  const quietDone = settled && !settled.focus ? settled : null;
+  const focusLeft = left?.focus ? left : null;
+  const quietLeft = left && !left.focus ? left : null;
 
   let body;
   if (listRefused) {
@@ -407,15 +531,50 @@ export default function InviteClaimsPage() {
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
       />
       {said?.refused ? (
-        <AlertLine ref={alertRef} text={said.text} />
-      ) : said ? (
-        <Notice ref={doneRef} tabIndex={-1} tone="confirmation">
-          {said.text}
-        </Notice>
+        <AlertLine ref={alertRef} text={said.text} answerLine />
       ) : null}
+      {/* A settled line that takes focus is read by that focus alone, so it
+          stays out of the polite region below, which would read it a second
+          time. It has no role of its own either. Its slot is always on the
+          page and screen-reader-only while empty, as the region is: drawn as
+          a new box instead, Chrome scrolled the focused line under the
+          sticky top bar after an own-panel Approve (round 1 screenshots). */}
+      <div className={focusDone ? undefined : "sr-only"}>
+        {focusDone ? (
+          <Notice
+            key={focusDone.n}
+            ref={doneRef}
+            tabIndex={-1}
+            tone="confirmation"
+            live={false}
+            {...ANSWER_LINE}
+          >
+            {focusDone.text}
+          </Notice>
+        ) : null}
+      </div>
+      {/* Always on the page and never display:none, so a screen reader reads
+          a settled answer's line that takes no focus: a status region drawn
+          with its words is often not read (#5226). Empty, it is
+          screen-reader-only and takes no room. Each answer's line is put in
+          afresh, so the same words twice are read twice. The line has no
+          role and no aria-live: in Chromium either one, "off" included,
+          makes the line a live region of its own, and an "off" one is never
+          read. A refusal stays an alert. */}
+      <div
+        role="status"
+        aria-label={ANSWERS_LABEL}
+        className={quietDone ? undefined : "sr-only"}
+      >
+        {quietDone ? (
+          <Notice key={quietDone.n} tone="confirmation" live={false}>
+            {quietDone.text}
+          </Notice>
+        ) : null}
+      </div>
       {keptDone.length > 0 ? (
         // One polite region for the kept settled lines, empty as it mounts;
-        // each line inside is not a region of its own, so it is read once.
+        // each line inside has no role or aria-live, so the region reads it.
         <div
           role="status"
           aria-label={KEPT_LINES_LABEL}
@@ -426,7 +585,7 @@ export default function InviteClaimsPage() {
                 <Notice
                   key={`${line.id}:${index}`}
                   tone="confirmation"
-                  aria-live="off"
+                  live={false}
                 >
                   {line.text}
                 </Notice>
@@ -444,20 +603,41 @@ export default function InviteClaimsPage() {
         .map(([id, hold]) => (
           <AlertLine
             key={id}
-            ref={id === unsureFocus?.id ? unsureRef : undefined}
+            ref={id === unsure?.id ? unsureRef : undefined}
             text={`Claim from ${hold.name}: ${DECISION_UNKNOWN_AWAY}`}
+            answerLine
           />
         ))}
-      {left ? (
-        <p
-          ref={leftRef}
-          role="status"
-          tabIndex={-1}
-          className="text-ggc-body text-ggc-ink-muted m-0"
-        >
-          {left.text}
-        </p>
-      ) : null}
+      {/* The line about a read that closed the open panel, when it takes
+          focus: read by that focus alone, out of the region below, in a slot
+          always on the page like the settled line's. */}
+      <div className={focusLeft ? undefined : "sr-only"}>
+        {focusLeft ? (
+          <p
+            key={focusLeft.n}
+            ref={leftRef}
+            tabIndex={-1}
+            className="text-ggc-body text-ggc-ink-muted m-0"
+            {...ANSWER_LINE}
+          >
+            {focusLeft.text}
+          </p>
+        ) : null}
+      </div>
+      {/* Always on the page too, for the same reason: the line takes no
+          focus when the admin moved it, so only this region reads it. Opening
+          a claim empties it, so its words always arrive afresh. */}
+      <div
+        role="status"
+        aria-label={LEFT_LABEL}
+        className={quietLeft ? undefined : "sr-only"}
+      >
+        {quietLeft ? (
+          <p key={quietLeft.n} className="text-ggc-body text-ggc-ink-muted m-0">
+            {quietLeft.text}
+          </p>
+        ) : null}
+      </div>
       <SummaryFrames
         totals={[]}
         types={claimFrames({
@@ -492,16 +672,21 @@ export default function InviteClaimsPage() {
         {body}
       </section>
       <DetailPanelDock>
-        <ClaimReviewPanel
-          claim={listed ?? selected}
-          canDecide={canDecide}
-          nowMs={clock}
-          words={words}
-          held={
-            openHold ? { locked: holdLocked, outcome: openHold.outcome } : null
-          }
-          onClose={() => setSelected(null)}
-        />
+        {/* Draws no box of its own: it only marks this page's panel. */}
+        <div className="contents" {...CLAIM_PANEL}>
+          <ClaimReviewPanel
+            claim={listed ?? selected}
+            canDecide={canDecide}
+            nowMs={clock}
+            words={words}
+            held={
+              openHold
+                ? { locked: holdLocked, outcome: openHold.outcome }
+                : null
+            }
+            onClose={() => setSelected(null)}
+          />
+        </div>
       </DetailPanelDock>
     </div>
   );

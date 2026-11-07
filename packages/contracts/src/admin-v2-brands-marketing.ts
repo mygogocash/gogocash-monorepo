@@ -784,7 +784,15 @@ export type AdminV2BrandMatchResponse =
  * the first join again (`replayed: true`, the same `undo_id`, its status as
  * it is now) and joins nothing; the same id with another body is 409
  * `BRAND_JOIN_REQUEST_REUSED`. The id is looked up right after the body
- * checks (the first two refusals below).
+ * checks (the first two refusals below). The replay answers only an admin
+ * whose markets hold every country of the first join; any other admin gets
+ * 403 `BRAND_JOIN_REPLAY_OUT_OF_SCOPE`
+ * (`ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE`): the join under that
+ * id went through (it may have been undone since), nothing is joined again,
+ * and its result is withheld (#4336, the sibling of the member merge's
+ * replay 403). The same id with
+ * another body is not that join, so outside the markets it keeps the plain
+ * out-of-scope 403. Every refusal before the lookup carries no such code.
  *
  * Refusals, in the order the API checks them (`code` lets the page branch;
  * `message` is shown as written):
@@ -792,6 +800,11 @@ export type AdminV2BrandMatchResponse =
  *   its place, "picks.0.country must be ..."); picks naming one country
  *   twice.
  * - 400 `BRAND_JOIN_DIFFERENT_BRANDS`: the picks name different brands.
+ * - The request id lookup, scope first: the same body outside the markets
+ *   is 403 `BRAND_JOIN_REPLAY_OUT_OF_SCOPE`; another body outside the
+ *   markets is 403 (no code, `ADMIN_V2_OUT_OF_SCOPE_MESSAGE`); inside them,
+ *   a finished join answers again (above) and another body is 409
+ *   `BRAND_JOIN_REQUEST_REUSED`.
  * - 404 `BRAND_JOIN_CAMPAIGN_NOT_FOUND`: no synced campaign of this partner
  *   has this id.
  * - 403 (no code, `ADMIN_V2_OUT_OF_SCOPE_MESSAGE`): the link works in a
@@ -853,6 +866,7 @@ export const ADMIN_V2_BRAND_JOIN_ERROR_CODES = [
   "BRAND_JOIN_BRAND_SWITCHED_OFF",
   "BRAND_JOIN_CHANGED",
   "BRAND_JOIN_REQUEST_REUSED",
+  "BRAND_JOIN_REPLAY_OUT_OF_SCOPE",
   "BRAND_JOIN_NOT_FOUND",
   "BRAND_JOIN_UNDO_CHANGED",
 ] as const;
@@ -888,6 +902,18 @@ export const ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE =
   "The link changed while you were joining, so nothing was joined. Find the link again.";
 export const ADMIN_V2_BRAND_JOIN_REQUEST_REUSED_MESSAGE =
   "This request id was already used for a different join, so nothing was joined.";
+/**
+ * 403 `BRAND_JOIN_REPLAY_OUT_OF_SCOPE` (#4336): a retry of a join that went
+ * through, by an admin whose markets no longer hold every country of it.
+ * Unlike every other 403 here it is not "nothing was joined": the join ran,
+ * and only its result (its brand, countries, undo id and status) is
+ * withheld. The join may have been undone since, so the words hold for both
+ * and the answer is the same for both: it never says the link is in the
+ * brand now (review round 1 L4 on #5717). It names nothing outside the
+ * admin's markets.
+ */
+export const ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE =
+  "An earlier send of this request already joined the link, so nothing was joined again. What it did, and whether it was undone since, can't be shown: the join covers a country that is now outside your assigned markets.";
 export const ADMIN_V2_BRAND_JOIN_BAD_ID_MESSAGE = "Invalid join id.";
 export const ADMIN_V2_BRAND_JOIN_NOT_FOUND_MESSAGE = "That join was not found.";
 export const ADMIN_V2_BRAND_JOIN_UNDO_MOVED_MESSAGE =

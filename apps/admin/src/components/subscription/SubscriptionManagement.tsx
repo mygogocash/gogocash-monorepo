@@ -38,6 +38,11 @@ import SupportButton from "@/components/ui/button/SupportButton";
 import toast from "react-hot-toast";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { useEffect, useState } from "react";
+import { usePermissions } from "@/hooks/usePermissions";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
+
+const OUTSIDE_THAILAND_PLANS =
+  "Only admins whose markets include Thailand can change plans: one THB plan list serves every country.";
 import { cutMoney2 } from "@gogocash/contracts";
 
 /** Colored pill per stored subscription status (#5286). */
@@ -139,6 +144,13 @@ function draftOf(plan: SubscriptionPlan): PlanDraft {
 export default function SubscriptionManagement() {
   const cardList = useAdminCardList();
   const qc = useQueryClient();
+  // #5287: the plans are one THB list for every market, so only a Super
+  // Admin whose markets include Thailand changes them, as the API's
+  // `assertCanMutateThbList` takes it and the classic Membership page gates
+  // its tiers.
+  const { apiRole, canMutateThbList } = usePermissions();
+  const isSuperadmin = isSuperadminApiRole(apiRole);
+  const mayChangePlans = isSuperadmin && canMutateThbList;
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -222,8 +234,8 @@ export default function SubscriptionManagement() {
       });
       setPlanModal(false);
     },
-    // The server's words first, such as its refusal of a country team's
-    // save (a plan is worldwide, #5633).
+    // The server's words first, such as its refusal of a save from an admin
+    // whose markets leave out Thailand (the plans are one THB list, #5287).
     onError: (error) =>
       toast.error(
         getApiErrorMessage(
@@ -316,32 +328,46 @@ export default function SubscriptionManagement() {
           <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
             Plans
           </h2>
-          <PrimaryButton
-            variant="blue"
-            onClick={() => {
-              setDraft(NEW_PLAN);
-              setInitialDraft(NEW_PLAN);
-              setPlanModal("create");
-            }}
-          >
-            + Create plan
-          </PrimaryButton>
+          {mayChangePlans ? (
+            <PrimaryButton
+              variant="blue"
+              onClick={() => {
+                setDraft(NEW_PLAN);
+                setInitialDraft(NEW_PLAN);
+                setPlanModal("create");
+              }}
+            >
+              + Create plan
+            </PrimaryButton>
+          ) : isSuperadmin ? (
+            <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+              {OUTSIDE_THAILAND_PLANS}
+            </p>
+          ) : null}
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           {plans.map((p) => (
             <SubAdminCard
               key={p.id}
               plan={p}
-              onEdit={(plan) => {
-                setDraft(draftOf(plan));
-                setInitialDraft(draftOf(plan));
-                setPlanModal(plan);
-              }}
-              onDelete={(plan) => {
-                // mutate, not mutateAsync: a refusal goes to onError only,
-                // never to an unhandled rejection.
-                if (confirm("Delete plan?")) delPlan.mutate(plan.id);
-              }}
+              onEdit={
+                mayChangePlans
+                  ? (plan) => {
+                      setDraft(draftOf(plan));
+                      setInitialDraft(draftOf(plan));
+                      setPlanModal(plan);
+                    }
+                  : undefined
+              }
+              onDelete={
+                mayChangePlans
+                  ? (plan) => {
+                      // mutate, not mutateAsync: a refusal goes to onError
+                      // only, never to an unhandled rejection.
+                      if (confirm("Delete plan?")) delPlan.mutate(plan.id);
+                    }
+                  : undefined
+              }
             />
           ))}
         </div>

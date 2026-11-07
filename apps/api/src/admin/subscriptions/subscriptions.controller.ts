@@ -26,7 +26,7 @@ import { AdminScopeService } from '../scope/admin-scope.service';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
-  assertCanMutateGlobal,
+  assertCanMutateThbList,
   requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
@@ -74,22 +74,24 @@ export class SubscriptionsController {
   }
 
   /*
-   * #5633: a plan stores no market; one plan list serves every market, so
-   * every plan is a worldwide record. Its create, edit and delete follow the
-   * rule for worldwide records (#5287): head office and a region, never a
-   * country team (`assertCanMutateGlobal`). Refused before the service is
+   * #5633: a plan stores no market; one plan list serves every market,
+   * priced in THB unless a plan names another currency. #5287 (founder,
+   * 6 Nov 2026): like the membership tiers, the plans are Thailand's, so
+   * their create, edit and delete are for an admin whose markets include
+   * Thailand (`assertCanMutateThbList`): head office, a region that includes
+   * TH and a country team that includes TH. Refused before the service is
    * called, so nothing is read or written. A session with no admin identity
    * is refused first (401); no scope service, or a malformed scope, is
    * refused as `requireSubscriptionAccess` does, never run as head office.
    * Answers the signed-in admin, for the save's Platform activity event.
    */
-  private async requireWorldwidePlanWrite(req: Request): Promise<AdminActor> {
+  private async requireThbPlanWrite(req: Request): Promise<AdminActor> {
     const actor = requireAdminActor(req);
     const access = await this.requireSubscriptionAccess(req);
     requireAdminGeoAccess(access);
-    assertCanMutateGlobal(
+    assertCanMutateThbList(
       access,
-      'Country teams cannot change worldwide subscription plans.',
+      'Only admins whose markets include Thailand can change the subscription plans.',
     );
     return actor;
   }
@@ -106,7 +108,7 @@ export class SubscriptionsController {
     return this.subscriptionsService.getPlans(await this.resolveAccess(req));
   }
 
-  /** Head office and a region only: a plan is worldwide (#5633). */
+  /** Only an admin whose markets include TH: one THB plan list (#5287). */
   @Post('plans')
   async createPlan(
     @Body() dto: CreateSubscriptionPlanDto,
@@ -114,11 +116,11 @@ export class SubscriptionsController {
   ) {
     return this.subscriptionsService.createPlan(
       dto,
-      await this.requireWorldwidePlanWrite(req),
+      await this.requireThbPlanWrite(req),
     );
   }
 
-  /** Head office and a region only: a plan is worldwide (#5633). */
+  /** Only an admin whose markets include TH: one THB plan list (#5287). */
   @Put('plans/:id')
   async updatePlan(
     @Param('id') id: string,
@@ -128,16 +130,16 @@ export class SubscriptionsController {
     return this.subscriptionsService.updatePlan(
       id,
       dto,
-      await this.requireWorldwidePlanWrite(req),
+      await this.requireThbPlanWrite(req),
     );
   }
 
-  /** Head office and a region only: a plan is worldwide (#5633). */
+  /** Only an admin whose markets include TH: one THB plan list (#5287). */
   @Delete('plans/:id')
   async deletePlan(@Param('id') id: string, @Req() req: Request) {
     return this.subscriptionsService.deletePlan(
       id,
-      await this.requireWorldwidePlanWrite(req),
+      await this.requireThbPlanWrite(req),
     );
   }
 

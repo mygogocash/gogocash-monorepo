@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  useEffect,
   useId,
   useRef,
   useState,
@@ -12,7 +11,7 @@ import {
 
 import Button from "../ui/Button";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
-import { isRefusal, refusalWords } from "../ui/refusal";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import RulesEditor, { PayoutsValue } from "./RulesEditor";
 import {
@@ -25,6 +24,7 @@ import {
   type Programme,
   type RulesDraft,
 } from "./referralProgramModel";
+import { RefusalWords, useTryAgainFocus } from "./tryAgainFocus";
 
 const CARD =
   "rounded-ggc-xl bg-ggc-surface flex flex-col gap-4 border px-5 py-5";
@@ -37,6 +37,12 @@ const PERIOD_LINE =
 
 type Props = {
   programme: Programme | null;
+  /**
+   * When the programme shown was answered (TanStack `dataUpdatedAt`, epoch
+   * ms): the bonus period's Status compares its dates with this, so a re-read
+   * moves Scheduled to Running (#5281 L4).
+   */
+  readAt: number;
   pending: boolean;
   /** A read is in flight: the card shows its loading state over any cached value. */
   fetching: boolean;
@@ -96,31 +102,10 @@ function CardHead({
   );
 }
 
-/**
- * A refusal's words, with no Try again: asking again cannot change the
- * answer. A 403 with no words reads the plain no-permission line (#5363).
- * They take focus when they answer a Try again (tabIndex -1: no Tab stop).
- */
-function Refusal({
-  error,
-  ref,
-}: {
-  error: unknown;
-  ref: Ref<HTMLParagraphElement>;
-}) {
-  return (
-    <p ref={ref} tabIndex={-1} className="text-ggc-body text-ggc-ink-muted m-0">
-      {refusalWords(error)}
-    </p>
-  );
-}
-
-/** The two cards, each with its own Try again. */
-type Card = "rules" | "period";
-
 /** Board 1A's two Super Admin cards, How inviters earn and Special bonus period, from one read. */
 export default function ProgrammeCards({
   programme,
+  readAt,
   pending,
   fetching,
   error,
@@ -142,43 +127,35 @@ export default function ProgrammeCards({
   // so a save in it always reports its outcome (#5281 item 2).
   const [opened, setOpened] = useState<RulesDraft | null>(null);
   const editing = opened !== null;
-  const [nowMs] = useState(() => Date.now());
   const draft = programme ? draftFrom(programme) : null;
   const periodHeadingRef = useRef<HTMLHeadingElement>(null);
   const rulesRefusalRef = useRef<HTMLParagraphElement>(null);
   const periodRefusalRef = useRef<HTMLParagraphElement>(null);
-  // The card whose Try again was pressed, until the read it started answers.
-  const retried = useRef<Card | null>(null);
+  // Each card's Try again sends focus to that card's refusal words or its
+  // heading, never the page body (#5281 follow-ups, rule 8). The editor's
+  // Try again is the rules card's.
+  const pressedTryAgain = useTryAgainFocus(fetching);
 
-  function retry(card: Card) {
-    retried.current = card;
+  function retry(card: "rules" | "period") {
+    pressedTryAgain(
+      card === "rules"
+        ? {
+            home: () => rulesHeadingRef.current,
+            words: () => rulesRefusalRef.current,
+          }
+        : {
+            home: () => periodHeadingRef.current,
+            words: () => periodRefusalRef.current,
+          },
+    );
     onRetry();
   }
-
-  // Try again leaves with its block once the read answers: the rules, the
-  // period, the editor's boxes or a refusal take its place. Focus then goes to
-  // that card's refusal words, else its heading, never the page body (#5281
-  // follow-up, rule 8). Focus the admin has moved since stays where it is, a
-  // Try again whose read fails again keeps its own button, and a read nobody
-  // asked for takes no focus.
-  useEffect(() => {
-    const card = retried.current;
-    if (fetching || card === null) return;
-    retried.current = null;
-    const active = document.activeElement;
-    if (active !== null && active !== document.body) return;
-    const target =
-      card === "rules"
-        ? (rulesRefusalRef.current ?? rulesHeadingRef.current)
-        : (periodRefusalRef.current ?? periodHeadingRef.current);
-    target?.focus();
-  }, [fetching, rulesHeadingRef]);
 
   // A failed read in the card's own words. The card shows it in place of the
   // rules; an open editor shows it above its boxes (#5281 review M1).
   const readProblem: ReactNode = error ? (
     isRefusal(error) ? (
-      <Refusal ref={rulesRefusalRef} error={error} />
+      <RefusalWords ref={rulesRefusalRef} error={error} />
     ) : (
       <StateBlock
         variant="error"
@@ -194,7 +171,7 @@ export default function ProgrammeCards({
   if (error) {
     rules = readProblem;
     period = isRefusal(error) ? (
-      <Refusal ref={periodRefusalRef} error={error} />
+      <RefusalWords ref={periodRefusalRef} error={error} />
     ) : (
       <StateBlock
         variant="error"
@@ -253,7 +230,7 @@ export default function ProgrammeCards({
         programme.period,
         programme.percent,
       );
-      const status = periodStatus(programme.period, nowMs);
+      const status = periodStatus(programme.period, readAt);
       if (status) items.unshift({ label: "Status", pill: status });
       period = <KeyValueList labelWidth={170} parts={[{ items }]} />;
     } else {

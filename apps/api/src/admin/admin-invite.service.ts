@@ -230,6 +230,7 @@ export class AdminInviteService {
         subject: "You're invited to GoGoCash Admin",
         html: inviteHtml,
         text: `You've been invited to GoGoCash Admin as ${role}. Set your password: ${url} (expires in 7 days)`,
+        tags: { event: 'admin.invite', category: 'admin_account' },
       });
 
       // Matching the opaque lease owner prevents a timed-out sender from
@@ -409,6 +410,7 @@ export class AdminInviteService {
           subject: 'Reset your GoGoCash Admin password',
           html: resetHtml,
           text: `Reset your GoGoCash Admin password: ${url} (expires in 1 hour). If you didn't request this, ignore this email.`,
+          tags: { event: 'admin.password_reset', category: 'admin_account' },
         });
       } catch {
         // This endpoint is public and must return the same response for known

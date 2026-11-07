@@ -1876,7 +1876,7 @@ describe("CampaignsPage: the Edit panel frees a ticked In-app box while In-app i
   const UNTICK =
     "Locked until the legal review. This campaign was saved with In-app: you can untick it to send by push or email only.";
   const TICKED_HERE =
-    "Locked until the legal review: you can untick In-app, but not tick it again.";
+    "Locked until the legal review. In-app was ticked here before it was switched off: you can untick it, and tick it back while this panel is open.";
   /** Weekend shopping reminder, the signed-in admin's own draft, by push and In-app. */
   const OWN_IN_APP: NotificationCampaign = {
     ...OWN,
@@ -1938,7 +1938,7 @@ describe("CampaignsPage: the Edit panel frees a ticked In-app box while In-app i
     expect(box).toHaveAccessibleDescription(LOCKED);
   });
 
-  it("a box ticked here before In-app was switched off can still be unticked, and then locks", async () => {
+  it("a box ticked here before In-app was switched off can be unticked and ticked back, and never turns off under the pointer (#5265 review, L1)", async () => {
     const user = userEvent.setup();
     h.list.mockResolvedValue(listOf(ALL, { inbox: true }));
     const { client } = renderPage();
@@ -1951,11 +1951,37 @@ describe("CampaignsPage: the Edit panel frees a ticked In-app box while In-app i
       void client.invalidateQueries({ queryKey: ["admin", "campaigns"] });
     });
     await waitFor(() => expect(box).toHaveAccessibleDescription(TICKED_HERE));
-    await waitFor(() => expect(box).toBeEnabled());
+    expect(box).toBeEnabled();
     await user.click(box);
     expect(box).not.toBeChecked();
+    // Still on: a box turned off while focused drops focus to the page body.
+    expect(box).toBeEnabled();
+    expect(box).toHaveFocus();
+    expect(box).toHaveAccessibleDescription(TICKED_HERE);
+    await user.click(box);
+    expect(box).toBeChecked();
+    await user.click(box);
+    expect(box).not.toBeChecked();
+    expect(box).toBeEnabled();
+    expect(box).toHaveFocus();
+  });
+
+  it("a box unticked while In-app was on stays locked once In-app is switched off: only a box ticked when the switch went off stays free (#5265 review, L1)", async () => {
+    const user = userEvent.setup();
+    h.list.mockResolvedValue(listOf(ALL, { inbox: true }));
+    const { client } = renderPage();
+    const panel = await openEdit(user, "Weekend shopping reminder");
+    const box = within(panel).getByRole("checkbox", { name: "In-app" });
+    await user.click(box);
+    await user.click(box);
+    expect(box).not.toBeChecked();
+    h.list.mockResolvedValue(listOf(ALL, { inbox: false }));
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: ["admin", "campaigns"] });
+    });
+    await waitFor(() => expect(box).toHaveAccessibleDescription(LOCKED));
     expect(box).toBeDisabled();
-    expect(box).toHaveAccessibleDescription(LOCKED);
+    expect(box).not.toBeChecked();
   });
 
   it("with In-app on, a ticked box is free and nothing is described as locked", async () => {
@@ -2045,6 +2071,95 @@ describe("CampaignsPage: a save with no clear answer says it may have been saved
     ).toBeNull();
     expect(alert).toHaveFocus();
     expect(h.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("a retry that fails with the same words shows them afresh, so they are read out again and take focus (#5265 review, L2)", async () => {
+    const user = userEvent.setup();
+    h.create.mockRejectedValueOnce(EDGE).mockRejectedValueOnce(EDGE);
+    renderPage();
+    const panel = await openNewCampaign(user);
+    await fillRequired(user, panel);
+    const save = within(panel).getByRole("button", { name: "Save draft" });
+    await user.click(save);
+    const first = await within(panel).findByRole("alert");
+    expect(first.textContent).toBe(NEW_UNCLEAR);
+    expect(first).toHaveFocus();
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(h.create).toHaveBeenCalledTimes(2));
+    // A new alert is read out; the same node with the same words is not.
+    await waitFor(() =>
+      expect(within(panel).getByRole("alert")).not.toBe(first),
+    );
+    const second = within(panel).getByRole("alert");
+    expect(second.textContent).toBe(NEW_UNCLEAR);
+    expect(second).toHaveFocus();
+  });
+
+  it("a dated save refused twice with the same words shows them afresh in the question (#5265 review, L2)", async () => {
+    const user = userEvent.setup();
+    const words = "Try a later send time.";
+    h.create
+      .mockRejectedValueOnce(refusal(409, words))
+      .mockRejectedValueOnce(refusal(409, words));
+    renderPage();
+    const panel = await openNewCampaign(user);
+    await fillRequired(user, panel);
+    fireEvent.change(within(panel).getByLabelText("Send at (optional)"), {
+      target: { value: "2026-11-20T10:00" },
+    });
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    await within(panel).findByText("1,420 members get it.");
+    await user.click(
+      within(panel).getByRole("button", { name: "Send for approval" }),
+    );
+    const ask = screen.getByRole("dialog", { name: "Schedule Payday push?" });
+    const confirm = within(ask).getByRole("button", {
+      name: "Send for approval",
+    });
+    await user.click(confirm);
+    const first = await within(ask).findByRole("alert");
+    expect(first.textContent).toBe(words);
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await user.click(confirm);
+    await waitFor(() => expect(h.create).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(ask).getByRole("alert")).not.toBe(first));
+    expect(within(ask).getByRole("alert").textContent).toBe(words);
+  });
+
+  it("a problem found as the question is confirmed shows afresh on every press, so a repeated one is read out again (#5265, L4)", async () => {
+    const user = userEvent.setup();
+    const late = "Pick a send time after now.";
+    renderPage();
+    const panel = await openNewCampaign(user);
+    await fillRequired(user, panel);
+    // 12:30 in Bangkok: half an hour after NOW, so the question opens.
+    fireEvent.change(within(panel).getByLabelText("Send at (optional)"), {
+      target: { value: "2026-11-15T12:30" },
+    });
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    await within(panel).findByText("1,420 members get it.");
+    await user.click(
+      within(panel).getByRole("button", { name: "Send for approval" }),
+    );
+    const ask = screen.getByRole("dialog", { name: "Schedule Payday push?" });
+    const confirm = within(ask).getByRole("button", {
+      name: "Send for approval",
+    });
+    // The question stays open past the send time: 13:00 in Bangkok.
+    vi.setSystemTime(new Date("2026-11-15T06:00:00.000Z"));
+    await user.click(confirm);
+    const first = await within(ask).findByRole("alert");
+    expect(first.textContent).toBe(late);
+    await user.click(confirm);
+    // A new alert is read out; the same node with the same words is not.
+    await waitFor(() => expect(within(ask).getByRole("alert")).not.toBe(first));
+    expect(within(ask).getByRole("alert").textContent).toBe(late);
+    expect(h.create).not.toHaveBeenCalled();
   });
 
   it("a refused save keeps the server's words: in the panel, with focus, for Save draft, and in the question for a dated save", async () => {

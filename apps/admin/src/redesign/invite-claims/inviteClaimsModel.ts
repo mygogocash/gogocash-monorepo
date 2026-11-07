@@ -229,7 +229,7 @@ export function decisionRefusalWords(
  * nothing. Any other reply, a 200 the page cannot read included, is no clear
  * answer, so the decision may have been saved (#5226).
  */
-export function isRefusal(status: string): boolean {
+export function isRefusedDecision(status: string): boolean {
   return status === "already_referred" || REFUSALS.has(status);
 }
 

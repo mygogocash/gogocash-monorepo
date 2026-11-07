@@ -34,7 +34,7 @@ const h = vi.hoisted(() => ({
   delete: vi.fn(),
   perms: {
     apiRole: "superadmin" as string | undefined,
-    canMutateGlobal: true,
+    canMutateThbList: true,
   },
   // `toast(...)` itself is the plain toast, with no success mark.
   toasts: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
@@ -179,7 +179,7 @@ function heading(): HTMLElement {
 }
 
 beforeEach(() => {
-  h.perms = { apiRole: "superadmin", canMutateGlobal: true };
+  h.perms = { apiRole: "superadmin", canMutateThbList: true };
   rows = [plusRow()];
   tierReads = 0;
   holdTiers = null;
@@ -679,14 +679,15 @@ describe("MembershipManagement tier body (#5547)", () => {
 });
 
 describe("MembershipManagement tier controls by role (#5547, house rule 7)", () => {
-  it("a Super Admin limited to some countries sees the tiers but no Add, Edit or Delete, and why", async () => {
-    h.perms = { apiRole: "superadmin", canMutateGlobal: false };
+  // #5287 (founder, 6 Nov 2026): the tiers are one THB list, so Thailand's.
+  it("a Super Admin whose markets leave out Thailand sees the tiers but no Add, Edit or Delete, and why", async () => {
+    h.perms = { apiRole: "superadmin", canMutateThbList: false };
     renderScreen();
 
     expect(await screen.findByText("GoGoPass Plus")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Country teams cannot change tiers: one tier list serves every country.",
+        "Only admins whose markets include Thailand can change tiers: one THB tier list serves every country.",
       ),
     ).toBeInTheDocument();
     for (const name of ["+ Add tier", "Edit", "Delete"]) {
@@ -694,8 +695,26 @@ describe("MembershipManagement tier controls by role (#5547, house rule 7)", () 
     }
   });
 
+  it("a Thailand team Super Admin gets Add, Edit and Delete, though it is no worldwide writer", async () => {
+    h.perms = {
+      apiRole: "superadmin",
+      canMutateGlobal: false,
+      canMutateThbList: true,
+    } as typeof h.perms;
+    renderScreen();
+
+    expect(
+      await screen.findByRole("button", { name: "+ Add tier" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(
+      screen.queryByText(/can change tiers: one THB tier list/),
+    ).toBeNull();
+  });
+
   it("an admin who is not a Super Admin gets the API's refusal for the tiers, and no tier control", async () => {
-    h.perms = { apiRole: "admin", canMutateGlobal: true };
+    h.perms = { apiRole: "admin", canMutateThbList: true };
     // The API's class guard (`@Roles('superadmin')`) refuses every
     // membership read for this role.
     h.get.mockImplementation(async () => {
@@ -719,14 +738,16 @@ describe("MembershipManagement tier controls by role (#5547, house rule 7)", () 
   });
 
   it("an admin who is not a Super Admin gets no tier control even where the read succeeds (the admin mock does not check the read's role)", async () => {
-    h.perms = { apiRole: "admin", canMutateGlobal: true };
+    h.perms = { apiRole: "admin", canMutateThbList: true };
     renderScreen();
 
     expect(await screen.findByText("GoGoPass Plus")).toBeInTheDocument();
     for (const name of ["+ Add tier", "Edit", "Delete"]) {
       expect(screen.queryByRole("button", { name }), name).toBeNull();
     }
-    expect(screen.queryByText(/Country teams cannot change tiers/)).toBeNull();
+    expect(
+      screen.queryByText(/can change tiers: one THB tier list/),
+    ).toBeNull();
   });
 
   it("a head-office Super Admin gets Add, Edit and Delete", async () => {
@@ -737,6 +758,8 @@ describe("MembershipManagement tier controls by role (#5547, house rule 7)", () 
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
-    expect(screen.queryByText(/Country teams cannot change tiers/)).toBeNull();
+    expect(
+      screen.queryByText(/can change tiers: one THB tier list/),
+    ).toBeNull();
   });
 });

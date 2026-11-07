@@ -50,7 +50,7 @@ import {
   decisionBody,
   evidenceWords,
   inviterWord,
-  isRefusal,
+  isRefusedDecision,
   isWaiting,
   namedBy,
   decisionRefusalWords,
@@ -90,15 +90,22 @@ export function AgePill({ age, prefix }: { age: ClaimAge; prefix?: string }) {
 export function AlertLine({
   text,
   ref,
+  answerLine = false,
 }: {
   text: string;
   ref?: Ref<HTMLParagraphElement>;
+  /**
+   * One of the page's own answer lines, which the page moves focus to: focus
+   * on it is not focus the admin moved (`data-answer-line`, #5226).
+   */
+  answerLine?: boolean;
 }) {
   return (
     <p
       ref={ref}
       role="alert"
       tabIndex={-1}
+      data-answer-line={answerLine ? "" : undefined}
       className="text-ggc-body text-ggc-danger m-0"
     >
       {text}
@@ -228,7 +235,7 @@ function ClaimBody({
       settle(
         answer.settled
           ? { kind: "settled", outcome: sent.approve ? "approved" : "rejected" }
-          : isRefusal(answer.status)
+          : isRefusedDecision(answer.status)
             ? {
                 kind: "words",
                 text: decisionRefusalWords(answer.status, sent.foundByHand),

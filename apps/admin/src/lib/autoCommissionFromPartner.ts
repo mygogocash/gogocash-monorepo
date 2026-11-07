@@ -81,6 +81,50 @@ function partnerValuePercent(
 }
 
 /**
+ * #5582: every partner value that reads as a percent, in the order the rows
+ * hold them, each exactly as read. The API's limit reads the same values
+ * (`partnerRates`). `source` is the program's network (`offer.source`).
+ */
+export function partnerPercentsFromCommissions(
+  commissions: unknown[],
+  source?: string | null,
+): number[] {
+  if (!Array.isArray(commissions)) return [];
+  const signRequired =
+    typeof source === "string" && PERCENT_SIGN_REQUIRED_SOURCES.has(source);
+  const percents: number[] = [];
+  for (const entry of commissions) {
+    const values =
+      entry && typeof entry === "object"
+        ? Object.values(entry as Record<string, unknown>)
+        : [entry];
+    for (const value of values) {
+      const percent = partnerValuePercent(value, signRequired);
+      if (percent !== null) percents.push(percent);
+    }
+  }
+  return percents;
+}
+
+/**
+ * #5582: the partner percent the API's member-rate limit is taken from
+ * (`partnerPercent`, member-rate-rule.ts): the highest percent among the
+ * partner rows, exactly as read, never cut or rounded. Null when no value is
+ * a percent, where the API has no limit. A partner whose top rate is 0% has
+ * a limit of 0, as on the API.
+ */
+export function partnerTopPercent(
+  commissions: unknown[],
+  source?: string | null,
+): number | null {
+  let top: number | null = null;
+  for (const percent of partnerPercentsFromCommissions(commissions, source)) {
+    if (top === null || percent > top) top = percent;
+  }
+  return top;
+}
+
+/**
  * Best partner % from the partner rows on file (no live API): the highest
  * percent among them, exactly as read, never cut or rounded. 0 when no value
  * is a percent, as Get best rate answers (#5125). `source` is the program's
@@ -90,19 +134,5 @@ export function bestPartnerRawFromCommissions(
   commissions: unknown[],
   source?: string | null,
 ): number {
-  if (!Array.isArray(commissions)) return 0;
-  const signRequired =
-    typeof source === "string" && PERCENT_SIGN_REQUIRED_SOURCES.has(source);
-  let top: number | null = null;
-  for (const entry of commissions) {
-    const values =
-      entry && typeof entry === "object"
-        ? Object.values(entry as Record<string, unknown>)
-        : [entry];
-    for (const value of values) {
-      const percent = partnerValuePercent(value, signRequired);
-      if (percent !== null && (top === null || percent > top)) top = percent;
-    }
-  }
-  return top ?? 0;
+  return partnerTopPercent(commissions, source) ?? 0;
 }

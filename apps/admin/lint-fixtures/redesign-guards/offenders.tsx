@@ -80,3 +80,19 @@ export function hatchInAString(row: Row) {
     "// guard-ok: money-to-fixed a hatch inside a string hides nothing";
   return `${note} ${row.amount.toFixed(3)}`;
 }
+
+/** Raw motion: durations and curves that are not the kit's tokens. */
+export function RawMotion({ open }: { open: boolean }) {
+  return (
+    <div className="transition-transform duration-200 ease-out">
+      <span
+        className={open ? "hover:duration-[250ms]" : "motion-safe:ease-in-out"}
+      />
+      <span className="duration-(--panel-speed) ease-[cubic-bezier(0.4,0,0.2,1)]" />
+      <span className="[transition-duration:300ms]" />
+      <ul className="*:duration-200 **:ease-out">
+        <li className="group-has-[[aria-expanded=true]]:ease-in has-[[data-open]]:duration-300" />
+      </ul>
+    </div>
+  );
+}

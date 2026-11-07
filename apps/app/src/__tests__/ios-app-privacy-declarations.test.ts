@@ -3,7 +3,35 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import {
+  bundledGoogleMobileAdsSdkVersion,
+  googleMobileAdsSdkOverrides,
+} from "../test-support/googleMobileAdsSdk";
 import { STORE_GOTOTRACK_FLAG } from "../test-support/gototrackStorePosture";
+
+/** Compare two x.y.z versions: negative, zero or positive, like a sort. */
+function compareVersions(left: string, right: string): number {
+  const a = left.split(".").map(Number);
+  const b = right.split(".").map(Number);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+/** One `- ` bullet of a markdown list, its wrapped lines joined by spaces. */
+function bulletStartingWith(markdown: string, prefix: string): string {
+  const start = markdown.indexOf(`\n- ${prefix}`);
+  if (start < 0) return "";
+  const rest = markdown.slice(start + 1);
+  const ends = [rest.indexOf("\n- "), rest.indexOf("\n\n")].filter(
+    (index) => index >= 0,
+  );
+  return rest
+    .slice(0, ends.length > 0 ? Math.min(...ends) : undefined)
+    .replace(/\s+/g, " ");
+}
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -92,6 +120,124 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
     expect(banner).not.toMatch(/tc\(webCookieConsentBanner\.(title|allow)\)/);
   });
 
+  it("store kit > given the Google ad SDK on iOS > then Coarse Location, Crash Data and Performance Data are declared, and Product Interaction carries Third-Party Advertising (#4009)", () => {
+    // Google's iOS disclosure for the Mobile Ads SDK lists the IP address
+    // (general location), crash logs, performance data, device ID, advertising
+    // data and product interactions such as taps and video views.
+    const labelStart = appPrivacy.indexOf("## Privacy nutrition labels");
+    const notCollectedStart = appPrivacy.indexOf(
+      "### Not collected in this store binary",
+    );
+    expect(labelStart).toBeGreaterThanOrEqual(0);
+    expect(notCollectedStart).toBeGreaterThan(labelStart);
+
+    const rows = appPrivacy
+      .slice(labelStart, notCollectedStart)
+      .split("\n")
+      .filter((line) => line.startsWith("|") && !line.startsWith("| ---"))
+      .map((line) =>
+        line
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((cell) => cell.trim()),
+      )
+      .map(([types = "", purposes = ""]) => ({
+        types: types.split(",").map((type) => type.trim()),
+        purposes,
+      }));
+    const declared = (type: string) => {
+      const row = rows.find((candidate) => candidate.types.includes(type));
+      expect(row, `${type} is declared in the nutrition label`).toBeDefined();
+      return row?.purposes ?? "";
+    };
+
+    expect(declared("Coarse Location")).toMatch(/Third-Party Advertising/);
+    expect(declared("Product Interaction")).toMatch(/Third-Party Advertising/);
+    expect(declared("Performance Data")).toMatch(/Third-Party Advertising/);
+    expect(declared("Crash Data")).not.toBe("");
+    expect(declared("Device ID")).toMatch(/Third-Party Advertising/);
+    expect(declared("Advertising Data")).toMatch(/Third-Party Advertising/);
+    expect(appPrivacy).toMatch(
+      /Diagnostic and identifier sources:[^\n]*Google Mobile Ads/,
+    );
+
+    // Nothing the ad SDK collects may still be listed as not collected.
+    const rest = appPrivacy.slice(notCollectedStart + 1);
+    const end = rest.indexOf("\n---");
+    const notCollected = end >= 0 ? rest.slice(0, end) : rest;
+    const notCollectedItems = notCollected
+      .split("\n")
+      .filter((line) => line.startsWith("- "));
+    expect(notCollectedItems.length).toBeGreaterThan(0);
+    for (const type of [
+      "Coarse Location",
+      "Crash Data",
+      "Performance Data",
+      "Product Interaction",
+      "Device ID",
+      "Advertising Data",
+    ]) {
+      for (const item of notCollectedItems) {
+        expect(item, `${type} is listed as not collected`).not.toContain(type);
+      }
+    }
+  });
+
+  it("store kit > given the Google ad SDK on iOS > then an evidence line names Google's iOS disclosure, the version it was read for and the SDK version the IPA ships (#4009)", () => {
+    // Google's iOS page covers only the latest SDK, which can be newer than
+    // the one in the IPA. The line records both, so bumping the dependency
+    // fails here until someone re-reads the disclosure for the shipped version.
+    const evidence = bulletStartingWith(
+      appPrivacy,
+      "Google Mobile Ads evidence:",
+    );
+    expect(evidence, "an evidence line for Google Mobile Ads").not.toBe("");
+    expect(evidence).toContain(
+      "https://developers.google.com/admob/ios/privacy/data-disclosure",
+    );
+    expect(evidence).toMatch(/read for \d+\.\d+\.\d+ on \d{4}-\d{2}-\d{2}/);
+    const shipped = bundledGoogleMobileAdsSdkVersion(mobileRoot, "ios");
+    expect(evidence).toContain(`the IPA ships ${shipped}`);
+    expect(evidence).toContain("sdkVersions.ios.googleMobileAds");
+  });
+
+  it("store kit > given the Google ad SDK on iOS > then nothing in the app pins another ads SDK, so the evidence line names the version the IPA links (#4009)", () => {
+    // RNGoogleMobileAds.podspec reads sdkVersions.ios.googleMobileAds unless
+    // the Podfile sets $RNGoogleMobileAdsSDKVersion, and a direct
+    // Google-Mobile-Ads-SDK pod would replace it too.
+    expect(googleMobileAdsSdkOverrides(mobileRoot)).toEqual([]);
+  });
+
+  it("store kit > given the ATT answer event (#4009) > then the kit names the first app version that sends it, never a 1.0.12 or older binary", () => {
+    // runtimeVersion follows appVersion. The event's JS merged while main was
+    // at 1.0.13 (#5161), so an OTA cannot bring it to a 1.0.12 iPhone, and the
+    // first data comes from the first 1.0.13 binary (#5665 review round 2, M1).
+    // If the change is ever cherry-picked onto a 1.0.12 OTA lane, update the
+    // kit's version and this floor in the same change.
+    expect(appConfig).toContain('policy: "appVersion"');
+    const appVersion = /version: "(\d+\.\d+\.\d+)"/.exec(appConfig)?.[1];
+    expect(appVersion, "app.config.js version").toBeDefined();
+    const flat = appPrivacy.replace(/\s+/g, " ");
+    const firstVersion =
+      /From (\d+\.\d+\.\d+), the first Watch tap in each app session also records the answer \(#4009\)/.exec(
+        flat,
+      )?.[1];
+    expect(
+      firstVersion,
+      "the ATT section names the first version that records the answer",
+    ).toBeDefined();
+    expect(
+      compareVersions(firstVersion ?? "0.0.0", "1.0.12"),
+      `${firstVersion} binaries run JS without the event`,
+    ).toBeGreaterThan(0);
+    expect(
+      compareVersions(firstVersion ?? "0.0.0", appVersion ?? "0.0.0"),
+      `the kit names ${firstVersion}, newer than app.config.js ${appVersion}`,
+    ).toBeLessThanOrEqual(0);
+    expect(flat).toMatch(/1\.0\.12 and older binaries never send it/);
+  });
+
   it("store kit > given 16 Aug 2026 2.1(a) rejection > then review notes teach the checkbox email path", () => {
     // Submission 64251591-0394-46a3-a9d5-10d3111b83bd, resubmit of 0.7.0 (20).
     // Apple's screenshot is the email form with both legal boxes unchecked and
@@ -134,4 +280,3 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
     );
   });
 });
-

@@ -19,20 +19,31 @@ export const PANEL_PRIMARY = `${PANEL_BUTTON} border-ggc-accent bg-ggc-accent te
 export const PANEL_SECONDARY = `${PANEL_BUTTON} border-ggc-line bg-ggc-surface-raised text-ggc-ink font-normal disabled:text-ggc-ink-disabled`;
 /** Transfer returned: the board's light red outline, bold red word. */
 // design-ok: #F3C2AE is the board's light red outline; no token carries it.
-export const PANEL_RETURNED = `${PANEL_BUTTON} self-start border-[#F3C2AE] bg-ggc-surface-raised text-ggc-danger font-bold`;
+// Dark mixes the danger ink into the button instead (#5705).
+export const PANEL_RETURNED = `${PANEL_BUTTON} self-start border-[#F3C2AE] dark:border-[color-mix(in_srgb,var(--color-ggc-danger)_60%,var(--color-ggc-surface-raised))] bg-ggc-surface-raised text-ggc-danger font-bold`;
 
 /** The board's text boxes: line-strong border, 10px by 12px inside. */
+// design-ok: #757575 is the browser placeholder grey the board draws.
 const PANEL_TEXTAREA =
   "font-ggc text-ggc-body text-ggc-ink rounded-ggc-md border-ggc-line-strong bg-ggc-field resize-y border px-3 py-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ggc-focus placeholder:text-[#757575] disabled:text-ggc-ink-disabled";
-// design-ok: #757575 is the browser placeholder grey the board draws.
 
 /** The red star after a required field's label. */
 function Required() {
   return <span className="text-ggc-danger">*</span>;
 }
 
-/** Awaiting details: when the member was asked and when the request expires. */
+/**
+ * Awaiting details: the countdown to the deadline the expiry job stored, when
+ * the member was asked, and their last day to update (#3473, #4356). With no
+ * stored deadline it says only when the member was asked.
+ */
 export function ExpiryNote({ expiry }: { expiry: PayoutExpiry }) {
+  const text = [
+    expiry.askedAt ? `Asked the member on ${expiry.askedAt}.` : null,
+    expiry.lastDay ? `Last day to update: ${expiry.lastDay}.` : null,
+  ]
+    .filter((line): line is string => line !== null)
+    .join(" ");
   return (
     // design-ok: #EAF0FB is the board's Awaiting fill, as on its pill.
     <div className="rounded-ggc-lg dark:bg-ggc-info-soft flex gap-2.5 bg-[#EAF0FB] px-3.5 py-3">
@@ -43,10 +54,10 @@ export function ExpiryNote({ expiry }: { expiry: PayoutExpiry }) {
         className="text-ggc-info mt-px shrink-0"
       />
       <div className="flex flex-col gap-0.5">
-        <span className="text-ggc-info font-bold">{expiry.title}</span>
-        <span className="text-ggc-ink-muted">
-          {`Asked the member on ${expiry.askedAt}. If they don’t update by ${expiry.expiresAt}, the request expires.`}
-        </span>
+        {expiry.countdown ? (
+          <span className="text-ggc-info font-bold">{expiry.countdown}</span>
+        ) : null}
+        {text ? <span className="text-ggc-ink-muted">{text}</span> : null}
       </div>
     </div>
   );

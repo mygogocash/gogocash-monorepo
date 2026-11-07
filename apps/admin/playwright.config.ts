@@ -19,7 +19,9 @@ export default defineConfig({
   projects: [
     {
       name: "admin-chrome",
-      testIgnore: [/rbac\.spec\.ts/],
+      // The width harness has its own mock-only config:
+      // playwright.width.config.ts (npm run test:e2e:width).
+      testIgnore: [/rbac\.spec\.ts/, /width-harness\//],
       use: { ...devices["Desktop Chrome"] },
     },
     {

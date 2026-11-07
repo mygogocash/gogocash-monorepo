@@ -3,7 +3,7 @@ type: Policy
 title: Admin WebMCP
 description: In-page read tools for a signed-in operator's browser agent — Admin MCP catalog and redaction, no writes, off unless NEXT_PUBLIC_ENABLE_WEBMCP is "1".
 tags: [audience:internal, admin, webmcp]
-timestamp: 2026-10-17T00:00:00Z
+timestamp: 2026-11-07T00:00:00Z
 ---
 
 # Admin WebMCP
@@ -33,6 +33,14 @@ no confirmation primitive. Adding a write tool needs its own review.
 - Mounted inside `AuthGuard` in `src/app/(admin)/layout.tsx`. Sign-out or
   leaving the panel aborts one shared signal and the browser unregisters every
   tool.
+- Only the tools the operator's API role may call are registered (#5706):
+  `WEBMCP_TOOL_ROLE_FLOORS` in `src/lib/webmcp/toolRoleFloors.ts` holds each
+  tool's API `@Roles(...)` floor, ranked by `meetsApiRoleFloor`. Every backing
+  route is `@Roles('viewer')` today, so each built-in role gets all 12 tools
+  and a custom role gets none (no backing route takes a permission instead).
+  `toolRoleFloors.test.ts` reads the API controllers and pins every row; a
+  tool with no row is never offered. When the session's role changes, the
+  signal is aborted and the new role's tools register under a fresh one.
 - The API still authorizes each call with the operator's role. A 401 or 403
   becomes a short tool error (`API 403`); the page is never redirected.
 - The browser transport is GET-only and refuses `.`/`..` path segments: a
@@ -40,6 +48,45 @@ no confirmation primitive. Adding a write tool needs its own review.
   transport are the only gates.
 - Redacted data still leaves for whatever model the operator's browser agent
   uses. That is the reason for the flag below.
+
+## Call budget
+
+An agent calls far faster than an operator clicks, and its calls share each
+route's per-client API rate limit with the operator's own page (#5706 S15).
+`src/lib/webmcp/callBudget.ts` lets each tool send 20 calls to the API in any
+60 seconds, with at most 2 calls running at once across all tools. The minute
+counts sends, not calls made: a call is charged when it gets its slot, and a
+call waiting for a slot holds a place in its tool's budget. So a backed-up
+queue can never send more than 20 of a tool's calls in one minute (#5706
+review r1 M1: charging when a call was made let a burst send 60 to `/user`
+inside one minute). A call over budget fails at once with
+`rate limited, retry after N s` (N is when the tool's oldest send leaves the
+minute, or 60 when none has gone out yet) and never reaches the API; a third
+call at once waits its turn, first come first served. A waiting call ends, and
+gives its place back, when the agent cancels it or the tools are withdrawn
+(sign-out, unmount or a role change); withdrawing the tools also cancels a
+running call. One budget serves the page, so a role change or remount keeps
+what was spent. `toolRoleFloors.test.ts` reads the API and pins the budget at
+no more than half of each backing route's `@RateLimit` (60 a minute on
+`/user`, `/admin/withdraw-all` and `/admin/missing-orders` today), so agent
+load alone never answers the page with a 429. A route with `RateLimitGuard`
+but no `@RateLimit` counts at the guard's default (20 a minute), which fails
+that check.
+
+## Attribution: "via browser agent"
+
+The browser client sends `x-admin-agent: webmcp` on every call (#5706 S17,
+`ADMIN_AGENT_HEADER` in `@gogocash/contracts`). The BFF passes it through, and
+the API's `recordAdminRead` stores `via: "webmcp"` on the read entry it writes
+(only that exact value; a page's read has no `via`). Platform activity v2
+(piece `platform-activity`) shows "via browser agent" on the row and in the
+opened entry. The header is attribution only: nothing else in the API reads
+it, so it grants no role, country scope or rate-limit budget
+(`webmcp-read-attribution.http.spec.ts`). A page that sent it would only mark
+its own read as the agent's. The Platform activity CSV export carries `via` as
+its last column, so every earlier column keeps its place: `webmcp` on an
+agent read, empty otherwise. The
+row's screen-reader name says "via browser agent" too.
 
 ## Flag
 

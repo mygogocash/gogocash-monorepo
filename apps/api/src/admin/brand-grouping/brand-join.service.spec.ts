@@ -16,6 +16,7 @@ import {
   ADMIN_V2_BRAND_JOIN_DIFFERENT_BRANDS_MESSAGE,
   ADMIN_V2_BRAND_JOIN_ERROR_CODES,
   ADMIN_V2_BRAND_JOIN_NOT_FOUND_MESSAGE,
+  ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_BRAND_JOIN_REQUEST_REUSED_MESSAGE,
   ADMIN_V2_BRAND_JOIN_UNDO_MOVED_MESSAGE,
   ADMIN_V2_BRAND_JOIN_UNDO_STATE_CHANGED_MESSAGE,
@@ -393,17 +394,99 @@ describe('BrandJoinService (#5486 slice C)', () => {
       nothingWritten();
     });
 
-    it('given a replay outside the admin markets > then it is refused without the join', async () => {
-      await service.join(
-        { ...DTO, picks: picksFor(SHOPEE, 'TH', 'SG', 'MY') },
-        HQ_ACCESS,
-        ACTOR,
-      );
+    // #4336 (sibling of review L1 on #5671, from the #5694 review): the join
+    // under this request id went through, so the 403 that withholds its
+    // result carries a code. Create brand then says the join ran earlier
+    // instead of "Adding the link did not finish".
+    it('given a retry of a finished join with the same body, now outside the admin markets > then the coded 403 says it went through, answers nothing of it and joins nothing', async () => {
+      await service.join(DTO, HQ_ACCESS, ACTOR);
       const [[docs]] = joinModel.create.mock.calls;
       joinModel.findOne.mockReturnValue(q({ ...docs[0], _id: JOIN }));
+      offerModel.find.mockClear();
+      offerModel.updateOne.mockClear();
+      brandModel.findById.mockClear();
+      brandModel.updateOne.mockClear();
+      joinModel.create.mockClear();
+      activity.appendRequired.mockClear();
+
       const r = await refusal(service.join(DTO, TH_ONLY, ACTOR));
+
+      expect(r.error).toBeInstanceOf(ForbiddenException);
+      expect(r.error.getResponse()).toEqual({
+        code: 'BRAND_JOIN_REPLAY_OUT_OF_SCOPE',
+        message: ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+      });
+      // No program, brand, country or undo id of the join leaks.
+      expect(JSON.stringify(r.error.getResponse())).not.toMatch(
+        /Shopee|7208|SG|MY/,
+      );
+      nothingWritten();
+      // Answered from the record alone: no campaign or brand is read.
+      expect(offerModel.find).not.toHaveBeenCalled();
+      expect(brandModel.findById).not.toHaveBeenCalled();
+    });
+
+    // Review round 1 L4 on #5717: the join may have been undone since. The
+    // coded 403 answers the same for a join that stands and one undone, so
+    // it tells an admin outside the markets nothing of the record's status,
+    // and its words hold for both: they never say the link is in the brand.
+    it.each(['joined', 'undone'] as const)(
+      'given a retry of a finished join (now %s) with the same body, outside the admin markets > then the same coded 403, whose words hold whether or not the join was undone',
+      async (status) => {
+        await service.join(DTO, HQ_ACCESS, ACTOR);
+        const [[docs]] = joinModel.create.mock.calls;
+        joinModel.findOne.mockReturnValue(q({ ...docs[0], _id: JOIN, status }));
+        const r = await refusal(service.join(DTO, TH_ONLY, ACTOR));
+        expect(r.error.getResponse()).toEqual({
+          code: 'BRAND_JOIN_REPLAY_OUT_OF_SCOPE',
+          message: ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE,
+        });
+        expect(ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE).not.toMatch(
+          /\badded\b/,
+        );
+        expect(ADMIN_V2_BRAND_JOIN_REPLAY_OUT_OF_SCOPE_MESSAGE).toMatch(
+          /undone/,
+        );
+      },
+    );
+
+    it('given a region lead whose markets leave out a country of the finished join > then the coded 403 too', async () => {
+      await service.join(DTO, HQ_ACCESS, ACTOR);
+      const [[docs]] = joinModel.create.mock.calls;
+      joinModel.findOne.mockReturnValue(
+        q({ ...docs[0], _id: JOIN, countries: ['TH', 'SG', 'JP'] }),
+      );
+      const r = await refusal(service.join(DTO, SEA_REGION, ACTOR));
       expect(r.status).toBe(403);
-      expect(r.message).toBe(ADMIN_GEO_OUT_OF_SCOPE);
+      expect(r.code).toBe('BRAND_JOIN_REPLAY_OUT_OF_SCOPE');
+    });
+
+    it('given a retry of a finished join inside the admin markets > then it replays, uncoded and unrefused', async () => {
+      await service.join(DTO, HQ_ACCESS, ACTOR);
+      const [[docs]] = joinModel.create.mock.calls;
+      joinModel.findOne.mockReturnValue(
+        q({ ...docs[0], _id: JOIN, countries: ['TH'] }),
+      );
+      const again = await service.join(DTO, TH_ONLY, ACTOR);
+      expect(again.replayed).toBe(true);
+      expect(again.join.undo_id).toBe(String(JOIN));
+    });
+
+    it('given the same request id with another body, outside the admin markets > then the plain out-of-scope 403 with no code: it is not this join', async () => {
+      joinModel.findOne.mockReturnValue(
+        q({
+          _id: JOIN,
+          request_id: 'join-12345678',
+          payload_hash: 'f'.repeat(64),
+          countries: ['TH', 'SG'],
+        }),
+      );
+      const r = await refusal(service.join(DTO, TH_ONLY, ACTOR));
+      expect(r.error).toBeInstanceOf(ForbiddenException);
+      expect(r.error.getResponse()).toEqual(
+        new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE).getResponse(),
+      );
+      nothingWritten();
     });
 
     it('given no synced campaign with that id > then it is 404 in its own words', async () => {

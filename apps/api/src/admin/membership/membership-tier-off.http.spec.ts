@@ -27,6 +27,8 @@ import { User } from 'src/user/schemas/user.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { AdminScopeService } from '../scope/admin-scope.service';
 import { MembershipController } from './membership.controller';
 import { MembershipService } from './membership.service';
 import { MembershipSummaryService } from './membership-summary.service';
@@ -142,6 +144,12 @@ describe('PUT /admin/membership/tiers/:id: the tier RevenueCat maps stays On (#5
       { provide: getModelToken(Membership.name), useValue: {} },
       { provide: AdminActivityService, useValue: activity },
       { provide: REVENUECAT_OPTIONS, useValue: createRevenueCatOptions(env) },
+      // #5287: a tier write reads the admin's scope; this admin is head
+      // office (who else may write is pinned in thb-list-write.http.spec.ts).
+      {
+        provide: AdminScopeService,
+        useValue: { resolveFromRequest: async () => HQ_ACCESS },
+      },
     ];
     const moduleRef = await Test.createTestingModule({
       controllers: [MembershipController],

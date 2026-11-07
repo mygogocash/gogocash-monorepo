@@ -35,7 +35,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { designSetViolations } from "./design-set.mjs";
+import { designSetChunks } from "./design-set.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const adminRoot = path.join(__dirname, "..");
@@ -49,7 +49,6 @@ const SKIP_DIRS = new Set([
   "dist",
   "__tests__",
 ]);
-const SUPPRESS_LOOKBEHIND = 6; // the line itself plus five above
 
 /**
  * Tests never render shipped UI, and they legitimately quote class names as
@@ -76,72 +75,18 @@ function walk(dir, files = []) {
 }
 
 /**
- * Blanks out comment bodies while preserving every byte offset and newline, so
- * line numbers stay exact. Without this, a JSDoc block that documents class
- * strings in prose is reported as real code.
+ * Comment masking, chunk extraction and the `design-ok:` window live in
+ * `designSetChunks` (design-set.mjs), which the token audit calls too.
  */
-function maskComments(text) {
-  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (match) =>
-    match.replace(/[^\n]/g, " "),
-  );
-}
-
-/**
- * Candidate class chunks with their offsets. Quoted strings are taken whole;
- * template literals are split on `${...}` so an interpolation cannot glue two
- * unrelated class groups into one chunk.
- */
-function extractChunks(text) {
-  const chunks = [];
-  const quoted = /(["'])((?:\\.|(?!\1)[^\\\n])*)\1/g;
-  for (let m; (m = quoted.exec(text));) {
-    chunks.push({ value: m[2], index: m.index });
-  }
-  const template = /`((?:\\.|[^`\\])*)`/g;
-  for (let m; (m = template.exec(text));) {
-    const body = m[1];
-    const start = m.index + 1;
-    let cursor = 0;
-    for (const part of body.split(/\$\{[^}]*\}/g)) {
-      const at = body.indexOf(part, cursor);
-      const offset = at === -1 ? cursor : at;
-      chunks.push({ value: part, index: start + offset });
-      cursor = offset + part.length;
-    }
-  }
-  return chunks;
-}
-
-function lineOf(text, index) {
-  let line = 1;
-  for (let i = 0; i < index; i += 1) if (text[i] === "\n") line += 1;
-  return line;
-}
-
-function isSuppressed(lines, lineNumber) {
-  const first = Math.max(0, lineNumber - SUPPRESS_LOOKBEHIND);
-  for (let i = lineNumber - 1; i >= first; i -= 1) {
-    if (lines[i]?.includes("design-ok:")) return true;
-  }
-  return false;
-}
-
 function findingsFor(file) {
   const raw = fs.readFileSync(file, "utf8");
-  const text = maskComments(raw);
-  const lines = raw.split("\n");
   const findings = [];
 
-  for (const chunk of extractChunks(text)) {
-    const violations = designSetViolations(chunk.value, { file });
-    if (violations.length === 0) continue;
-
-    const line = lineOf(text, chunk.index);
-    if (isSuppressed(lines, line)) continue;
-    for (const violation of violations) {
+  for (const chunk of designSetChunks(raw, { file })) {
+    for (const violation of chunk.violations) {
       findings.push({
         file: path.relative(adminRoot, file),
-        line,
+        line: chunk.line,
         token: violation.token,
         rule: violation.rule,
         use: violation.use,

@@ -23,7 +23,7 @@ import {
   cancelDialog,
   channelWords,
   inAppHoldsSend,
-  isRefusal,
+  isWriteRefused,
   isWaitingForSecondAdmin,
   isWriterOrLastEditor,
   mayApprove,
@@ -33,7 +33,7 @@ import {
   membersLine,
   promoHoldsSend,
   readableCopies,
-  refusalWords,
+  writeRefusalWords,
   sendDialog,
   serverWords,
   unconfirmedLine,
@@ -220,8 +220,8 @@ function CampaignBody({
     const failed = (error: unknown) => {
       setAsk(null);
       setPanelError(
-        isRefusal(error)
-          ? refusalWords(kind, error)
+        isWriteRefused(error)
+          ? writeRefusalWords(kind, error)
           : unconfirmedLine(kind, name),
       );
     };

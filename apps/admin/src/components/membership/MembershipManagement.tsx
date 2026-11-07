@@ -83,8 +83,8 @@ const DELETE_TIER_UNCONFIRMED =
   "We could not confirm the delete, so the tier may have been removed. The list is read again: check it before you delete the tier again.";
 /** A field the API does not keep yet (#5547), in the redesign page's words. */
 const WAITING_ON_SERVER = "Waiting on the server";
-const COUNTRY_TEAM_TIERS =
-  "Country teams cannot change tiers: one tier list serves every country.";
+const OUTSIDE_THAILAND_TIERS =
+  "Only admins whose markets include Thailand can change tiers: one THB tier list serves every country.";
 
 /**
  * #5547 (house rule 3): every tier write (save, add, delete) runs under this
@@ -171,11 +171,12 @@ export default function MembershipManagement() {
   const cardList = useAdminCardList();
   const qc = useQueryClient();
   // House rule 7 (founder, 2 Nov 2026): one THB tier list serves every
-  // country, so only a Super Admin who may change worldwide records adds,
-  // edits or deletes a tier. The API checks the role only.
-  const { apiRole, canMutateGlobal } = usePermissions();
+  // country. #5287 (founder, 6 Nov 2026): it is Thailand's, so a Super Admin
+  // whose markets include Thailand adds, edits or deletes a tier, a Thailand
+  // team included, as the API's tier writes take it.
+  const { apiRole, canMutateThbList } = usePermissions();
   const isSuperadmin = isSuperadminApiRole(apiRole);
-  const mayChangeTiers = isSuperadmin && canMutateGlobal;
+  const mayChangeTiers = isSuperadmin && canMutateThbList;
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -501,7 +502,7 @@ export default function MembershipManagement() {
             </PrimaryButton>
           ) : isSuperadmin ? (
             <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
-              {COUNTRY_TEAM_TIERS}
+              {OUTSIDE_THAILAND_TIERS}
             </p>
           ) : null}
         </div>

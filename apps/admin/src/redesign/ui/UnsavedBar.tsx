@@ -18,7 +18,8 @@ export type UnsavedBarProps = {
  * The UnsavedBar card: a dark bar at the bottom of the page's content column
  * while there are unsaved changes, with the count, Discard, and a save that
  * says what it writes and for which country. It sticks 16px above the bottom
- * of the window while the page scrolls.
+ * of the window while the page scrolls, and above the frame's phone dock
+ * below 768px (`--admin-dock-height`, #5707).
  */
 export default function UnsavedBar({
   changes,
@@ -37,7 +38,7 @@ export default function UnsavedBar({
   return (
     <section
       aria-label="Unsaved changes"
-      className="rounded-ggc-xl bg-ggc-ink font-ggc sticky bottom-4 z-30 flex flex-wrap items-center gap-3 px-4 py-3"
+      className="rounded-ggc-xl bg-ggc-ink font-ggc sticky bottom-[calc(var(--admin-dock-height,0px)+1rem)] z-30 flex flex-wrap items-center gap-3 px-4 py-3"
     >
       <p className="text-ggc-body text-ggc-on-accent m-0 flex-auto font-medium tabular-nums">
         {count}

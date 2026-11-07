@@ -227,7 +227,15 @@ function HeldFacts({ row }: { row: HeldConversionRow }) {
         ) : (
           <>
             <KeyValueList
-              parts={[{ items: clickProofItems(row.click_proof, row.source) }]}
+              parts={[
+                {
+                  items: clickProofItems(
+                    row.click_proof,
+                    row.source,
+                    row.user_id,
+                  ),
+                },
+              ]}
             />
             {clickProofNotes(row).map((note) => (
               <p key={note} className="text-ggc-body text-ggc-ink-muted m-0">

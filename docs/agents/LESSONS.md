@@ -24,15 +24,115 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — A framed redesign page never scrolls sideways: check its controls too
+- Lesson: A width check of an admin redesign page must also test that every visible control sits inside the viewport (one in a sideways scroller counts when the scroller does), as `apps/admin/e2e/width-harness/measure.ts` does, and measure only after animations end.
+- Why: The frame's `main` is `overflow-clip`, so a block wider than the column is cut off while `scrollWidth - innerWidth` stays 0; and the DetailPanel slides in, so a panel measured mid-slide reads 300px off-screen at 1280.
+- Source: card #5705 (S8)
+
+### 2026-11-07 — A page-level e2e check must prove the page drew before it measures
+- Lesson: Before a browser check measures a page on the mock admin, assert the HTTP status, that the browser stayed on that path, and the page's `h1`. Also fail on any `/api/mock/*` response of 400 or more that the route does not declare (`page.on("response")`), as `apps/admin/e2e/width-harness/width-harness.spec.ts` does.
+- Why: The first width harness passed a 404 typo URL and seven pages that drew "Mock endpoint not found" where their data should be. Searching the page text for that message found 7 pages. The response listener found 11, because a read made by a side panel, or one whose error is never shown, does not print the message.
+- Source: card #5705 (S8), review round 1 of PR #5741
+
+### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
+- Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
+- Why: Comparing `on === pathname` only hides it; Back and then Forward to that page brought the frame's Money sheet back uninvited and the Dialog pulled focus to its first link. A test that changes the path once passes on the bug.
+- Source: card #5707 (Dock slice, review round 2 M1)
+
+### 2026-11-07 — A link's onClick that closes a menu must skip Cmd, Ctrl, Shift, Alt and the middle button
+- Lesson: Close a menu or sheet from a `Link` only on a plain main-button press (`isPlainClick` in `redesign/frame/plainClick.ts`, the same test Next's Link makes before it navigates).
+- Why: A modified press opens a new tab and leaves this page as it is, so closing the sheet and moving focus to `main` left the admin on an unchanged page with the menu gone.
+- Source: card #5707 (Dock slice, review round 2 L2)
+
+### 2026-11-07 — A fixed phone dock covers every sticky-bottom bar unless they read its height
+- Lesson: Anything fixed to the window's bottom in the redesign frame publishes its height as a CSS variable (`--admin-dock-height`) on the frame and on `<html>`, and every `sticky bottom-*` bar, `fixed bottom-*` toast and viewport-tall panel adds it (`bottom-[calc(var(--admin-dock-height,0px)+1rem)]`). Keep the variable while the dock hides for the keyboard. Pin the class strings with a source guard over both `sticky` and `fixed` (`frame/dockClearance.guard.test.ts`), since happy-dom computes no layout.
+- Why: `sticky bottom-4` is measured from the viewport, not the page column, so a frame-level bottom padding does not move it; UnsavedBar, Create brand's bar and the Sign-in options bar would sit under a 64px dock with Save hidden. A toast portalled to the body sits outside the frame and cannot read a variable set only on the frame (review L1), and dropping the frame's bottom space while typing shrinks the page under the caret (review L4).
+- Source: card #5707 (Dock slice, review round 1 L1, L4)
+
+### 2026-11-07 — A refusal of a resent key settles the earlier send only if it answers after the key lookup
+- Lesson: When a keyed write is sent again after a send that got no answer, free the key and its "sent with no answer" mark only on a refusal the server answers after it looked the key up (here a 404, a 409 or a coded 403). Keep both on any refusal that can answer before the lookup (the switch, the role, the body, its size), and say the first send may still have gone through, inside the `role="alert"` box that takes focus (a sibling `Notice` has no role and is never read out). A coded "it went through, result withheld" answer is drawn like the success page, with the members' cached reads dropped.
+- Why: After #5694 the merge page read the switch-off 403 on Try again as "nothing moved" and dropped the mark, though the first send may have merged; and the coded replay 403 left the pre-merge "After the merge" box, Merge accounts and stale wallet reads on screen.
+- Source: #4336 (review L1 and L2 on #5694; round 1 L2 on #5717)
+
+### 2026-11-07 — Dark residue is too bright, not too dim: pin a line between 3:1 and its own word
+- Lesson: Test a redesign colour fix in dark with `src/redesign/testing/themeColours.ts` (`drawnColour` reads the class list and tokens.json; `dark:` wins in dark), and for a border assert both `>= 3` on its ground and `<` the contrast of the text it frames.
+- Why: A light pastel such as `border-[#F3C2AE]` reads 10:1 on a dark card, so a plain `>= 3` test passes on the bug; only the upper bound fails it. happy-dom loads no CSS, so `getComputedStyle` cannot see either.
+- Source: card #5705 (S2)
+
+### 2026-11-07 — Clear `apps/admin/.next` between before and after browser passes
+- Lesson: When you swap source files to main and back for before/after screenshots, stop `next dev`, delete `apps/admin/.next` and start again before each pass; then check a class used in one swapped file only.
+- Why: Turbopack's dev cache kept a stale Tailwind candidate set after the swap, so `bg-[#FFF8F5]` (used only in `MemberStat.tsx`) had no rule and the before shot drew a transparent card that main does not draw.
+- Source: card #5705 (S2)
+
+### 2026-11-07 — A `design-ok:` or `dark-ok:` comment covers the five lines below it, by accident too
+- Lesson: Put a suppression comment on or directly above the line it covers, never after it; when you add lines above a raw-hex constant, run `npm run lint:ci` before pushing.
+- Why: `PANEL_TEXTAREA`'s `#757575` passed only because the `#F3C2AE` comment above `PANEL_RETURNED` sat within five lines; one added comment line pushed it out and `lint:design-set` failed.
+- Source: card #5705 (S2)
+
+### 2026-11-07 — Clearing and setting the same error in one press is no change: flush the clear
+- Lesson: When a check run at the press (not a server answer) can find the same problem twice, `setError(null)` then `setError(words)` in one handler batch into no change, so the alert stays the same node and is not read out again. Draw the clear first with `flushSync(() => setError(null))` from `react-dom`, then set the words, and pin it with "the second alert is a new node".
+- Why: Page 50's question kept "Pick a send time after now." as one node on a second Confirm; the clear-on-start fix of #5683 only works when the words come back in a later render (a server answer).
+- Source: #5265 (#5683 review L4)
+
+### 2026-11-07 — A rate budget in front of a queue charges at send time, and counts the waiting calls
+- Lesson: When a client-side call budget sits in front of a concurrency queue, charge each call when it gets its slot and goes out, and count the calls still waiting against the same budget, so a backed-up queue cannot release several minutes of calls at once. Pin it with a fake-timer test that backs the queue up and asserts the most sends in any window, not with a test that only fires calls one by one.
+- Why: The WebMCP budget charged at enqueue, so a parallel burst sent 60 `search_users` calls to `/user` inside one minute, which is the whole route limit the operator's page shares.
+- Source: #5706 (#5731 review r1 M1)
+
+### 2026-11-07 — After a write with no clear answer, keep writes off until the list answers, and re-open what landed
+- Lesson: Gate every write control on `busy || loading` (the list read again), not `busy` alone, so a second press cannot repeat a write that may have landed. When the list read again holds exactly what the press sent (same content and send time) in a newer version, re-open it as a confirmed save does and say what the list shows; only edits typed or another record opened since the press stay on screen.
+- Why: The classic composer turned Save back on while it re-read the list after an unclear save (a second press created a duplicate draft), and a save that had landed raised "a newer version was saved" beside "may have been saved".
+- Source: #5265 (#5683 review L1, L2)
+
+### 2026-11-07 — A utility with its own reduced-motion rule keeps its token out of Tailwind's namespaces
+- Lesson: When a custom `@utility` (such as `duration-ggc-*` or `ease-ggc-*`) carries a nested `@media (prefers-reduced-motion: reduce)` block, name its token outside Tailwind's theme namespaces (`--duration-ggc-*`, `--easing-ggc-*`, not `--transition-duration-*` or `--ease-*`), and pin the compiled CSS: one base rule per class, one reduced rule after it.
+- Why: A token under `--ease-*` makes Tailwind generate a second `ease-ggc-*` rule with no reduced-motion block, which can land after the kit's media rule and win, so the page keeps moving for an admin who asked it not to (the M3 mutant in #5709).
+- Source: #5709
+
+### 2026-11-07 — A reduced-motion duration does not stop movement; the property list does
+- Lesson: Under `prefers-reduced-motion`, a duration or curve utility can only shorten or straighten motion. Movement stops only when the transition-property list drops transform (`transition-ggc`'s reduced rule) or the element has `motion-reduce:transition-none`. Say so in the docs, and probe the compiled CSS with Tailwind's own `transition-transform` beside the kit's duration before you claim "every utility" handles it.
+- Why: The Motion card said every kit utility swaps movement for a fade, but `transition-transform duration-ggc-medium` still slid for 120 ms in Chromium, and two switch thumbs already moved that way.
+- Source: #5709 (#5716 review round 1, L1)
+
+### 2026-11-07 — Re-read the card's comments before each fix push: a founder decision rewrites the guide
+- Lesson: Before every push on a card's PR, list the card's comments posted since the PR opened. When one answers a "Founder decision" the card left open, update every persisted place that states the old default (the guide card, both tokens.json copies, the guide README, the PR body) in that push, and pin it with a small doc test.
+- Why: The founder chose an expressive feel and the `motion` library 12 minutes before the round 1 push, but the Motion card still said "subtle and fast" and told M2 to build panels and dialogs in CSS, so the next slice would have undone the decision.
+- Source: #5709 (#5716 review round 2, M1)
+
+### 2026-11-06 — A failed re-read with cached data says so; key focus on what is drawn, not on the data object
+- Lesson: When a query has cached data and its re-read fails (`isError` with `data` still set), draw a line that says the numbers could not be refreshed and when the server counted them (`asOf`), with Try again; on a 403 drop the cached data and show the refusal. Give a count query that must match a list read again on a tab switch `staleTime: 0`, not only `refetchOnMount: "always"` (a key change is not a mount). Run "focus after Try again" effects on a boolean of what is drawn (`counts !== undefined && stale === null`), never on `[data.counts]`.
+- Why: The Brands list kept the cached counts with no sign a re-read had failed or been refused, and served cached counts on a TH → SG → TH round trip while the list was read again. The query client shares equal data (`structuralSharing`), so a refetch that returns the same counts keeps the same object and an effect keyed on it never runs: focus fell to `<body>`.
+- Source: #5689 (card #3971, review round 1 M1, L1)
+
+### 2026-11-06 — A copy scan finds the comparison, not one way of writing the function
+- Lesson: When a test pins that no page keeps its own copy of a shared check, parse the source (`@typescript-eslint/parser`, as `scripts/redesign-guards.mjs` does) and look for the comparison itself in any shape (declaration, arrow, method, inline branch, switch, list), then pin each shape with a source that must be found and one that must not.
+- Why: The first 403 scan matched only `function x(...): boolean {`, so an inline `status === 403 ? ... : ...` in Product access and a mark-paid line in Withdraw stayed copies while the pin was green.
+- Source: #5363 (L2 on #5655)
+
+### 2026-11-06 — A status worked out from "now" takes its clock from the read, not the mount
+- Lesson: When a page derives Scheduled, Running or Ended from dates in a read, compare them with that read's `dataUpdatedAt` (TanStack sets it when the answer lands, a save's `setQueryData` included), never a `useState(() => Date.now())` taken when the page mounted.
+- Why: The mount's clock never moves, so a re-read hours later still drew a started bonus period as "Scheduled"; `Date.now()` in render is impure and the lint refuses it.
+- Source: #5281 (follow-up L4 from the #5657 review)
+
+### 2026-11-06 — A line that may not take focus goes into a status region already on the page
+- Lesson: When a status line can appear without taking focus, keep its `role="status"` region on the page from mount (screen-reader-only while empty, never `display:none` or `hidden`), put the line inside with no role and no `aria-live` (`<Notice live={false}>`, never `aria-live="off"`), and key it by answer so the same words twice are read twice. A line that takes focus goes outside the region (decide focus when the answer lands), so it is read once. A decision made before the commit cannot list everything that update removes, so check it again after the commit in a `useLayoutEffect`: when focus is on `<body>` or on a control that is now `:disabled`, move the line from the region into its focus slot and focus it. Chromium moves focus off a control that turns off only at its next rendering update, so check `:disabled` too, not only `<body>`. Count focus "in the panel" by the page's own panel (a marked box), never any `[role="dialog"]`, which takes in the frame's modal menu drawer. Keep refusals as alerts outside it. Pin it with `line.closest("[role],[aria-live]")` being the region, and with a `MutationObserver` on the region that proves a line that takes focus never passed through it.
+- Why: Page 47's green answer line and its "panel closed" line were a `role="status"` drawn with their words; when focus stayed where the admin moved it, a screen reader could read nothing. The first fix put `aria-live="off"` on the line, and in Chromium any `aria-live`, "off" included, makes the line a live region of its own, which fires no event at all: the line was silent in Chrome and Edge. Listing what the update removes then missed one element per round: the rows a read drops (round 2), then the whole table and pager when the read empties the tab (round 3).
+- Source: #5226 (follow-up to #5642; review round 1 H1, L2; round 2 M1; round 3 M1, L1, L3)
+
 ### 2026-11-06 — Destructure a ref a hook hands back before passing it to JSX
 - Lesson: When a hook returns a ref in an object (`useRefusalFocus` in `redesign/ui/RefusalLine.tsx`), destructure it (`const { ref: refusalRef } = useRefusalFocus(refused)`) and pass `ref={refusalRef}`; never `ref={result.ref}`.
 - Why: `lint:react-contract` (`react-hooks/refs`) reads `result.ref` in render as a ref access and fails `lint:ci`, though typecheck and every test pass.
 - Source: #5363
 
 ### 2026-11-06 — A switched-off option locks only ticking it, never unticking it
-- Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked must be able to untick it and tick it back, and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.
-- Why: Page 50's Edit panel locked a ticked In-app box while In-app was off, so an In-app campaign could be neither sent (the API refuses it) nor changed to push only there; the first fix locked the box once unticked, and Chrome dropped focus to `<body>`.
-- Source: #5265 (follow-up to #5643)
+- Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked, or a box ticked before the switch went off, must be able to untick it and tick it back for the rest of the opening (set a flag on the untick made while it is off; clear it on the next opening), and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.
+- Why: Page 50's Edit panel locked a ticked In-app box while In-app was off, so an In-app campaign could be neither sent (the API refuses it) nor changed to push only there; the first fix locked the box once unticked, and Chrome dropped focus to `<body>`. The next fix still locked a box ticked in the panel before the switch went off, and the classic composer locked every unticked box.
+- Source: #5265 (follow-up to #5643; #5656 review L1)
+
+### 2026-11-06 — Clear a write's error when the retry starts
+- Lesson: Set a panel's error state to null when a write starts, not only on an edit, so a retry that fails with the same words mounts a new alert and the focus effect keyed on the words runs again. Pin it by checking that the second alert is a new node and has focus.
+- Why: Page 50's New campaign panel kept its error between presses: a second edge page or the same refusal left the alert node and its text unchanged, so a screen reader read nothing and focus stayed on the button.
+- Source: #5265 (#5656 review L2)
 
 ### 2026-11-06 — A refused pick never falls through to the decision that pays
 - Lesson: When the server turns the admin's chosen card off (a refusal, then a fresh preview), choose nothing and make the admin pick again; never fall through to another card, and start the reason empty whenever the chosen decision changes.
@@ -101,6 +201,26 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — A new index on a schema that builds its own indexes goes in the consumer's ready fence
+- Lesson: When a new reader needs an index on a collection whose schema has autoIndex on (`notificationdeliveries`, `opsalertdeliveries`), do not add `.index()` to that schema; export the key and options, build them with `collection.createIndex` in the new reader's once-per-process fence, answer 503 until it succeeds, and pin the plan with `explain` in a `*.mongo.spec.ts`.
+- Why: A schema `.index()` there is built by every deploy of every module that registers the model, which is what the repo rule "a deploy never builds an index" forbids; the fence builds it only when the feature is switched on.
+- Source: #5724 (slice 3.1, Resend webhook)
+
+### 2026-11-07 — A per-row catch on a list also needs one catch per shared read and one log line per call
+- Lesson: When a list makes a per-row field fail soft, find every other optional read that call makes (a single batched read such as the usernames counts too) and catch it the same way. Once a read to the same dependency has failed, start no new read of it in that call: rows already read keep their answer, later rows get the null, and the call logs one line with the first row's id and how many rows it emptied.
+- Why: #5696 caught the shop reads per row, but the one username read still failed page 17's whole list, and with the `deeplinks` or `offers` read down each of up to 500 rows retried its own shop and logged its own warning.
+- Source: #5185 (#5696 review L1, L4)
+
+### 2026-11-06 — Read the helper before copying "the same rule as X"
+- Lesson: When a ticket or a founder answer says a write follows another route's rule, read that route's scope calls before copying them, and build what the answer describes; the fee coupon writes call `assertCanMutateGlobal` and `assertInScope(['TH'])`, so they refuse a Thailand team, while "a Thailand-scoped Super Admin manages the THB tiers" needs `assertCanMutateThbList` alone.
+- Why: Copying the coupon calls for the tiers and plans would have refused the very Thailand team the founder's answer allowed, and every spec written from the coupon code would have pinned that refusal.
+- Source: #5287 (founder answer, 6 Nov 2026)
+
+### 2026-11-06 — An optional read added to each row of a list fails that row's field, not the list
+- Lesson: When a list or preview gains a per-row read only some callers ask for (an `include_review` fact), catch its failure where the row awaits it, send that row's field as null, log the row's id (not the member), and keep every other row and the list's totals. If the field's null already means something else ("the row names no member"), tell the two apart with a field the row already sends, and change the page's words in the same PR. A memoized read that rejects is shared by every row with its key, so each of those rows gets the null and the read is not retried within the call.
+- Why: #5370 added the click-proof shop reads with no catch, so one failed `deeplinks` or `offers` read failed page 17's whole Held list and the preview that Release and Keep need; and a plain null would have printed "No member on the row" beside a member the panel showed.
+- Source: #5185 (follow-up to #5370's review)
+
 ### 2026-11-06 — A typed amount the app shows before sending is read the app's way, or refused
 - Lesson: When the app shows the member a figure from the text they typed (a "Check before sending" sheet, a receipt), the server accepts only the shapes that the app's own reading maps to the same number, refuses every other shape, and a spec walks every short string to check each saved value against a copy of the app's expression. Builds already on phones keep their reading until they update, so the server is the side that must match.
 - Why: Round 2 of #5660 found the server reading "1.250" as 1250, "12,50" as 12.5 and "฿1,250" as 1250, while the phone's sheet and receipt (`Number(amount.replace(/,/g, "")) || 0`) showed 1.25, 1,250.00 and 0.00: the member approved one figure and the claim stored another.
@@ -122,7 +242,7 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4336 (#5601 privacy review, follow-ups 21, 22 and 35)
 
 ### 2026-11-06 — A refusal the admin must read as "nothing was sent" carries a contract code, 503s included
-- Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isRefusal`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
+- Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isWriteRefused`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
 - Why: The campaign send's switch and index 503s wrote nothing but reached page 50 uncoded, so an admin was told the campaign "may have started sending" when nothing was sent.
 - Source: #5265 (follow-up to #5413)
 
@@ -203,6 +323,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## app
 
+### 2026-11-06 — The iOS tracking status has three values in JS, not four
+- Lesson: Model the ATT answer as `granted`, `denied` or `undetermined`; expo-tracking-transparency reports iOS "restricted" as `denied`, so an analytics enum or a test that expects `restricted` describes a value the app never sees.
+- Why: The plan listed allow, deny, restricted and already decided; a `restricted` bucket would always read zero and hide restricted devices inside `denied` without saying so.
+- Source: #4009
+
+### 2026-11-06 — "JS only" is not "ships by OTA" while main's app version is ahead of the stores
+- Lesson: Before a PR, card or plan says a JS change ships by OTA, compare main's `version` in `apps/app/app.config.js` with what the stores serve (`npm run store:live-version`); `runtimeVersion` follows `appVersion`, so on `OTA reaches nobody` say the change waits for that native release, or offer the founder a cherry-pick onto a release lane at the store's version.
+- Why: #5665 said the ATT answer event would reach 1.0.8+ iPhones by OTA, but main was 1.0.13 (#5161) while both stores served 1.0.12, so the event would have sent nothing in the window #4954 planned to measure.
+- Source: #4009 (#5665 review round 2, M1)
+
 ### 2026-11-06 — Granular web chunks cut only what the root layout does not import
 - Lesson: With `experiments.chunking.mode: "granular"` and the single-page web export, `index.html` links only the runtime and `entry`; every route then fetches its own `__shared-*` chunks. Measure the JavaScript a route downloads before it shows (resource timing up to "ready"), not the `<script>` tags, and look at what the root layout and providers import: that code is still downloaded by every route.
 - Why: The script tags drop from 1,562 KB to 238 KB with Brotli, but home still downloads 1,355 KB before it shows (1,586 KB before), because Sentry, contracts, Firebase, PostHog, Reanimated and the icon set load from the root.
@@ -244,6 +374,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5487
 
 ## money
+
+### 2026-11-07 — A refusal that comes from a read, not from the row, lives in the stored preview
+- Lesson: When Release depends on something the server read at preview time (the held click proof) and not on a field of the row, put the refusal in the stored preview's summary and make the decide refuse what its preview did not offer (`previewedReleaseRefusal`). Run that read on every preview: never let a client flag such as `include_review` decide whether the gate runs.
+- Why: The decide cannot rebuild a failed read from the row, so without the stored refusal it releases on proof nobody saw; and a gate that runs only when the client asks for the facts is skipped by any caller that leaves the flag out (the classic Held panel).
+- Source: #5185 (founder decision, 7 Nov 2026)
+
+### 2026-11-06 — A refusal answered after the key's finished record was found needs its own code
+- Lesson: When a keyed write finds its key already settled and then refuses to replay it (a scope, role or state check on the stored result), send that refusal with its own allowlisted code, so the client keeps the key and does not say "nothing moved". Keep every refusal that answers before the key lookup uncoded: it says nothing about an earlier send.
+- Why: Clients free a key on an uncoded 4xx. The member merge's replay 403 (an account's market or the admin's scope changed after a merge whose answer was lost) made the page drop the mergeId and read a committed merge as "nothing moved".
+- Source: #4336 (review L1 on #5671)
+
+### 2026-11-06 — A run with no stored outcome says "unknown", and a refused request ends nothing
+- Lesson: A request id whose run was ended as stale (`abandoned`) answers the outcome its late finish stored (`late_outcome`), or, with none, words that say it may already have been applied; it says "failed" only for a stored failure. In a shared runner, refuse first, then end: a used request id is checked against its operation, target and admin before its own stale run is ended, and a new request id takes a stale lock over only after its preview passes.
+- Why: After #5663, held Release/Keep, MyCashback and claim attach told their own request id "This attempt failed earlier" for a run cut after its write committed, or one whose late finish completed; and a request refused for its preview, or a reused request id, still ended another admin's stale run.
+- Source: #5211 (follow-ups L1 and L2 to #5663's round 2 review)
 
 ### 2026-11-06 — A run's finish write is guarded on `status: 'running'`
 - Lesson: When a stale run can be ended (`abandoned`) while it may still be live, write its finish with `{ idempotency_key, status: 'running' }` and keep a late result beside it (`late_outcome`), never over the terminal status; end stale runs once in the shared runner (`runApply`), not in each caller.
@@ -352,6 +497,31 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: A top-level `sources` lookup finds nothing in a Metro map, so every route looked absent; sizing with the comment lines left in overcounts every file against a production build.
 - Source: #3359 (`scripts/perf-budgets.mjs`)
 
+### 2026-11-06 — Run a whole-tree test suite after the parallel run, not inside it
+- Lesson: When a `node --test` file scans whole trees in child processes, chain it after the shared run (`node --test <others> && node --test <heavy>`) and test the CLI on fixture repos, not the real tree; a ratchet that a rewrite command can grow needs that command to refuse growth over the previous baseline (and a ceiling only a reviewed change can raise), or the first fix leaves a gap the next rewrite fills with new findings and a green check.
+- Why: Adding the token audit's suite to the delivery job's parallel run starved `mongo-r2-backup.test.mjs`, whose child has a 3 s budget, on the 4-vCPU runner, and the CI gate went red on a PR that never touched backups. In round 2 a baseline fixed from 3 to 1 under a ceiling of 194 took 5 new literals through `--write-baseline` with exit 0.
+- Source: #3357 (PR #5662 review rounds 1 and 2: H1, M1)
+
+### 2026-11-07 — A number every fix must edit merges wrong when two fixes land
+- Lesson: In a ratchet, never make each fix edit one shared number (a ceiling that must equal the baseline, a total, a count): two PRs make the identical edit, git merges it as one with no conflict, and main goes red under a number that is now too high. Keep the shared cap above the baseline and lower it in a separate ratchet change; stop growth in the rewrite command instead (never over the previous file or the copy at HEAD); and when one line can still be lowered by two fixes, write something per change into it (here the file's hash) so the second merge conflicts. Prove it with a test that merges two fix branches with real `git merge`.
+- Why: Round 2 made `--check` fail unless `ceilings.app` equalled the baseline, so two drift fixes each changed `"app": 5323` to `5322`; both merged cleanly and main held 5,321 under 5,322, failing the admin lint, the app suite and the delivery suite for every later PR.
+- Source: #3357 (PR #5662 review round 3: M1)
+
+### 2026-11-07 — The raise path needs the same care as the fix path: stamp it with what it agrees to
+- Lesson: When a ratchet lets a reviewed change raise a cap, make the raise write something unique to that change (here `"app": { "max": N, "raisedFor": "<hash of the exact new baseline>" }`, printed by the refused rewrite), never only the new number, and give new baseline rows the file hash as changed rows have. Then pin it with a test that merges two growth branches with real `git merge` and expects a conflict.
+- Why: Round 3 fixed the fix path, but two agreed growths each changed the ceiling from N to N+1, git merged the identical edit once, and main ended over its ceiling; a ceiling lowered in the same change also counted as agreement, and a raise committed before the rewrite was refused for good.
+- Source: #3357 (PR #5662 review round 4: M2, L2)
+
+### 2026-11-07 — A source scan treats every token definition as a token, not only the ones in `@theme`
+- Lesson: When a literal scan skips token definitions, list every place tokens are defined (in the admin, `@theme` and the `.dark` rule that `ggcTokens.css.test.ts` pins to tokens.json) and skip custom properties set there, with a test both ways (`--color-x: #123` in `.dark` does not count, `.dark .foo { color: #123 }` does).
+- Why: The `.dark` block counted as 44 findings "to migrate" that never could be, and #5729's new dark scrim token turned the ratchet PR's CI gate red on the merge ref.
+- Source: #3357 (PR #5662 review round 4: H1, M1)
+
+### 2026-11-06 — A check that must agree with another check imports its reading code
+- Lesson: When one source scan must see a file exactly as another gate does, move the gate's reading functions into a module with no side effects and import them in both; pin the agreement by running both on one fixture, not by comparing function text.
+- Why: The token audit kept text copies of the design-set gate's comment masking and chunk extraction; a test kept the text equal but not the `design-ok:` window or how the copies were called, so the two could disagree with every test green.
+- Source: #3357 (design-token ratchet), #5046 review LOW
+
 ### 2026-11-06 — A guard script's run test compares real paths, and a test runs its command line
 - Lesson: In a Node script that is both imported by tests and run by a build, write the run test as `realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url))` in a try/catch (see `scripts/check-hidden-code.mjs`), never ``import.meta.url === `file://${process.argv[1]}` ``; and add a test that spawns `node <script>` and checks its exit code, including from a symlinked folder.
 - Why: `import.meta.url` is a percent-encoded URL of the real path, so from a checkout path with a space, Thai, `%` or `#`, or through a symlink, the script did nothing and exited 0; tests that import the function stayed green with the run test replaced by `if (false)`.
@@ -394,6 +564,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-07 — A second `jest.spyOn` on the same method is the first spy, calls and all
+- Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.
+- Why: `jest.spyOn` on a method that is already a spy returns that spy, so earlier calls count. The real-Mongo release spec read "2 calls" for a release that made none, and only failed because the count was exact.
+- Source: card #5185 (conversion-table Release)
+
+### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
+- Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.
+- Why: The Withdraw piece printed the payout-details deadline in the viewer's zone, and every existing test, run in Bangkok, UTC and LA, stayed green; only a viewer at UTC+8 or beyond sees the day after the one the member was told.
+- Source: #4356
+
 ### 2026-11-06 — Run the API's jest with `--no-watchman` in a worktree
 - Lesson: In a worktree under `.claude/worktrees/`, run `npm test -- --no-watchman <specs>` in apps/api, as `npm run test:mongo` does.
 - Why: Watchman watches the whole primary checkout, every worktree included; its recrawl kept a two-spec run silent for over 20 minutes, while the same run with `--no-watchman` finished in minutes.
@@ -404,10 +584,10 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: A walker that skips folders or a pattern that matches nothing returns an empty list, so the main assertion passes without reading anything; on #3353 four of eight mutants were caught only by those two extra tests.
 - Source: #3353 (phosphor import guard, mutants M1 to M8)
 
-### 2026-11-06 — Pin focus after a Try again's read answers, not after the click
-- Lesson: To test where focus goes after Try again, hold the read with a promise, click, and assert focus only after the read answers (success, 403 and 5xx each); a TanStack refetch over cached data keeps `isError` true, so the button stays mounted and focused until then.
-- Why: The button leaves only when the answer lands, so a test that checks focus right after the click passes while the browser drops focus to the body a moment later; page 44's editor shipped that way.
-- Source: #5281 (follow-ups from the #5389 round-2 review)
+### 2026-11-06 — Pin focus after a Try again's read answers, and during it when nothing was cached
+- Lesson: To test where focus goes after Try again, hold the read with a promise, click, and assert focus after the read answers (success, 403 and 5xx each); a TanStack refetch over cached data keeps `isError` true, so the button stays mounted and focused until then. With nothing cached (the first read failed), the refetch puts the query back to `pending`, so the button leaves at the click: assert focus during the held read too, and test both cases.
+- Why: A test that checks focus right after the click passes while the browser drops focus to the body a moment later (page 44's editor shipped that way), and a fix tested only over cached data left focus on the body for the whole read after a first-read failure (#5657 review L1).
+- Source: #5281 (follow-ups from the #5389 round-2 review, and #5657 review L1)
 
 ### 2026-11-06 — `rerender` needs a new element to render the page again
 - Lesson: To make a page read a mocked hook's new value later (a list re-read that lands after the outcome), call `rerender(page())` with a fresh element from a function, never the element object you passed to `render`.

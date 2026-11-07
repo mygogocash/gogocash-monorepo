@@ -825,6 +825,55 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     ).not.toHaveBeenCalled();
   });
 
+  /*
+   * #5185 (founder decision, 7 Nov 2026): the decide releases only what its
+   * preview offered. The offer name is not in the preview's state, so it can
+   * change under an unexpired preview without making it stale; a Release on a
+   * preview that refused it is still refused, with the preview's own code.
+   */
+  it("refuses a Release on a preview that refused it, with the preview's code, even when the row would pass now", async () => {
+    const ctx = build({
+      conversion: heldRow({ offer_name: 'referral_bonus_conversion' }),
+    });
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      release: { possible: false, refusal: 'integrity_hold' },
+    });
+    ctx.setConversion(heldRow({ offer_name: 'Shop' }));
+
+    await expect(
+      ctx.service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).resolves.toMatchObject({
+      released: false,
+      reason: 'integrity_hold',
+      operation_status: 'refused',
+    });
+    expect(
+      ctx.adminService.releaseQuarantinedConversion,
+    ).not.toHaveBeenCalled();
+    expect(ctx.adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'conversion.quarantine_release_refused',
+        metadata: expect.objectContaining({ refusal: 'integrity_hold' }),
+      }),
+    );
+  });
+
   it('offers no Release, and says why, for a held row that fails the integrity check (#3484 S1 review L6)', async () => {
     const ctx = build({
       conversion: heldRow({ offer_name: 'referral_bonus_conversion' }),
@@ -1051,6 +1100,8 @@ describe('AdminMoneyOperationsService — held conversions', () => {
         }),
         after: { conversion_status: 'approved' },
       }),
+      // #5185: the decide's preview read the click proof.
+      { clickProofReadByPreview: true },
     );
     expect(operations.docs[0]).toMatchObject({
       status: 'completed',
@@ -1908,6 +1959,7 @@ describe('AdminMoneyOperationsService — held conversions', () => {
         ADMIN,
         HQ_ACCESS,
         expect.objectContaining({ source: 'admin_money_operations' }),
+        { clickProofReadByPreview: true },
       );
     });
   });
@@ -1995,9 +2047,13 @@ describe('AdminMoneyOperationsService held rows: member, order date and click pr
     for (const key of ['user_id', 'memberName', 'click_proof']) {
       expect(preview.summary).not.toHaveProperty(key);
     }
+    expect(preview.summary).toMatchObject({ release: { possible: true } });
     expect(JSON.stringify(ctx.previews.docs)).not.toContain('nok.p');
     expect(ctx.userModel.find).not.toHaveBeenCalled();
-    expect(ctx.conversionIngest.issuedMintIds).not.toHaveBeenCalled();
+    // Founder decision (7 Nov 2026): every preview reads the shop Release
+    // depends on, so the classic panel's Release waits for it too; only the
+    // username and the click proof itself stay page 17's.
+    expect(ctx.conversionIngest.issuedMintIds).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -2395,6 +2451,825 @@ describe('AdminMoneyOperationsService held rows: member, order date and click pr
     });
     expect(second.state_hash).toBe(first.state_hash);
   });
+
+  /*
+   * #5185 follow-up (#5370 review): the 30-day window ends at the earlier of
+   * the stored order time and the row's first ingest (`createdAt`). An
+   * Involve time has no zone and can be stored hours late; the order cannot
+   * have happened after it reached us, so taps after that never count.
+   */
+  describe('the 30-day window', () => {
+    const iso = (text: string) => new Date(text);
+
+    it("ends at the row's first ingest when that is earlier than the stored order time, and starts 30 days before it", async () => {
+      const ctx = build({
+        conversion: order({
+          datetime_conversion: iso('2026-10-18T16:30:00.000Z'),
+          createdAt: iso('2026-10-18T09:35:00.000Z'),
+        }),
+        links: [
+          link({
+            click_date: [
+              iso('2026-09-18T09:34:59.999Z'),
+              iso('2026-09-18T09:35:00.000Z'),
+              iso('2026-09-18T12:00:00.000Z'),
+              iso('2026-10-18T09:35:00.000Z'),
+              iso('2026-10-18T10:00:00.000Z'),
+            ],
+          }),
+          link({
+            offer_id: 20,
+            merchant_id: 88,
+            click_date: [at(10), iso('2026-10-18T12:00:00.000Z')],
+          }),
+        ],
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        ordered_at: iso('2026-10-18T16:30:00.000Z'),
+        click_proof: {
+          window_days: 30,
+          this_shop_clicks: 3,
+          other_clicks: 1,
+          first_link_at: at(1),
+        },
+      });
+    });
+
+    it.each([
+      ['a first ingest after the order', HELD],
+      ['no first ingest', undefined],
+      ['a first ingest that is not a date', iso('not a date')],
+    ])('ends at the order time for %s', async (_label, createdAt) => {
+      const ctx = build({
+        conversion: order({ createdAt }),
+        links: [
+          link({
+            click_date: [ORDERED, iso('2026-10-18T10:00:00.000Z')],
+          }),
+        ],
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        click_proof: { this_shop_clicks: 1, other_clicks: 0 },
+      });
+    });
+
+    it('spans 30 whole days: a click exactly 30 days before counts, one a millisecond earlier does not (review mutant: a 29-day window)', async () => {
+      const ctx = build({
+        conversion: order(),
+        links: [
+          link({
+            click_date: [
+              iso('2026-09-18T09:29:59.999Z'),
+              iso('2026-09-18T09:30:00.000Z'),
+              iso('2026-09-18T21:30:00.000Z'),
+            ],
+          }),
+        ],
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        click_proof: { window_days: 30, this_shop_clicks: 2, other_clicks: 0 },
+      });
+    });
+  });
+
+  describe("this shop is the hold's shop (review mutants)", () => {
+    it("never counts the member's link for the same offer at another merchant as this shop, nor as its first link", async () => {
+      const ctx = build({
+        conversion: order(),
+        links: [
+          link({ merchant_id: 99, createdAt: at(1), click_date: [at(10)] }),
+          link({ createdAt: at(5), click_date: [at(12)] }),
+        ],
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        click_proof: {
+          this_shop_clicks: 1,
+          other_clicks: 1,
+          first_link_at: at(5),
+        },
+      });
+    });
+
+    it.each([
+      [
+        'with a direct link',
+        true,
+        { this_shop_clicks: 1, other_clicks: 1, first_link_at: at(6) },
+      ],
+      [
+        'with no direct link',
+        false,
+        { this_shop_clicks: 0, other_clicks: 1, first_link_at: null },
+      ],
+    ])(
+      "never takes Involve's relinked card for another network's order, %s",
+      async (_label, direct, proof) => {
+        const ctx = build({
+          conversion: order({
+            offer_id: 777,
+            merchant_id: 5005,
+            source: 'optimise',
+          }),
+          offers: [
+            {
+              offer_id: 501,
+              merchant_id: 9001,
+              source: 'involve',
+              provider_offer_id: 777,
+            },
+          ],
+          links: [
+            link({
+              offer_id: 501,
+              merchant_id: 9001,
+              source: 'optimise',
+              createdAt: at(2),
+              click_date: [at(12)],
+            }),
+            ...(direct
+              ? [
+                  link({
+                    offer_id: 777,
+                    merchant_id: 5005,
+                    source: 'optimise',
+                    createdAt: at(6),
+                    click_date: [at(14)],
+                  }),
+                ]
+              : []),
+          ],
+        });
+        const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+        expect(list.rows[0]).toMatchObject({ click_proof: proof });
+      },
+    );
+
+    it("reads the shop again for the same member, offer and merchant on another network, and never shares one network's proof with the other", async () => {
+      const ctx = build({
+        links: [
+          link({ createdAt: at(1), click_date: [at(10)] }),
+          link({
+            source: 'optimise',
+            createdAt: at(4),
+            click_date: [at(12), at(13)],
+          }),
+        ],
+      });
+      ctx.conversionModel.find.mockImplementationOnce(
+        () =>
+          query([
+            order(),
+            order({ conversion_id: '4243', source: 'optimise' }),
+          ]) as never,
+      );
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows.map((row) => row.click_proof)).toEqual([
+        {
+          window_days: 30,
+          this_shop_clicks: 1,
+          other_clicks: 2,
+          first_link_at: at(1),
+        },
+        {
+          window_days: 30,
+          this_shop_clicks: 2,
+          other_clicks: 1,
+          first_link_at: at(4),
+        },
+      ]);
+      expect(ctx.conversionIngest.issuedMintIds).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  /*
+   * #5185 follow-up (#5370 review): with include_review, one failed shop
+   * read (the hold's links, its first link, or the relinked card behind them)
+   * used to fail page 17's whole list and the preview that Release and Keep
+   * need. It now empties that row's click proof only, and says so in the log.
+   */
+  describe('a click-proof read that fails', () => {
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => warn.mockRestore());
+
+    const failAtMerchant = (
+      ctx: ReturnType<typeof build>,
+      method: 'issuedMintIds' | 'earliestIssuedMintAt',
+      merchantId: number,
+    ) => {
+      const fn = ctx.conversionIngest[method] as jest.Mock;
+      const real = fn.getMockImplementation() as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      fn.mockImplementation(async (...args: unknown[]) => {
+        if (args[3] === merchantId) throw new Error('connection reset');
+        return real(...args);
+      });
+    };
+
+    it.each([
+      ["the hold's links", 'issuedMintIds'],
+      ['the first link', 'earliestIssuedMintAt'],
+    ] as const)(
+      "a failed read of %s empties only that shop's rows' click proof, keeps their member, and the list still answers",
+      async (_label, method) => {
+        const ctx = build({
+          users: [{ _id: MEMBER, username: 'nok.p' }],
+          links: [
+            link({ click_date: [at(10)] }),
+            link({ merchant_id: 78, click_date: [at(11), at(12)] }),
+          ],
+        });
+        ctx.conversionModel.find.mockImplementationOnce(
+          () =>
+            query([
+              order(),
+              order({ conversion_id: '4243', merchant_id: 78 }),
+              order({ conversion_id: '4244' }),
+              order({ conversion_id: '4245', merchant_id: 78 }),
+            ]) as never,
+        );
+        failAtMerchant(ctx, method, 78);
+
+        const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+
+        const proof = {
+          window_days: 30,
+          this_shop_clicks: 1,
+          other_clicks: 2,
+          first_link_at: at(1),
+        };
+        expect(list.total).toBe(4);
+        expect(list.evidence.same_offer).toBe(4);
+        expect(list.rows.map((row) => row.click_proof)).toEqual([
+          proof,
+          null,
+          proof,
+          null,
+        ]);
+        for (const row of list.rows) {
+          expect(row).toMatchObject({
+            user_id: USER_A,
+            memberName: { displayName: 'nok.p', source: 'username' },
+            ordered_at: ORDERED,
+            release: { possible: true },
+          });
+        }
+        // The failed shop is read once per call, not once per row.
+        expect(ctx.conversionIngest[method]).toHaveBeenCalledTimes(2);
+        // #5696 review L4: one line per call, naming the first row it emptied
+        // and how many rows it emptied in all.
+        const lines = warn.mock.calls.map(([line]) => String(line));
+        expect(lines).toEqual([
+          expect.stringContaining(
+            'held_click_proof_read_failed conversion_id=4243 rows=2 ',
+          ),
+        ]);
+        expect(lines.join('\n')).toContain('connection reset');
+        expect(lines.join('\n')).not.toContain(USER_A);
+      },
+    );
+
+    /*
+     * #5696 review L4: when the shop read fails for every row (the deeplinks
+     * or offers read is down), each row used to try its own shop again and
+     * log its own line, up to 500 per load. After the first failure no new
+     * shop is read in that call: later rows send a null click proof, a shop
+     * already read still answers, and one line is logged.
+     */
+    it('when every shop read fails, the shop is read once per load, every row keeps its member, and one line is logged', async () => {
+      const ctx = build({
+        users: [{ _id: MEMBER, username: 'nok.p' }],
+        links: [link()],
+      });
+      const rows = Array.from({ length: 6 }, (_unused, index) =>
+        order({ conversion_id: String(4300 + index), merchant_id: 70 + index }),
+      );
+      ctx.conversionModel.find.mockImplementationOnce(
+        () => query(rows) as never,
+      );
+      (ctx.conversionIngest.issuedMintIds as jest.Mock).mockRejectedValue(
+        new Error('deeplinks read timed out'),
+      );
+
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+
+      expect(list.total).toBe(6);
+      expect(list.rows.map((row) => row.click_proof)).toEqual(
+        rows.map(() => null),
+      );
+      for (const row of list.rows) {
+        expect(row).toMatchObject({
+          user_id: USER_A,
+          memberName: { displayName: 'nok.p', source: 'username' },
+          release: { possible: true },
+        });
+      }
+      expect(ctx.conversionIngest.issuedMintIds).toHaveBeenCalledTimes(1);
+      expect(ctx.conversionIngest.earliestIssuedMintAt).toHaveBeenCalledTimes(
+        1,
+      );
+      const lines = warn.mock.calls.map(([line]) => String(line));
+      expect(lines).toEqual([
+        expect.stringContaining(
+          'held_click_proof_read_failed conversion_id=4300 rows=6 error=deeplinks read timed out',
+        ),
+      ]);
+      expect(lines.join('\n')).not.toContain(USER_A);
+    });
+
+    it('after a failed shop read, a shop read earlier in the call still answers, and a shop not yet read is not read', async () => {
+      const ctx = build({
+        links: [
+          link({ click_date: [at(10)] }),
+          link({ merchant_id: 79, click_date: [at(11)] }),
+        ],
+      });
+      ctx.conversionModel.find.mockImplementationOnce(
+        () =>
+          query([
+            order({ conversion_id: '4242' }),
+            order({ conversion_id: '4243', merchant_id: 78 }),
+            order({ conversion_id: '4244' }),
+            order({ conversion_id: '4245', merchant_id: 79 }),
+          ]) as never,
+      );
+      failAtMerchant(ctx, 'issuedMintIds', 78);
+
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+
+      expect(list.rows.map((row) => row.click_proof)).toEqual([
+        {
+          window_days: 30,
+          this_shop_clicks: 1,
+          other_clicks: 1,
+          first_link_at: at(1),
+        },
+        null,
+        {
+          window_days: 30,
+          this_shop_clicks: 1,
+          other_clicks: 1,
+          first_link_at: at(1),
+        },
+        null,
+      ]);
+      const asked = (
+        ctx.conversionIngest.issuedMintIds as jest.Mock
+      ).mock.calls.map((args: unknown[]) => args[3]);
+      expect(asked).toEqual([77, 78]);
+      expect(warn.mock.calls.map(([line]) => String(line))).toEqual([
+        expect.stringContaining(
+          'held_click_proof_read_failed conversion_id=4243 rows=2 ',
+        ),
+      ]);
+    });
+
+    it("a failed read of the relinked card behind an Involve order's shop empties that row's click proof", async () => {
+      const ctx = build({
+        conversion: order({ offer_id: 777, merchant_id: 8001 }),
+        links: [link()],
+      });
+      const fn = ctx.conversionIngest.issuedMintIds as jest.Mock;
+      fn.mockRejectedValueOnce(new Error('offers read timed out'));
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        user_id: USER_A,
+        click_proof: null,
+      });
+      expect(String(warn.mock.calls[0]?.[0])).toContain(
+        'offers read timed out',
+      );
+    });
+
+    /*
+     * Founder decision (7 Nov 2026): when the click proof could not be read,
+     * Release stays off until a re-read works, and Keep stays available. The
+     * preview says so with its own refusal code, and the decide refuses a
+     * Release with the same code, so no money moves on proof nobody could see.
+     */
+    describe('Release waits for a re-read (founder decision, 7 Nov 2026)', () => {
+      const decide = (
+        ctx: ReturnType<typeof build>,
+        token: string,
+        decision: 'release' | 'keep' = 'release',
+      ) =>
+        ctx.service.decideHeldConversion(
+          {
+            conversion_id: '4242',
+            decision,
+            reason: REASON,
+            confirm: true,
+            preview_token: token,
+            idempotency_key: key(),
+          },
+          ADMIN,
+          HQ_ACCESS,
+        );
+
+      it.each([
+        ["the hold's links", 'issuedMintIds'],
+        ['the first link', 'earliestIssuedMintAt'],
+      ] as const)(
+        'a failed read of %s still answers the preview, with Release off as click_proof_unread and Keep on',
+        async (_label, method) => {
+          const ctx = build({
+            conversion: order(),
+            users: [{ _id: MEMBER, username: 'nok.p' }],
+            links: [link()],
+          });
+          failAtMerchant(ctx, method, 77);
+
+          const preview = await ctx.service.previewHeldConversion(
+            '4242',
+            ADMIN,
+            HQ_ACCESS,
+            REVIEW,
+          );
+          expect(preview.summary).toMatchObject({
+            user_id: USER_A,
+            memberName: { displayName: 'nok.p', source: 'username' },
+            click_proof: null,
+            open_hold: true,
+            release: {
+              possible: false,
+              restores_to: null,
+              refusal: 'click_proof_unread',
+            },
+            keep: { possible: true, refusal: null },
+          });
+          expect(preview.preview_token).toEqual(expect.any(String));
+          // #5696 review L4: the preview logs its failed shop read once too.
+          expect(warn.mock.calls.map(([line]) => String(line))).toEqual([
+            expect.stringContaining(
+              'held_click_proof_read_failed conversion_id=4242 rows=1 ',
+            ),
+          ]);
+        },
+      );
+
+      it('the decide refuses a Release on that preview with the same code: nothing is released, the refusal is in Platform activity, and a Keep on the same preview goes through', async () => {
+        const ctx = build({ conversion: order(), links: [link()] });
+        failAtMerchant(ctx, 'issuedMintIds', 77);
+        const preview = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+          REVIEW,
+        );
+
+        await expect(decide(ctx, preview.preview_token)).resolves.toMatchObject(
+          {
+            released: false,
+            reason: 'click_proof_unread',
+            operation_status: 'refused',
+            replayed: false,
+          },
+        );
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).not.toHaveBeenCalled();
+        expect(ctx.adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'conversion.quarantine_release_refused',
+            actor_id: ADMIN.id,
+            entity_id: '4242',
+            metadata: expect.objectContaining({
+              refusal: 'click_proof_unread',
+              reason: REASON,
+            }),
+          }),
+        );
+        expect(ctx.operations.docs[0]).toMatchObject({
+          operation: 'held_conversion.release',
+          status: 'refused',
+        });
+
+        await expect(
+          decide(ctx, preview.preview_token, 'keep'),
+        ).resolves.toMatchObject({ kept: true, operation_status: 'completed' });
+        expect(ctx.conversionIngest.recordQuarantineKeep).toHaveBeenCalledTimes(
+          1,
+        );
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('a re-read that works offers Release again and the decide releases on it, while the first preview still refuses', async () => {
+        const ctx = build({ conversion: order(), links: [link()] });
+        (ctx.conversionIngest.issuedMintIds as jest.Mock).mockRejectedValueOnce(
+          new Error('connection reset'),
+        );
+        const unread = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+          REVIEW,
+        );
+        expect(unread.summary).toMatchObject({
+          click_proof: null,
+          release: { possible: false, refusal: 'click_proof_unread' },
+        });
+
+        const reread = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+          REVIEW,
+        );
+        expect(reread.summary).toMatchObject({
+          click_proof: { this_shop_clicks: 1, first_link_at: at(1) },
+          release: { possible: true, restores_to: 'approved', refusal: null },
+        });
+
+        await expect(decide(ctx, unread.preview_token)).resolves.toMatchObject({
+          released: false,
+          reason: 'click_proof_unread',
+        });
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).not.toHaveBeenCalled();
+        await expect(decide(ctx, reread.preview_token)).resolves.toMatchObject({
+          released: true,
+          operation_status: 'completed',
+        });
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).toHaveBeenCalledTimes(1);
+        // #5185 (founder decision, 7 Nov 2026): the reviewed release reads
+        // the click proof itself unless its caller's preview read it. The
+        // decide's preview did, so the release is not read twice.
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).toHaveBeenCalledWith(
+          { conversion_id: '4242', note: REASON },
+          ADMIN,
+          HQ_ACCESS,
+          expect.objectContaining({ source: 'admin_money_operations' }),
+          { clickProofReadByPreview: true },
+        );
+      });
+
+      it("the classic panel's preview (no include_review) reads the shop too: a failed read turns its Release off with the same code, and still sends no member, name or proof", async () => {
+        const ctx = build({
+          conversion: order(),
+          users: [{ _id: MEMBER, username: 'nok.p' }],
+          links: [link()],
+        });
+        failAtMerchant(ctx, 'earliestIssuedMintAt', 77);
+
+        const preview = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+        );
+        for (const field of ['user_id', 'memberName', 'click_proof']) {
+          expect(preview.summary).not.toHaveProperty(field);
+        }
+        expect(preview.summary).toMatchObject({
+          release: {
+            possible: false,
+            restores_to: null,
+            refusal: 'click_proof_unread',
+          },
+          keep: { possible: true },
+        });
+        expect(ctx.userModel.find).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledTimes(1);
+        await expect(decide(ctx, preview.preview_token)).resolves.toMatchObject(
+          {
+            released: false,
+            reason: 'click_proof_unread',
+            operation_status: 'refused',
+          },
+        );
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('a row the release path refuses anyway keeps its own refusal, and the decide gives that one', async () => {
+        const ctx = build({
+          conversion: order({ ingest_fx_pending: true }),
+          links: [link()],
+        });
+        failAtMerchant(ctx, 'issuedMintIds', 77);
+        const preview = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+          REVIEW,
+        );
+        expect(preview.summary).toMatchObject({
+          click_proof: null,
+          release: { possible: false, refusal: 'fx_pending' },
+        });
+        await expect(decide(ctx, preview.preview_token)).resolves.toMatchObject(
+          { released: false, reason: 'fx_pending' },
+        );
+      });
+
+      it("the row's refusal now comes before the preview's: a row that fails the integrity check since gives integrity_hold", async () => {
+        const ctx = build({ conversion: order(), links: [link()] });
+        failAtMerchant(ctx, 'issuedMintIds', 77);
+        const preview = await ctx.service.previewHeldConversion(
+          '4242',
+          ADMIN,
+          HQ_ACCESS,
+          REVIEW,
+        );
+        expect(preview.summary).toMatchObject({
+          release: { refusal: 'click_proof_unread' },
+        });
+        // The offer name is not in the preview's state, so the token stays.
+        ctx.setConversion(order({ offer_name: 'referral_bonus_conversion' }));
+        await expect(decide(ctx, preview.preview_token)).resolves.toMatchObject(
+          { released: false, reason: 'integrity_hold' },
+        );
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['names no member', { user_id: null, aff_sub1: null }],
+        ['has no readable offer id', { offer_id: null }],
+      ])(
+        'a row that %s reads no shop, so its click proof is not "could not be read" and Release stays possible',
+        async (_label, overrides) => {
+          const ctx = build({ conversion: order(overrides), links: [link()] });
+          (ctx.conversionIngest.issuedMintIds as jest.Mock).mockRejectedValue(
+            new Error('connection reset'),
+          );
+          const preview = await ctx.service.previewHeldConversion(
+            '4242',
+            ADMIN,
+            HQ_ACCESS,
+            REVIEW,
+          );
+          expect(preview.summary).toMatchObject({
+            release: { possible: true, refusal: null },
+          });
+          expect(ctx.conversionIngest.issuedMintIds).not.toHaveBeenCalled();
+          await expect(
+            decide(ctx, preview.preview_token),
+          ).resolves.toMatchObject({ released: true });
+        },
+      );
+
+      it('the list is unchanged: a row whose shop could not be read keeps Release possible there, since the decision reads its own preview', async () => {
+        const ctx = build({ conversion: order(), links: [link()] });
+        failAtMerchant(ctx, 'issuedMintIds', 77);
+        const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+        expect(list.rows[0]).toMatchObject({
+          click_proof: null,
+          release: { possible: true, refusal: null },
+        });
+      });
+    });
+
+    it('without include_review nothing changes: the shop is never read, so nothing can fail or be logged', async () => {
+      const ctx = build({ conversion: order(), links: [link()] });
+      failAtMerchant(ctx, 'issuedMintIds', 77);
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+      expect(list.rows[0]).not.toHaveProperty('click_proof');
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
+
+  /*
+   * #5696 review L1: the one username read per call (D3's name) had no
+   * catch, so a failed users read still failed page 17's whole list and the
+   * preview Release and Keep need. Now each row's name is null (the page
+   * shows the user ID alone, D3's fallback), one line is logged without any
+   * member, and the rest of each row answers.
+   */
+  describe('a username read that fails', () => {
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => warn.mockRestore());
+
+    const failUsernames = (ctx: ReturnType<typeof build>) => {
+      ctx.userModel.find.mockImplementation(() =>
+        query(() => {
+          throw new Error('users read timed out');
+        }),
+      );
+    };
+
+    it('the list still answers: every row keeps its user ID and click proof, its name is null, and one line is logged', async () => {
+      const ctx = build({ links: [link({ click_date: [at(10)] })] });
+      ctx.conversionModel.find.mockImplementationOnce(
+        () =>
+          query([
+            order(),
+            order({
+              conversion_id: '4243',
+              user_id: new Types.ObjectId(USER_B),
+            }),
+            order({ conversion_id: '4244' }),
+          ]) as never,
+      );
+      failUsernames(ctx);
+
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+
+      expect(list.total).toBe(3);
+      expect(list.rows.map((row) => [row.user_id, row.memberName])).toEqual([
+        [USER_A, NO_NAME],
+        [USER_B, NO_NAME],
+        [USER_A, NO_NAME],
+      ]);
+      expect(list.rows[0]).toMatchObject({
+        ordered_at: ORDERED,
+        evidence: 'same_offer',
+        click_proof: {
+          window_days: 30,
+          this_shop_clicks: 1,
+          other_clicks: 0,
+          first_link_at: at(1),
+        },
+        release: { possible: true },
+      });
+      expect(ctx.userModel.find).toHaveBeenCalledTimes(1);
+      const lines = warn.mock.calls.map(([line]) => String(line));
+      expect(lines).toEqual([
+        'held_member_name_read_failed members=2 error=users read timed out',
+      ]);
+      expect(lines.join('\n')).not.toContain(USER_A);
+      expect(lines.join('\n')).not.toContain(USER_B);
+    });
+
+    it('a users read that throws before it is sent is caught the same way', async () => {
+      const ctx = build({ conversion: order(), links: [link()] });
+      ctx.userModel.find.mockImplementation(() => {
+        throw new Error('users model not ready');
+      });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS, REVIEW);
+      expect(list.rows[0]).toMatchObject({
+        user_id: USER_A,
+        memberName: NO_NAME,
+      });
+      expect(String(warn.mock.calls[0]?.[0])).toBe(
+        'held_member_name_read_failed members=1 error=users model not ready',
+      );
+    });
+
+    it('the preview still answers with a null name, so Release can go ahead on it', async () => {
+      const ctx = build({ conversion: order(), links: [link()] });
+      failUsernames(ctx);
+
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+        REVIEW,
+      );
+      expect(preview.summary).toMatchObject({
+        user_id: USER_A,
+        memberName: NO_NAME,
+        click_proof: { this_shop_clicks: 1, first_link_at: at(1) },
+        release: { possible: true },
+      });
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      const result = await ctx.service.decideHeldConversion(
+        {
+          conversion_id: '4242',
+          decision: 'release',
+          reason: REASON,
+          confirm: true,
+          preview_token: preview.preview_token,
+          idempotency_key: key(),
+        },
+        ADMIN,
+        HQ_ACCESS,
+      );
+      expect(result).toMatchObject({ released: true });
+    });
+
+    it('without include_review no username is read, so nothing can fail or be logged', async () => {
+      const ctx = build({ conversion: order() });
+      failUsernames(ctx);
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+      expect(list.rows[0]).not.toHaveProperty('memberName');
+      expect(ctx.userModel.find).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('AdminMoneyOperationsService — MyCashback ownership', () => {
@@ -2513,8 +3388,13 @@ describe('AdminMoneyOperationsService — MyCashback ownership', () => {
     process.env.MYCASHBACK_ADJUDICATION_ENABLED = 'true';
     expect(ctx.operations.docs[0]).toMatchObject({ status: 'running' });
 
+    // #5211 follow-up L1: the link may have committed before the cut, so the
+    // words do not say it failed.
     await expect(decide()).rejects.toMatchObject({
-      response: { code: 'OPERATION_FAILED_EARLIER' },
+      response: {
+        code: 'OPERATION_FAILED_EARLIER',
+        message: expect.stringContaining('may already have been applied'),
+      },
     });
     expect(ctx.operations.docs[0]).toMatchObject({
       status: 'abandoned',
@@ -4054,9 +4934,10 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
 
   /**
    * #5211 review L2: a month run still going at 91 minutes (Involve is slow)
-   * is ended by its own request id, which answers "failed earlier". The run
-   * then finishes: its record must stay `abandoned`, so the id never turns
-   * from "failed earlier" into "completed", and what it did is kept beside it.
+   * is ended by its own request id, which answers "failed earlier" (it may
+   * also have been applied: follow-up L1). The run then finishes: its record
+   * must stay `abandoned`, and what it did is kept beside it, which the id
+   * answers from then on (follow-up L1).
    */
   async function slowRunEndedByItsOwnId(ctx: ReturnType<typeof build>) {
     const run = await refresh(ctx);
@@ -4092,7 +4973,7 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     return { run, idem, first, answer };
   }
 
-  it('given a live but slow run its own request id ended at 91 minutes > then its late finish keeps it abandoned, keeps the late outcome beside it, and the id still answers failed earlier (#5211 review L2)', async () => {
+  it('given a live but slow run its own request id ended at 91 minutes > then its late finish keeps it abandoned, keeps the late outcome beside it, and the id then answers that outcome (#5211 review L2, follow-up L1)', async () => {
     const warn = jest
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => undefined);
@@ -4128,10 +5009,21 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
         `admin_money_operation_late_finish operation=involve.refresh idempotency_key=${idem} late_status=completed`,
       );
 
-      await expect(run(idem)).rejects.toMatchObject({
-        response: { code: 'OPERATION_FAILED_EARLIER' },
+      // #5211 follow-up L1: "failed earlier" would now be false. The id
+      // answers the stored outcome as a replay; nothing is read again.
+      const reads = ctx.involveService.getConversionRange.mock.calls.length;
+      await expect(run(idem)).resolves.toMatchObject({
+        operation_status: 'completed',
+        cohort: '2026-08',
+        ingested: 6,
+        idempotency_key: idem,
+        replayed: true,
       });
       expect(ctx.operations.docs[0]).toMatchObject({ status: 'abandoned' });
+      expect(ctx.involveService.getConversionRange).toHaveBeenCalledTimes(
+        reads,
+      );
+      expect(entrySummaries(ctx)).toHaveLength(2);
     } finally {
       warn.mockRestore();
     }
@@ -4722,6 +5614,408 @@ describe('AdminMoneyOperationsService — partner refresh (#4955)', () => {
       });
       expect(ctx.involveService.getConversionRange).toHaveBeenCalledTimes(1);
       expect(ctx.adminActivity.append).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+/**
+ * #5211 follow-ups to #5663's round 2 review (L1, L2). A run ended as stale
+ * (`abandoned`) has no outcome of its own: its server may have stopped before
+ * or after the write committed. Its request id answers the outcome a late
+ * finish stored (`late_outcome`), or, with none, words that keep "failed
+ * earlier" (the admin matches that phrase) and say it may already have been
+ * applied. And every refusal comes before a stale run is ended: a refused
+ * request, or a replay, ends nothing, its own run or another admin's.
+ */
+describe('AdminMoneyOperationsService — a run ended as stale (#5211 follow-ups L1, L2)', () => {
+  const STOPPED =
+    'This attempt stopped before it finished, so it may have failed earlier or may already have been applied. Check the record, then preview it again.';
+  const FAILED =
+    'This attempt failed earlier. Check the record, then preview it again.';
+  const RELEASED = {
+    released: true,
+    conversion_id: '4242',
+    restored_status: 'approved',
+  };
+
+  /**
+   * A held decision whose write waits for `finish` (never called for a
+   * server cut part-way). Returns the first request and a way to send the
+   * same body again, with overrides.
+   */
+  async function heldDecisionInFlight(
+    ctx: ReturnType<typeof build>,
+    decision: 'release' | 'keep',
+  ) {
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    let finish: (outcome: () => unknown) => void = () => undefined;
+    const late = new Promise<() => unknown>((resolve) => {
+      finish = resolve;
+    });
+    const write =
+      decision === 'release'
+        ? ctx.adminService.releaseQuarantinedConversion
+        : ctx.conversionIngest.recordQuarantineKeep;
+    (write as jest.Mock).mockImplementationOnce(async () => (await late)());
+    const body = {
+      conversion_id: '4242',
+      decision,
+      reason: REASON,
+      confirm: true as const,
+      preview_token: preview.preview_token,
+      idempotency_key: key(),
+    };
+    const decide = (overrides: Partial<typeof body> = {}, actor = ADMIN) =>
+      ctx.service.decideHeldConversion(
+        { ...body, ...overrides },
+        actor,
+        HQ_ACCESS,
+      );
+    const first = decide();
+    // Read only by the tests that let it finish.
+    first.catch(() => undefined);
+    for (let i = 0; i < 200 && write.mock.calls.length === 0; i += 1) {
+      await tick();
+    }
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(ctx.operations.docs[0]).toMatchObject({
+      idempotency_key: body.idempotency_key,
+      status: 'running',
+    });
+    const stale = (minutes = 31) => {
+      ctx.operations.docs[0].started_at = new Date(
+        Date.now() - minutes * 60 * 1000,
+      );
+    };
+    return { body, decide, first, finish, write, stale, preview };
+  }
+
+  describe('L1: what a request id ended as stale answers', () => {
+    it.each(['release', 'keep'] as const)(
+      'given a held %s cut part-way (no outcome stored) > then at 31 minutes its own request id says it may already have been applied, keeps the "failed earlier" code and phrase, and decides nothing again',
+      async (decision) => {
+        const ctx = build();
+        const { decide, write, stale } = await heldDecisionInFlight(
+          ctx,
+          decision,
+        );
+        stale();
+
+        const answer = await decide().catch((error: unknown) => error);
+
+        expect(answer).toBeInstanceOf(ConflictException);
+        expect((answer as ConflictException).getResponse()).toEqual({
+          code: 'OPERATION_FAILED_EARLIER',
+          message: STOPPED,
+        });
+        // The admin's refresh page matches this phrase (refreshModel.ts).
+        expect(STOPPED).toMatch(/failed earlier/i);
+        expect(STOPPED).not.toMatch(/still running/i);
+        expect(ctx.operations.docs[0]).toMatchObject({
+          status: 'abandoned',
+          error: 'lock expired',
+        });
+        expect(ctx.operations.docs[0]).not.toHaveProperty('late_outcome');
+        expect(write).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([
+      {
+        late: 'completed',
+        outcome: () => RELEASED,
+        answer: { operation_status: 'completed', ...RELEASED },
+      },
+      {
+        late: 'refused',
+        outcome: () => ({ released: false, reason: 'already_released' }),
+        answer: {
+          operation_status: 'refused',
+          released: false,
+          reason: 'already_released',
+        },
+      },
+    ])(
+      'given a held release ended as stale whose late finish was $late > then its own request id answers that stored outcome as a replay, the run stays abandoned, and nothing is released again',
+      async ({ late, outcome, answer }) => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        try {
+          const ctx = build();
+          const { body, decide, first, finish, write, stale } =
+            await heldDecisionInFlight(ctx, 'release');
+          stale();
+          await expect(decide()).rejects.toMatchObject({
+            response: { code: 'OPERATION_FAILED_EARLIER', message: STOPPED },
+          });
+
+          finish(outcome);
+          await expect(first).resolves.toMatchObject({
+            ...answer,
+            replayed: false,
+          });
+          expect(ctx.operations.docs[0]).toMatchObject({
+            status: 'abandoned',
+            late_outcome: { status: late },
+          });
+
+          await expect(decide()).resolves.toEqual({
+            ...answer,
+            idempotency_key: body.idempotency_key,
+            replayed: true,
+          });
+          expect(ctx.operations.docs[0]).toMatchObject({
+            status: 'abandoned',
+            error: 'lock expired',
+          });
+          expect(write).toHaveBeenCalledTimes(1);
+        } finally {
+          warn.mockRestore();
+        }
+      },
+    );
+
+    it('given a held keep ended as stale whose late finish completed > then its own request id answers kept, as a replay', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const ctx = build();
+        const { body, decide, first, finish, write, stale } =
+          await heldDecisionInFlight(ctx, 'keep');
+        stale();
+        await expect(decide()).rejects.toMatchObject({
+          response: { code: 'OPERATION_FAILED_EARLIER', message: STOPPED },
+        });
+
+        finish(() => true);
+        await expect(first).resolves.toMatchObject({
+          operation_status: 'completed',
+          kept: true,
+        });
+
+        await expect(decide()).resolves.toEqual({
+          operation_status: 'completed',
+          kept: true,
+          conversion_id: '4242',
+          idempotency_key: body.idempotency_key,
+          replayed: true,
+        });
+        expect(write).toHaveBeenCalledTimes(1);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('given a held release ended as stale whose late finish failed > then its own request id says it failed earlier, without "may already have been applied"', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const ctx = build();
+        const { decide, first, finish, stale } = await heldDecisionInFlight(
+          ctx,
+          'release',
+        );
+        stale();
+        await expect(decide()).rejects.toMatchObject({
+          response: { message: STOPPED },
+        });
+
+        finish(() => {
+          throw new Error('release path threw');
+        });
+        await expect(first).rejects.toThrow('release path threw');
+        expect(ctx.operations.docs[0]).toMatchObject({
+          status: 'abandoned',
+          late_outcome: { status: 'failed', error: 'release path threw' },
+        });
+
+        await expect(decide()).rejects.toMatchObject({
+          response: { code: 'OPERATION_FAILED_EARLIER', message: FAILED },
+        });
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('given a run that failed (not ended as stale) > then its request id keeps the plain failed earlier words', async () => {
+      const ctx = build();
+      ctx.adminService.releaseQuarantinedConversion.mockRejectedValueOnce(
+        new Error('release path threw'),
+      );
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      const body = {
+        conversion_id: '4242',
+        decision: 'release' as const,
+        reason: REASON,
+        confirm: true as const,
+        preview_token: preview.preview_token,
+        idempotency_key: key(),
+      };
+      await expect(
+        ctx.service.decideHeldConversion(body, ADMIN, HQ_ACCESS),
+      ).rejects.toThrow('release path threw');
+
+      await expect(
+        ctx.service.decideHeldConversion(body, ADMIN, HQ_ACCESS),
+      ).rejects.toMatchObject({
+        response: { code: 'OPERATION_FAILED_EARLIER', message: FAILED },
+      });
+    });
+  });
+
+  describe('L2: refuse first, then end', () => {
+    it("given an admin's held run stale at 31 minutes > then a request that reuses its request id for another admin or another decision is refused and ends nothing", async () => {
+      const ctx = build();
+      const { body, decide, write, stale } = await heldDecisionInFlight(
+        ctx,
+        'release',
+      );
+      stale();
+      // Another admin's own preview, so only the request id is wrong.
+      const theirs = await ctx.service.previewHeldConversion(
+        '4242',
+        OTHER_ADMIN,
+        HQ_ACCESS,
+      );
+
+      await expect(
+        decide({ preview_token: theirs.preview_token }, OTHER_ADMIN),
+      ).rejects.toMatchObject({ response: { code: 'IDEMPOTENCY_KEY_REUSED' } });
+      await expect(decide({ decision: 'keep' })).rejects.toMatchObject({
+        response: { code: 'IDEMPOTENCY_KEY_REUSED' },
+      });
+
+      expect(ctx.operations.docs).toHaveLength(1);
+      expect(ctx.operations.docs[0]).toMatchObject({
+        idempotency_key: body.idempotency_key,
+        status: 'running',
+      });
+      expect(ctx.operations.docs[0]).not.toHaveProperty('error');
+      expect(write).toHaveBeenCalledTimes(1);
+    });
+
+    it("given an admin's held run stale at 31 minutes > then a new request id refused for its preview ends nothing, and one with its own preview then takes the lock over", async () => {
+      const ctx = build();
+      const { body, decide, write, stale, preview } =
+        await heldDecisionInFlight(ctx, 'release');
+      stale();
+      const fresh = { idempotency_key: key() };
+
+      // Another admin carrying the first admin's preview, then a token
+      // nobody made: both are refused before anything is ended.
+      await expect(decide(fresh, OTHER_ADMIN)).rejects.toMatchObject({
+        response: { code: 'PREVIEW_REQUIRED' },
+      });
+      await expect(
+        decide({ ...fresh, preview_token: 'no-such-preview-token-0001' }),
+      ).rejects.toMatchObject({ response: { code: 'PREVIEW_REQUIRED' } });
+      expect(ctx.operations.docs).toHaveLength(1);
+      expect(ctx.operations.docs[0]).toMatchObject({ status: 'running' });
+      expect(write).toHaveBeenCalledTimes(1);
+
+      // The same admin's own preview passes, so the stale run is ended and
+      // the new request id runs.
+      await expect(
+        decide({ ...fresh, preview_token: preview.preview_token }),
+      ).resolves.toMatchObject({
+        operation_status: 'completed',
+        replayed: false,
+      });
+      expect(ctx.operations.docs[0]).toMatchObject({
+        idempotency_key: body.idempotency_key,
+        status: 'abandoned',
+        error: 'lock expired',
+      });
+      expect(ctx.operations.docs[1]).toMatchObject({
+        idempotency_key: fresh.idempotency_key,
+        status: 'completed',
+      });
+      expect(write).toHaveBeenCalledTimes(2);
+    });
+
+    it("given a finished request id and another admin's stale run on the same target > then its replay answers and ends nothing", async () => {
+      const ctx = build();
+      const preview = await ctx.service.previewHeldConversion(
+        '4242',
+        ADMIN,
+        HQ_ACCESS,
+      );
+      const body = {
+        conversion_id: '4242',
+        decision: 'release' as const,
+        reason: REASON,
+        confirm: true as const,
+        preview_token: preview.preview_token,
+        idempotency_key: key(),
+      };
+      await expect(
+        ctx.service.decideHeldConversion(body, ADMIN, HQ_ACCESS),
+      ).resolves.toMatchObject({ operation_status: 'completed' });
+      ctx.operations.docs.push({
+        idempotency_key: 'other-admin-held-run-0001',
+        operation: 'held_conversion.keep',
+        lock_key: 'held:4242',
+        status: 'running',
+        actor_id: OTHER_ADMIN.id,
+        started_at: new Date(Date.now() - 31 * 60 * 1000),
+      });
+
+      await expect(
+        ctx.service.decideHeldConversion(body, ADMIN, HQ_ACCESS),
+      ).resolves.toMatchObject({
+        operation_status: 'completed',
+        replayed: true,
+      });
+      expect(ctx.operations.docs[1]).toMatchObject({
+        idempotency_key: 'other-admin-held-run-0001',
+        status: 'running',
+      });
+      expect(
+        ctx.adminService.releaseQuarantinedConversion,
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    it('given its own stale run finished between the read and the end > then the request id answers that finish, not "failed earlier"', async () => {
+      const ctx = build();
+      const { body, decide, stale } = await heldDecisionInFlight(
+        ctx,
+        'release',
+      );
+      stale();
+      // The run's server stores its finish just before this request ends its
+      // own run. A new object, as Mongo's lean read is a copy: the request
+      // must read the run again to see it.
+      const updateMany = ctx.operations.updateMany;
+      ctx.operations.updateMany = (filter, update) => {
+        if ('idempotency_key' in filter && 'started_at' in filter) {
+          ctx.operations.docs[0] = {
+            ...ctx.operations.docs[0],
+            status: 'completed',
+            result: RELEASED,
+          };
+        }
+        return updateMany(filter, update);
+      };
+
+      await expect(decide()).resolves.toEqual({
+        operation_status: 'completed',
+        ...RELEASED,
+        idempotency_key: body.idempotency_key,
+        replayed: true,
+      });
+      expect(ctx.operations.docs[0]).toMatchObject({ status: 'completed' });
+      expect(ctx.operations.docs[0]).not.toHaveProperty('error');
     });
   });
 });
