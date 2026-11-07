@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  FIXTURE_AGENT_READ,
   FIXTURE_FEE,
+  FIXTURE_READ,
   FIXTURE_TOP_BRANDS,
   FIXTURE_TX_VIEWED_CONVERSION,
   FIXTURE_TX_VIEWED_WITHDRAWAL,
@@ -21,7 +23,20 @@ import {
   memberUserIdFromEvent,
   openedRecordRows,
   topBrandsFromEvent,
+  viaLabel,
 } from "./activityModel";
+
+describe("viaLabel (#5706 S17)", () => {
+  it("says a read the browser agent made came via the browser agent", () => {
+    expect(viaLabel(FIXTURE_AGENT_READ)).toBe("via browser agent");
+  });
+
+  it("says nothing for a page's read, a change, or a value it does not know", () => {
+    expect(viaLabel(FIXTURE_READ)).toBeNull();
+    expect(viaLabel(FIXTURE_FEE)).toBeNull();
+    expect(viaLabel({ ...FIXTURE_AGENT_READ, via: "mcp" as never })).toBeNull();
+  });
+});
 
 describe("activityModel", () => {
   it("labels actors and actions in plain words", () => {

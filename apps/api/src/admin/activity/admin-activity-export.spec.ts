@@ -5,7 +5,7 @@ import {
 } from './admin-activity-export';
 
 const HEADER =
-  'id,occurred_at,actor_type,actor_id,actor_label,action,access_kind,entity_type,entity_id,market,summary,changes,metadata';
+  'id,occurred_at,actor_type,actor_id,actor_label,action,access_kind,entity_type,entity_id,market,summary,changes,metadata,via';
 
 /** The second line of a one-row export (the first is the header). */
 function firstDataLine(rows: ActivityExportRow[]): string {
@@ -34,7 +34,7 @@ describe('renderActivityCsv (#3960)', () => {
     ]);
 
     expect(line).toBe(
-      'e1,2026-10-20T03:04:05.000Z,admin,a1,ops@gogocash.co,withdraw.status_changed,write,withdraw,w1,TH,Withdraw status pending to rejected,pending -> rejected,"{""from"":""pending"",""to"":""rejected"",""market"":""TH""}"',
+      'e1,2026-10-20T03:04:05.000Z,admin,a1,ops@gogocash.co,withdraw.status_changed,write,withdraw,w1,TH,Withdraw status pending to rejected,pending -> rejected,"{""from"":""pending"",""to"":""rejected"",""market"":""TH""}",',
     );
   });
 
@@ -91,6 +91,25 @@ describe('renderActivityCsv (#3960)', () => {
       firstDataLine([{ _id: 'r1', access_kind: 'read', metadata: {} }]),
     ).toContain(',read,');
     expect(firstDataLine([{ _id: 'w1', metadata: {} }])).toContain(',write,');
+  });
+
+  // #5706 review r1 L6: the exported access log, which a PDPA request
+  // receives, tells the browser agent's reads from the page's. The column is
+  // last, so every earlier column keeps its place.
+  it('writes webmcp in the last column, via, for a read the browser agent made, and leaves it empty otherwise', () => {
+    expect(
+      firstDataLine([
+        { _id: 'r1', access_kind: 'read', via: 'webmcp', metadata: {} },
+      ]),
+    ).toBe('r1,,,,,,read,,,,,,,webmcp');
+    expect(
+      firstDataLine([{ _id: 'r2', access_kind: 'read', metadata: {} }]),
+    ).toBe('r2,,,,,,read,,,,,,,');
+    for (const via of ['WEBMCP', ' webmcp', 'webmcp, webmcp', ['webmcp'], 1]) {
+      expect(
+        firstDataLine([{ _id: 'r3', access_kind: 'read', via, metadata: {} }]),
+      ).toBe('r3,,,,,,read,,,,,,,');
+    }
   });
 
   it('neutralises a formula-looking summary and a formula-looking actor label', () => {
@@ -247,7 +266,7 @@ describe('renderActivityCsv (#3960)', () => {
         { _id: 'e15', metadata: { previous_note: 'x', cohort_before: 3 } },
       ]),
     ).toBe(
-      'e15,,,,,,write,,,,,,"{""previous_note"":""x"",""cohort_before"":3}"',
+      'e15,,,,,,write,,,,,,"{""previous_note"":""x"",""cohort_before"":3}",',
     );
   });
 

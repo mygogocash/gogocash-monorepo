@@ -74,6 +74,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Page 50's question kept "Pick a send time after now." as one node on a second Confirm; the clear-on-start fix of #5683 only works when the words come back in a later render (a server answer).
 - Source: #5265 (#5683 review L4)
 
+### 2026-11-07 — A rate budget in front of a queue charges at send time, and counts the waiting calls
+- Lesson: When a client-side call budget sits in front of a concurrency queue, charge each call when it gets its slot and goes out, and count the calls still waiting against the same budget, so a backed-up queue cannot release several minutes of calls at once. Pin it with a fake-timer test that backs the queue up and asserts the most sends in any window, not with a test that only fires calls one by one.
+- Why: The WebMCP budget charged at enqueue, so a parallel burst sent 60 `search_users` calls to `/user` inside one minute, which is the whole route limit the operator's page shares.
+- Source: #5706 (#5731 review r1 M1)
+
 ### 2026-11-07 — After a write with no clear answer, keep writes off until the list answers, and re-open what landed
 - Lesson: Gate every write control on `busy || loading` (the list read again), not `busy` alone, so a second press cannot repeat a write that may have landed. When the list read again holds exactly what the press sent (same content and send time) in a newer version, re-open it as a confirmed save does and say what the list shows; only edits typed or another record opened since the press stay on screen.
 - Why: The classic composer turned Save back on while it re-read the list after an unclear save (a second press created a duplicate draft), and a save that had landed raised "a newer version was saved" beside "may have been saved".
