@@ -3,10 +3,16 @@ import {
   ConflictException,
   ForbiddenException,
   HttpException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 import * as crypto from 'crypto';
-import { hashOtp } from 'src/common/otp-hash';
+import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
+import {
+  codeInEmail,
+  emailServiceWithFakeResend,
+  settleOnFakeClock,
+} from 'src/email/testing/fake-resend';
 import { AdminMyCashbackClaimService } from './admin-mycashback-claim.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 
@@ -783,5 +789,96 @@ describe('AdminMyCashbackClaimService', () => {
       ),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(emailService.sendOtp).not.toHaveBeenCalled();
+  });
+
+  /**
+   * #5722 slice 1.3b (#5747 review L3): Resend took the code email, but its
+   * answer did not come back inside the send's time limit. The member most
+   * likely has the email, so the code must keep working, and the request is
+   * recorded like any other code that is live.
+   */
+  describe('requestClaim > through the real EmailService and a fake Resend', () => {
+    const request = () =>
+      service.requestClaim(
+        actor,
+        { userId: USER_ID, channel: 'email', target: 'owner@gogocash.co' },
+        HQ_ACCESS,
+      );
+    const stubMatchingAccount = () => {
+      stubFind([
+        { _id: new Types.ObjectId(ACCOUNT_ID), email: 'owner@gogocash.co' },
+      ]);
+      otpModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      otpModel.deleteOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ deletedCount: 1 }),
+      });
+      adminActivity.append.mockResolvedValue(undefined);
+    };
+
+    it('given Resend accepts the email and then times out > then the code is kept, still works, the request is recorded, and the answer says to check the inbox', async () => {
+      stubMatchingAccount();
+      const { emailService: real, requests } = emailServiceWithFakeResend(
+        'accepts-then-times-out',
+      );
+      emailService.sendMyCashbackLinkOtp.mockImplementation(
+        (opts: Parameters<typeof real.sendMyCashbackLinkOtp>[0]) =>
+          real.sendMyCashbackLinkOtp(opts),
+      );
+
+      const outcome = await settleOnFakeClock(request);
+
+      expect(requests.length).toBeGreaterThan(0);
+      expect(otpModel.deleteOne).not.toHaveBeenCalled();
+      const storedHash: string =
+        otpModel.findOneAndUpdate.mock.calls[0][1].$set.otpHash;
+      await expect(
+        verifyOtpHash(codeInEmail(requests[0]), storedHash),
+      ).resolves.toBe(true);
+      expect(outcome.error).toBeInstanceOf(ServiceUnavailableException);
+      expect((outcome.error as Error).message).toBe(
+        'We could not confirm that the code email was sent to o***@gogocash.co. Ask the member to check that inbox and spam folder: if it arrived, the code works for 10 minutes. If it has not arrived, send the code again shortly.',
+      );
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'admin_user.mycashback_claim_requested',
+          entity_id: USER_ID,
+          metadata: {
+            channel: 'email',
+            delivery_hint: 'o***@gogocash.co',
+            delivery: 'unconfirmed',
+          },
+        }),
+      );
+    });
+
+    it.each([
+      ['a 400 refusal', { statusCode: 400, name: 'validation_error' }],
+      ['a used-up quota', { statusCode: 429, name: 'monthly_quota_exceeded' }],
+      ['a missing key', { statusCode: 401, name: 'missing_api_key' }],
+    ])(
+      'given %s (the email was certainly not sent) > then the code is deleted, nothing is recorded, and the answer is the usual 503',
+      async (_label, refuses) => {
+        stubMatchingAccount();
+        const { emailService: real } = emailServiceWithFakeResend({ refuses });
+        emailService.sendMyCashbackLinkOtp.mockImplementation(
+          (opts: Parameters<typeof real.sendMyCashbackLinkOtp>[0]) =>
+            real.sendMyCashbackLinkOtp(opts),
+        );
+
+        const outcome = await settleOnFakeClock(request);
+
+        expect(otpModel.deleteOne).toHaveBeenCalledWith({
+          userId: new Types.ObjectId(USER_ID),
+          channel: 'email',
+          target: 'owner@gogocash.co',
+        });
+        expect(adminActivity.append).not.toHaveBeenCalled();
+        expect((outcome.error as Error).message).toBe(
+          'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.',
+        );
+      },
+    );
   });
 });
