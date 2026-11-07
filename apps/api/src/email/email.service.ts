@@ -3,7 +3,10 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { RESEND_CLIENT, ResendLike } from './resend.provider';
 import { BrandedEmailRenderer } from './branded-email.renderer';
-import { EmailDeliveryError } from './email-delivery-error';
+import {
+  EmailDeliveryError,
+  attemptMayHaveBeenDelivered,
+} from './email-delivery-error';
 import type { EmailLocale } from './theme';
 
 const DEFAULT_FROM = 'GoGoCash <noreply@gogocash.co>';
@@ -298,6 +301,9 @@ export class EmailService {
       : EMAIL_SEND_BUDGET_MS;
     const startedAt = Date.now();
     const leftMs = () => budgetMs - (Date.now() - startedAt);
+    // #5722 slice 1.3b: an attempt cut off at its limit, a 5xx or a 200
+    // without an id may have been taken, even when a later attempt is refused.
+    let mayHaveBeenDelivered = false;
 
     for (let attempt = 1; ; attempt += 1) {
       const outcome = await this.attemptSend(
@@ -309,13 +315,14 @@ export class EmailService {
         return { providerMessageId: outcome.sent };
       }
       const { kind, retryable, retryAfterMs: retryAfter } = outcome.failed;
+      mayHaveBeenDelivered ||= attemptMayHaveBeenDelivered(kind);
       const delay = retryDelayMs(attempt, retryAfter);
       const canRetry = retryable && attempt < EMAIL_SEND_ATTEMPTS;
       if (!canRetry || leftMs() - delay < EMAIL_MIN_ATTEMPT_MS) {
         this.logger.error(
           `Email provider send failed for event ${event}: ${kind} after ${attempt} attempt(s)${canRetry ? ', out of time' : ''}.`,
         );
-        throw new EmailDeliveryError(kind);
+        throw new EmailDeliveryError(kind, mayHaveBeenDelivered);
       }
       this.logger.warn(
         `Email provider answered ${kind} for event ${event}, attempt ${attempt} of ${EMAIL_SEND_ATTEMPTS}; retrying in ${delay} ms.`,

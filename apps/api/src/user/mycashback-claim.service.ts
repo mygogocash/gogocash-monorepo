@@ -13,6 +13,10 @@ import { Model, Types } from 'mongoose';
 import { verifyFirebaseIdToken } from 'src/auth/firebase-admin.provider';
 import { EmailService } from 'src/email/email.service';
 import {
+  emailMayHaveBeenDelivered,
+  emailUnconfirmedError,
+} from 'src/email/email-delivery-error';
+import {
   ClaimCandidate,
   ClaimChannel,
   decideClaimableAccounts,
@@ -241,6 +245,17 @@ export class MyCashbackClaimService {
     try {
       await this.emailService.sendOtp(normalized, otp, OTP_TTL_MINUTES);
     } catch (error) {
+      // #5722 slice 1.3b: a send that may have been delivered keeps its code
+      // for its whole lifetime, since the member most likely holds it. Only a
+      // send that was certainly not delivered gives the code up.
+      if (emailMayHaveBeenDelivered(error)) {
+        throw emailUnconfirmedError({
+          carried: 'code',
+          check: 'Check your inbox',
+          validFor: `${OTP_TTL_MINUTES} minutes`,
+          retry: 'try again',
+        });
+      }
       await this.otpModel
         .deleteOne({ userId: id, channel: 'email', target: normalized })
         .exec();

@@ -2,9 +2,15 @@ import { Test, TestingModule } from '@nestjs/testing';
 import {
   BadRequestException,
   INestApplication,
+  ServiceUnavailableException,
   ValidationPipe,
 } from '@nestjs/common';
 import request from 'supertest';
+import {
+  codeInEmail,
+  emailServiceWithFakeResend,
+  settleOnFakeClock,
+} from 'src/email/testing/fake-resend';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { OtpService } from './otp.service';
@@ -588,6 +594,60 @@ describe('AuthController', () => {
         'user@example.com',
         '123456',
         5,
+      );
+    });
+  });
+
+  /**
+   * #5722 slice 1.3b (#5747 review L3): Resend took the code email, but its
+   * answer did not come back inside the send's time limit. The code stays
+   * (nothing here deletes it), and the answer tells the member to look in the
+   * inbox before asking again, since a new code replaces the one they hold.
+   */
+  describe('POST /auth/email/request-otp > through the real EmailService and a fake Resend', () => {
+    afterEach(() => {
+      emailService.sendOtp.mockReset();
+      otpService.createOtp.mockReset();
+    });
+
+    it('given Resend accepts the email and then times out > then the code is not replaced and the answer says to check the inbox', async () => {
+      otpService.createOtp.mockResolvedValue('123456');
+      const { emailService: real, requests } = emailServiceWithFakeResend(
+        'accepts-then-times-out',
+      );
+      emailService.sendOtp.mockImplementation(
+        (to: string, otp: string, minutes: number) =>
+          real.sendOtp(to, otp, minutes),
+      );
+
+      const outcome = await settleOnFakeClock(() =>
+        controller.requestOtp({ email: 'user@example.com' }),
+      );
+
+      expect(codeInEmail(requests[0])).toBe('123456');
+      expect(otpService.createOtp).toHaveBeenCalledTimes(1);
+      expect(outcome.error).toBeInstanceOf(ServiceUnavailableException);
+      expect((outcome.error as Error).message).toBe(
+        'We could not confirm that the code email was sent. Check your inbox and spam folder: if it arrived, the code works for 5 minutes. If it has not arrived, try again shortly.',
+      );
+    });
+
+    it('given a 400 refusal (the email was certainly not sent) > then the answer is the usual 503', async () => {
+      otpService.createOtp.mockResolvedValue('123456');
+      const { emailService: real } = emailServiceWithFakeResend({
+        refuses: { statusCode: 400, name: 'validation_error' },
+      });
+      emailService.sendOtp.mockImplementation(
+        (to: string, otp: string, minutes: number) =>
+          real.sendOtp(to, otp, minutes),
+      );
+
+      const outcome = await settleOnFakeClock(() =>
+        controller.requestOtp({ email: 'user@example.com' }),
+      );
+
+      expect((outcome.error as Error).message).toBe(
+        'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.',
       );
     });
   });
