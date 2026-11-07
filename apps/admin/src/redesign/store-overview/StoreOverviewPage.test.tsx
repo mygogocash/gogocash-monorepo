@@ -19,7 +19,8 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
+import { moreDetailsColumns } from "@/redesign/testing/stackedViewport";
 import type {
   CatalogBanner,
   CatalogProduct,
@@ -303,6 +304,27 @@ describe("StoreOverviewPage below 768px (#5707 S12)", () => {
     renderPage();
     const todo = await screen.findByRole("list", { name: "Orders to do" });
     expect(() => stackedCard(todo, "Order GGC-1001").actions()).toThrow();
+  });
+
+  it("tells two sold-out products with one title apart by their SKU, and opens no More details on a repeat of the heading (review round 1, L1 and L3)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    api.products.mockResolvedValue([
+      products[1],
+      { ...products[1], _id: "p3", slug: "cable-2m", default_sku: "cable-2" },
+      { ...products[1], _id: "p4", slug: "cable-3m", default_sku: " " },
+    ]);
+    renderPage();
+    const soldOut = await screen.findByRole("list", { name: "Sold out" });
+    const cards = within(soldOut).getAllByRole("listitem");
+    expect(cards.map((item) => cardParts(item).heading.textContent)).toEqual([
+      "Sold out Cable, SKU cable-1",
+      "Sold out Cable, SKU cable-2",
+      // A blank SKU: the product's slug, which the server keeps unique.
+      "Sold out Cable, cable-3m",
+    ]);
+    // The Product column only repeats the heading, so the card leaves it off
+    // and draws no More details at all.
+    for (const card of cards) expect(moreDetailsColumns(card)).toEqual([]);
   });
 
   it("keeps both tables from 768px", async () => {

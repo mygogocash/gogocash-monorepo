@@ -12,7 +12,8 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
+import { moreDetailsColumns } from "@/redesign/testing/stackedViewport";
 
 import ShareTable from "./ShareTable";
 import type { LogoTone, ShareRow } from "./dashboardModel";
@@ -97,6 +98,32 @@ describe("ShareTable below 768px (#5707 S12)", () => {
     expect(
       screen.getByRole("link", { name: "View all: Top brands" }),
     ).toBeTruthy();
+  });
+
+  it("tells two rows with one name apart by the row's own words, and opens no More details on a repeat of the heading (review round 1, L1 and L3)", () => {
+    stubViewportWidth(PHONE_WIDTH);
+    render(
+      <ShareTable
+        title="Top brands"
+        first="Brand"
+        rows={[
+          { ...row("Shopee TH", "S", "warm"), tieBreak: "involve offer 1" },
+          { ...row("Shopee TH", "S", "blue"), tieBreak: "involve offer 9" },
+          { ...row("Klook", "K", "plus"), tieBreak: "involve offer 4" },
+        ]}
+        emptyText="None"
+      />,
+    );
+    const list = screen.getByRole("list", { name: "Top brands" });
+    const cards = within(list).getAllByRole("listitem");
+    expect(cards.map((item) => cardParts(item).heading.textContent)).toEqual([
+      "Brand Shopee TH, involve offer 1",
+      "Brand Shopee TH, involve offer 9",
+      "Brand Klook",
+    ]);
+    // The name column holds only the name (and its logo), so the card leaves
+    // it off and draws no More details at all.
+    for (const card of cards) expect(moreDetailsColumns(card)).toEqual([]);
   });
 
   it("keeps the table from 768px", () => {

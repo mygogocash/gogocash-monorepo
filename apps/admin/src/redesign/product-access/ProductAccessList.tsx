@@ -276,6 +276,8 @@ export default function ProductAccessList({
         minWidth={canEdit ? 520 : 420}
         stacked={{
           title: (grant) => `Member ${grantLabel(grant) ?? grant.user_id}`,
+          // Two accounts can share an email or a phone; the ID is their own.
+          tieBreak: (grant) => `ID ${grant.user_id}`,
           // Under the list's h3 ("Members on the list").
           headingLevel: 4,
           facts: ["member", "added"],

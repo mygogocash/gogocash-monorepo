@@ -23,6 +23,7 @@ import {
 import {
   bannerDateSub,
   bannerStatusWord,
+  bannerTieBreak,
   deviceLabel,
   draftFromBanner,
   draftToPayload,
@@ -291,6 +292,8 @@ export default function StoreBannersPage() {
           minWidth={960}
           stacked={{
             title: (row) => `Banner ${row.title}`,
+            // One title runs per place, device and language.
+            tieBreak: bannerTieBreak,
             // The page has no h2: the cards sit straight under its h1.
             headingLevel: 2,
             status: "status",

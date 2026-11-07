@@ -93,6 +93,26 @@ export function deviceLabel(device: BannerDevice | undefined): string {
   return DEVICE_LABEL[device] ?? device;
 }
 
+const LANGUAGE_LABEL: Readonly<Record<string, string>> = Object.fromEntries(
+  LANGUAGE_OPTIONS.map((row) => [row.value, row.label]),
+);
+
+/**
+ * The words that tell two banners with one title apart on the stacked cards
+ * (#5707 S12): the server keeps one banner per place, device and language,
+ * so a title can run several times ("Home, top, Mobile, Thai").
+ */
+export function bannerTieBreak(banner: CatalogBanner): string {
+  const locale = banner.locale?.trim();
+  return [
+    placementLabel(banner.placement),
+    deviceLabel(banner.device),
+    locale ? (LANGUAGE_LABEL[locale] ?? locale) : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 /** Dates under the status pill: start · end, or one side, or em dash. */
 export function bannerDateSub(banner: CatalogBanner): string {
   const start = banner.starts_at

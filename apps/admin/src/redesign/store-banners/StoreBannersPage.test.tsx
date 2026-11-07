@@ -21,7 +21,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
 import type { CatalogBanner } from "@/types/catalog";
 
 const api = vi.hoisted(() => ({
@@ -354,6 +354,38 @@ describe("StoreBannersPage below 768px (#5707 S12)", () => {
     const card = stackedCard(list, "Banner Songkran double cashback");
     expect(() => card.actions()).toThrow();
     expect(within(list).queryByRole("button", { name: /^Edit / })).toBeNull();
+  });
+
+  it("tells two banners with one title apart by place, device and language, on the heading and its action group (review round 1, L1)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    api.listStoreBanners.mockResolvedValue([
+      { ...FIXTURE_LIST[0], _id: "cb1m", device: "mobile" },
+      { ...FIXTURE_LIST[0], _id: "cb1d", device: "desktop" },
+      { ...FIXTURE_LIST[0], _id: "cb1e", device: "desktop", locale: "en" },
+      FIXTURE_LIST[1],
+    ]);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Store banners" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => cardParts(item).heading.textContent),
+    ).toEqual([
+      "Banner Songkran double cashback, Home, top, Mobile, Thai",
+      "Banner Songkran double cashback, Home, top, Desktop, Thai",
+      "Banner Songkran double cashback, Home, top, Desktop, English",
+      // A title no other banner has keeps its plain heading.
+      "Banner New arrivals",
+    ]);
+    const desktop = stackedCard(
+      list,
+      "Banner Songkran double cashback, Home, top, Desktop, Thai",
+    );
+    expect(
+      within(desktop.actions()).getByRole("button", {
+        name: "Edit Songkran double cashback",
+      }),
+    ).toBeTruthy();
   });
 
   it("keeps the table from 768px", async () => {

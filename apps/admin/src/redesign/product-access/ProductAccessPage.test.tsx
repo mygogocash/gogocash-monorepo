@@ -20,7 +20,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
 import type {
   AppChromeView,
   ProductAccessGrantRow,
@@ -2864,6 +2864,37 @@ describe("ProductAccessPage below 768px (#5707 S12)", () => {
     expect(
       await screen.findByRole("dialog", {
         name: "Remove nattaya@example.com from GoGoSpend?",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("tells two members with one phone apart by their user ID, on the heading and its action group (review round 1, L1)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const twin = { ...GRANTS.grants[1], user_id: "64a8d27f1b9c03e5d6a7f999" };
+    api.getProductAccessGrants.mockResolvedValue({
+      grants: [GRANTS.grants[0], GRANTS.grants[1], twin],
+    });
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const list = await within(spend).findByRole("list", {
+      name: "GoGoSpend list",
+    });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => cardParts(item).heading.textContent),
+    ).toEqual([
+      "Member nattaya@example.com",
+      "Member +66812345678, ID 64a8d27f1b9c03e5d6a7f812",
+      "Member +66812345678, ID 64a8d27f1b9c03e5d6a7f999",
+    ]);
+    const card = stackedCard(
+      list,
+      "Member +66812345678, ID 64a8d27f1b9c03e5d6a7f999",
+    );
+    expect(
+      within(card.actions()).getByRole("button", {
+        name: "Remove +66812345678 from GoGoSpend",
       }),
     ).toBeTruthy();
   });

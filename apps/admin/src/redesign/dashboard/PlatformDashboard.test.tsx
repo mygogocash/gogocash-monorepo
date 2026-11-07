@@ -17,6 +17,11 @@ import {
   type AdminV2DashboardCurrencyMoney,
 } from "@gogocash/contracts";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { cardParts } from "@/redesign/testing/stackedCard";
 import type { AdminV2DashboardInsightsAnswer } from "@/lib/api/adminV2MoneyHomeApi";
 import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 import { roleCan } from "@/lib/rbac/roleStore";
@@ -1034,15 +1039,42 @@ describe("PlatformDashboard", () => {
   });
 });
 
+// The share grid's phone width is pinned by the `ui/autoFitGridTracks.test.ts`
+// sweep on main (review round 1, L4), so only the cards are pinned here.
 describe("PlatformDashboard at 390px (#5707 S12)", () => {
-  it("lets the two share tables shrink to a phone, so View all is not pushed past the edge", async () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("tells two offers with one shop name, and two partners with one name, apart on their cards (review round 1, L1)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const base = insights();
+    const [shopee] = base.topOffers;
+    const [involve] = base.networkBreakdown;
+    api.getDashboardInsights.mockResolvedValue({
+      ...base,
+      topOffers: [shopee, { ...shopee, offerId: 9, merchantId: 9 }],
+      networkBreakdown: [involve, { ...involve, networkId: "involve2" }],
+    });
     renderPage();
-    await screen.findByRole("table", { name: "Top brands" });
-    // A fixed 380px track is wider than a 390px window's content box (a 16px
-    // gutter each side), so the grid grew past the window and cut View all.
-    const grid = document.querySelector<HTMLElement>('[class*="auto-fit"]');
-    expect(grid).not.toBeNull();
-    expect(grid?.className).toContain("minmax(min(380px,100%),1fr)");
+    const brands = await screen.findByRole("list", { name: "Top brands" });
+    expect(
+      within(brands)
+        .getAllByRole("listitem")
+        .map((item) => cardParts(item).heading.textContent),
+    ).toEqual([
+      "Brand Shopee TH, involve offer 1",
+      "Brand Shopee TH, involve offer 9",
+    ]);
+    const partners = screen.getByRole("list", { name: "By partner" });
+    expect(
+      within(partners)
+        .getAllByRole("listitem")
+        .map((item) => cardParts(item).heading.textContent),
+    ).toEqual([
+      "Partner Involve Asia, involve",
+      "Partner Involve Asia, involve2",
+    ]);
   });
 });
 

@@ -15,6 +15,7 @@ import IdCopy from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
+import { productTieBreak } from "../store-products/productModel";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames, { type SummaryTotal } from "../ui/SummaryFrames";
 import {
@@ -355,6 +356,9 @@ export default function StoreOverviewPage() {
               density="list"
               stacked={{
                 title: (row) => `Sold out ${row.title}`,
+                tieBreak: productTieBreak,
+                // The Product cell is the title alone.
+                titleColumn: "product",
                 facts: ["sku", "stock"],
                 action: "open",
               }}

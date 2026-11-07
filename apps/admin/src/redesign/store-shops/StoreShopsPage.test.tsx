@@ -21,7 +21,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
 import type { CatalogShop } from "@/types/catalog";
 
 const api = vi.hoisted(() => ({
@@ -354,6 +354,31 @@ describe("StoreShopsPage below 768px (#5707 S12)", () => {
     renderPage();
     const list = await screen.findByRole("list", { name: "Shops" });
     expect(() => stackedCard(list, "Shop GadgetHub TH").actions()).toThrow();
+  });
+
+  it("tells two shops of one brand name apart by their shop slug (review round 1, L1)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    api.listStoreShops.mockResolvedValue([
+      FIXTURE_LIST[0],
+      {
+        ...FIXTURE_LIST[0],
+        _id: "cs9",
+        brand_slug: "gadgethub-th-2",
+        shop_slug: "gadgethub-2",
+      },
+      FIXTURE_LIST[1],
+    ]);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Shops" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => cardParts(item).heading.textContent),
+    ).toEqual([
+      "Shop GadgetHub TH, gadgethub",
+      "Shop GadgetHub TH, gadgethub-2",
+      "Shop StyleMart ID",
+    ]);
   });
 
   it("keeps the table from 768px", async () => {

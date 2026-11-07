@@ -729,6 +729,10 @@ export function TopBrands({
           density="compact"
           stacked={{
             title: (row) => `Brand ${row.name}`,
+            // Two offers can share a shop name ("Unknown offer").
+            tieBreak: (row) => row.tieBreak,
+            // The Brand cell is the title and a decorative logo.
+            titleColumn: "brand",
             // The change is not sent yet, so it waits under More details.
             facts: ["sales", "share", "commission", "conversions"],
           }}

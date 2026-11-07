@@ -77,7 +77,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -329,6 +329,37 @@ describe("StoreProductsPage below 768px (#5707 S12)", () => {
     expect(() =>
       stackedCard(list, "Product Wireless earbuds").actions(),
     ).toThrow();
+  });
+
+  it("tells two products with one title apart by their SKU, else their slug (review round 1, L1)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    api.listStoreProducts.mockResolvedValue([
+      FIXTURE_PRODUCTS_1A[0],
+      {
+        ...FIXTURE_PRODUCTS_1A[0],
+        _id: "665f0c0ffee00000000000e9",
+        slug: "wireless-earbuds-pro",
+        default_sku: "GH-EAR-002",
+      },
+      {
+        ...FIXTURE_PRODUCTS_1A[0],
+        _id: "665f0c0ffee00000000000ea",
+        slug: "wireless-earbuds-no-sku",
+        default_sku: "",
+      },
+    ]);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Products" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => cardParts(item).heading.textContent),
+    ).toEqual([
+      "Product Wireless earbuds, SKU GH-EAR-001",
+      "Product Wireless earbuds, SKU GH-EAR-002",
+      // No SKU of its own: the product's slug, which the server keeps unique.
+      "Product Wireless earbuds, wireless-earbuds-no-sku",
+    ]);
   });
 
   it("keeps the table from 768px", async () => {

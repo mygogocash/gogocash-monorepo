@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Merge main before you deliver a follow-up card: the files its checklist names may be newer than your branch
+- Lesson: Before asking for review on a PR that delivers a follow-up card, merge `origin/main` and `git grep` every file, field and section the card's checklist names (here `s12-stacked-pages.md` and `HarnessRoute.stacked`). Pin the update with a test that reads that file by section, not only by folder name.
+- Why: #5780 branched before #5762 brought the S12 page list and the harness `stacked` field, so it delivered #5767 without touching either. The merge was clean and CI green, and main's page list would have kept calling its ten pages unowned and dense.
+- Source: #5780 (review round 1, M1)
+
 ### 2026-11-07 — Two PRs add one test helper: keep the merged side's API, then run its callers
 - Lesson: When an add/add conflict hits a shared test helper (`redesign/testing/*.ts`), never resolve it by "keep my version, it is a superset" from reading. Merge `origin/main`, keep every export and every return shape main's version has, and run main's callers of it (`git grep` the import) before you push or write the note.
 - Why: #5760's note said its `narrowViewport.ts` was a superset of #5758's, but its `stubViewportWidth` returned nothing while main's `MemberWalletPage.test.tsx` used the returned `resize`, so keeping it turned main's test red with a TypeError.

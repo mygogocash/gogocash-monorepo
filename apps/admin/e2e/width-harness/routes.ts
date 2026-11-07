@@ -108,12 +108,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/dashboard",
     heading: "Platform dashboard",
     pieces: ["dashboard"],
+    stacked: "Top brands",
   },
   {
     route: "/executive",
     url: "/executive",
     heading: "Executive overview",
     pieces: ["executive-overview"],
+    stacked: "Top brands by sales",
   },
   {
     route: "/activity",
@@ -264,6 +266,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     heading: "GoGoPass",
     pieces: ["gogopass"],
   },
+  // No `stacked`: the mock draws no allowlist rows on load (#5780).
   {
     route: "/product-access",
     url: "/product-access",
@@ -522,6 +525,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/catalog",
     heading: "Store overview",
     pieces: ["store-overview"],
+    stacked: "Orders to do",
   },
   {
     route: "/catalog/banners",
@@ -529,6 +533,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     heading: "Store banners",
     pieces: ["store-banners"],
     panel: { name: /^Edit /, folder: "store-banners" },
+    stacked: "Store banners",
   },
   {
     route: "/catalog/shops",
@@ -536,18 +541,21 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     heading: "Shops",
     pieces: ["store-shops"],
     panel: { name: /^Edit /, folder: "store-shops" },
+    stacked: "Shops",
   },
   {
     route: "/catalog/products",
     url: "/catalog/products",
     heading: "Products",
     pieces: ["store-products"],
+    stacked: "Products",
   },
   {
     route: "/catalog/inventory",
     url: "/catalog/inventory",
     heading: "Inventory",
     pieces: ["store-inventory"],
+    stacked: "Inventory",
   },
   {
     route: "/catalog/orders",
@@ -555,6 +563,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     heading: "Store orders",
     pieces: ["store-orders"],
     panel: { name: /^Open /, folder: "store-orders" },
+    stacked: "Store orders",
   },
   // Settings
   {
@@ -608,6 +617,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/notifications?tab=ops",
     heading: "Alert routing",
     pieces: ["alert-routing"],
+    stacked: "Alerts",
   },
   {
     route: "/notifications",
