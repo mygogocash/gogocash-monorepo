@@ -60,10 +60,10 @@ export const SEARCH_TOO_LONG =
 export const SEARCH_FAILED = "Search failed. Try again.";
 
 const NOTHING_FOUND =
-  "Check the number, or search by the member's ID, email or phone number.";
+  "The search matches a whole ID, email, phone number or order number, never a name or part of one. Check the number you typed.";
 
 const NOT_SEARCHABLE =
-  "This is not an ID, email, phone number or order number the search can match. Check what you typed.";
+  "The search matches a whole ID, email, phone number or order number, never a name or part of one. Check what you typed.";
 
 const MATCH_WORDS: Record<UniversalSearchMatchKind, string> = {
   member: "member",

@@ -26,6 +26,12 @@ import {
   resultNotes,
 } from "./linkedRecordsModel";
 
+/** Pinned as words, not imported: what the no-result lines say the search accepts (#5707). */
+const NOT_SEARCHABLE_LINE =
+  "The search matches a whole ID, email, phone number or order number, never a name or part of one. Check what you typed.";
+const NOTHING_FOUND_LINE =
+  "The search matches a whole ID, email, phone number or order number, never a name or part of one. Check the number you typed.";
+
 const WHOLE: UniversalSearchChain = LINKED_RECORDS_SAMPLE_1A.chains[0];
 
 function chain(over: Partial<UniversalSearchChain> = {}): UniversalSearchChain {
@@ -326,11 +332,9 @@ describe("nothingFoundText (1D)", () => {
     expect(nothingFoundText(result({ searched_as: ["order_number"] }))).toBe(
       ORDER_RULE,
     );
-    expect(nothingFoundText(result())).toBe(
-      "This is not an ID, email, phone number or order number the search can match. Check what you typed.",
-    );
+    expect(nothingFoundText(result())).toBe(NOT_SEARCHABLE_LINE);
     expect(nothingFoundText(result({ searched_as: ["member_id"] }))).toBe(
-      "Check the number, or search by the member's ID, email or phone number.",
+      NOTHING_FOUND_LINE,
     );
   });
 });

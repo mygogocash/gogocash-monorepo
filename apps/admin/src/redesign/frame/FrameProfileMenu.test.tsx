@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -142,5 +143,115 @@ describe("FrameProfileMenu, page 80 · 1D (owner, 28 Oct 2026; #4354)", () => {
       "Sign-out could not be confirmed. Your session is still active; try again.",
     );
     expect(h.signOut).not.toHaveBeenCalled();
+  });
+});
+
+/** A window whose width the test sets: phones are under 640px. */
+function stubWidth(width: number) {
+  vi.stubGlobal("matchMedia", (query: string) => {
+    const max = /max-width:\s*(\d+)px/.exec(query);
+    return {
+      matches: max ? width <= Number(max[1]) : false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+  });
+}
+
+describe("FrameProfileMenu on a phone (#5707, UX review P1-5)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([360, 390, 639])(
+    "given a %spx window > then the menu is a bottom sheet with every entry and Sign out inside it",
+    (width) => {
+      stubWidth(width);
+      render(<FrameProfileMenu />);
+      fireEvent.click(opener());
+      const sheet = screen.getByRole("dialog", { name: "Account" });
+      // Not the absolute 260px popover that ran off the left edge.
+      expect(sheet.className).not.toContain("w-[260px]");
+      expect(
+        within(sheet)
+          .getAllByRole("link")
+          .map((a) => a.textContent),
+      ).toEqual(["Admin guide", "Profile", "Account settings"]);
+      expect(within(sheet).getByText("admin@gogocash.co")).toBeTruthy();
+      expect(
+        within(sheet).getByRole("button", { name: "Sign out" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("given the sheet > then Sign out and the entries are 44px touch targets", () => {
+    stubWidth(390);
+    render(<FrameProfileMenu />);
+    fireEvent.click(opener());
+    const sheet = screen.getByRole("dialog", { name: "Account" });
+    for (const el of [
+      ...within(sheet).getAllByRole("link"),
+      within(sheet).getByRole("button", { name: "Sign out" }),
+    ]) {
+      expect(el.className).toContain("min-h-11");
+    }
+  });
+
+  it("given the sheet > then Sign out signs out", async () => {
+    stubWidth(390);
+    render(<FrameProfileMenu />);
+    fireEvent.click(opener());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    });
+    expect(h.revokeBff).toHaveBeenCalledTimes(1);
+    expect(h.signOut).toHaveBeenCalledWith({ callbackUrl: "/signin" });
+  });
+
+  it("given the sheet > then Close and Escape put it away with focus back on the avatar, and a tap inside it keeps it open", () => {
+    stubWidth(390);
+    render(<FrameProfileMenu />);
+    fireEvent.click(opener());
+    const sheet = screen.getByRole("dialog", { name: "Account" });
+    fireEvent.mouseDown(within(sheet).getByText("admin@gogocash.co"));
+    expect(screen.getByRole("dialog", { name: "Account" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener());
+
+    fireEvent.click(opener());
+    act(() => {
+      fireEvent.keyDown(document, { key: "Escape" });
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener());
+  });
+
+  it("given an entry followed in the sheet > then the sheet closes", () => {
+    stubWidth(390);
+    render(<FrameProfileMenu />);
+    fireEvent.click(opener());
+    fireEvent.click(screen.getByRole("link", { name: "Profile" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each([640, 768, 1280])(
+    "given a %spx window > then it stays the popover under the avatar, as drawn",
+    (width) => {
+      stubWidth(width);
+      render(<FrameProfileMenu />);
+      fireEvent.click(opener());
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByRole("link", { name: "Profile" })).toBeTruthy();
+    },
+  );
+
+  it("given no matchMedia > then it stays the popover", () => {
+    vi.stubGlobal("matchMedia", undefined);
+    render(<FrameProfileMenu />);
+    fireEvent.click(opener());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("link", { name: "Profile" })).toBeTruthy();
   });
 });

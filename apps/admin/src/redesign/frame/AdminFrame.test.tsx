@@ -334,7 +334,9 @@ describe("admin frame > the top search (#4354)", () => {
     try {
       renderFrame();
       const bar = within(screen.getByRole("banner"));
-      const box = bar.getByRole("searchbox", { name: "Search linked records" });
+      const box = bar.getByRole("searchbox", {
+        name: "Find by ID, email, phone or order no.",
+      });
       expect(
         bar.getByRole("search", { name: "Find linked records" }),
       ).toBeTruthy();
@@ -1065,7 +1067,7 @@ describe("admin frame > the phone dock (#5707)", () => {
       const root = container.firstElementChild;
       const nav = screen.getByTestId("frame-dock");
       const box = screen.getByRole("searchbox", {
-        name: "Search linked records",
+        name: "Find by ID, email, phone or order no.",
       });
 
       act(() => box.focus());
@@ -1091,7 +1093,7 @@ describe("admin frame > the phone dock (#5707)", () => {
     it("given a field focused with no keyboard (a desktop window under 768px) > then the dock stays", () => {
       renderFrame();
       const box = screen.getByRole("searchbox", {
-        name: "Search linked records",
+        name: "Find by ID, email, phone or order no.",
       });
       act(() => box.focus());
       expect(screen.getByTestId("frame-dock").hidden).toBe(false);
