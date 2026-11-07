@@ -415,6 +415,34 @@ describe("FormField", () => {
     expect(input.className).toContain("border-ggc-danger");
   });
 
+  it("the default adds no handlers: a value with no onChange still gets React's read-only warning, and the page's own handlers run as before (review r1 L6)", async () => {
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(<FormField label="Frozen amount" value="12.50" />);
+      expect(
+        warn.mock.calls.some((call) =>
+          call.some(
+            (part) =>
+              typeof part === "string" &&
+              part.includes("without an `onChange` handler"),
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onBlur = vi.fn();
+    render(<FormField label="Note" onChange={onChange} onBlur={onBlur} />);
+    const input = screen.getByRole("textbox", { name: "Note" });
+    await user.type(input, "ab");
+    await user.tab();
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onBlur).toHaveBeenCalledTimes(1);
+  });
+
   it("every control carries the shared 2px focus outline", () => {
     render(<FormField label="Reason" />);
 

@@ -10,8 +10,11 @@ import { useCallback, useSyncExternalStore } from "react";
  * 16px gap. globals.css reads it as `scroll-padding-bottom`, so the browser
  * scrolls a focused field clear of the bar (#5705 P1-6).
  *
- * The frame also reads `useStickyBarShowing()`: below 768px it hides the dock
- * while a bar shows, so the bar is the one thing at the foot of the screen.
+ * The frame also reads `useStickyBarHidesDock()`: below 768px it hides the
+ * dock while a save bar shows, so the bar is the one thing at the foot of the
+ * screen. A bar that shows for a whole page (Create brand's) passes
+ * `hidesDock: false`, or the dock would be gone for the whole flow (review r1
+ * L4); the clearance still counts the dock under it.
  */
 const BAR_CLEARANCE_VAR = "--admin-bar-clearance";
 
@@ -20,8 +23,9 @@ const OFFSET_PX = 16;
 const GAP_PX = 16;
 
 const heights = new Map<HTMLElement, number>();
+const dockHiders = new Set<HTMLElement>();
 const listeners = new Set<() => void>();
-let showing = false;
+let hidesDock = false;
 
 function publish() {
   const root = document.documentElement;
@@ -34,9 +38,9 @@ function publish() {
       `calc(var(--admin-dock-height, 0px) + ${Math.ceil(tallest + OFFSET_PX + GAP_PX)}px)`,
     );
   }
-  const next = heights.size > 0;
-  if (next !== showing) {
-    showing = next;
+  const next = dockHiders.size > 0;
+  if (next !== hidesDock) {
+    hidesDock = next;
     for (const listener of listeners) listener();
   }
 }
@@ -45,30 +49,38 @@ function publish() {
  * A ref for a sticky bar's root element: registers it while it is mounted and
  * keeps its measured height current. The bar draws nothing when it has no
  * content to show, so it is mounted exactly while it is visible.
+ * `hidesDock: false` keeps the phone dock in place while this bar shows.
  */
-export function useStickyBar() {
-  return useCallback((node: HTMLElement | null) => {
-    if (!node) return undefined;
-    const measure = () => {
-      heights.set(node, node.getBoundingClientRect().height);
-      publish();
-    };
-    measure();
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(measure);
-    observer?.observe(node);
-    return () => {
-      observer?.disconnect();
-      heights.delete(node);
-      publish();
-    };
-  }, []);
+export function useStickyBar({
+  hidesDock: hides = true,
+}: { hidesDock?: boolean } = {}) {
+  return useCallback(
+    (node: HTMLElement | null) => {
+      if (!node) return undefined;
+      if (hides) dockHiders.add(node);
+      const measure = () => {
+        heights.set(node, node.getBoundingClientRect().height);
+        publish();
+      };
+      measure();
+      const observer =
+        typeof ResizeObserver === "undefined"
+          ? null
+          : new ResizeObserver(measure);
+      observer?.observe(node);
+      return () => {
+        observer?.disconnect();
+        heights.delete(node);
+        dockHiders.delete(node);
+        publish();
+      };
+    },
+    [hides],
+  );
 }
 
-/** True while any sticky bar is on the page. */
-export function useStickyBarShowing(): boolean {
+/** True while a sticky bar that hides the phone dock is on the page. */
+export function useStickyBarHidesDock(): boolean {
   return useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
@@ -76,7 +88,7 @@ export function useStickyBarShowing(): boolean {
         listeners.delete(listener);
       };
     },
-    () => showing,
+    () => hidesDock,
     () => false,
   );
 }

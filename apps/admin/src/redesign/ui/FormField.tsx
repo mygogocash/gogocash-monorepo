@@ -171,17 +171,23 @@ export default function FormField(props: FormFieldProps) {
     !attempted
       ? "default"
       : askedState;
-  // The page's own handlers still run; a change or a blur is a touch.
-  const touch = {
-    onChange: (event: ChangeEvent<ControlElement>) => {
-      if (showInvalid === "after-touch") setTouched(true);
-      props.onChange?.(event as never);
-    },
-    onBlur: (event: FocusEvent<ControlElement>) => {
-      if (showInvalid === "after-touch") setTouched(true);
-      props.onBlur?.(event as never);
-    },
-  };
+  // The page's own handlers still run; a change or a blur is a touch. Only
+  // "after-touch" wraps them: on "always" the control gets the page's own
+  // handlers untouched, so a `value` with no `onChange` keeps React's
+  // read-only warning (review r1 L6).
+  const touch =
+    showInvalid === "after-touch"
+      ? {
+          onChange: (event: ChangeEvent<ControlElement>) => {
+            setTouched(true);
+            props.onChange?.(event as never);
+          },
+          onBlur: (event: FocusEvent<ControlElement>) => {
+            setTouched(true);
+            props.onBlur?.(event as never);
+          },
+        }
+      : {};
 
   const autoId = useId();
   const id = props.id ?? autoId;

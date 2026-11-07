@@ -139,6 +139,75 @@ describe("SignInPage board states", () => {
     expect(screen.queryByText("Type your email.")).toBeNull();
   });
 
+  it("a password manager fill, then a refusal > the boxes keep the filled values after the page draws again (review r1 L2)", async () => {
+    const user = userEvent.setup();
+    authMock.signIn.mockResolvedValue({
+      ok: false,
+      error: "CredentialsSignin",
+    });
+    await act(async () => {
+      render(<SignInPage />);
+    });
+    const email = screen.getByLabelText(/^email$/i);
+    const password = screen.getByLabelText(/^password$/i);
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    setter?.call(email, "admin@gogocash.co");
+    setter?.call(password, "from-manager");
+
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      WRONG_EMAIL_OR_PASSWORD,
+    );
+    expect(email).toHaveValue("admin@gogocash.co");
+    expect(password).toHaveValue("from-manager");
+  });
+
+  it("a refusal, then an empty email submitted > the old server words go, and only the field's words show (review r1 L2)", async () => {
+    const user = userEvent.setup();
+    authMock.signIn.mockResolvedValue({
+      ok: false,
+      error: "CredentialsSignin",
+    });
+    await act(async () => {
+      render(<SignInPage />);
+    });
+    const email = screen.getByLabelText(/^email$/i);
+    await user.type(email, "admin@gogocash.co");
+    await user.type(screen.getByLabelText(/^password$/i), "wrong-pass");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      WRONG_EMAIL_OR_PASSWORD,
+    );
+
+    await user.clear(email);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(WRONG_EMAIL_OR_PASSWORD)).toBeNull();
+    expect(screen.getByText("Type your email.")).toBeInTheDocument();
+    expect(authMock.signIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("an email of only spaces > no request goes out and the email says what to type (review r1 L2)", async () => {
+    const user = userEvent.setup();
+    await act(async () => {
+      render(<SignInPage />);
+    });
+    const email = screen.getByLabelText(/^email$/i);
+    await user.type(email, "   ");
+    await user.type(screen.getByLabelText(/^password$/i), "secret-pass");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(authMock.signIn).not.toHaveBeenCalled();
+    expect(email).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Type your email.")).toBeInTheDocument();
+    expect(document.activeElement).toBe(email);
+  });
+
   it("1B Wrong email or password > shows the drawn words", async () => {
     const user = userEvent.setup();
     authMock.signIn.mockResolvedValue({

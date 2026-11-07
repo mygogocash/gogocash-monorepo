@@ -75,6 +75,7 @@ import { useIsFrameDrawn } from "@/components/theme/frameDrawn";
 
 import ConfirmDialog from "../ui/ConfirmDialog";
 import UnsavedBar from "../ui/UnsavedBar";
+import CreateBar from "../create-brand/CreateBar";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import AdminFrame from "./AdminFrame";
 import { useFramePageCrumbs, useFramePagePlace } from "./pageCrumbs";
@@ -1394,5 +1395,27 @@ describe("admin frame > the dock steps aside for a save bar (#5705 P1-6)", () =>
     rerender(frameWith(0));
     expect(screen.getByTestId("frame-dock").hidden).toBe(false);
     expect(document.documentElement.className).toContain("calc(4rem");
+  });
+
+  it("given Create brand's bar, which shows for the whole flow > then the dock stays and keeps its space (review r1 L4)", () => {
+    render(
+      <AdminFrame>
+        <CreateBar
+          title="Type the brand name to create"
+          line="Creates the brand."
+          action="Create brand"
+          disabled
+          busy={false}
+          onAction={() => {}}
+          onCancel={() => {}}
+        />
+      </AdminFrame>,
+    );
+    expect(screen.getByRole("region", { name: "Next step" })).toBeTruthy();
+    expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    expect(document.documentElement.className).toContain("calc(4rem");
+    expect(document.documentElement.className).not.toContain(
+      "max-md:[--admin-dock-height:0px]",
+    );
   });
 });
