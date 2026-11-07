@@ -1100,6 +1100,8 @@ describe('AdminMoneyOperationsService — held conversions', () => {
         }),
         after: { conversion_status: 'approved' },
       }),
+      // #5185: the decide's preview read the click proof.
+      { clickProofReadByPreview: true },
     );
     expect(operations.docs[0]).toMatchObject({
       status: 'completed',
@@ -1957,6 +1959,7 @@ describe('AdminMoneyOperationsService — held conversions', () => {
         ADMIN,
         HQ_ACCESS,
         expect.objectContaining({ source: 'admin_money_operations' }),
+        { clickProofReadByPreview: true },
       );
     });
   });
@@ -3002,6 +3005,18 @@ describe('AdminMoneyOperationsService held rows: member, order date and click pr
         expect(
           ctx.adminService.releaseQuarantinedConversion,
         ).toHaveBeenCalledTimes(1);
+        // #5185 (founder decision, 7 Nov 2026): the reviewed release reads
+        // the click proof itself unless its caller's preview read it. The
+        // decide's preview did, so the release is not read twice.
+        expect(
+          ctx.adminService.releaseQuarantinedConversion,
+        ).toHaveBeenCalledWith(
+          { conversion_id: '4242', note: REASON },
+          ADMIN,
+          HQ_ACCESS,
+          expect.objectContaining({ source: 'admin_money_operations' }),
+          { clickProofReadByPreview: true },
+        );
       });
 
       it("the classic panel's preview (no include_review) reads the shop too: a failed read turns its Release off with the same code, and still sends no member, name or proof", async () => {
