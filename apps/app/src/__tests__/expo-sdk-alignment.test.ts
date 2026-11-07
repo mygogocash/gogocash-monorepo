@@ -140,6 +140,31 @@ describe("Expo SDK alignment > apps/app/expo-sdk-alignment.json", () => {
     ).toEqual([]);
   });
 
+  it("package.json > given every matrix package the app declares > then it declares the matrix range unless the file lists it", () => {
+    // The lockfile can sit on the matrix while package.json still admits an
+    // older build, which a later install or dedupe may pick again. Declare the
+    // range `expo install` writes; a package that cannot move yet is listed.
+    const appPackage = readJson<{
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    }>(path.join(appRoot, "package.json"));
+    const declared = {
+      ...appPackage.devDependencies,
+      ...appPackage.dependencies,
+    };
+    const offRange = Object.entries(declared)
+      .filter(
+        ([name, spec]) =>
+          name in matrix && spec !== matrix[name] && !listed.includes(name),
+      )
+      .map(([name, spec]) => `${name} ${spec} (matrix ${matrix[name]})`)
+      .sort();
+    expect(
+      offRange,
+      "declared outside the Expo SDK matrix range: declare the matrix range, or list it in expo-sdk-alignment.json with a reason",
+    ).toEqual([]);
+  });
+
   it("matrix > given every matrix package and the native core > then the app can load one copy of it", () => {
     // A second copy hides behind the first: the alignment check above reads the
     // copy the app resolves, while a dependent such as expo-router loads its own

@@ -75,12 +75,15 @@ describe("mobile Expo SDK target", () => {
     // expo-sdk-alignment.json holds reanimated, safe-area-context and svg, and
     // lists screens as pending: expo-router 58.0.29 depends on screens ^4.30.1,
     // so screens moves with it, before the first 1.0.13 release binary.
+    // 2026-11-07 (#5161): screens 4.28.0 -> 4.30.1 with expo-router 58.0.29,
+    // inside 1.0.13 and before any 1.0.13 release binary. The root
+    // devDependency below moves with this pin.
     expect(packageJson.dependencies["@sentry/react-native"]).toBe("~8.28.0");
     expect(packageJson.dependencies["@shopify/flash-list"]).toBe("2.3.2");
     expect(packageJson.dependencies["react-native-safe-area-context"]).toBe(
       "~5.9.1",
     );
-    expect(packageJson.dependencies["react-native-screens"]).toBe("~4.28.0");
+    expect(packageJson.dependencies["react-native-screens"]).toBe("~4.30.1");
     expect(packageJson.dependencies["react-native-svg"]).toBe("15.15.5");
     expect(packageJson.dependencies["react-native-reanimated"]).toBe("4.7.0");
     expect(packageJson.dependencies["react-native-worklets"]).toBe("0.13.0");
@@ -122,6 +125,18 @@ describe("mobile Expo SDK target", () => {
     ).toBe("0.13.0");
     expect(
       lockfile.packages?.["apps/app/node_modules/react-native-worklets"],
+    ).toBeUndefined();
+    // The root pins screens so npm workspaces hoist exactly one native copy:
+    // expo-router asks for ^4.30.1 and would otherwise hoist its own pick next
+    // to the app's, and autolinking links only one of them.
+    expect(rootPackageJson.devDependencies?.["react-native-screens"]).toBe(
+      "4.30.1",
+    );
+    expect(
+      lockfile.packages?.["node_modules/react-native-screens"]?.version,
+    ).toBe("4.30.1");
+    expect(
+      lockfile.packages?.["apps/app/node_modules/react-native-screens"],
     ).toBeUndefined();
   });
 

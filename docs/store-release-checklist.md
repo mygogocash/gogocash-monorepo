@@ -181,10 +181,12 @@ environment, which is every profile except `development`, `preview` and
 fails when any package outside the reviewed held set is off the matrix. Before
 the first 1.0.13 release build:
 
-- Align the packages under `pendingBeforeProductionBuild` (they clear
-  min-release-age on 4 and 7 Nov 2026). `react-native-screens` moves with
-  `expo-router`, which depends on `^4.30.1`. Run the app suite, which fails on a
-  second copy of any matrix package, and delete the entries in the same change.
+- Done on 7 Nov 2026 (#5161): the 14 packages that were under
+  `pendingBeforeProductionBuild` are on the Expo SDK 58.0.22 matrix, with
+  `react-native-screens` 4.30.1 moved together with `expo-router` 58.0.29, and
+  the list is empty. A later SDK bump that leaves packages below the matrix
+  lists them there again; the app suite fails on an unlisted one, and on a
+  second copy of any matrix package.
 - On a preview build of that aligned tree, run the
   `android-expo-modules-v2-runtime` smoke, and delete the entry. Record these
   on #5161:
