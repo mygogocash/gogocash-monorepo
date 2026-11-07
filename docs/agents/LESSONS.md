@@ -1,15 +1,21 @@
-# Agent lessons
+# Agent lessons (read-only archive)
+
+> **Do not add entries here.** Since card #5818 (7 Nov 2026) each new lesson is
+> its own file in [`docs/agents/lessons/<area>/`](lessons/README.md), named
+> `<YYYY-MM-DD>-<slug>.md`, so parallel PRs never conflict. The entries below
+> are kept as they were and stay valid; do not move or rewrite them.
 
 Short, reusable pitfalls for agents working this monorepo. **Read the area
-that matches your task before you edit.** When you learn something durable in a
-PR, append one entry here in the **same PR** (or write `none` in the PR
+that matches your task before you edit**, here and in the matching folder
+under `docs/agents/lessons/`. When you learn something durable in a PR, add
+one file in that folder in the **same PR** (or write `none` in the PR
 template).
 
 Do not copy skill or knowledge bodies — link them. Keep each entry to three
 bullets. Format is enforced by `npm run check:lessons` (warn-only; not a CI
 gate). See [agent-lessons](../../knowledge/practice/agent-lessons.md).
 
-Required shape under each `##` area:
+Shape of the entries in this archive under each `##` area:
 
 ```md
 ### YYYY-MM-DD — short title
