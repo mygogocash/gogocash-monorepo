@@ -138,12 +138,6 @@ const KNOWN_GAPS: readonly KnownGap[] = [
     node: '<th role="columnheader" scope="col" class="min-w-0 font-medium text-left"></th>',
     why: "a DataTable column whose header is empty (the row action column)",
   },
-  {
-    rule: "definition-list",
-    address: "/withdraw/u1",
-    node: '<dl class="m-0 flex min-h-0 flex-col gap-0.5">',
-    why: "the member hub's card rows hold their Copy button inside the dl's row group, beside dt and dd (member/MemberHub.tsx Rows)",
-  },
 ];
 
 const gapsSeen = new Set<KnownGap>();

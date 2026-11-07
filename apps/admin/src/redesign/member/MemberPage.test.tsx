@@ -269,7 +269,7 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
     expect(screen.getByText("Not recorded")).toBeTruthy();
   });
 
-  it("cards > the board's grid of 400px columns, 18px by 20px inside, lists 340px tall", () => {
+  it("cards > the board's grid of 400px columns, 18px by 20px inside, lists at least 340px tall", () => {
     renderHub();
     const profile = cardOf("Profile details");
     expect(classesOf(profile.parentElement)).toContain(
@@ -283,8 +283,52 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
       "Activity",
       "Login and tracking history",
     ]) {
-      expect(classesOf(cardOf(title))).toContain("h-[340px]");
+      // #5707: a floor, never a fixed height with overflow cut off, so a
+      // longer row pushes the card down instead of printing over the next.
+      const classes = classesOf(cardOf(title));
+      expect(classes).toContain("min-h-[340px]");
+      expect(classes).not.toContain("h-[340px]");
+      expect(classes).not.toContain("overflow-hidden");
     }
+  });
+
+  it("withdrawals > every row keeps its height (shrink-0), so 'asked 1,500.00 THB' cannot print over the next amount (#5707 P1-7)", () => {
+    renderHub({
+      ...ready,
+      withdrawals: [
+        pending,
+        { ...pending, id: "w2", status: "approved" },
+        { ...pending, id: "w3", status: "rejected" },
+        { ...pending, id: "w4" },
+        { ...pending, id: "w5" },
+      ],
+    });
+    const rows = cardOf("Withdrawals").querySelectorAll("dl > div");
+    expect(rows.length).toBe(5);
+    for (const row of rows) expect(classesOf(row)).toContain("shrink-0");
+  });
+
+  it("every hub card > a dl holds only groups of dt and dd, and a copy button sits inside a dd (#5707 P3-25, axe)", () => {
+    renderHub({ ...ready, withdrawals: [pending] });
+    const lists = document.querySelectorAll("dl");
+    expect(lists.length).toBeGreaterThan(2);
+    let buttons = 0;
+    for (const dl of lists) {
+      for (const child of dl.children) {
+        if (child.tagName === "DIV") {
+          for (const inner of child.children) {
+            expect(["DT", "DD"]).toContain(inner.tagName);
+          }
+        } else {
+          expect(["DT", "DD"]).toContain(child.tagName);
+        }
+      }
+      for (const control of dl.querySelectorAll("button, a")) {
+        buttons += 1;
+        expect(control.closest("dd")).not.toBeNull();
+      }
+    }
+    expect(buttons).toBeGreaterThan(0);
   });
 
   it("needs attention > the notice line, a tile per row and a filled Review", () => {
@@ -303,12 +347,17 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
     );
   });
 
-  it("rows > each card's label column from the board, a copy button in its own 28px column", () => {
+  it("rows > each card's label column from the board, a copy button at the end of the value cell (#5707)", () => {
     renderHub();
     const email = within(cardOf("Profile details"))
       .getByText("Email")
       .closest("div") as HTMLElement;
-    expect(email.style.gridTemplateColumns).toBe("110px minmax(0, 1fr) 28px");
+    expect(email.style.gridTemplateColumns).toBe("110px minmax(0, 1fr)");
+    expect(
+      within(email.querySelector("dd") as HTMLElement).getByRole("button", {
+        name: /^Copy/,
+      }),
+    ).toBeTruthy();
     const earned = within(cardOf("Wallet and conversions"))
       .getByText("Cashback earned")
       .closest("div") as HTMLElement;
