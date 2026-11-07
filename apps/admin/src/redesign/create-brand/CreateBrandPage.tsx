@@ -529,8 +529,10 @@ export default function CreateBrandPage() {
     });
     setBusy(false);
     if (!result.ok) {
+      // A join that went through earlier, its result withheld (#4336):
+      // pressing again gets the same answer, so it is never offered.
       setWriteError(
-        kept.brandId && plan.create
+        kept.brandId && plan.create && !result.joinedEarlier
           ? `${result.message} The brand is created: press the button again to finish. It is not created twice.`
           : result.message,
       );

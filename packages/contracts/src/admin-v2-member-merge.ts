@@ -68,7 +68,11 @@
  *
  * `mergeId` is the idempotency key (#4336 slice B1, from the #5160 round-3
  * review). The page frees an id on a refusal and keeps it after a timeout, a
- * 5xx or the replay's coded 403 (rule 4), so the API keeps these rules:
+ * 5xx or the replay's coded 403 (rule 4). When a send of an id that got no
+ * answer is sent again, only a 404, a 409 or the head-office-only 403 (all
+ * answered after the lookup) frees it; a refusal that can answer before the
+ * lookup keeps the id and says the first send may still go through (review
+ * L2 on #5694). So the API keeps these rules:
  * 1. The `mergeId` lookup runs before any refusal check on the two
  *    accounts as they are now (404, 409 block), so a retry of a merge that
  *    went through is never `already_merged`: it is the 201 replay, or the
@@ -99,6 +103,15 @@
  *    5xx and the page keeps the id (#4336, the #5601 privacy review).
  * 5. The same `mergeId` for another pair, or the same pair with the sides
  *    swapped, is 409 `ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE`.
+ * 6. Nothing in the route or the write answers 404, 409 or the head-office
+ *    only 403 (`ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE`) before the
+ *    `mergeId` lookup: the page reads those three as "the lookup found no
+ *    finished merge" and frees a resent id on them
+ *    (`mergeRefusalSettlesEarlierSend` in the admin's merge model). A check
+ *    added in front of the write (the route wiring, the picture store, the
+ *    scope) answers 400, 401, 403 with no code, 413, 501 or 503, never
+ *    those three; the route wiring adds a route-level spec that pins it
+ *    (review round 1 L3 on #5717).
  * The id is claimed atomically: the merge record is inserted first, inside
  * the write's transaction, on a unique index. One merge per account at a
  * time, in either direction: a write that touches an account another merge,

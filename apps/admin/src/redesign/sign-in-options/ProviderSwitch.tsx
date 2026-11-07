@@ -44,7 +44,7 @@ export default function ProviderSwitch({
     >
       <span
         aria-hidden="true"
-        className={`rounded-ggc-pill bg-ggc-surface block h-5 w-5 transition-transform ${
+        className={`rounded-ggc-pill bg-ggc-surface block h-5 w-5 transition-transform motion-reduce:transition-none ${
           checked ? "translate-x-4" : "translate-x-0"
         }`}
       />

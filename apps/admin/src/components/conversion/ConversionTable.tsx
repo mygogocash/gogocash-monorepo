@@ -58,6 +58,27 @@ function conversionSearchKeyFromUrl(value: string | null): string {
   return "aff_sub1";
 }
 
+/**
+ * #5185 (founder decision, 7 Nov 2026): the server could not read the row's
+ * click proof, so the reviewed release released nothing
+ * (`click_proof_unread`). The words page 17 and the Held panel use.
+ */
+const CLICK_PROOF_UNREAD =
+  "Click proof could not be read. Try again before releasing.";
+
+/** `ids` with `id` in it when `present`, else without it. */
+function withId(
+  ids: ReadonlySet<number>,
+  id: number,
+  present: boolean,
+): ReadonlySet<number> {
+  if (ids.has(id) === present) return ids;
+  const next = new Set(ids);
+  if (present) next.add(id);
+  else next.delete(id);
+  return next;
+}
+
 export default function ConversionTable() {
   const cardList = useAdminCardList();
   const router = useRouter();
@@ -69,6 +90,12 @@ export default function ConversionTable() {
   const [lists, setLists] = useState<ResponseConversion>();
   const [conversionId, setConversionId] = useState<string>("");
   const [updatingStatusId, setUpdatingStatusId] = useState<number | null>(null);
+  // #5185: rows whose last release answer was `click_proof_unread`.
+  const [clickProofUnreadIds, setClickProofUnreadIds] = useState<
+    ReadonlySet<number>
+  >(() => new Set());
+  // #5185: the row whose Try again takes focus once it is enabled again.
+  const focusTryAgainRef = useRef<number | null>(null);
   const [viewConversion, setViewConversion] = useState<DataConversion | null>(
     null,
   );
@@ -109,6 +136,18 @@ export default function ConversionTable() {
   const conversionRowStatusLabel = (row: DataConversion): string =>
     conversionStatusOverride(row)?.label ??
     conversionStatusLabel(row.conversion_status);
+
+  /**
+   * Whether a row shows the Release control (see the Status cell): held for
+   * a releasable reason, with a releasable recorded original and no reviewed
+   * refusal stamped. #5185's click-proof note shows only beside it, so a row
+   * that moved on since its refusal drops the note with the control.
+   */
+  const canOfferRelease = (list: DataConversion): boolean =>
+    list.conversion_status === "quarantined" &&
+    isReleasableQuarantineReason(list.flag_reason) &&
+    isReleasableOriginalConversionStatus(list.original_conversion_status) &&
+    !list.release_refused_reason;
 
   const [pagination, setPagination] = useState({
     page: 1,
@@ -311,6 +350,12 @@ export default function ConversionTable() {
    * declined. A refusal returns 200 with `released: false` and a reason, so
    * the operator is told which rule applied rather than seeing a generic
    * failure.
+   *
+   * #5185 (founder decision, 7 Nov 2026): `click_proof_unread` means the
+   * server could not read the click proof and released nothing. The row says
+   * so and its Release becomes Try again, which sends the same release: the
+   * server reads the proof first and releases only when it can. Nothing
+   * moved, so the list is not read again, and focus lands on Try again.
    */
   const handleReleaseQuarantine = async (conversionId: number) => {
     setUpdatingStatusId(conversionId);
@@ -319,6 +364,13 @@ export default function ConversionTable() {
         "/admin/release-quarantined-conversion",
         { conversion_id: String(conversionId) },
       );
+      const unread =
+        data?.released !== true && data?.reason === "click_proof_unread";
+      setClickProofUnreadIds((ids) => withId(ids, conversionId, unread));
+      if (unread) {
+        focusTryAgainRef.current = conversionId;
+        return;
+      }
       if (data?.released === true) {
         toast.success(
           `Released — status restored to ${conversionStatusLabel(
@@ -334,6 +386,7 @@ export default function ConversionTable() {
       fetchOffers();
     } catch (err) {
       devError("Failed to release quarantined conversion:", err);
+      setClickProofUnreadIds((ids) => withId(ids, conversionId, false));
       toast.error(
         getApiErrorMessage(
           err,
@@ -1012,14 +1065,24 @@ export default function ConversionTable() {
                           in @/lib/conversionStatus — admin must not import the
                           API package. Honesty test pins both sides.
                         */}
-                          {list.conversion_status === "quarantined" &&
-                          isReleasableQuarantineReason(list.flag_reason) &&
-                          isReleasableOriginalConversionStatus(
-                            list.original_conversion_status,
-                          ) &&
-                          !list.release_refused_reason ? (
+                          {canOfferRelease(list) ? (
                             <button
                               type="button"
+                              // #5185: once enabled again after a
+                              // click_proof_unread answer, Try again takes
+                              // focus (the Release it replaces lost it while
+                              // disabled).
+                              ref={(node) => {
+                                if (
+                                  node &&
+                                  !node.disabled &&
+                                  focusTryAgainRef.current ===
+                                    list.conversion_id
+                                ) {
+                                  focusTryAgainRef.current = null;
+                                  node.focus();
+                                }
+                              }}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 void handleReleaseQuarantine(
@@ -1028,12 +1091,19 @@ export default function ConversionTable() {
                               }}
                               onMouseDown={(e) => e.stopPropagation()}
                               disabled={updatingStatusId === list.conversion_id}
+                              aria-describedby={
+                                clickProofUnreadIds.has(list.conversion_id)
+                                  ? `click-proof-unread-${list.conversion_id}`
+                                  : undefined
+                              }
                               title={
-                                list.original_conversion_status
-                                  ? `Release this quarantine. Restores the status the network originally reported: ${conversionStatusLabel(
-                                      list.original_conversion_status,
-                                    )}. Refused if that status was rejected, reversed, cancelled or declined.`
-                                  : "Release this quarantine, restoring the status the network originally reported. Refused if that status was rejected, reversed, cancelled or declined."
+                                clickProofUnreadIds.has(list.conversion_id)
+                                  ? "Send the release again. The server reads the click proof first and releases only when it can be read."
+                                  : list.original_conversion_status
+                                    ? `Release this quarantine. Restores the status the network originally reported: ${conversionStatusLabel(
+                                        list.original_conversion_status,
+                                      )}. Refused if that status was rejected, reversed, cancelled or declined.`
+                                    : "Release this quarantine, restoring the status the network originally reported. Refused if that status was rejected, reversed, cancelled or declined."
                               }
                               className="border-warning-300 text-warning-700 hover:bg-warning-50 dark:border-warning-600 dark:text-warning-400 dark:hover:bg-warning-900/20 ml-3 rounded-lg border px-2 py-1 text-xs disabled:opacity-50"
                             >
@@ -1043,11 +1113,13 @@ export default function ConversionTable() {
                               restore to `approved` — payable immediately —
                               rather than to `pending`.
                             */}
-                              {list.original_conversion_status
-                                ? `Release → ${conversionStatusLabel(
-                                    list.original_conversion_status,
-                                  )}`
-                                : "Release"}
+                              {clickProofUnreadIds.has(list.conversion_id)
+                                ? "Try again"
+                                : list.original_conversion_status
+                                  ? `Release → ${conversionStatusLabel(
+                                      list.original_conversion_status,
+                                    )}`
+                                  : "Release"}
                             </button>
                           ) : null}
                           <button
@@ -1066,6 +1138,16 @@ export default function ConversionTable() {
                           {updatingStatusId === list.conversion_id && (
                             <span className="border-t-brand-500 dark:border-t-brand-400 ml-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-gray-300 dark:border-gray-600" />
                           )}
+                          {canOfferRelease(list) &&
+                          clickProofUnreadIds.has(list.conversion_id) ? (
+                            <p
+                              id={`click-proof-unread-${list.conversion_id}`}
+                              role="alert"
+                              className="text-head-sm-desc mt-1 max-w-xs whitespace-normal text-red-600 dark:text-red-300"
+                            >
+                              {CLICK_PROOF_UNREAD}
+                            </p>
+                          ) : null}
                         </td>
                         <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
                           <RowActionsMenu

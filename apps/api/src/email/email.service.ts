@@ -20,6 +20,33 @@ const BETA_INVITE_SUBJECT: Record<EmailLocale, string> = {
 };
 
 /**
+ * What one send is about (#5724 slice 3.1). Every send carries it as two
+ * Resend tags, so the Resend dashboard and each webhook event name the email
+ * even when no ledger row holds its message id (OTP codes, campaigns, the
+ * PDPA export, invites). Event keys are the catalog keys (`withdrawal.paid`,
+ * `ops.fx.rate_fetch_failed`) or a fixed name for the system emails.
+ */
+export type EmailTags = { event: string; category: string };
+
+/** Resend accepts only ASCII letters, digits, `_` and `-`, up to 256 each. */
+const RESEND_TAG_VALUE_MAX = 256;
+const RESEND_TAG_UNSAFE = /[^A-Za-z0-9_-]/g;
+
+/**
+ * A tag value Resend accepts: every other character becomes `-` (so
+ * `withdrawal.paid` is `withdrawal-paid`; no catalog key holds a `-`, so the
+ * key can be read back), capped at 256, and never empty. Resend refuses the
+ * whole send for a bad tag, so this never lets one through.
+ */
+function resendTagValue(raw: string): string {
+  const value = String(raw ?? '')
+    .trim()
+    .replace(RESEND_TAG_UNSAFE, '-')
+    .slice(0, RESEND_TAG_VALUE_MAX);
+  return value || 'unknown';
+}
+
+/**
  * Outbound email via Resend (https://resend.com). Replaces the previous
  * Gmail/SMTP (nodemailer) and @nestjs-modules/mailer transports — one provider,
  * one verified sending domain (gogocash.co).
@@ -58,6 +85,8 @@ export class EmailService {
       content: Buffer | string;
       contentType?: string;
     }>;
+    /** Required, so no send goes out untagged. */
+    tags: EmailTags;
   }): Promise<{ providerMessageId: string }> {
     let result: Awaited<ReturnType<ResendLike['emails']['send']>>;
     try {
@@ -68,6 +97,10 @@ export class EmailService {
         html: opts.html,
         text: opts.text,
         attachments: opts.attachments,
+        tags: [
+          { name: 'event', value: resendTagValue(opts.tags?.event) },
+          { name: 'category', value: resendTagValue(opts.tags?.category) },
+        ],
       });
     } catch {
       // Do not log the thrown SDK object: provider errors may echo recipient
@@ -105,6 +138,7 @@ export class EmailService {
       subject: 'Your GOGOCASH Verification Code',
       html,
       text: `Your GOGOCASH verification code is ${otp}. It expires in 5 minutes.`,
+      tags: { event: 'auth.email_code', category: 'otp' },
     });
   }
 
@@ -127,6 +161,7 @@ export class EmailService {
       subject: 'Your GoGoCash MyCashback link code',
       html,
       text: `A GoGoCash operator asked to attach your MyCashback balance to account ${opts.userHint}. Your code is ${opts.otp}. It expires in 10 minutes. Give it to that operator. If nobody contacted you, ignore this email.`,
+      tags: { event: 'mycashback.link_code', category: 'otp' },
     });
   }
 
@@ -154,6 +189,7 @@ export class EmailService {
       subject: BETA_INVITE_SUBJECT[opts.locale],
       html,
       text: `Join the GoGoCash closed beta on Google Play: ${opts.url}\n\nUser ID: ${opts.userId}\nPlay app version: ${opts.appVersion}`,
+      tags: { event: 'beta.invite', category: 'invite' },
     });
   }
 }

@@ -19,6 +19,7 @@ import {
 } from './dto/list-admin-activity-query.dto';
 import {
   isAdminReadAction,
+  isAdminReadVia,
   readExpireAt,
   sanitizeReadMetadata,
   type AppendReadInput,
@@ -163,6 +164,8 @@ export class AdminActivityService {
       metadata: sanitizeReadMetadata(input.metadata),
       access_kind: 'read',
       expire_at: readExpireAt(),
+      // #5706 S17: who made the read, the browser agent or the page.
+      ...(isAdminReadVia(input.via) ? { via: input.via } : {}),
     });
   }
 
@@ -242,7 +245,7 @@ export class AdminActivityService {
     const rows = await this.activityModel
       .find(filter)
       .select(
-        'occurred_at actor_type actor_id actor_label action entity_type entity_id summary metadata access_kind',
+        'occurred_at actor_type actor_id actor_label action entity_type entity_id summary metadata access_kind via',
       )
       .sort({ occurred_at: -1 })
       .limit(ADMIN_ACTIVITY_EXPORT_MAX_ROWS + 1)

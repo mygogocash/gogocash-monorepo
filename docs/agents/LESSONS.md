@@ -24,6 +24,26 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
+- Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
+- Why: Comparing `on === pathname` only hides it; Back and then Forward to that page brought the frame's Money sheet back uninvited and the Dialog pulled focus to its first link. A test that changes the path once passes on the bug.
+- Source: card #5707 (Dock slice, review round 2 M1)
+
+### 2026-11-07 — A link's onClick that closes a menu must skip Cmd, Ctrl, Shift, Alt and the middle button
+- Lesson: Close a menu or sheet from a `Link` only on a plain main-button press (`isPlainClick` in `redesign/frame/plainClick.ts`, the same test Next's Link makes before it navigates).
+- Why: A modified press opens a new tab and leaves this page as it is, so closing the sheet and moving focus to `main` left the admin on an unchanged page with the menu gone.
+- Source: card #5707 (Dock slice, review round 2 L2)
+
+### 2026-11-07 — A fixed phone dock covers every sticky-bottom bar unless they read its height
+- Lesson: Anything fixed to the window's bottom in the redesign frame publishes its height as a CSS variable (`--admin-dock-height`) on the frame and on `<html>`, and every `sticky bottom-*` bar, `fixed bottom-*` toast and viewport-tall panel adds it (`bottom-[calc(var(--admin-dock-height,0px)+1rem)]`). Keep the variable while the dock hides for the keyboard. Pin the class strings with a source guard over both `sticky` and `fixed` (`frame/dockClearance.guard.test.ts`), since happy-dom computes no layout.
+- Why: `sticky bottom-4` is measured from the viewport, not the page column, so a frame-level bottom padding does not move it; UnsavedBar, Create brand's bar and the Sign-in options bar would sit under a 64px dock with Save hidden. A toast portalled to the body sits outside the frame and cannot read a variable set only on the frame (review L1), and dropping the frame's bottom space while typing shrinks the page under the caret (review L4).
+- Source: card #5707 (Dock slice, review round 1 L1, L4)
+
+### 2026-11-07 — A refusal of a resent key settles the earlier send only if it answers after the key lookup
+- Lesson: When a keyed write is sent again after a send that got no answer, free the key and its "sent with no answer" mark only on a refusal the server answers after it looked the key up (here a 404, a 409 or a coded 403). Keep both on any refusal that can answer before the lookup (the switch, the role, the body, its size), and say the first send may still have gone through, inside the `role="alert"` box that takes focus (a sibling `Notice` has no role and is never read out). A coded "it went through, result withheld" answer is drawn like the success page, with the members' cached reads dropped.
+- Why: After #5694 the merge page read the switch-off 403 on Try again as "nothing moved" and dropped the mark, though the first send may have merged; and the coded replay 403 left the pre-merge "After the merge" box, Merge accounts and stale wallet reads on screen.
+- Source: #4336 (review L1 and L2 on #5694; round 1 L2 on #5717)
+
 ### 2026-11-07 — Dark residue is too bright, not too dim: pin a line between 3:1 and its own word
 - Lesson: Test a redesign colour fix in dark with `src/redesign/testing/themeColours.ts` (`drawnColour` reads the class list and tokens.json; `dark:` wins in dark), and for a border assert both `>= 3` on its ground and `<` the contrast of the text it frames.
 - Why: A light pastel such as `border-[#F3C2AE]` reads 10:1 on a dark card, so a plain `>= 3` test passes on the bug; only the upper bound fails it. happy-dom loads no CSS, so `getComputedStyle` cannot see either.
@@ -44,10 +64,30 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Page 50's question kept "Pick a send time after now." as one node on a second Confirm; the clear-on-start fix of #5683 only works when the words come back in a later render (a server answer).
 - Source: #5265 (#5683 review L4)
 
+### 2026-11-07 — A rate budget in front of a queue charges at send time, and counts the waiting calls
+- Lesson: When a client-side call budget sits in front of a concurrency queue, charge each call when it gets its slot and goes out, and count the calls still waiting against the same budget, so a backed-up queue cannot release several minutes of calls at once. Pin it with a fake-timer test that backs the queue up and asserts the most sends in any window, not with a test that only fires calls one by one.
+- Why: The WebMCP budget charged at enqueue, so a parallel burst sent 60 `search_users` calls to `/user` inside one minute, which is the whole route limit the operator's page shares.
+- Source: #5706 (#5731 review r1 M1)
+
 ### 2026-11-07 — After a write with no clear answer, keep writes off until the list answers, and re-open what landed
 - Lesson: Gate every write control on `busy || loading` (the list read again), not `busy` alone, so a second press cannot repeat a write that may have landed. When the list read again holds exactly what the press sent (same content and send time) in a newer version, re-open it as a confirmed save does and say what the list shows; only edits typed or another record opened since the press stay on screen.
 - Why: The classic composer turned Save back on while it re-read the list after an unclear save (a second press created a duplicate draft), and a save that had landed raised "a newer version was saved" beside "may have been saved".
 - Source: #5265 (#5683 review L1, L2)
+
+### 2026-11-07 — A utility with its own reduced-motion rule keeps its token out of Tailwind's namespaces
+- Lesson: When a custom `@utility` (such as `duration-ggc-*` or `ease-ggc-*`) carries a nested `@media (prefers-reduced-motion: reduce)` block, name its token outside Tailwind's theme namespaces (`--duration-ggc-*`, `--easing-ggc-*`, not `--transition-duration-*` or `--ease-*`), and pin the compiled CSS: one base rule per class, one reduced rule after it.
+- Why: A token under `--ease-*` makes Tailwind generate a second `ease-ggc-*` rule with no reduced-motion block, which can land after the kit's media rule and win, so the page keeps moving for an admin who asked it not to (the M3 mutant in #5709).
+- Source: #5709
+
+### 2026-11-07 — A reduced-motion duration does not stop movement; the property list does
+- Lesson: Under `prefers-reduced-motion`, a duration or curve utility can only shorten or straighten motion. Movement stops only when the transition-property list drops transform (`transition-ggc`'s reduced rule) or the element has `motion-reduce:transition-none`. Say so in the docs, and probe the compiled CSS with Tailwind's own `transition-transform` beside the kit's duration before you claim "every utility" handles it.
+- Why: The Motion card said every kit utility swaps movement for a fade, but `transition-transform duration-ggc-medium` still slid for 120 ms in Chromium, and two switch thumbs already moved that way.
+- Source: #5709 (#5716 review round 1, L1)
+
+### 2026-11-07 — Re-read the card's comments before each fix push: a founder decision rewrites the guide
+- Lesson: Before every push on a card's PR, list the card's comments posted since the PR opened. When one answers a "Founder decision" the card left open, update every persisted place that states the old default (the guide card, both tokens.json copies, the guide README, the PR body) in that push, and pin it with a small doc test.
+- Why: The founder chose an expressive feel and the `motion` library 12 minutes before the round 1 push, but the Motion card still said "subtle and fast" and told M2 to build panels and dialogs in CSS, so the next slice would have undone the decision.
+- Source: #5709 (#5716 review round 2, M1)
 
 ### 2026-11-06 — A failed re-read with cached data says so; key focus on what is drawn, not on the data object
 - Lesson: When a query has cached data and its re-read fails (`isError` with `data` still set), draw a line that says the numbers could not be refreshed and when the server counted them (`asOf`), with Try again; on a 403 drop the cached data and show the refusal. Give a count query that must match a list read again on a tab switch `staleTime: 0`, not only `refetchOnMount: "always"` (a key change is not a mount). Run "focus after Try again" effects on a boolean of what is drawn (`counts !== undefined && stale === null`), never on `[data.counts]`.
@@ -150,6 +190,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #938; see [mock-mode](../../knowledge/admin/mock-mode.md)
 
 ## api
+
+### 2026-11-07 — A new index on a schema that builds its own indexes goes in the consumer's ready fence
+- Lesson: When a new reader needs an index on a collection whose schema has autoIndex on (`notificationdeliveries`, `opsalertdeliveries`), do not add `.index()` to that schema; export the key and options, build them with `collection.createIndex` in the new reader's once-per-process fence, answer 503 until it succeeds, and pin the plan with `explain` in a `*.mongo.spec.ts`.
+- Why: A schema `.index()` there is built by every deploy of every module that registers the model, which is what the repo rule "a deploy never builds an index" forbids; the fence builds it only when the feature is switched on.
+- Source: #5724 (slice 3.1, Resend webhook)
 
 ### 2026-11-07 — A per-row catch on a list also needs one catch per shared read and one log line per call
 - Lesson: When a list makes a per-row field fail soft, find every other optional read that call makes (a single batched read such as the usernames counts too) and catch it the same way. Once a read to the same dependency has failed, start no new read of it in that call: rows already read keep their answer, later rows get the null, and the call logs one line with the first row's id and how many rows it emptied.
@@ -427,6 +472,31 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-06 — Run a whole-tree test suite after the parallel run, not inside it
+- Lesson: When a `node --test` file scans whole trees in child processes, chain it after the shared run (`node --test <others> && node --test <heavy>`) and test the CLI on fixture repos, not the real tree; a ratchet that a rewrite command can grow needs that command to refuse growth over the previous baseline (and a ceiling only a reviewed change can raise), or the first fix leaves a gap the next rewrite fills with new findings and a green check.
+- Why: Adding the token audit's suite to the delivery job's parallel run starved `mongo-r2-backup.test.mjs`, whose child has a 3 s budget, on the 4-vCPU runner, and the CI gate went red on a PR that never touched backups. In round 2 a baseline fixed from 3 to 1 under a ceiling of 194 took 5 new literals through `--write-baseline` with exit 0.
+- Source: #3357 (PR #5662 review rounds 1 and 2: H1, M1)
+
+### 2026-11-07 — A number every fix must edit merges wrong when two fixes land
+- Lesson: In a ratchet, never make each fix edit one shared number (a ceiling that must equal the baseline, a total, a count): two PRs make the identical edit, git merges it as one with no conflict, and main goes red under a number that is now too high. Keep the shared cap above the baseline and lower it in a separate ratchet change; stop growth in the rewrite command instead (never over the previous file or the copy at HEAD); and when one line can still be lowered by two fixes, write something per change into it (here the file's hash) so the second merge conflicts. Prove it with a test that merges two fix branches with real `git merge`.
+- Why: Round 2 made `--check` fail unless `ceilings.app` equalled the baseline, so two drift fixes each changed `"app": 5323` to `5322`; both merged cleanly and main held 5,321 under 5,322, failing the admin lint, the app suite and the delivery suite for every later PR.
+- Source: #3357 (PR #5662 review round 3: M1)
+
+### 2026-11-07 — The raise path needs the same care as the fix path: stamp it with what it agrees to
+- Lesson: When a ratchet lets a reviewed change raise a cap, make the raise write something unique to that change (here `"app": { "max": N, "raisedFor": "<hash of the exact new baseline>" }`, printed by the refused rewrite), never only the new number, and give new baseline rows the file hash as changed rows have. Then pin it with a test that merges two growth branches with real `git merge` and expects a conflict.
+- Why: Round 3 fixed the fix path, but two agreed growths each changed the ceiling from N to N+1, git merged the identical edit once, and main ended over its ceiling; a ceiling lowered in the same change also counted as agreement, and a raise committed before the rewrite was refused for good.
+- Source: #3357 (PR #5662 review round 4: M2, L2)
+
+### 2026-11-07 — A source scan treats every token definition as a token, not only the ones in `@theme`
+- Lesson: When a literal scan skips token definitions, list every place tokens are defined (in the admin, `@theme` and the `.dark` rule that `ggcTokens.css.test.ts` pins to tokens.json) and skip custom properties set there, with a test both ways (`--color-x: #123` in `.dark` does not count, `.dark .foo { color: #123 }` does).
+- Why: The `.dark` block counted as 44 findings "to migrate" that never could be, and #5729's new dark scrim token turned the ratchet PR's CI gate red on the merge ref.
+- Source: #3357 (PR #5662 review round 4: H1, M1)
+
+### 2026-11-06 — A check that must agree with another check imports its reading code
+- Lesson: When one source scan must see a file exactly as another gate does, move the gate's reading functions into a module with no side effects and import them in both; pin the agreement by running both on one fixture, not by comparing function text.
+- Why: The token audit kept text copies of the design-set gate's comment masking and chunk extraction; a test kept the text equal but not the `design-ok:` window or how the copies were called, so the two could disagree with every test green.
+- Source: #3357 (design-token ratchet), #5046 review LOW
+
 ### 2026-11-06 — A guard script's run test compares real paths, and a test runs its command line
 - Lesson: In a Node script that is both imported by tests and run by a build, write the run test as `realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url))` in a try/catch (see `scripts/check-hidden-code.mjs`), never ``import.meta.url === `file://${process.argv[1]}` ``; and add a test that spawns `node <script>` and checks its exit code, including from a symlinked folder.
 - Why: `import.meta.url` is a percent-encoded URL of the real path, so from a checkout path with a space, Thai, `%` or `#`, or through a symlink, the script did nothing and exited 0; tests that import the function stayed green with the run test replaced by `if (false)`.
@@ -473,6 +543,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Scan the API's source with `apps/api/src/test-support/source-scan.ts` (swc, already a devDependency): `valueStrings` skips types, property names, `case` labels and comparisons, and `emailSendSites` ties each send to its method. Add a test that edits the real source in memory to remove the only sender and expects the scan to come back empty.
 - Why: A text regex counted the `withdrawal.*` type union as a sender and checked files, not sends, so removing the only `withdrawal.approved` sender or the admin password reset send left the catalog specs green while the admin page said "Sent".
 - Source: #5723 (review round 1, M1 and L5)
+
+### 2026-11-07 — A second `jest.spyOn` on the same method is the first spy, calls and all
+- Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.
+- Why: `jest.spyOn` on a method that is already a spy returns that spy, so earlier calls count. The real-Mongo release spec read "2 calls" for a release that made none, and only failed because the count was exact.
+- Source: card #5185 (conversion-table Release)
 
 ### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
 - Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.
