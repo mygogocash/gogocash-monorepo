@@ -301,6 +301,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — A WebMCP read with no admin page shares one contract cut-down with the mock, and pins scope on the real service
+- Lesson: For an agent-only read built on an existing service answer, put the cut-down in a pure `@gogocash/contracts` function that both the API route and the admin mock call, and keep the tool's own redactor an allowlist at every level. In the HTTP spec, run the REAL service over model fakes (not a stubbed service) so a country admin's and a region lead's scope, and "403 before anything is read", are proven on the route.
+- Why: A stubbed service proves only that `access` was passed along; the scope clamp lives inside the service (`insightsCountrySet`), and a mutant that passes `HQ_ACCESS` survives a stub. A hand-copied mock shape drifts from the route the agent reads.
+- Source: #5708 (S18 slice 1, mutants M8 and M14)
+
 ### 2026-11-07 — An agent's call budget lives in the API's shared rate-limit store, before the route's own limit
 - Lesson: A budget for a browser agent (or any client that can open several tabs) belongs in the API's rate-limit layer, keyed on the admin and the route, in the same store `RateLimitGuard` uses (Mongo across replicas), and runs after the sign-in and role guards but before the route's `RateLimitGuard`. Pin it with concurrent requests from several "tabs" and with two app instances sharing one store.
 - Why: The in-page WebMCP budget lived in one page load of one tab, so three tabs sent 60 calls to `/user` in a minute; and a refusal placed after the route limit would still spend the page's share of it.
