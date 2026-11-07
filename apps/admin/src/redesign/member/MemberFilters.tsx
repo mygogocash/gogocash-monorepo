@@ -91,8 +91,10 @@ export default function MemberFilters({
             value={search}
             onChange={(event) => onSearch(event.target.value)}
             // px-0.5 and the 16px line are what the board's bare input keeps
-            // from the browser and its 12px label.
-            className="font-ggc text-ggc-body text-ggc-ink min-w-0 flex-auto border-0 bg-transparent px-0.5 leading-4 outline-none"
+            // from the browser and its 12px label. The placeholder is
+            // ink-faint: with none set, Tailwind draws it at half the ink,
+            // about 3.1:1 on the light field (#5705).
+            className="font-ggc text-ggc-body text-ggc-ink placeholder:text-ggc-ink-faint min-w-0 flex-auto border-0 bg-transparent px-0.5 leading-4 outline-none"
           />
         </span>
       </label>

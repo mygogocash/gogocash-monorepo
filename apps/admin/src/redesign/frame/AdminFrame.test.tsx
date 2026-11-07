@@ -65,6 +65,8 @@ vi.mock("@/lib/adminResponsive", () => ({
   publishAdminSidebarRight: vi.fn(),
 }));
 
+import { useIsFrameDrawn } from "@/components/theme/frameDrawn";
+
 import { MotionReadyProbe, stubMedia, waitForMotion } from "../testing/motion";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DetailPanelDock from "../ui/DetailPanelDock";
@@ -1251,5 +1253,22 @@ describe("admin frame > motion (#5709 M2)", () => {
     fireEvent.click(tabletRail().getByRole("button", { name: "Money" }));
     const sheet = screen.getByRole("dialog", { name: "Money" });
     expect(sheet.style.transform).toBe("translateX(-100%)");
+  });
+});
+
+describe("admin frame > the browser bar (#5705)", () => {
+  function FrameDrawnProbe() {
+    return <output>{useIsFrameDrawn() ? "frame drawn" : "no frame"}</output>;
+  }
+
+  it("given the frame mounted > then it counts as drawn for the browser bar, and stops when it unmounts", () => {
+    const probe = render(<FrameDrawnProbe />);
+    expect(probe.container.textContent).toBe("no frame");
+
+    const frame = renderFrame();
+    expect(probe.container.textContent).toBe("frame drawn");
+
+    frame.unmount();
+    expect(probe.container.textContent).toBe("no frame");
   });
 });

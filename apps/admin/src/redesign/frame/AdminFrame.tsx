@@ -13,6 +13,7 @@ import {
 
 import PageTransition from "@/components/PageTransition";
 import RoutePermissionGuard from "@/components/auth/RoutePermissionGuard";
+import { useMarkFrameDrawn } from "@/components/theme/frameDrawn";
 import { usePermissions } from "@/hooks/usePermissions";
 import { publishAdminSidebarRight } from "@/lib/adminResponsive";
 
@@ -97,6 +98,9 @@ function FrameBody({ children }: { children: ReactNode }) {
     [can, apiRole],
   );
   const dock = useMemo(() => dockSections(sections), [sections]);
+  // The browser bar takes the ggc page colour while the frame is drawn
+  // (ThemeColorMeta, #5705).
+  useMarkFrameDrawn();
 
   const [menuCollapsed, setMenuCollapsed] = useState(false);
   const [pageCrumbs, setPageCrumbs] = useState<readonly string[]>([]);

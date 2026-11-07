@@ -61,9 +61,10 @@ const ROW_36 = {
   searchLabel: "flex flex-[1_1_280px] flex-col gap-1",
   searchBox:
     "box-border flex h-9 items-center gap-2 rounded-ggc-md border border-ggc-line bg-ggc-field px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ggc-focus",
-  // design-ok: #757575 is the placeholder grey the Withdraw board renders (it
-  // sets none); px-0.5 is the 2px the board's input keeps from the browser.
-  placeholder: "px-0.5 placeholder:text-[#757575]",
+  // px-0.5 is the 2px the board's input keeps from the browser. The board's
+  // placeholder grey, #757575, is 3.85:1 on the dark field; `ink-faint` is
+  // the token pair at 5.44:1 and 6.03:1 (#5705).
+  placeholder: "px-0.5 placeholder:text-ggc-ink-faint",
 };
 
 /**
