@@ -158,6 +158,10 @@ export default function ShareTable({
           rowKey={(row) => row.key}
           minWidth={380}
           density="compact"
+          stacked={{
+            title: (row) => `${first} ${row.name}`,
+            facts: ["conversions", "share", "payout"],
+          }}
           fill
         />
       ) : (

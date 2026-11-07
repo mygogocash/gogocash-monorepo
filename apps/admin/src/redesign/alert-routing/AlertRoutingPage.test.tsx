@@ -32,6 +32,11 @@ vi.mock("next/link", () => ({
 import AlertRoutingPage from "./AlertRoutingPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 
 const SAMPLE = {
   shared_mailbox_configured: true,
@@ -155,5 +160,37 @@ describe("AlertRoutingPage boards", () => {
       name: "Admins who get copies",
     }).parentElement!;
     expect(within(admins).getByText("admin@gogocash.co")).toBeTruthy();
+  });
+});
+
+describe("AlertRoutingPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per alert, with what it is about and the copied roles, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Alerts" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(
+      SAMPLE.events.length,
+    );
+    const card = stackedCard(list, "Withdrawal requested");
+    expect(card.fact("roles").textContent).toBe(
+      "Super admin, Approver, Accountant",
+    );
+    expect(
+      within(card.fact("about")).getByRole("button", {
+        name: "Copy event key ops.withdrawal.requested",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Alerts" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Alerts" })).toBeNull();
   });
 });

@@ -3,12 +3,23 @@
  * Store overview (tab 65, #4256): one render check per drawn board.
  */
 import React from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 import type {
   CatalogBanner,
   CatalogProduct,
@@ -247,5 +258,60 @@ describe("StoreOverviewPage boards", () => {
         status: "processing",
       }),
     );
+  });
+});
+
+describe("StoreOverviewPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws Orders to do and Sold out as cards under the page's h1, with the step and Open stock in the action group", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    const todo = await screen.findByRole("list", { name: "Orders to do" });
+    expect(screen.queryByRole("table")).toBeNull();
+
+    const order = stackedCard(todo, "Order GGC-1001");
+    expect(order.heading.tagName).toBe("H3");
+    expect(within(order.status()).getByText("Paid")).toBeTruthy();
+    expect(order.fact("amount").textContent).toBe("1,290.00 THB");
+    expect(order.fact("member").textContent).toContain("Waiting on the server");
+    await user.click(
+      within(order.actions()).getByRole("button", { name: "Start packing" }),
+    );
+    await waitFor(() =>
+      expect(api.updateOrderStatus).toHaveBeenCalledWith("o1", {
+        status: "processing",
+      }),
+    );
+
+    const soldOut = screen.getByRole("list", { name: "Sold out" });
+    const cable = stackedCard(soldOut, "Sold out Cable");
+    expect(cable.heading.tagName).toBe("H3");
+    expect(cable.fact("sku").textContent).toContain("cable-1");
+    expect(cable.fact("stock").textContent).toBe("0");
+    expect(
+      within(cable.actions()).getByRole("link", { name: "Open stock" }),
+    ).toHaveAttribute("href", "/catalog/inventory");
+  });
+
+  it("gives a viewer order cards with no action group", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    perms.denied.add("orders:manage");
+    renderPage();
+    const todo = await screen.findByRole("list", { name: "Orders to do" });
+    expect(() => stackedCard(todo, "Order GGC-1001").actions()).toThrow();
+  });
+
+  it("keeps both tables from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Orders to do" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Sold out" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Orders to do" })).toBeNull();
   });
 });

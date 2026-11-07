@@ -289,6 +289,14 @@ export default function StoreBannersPage() {
           selectedKey={panel?.kind === "edit" ? panel.id : null}
           density="list"
           minWidth={960}
+          stacked={{
+            title: (row) => `Banner ${row.title}`,
+            // The page has no h2: the cards sit straight under its h1.
+            headingLevel: 2,
+            status: "status",
+            facts: ["place", "opens", "device", "priority"],
+            action: "actions",
+          }}
         />
       ) : null}
 

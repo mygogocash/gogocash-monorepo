@@ -510,14 +510,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/catalog/banners",
     heading: "Store banners",
     pieces: ["store-banners"],
-    panel: { name: /^Edit /, folder: "store-banners", inTable: true },
+    panel: { name: /^Edit /, folder: "store-banners" },
   },
   {
     route: "/catalog/shops",
     url: "/catalog/shops",
     heading: "Shops",
     pieces: ["store-shops"],
-    panel: { name: /^Edit /, folder: "store-shops", inTable: true },
+    panel: { name: /^Edit /, folder: "store-shops" },
   },
   {
     route: "/catalog/products",
@@ -536,7 +536,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/catalog/orders",
     heading: "Store orders",
     pieces: ["store-orders"],
-    panel: { name: /^Open /, folder: "store-orders", inTable: true },
+    panel: { name: /^Open /, folder: "store-orders" },
   },
   // Settings
   {

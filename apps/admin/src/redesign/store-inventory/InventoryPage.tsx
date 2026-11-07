@@ -377,6 +377,14 @@ export default function InventoryPage() {
             rows={paged.rows}
             rowKey={(row) => row.key}
             minWidth={880}
+            stacked={{
+              // The SKU tells two products with one name, or two sizes, apart.
+              title: (row) =>
+                `${row.productTitle}${row.sizeLabel ? ` · ${row.sizeLabel}` : ""} (${row.sku})`,
+              // The page has no h2: the cards sit straight under its h1.
+              headingLevel: 2,
+              facts: ["in_stock", "held", "available"],
+            }}
             pager={{
               page: paged.page,
               pageSize: INVENTORY_PAGE_SIZE,

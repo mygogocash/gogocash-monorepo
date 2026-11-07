@@ -386,6 +386,14 @@ export default function StoreProductsPage() {
             rows={paged.rows}
             rowKey={(row) => row._id}
             minWidth={960}
+            stacked={{
+              title: (row) => `Product ${row.title}`,
+              // The page has no h2: the cards sit straight under its h1.
+              headingLevel: 2,
+              status: "status",
+              facts: ["shop", "price", "available"],
+              action: "actions",
+            }}
             pager={{
               page: paged.page,
               pageSize: PRODUCT_PAGE_SIZE,

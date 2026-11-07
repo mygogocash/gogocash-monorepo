@@ -1034,6 +1034,18 @@ describe("PlatformDashboard", () => {
   });
 });
 
+describe("PlatformDashboard at 390px (#5707 S12)", () => {
+  it("lets the two share tables shrink to a phone, so View all is not pushed past the edge", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Top brands" });
+    // A fixed 380px track is wider than a 390px window's content box (a 16px
+    // gutter each side), so the grid grew past the window and cut View all.
+    const grid = document.querySelector<HTMLElement>('[class*="auto-fit"]');
+    expect(grid).not.toBeNull();
+    expect(grid?.className).toContain("minmax(min(380px,100%),1fr)");
+  });
+});
+
 describe("PlatformDashboard: permissions", () => {
   it("viewer analyst@gogocash.co: the page loads and has no edit or decision control", async () => {
     permissions.role = "viewer";

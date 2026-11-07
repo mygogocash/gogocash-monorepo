@@ -325,6 +325,14 @@ export default function StoreOrdersPage() {
             selectedKey={selectedId}
             density="list"
             minWidth={1080}
+            stacked={{
+              title: (row) => `Order ${row.order_number}`,
+              // The page has no h2: the cards sit straight under its h1.
+              headingLevel: 2,
+              status: "status",
+              facts: ["member", "total", "made"],
+              action: "actions",
+            }}
             pager={
               filtered.length > 50
                 ? {

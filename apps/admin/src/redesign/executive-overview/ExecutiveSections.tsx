@@ -727,6 +727,11 @@ export function TopBrands({
           rowKey={(row) => row.key}
           minWidth={760}
           density="compact"
+          stacked={{
+            title: (row) => `Brand ${row.name}`,
+            // The change is not sent yet, so it waits under More details.
+            facts: ["sales", "share", "commission", "conversions"],
+          }}
         />
       ) : (
         <StateBlock

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   contrastRatio,
@@ -8,10 +8,19 @@ import {
   ggcColour,
 } from "@/redesign/testing/themeColours";
 
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
+
 import ShareTable from "./ShareTable";
 import type { LogoTone, ShareRow } from "./dashboardModel";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function row(
   name: string,
@@ -55,6 +64,53 @@ describe("ShareTable > Total payout", () => {
       />,
     );
     expect(screen.getByText("Not available")).toBeTruthy();
+  });
+});
+
+describe("ShareTable below 768px (#5707 S12)", () => {
+  it("draws one card per row under the list's h2, with its conversions, share and payout, and View all in reach", () => {
+    stubViewportWidth(PHONE_WIDTH);
+    render(
+      <ShareTable
+        title="Top brands"
+        first="Brand"
+        rows={[
+          row("Klook", "K", "plus", ["100.00 THB", "1.50 USD"]),
+          row("Agoda", "A", "violet", []),
+        ]}
+        emptyText="None"
+        viewAllHref="/conversions"
+      />,
+    );
+    expect(screen.queryByRole("table")).toBeNull();
+    const list = screen.getByRole("list", { name: "Top brands" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+
+    const klook = stackedCard(list, "Brand Klook");
+    expect(klook.heading.tagName).toBe("H3");
+    expect(klook.fact("conversions").textContent).toBe("1");
+    expect(klook.fact("share").textContent).toContain("10%");
+    expect(klook.fact("payout").textContent).toBe("100.00 THB1.50 USD");
+    expect(stackedCard(list, "Brand Agoda").fact("payout").textContent).toBe(
+      "Not available",
+    );
+    expect(
+      screen.getByRole("link", { name: "View all: Top brands" }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the table from 768px", () => {
+    stubViewportWidth(768);
+    render(
+      <ShareTable
+        title="By partner"
+        first="Partner"
+        rows={[row("Involve", "I", "blue")]}
+        emptyText="None"
+      />,
+    );
+    expect(screen.getByRole("table", { name: "By partner" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "By partner" })).toBeNull();
   });
 });
 

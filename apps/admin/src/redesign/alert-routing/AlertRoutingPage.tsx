@@ -159,6 +159,10 @@ export default function AlertRoutingPage() {
           rows={rows}
           rowKey={(row) => row.key}
           density="list"
+          stacked={{
+            title: (row) => alertTitle(row.key),
+            facts: ["about", "roles"],
+          }}
           pager={{
             page,
             pageSize: ALERT_PAGE_SIZE,
