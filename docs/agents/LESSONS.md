@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — An Undo is a write of a value read earlier: read the record again and send only if it is as your change left it
+- Lesson: When a toast's Undo (or any later write) sends back a value captured before, and the route takes no expected value (PATCH /admin/:id has no `expectedRole`), read the record just before the write and send only when its stored role and countries still equal what your change left; otherwise say what it is now, send nothing and read the list again. Do the same read before the first write too, since a cached list can already be stale when the dialog opens, and take the old value for Undo from that read.
+- Why: Admin users' Undo wrote back the role from the cached row with no read, so after another Super Admin locked an account down to Viewer, Undo silently made it Super Admin again; the countries save beside it already read first (#5159 M-1). A server precondition closes the window fully but is an API contract change.
+- Source: #5705 (PR #5802 review round 1, M1)
+
 ### 2026-11-07 — An access level never changes from a native select in a table row
 - Lesson: Show a role (or any setting that grants access) as words in its row, and change it only in a dialog that names the person, both values and what changes, with Save; after the write, a toast offers Undo through the same request. Pin it with a test that the table holds no `combobox` (Admin users: `roleControlsInTable`).
 - Why: On Windows and Linux Chrome an arrow key on a focused, closed `<select>` changes its value and fires `change`, so one stray key while tabbing sent PATCH /admin/:id. A confirm for only the "risky" pairs still let Viewer to Admin through silently (UX review item 3, 7 Nov 2026).

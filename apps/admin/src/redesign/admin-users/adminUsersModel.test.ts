@@ -7,14 +7,19 @@ import {
   ACCOUNTANT_ROLE_ID,
   adminRowActions,
   buildAdminUserRows,
+  changedSinceWords,
+  changeRoleBlockedWhy,
   countriesSeenLabel,
   hiddenControlsNote,
   inviteRoleOptions,
   isSuperAdminRole,
+  noUndoWhy,
   ownCountriesAsk,
   refusalStatus,
   roleChangeWords,
   roleLabelFor,
+  sameAdminScope,
+  sameStoredRole,
   statusLabel,
   undoRoleFor,
 } from "./adminUsersModel";
@@ -231,18 +236,130 @@ describe("adminUsersModel", () => {
   });
 
   it("Undo sends back the role as stored, and never one the server must refuse (#5705)", () => {
-    expect(undoRoleFor("editor", false)).toBe("editor");
+    expect(undoRoleFor("editor", false, ROLES)).toBe("editor");
     // The API's own name goes back, not the UI tier the row shows.
-    expect(undoRoleFor("approver", false)).toBe("approver");
-    expect(undoRoleFor("night_shift", false)).toBe("night_shift");
+    expect(undoRoleFor("approver", false, ROLES)).toBe("approver");
+    expect(undoRoleFor("support", false, [])).toBe("support");
+    expect(undoRoleFor("superadmin", false, [])).toBe("superadmin");
     // A missing role ranks as viewer at the API.
-    expect(undoRoleFor(undefined, false)).toBe("viewer");
+    expect(undoRoleFor(undefined, false, ROLES)).toBe("viewer");
     // The API refuses a blank role (400).
-    expect(undoRoleFor("", false)).toBeNull();
-    expect(undoRoleFor("  ", false)).toBeNull();
+    expect(undoRoleFor("", false, ROLES)).toBeNull();
+    expect(undoRoleFor("  ", false, ROLES)).toBeNull();
     // Any change on your own row takes Super Admin away, and PATCH
     // /admin/:id is Super Admin only, so your own Undo is always refused.
-    expect(undoRoleFor("super_admin", true)).toBeNull();
+    expect(undoRoleFor("super_admin", true, ROLES)).toBeNull();
+  });
+
+  it("Undo puts back a custom role only while the catalog still lists it (#5705 review L4)", () => {
+    const nightShift: RoleDef = {
+      id: "night_shift",
+      label: "Night shift",
+      description: "Custom",
+      system: false,
+      permissions: [],
+    };
+    expect(undoRoleFor("night_shift", false, [...ROLES, nightShift])).toBe(
+      "night_shift",
+    );
+    // Deleted since: the server answers 400 "Unknown admin role.".
+    expect(undoRoleFor("night_shift", false, ROLES)).toBeNull();
+    expect(noUndoWhy("night_shift", false, "night_shift")).toBe(
+      "Their old role, night_shift, is no longer in the role list, so it cannot be put back.",
+    );
+    expect(noUndoWhy("", false, "—")).toBe(
+      "They had no role before, so there is nothing to put back.",
+    );
+    expect(noUndoWhy("super_admin", true, "Super Admin")).toBe(
+      "This is your own account, so only another Super Admin can give your old role back.",
+    );
+  });
+
+  it("compares stored roles and countries as the server stores them (#5705 review M1)", () => {
+    expect(sameStoredRole("editor", "editor")).toBe(true);
+    expect(sameStoredRole(undefined, null)).toBe(true);
+    expect(sameStoredRole("approver", "admin")).toBe(false);
+    expect(sameStoredRole("", undefined)).toBe(false);
+    expect(sameAdminScope(undefined, { kind: "hq" })).toBe(true);
+    expect(
+      sameAdminScope(
+        { kind: "country", countryCodes: ["TH", "VN"] },
+        { kind: "country", countryCodes: ["VN", "TH"] },
+      ),
+    ).toBe(true);
+    expect(
+      sameAdminScope(
+        { kind: "country", countryCodes: ["TH"] },
+        { kind: "country", countryCodes: ["TH", "VN"] },
+      ),
+    ).toBe(false);
+    expect(
+      sameAdminScope({ kind: "region", regionIds: ["sea"] }, { kind: "hq" }),
+    ).toBe(false);
+    expect(
+      sameAdminScope(
+        { kind: "region", regionIds: ["sea"] },
+        { kind: "country", countryCodes: ["sea"] },
+      ),
+    ).toBe(false);
+  });
+
+  it("says what changed since, and that nothing was sent (#5705 review M1)", () => {
+    const words = (undo: boolean, roleChanged: boolean) =>
+      changedSinceWords({
+        name: "ops.head",
+        undo,
+        roleChanged,
+        nowRoleLabel: "Viewer",
+        nowCountriesLabel: "Thailand",
+      });
+    expect(words(true, true)).toBe(
+      "ops.head's role was changed again since (now Viewer), so nothing was undone. Use Change role in their More menu.",
+    );
+    expect(words(true, false)).toBe(
+      "ops.head's countries were changed since (now Thailand), so nothing was undone. Use Change role in their More menu.",
+    );
+    expect(words(false, true)).toBe(
+      "ops.head's role was changed since this list was read (now Viewer), so nothing was saved. The dialog shows them as they are now: check it before you save.",
+    );
+    expect(words(false, false)).toBe(
+      "ops.head's countries were changed since this list was read (now Thailand), so nothing was saved. The dialog shows them as they are now: check it before you save.",
+    );
+  });
+
+  it("says why Save role is off on a row the viewer may not manage (#5705 review L1)", () => {
+    const thailandLead = {
+      canManage: true,
+      scope: { kind: "country", countryCodes: ["TH"] } as AdminGeoScope,
+      countrySet: ["TH"],
+      ownId: "me",
+    };
+    const inside = user({
+      _id: "a2",
+      scope: { kind: "country", countryCodes: ["TH"] },
+    });
+    const outside = user({
+      _id: "a2",
+      scope: { kind: "country", countryCodes: ["VN"] },
+    });
+    expect(changeRoleBlockedWhy(thailandLead, inside, "mali.t")).toBeNull();
+    expect(changeRoleBlockedWhy(thailandLead, outside, "mali.t")).toBe(
+      "mali.t's countries are no longer all inside yours, so you cannot change their role.",
+    );
+    expect(
+      changeRoleBlockedWhy(
+        { ...thailandLead, canManage: false },
+        inside,
+        "mali.t",
+      ),
+    ).toBe("Only a Super Admin can change an admin's role.");
+    expect(
+      changeRoleBlockedWhy(
+        { ...thailandLead, countrySet: "all", scope: { kind: "hq" } },
+        outside,
+        "mali.t",
+      ),
+    ).toBeNull();
   });
 
   it("words the Super Admin promotion by the admin's countries, which a role change keeps (#5159 review L5)", () => {

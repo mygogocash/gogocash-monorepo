@@ -1059,11 +1059,11 @@ describe("AdminUsersPage a role change and a countries save never overlap (#5159
     expect(
       within(dialog).getByRole("button", { name: "Save role" }),
     ).toBeDisabled();
+    // The role write read mali.t once before it was sent (#5705 review M1).
+    expect(searchReadsFor("mali.t@gogocash.co")).toHaveLength(1);
     // Pressing it now starts nothing: no read and no second write.
     await user.click(save);
-    expect(api.listAdminUsers).not.toHaveBeenCalledWith(
-      expect.objectContaining({ search: "mali.t@gogocash.co" }),
-    );
+    expect(searchReadsFor("mali.t@gogocash.co")).toHaveLength(1);
     expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
     roleWrite.release();
     await waitFor(() => {
@@ -2341,6 +2341,7 @@ describe("AdminUsersPage changes a role only through its dialog, then offers Und
   });
 
   it("R7 a refused Undo shows the server's words on the page and changes nothing", async () => {
+    serveUsers(USERS);
     const user = userEvent.setup();
     renderPage();
     await changeRole(user, "mali.t", "viewer");
@@ -2360,6 +2361,7 @@ describe("AdminUsersPage changes a role only through its dialog, then offers Und
   });
 
   it("R8 an Undo with no clear answer says it may have gone through and reads the list again", async () => {
+    serveUsers(USERS);
     const user = userEvent.setup();
     renderPage();
     await changeRole(user, "mali.t", "viewer");
@@ -2417,6 +2419,7 @@ describe("AdminUsersPage changes a role only through its dialog, then offers Und
   });
 
   it("R11 keyboard only: More, Change role, pick, Save role, then Undo, and focus never falls to the body", async () => {
+    serveUsers(USERS);
     const user = userEvent.setup();
     renderPage();
     await waitFor(() => {
@@ -2500,6 +2503,395 @@ describe("AdminUsersPage changes a role only through its dialog, then offers Und
       role: "super_admin",
       scope: { kind: "country", countryCodes: ["TH"] },
     });
+  });
+});
+
+/** The page on a client the test holds, so it can make the list read again. */
+function renderPageWithClient() {
+  const client = makeTestQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <AdminUsersPage />
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+/** The list read again, as a revisit or another write would. */
+async function readListAgain(client: ReturnType<typeof makeTestQueryClient>) {
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["admin", "admin-users"] });
+  });
+}
+
+/** The search read a role write makes first, for this admin. */
+function searchReadsFor(email: string) {
+  return api.listAdminUsers.mock.calls.filter(
+    ([query]) => (query as { search?: string } | undefined)?.search === email,
+  );
+}
+
+describe("AdminUsersPage review round 1 (#5705)", () => {
+  it("U1 Undo after another Super Admin changed the role since sends nothing, says so and reads the list again (M1, probe P1)", async () => {
+    const store = serveUsers([...USERS, OPS_HEAD]);
+    const user = userEvent.setup();
+    renderPage();
+    await changeRole(user, "ops.head", "editor");
+    expect(await screen.findByText("ops.head is now Editor")).toBeTruthy();
+    // Another Super Admin locks ops.head down to Viewer; this page is not refetched.
+    store.find((admin) => admin._id === "a7")!.role = "viewer";
+    expect(within(rowOf("ops.head")).getByText("Editor")).toBeTruthy();
+    const searchesBefore = searchReadsFor("ops.head@gogocash.co").length;
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "ops.head's role was changed again since (now Viewer), so nothing was undone. Use Change role in their More menu.",
+    );
+    expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+    expect(store.find((admin) => admin._id === "a7")!.role).toBe("viewer");
+    expect(searchReadsFor("ops.head@gogocash.co").length).toBe(
+      searchesBefore + 1,
+    );
+    expect(api.listAdminUsers).toHaveBeenCalledWith({
+      search: "ops.head@gogocash.co",
+      limit: 100,
+      page: 1,
+    });
+    await waitFor(() => {
+      expect(within(rowOf("ops.head")).getByText("Viewer")).toBeTruthy();
+    });
+    expect(screen.queryByText("Undone")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("U2 Undo after another Super Admin changed the countries since sends nothing and says so (M1)", async () => {
+    const store = serveUsers([...USERS, OPS_HEAD]);
+    const user = userEvent.setup();
+    renderPage();
+    await changeRole(user, "ops.head", "editor");
+    expect(await screen.findByText("ops.head is now Editor")).toBeTruthy();
+    // Putting Super Admin back now would give it in Thailand only.
+    store.find((admin) => admin._id === "a7")!.scope = THAILAND;
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "ops.head's countries were changed since (now Thailand), so nothing was undone. Use Change role in their More menu.",
+    );
+    expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+    expect(store.find((admin) => admin._id === "a7")!.role).toBe("editor");
+  });
+
+  it("U3 a role another admin changed before Save role is not written past: the dialog words the role they have now, and Undo puts that back (M1, probe P2)", async () => {
+    const store = serveUsers([...USERS, OPS_HEAD]);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("ops.head");
+    // Another Super Admin locks ops.head down to Viewer after this page read the list.
+    store.find((admin) => admin._id === "a7")!.role = "viewer";
+    const dialog = await openRoleDialog(user, "ops.head");
+    expect(dialog).toHaveTextContent(/Role now\s*Super Admin/);
+    await user.selectOptions(
+      within(dialog).getByLabelText("New role"),
+      "editor",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save role" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "ops.head's role was changed since this list was read (now Viewer), so nothing was saved. The dialog shows them as they are now: check it before you save.",
+    );
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(dialog).toHaveTextContent(/Role now\s*Viewer/);
+    });
+    expect(dialog).toHaveTextContent("From Viewer to Editor.");
+    expect(dialog).toHaveTextContent(
+      "They get more access from their next request.",
+    );
+    expect(dialog).not.toHaveTextContent("They stop managing admins");
+    await user.click(within(dialog).getByRole("button", { name: "Save role" }));
+    expect(await screen.findByText("ops.head is now Editor")).toBeTruthy();
+    expect(
+      screen.getByText("Was Viewer. Applies from their next request."),
+    ).toBeTruthy();
+    expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+    expect(api.updateAdminUser).toHaveBeenCalledWith("a7", { role: "editor" });
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("ops.head is Viewer again.")).toBeTruthy();
+    expect(api.updateAdminUser).toHaveBeenLastCalledWith("a7", {
+      role: "viewer",
+    });
+    expect(store.find((admin) => admin._id === "a7")!.role).toBe("viewer");
+  });
+
+  it("U4 countries another admin changed before a promotion are not written past: the dialog words the countries they have now (M1)", async () => {
+    const store = serveUsers([...USERS, PAT]);
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openRoleDialog(user, "pat.k");
+    await user.selectOptions(
+      within(dialog).getByLabelText("New role"),
+      "super_admin",
+    );
+    expect(dialog).toHaveTextContent("Their countries stay Thailand");
+    store.find((admin) => admin._id === "a20")!.scope = HQ;
+    await user.click(within(dialog).getByRole("button", { name: "Save role" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "pat.k's countries were changed since this list was read (now Everywhere), so nothing was saved.",
+    );
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(dialog).toHaveTextContent(
+        "Their countries stay Everywhere, so from their next request they manage every admin and role.",
+      );
+    });
+  });
+
+  it.each([
+    ["Save role", "nothing was saved"],
+    ["Undo", "nothing was undone"],
+  ] as const)(
+    "U5 when the admin cannot be read before %s, nothing is written (M1)",
+    async (how, nothing) => {
+      const store = serveUsers(USERS);
+      const user = userEvent.setup();
+      renderPage();
+      if (how === "Undo") {
+        await changeRole(user, "mali.t", "viewer");
+        expect(await screen.findByText("mali.t is now Viewer")).toBeTruthy();
+      }
+      const served = api.listAdminUsers.getMockImplementation()!;
+      api.listAdminUsers.mockImplementation(
+        async (query: { search?: string } = {}) => {
+          if (query.search) throw apiRefusal(503, "Service Unavailable");
+          return served(query);
+        },
+      );
+      const writes = api.updateAdminUser.mock.calls.length;
+      if (how === "Undo") {
+        await user.click(screen.getByRole("button", { name: "Undo" }));
+      } else {
+        await changeRole(user, "mali.t", "viewer");
+      }
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        `Could not read this admin's current role, so ${nothing}.`,
+      );
+      expect(api.updateAdminUser.mock.calls.length).toBe(writes);
+      expect(store.find((admin) => admin._id === "a2")!.role).toBe(
+        how === "Undo" ? "viewer" : "editor",
+      );
+    },
+  );
+
+  it("U6 a re-read while the dialog is open that moves the row out of a country Super Admin's markets turns Save role off and says why (L1, mutant A1)", async () => {
+    signInAs({
+      apiRole: "superadmin",
+      scope: THAILAND,
+      countrySet: ["TH"],
+      manage: true,
+    });
+    const store = serveUsers(USERS);
+    const user = userEvent.setup();
+    const client = renderPageWithClient();
+    const dialog = await openRoleDialog(user, "mali.t");
+    await user.selectOptions(
+      within(dialog).getByLabelText("New role"),
+      "viewer",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Save role" }),
+    ).toBeEnabled();
+    store.find((admin) => admin._id === "a2")!.scope = {
+      kind: "country",
+      countryCodes: ["VN"],
+    };
+    await readListAgain(client);
+    await waitFor(() => {
+      expect(dialog).toHaveTextContent(/Countries\s*Vietnam/);
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Save role" }),
+    ).toBeDisabled();
+    expect(dialog).toHaveTextContent(
+      "mali.t's countries are no longer all inside yours, so you cannot change their role.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save role" }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+  });
+
+  it("U7 an unclear answer whose re-read shows the new role: Role now updates and Save role goes off (L1, mutant A10)", async () => {
+    const store = serveUsers(USERS);
+    // The write lands, but its answer is lost.
+    api.updateAdminUser.mockImplementation(
+      async (id: string, patch: Partial<DataAdminUsers>) => {
+        Object.assign(
+          store.find((admin) => admin._id === id)!,
+          patch,
+        );
+        throw apiRefusal(503, "Service Unavailable");
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await changeRole(user, "mali.t", "viewer");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "may have been changed",
+    );
+    await waitFor(() => {
+      expect(dialog).toHaveTextContent(/Role now\s*Viewer/);
+    });
+    expect(dialog).not.toHaveTextContent("From Editor to Viewer.");
+    expect(dialog).toHaveTextContent("Pick a different role to save.");
+    expect(
+      within(dialog).getByRole("button", { name: "Save role" }),
+    ).toBeDisabled();
+  });
+
+  it("U8 a refusal and then a retry: the old refusal clears while the retry runs (L1, mutant A11)", async () => {
+    api.updateAdminUser.mockRejectedValueOnce(
+      apiRefusal(
+        409,
+        "The admin role changed while you were editing. Refresh and try again.",
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await changeRole(user, "mali.t", "viewer");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The admin role changed while you were editing.",
+    );
+    const held = heldAnswer({ ...USERS[1]!, role: "admin" });
+    api.updateAdminUser.mockImplementation(() => held.promise);
+    await user.selectOptions(
+      within(dialog).getByLabelText("New role"),
+      "admin",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save role" }));
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledTimes(2);
+    });
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(dialog).not.toHaveTextContent("The admin role changed");
+    held.release();
+    expect(await screen.findByText("mali.t is now Admin")).toBeTruthy();
+  });
+
+  it("U9 the toast names the role the server sent back, not the pick (L2, mutant A2)", async () => {
+    api.updateAdminUser.mockResolvedValue({ ...USERS[1]!, role: "accountant" });
+    const user = userEvent.setup();
+    renderPage();
+    await changeRole(user, "mali.t", "viewer");
+    expect(await screen.findByText("mali.t is now Accountant")).toBeTruthy();
+    expect(screen.queryByText("mali.t is now Viewer")).toBeNull();
+  });
+
+  it("U10 while the role list loads, the dialog says so and Save role stays off (L3)", async () => {
+    const roles = heldAnswer({ data: ROLES });
+    api.listAdminRoles.mockImplementation(() => roles.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openRoleDialog(user, "mali.t");
+    expect(dialog).toHaveTextContent("Loading the roles…");
+    expect(dialog).not.toHaveTextContent("Pick a different role to save.");
+    expect(
+      within(dialog).getByRole("button", { name: "Save role" }),
+    ).toBeDisabled();
+    roles.release();
+    await waitFor(() => {
+      expect(dialog).not.toHaveTextContent("Loading the roles…");
+    });
+    await user.selectOptions(
+      within(dialog).getByLabelText("New role"),
+      "viewer",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Save role" }),
+    ).toBeEnabled();
+  });
+
+  it("U11 when the role list fails to load, the dialog says so with Try again, which loads it (L3)", async () => {
+    api.listAdminRoles.mockRejectedValueOnce(
+      apiRefusal(503, "Service Unavailable"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openRoleDialog(user, "mali.t");
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the roles");
+    expect(dialog).not.toHaveTextContent("Pick a different role to save.");
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(within(dialog).queryByRole("alert")).toBeNull();
+    });
+    // Try again has gone with the failure; focus stays in the dialog.
+    expect(document.activeElement).not.toBe(document.body);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(api.listAdminRoles).toHaveBeenCalledTimes(2);
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    await user.selectOptions(
+      within(dialog).getByLabelText("New role"),
+      "viewer",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Save role" }),
+    ).toBeEnabled();
+  });
+
+  it("U12 a role list the server refuses shows its words in the dialog, with no Try again (L3, checklist 11)", async () => {
+    api.listAdminRoles.mockRejectedValue(apiRefusal(403, "Forbidden resource"));
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openRoleDialog(user, "mali.t");
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the roles");
+    expect(alert).toHaveTextContent("Forbidden resource");
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("U13 a custom role deleted since offers no Undo, which the server would refuse, and says why (L4)", async () => {
+    serveUsers([...USERS, ...MORE_USERS]);
+    const user = userEvent.setup();
+    renderPage();
+    await changeRole(user, "night.shift", "viewer");
+    expect(await screen.findByText("night.shift is now Viewer")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Their old role, night_shift, is no longer in the role list, so it cannot be put back.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("U14 a custom role the catalog still lists goes back through Undo (L4)", async () => {
+    api.listAdminRoles.mockResolvedValue({
+      data: [
+        ...ROLES,
+        {
+          id: "night_shift",
+          label: "Night shift",
+          description: "Covers the night queue.",
+          system: false,
+          permissions: [],
+        },
+      ],
+    });
+    const store = serveUsers([...USERS, ...MORE_USERS]);
+    const user = userEvent.setup();
+    renderPage();
+    await changeRole(user, "night.shift", "viewer");
+    expect(await screen.findByText("night.shift is now Viewer")).toBeTruthy();
+    expect(
+      screen.getByText("Was Night shift. Applies from their next request."),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(
+      await screen.findByText("night.shift is Night shift again."),
+    ).toBeTruthy();
+    expect(api.updateAdminUser).toHaveBeenLastCalledWith("a6", {
+      role: "night_shift",
+    });
+    expect(store.find((admin) => admin._id === "a6")!.role).toBe("night_shift");
   });
 });
 

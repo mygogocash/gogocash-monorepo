@@ -329,20 +329,120 @@ export function roleChangeWords(input: {
 }
 
 /**
+ * The built-in roles PATCH /admin/:id takes in either vocabulary
+ * (`ADMIN_ASSIGNABLE_ROLES` in apps/api/src/admin/dto/update-admin.dto.ts).
+ * Any other id is a custom role, which the server takes only while it still
+ * exists in the role catalog (400 "Unknown admin role.").
+ */
+const ASSIGNABLE_BUILT_IN_ROLES = new Set([
+  "viewer",
+  "support",
+  "approver",
+  "superadmin",
+  "super_admin",
+  "admin",
+  "editor",
+  "accountant",
+]);
+
+/**
  * The role Undo sends back after a change (#5705): the role stored before it,
  * as the server stored it (`approver`, not its UI tier Admin), through the
  * same PATCH. A missing role goes back as viewer, which it ranks as. Null
- * when the server must refuse it: a blank role (400), or any change on your
- * own row, which takes Super Admin away while PATCH /admin/:id is
+ * when the server must refuse it: a blank role (400), a custom role no longer
+ * in the catalog (400 "Unknown admin role.", #5705 review L4), or any change
+ * on your own row, which takes Super Admin away while PATCH /admin/:id is
  * `@Roles('superadmin')` (403).
  */
 export function undoRoleFor(
   storedRole: string | null | undefined,
   ownRow: boolean,
+  roles: readonly RoleDef[],
 ): string | null {
   if (ownRow) return null;
   if (storedRole === undefined || storedRole === null) return "viewer";
-  return storedRole.trim() === "" ? null : storedRole;
+  if (storedRole.trim() === "") return null;
+  if (ASSIGNABLE_BUILT_IN_ROLES.has(storedRole)) return storedRole;
+  return roles.some((role) => role.id === storedRole) ? storedRole : null;
+}
+
+/** Why the toast after a role change offers no Undo (`undoRoleFor` gave null). */
+export function noUndoWhy(
+  storedRole: string | null | undefined,
+  ownRow: boolean,
+  fromLabel: string,
+): string {
+  if (ownRow) {
+    return "This is your own account, so only another Super Admin can give your old role back.";
+  }
+  if (typeof storedRole === "string" && storedRole.trim() === "") {
+    return "They had no role before, so there is nothing to put back.";
+  }
+  return `Their old role, ${fromLabel}, is no longer in the role list, so it cannot be put back.`;
+}
+
+/** True when two stored roles are the same at the API: a missing role is null. */
+export function sameStoredRole(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  return (a ?? null) === (b ?? null);
+}
+
+/** The countries a scope covers, as one comparable key (order does not count). */
+function scopeKey(scope: unknown): string {
+  const parsed = parseAdminGeoScope(scope);
+  if (parsed.kind === "hq") return "hq";
+  const ids =
+    parsed.kind === "region"
+      ? (parsed.regionIds ?? [])
+      : (parsed.countryCodes ?? []);
+  return `${parsed.kind}:${[...ids].sort().join(",")}`;
+}
+
+/** True when two stored scopes give the same countries. */
+export function sameAdminScope(a: unknown, b: unknown): boolean {
+  return scopeKey(a) === scopeKey(b);
+}
+
+/**
+ * The words when a role write found the admin changed since its words were
+ * drawn, so nothing was sent (#5705 review M1). `undo` is the toast's Undo;
+ * otherwise Save role, whose dialog now shows the admin as they are.
+ */
+export function changedSinceWords(input: {
+  name: string;
+  undo: boolean;
+  roleChanged: boolean;
+  nowRoleLabel: string;
+  nowCountriesLabel: string;
+}): string {
+  const what = input.roleChanged
+    ? `${input.name}'s role was changed`
+    : `${input.name}'s countries were changed`;
+  const now = input.roleChanged ? input.nowRoleLabel : input.nowCountriesLabel;
+  if (input.undo) {
+    // "again": Undo came after this page's own role change.
+    const since = input.roleChanged ? "again since" : "since";
+    return `${what} ${since} (now ${now}), so nothing was undone. Use Change role in their More menu.`;
+  }
+  return `${what} since this list was read (now ${now}), so nothing was saved. The dialog shows them as they are now: check it before you save.`;
+}
+
+/**
+ * Why Save role is off for a row the viewer may not manage, or null when they
+ * may. A re-read while the dialog is open can move the row out of a country
+ * Super Admin's markets (#5705 review L1).
+ */
+export function changeRoleBlockedWhy(
+  viewer: AdminUsersViewer,
+  row: DataAdminUsers,
+  name: string,
+): string | null {
+  if (adminRowActions(viewer, row).changeRole) return null;
+  if (!viewer.canManage)
+    return "Only a Super Admin can change an admin's role.";
+  return `${name}'s countries are no longer all inside yours, so you cannot change their role.`;
 }
 
 /**
@@ -405,3 +505,9 @@ export const CHECK_THE_LIST =
  * page never reads it as an unknown outcome.
  */
 export class NothingWrittenError extends Error {}
+
+/**
+ * Thrown before a role write when the admin's stored role or countries differ
+ * from what the write was worded from: another admin changed them since.
+ */
+export class ChangedSinceError extends NothingWrittenError {}

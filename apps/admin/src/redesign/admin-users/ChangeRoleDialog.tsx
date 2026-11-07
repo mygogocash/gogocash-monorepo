@@ -5,8 +5,18 @@ import type { ChangeEvent } from "react";
 import Button from "../ui/Button";
 import Dialog from "../ui/Dialog";
 import FormField, { type FormFieldOption } from "../ui/FormField";
+import KeepFocus from "../ui/KeepFocus";
 import KeyValueList from "../ui/KeyValueList";
 import type { RoleChangeWords } from "./adminUsersModel";
+
+/**
+ * The role catalog the "New role" list is built from (#5705 review L3).
+ * `onRetry` only when retrying can help: a refusal has none (checklist 11).
+ */
+export type RoleCatalogState =
+  | { state: "ready" }
+  | { state: "loading" }
+  | { state: "error"; reason: string; onRetry?: () => void };
 
 export type ChangeRoleDialogProps = {
   /** "Change role for mali.t", or "Change your own role". */
@@ -23,6 +33,9 @@ export type ChangeRoleDialogProps = {
   pickDescription?: string;
   /** What the pick changes; null while the pick is the role they have. */
   words: RoleChangeWords | null;
+  /** Why this viewer may not change this admin's role now; null when they may. */
+  blocked: string | null;
+  catalog: RoleCatalogState;
   /** A role or countries write is running: every control is off. */
   busy: boolean;
   /** Save role is on: a different role is picked and nothing is running. */
@@ -53,6 +66,8 @@ export default function ChangeRoleDialog({
   pick,
   pickDescription,
   words,
+  blocked,
+  catalog,
   busy,
   canSave,
   error,
@@ -61,6 +76,31 @@ export default function ChangeRoleDialog({
   onCancel,
   returnFocus,
 }: ChangeRoleDialogProps) {
+  let line;
+  if (blocked) {
+    line = <p className="text-ggc-body text-ggc-ink m-0">{blocked}</p>;
+  } else if (words) {
+    line = (
+      <>
+        <p className="text-ggc-body text-ggc-ink m-0 font-bold">
+          {words.change}
+        </p>
+        <p className="text-ggc-body text-ggc-ink m-0">{words.consequence}</p>
+      </>
+    );
+  } else if (catalog.state === "loading") {
+    line = (
+      <p className="text-ggc-body text-ggc-ink-muted m-0">Loading the roles…</p>
+    );
+  } else if (catalog.state === "ready") {
+    line = (
+      <p className="text-ggc-body text-ggc-ink-muted m-0">
+        Pick a different role to save.
+      </p>
+    );
+  } else {
+    line = null;
+  }
   return (
     <Dialog
       title={title}
@@ -111,21 +151,24 @@ export default function ChangeRoleDialog({
       />
       {/* Read out as the pick changes, so a screen reader hears what it does. */}
       <div aria-live="polite" className="flex flex-col gap-1">
-        {words ? (
-          <>
-            <p className="text-ggc-body text-ggc-ink m-0 font-bold">
-              {words.change}
-            </p>
-            <p className="text-ggc-body text-ggc-ink m-0">
-              {words.consequence}
-            </p>
-          </>
-        ) : (
-          <p className="text-ggc-body text-ggc-ink-muted m-0">
-            Pick a different role to save.
-          </p>
-        )}
+        {line}
       </div>
+      {/* Try again leaves with the failure: focus then stays in the dialog. */}
+      <KeepFocus className="contents">
+        {catalog.state === "error" ? (
+          <div className="flex flex-col items-start gap-2">
+            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+              Could not load the roles, so there is nothing to pick.{" "}
+              {catalog.reason}
+            </p>
+            {catalog.onRetry ? (
+              <Button variant="secondary" onClick={catalog.onRetry}>
+                Try again
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </KeepFocus>
       {error ? (
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">
           {error}
