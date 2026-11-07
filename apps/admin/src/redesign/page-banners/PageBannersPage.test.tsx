@@ -12,6 +12,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 import type { BannerData } from "@/types/banner";
 
 const fetchMock = vi.hoisted(() => ({
@@ -215,5 +219,71 @@ describe("PageBannersPage board states", () => {
     expect(
       screen.getByRole("dialog", { name: /All Brands · Slide No\. 1/i }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("PageBannersPage on a phone, below 768px (#5707)", () => {
+  beforeEach(() => {
+    perms.manage = true;
+    perms.global = true;
+    navMock.search = new URLSearchParams();
+    fetchMock.fetcher.mockImplementation(async (path: string) => {
+      if (String(path).includes("all-brands")) return filledBanner();
+      return emptyBanner();
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    fetchMock.fetcher.mockReset();
+    navMock.push.mockReset();
+  });
+
+  it("each slide is a card with its status and an Edit that opens the panel", async () => {
+    stubViewport(390);
+    const user = userEvent.setup();
+    await act(async () => {
+      renderPage();
+    });
+    const list = await screen.findByRole("list", { name: "Page banners" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items.length).toBeGreaterThan(2);
+    const first = items[0];
+    // Only the page's h1 is above the list, so each card is an h2 (#5707
+    // review round 1, L3).
+    expect(
+      within(first).getByRole("heading", { level: 2, name: /^All Brands, / }),
+    ).toBeInTheDocument();
+    expect(within(first).getByText("Showing").closest("details")).toBeNull();
+    // Every fact on the card's face, the picture included (L1).
+    expectOnCardFace(first, {
+      status: "Showing",
+      page: "All Brands",
+      picture: true,
+      opens: "https://gogocash.co/brand",
+    });
+    expect(
+      first.querySelector('[data-column-key="picture"] img'),
+    ).not.toBeNull();
+    const edit = within(first).getByRole("button", { name: "Edit" });
+    expect(edit.closest("details")).toBeNull();
+    await user.click(edit);
+    expect(
+      await screen.findByRole("dialog", { name: /All Brands · Slide No\. 1/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("a viewer's cards carry no Edit", async () => {
+    stubViewport(390);
+    perms.manage = false;
+    await act(async () => {
+      renderPage();
+    });
+    const list = await screen.findByRole("list", { name: "Page banners" });
+    expect(
+      within(list).queryAllByRole("button", { name: "Edit" }),
+    ).toHaveLength(0);
   });
 });

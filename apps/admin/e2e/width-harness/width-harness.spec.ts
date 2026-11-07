@@ -90,6 +90,32 @@ async function animationsDone(page: Page): Promise<void> {
   );
 }
 
+/** The kit DataTable draws cards below this width and the table from it. */
+const TABLE_FROM = 768;
+
+/**
+ * A stacked list (#5707 S12): below 768 px a list of cards with that name and
+ * no table, from 768 px the table and no cards. Soft, like every check here.
+ */
+async function checkStacked(page: Page, name: string): Promise<void> {
+  const phone = (page.viewportSize()?.width ?? 0) < TABLE_FROM;
+  const area = page.locator(PAGE_AREA).locator("xpath=..");
+  const cards = area.getByRole("list", { name, exact: true });
+  const table = area.getByRole("table", { name, exact: true });
+  await expect
+    .soft(
+      phone ? cards : table,
+      `the ${name} list is ${phone ? "cards" : "a table"}`,
+    )
+    .toBeVisible();
+  await expect
+    .soft(
+      phone ? table : cards,
+      `the ${name} list is not also ${phone ? "a table" : "cards"}`,
+    )
+    .toHaveCount(0);
+}
+
 async function checkPanel(
   page: Page,
   opener: PanelOpener,
@@ -102,7 +128,11 @@ async function checkPanel(
     focusReturned: false,
   };
   const area = page.locator(PAGE_AREA).locator("xpath=..");
-  const scope = opener.inTable ? area.getByRole("table") : area;
+  // A table below 768 px is a list of cards (#5707 S12), so `inTable` looks
+  // in whichever of the two the page draws.
+  const scope = opener.inTable
+    ? area.getByRole("table").or(area.getByRole("list"))
+    : area;
   const button = scope.getByRole("button", { name: opener.name }).first();
   try {
     await button.click({ timeout: 15_000 });
@@ -286,6 +316,8 @@ async function checkRoute(
       "every visible control sits inside the viewport",
     )
     .toEqual([]);
+
+  if (route.stacked) await checkStacked(page, route.stacked);
 
   if (route.panel) finding.panel = await checkPanel(page, route.panel);
 

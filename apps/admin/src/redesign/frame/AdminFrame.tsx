@@ -46,11 +46,23 @@ import { useOnScreenKeyboard } from "./useOnScreenKeyboard";
 const DOCK_SPACE =
   "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]";
 
+/** The page's `main`, which Skip to content names (#5705 S6). */
+const MAIN_ID = "admin-content";
+
 /**
- * The page takes focus when a link in a sheet is followed (review L2): `main`
- * holds every page, so focus stays put while the next page draws. It is
- * focusable for that one move only, so a later press on the page never lands
- * on the whole panel.
+ * Skip to content (#5705 S6): the first Tab stop, out of sight until it has
+ * focus, then a pill at the window's top left over the rail, under the
+ * mock-mode banner's inset as the page body is (0 on a real API). Its address
+ * names `main`, which is also where a browser without scripts jumps.
+ */
+const SKIP_LINK =
+  "sr-only focus:not-sr-only focus:fixed focus:top-[calc(var(--app-top-inset,0px)+0.5rem)] focus:left-2 focus:z-50 focus:inline-flex focus:h-9 focus:items-center focus:px-4 rounded-ggc-md focus:border border-ggc-line bg-ggc-surface text-ggc-body text-ggc-ink shadow-ggc-dialog font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent";
+
+/**
+ * The page takes focus when a link in a sheet is followed (review L2), or when
+ * Skip to content is pressed (#5705 S6): `main` holds every page, so focus
+ * stays put while the next page draws. It is focusable for that one move
+ * only, so a later press on the page never lands on the whole panel.
  */
 function focusablePage(main: HTMLElement | null): HTMLElement | null {
   if (!main) return null;
@@ -102,6 +114,14 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   } | null>(null);
   if (sheet && sheet.on !== pathname) setSheet(null);
   const openSheet = sheet?.key ?? null;
+  // The sections the open sheet lists. The sheet is drawn only when it lists
+  // one, and the frame behind it is inert only then, so a sheet whose
+  // sections all left (a role change) never leaves the page dead.
+  const sheetSections =
+    openSheet === "more"
+      ? dock.more
+      : sections.filter((section) => section.key === openSheet);
+  const sheetOpen = sheetSections.length > 0;
   // The button that opened it. A tap on iOS Safari never focuses a button,
   // so the Dialog cannot find its opener by focus alone.
   const sheetOpenerRef = useRef<HTMLElement | null>(null);
@@ -188,10 +208,25 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
     // The boards set equal-width digits on the whole page, not per number.
     // Below 768px the frame keeps the dock's space free at its foot, also
     // while the keyboard hides the dock, so the page never changes height
-    // under the caret.
+    // under the caret. While a section sheet is open, everything here is
+    // inert: the sheet is drawn at the body, outside it, so Tab, a click or a
+    // screen reader reaches only the sheet (#5705 S6).
     <div
+      inert={sheetOpen}
       className={`bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh pb-[var(--admin-dock-height,0px)] tabular-nums ${DOCK_SPACE}`}
     >
+      <a
+        href={`#${MAIN_ID}`}
+        onClick={(event) => {
+          // Focus, not a jump: the address keeps no #fragment, and the next
+          // Tab lands on the first control inside the page.
+          event.preventDefault();
+          pageFocus()?.focus();
+        }}
+        className={SKIP_LINK}
+      >
+        Skip to content
+      </a>
       {/* The boards share the width 1 to 999 between the menu (304px) and the
           page (560px), so the menu takes a sliver of any spare width, exactly
           as on the canvas. Collapsed, the rail keeps its 64px. */}
@@ -227,6 +262,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
 
       <main
         ref={mainRef}
+        id={MAIN_ID}
         className="rounded-ggc-2xl border-ggc-line bg-ggc-surface m-2 flex min-w-0 flex-[999_1_560px] flex-col overflow-clip border outline-none"
       >
         <FrameTopBar
@@ -271,10 +307,6 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
       <WithSearch>
         {(search) => {
           const location = locate(search);
-          const shown =
-            openSheet === "more"
-              ? dock.more
-              : sections.filter((section) => section.key === openSheet);
           return (
             <>
               <FrameDock
@@ -285,10 +317,10 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
                 hidden={keyboardOpen}
                 onOpen={showSheet}
               />
-              {shown.length > 0 ? (
+              {sheetOpen ? (
                 <FrameNavSheet
-                  title={openSheet === "more" ? "More" : shown[0].label}
-                  sections={shown}
+                  title={openSheet === "more" ? "More" : sheetSections[0].label}
+                  sections={sheetSections}
                   currentPath={location?.item.path ?? null}
                   onClose={closeSheet}
                   returnFocus={sheetOpener}
@@ -375,17 +407,26 @@ function FrameNavPane({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1">
-      <FrameRail
-        sections={sections}
-        shownSection={menuCollapsed ? null : shownKey}
-        menuCollapsed={menuCollapsed}
-        hasMenu={shownKey !== null}
-        onPick={(key) => {
-          setPick({ key, on: pathname });
-          onExpandMenu();
-        }}
-        onToggleMenu={onToggleMenu}
-      />
+      {/* The rail is the frame's "Sections" landmark at this width, as the
+          tablet rail and the phone dock are at theirs (#5705 S6); the section
+          menu beside it is its own "<section> pages" landmark. */}
+      <nav
+        aria-label="Sections"
+        data-testid="frame-pane-rail"
+        className="flex shrink-0"
+      >
+        <FrameRail
+          sections={sections}
+          shownSection={menuCollapsed ? null : shownKey}
+          menuCollapsed={menuCollapsed}
+          hasMenu={shownKey !== null}
+          onPick={(key) => {
+            setPick({ key, on: pathname });
+            onExpandMenu();
+          }}
+          onToggleMenu={onToggleMenu}
+        />
+      </nav>
       {shown && !menuCollapsed ? (
         <FrameSectionMenu
           section={shown}
