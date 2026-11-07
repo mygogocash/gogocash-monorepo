@@ -185,6 +185,38 @@ describe("FrameProfileMenu on a phone (#5707, UX review P1-5)", () => {
     },
   );
 
+  it("given the sheet > then the avatar's aria-controls names the sheet's menu, so it never points at nothing (review M1, mutant P2)", () => {
+    stubWidth(390);
+    render(<FrameProfileMenu />);
+    fireEvent.click(opener());
+    const sheet = screen.getByRole("dialog", { name: "Account" });
+    const controlled = document.getElementById(
+      opener().getAttribute("aria-controls") ?? "",
+    );
+    expect(controlled).not.toBeNull();
+    expect(sheet.contains(controlled)).toBe(true);
+    expect(
+      within(controlled as HTMLElement).getByRole("button", {
+        name: "Sign out",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("given a phone > then the avatar is a 44px target, and from 640px the drawn 36px button (review L4)", () => {
+    render(<FrameProfileMenu />);
+    const classes = Array.from(opener().classList);
+    for (const name of [
+      "max-sm:h-11",
+      "max-sm:w-11",
+      "max-sm:flex-[0_0_44px]",
+      "h-9",
+      "w-9",
+      "flex-[0_0_36px]",
+    ]) {
+      expect(classes).toContain(name);
+    }
+  });
+
   it("given the sheet > then Sign out and the entries are 44px touch targets", () => {
     stubWidth(390);
     render(<FrameProfileMenu />);
@@ -237,13 +269,24 @@ describe("FrameProfileMenu on a phone (#5707, UX review P1-5)", () => {
   });
 
   it.each([640, 768, 1280])(
-    "given a %spx window > then it stays the popover under the avatar, as drawn",
+    "given a %spx window > then it stays the popover under the avatar, as drawn, with its 36px rows (review M1, mutant P8)",
     (width) => {
       stubWidth(width);
       render(<FrameProfileMenu />);
       fireEvent.click(opener());
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(screen.getByRole("link", { name: "Profile" })).toBeTruthy();
+      const menu = document.getElementById(
+        opener().getAttribute("aria-controls") ?? "",
+      ) as HTMLElement;
+      expect(menu.className).toContain("w-[260px]");
+      for (const el of [
+        ...within(menu).getAllByRole("link"),
+        within(menu).getByRole("button", { name: "Sign out" }),
+      ]) {
+        expect(el.classList.contains("py-[7px]")).toBe(true);
+        expect(el.classList.contains("min-h-11")).toBe(false);
+      }
     },
   );
 

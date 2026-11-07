@@ -11,6 +11,7 @@ import { formatWithdrawAmount } from "@/components/withdraw/withdrawAmountBreakd
 import type {
   UniversalSearchChain,
   UniversalSearchMatchKind,
+  UniversalSearchQueryKind,
   UniversalSearchResult,
 } from "@/lib/api/universalSearchApi";
 import {
@@ -35,8 +36,9 @@ export const RESULTS_LIMIT = 10;
 export const KINDS_LINE =
   "Takes a member's ID, email or phone number; a partner record ID; a claim ID; an order number; a click ID (t_…); or a payout ID. Matches are exact.";
 
+/** On a phone the top bar's box is behind its search icon (#5707 review round 1 L7). */
 export const SHORTCUT_LINE =
-  "Also opens from the search box at the top of every page (⌘K).";
+  "Also opens from the search at the top of every page: the box (⌘K), or the search icon on a phone.";
 
 export const ORDER_RULE =
   "Order numbers match exactly, on partner records and on claims. An older order may show only by its partner record ID or its member.";
@@ -59,11 +61,38 @@ export const SEARCH_TOO_LONG =
 /** The classic page's words when the server sends none (UniversalSearchResults.tsx:73). */
 export const SEARCH_FAILED = "Search failed. Try again.";
 
-const NOTHING_FOUND =
-  "The search matches a whole ID, email, phone number or order number, never a name or part of one. Check the number you typed.";
+const MATCH_RULE =
+  "The search matches a whole ID, email, phone number or order number, never a name or part of one.";
 
-const NOT_SEARCHABLE =
-  "The search matches a whole ID, email, phone number or order number, never a name or part of one. Check what you typed.";
+const NOT_SEARCHABLE = `${MATCH_RULE} Check what you typed.`;
+
+/** The ID kinds the server reads a search as: a 24-hex ID is all four of the first, `t_…` a click, digits a partner record. */
+const ID_KINDS: ReadonlySet<UniversalSearchQueryKind> = new Set([
+  "member_id",
+  "claim_id",
+  "tap_id",
+  "payout_id",
+  "partner_record",
+]);
+
+/**
+ * "Nothing found" names what to check from what the server read the search
+ * as, so an email is never asked for "the number" (#5707 review round 1 L2).
+ * A search read as two things (digits that are a phone and a partner record
+ * ID) says "what you typed".
+ */
+function nothingFoundCheck(kinds: readonly UniversalSearchQueryKind[]): string {
+  if (kinds.every((kind) => kind === "email")) {
+    return "Check the email you typed.";
+  }
+  if (kinds.every((kind) => kind === "phone")) {
+    return "Check the phone number you typed.";
+  }
+  if (kinds.every((kind) => ID_KINDS.has(kind))) {
+    return "Check the ID you typed.";
+  }
+  return "Check what you typed.";
+}
 
 const MATCH_WORDS: Record<UniversalSearchMatchKind, string> = {
   member: "member",
@@ -143,7 +172,7 @@ export function nothingFoundText(result: UniversalSearchResult): string {
   const order = orderNumberLine(result);
   if (order) return order;
   if (result.searched_as.length === 0) return NOT_SEARCHABLE;
-  return NOTHING_FOUND;
+  return `${MATCH_RULE} ${nothingFoundCheck(result.searched_as)}`;
 }
 
 /**

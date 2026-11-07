@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   useEffect,
   useRef,
@@ -16,6 +16,7 @@ import { opsSearchHref } from "@/lib/globalDashboardSearch";
 import FrameProfileMenu from "./FrameProfileMenu";
 import { IconButton } from "../ui/Button";
 import { FrameIcon } from "./frameIcons";
+import { isPhoneWindow } from "./phoneWindow";
 
 /**
  * The search box opens Find linked records (page 23, `/ops-search?q=`) with
@@ -27,7 +28,9 @@ import { FrameIcon } from "./frameIcons";
  * 5.44:1 and 6.03:1 (#5705). It says what the box finds, since "Search members,
  * orders" promised a name search it does not do: the server matches a whole
  * ID, email, phone number or order number (#5707, UX review P1-4). The
- * name-and-email search is the Cmd+K palette's card (#5796).
+ * name-and-email search is the Cmd+K palette's card (#5796). Below 640px the
+ * ⌘K hint is hidden and the box gives back its room: the phone row's box is
+ * narrow, and a phone has no ⌘ key.
  */
 const SEARCH_CLASSES = {
   // design-ok: pl-[38px] is the board's text start, past the 16px icon at 13px and its gap.
@@ -38,19 +41,27 @@ const SEARCH_CLASSES = {
   icon: "pointer-events-none absolute top-1/2 left-[13px] flex -translate-y-1/2 text-ggc-ink-faint",
 };
 
+/**
+ * The box's name, with "order number" in full: a screen reader reads "no." as
+ * the word "no" (#5707 review round 1 L5).
+ */
+const SEARCH_NAME = "Find by ID, email, phone or order number";
+
+/** The placeholder from 640px, where the box is 180 to 300px wide. */
 const SEARCH_PLACEHOLDER = "Find by ID, email, phone or order no.";
 
-/** Phones: under Tailwind's `sm` (640px), where the bar is one row. */
-const PHONE_QUERY = "(max-width: 639px)";
+/**
+ * The placeholder in the phone row, where the long one was cut at "…or ord…"
+ * on a 360px window (#5707 review round 1 L5).
+ */
+const SEARCH_PLACEHOLDER_PHONE = "ID, email, phone or order no.";
 
-/** Without matchMedia the bar is treated as a phone's: opening the search is harmless on a wide one. */
-function isPhoneWindow(): boolean {
-  return (
-    typeof window === "undefined" ||
-    typeof window.matchMedia !== "function" ||
-    window.matchMedia(PHONE_QUERY).matches
-  );
-}
+/**
+ * Without matchMedia, Cmd+K treats the bar as a phone's and opens the row: on
+ * a wide window that changes nothing drawn, and on a phone it is the only way
+ * to show the box.
+ */
+const ROW_WITHOUT_MATCH_MEDIA = true;
 
 type Props = {
   breadcrumb: ReactNode;
@@ -69,11 +80,12 @@ type Props = {
  * There is no menu button: below 768px the dock and from 768px the rail
  * reach every section (#5707).
  *
- * Below 640px the bar is one row about 60px tall (#5707, UX review P1-5): the
- * last crumb, a search icon and the avatar. It used to wrap to three rows
- * (about 141px, sticky). The icon opens the search across the whole row, with
- * a Close button; Escape, Close and sending a search put the row back. From
- * 640px the bar is as drawn.
+ * Below 640px the bar is one row 69px tall (#5707, UX review P1-5): the last
+ * crumb, a 44px search icon and the 44px avatar, with 12px above and below
+ * and the 1px rule. It used to wrap to three rows (about 141px, sticky). The
+ * icon opens the search across the whole row, with a Close button; Escape,
+ * Close and sending a search put the row back with focus on the icon, and a
+ * new page closes it. From 640px the bar is as drawn.
  */
 export default function FrameTopBar({
   breadcrumb,
@@ -81,27 +93,36 @@ export default function FrameTopBar({
   phoneThemeSwitch = false,
 }: Props) {
   const router = useRouter();
+  const pathname = usePathname();
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLElement>(null);
   const openRef = useRef<HTMLButtonElement>(null);
-  // Phones only: the search drawn across the row in place of the crumb.
-  const [searchOpen, setSearchOpen] = useState(false);
+  // Phones only: the search drawn across the row in place of the crumb, kept
+  // as the page it was opened on. The frame keeps this bar mounted across
+  // pages, so a new page closes the row for good, as the dock's sheet does,
+  // and that page's crumb and the avatar show (#5707 review round 1 L3).
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  if (openOn !== null && openOn !== pathname) setOpenOn(null);
+  const searchOpen = openOn !== null;
   // Where focus goes once the row has changed: set by the open and close paths.
   const pendingFocus = useRef<"input" | "icon" | null>(null);
-  const closeSearch = (focus: "icon" | null) => {
-    pendingFocus.current = focus;
-    setSearchOpen(false);
+  const closeSearch = () => {
+    pendingFocus.current = "icon";
+    setOpenOn(null);
   };
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = query.trim();
     if (!trimmed) return;
     router.push(opsSearchHref(trimmed));
-    closeSearch(null);
+    // The closed row hides the box (display:none), so focus left on it would
+    // fall to the page body: it goes to the search icon instead (#5707 review
+    // round 1 L1). From 640px the row is never open and the box keeps focus.
+    if (searchOpen) closeSearch();
   };
   const onSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Escape" && searchOpen) closeSearch("icon");
+    if (event.key === "Escape" && searchOpen) closeSearch();
   };
 
   useEffect(() => {
@@ -117,17 +138,19 @@ export default function FrameTopBar({
         // Without a search box (no conversion:view) the browser keeps Cmd+K.
         if (!inputRef.current) return;
         event.preventDefault();
-        if (isPhoneWindow()) {
-          // The box is not drawn until the row opens it.
+        if (isPhoneWindow(ROW_WITHOUT_MATCH_MEDIA)) {
+          // The box is not drawn until the row opens it, on this page: the
+          // listener is renewed on each page, so it never opens the row for
+          // the page before, which the render above would close at once.
           pendingFocus.current = "input";
-          setSearchOpen(true);
+          setOpenOn(pathname);
         }
         inputRef.current.focus();
       }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [pathname]);
 
   // Overlays that sit under the header (the coupon editor) read this edge,
   // exactly as they do under the old header.
@@ -166,7 +189,7 @@ export default function FrameTopBar({
           aria-expanded={searchOpen}
           onClick={() => {
             pendingFocus.current = "input";
-            setSearchOpen(true);
+            setOpenOn(pathname);
           }}
           className={`max-sm:h-11 max-sm:w-11 sm:hidden ${searchOpen ? "max-sm:hidden" : ""}`}
         />
@@ -191,8 +214,10 @@ export default function FrameTopBar({
                 name="q"
                 enterKeyHint="search"
                 autoComplete="off"
-                aria-label={SEARCH_PLACEHOLDER}
-                placeholder={SEARCH_PLACEHOLDER}
+                aria-label={SEARCH_NAME}
+                placeholder={
+                  searchOpen ? SEARCH_PLACEHOLDER_PHONE : SEARCH_PLACEHOLDER
+                }
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={onSearchKeyDown}
@@ -207,7 +232,7 @@ export default function FrameTopBar({
           <IconButton
             label="Close search"
             icon="close"
-            onClick={() => closeSearch("icon")}
+            onClick={closeSearch}
             className="max-sm:h-11 max-sm:w-11 sm:hidden"
           />
         </div>

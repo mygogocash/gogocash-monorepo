@@ -27,10 +27,13 @@ import {
 } from "./linkedRecordsModel";
 
 /** Pinned as words, not imported: what the no-result lines say the search accepts (#5707). */
-const NOT_SEARCHABLE_LINE =
-  "The search matches a whole ID, email, phone number or order number, never a name or part of one. Check what you typed.";
-const NOTHING_FOUND_LINE =
-  "The search matches a whole ID, email, phone number or order number, never a name or part of one. Check the number you typed.";
+const MATCH_RULE =
+  "The search matches a whole ID, email, phone number or order number, never a name or part of one.";
+const NOT_SEARCHABLE_LINE = `${MATCH_RULE} Check what you typed.`;
+/** "Nothing found" names what the server read the search as (#5707 review round 1 L2). */
+const NOTHING_FOUND_ID = `${MATCH_RULE} Check the ID you typed.`;
+const NOTHING_FOUND_EMAIL = `${MATCH_RULE} Check the email you typed.`;
+const NOTHING_FOUND_PHONE = `${MATCH_RULE} Check the phone number you typed.`;
 
 const WHOLE: UniversalSearchChain = LINKED_RECORDS_SAMPLE_1A.chains[0];
 
@@ -328,13 +331,44 @@ describe("emptyChainText: a member card with no linked rows (#5214)", () => {
 });
 
 describe("nothingFoundText (1D)", () => {
-  it("gives the order-number rule, says text is not searchable, or asks to check the number", () => {
+  it("gives the order-number rule, says text is not searchable, or asks to check the ID", () => {
     expect(nothingFoundText(result({ searched_as: ["order_number"] }))).toBe(
       ORDER_RULE,
     );
     expect(nothingFoundText(result())).toBe(NOT_SEARCHABLE_LINE);
     expect(nothingFoundText(result({ searched_as: ["member_id"] }))).toBe(
-      NOTHING_FOUND_LINE,
+      NOTHING_FOUND_ID,
+    );
+  });
+
+  // What the server reads a search as (classifyUniversalQuery,
+  // universal-search.service.spec.ts): an email alone, a phone alone, t_<id>
+  // alone, or a 24-hex ID as four kinds of ID (#5707 review round 1 L2).
+  it.each([
+    ["an email", ["email"], NOTHING_FOUND_EMAIL],
+    ["a phone number", ["phone"], NOTHING_FOUND_PHONE],
+    ["a click ID", ["tap_id"], NOTHING_FOUND_ID],
+    [
+      "a 24-hex ID",
+      ["member_id", "claim_id", "tap_id", "payout_id"],
+      NOTHING_FOUND_ID,
+    ],
+    ["a partner record ID", ["partner_record"], NOTHING_FOUND_ID],
+    [
+      "a phone that is also a partner record ID",
+      ["phone", "partner_record"],
+      NOT_SEARCHABLE_LINE,
+    ],
+  ] as const)(
+    "given %s that finds nothing > then the line names what to check",
+    (_, kinds, line) => {
+      expect(nothingFoundText(result({ searched_as: [...kinds] }))).toBe(line);
+    },
+  );
+
+  it("given an email that finds nothing > then it never asks to check a number", () => {
+    expect(nothingFoundText(result({ searched_as: ["email"] }))).not.toContain(
+      "number you typed",
     );
   });
 });

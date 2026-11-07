@@ -10,6 +10,7 @@ import { apiClient } from "@/lib/api";
 
 import Dialog from "../ui/Dialog";
 import FrameThemeSwitch from "./FrameThemeSwitch";
+import { isPhoneWindow } from "./phoneWindow";
 import { isPlainClick } from "./plainClick";
 
 /** The profile menu as page 80 · 1D draws it (owner, 28 Oct 2026). */
@@ -19,17 +20,11 @@ const ENTRIES = [
   { label: "Account settings", href: "/account-settings" },
 ] as const;
 
-/** Phones: under Tailwind's `sm` (640px), where the popover ran off the left edge. */
-const PHONE_QUERY = "(max-width: 639px)";
-
-/** Read as the menu opens, so the first paint never depends on the window. */
-function isPhoneWindow(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia(PHONE_QUERY).matches
-  );
-}
+/**
+ * Without matchMedia the menu is the popover, as it was before the sheet: a
+ * sheet on a wide window would cover the page for a three-line menu.
+ */
+const SHEET_WITHOUT_MATCH_MEDIA = false;
 
 /** "AD" for Admin, "SJ" for Somchai Jaidee: two letters for the button. */
 function initials(name: string | null | undefined): string {
@@ -192,11 +187,11 @@ export default function FrameProfileMenu({
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => {
-          if (!open) setAsSheet(isPhoneWindow());
+          if (!open) setAsSheet(isPhoneWindow(SHEET_WITHOUT_MATCH_MEDIA));
           setOpen((was) => !was);
         }}
-        // design-ok: the frame's account button (AdminShell board), the same classes UserDropdown's frame look used.
-        className="rounded-ggc-pill bg-ggc-ink font-ggc text-ggc-caption text-ggc-surface focus-visible:outline-ggc-focus flex h-9 w-9 flex-[0_0_36px] items-center justify-center p-0 font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
+        // design-ok: the frame's account button (AdminShell board), the same classes UserDropdown's frame look used. Below 640px it is the only way to Sign out, so it is a 44px target beside the 44px search icon (#5707 review round 1 L4).
+        className="rounded-ggc-pill bg-ggc-ink font-ggc text-ggc-caption text-ggc-surface focus-visible:outline-ggc-focus flex h-9 w-9 flex-[0_0_36px] items-center justify-center p-0 font-bold focus-visible:outline-2 focus-visible:outline-offset-2 max-sm:h-11 max-sm:w-11 max-sm:flex-[0_0_44px]"
       >
         {initials(session?.user?.name)}
       </button>

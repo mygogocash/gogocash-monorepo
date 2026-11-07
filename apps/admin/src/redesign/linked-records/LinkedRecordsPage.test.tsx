@@ -208,6 +208,15 @@ describe("LinkedRecordsPage: the boards", () => {
     expect(api.universalSearch).not.toHaveBeenCalled();
   });
 
+  it("1B the ⌘K line also names the phone's search icon, since a phone's top bar shows no box (#5707 review round 1 L7)", () => {
+    renderAt("");
+    expect(
+      screen.getByText(
+        "Also opens from the search at the top of every page: the box (⌘K), or the search icon on a phone.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("1C Searching: grey rows while the search runs", () => {
     api.universalSearch.mockReturnValue(new Promise(() => {}));
     renderAt(addressFor("5001"));

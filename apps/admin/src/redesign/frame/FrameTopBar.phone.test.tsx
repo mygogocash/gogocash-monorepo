@@ -19,8 +19,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
+const nav = { pathname: "/withdraw" };
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
+  usePathname: () => nav.pathname,
 }));
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
@@ -43,7 +45,12 @@ vi.mock("@/lib/adminResponsive", () => ({
 
 import FrameTopBar, { FrameBreadcrumb } from "./FrameTopBar";
 
-const FIND = "Find by ID, email, phone or order no.";
+/** The box's name: "order number" in full, since a screen reader reads "no." as the word "no" (review L5). */
+const FIND = "Find by ID, email, phone or order number";
+/** The placeholder from 640px, where the box is 180 to 300px wide. */
+const PLACEHOLDER_WIDE = "Find by ID, email, phone or order no.";
+/** The placeholder in the phone row, which a 360px window cut at "…or ord…" (review L5). */
+const PLACEHOLDER_PHONE = "ID, email, phone or order no.";
 
 class FakeResizeObserver {
   observe() {}
@@ -51,13 +58,25 @@ class FakeResizeObserver {
   unobserve() {}
 }
 
-function renderBar(showSearch = true) {
-  return render(
+function topBar(showSearch: boolean) {
+  return (
     <FrameTopBar
       breadcrumb={<FrameBreadcrumb trail={["Money", "Payouts", "Withdraw"]} />}
       showSearch={showSearch}
-    />,
+    />
   );
+}
+
+function renderBar(showSearch = true) {
+  const view = render(topBar(showSearch));
+  return {
+    ...view,
+    /** The admin lands on another page: the frame keeps the bar mounted. */
+    goTo(pathname: string) {
+      nav.pathname = pathname;
+      view.rerender(topBar(showSearch));
+    },
+  };
 }
 
 const classesOf = (el: Element | null | undefined) =>
@@ -70,11 +89,17 @@ const crumbsPart = () =>
   screen.getByRole("navigation", { name: "Breadcrumb" }).parentElement;
 const openSearch = () =>
   within(bar()).getByRole("button", { name: "Open search" });
-const accountPart = () =>
-  within(bar()).getByRole("button", { name: "Open account menu" })
-    .parentElement as HTMLElement;
+const avatar = () =>
+  within(bar()).getByRole("button", { name: "Open account menu" });
+const accountPart = () => avatar().parentElement as HTMLElement;
+const closeSearch = () =>
+  within(bar()).getByRole("button", { name: "Close search" });
+/** The ⌘K hint inside the box. */
+const shortcutHint = () =>
+  within(searchPart()).getByText("⌘").parentElement as HTMLElement;
 
 beforeEach(() => {
+  nav.pathname = "/withdraw";
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
 });
 afterEach(() => {
@@ -84,11 +109,20 @@ afterEach(() => {
 });
 
 describe("top bar > what the search says it finds (P1-4)", () => {
-  it("given the box > then its placeholder and its name both say what it finds", () => {
+  it("given the box > then its placeholder and its name both say what it finds, the name with no abbreviation", () => {
     renderBar();
-    expect(box().getAttribute("placeholder")).toBe(FIND);
+    expect(box().getAttribute("placeholder")).toBe(PLACEHOLDER_WIDE);
     expect(box().getAttribute("aria-label")).toBe(FIND);
     expect(screen.queryByPlaceholderText("Search members, orders")).toBeNull();
+  });
+
+  it("given the phone row opened > then the placeholder is the short one that fits a 360px row, and the name does not change (review L5)", () => {
+    renderBar();
+    fireEvent.click(openSearch());
+    expect(box().getAttribute("placeholder")).toBe(PLACEHOLDER_PHONE);
+    expect(box().getAttribute("aria-label")).toBe(FIND);
+    fireEvent.click(closeSearch());
+    expect(box().getAttribute("placeholder")).toBe(PLACEHOLDER_WIDE);
   });
 
   it("given the form > then it keeps its own name as a landmark", () => {
@@ -120,6 +154,42 @@ describe("top bar > one row below 640px (P1-5)", () => {
     expect(
       within(trail).getByText("Withdraw").getAttribute("aria-current"),
     ).toBe("page");
+  });
+
+  it('given a trail of three > then the last crumb\'s own arrow is hidden below 640px too, so the phone bar reads "Withdraw", not "› Withdraw" (review M1, mutant R1)', () => {
+    renderBar();
+    const trail = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const last = Array.from(trail.children)[2];
+    const arrow = last.querySelector("svg");
+    expect(arrow).not.toBeNull();
+    expect(classesOf(arrow)).toContain("max-sm:hidden");
+    // From 640px every arrow still shows, as drawn.
+    for (const svg of Array.from(trail.querySelectorAll("svg"))) {
+      expect(classesOf(svg)).not.toContain("hidden");
+      expect(classesOf(svg)).not.toContain("sm:hidden");
+    }
+  });
+
+  it("given the search icon > then it is a 44px target below 640px, and the avatar beside it is 44px too (review M1 mutant R5, L4)", () => {
+    renderBar();
+    for (const el of [openSearch(), avatar()]) {
+      expect(classesOf(el)).toContain("max-sm:h-11");
+      expect(classesOf(el)).toContain("max-sm:w-11");
+    }
+    expect(classesOf(avatar())).toContain("max-sm:flex-[0_0_44px]");
+    fireEvent.click(openSearch());
+    expect(classesOf(closeSearch())).toContain("max-sm:h-11");
+    expect(classesOf(closeSearch())).toContain("max-sm:w-11");
+  });
+
+  it("given the box below 640px > then the ⌘K hint is hidden, so it never sits on the text in the narrow box (review M1, mutant R2)", () => {
+    renderBar();
+    fireEvent.click(openSearch());
+    expect(classesOf(shortcutHint())).toContain("max-sm:hidden");
+    expect(classesOf(shortcutHint())).toContain("inline-flex");
+    // The box gives back the hint's room only where the hint is hidden.
+    expect(classesOf(box())).toContain("max-sm:pr-3");
+    expect(classesOf(box())).toContain("pr-12");
   });
 
   it("given the search box > then it is hidden below 640px until the icon is pressed", () => {
@@ -164,17 +234,78 @@ describe("top bar > one row below 640px (P1-5)", () => {
     expect(document.activeElement).toBe(openSearch());
   });
 
-  it("given a query sent from the open search > then Find linked records opens with it and the bar returns to one row", () => {
+  it("given a query sent from the open search > then Find linked records opens with it, the bar returns to one row and focus lands on the search icon, not the page body (review L1, mutant T7)", () => {
     renderBar();
     fireEvent.click(openSearch());
     fireEvent.change(box(), { target: { value: " ORD-1 " } });
     fireEvent.submit(box().closest("form") as HTMLFormElement);
     expect(push).toHaveBeenCalledWith("/ops-search?q=ORD-1");
     expect(classesOf(searchPart())).toContain("max-sm:hidden");
+    // The box is display:none below 640px now, so focus left on it would
+    // fall to the page body.
+    expect(document.activeElement).toBe(openSearch());
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("given a query sent from the box on a wide window > then the box keeps focus, since it stays drawn there", () => {
+    renderBar();
+    box().focus();
+    fireEvent.change(box(), { target: { value: "ORD-2" } });
+    fireEvent.submit(box().closest("form") as HTMLFormElement);
+    expect(push).toHaveBeenCalledWith("/ops-search?q=ORD-2");
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("given the open search and then another page > then the row closes, so the new page's crumb and the avatar show (review L3)", () => {
+    const view = renderBar();
+    fireEvent.click(openSearch());
+    expect(classesOf(crumbsPart())).toContain("max-sm:hidden");
+    view.goTo("/members");
+    expect(classesOf(searchPart())).toContain("max-sm:hidden");
+    expect(classesOf(crumbsPart())).not.toContain("max-sm:hidden");
+    expect(classesOf(accountPart())).not.toContain("max-sm:hidden");
+    expect(openSearch().getAttribute("aria-expanded")).toBe("false");
+    // Coming back to the first page does not open it again.
+    view.goTo("/withdraw");
+    expect(classesOf(searchPart())).toContain("max-sm:hidden");
+  });
+
+  it("given the search closed and then another page > then nothing changes and focus is not moved", () => {
+    const view = renderBar();
+    box().focus();
+    view.goTo("/members");
+    expect(classesOf(searchPart())).toContain("max-sm:hidden");
+    expect(document.activeElement).toBe(box());
   });
 
   it("given Cmd+K on a phone window > then the search opens and takes focus", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    renderBar();
+    act(() => {
+      fireEvent.keyDown(document, { key: "k", metaKey: true });
+    });
+    expect(classesOf(searchPart())).not.toContain("max-sm:hidden");
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("given another page and then Cmd+K on a phone window > then the row opens on that page, and the icon's press does too (review L3, its sibling)", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const view = renderBar();
+    view.goTo("/members");
+    act(() => {
+      fireEvent.keyDown(document, { key: "k", metaKey: true });
+    });
+    expect(classesOf(searchPart())).not.toContain("max-sm:hidden");
+    expect(document.activeElement).toBe(box());
+    fireEvent.click(closeSearch());
+    view.goTo("/offers");
+    fireEvent.click(openSearch());
+    expect(classesOf(searchPart())).not.toContain("max-sm:hidden");
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("given Cmd+K with no matchMedia > then the bar is taken for a phone's and the row opens, which is harmless on a wide window (review L6)", () => {
+    vi.stubGlobal("matchMedia", undefined);
     renderBar();
     act(() => {
       fireEvent.keyDown(document, { key: "k", metaKey: true });
@@ -199,5 +330,33 @@ describe("top bar > one row below 640px (P1-5)", () => {
       null,
     );
     expect(within(bar()).queryByRole("searchbox")).toBeNull();
+  });
+});
+
+describe("top bar > from 640px nothing changes (P1-5)", () => {
+  it("given the bar > then only the two phone controls are hidden from 640px: Open search and Close search (review M1, mutant R3)", () => {
+    renderBar();
+    fireEvent.click(openSearch());
+    const hiddenFromSm = Array.from(bar().querySelectorAll("*")).filter((el) =>
+      el.classList.contains("sm:hidden"),
+    );
+    expect(hiddenFromSm).toEqual([openSearch(), closeSearch()]);
+  });
+
+  it("given the box from 640px > then it keeps the board's width: 0 1 300px with a 180px minimum (review M1, mutant R6)", () => {
+    renderBar();
+    const classes = classesOf(searchPart());
+    expect(classes).toContain("sm:min-w-45");
+    expect(classes).toContain("sm:flex-[0_1_300px]");
+    expect(classes).toContain("sm:w-auto");
+    expect(classesOf(box())).toContain("h-9");
+  });
+
+  it("given the avatar from 640px > then it stays the drawn 36px button", () => {
+    renderBar();
+    const classes = classesOf(avatar());
+    expect(classes).toContain("h-9");
+    expect(classes).toContain("w-9");
+    expect(classes).toContain("flex-[0_0_36px]");
   });
 });
