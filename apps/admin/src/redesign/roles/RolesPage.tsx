@@ -385,6 +385,11 @@ export default function RolesPage() {
         selectedKey={viewId}
         density="list"
         minWidth={720}
+        stacked={{
+          title: (role) => `Role ${role.label}`,
+          facts: ["role", "actions", "admins"],
+          action: "kind",
+        }}
       />
     );
   }

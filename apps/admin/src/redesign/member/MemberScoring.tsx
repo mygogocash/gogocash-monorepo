@@ -456,6 +456,10 @@ export default function MemberScoring({ userId }: { userId: string }) {
             rows={audit}
             rowKey={(row) => row.id}
             minWidth={640}
+            stacked={{
+              title: (row) => `Override ${row.date} ${row.time}`.trim(),
+              facts: ["date", "change", "reason", "by"],
+            }}
           />
         )}
       </DrillBlock>

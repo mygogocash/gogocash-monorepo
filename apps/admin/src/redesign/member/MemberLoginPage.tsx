@@ -243,6 +243,10 @@ export default function MemberLoginPage({
         rows={signInLines(signInsQ.data.data)}
         rowKey={(row) => row.id}
         minWidth={720}
+        stacked={{
+          title: (row) => `Sign-in ${row.date} ${row.time}`.trim(),
+          facts: ["when", "action", "ip", "app"],
+        }}
         pager={{
           page: logPage,
           pageSize: logSize,
@@ -279,6 +283,11 @@ export default function MemberLoginPage({
         rows={tracking}
         rowKey={(row) => row.id}
         minWidth={880}
+        stacked={{
+          title: (row) =>
+            `Tracking link ${row.source} ${row.shop} ${row.created.date}`.trim(),
+          facts: ["source", "clicks", "link", "created"],
+        }}
         pager={{
           page,
           pageSize,

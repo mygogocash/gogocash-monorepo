@@ -310,6 +310,12 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
             rows={history}
             rowKey={(row) => row.id}
             minWidth={780}
+            stacked={{
+              title: (row) => `Repair ${row.date} ${row.time}`.trim(),
+              status: "status",
+              facts: ["date", "change", "reason", "by"],
+              action: "action",
+            }}
           />
         )}
         {undoing ? (

@@ -188,6 +188,11 @@ export default function MemberFreeze({
             rows={lines}
             rowKey={(row) => row.id}
             minWidth={720}
+            stacked={{
+              title: (row) => `Freeze log ${row.date} ${row.time}`.trim(),
+              status: "action",
+              facts: ["date", "reason", "by"],
+            }}
           />
         )}
       </DrillBlock>

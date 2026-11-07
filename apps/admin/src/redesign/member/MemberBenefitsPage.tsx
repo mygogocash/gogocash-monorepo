@@ -233,6 +233,11 @@ export default function MemberBenefitsPage({
               rows={shown}
               rowKey={(row) => row.id}
               minWidth={640}
+              stacked={{
+                title: (row) => `Billing ${row.date} ${row.benefit}`,
+                status: "status",
+                facts: ["date", "benefit", "amount", "method"],
+              }}
             />
           )}
         </DrillBlock>

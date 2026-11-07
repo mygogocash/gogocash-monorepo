@@ -16,6 +16,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
 import type { DataAdminUsers, RoleDef } from "@/types/api";
 import {
   SEA_ADMIN_REGION,
@@ -2177,5 +2181,48 @@ describe("AdminUsersPage review round 1 (#5159 slice B)", () => {
     ).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(api.updateAdminUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("AdminUsersPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per admin with the role, countries, status and More menu, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "Admin users" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(USERS.length);
+
+    const card = within(list)
+      .getByRole("heading", { name: "Admin mali.t" })
+      .closest("li") as HTMLElement;
+    expect(card.textContent).toContain("mali.t@gogocash.co");
+    expect(card.textContent).toContain("Active");
+    expect(card.textContent).toContain("Thailand");
+    // The role choice is the table's own control.
+    expect(within(card).getByLabelText("Role for mali.t")).toBeTruthy();
+
+    await user.click(
+      within(
+        within(card).getByRole("group", { name: "Actions for Admin mali.t" }),
+      ).getByRole("button", { name: "More for mali.t" }),
+    );
+    expect(
+      screen.getByRole("menuitem", { name: "Change countries" }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Admin users" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Admin users" })).toBeNull();
   });
 });

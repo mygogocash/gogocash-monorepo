@@ -64,6 +64,10 @@ vi.mock("next/link", () => ({
 import MembershipPage from "./MembershipPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
 
 const PLUS_ID = "64f2a1c9e3b07d5a1c2e9f99";
 const MAX_ID = "64f2a1c9e3b07d5a1c2e9f98";
@@ -1959,4 +1963,83 @@ describe("the tier save's refusals (#5535)", () => {
       );
     },
   );
+});
+
+describe("Membership below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws a card per tier and a card per member, with the same actions, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+
+    const tiers = await screen.findByRole("list", { name: "Tiers" });
+    const members = await screen.findByRole("list", {
+      name: "Members on a paid tier",
+    });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(tiers).getAllByRole("listitem")).toHaveLength(TIERS.length);
+    expect(within(members).getAllByRole("listitem")).toHaveLength(2);
+
+    const plus = within(tiers)
+      .getByRole("heading", { name: "Tier GoGoPass Plus" })
+      .closest("li") as HTMLElement;
+    expect(within(plus).getByText("49.00 THB a month")).toBeTruthy();
+    expect(within(plus).getByText("+20%")).toBeTruthy();
+    const plusActions = within(plus).getByRole("group", {
+      name: "Actions for Tier GoGoPass Plus",
+    });
+    expect(
+      within(plusActions).getByRole("button", { name: "Edit GoGoPass Plus" }),
+    ).toBeTruthy();
+    expect(
+      within(plusActions).getByRole("button", { name: "Delete GoGoPass Plus" }),
+    ).toBeTruthy();
+
+    const somchai = within(members)
+      .getByRole("heading", { name: "Membership of somchai.j" })
+      .closest("li") as HTMLElement;
+    expect(within(somchai).getByText("Active")).toBeTruthy();
+    expect(within(somchai).getByText("GoGoPass Plus")).toBeTruthy();
+    expect(
+      within(
+        within(somchai).getByRole("group", {
+          name: "Actions for Membership of somchai.j",
+        }),
+      ).getByRole("button", { name: "View somchai.j" }),
+    ).toBeTruthy();
+  });
+
+  it("gives a viewer no tier actions on the cards, as on the table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    h.perms.apiRole = "viewer";
+    h.perms.canMutateGlobal = false;
+    h.perms.canMutateThbList = false;
+    renderPage();
+    const tiers = await screen.findByRole("list", { name: "Tiers" });
+    expect(within(tiers).getAllByRole("listitem")).toHaveLength(TIERS.length);
+    expect(within(tiers).queryByRole("button")).toBeNull();
+  });
+
+  it("opens the member's panel from the card's View", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View somchai.j" }),
+    );
+    expect(screen.getByRole("dialog", { name: "somchai.j" })).toBeTruthy();
+  });
+
+  it("keeps both tables from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    await tiersTable();
+    await membersTable();
+    expect(screen.queryByRole("list", { name: "Tiers" })).toBeNull();
+    expect(
+      screen.queryByRole("list", { name: "Members on a paid tier" }),
+    ).toBeNull();
+  });
 });

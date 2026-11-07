@@ -231,6 +231,11 @@ export default function MemberReferralsPage({
         rows={friends}
         rowKey={(row) => row.id}
         minWidth={720}
+        stacked={{
+          title: (row) => `Friend ${row.name || row.friendId}`,
+          facts: ["joined", "conversions", "earn"],
+          action: "actions",
+        }}
         pager={{
           page,
           pageSize,

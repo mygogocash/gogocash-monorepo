@@ -8,6 +8,10 @@ import { memberLinks } from "./memberLinks";
 import { buildMemberProfile, type MemberSource } from "./memberModel";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
@@ -179,5 +183,33 @@ describe("MemberProfilePage as the MemberC board draws it (2A, owner, 25 Oct 202
     expect(screen.getByLabelText("Code")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Send OTP" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Link" })).toBeTruthy();
+  });
+});
+
+describe("MemberProfilePage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("balances > a card per balance with its amount and date, and no table", () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = screen.getByRole("list", { name: "MyCashback balances" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]!.textContent).toContain("380.00");
+    expect(items[0]!.textContent).toContain("08:41");
+  });
+
+  it("keeps the table from 768px", () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(
+      screen.getByRole("table", { name: "MyCashback balances" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("list", { name: "MyCashback balances" }),
+    ).toBeNull();
   });
 });

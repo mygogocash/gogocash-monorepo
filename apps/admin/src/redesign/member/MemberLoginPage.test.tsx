@@ -14,6 +14,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
 
 import MemberLoginPage from "./MemberLoginPage";
 import { memberLinks } from "./memberLinks";
@@ -482,5 +486,47 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
     );
     expect(alert).toHaveAttribute("tabindex", "-1");
     expect(document.activeElement).toBe(alert);
+  });
+});
+
+describe("MemberLoginPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("user log > a card per sign-in with the action, IP and app, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "User log" });
+    expect(screen.queryByRole("table", { name: "User log" })).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]!.textContent).toContain("Sign in · LINE");
+    expect(items[0]!.textContent).toContain("203.0.113.24");
+    expect(items[0]!.textContent).toContain("iOS · 3.12.0");
+    expect(items[1]!.textContent).toContain("198.51.100.7");
+    expect(within(items[1]!).getByText("Unverified")).toBeTruthy();
+  });
+
+  it("tracking > a card per link with its source, clicks and link, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", {
+      name: "Tracking links from offers, shops & brands",
+    });
+    expect(
+      screen.queryByRole("table", {
+        name: "Tracking links from offers, shops & brands",
+      }),
+    ).toBeNull();
+    expect(list.textContent).toContain("Involve Xtra (tap)");
+    expect(list.textContent).toContain("Lazada");
+  });
+
+  it("keeps the tables from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "User log" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "User log" })).toBeNull();
   });
 });

@@ -65,6 +65,10 @@ vi.mock("next/link", () => ({
 }));
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
 import { ROLES_QUERY_KEY } from "@/hooks/useRoles";
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { PERMISSION_CATALOG } from "@/lib/rbac";
@@ -1702,5 +1706,65 @@ describe("RolesPage permissions", () => {
     expect(panel.textContent).toContain("Waiting on the server");
     expect(api.createCustomRole).not.toHaveBeenCalled();
     expect(api.deleteCustomRole).not.toHaveBeenCalled();
+  });
+});
+
+describe("RolesPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per role with the same data and actions, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "Roles" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(ROLES.length);
+
+    const night = within(list).getByRole("heading", {
+      name: "Role Night shift",
+    });
+    const card = night.closest("li");
+    if (!(card instanceof HTMLElement)) throw new Error("No card");
+    expect(card.textContent).toContain("Answers members after hours.");
+    expect(card.textContent).toContain("3 actions");
+    expect(card.textContent).toContain("No admins");
+    expect(
+      within(
+        within(card).getByRole("group", {
+          name: "Actions for Role Night shift",
+        }),
+      ).getByRole("button", { name: "Edit Night shift" }),
+    ).toBeTruthy();
+    // A built-in role keeps its pill and offers no Edit.
+    const superCard = within(list)
+      .getByRole("heading", { name: "Role Super Admin" })
+      .closest("li") as HTMLElement;
+    expect(within(superCard).getByText("Built in")).toBeTruthy();
+    expect(within(superCard).queryByRole("button", { name: /^Edit/ })).toBe(
+      null,
+    );
+  });
+
+  it("opens the role's panel from the card, as the table row does", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const user = userEvent.setup();
+    const list = await screen.findByRole("list", { name: "Roles" });
+    await user.click(
+      within(list).getByRole("button", { name: "Content lead" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Content lead" }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Roles" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Roles" })).toBeNull();
   });
 });

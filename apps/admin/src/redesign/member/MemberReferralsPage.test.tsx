@@ -21,6 +21,10 @@ import { memberLinks } from "./memberLinks";
 
 import { GENERIC_ERROR_MESSAGE } from "@/lib/getApiErrorMessage";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
 import type { ReferralReceipt } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({
@@ -1130,4 +1134,67 @@ describe("MemberReferralsPage: the receipt's own errors are in the server's word
       expect(h.getReferralReceipt).toHaveBeenCalledTimes(2);
     },
   );
+});
+
+describe("MemberReferralsPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("friends > a card per friend; View opens the receipt, as on the table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Invited friends" });
+    expect(screen.queryByRole("table", { name: "Invited friends" })).toBeNull();
+    expect(within(list).getByText("Nicha Wongsa")).toBeTruthy();
+    expect(within(list).getByText("of 5")).toBeTruthy();
+    fireEvent.click(within(list).getByRole("button", { name: "View" }));
+    expect(h.getReferralReceipt).toHaveBeenCalledWith(
+      "670a8b13c2d94e5f6a7b8c90",
+    );
+  });
+
+  it("repair history > a card per repair with its status and no Undo once undone", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Repair history" });
+    expect(screen.queryByRole("table", { name: "Repair history" })).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).getByText("Undone")).toBeTruthy();
+    expect(within(list).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("the receipt > a card per conversion with its bonus and a copy button", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    const user = userEvent.setup();
+    renderPage();
+    const friends = await screen.findByRole("list", {
+      name: "Invited friends",
+    });
+    await user.click(within(friends).getByRole("button", { name: "View" }));
+    const dialog = await screen.findByRole("dialog");
+    await receiptShown(dialog);
+    const list = within(dialog).getByRole("list", {
+      name: "Conversions behind this referral",
+    });
+    expect(
+      within(dialog).queryByRole("table", {
+        name: "Conversions behind this referral",
+      }),
+    ).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(
+      within(list).getAllByRole("button", { name: "Copy conversion ID" }),
+    ).toHaveLength(2);
+  });
+
+  it("keeps the friends table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Invited friends" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Invited friends" })).toBeNull();
+  });
 });

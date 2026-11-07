@@ -781,6 +781,12 @@ export default function AdminUsersPage() {
         rowKey={(row) => row.id}
         density="list"
         minWidth={920}
+        stacked={{
+          title: (row) => `Admin ${row.name}`,
+          status: "status",
+          facts: ["admin", "role", "countries", "added"],
+          action: "more",
+        }}
         pager={
           pagination
             ? {

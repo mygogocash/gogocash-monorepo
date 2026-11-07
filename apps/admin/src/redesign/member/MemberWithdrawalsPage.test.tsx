@@ -13,6 +13,10 @@ import MemberWithdrawalsPage from "./MemberWithdrawalsPage";
 import { memberLinks } from "./memberLinks";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
 
 const h = vi.hoisted(() => ({ fetcherPost: vi.fn() }));
 
@@ -188,5 +192,57 @@ describe("MemberWithdrawalsPage as board 5A draws it (owner, 25 Oct 2026)", () =
     );
     expect(within(table).queryByRole("button", { name: "View" })).toBeNull();
     expect(within(table).getByRole("button", { name: "Update" })).toBeTruthy();
+  });
+});
+
+describe("MemberWithdrawalsPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("payout methods > a card per account with both names and Default, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Payout methods" });
+    expect(screen.queryByRole("table", { name: "Payout methods" })).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).getByText("Kasikorn Bank")).toBeTruthy();
+    expect(within(list).getByText("สมชาย ใจดี")).toBeTruthy();
+    expect(within(list).getByText("✓ Default")).toBeTruthy();
+    expect(
+      within(list).getByRole("button", { name: "Copy account number" }),
+    ).toBeTruthy();
+  });
+
+  it("requests > the card keeps Update, which opens the review panel", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", {
+      name: "Withdrawal requests",
+    });
+    expect(
+      screen.queryByRole("table", { name: "Withdrawal requests" }),
+    ).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getByText("GGC + MCB")).toBeTruthy();
+    expect(within(list).getByText("2,300.00 THB")).toBeTruthy();
+    expect(within(list).getByText("2,280.00 THB")).toBeTruthy();
+    const [first] = within(list).getAllByRole("listitem");
+    const actions = within(first!).getByRole("group", {
+      name: /^Actions for Withdrawal request /,
+    });
+    fireEvent.click(within(actions).getByRole("button", { name: "Update" }));
+    expect(
+      screen.getByRole("dialog", { name: "Review withdrawal" }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the tables from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Payout methods" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Payout methods" })).toBeNull();
   });
 });

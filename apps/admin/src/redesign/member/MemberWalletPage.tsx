@@ -228,6 +228,12 @@ export default function MemberWalletPage({
               rows={claims}
               rowKey={(row) => row.id}
               minWidth={960}
+              stacked={{
+                title: (row) => `Claim ${row.merchant} ${row.order}`,
+                status: "status",
+                facts: ["claimed", "order", "amount", "by"],
+                action: "action",
+              }}
             />
           )}
         </DrillBlock>

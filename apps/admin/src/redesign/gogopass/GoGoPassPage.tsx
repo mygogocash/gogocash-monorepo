@@ -267,6 +267,13 @@ function GoGoPassLive() {
         rowKey={(row) => row.userId}
         selectedKey={openMember?.userId ?? null}
         minWidth={900}
+        stacked={{
+          title: (row) =>
+            `GoGoPass member ${gogopassMemberName(row) ?? row.userId}`,
+          status: "status",
+          facts: ["joined", "store", "withdrawals"],
+          action: "view",
+        }}
         pager={{
           page,
           pageSize: GOGOPASS_PAGE_SIZE,
@@ -293,6 +300,13 @@ function GoGoPassLive() {
                 rows={[]}
                 rowKey={(row) => row.userId}
                 minWidth={900}
+                stacked={{
+                  title: (row) =>
+                    `GoGoPass member ${gogopassMemberName(row) ?? row.userId}`,
+                  status: "status",
+                  facts: ["joined", "store", "withdrawals"],
+                  action: "view",
+                }}
               />
             </div>
           </StateBlock>

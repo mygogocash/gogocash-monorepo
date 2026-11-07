@@ -68,6 +68,11 @@ vi.mock("@/lib/csvExport", async (importOriginal) => ({
   downloadCsv: h.downloadCsv,
 }));
 
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+
 import CreditScorePage from "./CreditScorePage";
 import { memberTitle } from "./MemberScorePanel";
 import {
@@ -1678,5 +1683,53 @@ describe("D3 (#3667): a member is named by username, else the user ID", () => {
     expect(memberTitle(row({ userId: "", email: "suda.r@example.com" }))).toBe(
       "the member",
     );
+  });
+});
+
+describe("Credit score below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per member with the score, tier, email and View, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "Members by score" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(ROWS.length);
+
+    const card = within(list)
+      .getByRole("heading", { name: "Score of nattaya.s" })
+      .closest("li") as HTMLElement;
+    expect(card.textContent).toContain("nattaya@example.com");
+    expect(card.textContent).toContain("912");
+    expect(card.textContent).toContain("Platinum");
+    expect(
+      within(
+        within(card).getByRole("group", {
+          name: "Actions for Score of nattaya.s",
+        }),
+      ).getByRole("button", { name: "View nattaya.s" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the member's panel from the card's View", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "View jaruwat.t" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "jaruwat.t" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await membersTable()).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Members by score" })).toBeNull();
   });
 });

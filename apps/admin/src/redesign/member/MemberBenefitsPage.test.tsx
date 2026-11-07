@@ -15,6 +15,10 @@ import MemberBenefitsPage from "./MemberBenefitsPage";
 import { memberLinks } from "./memberLinks";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
 import { contrastRatio, drawnColour } from "@/redesign/testing/themeColours";
 
 const api = vi.hoisted(() => ({
@@ -740,5 +744,47 @@ describe("the subscription card prefers the member's active subscription (#5514)
     const card = await benefitCard("Monthly");
     expect(within(card).getByText("Active")).toBeTruthy();
     expect(within(card).queryByText("Cancelled")).toBeNull();
+  });
+});
+
+describe("MemberBenefitsPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("audit > a card per override with the change, reason and admin, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Audit" });
+    expect(screen.queryByRole("table", { name: "Audit" })).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]!.textContent).toContain("690 → 700");
+    expect(items[0]!.textContent).toContain("Goodwill");
+    expect(items[0]!.textContent).toContain("nok.s · Approver");
+    expect(items[0]!.textContent).toContain("admin-7");
+  });
+
+  it("billing history > a card per payment with its amount, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    http.get.mockResolvedValue(
+      billingBody([
+        ledgerRow({ id: "satang", price_minor: 4900 }),
+        ledgerRow({ id: "refund", price_minor: -4900 }),
+      ]),
+    );
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Billing history" });
+    expect(screen.queryByRole("table", { name: "Billing history" })).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getByText("49.00 THB")).toBeTruthy();
+    expect(within(list).getByText("-49.00 THB")).toBeTruthy();
+  });
+
+  it("keeps the audit table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Audit" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Audit" })).toBeNull();
   });
 });

@@ -125,6 +125,11 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+
 import GoGoPassPage from "./GoGoPassPage";
 
 const SWITCH_ON: FeatureRow = {
@@ -895,5 +900,60 @@ describe("GoGoPassPage: permissions and accessibility", () => {
     renderPage();
     await membersTable();
     expect(screen.queryByText("Sample data")).toBeNull();
+  });
+});
+
+describe("GoGoPassPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per member with status, dates and View, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "Members" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(
+      FIXTURE_GOGOPASS_MEMBERS.length,
+    );
+
+    const card = within(list)
+      .getByRole("heading", { name: "GoGoPass member mali_srisuk_7" })
+      .closest("li") as HTMLElement;
+    const joined = formatDateTimeParts(FIXTURE_GOGOPASS_MEMBERS[0]!.joinedAt);
+    // The status pill sits in the card's head, the action in its group.
+    expect(
+      within(card).getByRole("heading", {
+        name: "GoGoPass member mali_srisuk_7",
+      }).parentElement?.textContent,
+    ).toContain("Grace period");
+    expect(within(card).getByText("Grace period")).toBeInTheDocument();
+    expect(within(card).getByText("Google Play")).toBeInTheDocument();
+    expect(within(card).getByText(joined.date)).toBeInTheDocument();
+    expect(
+      within(
+        within(card).getByRole("group", {
+          name: "Actions for GoGoPass member mali_srisuk_7",
+        }),
+      ).getByRole("button", { name: "View mali_srisuk_7" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the member's panel from the card's View", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "View mali_srisuk_7" }),
+    );
+    await waitFor(() => expect(api.getGoGoPassMember).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await membersTable()).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Members" })).toBeNull();
   });
 });

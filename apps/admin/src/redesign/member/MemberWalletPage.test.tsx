@@ -14,6 +14,10 @@ import MemberWalletPage from "./MemberWalletPage";
 import { memberLinks } from "./memberLinks";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
 
 const api = vi.hoisted(() => ({
   getMissingOrders: vi.fn(),
@@ -237,5 +241,68 @@ describe("MemberWalletPage as board 4A draws it (owner, 25 Oct 2026)", () => {
     const log = await screen.findByRole("table", { name: "Freeze log" });
     expect(within(log).getByText("ploy.k · Approver")).toBeTruthy();
     expect(screen.getByText("1 change")).toBeTruthy();
+  });
+});
+
+describe("MemberWalletPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("claims > the card keeps Submit to partner and Open", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", {
+      name: "Missing conversion claims",
+    });
+    expect(
+      screen.queryByRole("table", { name: "Missing conversion claims" }),
+    ).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.click(
+      within(list).getByRole("button", { name: "Submit to partner" }),
+    );
+    await waitFor(() =>
+      expect(api.putMissingOrderSubmit).toHaveBeenCalledWith("c1"),
+    );
+    expect(
+      within(list).getByRole("link", { name: "Open" }).getAttribute("href"),
+    ).toBe("/missing-orders?claim=c2");
+    expect(within(list).getByText("Waiting for the partner")).toBeTruthy();
+  });
+
+  it("all conversions > a card per conversion, filtered by Status as the table is", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "All conversions" });
+    expect(screen.queryByRole("table", { name: "All conversions" })).toBeNull();
+    await waitFor(() => expect(list.textContent).toContain("48577"));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.change(
+      within(
+        screen.getByRole("search", { name: "Search all conversions" }),
+      ).getByLabelText("Status"),
+      { target: { value: "Pending" } },
+    );
+    expect(list.textContent).not.toContain("48577");
+    expect(list.textContent).toContain("48512");
+  });
+
+  it("freeze log > a card per change with who made it", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Freeze log" });
+    expect(screen.queryByRole("table", { name: "Freeze log" })).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).getByText("ploy.k · Approver")).toBeTruthy();
+  });
+
+  it("keeps the tables from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Freeze log" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Freeze log" })).toBeNull();
   });
 });

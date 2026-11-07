@@ -198,6 +198,12 @@ export default function MemberReferralReceipt({
             rowKey={(line) => line.conversion_id}
             density="compact"
             minWidth={680}
+            stacked={{
+              title: (line) =>
+                `Conversion ${line.conversion_id || "with no ID"}`,
+              status: "status",
+              facts: ["received", "percent", "bonus", "paid"],
+            }}
           />
           <p className="text-ggc-body text-ggc-ink m-0 flex flex-wrap justify-end gap-x-4 tabular-nums">
             <span className="text-ggc-ink-muted mr-auto">

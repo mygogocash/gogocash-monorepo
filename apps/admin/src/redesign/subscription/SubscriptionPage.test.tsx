@@ -103,6 +103,11 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+
 import SubscriptionPage from "./SubscriptionPage";
 
 function renderPage() {
@@ -1852,5 +1857,55 @@ describe("SubscriptionPage: a row whose member account is gone (#5286)", () => {
     expect(
       within(row).queryByRole("button", { name: /Copy user ID/ }),
     ).toBeNull();
+  });
+});
+
+describe("SubscriptionPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per subscription with plan, date, status and View, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "Subscriptions" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(
+      FIXTURE_SUBSCRIPTIONS.length,
+    );
+
+    const card = within(list)
+      .getByRole("heading", { name: "Subscription of nattaya.s" })
+      .closest("li") as HTMLElement;
+    expect(within(card).getByText("Yearly plan")).toBeTruthy();
+    expect(within(card).getByText("02/03/2026")).toBeTruthy();
+    expect(within(card).getByText("Active")).toBeTruthy();
+    expect(within(card).getByText("Not available")).toBeTruthy();
+    // View is the card's primary action, in its action group.
+    expect(
+      within(
+        within(card).getByRole("group", {
+          name: "Actions for Subscription of nattaya.s",
+        }),
+      ).getByRole("button", { name: "View nattaya.s" }),
+    ).toBeTruthy();
+  });
+
+  it("opens the subscriber's panel from the card's View", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View nattaya.s" }),
+    );
+    expect(screen.getByRole("dialog", { name: "nattaya.s" })).toBeTruthy();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect((await tableRows()).length).toBe(FIXTURE_SUBSCRIPTIONS.length);
+    expect(screen.queryByRole("list", { name: "Subscriptions" })).toBeNull();
   });
 });
