@@ -234,8 +234,13 @@ describe("admin frame > the open page", () => {
       (el?.className ?? "").split(/\s+/);
     const main = container.querySelector("main");
     expect(classes(main)).toContain("flex-[999_1_560px]");
-    // The desktop pane leads the row; the tablet rail sits between (#5707).
-    const pane = container.firstElementChild?.firstElementChild ?? null;
+    // The desktop pane leads the row, after Skip to content, which takes no
+    // width (#5705 S6); the tablet rail sits between (#5707).
+    const [skip, pane] = Array.from(
+      container.firstElementChild?.children ?? [],
+    );
+    expect(skip?.textContent).toBe("Skip to content");
+    expect(classes(skip)).toContain("sr-only");
     expect(classes(pane)).toEqual(
       expect.arrayContaining(["lg:flex", "flex-[1_1_304px]"]),
     );
@@ -1066,8 +1071,10 @@ describe("admin frame > the phone dock (#5707)", () => {
       act(() => box.focus());
       act(() => viewport.resizeTo(460));
       expect(nav.hidden).toBe(true);
-      // Out of the accessibility tree too: only the tablet rail is left.
+      // Out of the accessibility tree too: only the desktop and tablet rails
+      // are left (#5705 S6 made the desktop rail a "Sections" landmark).
       expect(screen.getAllByRole("navigation", { name: "Sections" })).toEqual([
+        pane().getByRole("navigation", { name: "Sections" }),
         screen.getByTestId("frame-rail"),
       ]);
       // The frame's foot and the window's root keep the dock's space.
@@ -1180,5 +1187,166 @@ describe("admin frame > the browser bar (#5705)", () => {
 
     frame.unmount();
     expect(probe.container.textContent).toBe("no frame");
+  });
+});
+
+describe("admin frame > keyboard and screen-reader paths (#5705 S6)", () => {
+  /** The frame's root, which holds the rails, the page and the dock. */
+  const frameRoot = (container: HTMLElement) =>
+    container.firstElementChild as HTMLElement;
+
+  it('given a desktop width > then the rail sits inside <nav aria-label="Sections">: the home link, every section and the collapse button are in it, and the section menu is beside it, not in it', () => {
+    renderFrame();
+    const rail = pane().getByRole("navigation", { name: "Sections" });
+    expect(
+      within(rail).getByRole("link", { name: "GoGoCash admin home" }),
+    ).toBeTruthy();
+    const sections = within(rail)
+      .getAllByRole("button")
+      .filter((button) => button.hasAttribute("aria-pressed"))
+      .map((button) => button.getAttribute("aria-label"));
+    expect(sections).toHaveLength(11);
+    expect(
+      within(rail).getByRole("button", { name: "Collapse menu" }),
+    ).toBeTruthy();
+    const menu = pane().getByRole("navigation", { name: "Money pages" });
+    expect(rail.contains(menu)).toBe(false);
+    // Every frame part a section is picked in is a "Sections" landmark: the
+    // desktop rail, the tablet rail and the phone dock, one shown per width.
+    expect(screen.getAllByRole("navigation", { name: "Sections" })).toEqual([
+      rail,
+      screen.getByTestId("frame-rail"),
+      screen.getByTestId("frame-dock"),
+    ]);
+  });
+
+  it("given the frame > then the first Tab stop is Skip to content, drawn only while it has focus and under the mock banner's inset, and it points at the page's main", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    await user.tab();
+    const skip = screen.getByRole("link", { name: "Skip to content" });
+    expect(document.activeElement).toBe(skip);
+    const main = container.querySelector("main") as HTMLElement;
+    expect(main.id).not.toBe("");
+    expect(skip.getAttribute("href")).toBe(`#${main.id}`);
+    expect(classesOf(skip)).toEqual(
+      expect.arrayContaining([
+        "sr-only",
+        "focus:not-sr-only",
+        "focus:fixed",
+        "focus:top-[calc(var(--app-top-inset,0px)+0.5rem)]",
+        "focus:h-9",
+      ]),
+    );
+  });
+
+  it("given Skip to content pressed from the keyboard > then focus moves to main, the next Tab lands on the first control inside it, and main takes no tab stop once focus leaves it", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    const main = container.querySelector("main") as HTMLElement;
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(main);
+    // The address keeps no #fragment: the move is focus, not a jump.
+    expect(window.location.hash).toBe("");
+
+    await user.tab();
+    expect(document.activeElement).not.toBe(main);
+    expect(main.contains(document.activeElement)).toBe(true);
+    expect(main.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("given Skip to content clicked > then focus moves to main as well", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    await user.click(screen.getByRole("link", { name: "Skip to content" }));
+    expect(document.activeElement).toBe(container.querySelector("main"));
+  });
+
+  it("given a sheet open from the dock > then the frame behind it (skip link, rails, page and dock) is inert and the sheet is not; Escape lifts it and focus returns to the dock button", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    const root = frameRoot(container);
+    expect(root.hasAttribute("inert")).toBe(false);
+
+    const money = dock().getByRole("button", { name: "Money" });
+    money.focus();
+    await user.keyboard("{Enter}");
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    expect(root.hasAttribute("inert")).toBe(true);
+    expect(sheet.closest("[inert]")).toBeNull();
+    for (const part of [
+      screen.getByRole("link", { name: "Skip to content" }),
+      pane().getByRole("navigation", { name: "Sections" }),
+      screen.getByTestId("frame-rail"),
+      container.querySelector("main"),
+      screen.getByTestId("frame-dock"),
+    ]) {
+      expect(part?.closest("[inert]")).toBe(root);
+    }
+
+    await user.keyboard("{Escape}");
+    expect(root.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(money);
+  });
+
+  it("given a link in an open sheet followed from the keyboard > then the frame is no longer inert and focus is on its main", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    const money = dock().getByRole("button", { name: "Money" });
+    money.focus();
+    await user.keyboard("{Enter}");
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    within(sheet).getByRole("link", { name: "Transactions" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(frameRoot(container).hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(container.querySelector("main"));
+  });
+
+  it("given an open sheet whose section the admin loses (a role change) > then the sheet goes and the frame is not left inert", async () => {
+    const user = userEvent.setup();
+    const { container, rerender } = renderFrame();
+    await user.click(dock().getByRole("button", { name: "Brands" }));
+    expect(screen.getByRole("dialog", { name: "Brands" })).toBeTruthy();
+    expect(frameRoot(container).hasAttribute("inert")).toBe(true);
+
+    // The four-section role above: no Brands anywhere in the frame.
+    permissions.can = (p) => p === "dashboard:view" || p === "inbox:view";
+    rerender(
+      <AdminFrame>
+        <p>Page body</p>
+      </AdminFrame>,
+    );
+    expect(screen.queryByRole("button", { name: "Brands" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(frameRoot(container).hasAttribute("inert")).toBe(false);
+  });
+
+  it("given a sheet open from the tablet rail > then Tab and Shift+Tab never leave it, never reaching the skip link, a rail or the page behind; Escape returns focus to the rail button", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    const root = frameRoot(container);
+    const brands = tabletRail().getByRole("button", { name: "Brands" });
+    brands.focus();
+    await user.keyboard("{Enter}");
+    const sheet = screen.getByRole("dialog", { name: "Brands" });
+    expect(root.hasAttribute("inert")).toBe(true);
+
+    const stops = within(sheet).getAllByRole("link").length + 1; // + Close
+    for (let i = 0; i < stops * 2 + 1; i += 1) {
+      await user.tab();
+      expect(sheet.contains(document.activeElement)).toBe(true);
+      expect(root.contains(document.activeElement)).toBe(false);
+    }
+    for (let i = 0; i < stops * 2 + 1; i += 1) {
+      await user.tab({ shift: true });
+      expect(sheet.contains(document.activeElement)).toBe(true);
+      expect(root.contains(document.activeElement)).toBe(false);
+    }
+
+    await user.keyboard("{Escape}");
+    expect(root.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(brands);
   });
 });

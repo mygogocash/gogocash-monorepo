@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Tab order in a mock-admin browser check: drop `next dev`'s portal first
+- Lesson: Before asserting the first Tab stop in Playwright against `next dev`, remove `<nextjs-portal>` (the dev tools button) from the page; and give a `sr-only` skip link its `border` only under `focus:`.
+- Why: The dev portal takes the first Tab stop (a built admin has none), so a skip-link check reads "nextjs-portal"; a plain `border` beats `sr-only`'s `border-width: 0` and makes the hidden link 2px, which the width harness counts as a visible control.
+- Source: card #5705 (S6 frame accessibility)
+
 ### 2026-11-07 — Test a stacked card's parts by where they sit, not by their text
 - Lesson: In a page test below 768px, read each card part through `stackedCard()` (`redesign/testing/stackedCard.ts`): the whole heading, `status()` in the head, `actions()` in the "Actions for" group and `fact()` on the face. Never `card.textContent` or `getByText`.
 - Why: Under happy-dom a closed `<details>` hides nothing, so a pill or a button moved under More details still matches text and `fireEvent.click`; 17 of 17 page-config mutants on PR #5758 stayed green that way.
