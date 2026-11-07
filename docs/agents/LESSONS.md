@@ -119,6 +119,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Review round 1 of the phone sheet (#5777) had a walk mutant (dock, rail and Skip link left live in the real frame) and a bubble-phase mutant (no opener after a Safari tap in a real browser) both survive the sheet tests.
 - Source: card #5707 (S10, review round 1 M1)
 
+### 2026-11-07 — Test a shared hold count in every closing order, layout and resize cycle
+- Lesson: A kit part that several instances share through a count (here, sheets holding the list `inert`) needs a test for each way the count can go wrong, not one happy path: the first holder closing first, two instances in two containers, a resize that lets go and takes hold again before one closes, and focus already inside when it takes hold. And when a page turns "two panels open at once" into "one at a time", keep what the closed panel held (draft and answer) until it opens again, or the change throws typed work away.
+- Why: Round 2 of #5777 found four guards in the sheet's hold that no test reached; one of them moved focus out of a field being typed in on every panel when a window narrowed past 768px. The same round found Admin users' Change countries wiping a typed invite.
+- Source: card #5707 (S10, review round 2 M1, L4)
+
 ### 2026-11-07 — A refusal of a resent key settles the earlier send only if it answers after the key lookup
 - Lesson: When a keyed write is sent again after a send that got no answer, free the key and its "sent with no answer" mark only on a refusal the server answers after it looked the key up (here a 404, a 409 or a coded 403). Keep both on any refusal that can answer before the lookup (the switch, the role, the body, its size), and say the first send may still have gone through, inside the `role="alert"` box that takes focus (a sibling `Notice` has no role and is never read out). A coded "it went through, result withheld" answer is drawn like the success page, with the members' cached reads dropped.
 - Why: After #5694 the merge page read the switch-off 403 on Try again as "nothing moved" and dropped the mark, though the first send may have merged; and the coded replay 403 left the pre-merge "After the merge" box, Merge accounts and stale wallet reads on screen.

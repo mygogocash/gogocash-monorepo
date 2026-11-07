@@ -32,6 +32,24 @@ const DRAWS_AT_THE_BODY: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The admin layout, which mounts some redesign parts beside the frame's root,
+ * so at the body too (Create brand's carried toast).
+ */
+const ADMIN_LAYOUT = join(SRC, "app/(admin)/layout.tsx");
+
+/** The `z-*` layers of the class strings that hold `fixed`, any variant. */
+function fixedLayers(source: string): number[] {
+  return [...source.matchAll(/(["'`])((?:(?!\1)[^\\]|\\.)*)\1/g)]
+    .map((match) => match[2].split(/\s+/))
+    .filter((names) => names.some((name) => /^(?:[a-z-]+:)*fixed$/.test(name)))
+    .flatMap((names) =>
+      names.map((name) => /^(?:[a-z-]+:)*z-(\d+)$/.exec(name)?.[1]),
+    )
+    .filter((z): z is string => z !== undefined)
+    .map(Number);
+}
+
+/**
  * Each page or kit file under `src/redesign` that writes `aria-modal` itself,
  * and why. Any other modal is the kit Dialog, or ConfirmDialog in it.
  */
@@ -340,6 +358,45 @@ describe("only the kit draws at the body (#5210)", () => {
     for (const reason of Object.values(DRAWS_AT_THE_BODY)) {
       expect(reason.split(" ").length).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  it("given each part drawn at the body, listed here or mounted beside the frame by the admin layout > then it draws over the side panel's phone sheet, which leaves it live: under the sheet it would take Tab while hidden (#5707 review round 2 L3)", () => {
+    const layersIn = (file: string) =>
+      fixedLayers(readFileSync(join(REDESIGN, file), "utf8"));
+    const [sheet] = layersIn("ui/DetailPanelDock.tsx");
+    expect(sheet).toBe(45);
+    const besideFrame = [
+      ...readFileSync(ADMIN_LAYOUT, "utf8").matchAll(
+        /from "@\/redesign\/([^"]+)"/g,
+      ),
+    ]
+      .map((match) => `${match[1]}.tsx`)
+      .filter((file) => file !== "frame/AdminFrame.tsx");
+    expect(besideFrame).toContain("create-brand/CarriedToast.tsx");
+    const parts = [
+      // The dock holds the sheet itself.
+      ...Object.keys(DRAWS_AT_THE_BODY).filter(
+        (file) => file !== "ui/DetailPanelDock.tsx",
+      ),
+      ...besideFrame,
+    ];
+
+    const under = parts.flatMap((file) => {
+      const layers = layersIn(file);
+      // A fixed part with no z-index stacks under the sheet as well.
+      if (layers.length === 0) return [`${file}: no z-index`];
+      return layers.filter((z) => z <= sheet).map((z) => `${file}: z-${z}`);
+    });
+
+    expect(under).toEqual([]);
+  });
+
+  it("given the layer scan > then it reads the z-index of fixed class strings only, with or without a variant", () => {
+    expect(
+      fixedLayers(
+        'const a = "max-md:fixed max-md:z-45"; const b = `fixed inset-0 z-50 ${x}`; const c = "sticky z-30"; const d = "relative z-10";',
+      ),
+    ).toEqual([45, 50]);
   });
 });
 

@@ -126,7 +126,7 @@ describe("DetailPanelDock", () => {
     expect(classes.filter((name) => name.startsWith("max-md:"))).toEqual([]);
   });
 
-  it("given a page of its own at phone width > when its panel opens > then it is the side panel it was before the sheet: the close icon, no Back, not modal, and nothing around it inert (review L3)", async () => {
+  it("given a page of its own at phone width > when its panel opens > then it is the side panel it was before the sheet: 440px wide, the close icon, no Back, not modal, and nothing around it inert (review L3, round 2 L2)", async () => {
     stubViewportWidth(PHONE_WIDTH);
     const user = userEvent.setup();
     function Page() {
@@ -161,6 +161,16 @@ describe("DetailPanelDock", () => {
     expect(panel).not.toHaveAttribute("aria-modal");
     expect(within(panel).queryByRole("button", { name: /^Back/ })).toBeNull();
     expect(document.querySelector("[inert]")).toBeNull();
+    // Its width is the 440px it was at every width, capped at the column:
+    // not the window-wide sheet's below 768px, nor its home-bar padding, so
+    // a window 440 to 767px wide still shows the list beside it (review
+    // round 2 L2).
+    const classes = panel.className.split(/\s+/);
+    expect(classes.filter((c) => /(^|:)(min-|max-)?w-/.test(c))).toEqual([
+      "w-[440px]",
+      "max-w-full",
+    ]);
+    expect(classes.filter((c) => c.startsWith("max-md:"))).toEqual([]);
     await user.click(
       within(panel).getByRole("button", { name: "Close claim" }),
     );

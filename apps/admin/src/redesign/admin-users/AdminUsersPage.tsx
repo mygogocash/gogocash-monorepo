@@ -163,6 +163,18 @@ export default function AdminUsersPage() {
   );
   const [countriesError, setCountriesError] = useState<string | null>(null);
 
+  // What one panel held when the other panel closed it (one panel at a time,
+  // #5707 S10 review L1). It comes back when that panel opens again, as it
+  // did when the second panel opened over the first (review round 2 L4). The
+  // panel's own close, a sent invite, a saved change or another admin's
+  // Change countries drops it.
+  const [inviteKept, setInviteKept] = useState(false);
+  const [keptCountries, setKeptCountries] = useState<{
+    userId: string;
+    draft: CountriesDraft;
+    error: string | null;
+  } | null>(null);
+
   const [moreFor, setMoreFor] = useState<MoreTarget | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
 
@@ -450,16 +462,28 @@ export default function AdminUsersPage() {
   // live beside an open panel, and two open panels would both be phone sheets
   // after a turn to portrait. A panel whose write runs cannot close, so the
   // other panel's opener is off until its answer is in (`disabled` below).
+  // The panel closed this way keeps what was typed (`inviteKept`,
+  // `keptCountries`, review round 2 L4).
   const openInvite = () => {
+    if (countriesUser && countriesDraft) {
+      setKeptCountries({
+        userId: countriesUser._id,
+        draft: countriesDraft,
+        error: countriesError,
+      });
+    }
     setCountriesUser(null);
     setCountriesDraft(null);
-    setInviteDraft(
-      emptyInviteDraft(
-        scope.kind === "region" ? "country" : "hq",
-        countrySet === "all" ? ["TH"] : [...countrySet],
-      ),
-    );
-    setInviteError(null);
+    if (!inviteKept) {
+      setInviteDraft(
+        emptyInviteDraft(
+          scope.kind === "region" ? "country" : "hq",
+          countrySet === "all" ? ["TH"] : [...countrySet],
+        ),
+      );
+      setInviteError(null);
+    }
+    setInviteKept(false);
     setInviteOpen(true);
   };
 
@@ -524,10 +548,13 @@ export default function AdminUsersPage() {
 
   const openCountries = (user: DataAdminUsers) => {
     setMoreFor(null);
+    if (inviteOpen) setInviteKept(true);
     setInviteOpen(false);
+    const kept = keptCountries?.userId === user._id ? keptCountries : null;
+    setKeptCountries(null);
     setCountriesUser(user);
-    setCountriesDraft(countriesDraftFromUser(user));
-    setCountriesError(null);
+    setCountriesDraft(kept?.draft ?? countriesDraftFromUser(user));
+    setCountriesError(kept?.error ?? null);
   };
 
   const openReset = (user: DataAdminUsers) => {

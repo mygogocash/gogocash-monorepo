@@ -108,7 +108,10 @@ describe("the dock's space at the bottom (#5707)", () => {
     const [dialog] = zOf("ui/Dialog.tsx", "fixed");
     expect(sheet).toBeGreaterThan(dock);
     expect(sheet).toBeGreaterThan(topBar);
-    // A ConfirmDialog the panel opens still draws over the sheet.
+    // A ConfirmDialog the panel opens still draws over the sheet. Every other
+    // part drawn at the body does too: src/lib/redesignPortalsGate.test.ts
+    // checks each one it lists, and Create brand's carried toast (review
+    // round 2 L3).
     expect(sheet).toBeLessThan(dialog);
     // It covers the window to its foot: no bottom offset to clear the dock.
     expect(

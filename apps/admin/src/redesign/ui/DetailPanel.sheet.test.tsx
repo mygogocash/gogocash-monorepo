@@ -16,6 +16,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PHONE_WIDTH, stubViewportWidth } from "../testing/narrowViewport";
@@ -128,6 +129,7 @@ function FramedList({
               footer={<button type="button">Approve</button>}
             >
               <button type="button">Add note</button>
+              <textarea aria-label="Note" />
             </DetailPanel>
           </DetailPanelDock>
         </DetailPanelLayer>
@@ -405,6 +407,52 @@ describe("DetailPanel below 768px: a full-screen sheet (#5707 S10)", () => {
     expect(row).toHaveFocus();
   });
 
+  it("given a panel open on the server's render at phone width (a deep link) > then it is drawn as the side panel, so the first paint matches the server and the sheet takes over only once the page runs", () => {
+    stubViewportWidth(PHONE_WIDTH);
+
+    const html = renderToString(
+      <DetailPanel
+        open
+        title={TITLES.a}
+        closeLabel="Close claim"
+        onClose={() => {}}
+      >
+        <button type="button">Add note</button>
+      </DetailPanel>,
+    );
+
+    expect(html).toContain('aria-label="Close claim"');
+    expect(html).not.toContain(BACK);
+    expect(html).not.toContain("data-panel-sheet");
+    expect(html).not.toContain("aria-modal");
+  });
+
+  it("given the panel open from 768px and the admin typing in a field of it > when the window narrows past 768px (an iPad mini turned to portrait, a split view) and widens again > then focus stays in that field both ways, with what was typed (review round 2 M1)", async () => {
+    const viewport = stubViewportWidth(1024);
+    const user = userEvent.setup();
+    render(<FramedList />);
+    await user.click(screen.getByRole("button", { name: "Review Shopee" }));
+    const note = screen.getByRole("textbox", { name: "Note" });
+    await user.click(note);
+    await user.keyboard("Paid twice");
+
+    act(() => viewport.resize(744));
+
+    // The sheet took hold…
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
+    expect(screen.getByTestId("list").closest("[inert]")).not.toBeNull();
+    // …and left focus in the field: focus already inside is not moved.
+    expect(note).toHaveFocus();
+    await user.keyboard(" on 12/10");
+    expect(note).toHaveValue("Paid twice on 12/10");
+
+    act(() => viewport.resize(1024));
+
+    expect(document.querySelector("[inert]")).toBeNull();
+    expect(note).toHaveFocus();
+    expect(note).toHaveValue("Paid twice on 12/10");
+  });
+
   it("given focus on Back > when the window widens past 768px and Back goes > then focus moves into the panel, never to the page's body (review L2)", async () => {
     const viewport = stubViewportWidth(PHONE_WIDTH);
     const user = userEvent.setup();
@@ -500,4 +548,135 @@ describe("DetailPanel sheets: two open at once never lock a phone out (review L1
     expect(document.querySelector("[inert]")).toBeNull();
     expect(openInvite).toHaveFocus();
   });
+
+  it("given two sheets > when the one that took hold first closes first > then the list stays inert under the other until it closes too (review round 2 M1)", async () => {
+    const viewport = stubViewportWidth(1024);
+    const user = userEvent.setup();
+    render(<TwoPanels />);
+    await user.click(screen.getByRole("button", { name: "Invite an admin" }));
+    await user.click(screen.getByRole("button", { name: "Change countries" }));
+    // Both take hold in one commit, in the page's order: Invite first.
+    act(() => viewport.resize(PHONE_WIDTH));
+    const countries = screen.getByRole("dialog", { name: "Countries" });
+
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Invite" })).getByRole(
+        "button",
+        { name: BACK },
+      ),
+    );
+
+    expect(screen.queryByRole("dialog", { name: "Invite" })).toBeNull();
+    expect(screen.getByTestId("list").closest("[inert]")).not.toBeNull();
+    expect(screen.getByTestId("dock").closest("[inert]")).not.toBeNull();
+    expect(countries.closest("[inert]")).toBeNull();
+    expect(liveControlsBehind(countries)).toEqual([]);
+
+    await user.click(within(countries).getByRole("button", { name: BACK }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector("[inert]")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("given two sheets > when the window narrows, widens and narrows again, then one closes > then the list stays inert under the other: an old let-go never counts twice (review round 2 M1)", async () => {
+    const viewport = stubViewportWidth(1024);
+    const user = userEvent.setup();
+    render(<TwoPanels />);
+    await user.click(screen.getByRole("button", { name: "Invite an admin" }));
+    await user.click(screen.getByRole("button", { name: "Change countries" }));
+
+    act(() => viewport.resize(PHONE_WIDTH));
+    act(() => viewport.resize(1024));
+    expect(document.querySelector("[inert]")).toBeNull();
+    act(() => viewport.resize(PHONE_WIDTH));
+    expect(screen.getByTestId("list").closest("[inert]")).not.toBeNull();
+
+    const invite = screen.getByRole("dialog", { name: "Invite" });
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Countries" })).getByRole(
+        "button",
+        { name: BACK },
+      ),
+    );
+
+    expect(screen.getByTestId("list").closest("[inert]")).not.toBeNull();
+    expect(screen.getByTestId("dock").closest("[inert]")).not.toBeNull();
+    expect(liveControlsBehind(invite)).toEqual([]);
+
+    await user.click(within(invite).getByRole("button", { name: BACK }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector("[inert]")).toBeNull();
+  });
+
+  it("given two panels in two docks of one page > when the window narrows past 768px > then neither makes the other inert, both Backs work, and the list is inert until both close (review round 2 M1)", async () => {
+    const viewport = stubViewportWidth(1024);
+    const user = userEvent.setup();
+    render(<TwoDocks />);
+    await user.click(screen.getByRole("button", { name: "Invite an admin" }));
+    await user.click(screen.getByRole("button", { name: "Change countries" }));
+
+    act(() => viewport.resize(PHONE_WIDTH));
+
+    const invite = screen.getByRole("dialog", { name: "Invite" });
+    const countries = screen.getByRole("dialog", { name: "Countries" });
+    for (const sheet of [invite, countries]) {
+      expect(sheet).toHaveAttribute("aria-modal", "true");
+      expect(sheet.closest("[inert]")).toBeNull();
+      expect(
+        within(sheet).getByRole("button", { name: BACK }).closest("[inert]"),
+      ).toBeNull();
+    }
+    expect(screen.getByTestId("list").closest("[inert]")).not.toBeNull();
+    expect(screen.getByTestId("dock").closest("[inert]")).not.toBeNull();
+
+    await user.click(within(countries).getByRole("button", { name: BACK }));
+
+    expect(screen.getByTestId("list").closest("[inert]")).not.toBeNull();
+    expect(invite.contains(document.activeElement)).toBe(true);
+
+    await user.click(within(invite).getByRole("button", { name: BACK }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector("[inert]")).toBeNull();
+  });
 });
+
+/**
+ * Two panels, each in its own DetailPanelDock: the kit lets a page do this,
+ * so a sheet must find another sheet inside a dock beside its own.
+ */
+function TwoDocks() {
+  const [a, setA] = useState(false);
+  const [b, setB] = useState(false);
+  return (
+    <>
+      <main>
+        <DetailPanelLayer>
+          <div data-testid="list">
+            <button type="button" onClick={() => setA(true)}>
+              Invite an admin
+            </button>
+            <button type="button" onClick={() => setB(true)}>
+              Change countries
+            </button>
+          </div>
+          <DetailPanelDock>
+            <DetailPanel open={a} title="Invite" onClose={() => setA(false)}>
+              <button type="button">Send invite</button>
+            </DetailPanel>
+          </DetailPanelDock>
+          <DetailPanelDock>
+            <DetailPanel open={b} title="Countries" onClose={() => setB(false)}>
+              <button type="button">Save countries</button>
+            </DetailPanel>
+          </DetailPanelDock>
+        </DetailPanelLayer>
+      </main>
+      <nav data-testid="dock">
+        <button type="button">More</button>
+      </nav>
+    </>
+  );
+}

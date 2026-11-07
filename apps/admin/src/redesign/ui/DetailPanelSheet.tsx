@@ -34,6 +34,14 @@ export function NoPanelSheet({ children }: { children: ReactNode }) {
 }
 
 /**
+ * False inside NoPanelSheet: the panel keeps its 440px side-panel box at
+ * every width there, as it was before the sheet (#5707 review round 2 L2).
+ */
+export function usePanelSheetAllowed(): boolean {
+  return useContext(SheetAllowed);
+}
+
+/**
  * Marks an open panel drawn as the sheet. DetailPanel sets it as it renders
  * (`data-panel-sheet`), so every sheet open in one commit carries it before
  * any of them takes hold.
@@ -136,7 +144,7 @@ export function usePanelSheet(
   panelRef: RefObject<HTMLElement | null>,
   open: boolean,
 ): boolean {
-  const allowed = useContext(SheetAllowed);
+  const allowed = usePanelSheetAllowed();
   const sheetWidth = useSyncExternalStore(
     subscribe,
     isSheetWidth,

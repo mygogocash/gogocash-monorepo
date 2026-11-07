@@ -2328,4 +2328,193 @@ describe("AdminUsersPage opens one side panel at a time (#5707 S10 review L1)", 
     });
     expect(invite).toBeEnabled();
   });
+
+  // Before one-at-a-time, the second panel opened over the first and the
+  // first kept what was typed underneath (review round 2 L4).
+  it("T62 an invite typed, then Change countries: Invite opens again with the email, role and countries as typed, and sends them", async () => {
+    api.inviteAdminUser.mockResolvedValue({ message: "ok" });
+    const user = userEvent.setup();
+    renderPage();
+    let panel = await openInvitePanel(user);
+    await user.type(
+      within(panel).getByLabelText("Email"),
+      "new.person@gogocash.co",
+    );
+    await user.selectOptions(within(panel).getByLabelText("Role"), "viewer");
+    await user.selectOptions(
+      within(panel).getByLabelText("Which countries they see"),
+      "country",
+    );
+
+    await openCountriesPanel(user, "mali.t");
+    expect(
+      screen.queryByRole("dialog", { name: "Invite an admin" }),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Invite an admin" }));
+
+    panel = screen.getByRole("dialog", { name: "Invite an admin" });
+    expect(within(panel).getByLabelText("Email")).toHaveValue(
+      "new.person@gogocash.co",
+    );
+    expect(within(panel).getByLabelText("Role")).toHaveValue("viewer");
+    expect(
+      within(panel).getByLabelText("Which countries they see"),
+    ).toHaveValue("country");
+
+    await user.click(
+      within(panel).getByRole("button", { name: "Send invite" }),
+    );
+    await waitFor(() => {
+      expect(api.inviteAdminUser).toHaveBeenCalledTimes(1);
+    });
+    expect(api.inviteAdminUser.mock.calls[0]?.slice(0, 2)).toEqual([
+      "new.person@gogocash.co",
+      "viewer",
+    ]);
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Invite an admin" }),
+      ).toBeNull();
+    });
+
+    // A sent invite is done with: the next one starts empty.
+    panel = await openInvitePanel(user);
+    expect(within(panel).getByLabelText("Email")).toHaveValue("");
+    expect(within(panel).getByLabelText("Role")).toHaveValue("editor");
+  });
+
+  it("T63 an invite typed, then closed with its own close: Invite opens again empty, even after a Change countries in between", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    let panel = await openInvitePanel(user);
+    await user.type(
+      within(panel).getByLabelText("Email"),
+      "new.person@gogocash.co",
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Close invite" }),
+    );
+    const countries = await openCountriesPanel(user, "mali.t");
+    await user.click(
+      within(countries).getByRole("button", { name: "Close countries" }),
+    );
+
+    panel = await openInvitePanel(user);
+
+    expect(within(panel).getByLabelText("Email")).toHaveValue("");
+  });
+
+  it("T64 countries changed, then Invite: Change countries opens again for that admin with the change, and saves it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    let panel = await openCountriesPanel(user, "mali.t");
+    await user.click(within(panel).getByRole("checkbox", { name: "Vietnam" }));
+
+    const invite = await openInvitePanel(user);
+    expect(
+      screen.queryByRole("dialog", { name: "Change what mali.t sees" }),
+    ).toBeNull();
+    await user.click(
+      within(invite).getByRole("button", { name: "Close invite" }),
+    );
+    panel = await openCountriesPanel(user, "mali.t");
+
+    expect(
+      within(panel).getByRole("checkbox", { name: "Vietnam" }),
+    ).toBeChecked();
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledWith("a2", {
+        role: "editor",
+        scope: { kind: "country", countryCodes: ["TH", "VN"] },
+      });
+    });
+  });
+
+  it("T65 a countries change is kept for its own admin only, and Close countries drops it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    let panel = await openCountriesPanel(user, "mali.t");
+    await user.click(within(panel).getByRole("checkbox", { name: "Vietnam" }));
+    let invite = await openInvitePanel(user);
+    await user.click(
+      within(invite).getByRole("button", { name: "Close invite" }),
+    );
+
+    // Another admin's row starts from what that admin sees.
+    panel = await openCountriesPanel(user, "krit.s");
+    expect(
+      within(panel).getByLabelText("Which countries they see"),
+    ).toHaveValue("hq");
+    await user.click(
+      within(panel).getByRole("button", { name: "Close countries" }),
+    );
+    panel = await openCountriesPanel(user, "mali.t");
+    expect(
+      within(panel).getByRole("checkbox", { name: "Vietnam" }),
+    ).not.toBeChecked();
+
+    // Its own close drops a change, whatever opens in between.
+    await user.click(within(panel).getByRole("checkbox", { name: "Vietnam" }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Close countries" }),
+    );
+    invite = await openInvitePanel(user);
+    await user.click(
+      within(invite).getByRole("button", { name: "Close invite" }),
+    );
+    panel = await openCountriesPanel(user, "mali.t");
+    expect(
+      within(panel).getByRole("checkbox", { name: "Vietnam" }),
+    ).not.toBeChecked();
+  });
+
+  it("T66 the answer a panel showed comes back with its draft: the invite's no-clear-answer note after Change countries, the countries refusal after Invite", async () => {
+    api.inviteAdminUser.mockRejectedValue(
+      apiRefusal(500, "Internal server error"),
+    );
+    api.updateAdminUser.mockRejectedValue(
+      apiRefusal(400, "A country scope requires at least one ISO-2 country"),
+    );
+    const note =
+      "The invite to new.person@gogocash.co may have been sent: no clear answer came back. Ask them whether it arrived before you send another.";
+    const refusal = "A country scope requires at least one ISO-2 country";
+    const user = userEvent.setup();
+    renderPage();
+    let invite = await openInvitePanel(user);
+    await user.type(
+      within(invite).getByLabelText("Email"),
+      "new.person@gogocash.co",
+    );
+    await user.click(
+      within(invite).getByRole("button", { name: "Send invite" }),
+    );
+    expect(await within(invite).findByRole("alert")).toHaveTextContent(note);
+
+    let countries = await openCountriesPanel(user, "mali.t");
+    await user.click(
+      within(countries).getByRole("checkbox", { name: "Thailand" }),
+    );
+    await user.click(
+      within(countries).getByRole("button", { name: "Save countries" }),
+    );
+    expect(await within(countries).findByRole("alert")).toHaveTextContent(
+      refusal,
+    );
+
+    invite = await openInvitePanel(user);
+    // The note stays, so the admin asks before sending the same invite again.
+    expect(within(invite).getByRole("alert")).toHaveTextContent(note);
+    expect(within(invite).getByLabelText("Email")).toHaveValue(
+      "new.person@gogocash.co",
+    );
+
+    countries = await openCountriesPanel(user, "mali.t");
+    expect(within(countries).getByRole("alert")).toHaveTextContent(refusal);
+    expect(
+      within(countries).getByRole("checkbox", { name: "Thailand" }),
+    ).not.toBeChecked();
+  });
 });
