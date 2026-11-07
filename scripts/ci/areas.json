@@ -213,7 +213,10 @@
         ".depot/workflows/images.yml",
         "docs/posthog-web-sourcemaps.md",
         "scripts/ops/tiktok-shop-1525*",
-        ".claude/skills/gogocash-card-delivery/**"
+        ".claude/skills/gogocash-card-delivery/**",
+        "perf-budgets.json",
+        "docs/frontend/perf-baseline.md",
+        "apps/app/scripts/precompress-web-assets.mjs"
       ],
       "localCommands": [
         {
@@ -238,7 +241,10 @@
         ".github/**",
         ".depot/**",
         "scripts/ci-workflows.test.mjs",
-        "scripts/ci/**"
+        "scripts/ci/**",
+        "docker-bake.hcl",
+        "apps/app/Dockerfile.web.depot",
+        "apps/app/Dockerfile.web.railway"
       ],
       "localCommands": [
         {
