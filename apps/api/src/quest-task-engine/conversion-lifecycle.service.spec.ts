@@ -908,6 +908,200 @@ describe('QuestConversionLifecycleService', () => {
     expect(mocks.transactions.assertReady).toHaveBeenCalled();
   });
 
+  /*
+   * #5185 (#5740 review L4): a caller that checked the row before asking
+   * for the write (the reviewed release) passes the condition the row must
+   * still meet. It is part of the write on both paths, so of two such
+   * writers only one matches; the other writes nothing, audits nothing and
+   * hears `precondition_failed`.
+   */
+  describe('#5185 onlyIfStoredMatches', () => {
+    const GUARD = {
+      conversion_status: 'quarantined',
+      hold_release: { $exists: false },
+    };
+    const member = new Types.ObjectId('68bf99fed9667685c1637607');
+    const held = (overrides: Record<string, unknown> = {}) =>
+      current({
+        conversion_status: 'quarantined',
+        user_id: member,
+        ...overrides,
+      });
+    const release = conversion({ conversion_status: 'approved' });
+    const releaseOptions = (audit: jest.Mock) => ({
+      adapter: 'admin' as const,
+      authoritative: true,
+      afterApplyInTransaction: audit,
+      allowNonTransactionalAudit: true,
+      onlyIfStoredMatches: GUARD,
+    });
+
+    describe('legacy path (production today)', () => {
+      it('the condition is a clause of the one conditional update', async () => {
+        const mocks = makeService(held());
+        mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+        const audit = jest.fn().mockResolvedValue(undefined);
+
+        await expect(
+          mocks.service.ingest(release, releaseOptions(audit)),
+        ).resolves.toEqual({ outcome: 'legacy_applied' });
+        expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { conversion_id: 9001, $and: [GUARD] },
+          expect.anything(),
+          { upsert: false, returnDocument: 'after' },
+        );
+        expect(audit).toHaveBeenCalledTimes(1);
+      });
+
+      it('another writer moved the row first: nothing is written, audited or sent to analytics', async () => {
+        const mocks = makeService(held());
+        mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+        mocks.conversionModel.findOneAndUpdate.mockResolvedValue(null);
+        const audit = jest.fn().mockResolvedValue(undefined);
+
+        await expect(
+          mocks.service.ingest(release, releaseOptions(audit)),
+        ).resolves.toEqual({ outcome: 'precondition_failed' });
+        expect(audit).not.toHaveBeenCalled();
+        expect(mocks.analytics.capture).not.toHaveBeenCalled();
+        expect(mocks.quarantineModel.updateOne).not.toHaveBeenCalled();
+      });
+
+      it('a row that is gone is never inserted by a conditional caller', async () => {
+        const mocks = makeService(null);
+        mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+        const audit = jest.fn().mockResolvedValue(undefined);
+
+        await expect(
+          mocks.service.ingest(release, releaseOptions(audit)),
+        ).resolves.toEqual({ outcome: 'precondition_failed' });
+        expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(audit).not.toHaveBeenCalled();
+      });
+
+      it('with a first-attribution backfill: a row that no longer meets the condition is precondition_failed, not an attribution conflict', async () => {
+        // No user_id stored, so the write also backfills it (`$exists: false`).
+        const mocks = makeService(held({ user_id: undefined }));
+        mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+        mocks.conversionModel.findOneAndUpdate.mockResolvedValue(null);
+        mocks.conversionModel.findOne
+          .mockResolvedValueOnce(held({ user_id: undefined }))
+          .mockResolvedValueOnce(null);
+        const audit = jest.fn().mockResolvedValue(undefined);
+
+        await expect(
+          mocks.service.ingest(release, releaseOptions(audit)),
+        ).resolves.toEqual({ outcome: 'precondition_failed' });
+        expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledWith(
+          {
+            conversion_id: 9001,
+            $and: [{ user_id: { $exists: false } }, GUARD],
+          },
+          expect.anything(),
+          { upsert: false, returnDocument: 'after' },
+        );
+        expect(mocks.conversionModel.findOne).toHaveBeenLastCalledWith(
+          { conversion_id: 9001, $and: [GUARD] },
+          { _id: 1 },
+        );
+        expect(mocks.quarantineModel.updateOne).not.toHaveBeenCalled();
+        expect(audit).not.toHaveBeenCalled();
+      });
+
+      it('with a first-attribution backfill: a row that still meets the condition keeps the attribution-conflict answer', async () => {
+        const mocks = makeService(held({ user_id: undefined }));
+        mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+        mocks.conversionModel.findOneAndUpdate.mockResolvedValue(null);
+        const audit = jest.fn().mockResolvedValue(undefined);
+
+        await expect(
+          mocks.service.ingest(release, releaseOptions(audit)),
+        ).resolves.toMatchObject({ outcome: 'quarantined' });
+        expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            $setOnInsert: expect.objectContaining({
+              reason: 'immutable_attribution_conflict',
+            }),
+          }),
+          { upsert: true },
+        );
+        expect(audit).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('task-v2 path', () => {
+      it('the condition is read in the transaction before any write; a row that no longer meets it is not written', async () => {
+        const mocks = makeService(held());
+        mocks.conversionModel.findOne
+          .mockResolvedValueOnce(held())
+          .mockResolvedValueOnce(null);
+        const audit = jest.fn().mockResolvedValue(undefined);
+
+        await expect(
+          mocks.service.ingest(release, releaseOptions(audit)),
+        ).resolves.toEqual({
+          outcome: 'precondition_failed',
+          high_water_version: 1,
+        });
+        expect(mocks.conversionModel.findOne).toHaveBeenNthCalledWith(
+          2,
+          { _id: conversionObjectId, $and: [GUARD] },
+          { _id: 1 },
+          { session: mocks.session },
+        );
+        expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(mocks.transitionModel.create).not.toHaveBeenCalled();
+        expect(mocks.outboxModel.create).not.toHaveBeenCalled();
+        expect(mocks.quarantineModel.updateOne).not.toHaveBeenCalled();
+        expect(mocks.analytics.capture).not.toHaveBeenCalled();
+        expect(audit).not.toHaveBeenCalled();
+      });
+
+      it('a row that is gone is never inserted by a conditional caller', async () => {
+        const mocks = makeService(null);
+        const audit = jest.fn().mockResolvedValue(undefined);
+
+        await expect(
+          mocks.service.ingest(release, releaseOptions(audit)),
+        ).resolves.toMatchObject({ outcome: 'precondition_failed' });
+        expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(mocks.transitionModel.create).not.toHaveBeenCalled();
+      });
+
+      it('a row that still meets it is written, and the condition is part of the compare-and-set too', async () => {
+        const mocks = makeService(held());
+        const audit = jest.fn().mockResolvedValue(undefined);
+
+        await expect(
+          mocks.service.ingest(release, releaseOptions(audit)),
+        ).resolves.toMatchObject({ outcome: 'applied' });
+        expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledWith(
+          {
+            _id: conversionObjectId,
+            lifecycle_transition_version: 1,
+            $and: [GUARD],
+          },
+          expect.anything(),
+          expect.objectContaining({ session: mocks.session }),
+        );
+        expect(audit).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('left out, the ingest writes as before: no condition in the write', async () => {
+      const mocks = makeService(held());
+      mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+      await mocks.service.ingest(release, { adapter: 'admin' });
+      expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { conversion_id: 9001 },
+        expect.anything(),
+        { upsert: false, returnDocument: 'after' },
+      );
+    });
+  });
+
   it('includes manual policy fields in the lifecycle payload hash', () => {
     const mocks = makeService();
     expect(mocks.service.payloadHash(conversion(manualAttribution))).not.toBe(

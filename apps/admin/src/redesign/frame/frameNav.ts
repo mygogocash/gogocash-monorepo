@@ -117,7 +117,7 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
             icon: "swap",
           },
           { label: "Transactions", path: "/transactions", icon: "receipt" },
-          { label: "Fee structure", path: "/fee", icon: "tag" },
+          { label: "Fee structure", path: "/fee", icon: "receipt" },
         ],
       },
     ],
