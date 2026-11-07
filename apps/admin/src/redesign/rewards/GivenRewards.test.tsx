@@ -54,6 +54,8 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import GivenRewards from "./GivenRewards";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -801,5 +803,61 @@ describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", (
     await waitFor(() =>
       expect(api.getRewardHistory.mock.calls.length).toBeGreaterThan(reads),
     );
+  });
+});
+
+describe("GivenRewards: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each reward is a card headed by its member and reference ID, with paid date, member, amount and reason as its facts, and Cancel in the action group of the scheduled one only, and no table", async () => {
+    stubPhoneWidth(390);
+    api.getRewardHistory.mockResolvedValue(listOf([ROW, PAYOUT]));
+    const { container } = renderList();
+    await screen.findByRole("list", { name: "Given rewards" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Given rewards")).toEqual([
+      "Reward to mina.k, conv_1",
+      `Reward to somchai.k, ${SCHEDULED_ID}`,
+    ]);
+    const given = cardParts(
+      cardNamed(container, "Given rewards", "Reward to mina.k, conv_1"),
+    );
+    // Under the list's h2 title.
+    expect(given.level).toBe(3);
+    expect(given.status).toBeNull();
+    expect(given.facts).toEqual(["Paid date", "Member", "Amount", "Reason"]);
+    expect(given.more).not.toContain("Reason");
+    // A reward already given has nothing to cancel: no action group.
+    expect(given.actions).toBeNull();
+    const scheduled = cardParts(
+      cardNamed(
+        container,
+        "Given rewards",
+        `Reward to somchai.k, ${SCHEDULED_ID}`,
+      ),
+    );
+    expect(scheduled.facts).toEqual([
+      "Paid date",
+      "Member",
+      "Amount",
+      "Reason",
+    ]);
+    expect(scheduled.action("Cancel the payout to somchai.k")).toBeTruthy();
+  });
+
+  it("at 390px > with nothing to cancel the card has no action and the list still draws", async () => {
+    stubPhoneWidth(390);
+    renderList();
+    const list = await screen.findByRole("list", { name: "Given rewards" });
+    expect(within(list).queryByRole("button", { name: /^Cancel/ })).toBeNull();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderList();
+    expect(
+      await screen.findByRole("table", { name: "Given rewards" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Given rewards" })).toBeNull();
   });
 });

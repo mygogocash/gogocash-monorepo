@@ -28,7 +28,11 @@ import type { ConversionQuery, ResponseConversion } from "@/types/api";
 import PageHeader from "../PageHeader";
 import { EMPTY_VALUE } from "../format";
 import Button, { ButtonLink } from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
@@ -105,6 +109,20 @@ function frameTypes(counts: AdminV2ConversionListCounts | null): SummaryType[] {
     };
   });
 }
+
+/**
+ * Below 768px a conversion is a card (#5707 S12): headed by its ID, with the
+ * shop, the member, the order and the commission, its status beside the
+ * heading and View as its action. When sits under More details. No h2 sits
+ * between the page's h1 and the list, so the cards are h2.
+ */
+const CONVERSION_STACKED: DataTableStacked<ConversionRow> = {
+  title: (row) => `Conversion ${row.conversion_id}`,
+  status: "status",
+  facts: ["shop", "member", "order", "commission"],
+  action: "action",
+  headingLevel: 2,
+};
 
 /**
  * Conversion lists (redesign tab 20, #4205). Behind
@@ -579,6 +597,7 @@ export default function ConversionListsPage() {
         rows={rows}
         rowKey={(row) => String(row.conversion_id)}
         selectedKey={shown ? String(shown.conversion_id) : null}
+        stacked={CONVERSION_STACKED}
         pager={{
           page,
           pageSize,

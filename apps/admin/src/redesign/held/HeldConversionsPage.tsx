@@ -13,7 +13,11 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import IdCopy from "../ui/IdCopy";
@@ -281,6 +285,7 @@ export default function HeldConversionsPage() {
               rowKey={(row) => String(row.conversion_id)}
               selectedKey={selectedId}
               minWidth={960}
+              stacked={HELD_STACKED}
               pager={{
                 page: current,
                 pageSize,
@@ -372,6 +377,17 @@ export default function HeldConversionsPage() {
     </div>
   );
 }
+
+/**
+ * Below 768px a hold is a card (#5707 S12): headed by its conversion ID, with
+ * the shop, the reason, the payout and what a release would do, and Review or
+ * View as its action. The ID column itself sits under More details.
+ */
+const HELD_STACKED: DataTableStacked<HeldConversionRow> = {
+  title: (row) => `Held conversion ${row.conversion_id}`,
+  facts: ["shop", "why", "payout", "release"],
+  action: "action",
+};
 
 function heldColumns(
   open: (id: string) => void,

@@ -18,7 +18,12 @@ import type { MissingOrderClaim } from "@/types/adminModules";
 import PageHeader from "../PageHeader";
 import { formatDateTimeLine, formatMoney } from "../format";
 import Button from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
+import { distinctTitles } from "../ui/distinctTitles";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
@@ -282,6 +287,7 @@ function MissingConversionsPage() {
             rowKey={(claim) => claim.id}
             selectedKey={claimId}
             minWidth={1000}
+            stacked={claimStacked(rows)}
             pager={{
               page,
               pageSize,
@@ -309,6 +315,28 @@ function MissingConversionsPage() {
       </DetailPanelDock>
     </div>
   );
+}
+
+/**
+ * Below 768px a claim is a card (#5707 S12): headed by its brand and order,
+ * with when it was filed, who filed it, the order and the sale amount, its
+ * status beside the heading and Review or View as its action. A claim filed
+ * again for the same order (an open claim blocks a second one, a rejected one
+ * does not) adds its claim ID, so two cards never share a heading.
+ */
+function claimStacked(
+  rows: readonly MissingOrderClaim[],
+): DataTableStacked<MissingOrderClaim> {
+  return {
+    title: distinctTitles(
+      rows,
+      (claim) => `${claim.merchantName} order ${claim.orderId}`,
+      (claim) => `claim ${claim.id}`,
+    ),
+    status: "status",
+    facts: ["filed", "member", "order", "amount"],
+    action: "action",
+  };
 }
 
 function columns(
