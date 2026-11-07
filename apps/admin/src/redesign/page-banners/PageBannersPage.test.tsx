@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -136,6 +137,29 @@ describe("PageBannersPage board states", () => {
     ).toBeInTheDocument();
     expect(screen.getAllByRole("alert").length).toBe(1);
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("failed, then Try again > reads the failed targets again and draws the table once they answer (#5710 review L1)", async () => {
+    fetchMock.fetcher.mockRejectedValue({
+      status: 503,
+      data: { message: "Banners are down." },
+      headers: {},
+    });
+    await act(async () => {
+      renderPage();
+    });
+    await screen.findByText("Could not load page banners");
+    const reads = fetchMock.fetcher.mock.calls.length;
+    fetchMock.fetcher.mockImplementation(async (path: string) => {
+      if (String(path).includes("all-brands")) return filledBanner();
+      return emptyBanner();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(fetchMock.fetcher.mock.calls.length).toBeGreaterThan(reads);
+    expect(screen.queryByText("Could not load page banners")).toBeNull();
   });
 
   it("1A Page banners > lists the three pages' slides with Edit", async () => {

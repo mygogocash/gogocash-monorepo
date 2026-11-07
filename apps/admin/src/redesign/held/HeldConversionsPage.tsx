@@ -198,22 +198,18 @@ export default function HeldConversionsPage() {
   }
 
   let body;
-  if (query.isError) {
+  if (query.isError || query.isPending || !list) {
+    // One block for loading and failed, so the error line stays on the page
+    // across both (#5710 review L2).
     body = (
       <StateBlock
-        variant="error"
+        variant="read"
         what="held conversions"
-        error={query.error}
-        onRetry={() => void query.refetch()}
-      />
-    );
-  } else if (query.isPending || !list) {
-    body = (
-      <StateBlock
-        variant="loading"
         shape="rows"
         count={5}
         label="Loading held conversions"
+        error={query.isError ? query.error : null}
+        onRetry={() => void query.refetch()}
       />
     );
   } else if (list.rows.length === 0) {

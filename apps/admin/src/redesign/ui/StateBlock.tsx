@@ -34,16 +34,33 @@ export type StateBlockProps =
       variant: "error";
       /** What did not load, after "Could not load": "brands" reads "Could not load brands". */
       what: string;
-      /** The API's reason as it came: `getApiErrorMessage(error)`. Used when the page has no `error` to give. */
-      reason?: string;
+      /** The API's reason as it came: `getApiErrorMessage(error)`. */
+      reason: string;
+      onRetry: () => void;
+    }
+  | {
       /**
-       * What the read failed with, as the client rejected it (#5710 UX 17).
-       * The block then draws the E1 error kit's line for it (`ErrorLine`: the
-       * case's words, the support code and only the buttons that case
-       * allows) in place of `reason` and a Try again of its own, so every
-       * list page fails in the same words.
+       * A list's read in one place, loading or failed (#5710 UX 17): grey
+       * blocks in the content's shape while it loads, then the dashed Could
+       * not load box with the E1 error kit's line (`ErrorLine`: the case's
+       * words, the support code and only the buttons that case allows), so
+       * every list page fails in the same words. Draw it at one place for as
+       * long as the read is pending or failed. The line stays on the page in
+       * both states: its status region is there before a wait arrives
+       * (LESSONS #5226), and Try again, which turns the box back into grey
+       * blocks, hands focus to the page's main panel, never the body
+       * (`KeepFocus`, review L2).
        */
-      error?: unknown;
+      variant: "read";
+      /** What did not load, after "Could not load": "claims" reads "Could not load claims". */
+      what: string;
+      shape: StateBlockShape;
+      /** How many rows, frames or lines while it loads. */
+      count?: number;
+      /** Read to screen readers while it loads: "Loading claims". Default "Loading". */
+      label?: string;
+      /** What the read failed with, as the client rejected it; null while it loads. */
+      error: unknown;
       onRetry: () => void;
     }
   | {
@@ -179,15 +196,43 @@ export default function StateBlock(props: StateBlockProps) {
       </div>
     );
   }
-  if (props.variant === "error" && props.error !== undefined) {
+  if (props.variant === "read") {
+    const failed = props.error !== null && props.error !== undefined;
+    const title = `Could not load ${props.what}`;
+    // One element tree for both states: the first child swaps between the
+    // grey blocks and the box's icon and title, while the second, the error
+    // line, stays mounted across the swap.
     return (
-      <div className={BOX}>
-        <FrameIcon name="warning" size={28} className="text-ggc-ink-faint" />
-        <p className="text-ggc-body text-ggc-ink m-0 font-bold">
-          {`Could not load ${props.what}`}
-        </p>
-        <div className="max-w-[420px] text-left">
-          <ErrorLine error={props.error} op="read" onRetry={props.onRetry} />
+      <div className={failed ? BOX : undefined}>
+        {failed ? (
+          <>
+            <FrameIcon
+              name="warning"
+              size={28}
+              className="text-ggc-ink-faint"
+            />
+            {/* Read inside the line's alert (`about`), so not twice. */}
+            <p
+              aria-hidden="true"
+              className="text-ggc-body text-ggc-ink m-0 font-bold"
+            >
+              {title}
+            </p>
+          </>
+        ) : (
+          <Loading
+            shape={props.shape}
+            count={props.count ?? DEFAULT_COUNT[props.shape]}
+            label={props.label ?? "Loading"}
+          />
+        )}
+        <div className={failed ? "max-w-[420px] text-left" : "contents"}>
+          <ErrorLine
+            error={failed ? props.error : null}
+            op="read"
+            about={`${title}.`}
+            onRetry={props.onRetry}
+          />
         </div>
       </div>
     );
@@ -200,7 +245,7 @@ export default function StateBlock(props: StateBlockProps) {
           {`Could not load ${props.what}`}
         </p>
         <p className="text-ggc-body text-ggc-ink-muted m-0 max-w-[420px]">
-          {props.reason ?? "The server did not answer."}
+          {props.reason}
         </p>
         <div className="mt-2">
           <Button variant="secondary" onClick={props.onRetry}>

@@ -828,6 +828,53 @@ describe("RewardsPage (#4373 slice 1)", () => {
     expect(within(failed.parentElement!).queryByText(/of 0/)).toBeNull();
   });
 
+  it("#5710 review L1: a Refresh that fails while the old page is held > the Given rewards badge drops the old count for a dash", async () => {
+    mocks.getRewardHistory.mockImplementation(async () => ({
+      data: [historyRow({})],
+      meta: { total: 7, page: 1, limit: 20, totalPages: 1 },
+    }));
+    const user = userEvent.setup();
+    renderPage();
+    const heading = await screen.findByRole("heading", {
+      name: "Given rewards",
+    });
+    expect(
+      await within(heading.parentElement!).findByText("1 of 7"),
+    ).toBeTruthy();
+    mocks.getRewardHistory.mockImplementation(async () => {
+      throw { status: 503, data: { message: "Down." }, headers: {} };
+    });
+    await user.click(
+      within(heading.parentElement!).getByRole("button", { name: "Refresh" }),
+    );
+    expect(await within(heading.parentElement!).findByText("—")).toBeTruthy();
+    expect(within(heading.parentElement!).queryByText("1 of 7")).toBeNull();
+  });
+
+  it("#5710 review L5: a type frame is loading while the old page is held > the Given rewards badge shows a dash, not the old count", async () => {
+    mocks.getRewardHistory.mockImplementation(async () => ({
+      data: [historyRow({})],
+      meta: { total: 7, page: 1, limit: 20, totalPages: 1 },
+    }));
+    const user = userEvent.setup();
+    renderPage();
+    const heading = await screen.findByRole("heading", {
+      name: "Given rewards",
+    });
+    expect(
+      await within(heading.parentElement!).findByText("1 of 7"),
+    ).toBeTruthy();
+    mocks.getRewardHistory.mockImplementation(() => new Promise(() => {}));
+    await user.click(await screen.findByRole("button", { name: /^Prizes/ }));
+    await waitFor(() =>
+      expect(mocks.getRewardHistory.mock.calls.at(-1)?.[0]).toMatchObject({
+        kind: "prize",
+      }),
+    );
+    expect(await within(heading.parentElement!).findByText("—")).toBeTruthy();
+    expect(within(heading.parentElement!).queryByText("1 of 7")).toBeNull();
+  });
+
   it("a type frame filters Given rewards to its type, and a second press shows every type", async () => {
     const user = userEvent.setup();
     renderPage();

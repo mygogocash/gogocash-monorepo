@@ -370,6 +370,128 @@ describe("AdminUsersPage boards", () => {
     expect(document.activeElement).toBe(document.querySelector("main"));
   });
 
+  describe("#5710 review r1: each confirm names its own focus target when it opens", () => {
+    function renderInMain() {
+      return render(
+        <QueryClientProvider client={makeTestQueryClient()}>
+          <main>
+            <AdminUsersPage />
+          </main>
+        </QueryClientProvider>,
+      );
+    }
+
+    async function resetThenCancel(user: UserEvent, name: string) {
+      await user.click(
+        await screen.findByRole("button", { name: `More for ${name}` }),
+      );
+      await user.click(
+        screen.getByRole("menuitem", { name: "Reset password" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(
+        screen.getByRole("button", { name: `More for ${name}` }),
+      ).toHaveFocus();
+    }
+
+    it("M2: a Reset on krit.s, then a role confirm for mali.t from the row select > focus goes to mali.t's More button, never krit.s's", async () => {
+      const user = userEvent.setup();
+      renderInMain();
+      await resetThenCancel(user, "krit.s");
+      // The re-read after the role write hangs, so the write stays pending
+      // and every role select is off as the confirm closes.
+      const reRead = holdListReRead();
+      await user.selectOptions(
+        screen.getByLabelText("Role for mali.t"),
+        "super_admin",
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Give Super Admin" }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(screen.getByLabelText("Role for mali.t")).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "More for krit.s" }),
+      ).not.toHaveFocus();
+      expect(
+        screen.getByRole("button", { name: "More for mali.t" }),
+      ).toHaveFocus();
+      reRead.release();
+    });
+
+    it("M2: a Reset on mali.t, then the own-countries confirm for krit.s > focus stays in krit.s's panel, never on mali.t's More button", async () => {
+      api.session = { id: "a1", email: "krit.s@gogocash.co" };
+      const user = userEvent.setup();
+      renderInMain();
+      await resetThenCancel(user, "mali.t");
+      const panel = await openCountriesPanel(user, "krit.s");
+      await user.selectOptions(
+        within(panel).getByLabelText("Which countries they see"),
+        "country",
+      );
+      const write = heldAnswer({ ...USERS[0]! });
+      api.updateAdminUser.mockReturnValue(write.promise);
+      await user.click(
+        within(panel).getByRole("button", { name: "Save countries" }),
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Change my countries" }),
+      );
+      await waitFor(() => {
+        expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+      });
+      expect(
+        screen.queryByRole("dialog", {
+          name: "Change your own countries to Thailand?",
+        }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "More for mali.t" }),
+      ).not.toHaveFocus();
+      expect(panel.contains(document.activeElement)).toBe(true);
+      write.release();
+    });
+
+    it("L1: a Remove that went through, then a Reset on another row and Cancel > focus goes back to that row's More button, not the main panel", async () => {
+      const user = userEvent.setup();
+      renderInMain();
+      await user.click(
+        await screen.findByRole("button", { name: "More for mali.t" }),
+      );
+      await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+      await user.click(screen.getByRole("button", { name: "Remove admin" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(document.activeElement).toBe(document.querySelector("main"));
+      await resetThenCancel(user, "krit.s");
+    });
+
+    it.each(["Cancel", "Escape"])(
+      "sibling of UX 16: Change countries opened from the More menu, then %s > focus goes back to the row's More button, not the page body",
+      async (how) => {
+        const user = userEvent.setup();
+        renderInMain();
+        const panel = await openCountriesPanel(user, "mali.t");
+        if (how === "Cancel") {
+          await user.click(
+            within(panel).getByRole("button", { name: "Cancel" }),
+          );
+        } else {
+          await user.keyboard("{Escape}");
+        }
+        expect(
+          screen.queryByRole("dialog", { name: "Change what mali.t sees" }),
+        ).toBeNull();
+        expect(
+          screen.getByRole("button", { name: "More for mali.t" }),
+        ).toHaveFocus();
+      },
+    );
+  });
+
   it("1F Remove an admin asks first and cannot be undone", async () => {
     const user = userEvent.setup();
     renderPage();

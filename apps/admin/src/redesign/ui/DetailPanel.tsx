@@ -36,6 +36,13 @@ type Props = {
    * Back / confirm buttons (Page 2's "Back / Yes, approve").
    */
   footer?: ReactNode;
+  /**
+   * Where focus goes on close when the opener has left the page or cannot
+   * take focus, and focus has fallen to the body: a row's More button for a
+   * panel opened from its menu, whose item is gone by then (#5710, WCAG
+   * 2.4.3). Focus the admin moved to a control on the page stays there.
+   */
+  returnFocus?: () => HTMLElement | null;
 };
 
 /** One width on every page and in both densities (28 Oct 2026, #4194 / #4350). */
@@ -76,19 +83,28 @@ export default function DetailPanel({
   recordId,
   children,
   footer,
+  returnFocus,
 }: Props) {
   const look = LOOKS[density];
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const returnFocusRef = useRef(returnFocus);
+  useEffect(() => {
+    returnFocusRef.current = returnFocus;
+  }, [returnFocus]);
 
-  // Closing (or unmounting) hands focus back to whatever opened the panel.
+  // Closing (or unmounting) hands focus back to whatever opened the panel,
+  // else, once focus has fallen to the body, to the page's `returnFocus`.
   useEffect(() => {
     if (!open) return;
     return () => {
       const opener = openerRef.current;
       openerRef.current = null;
       if (opener?.isConnected) opener.focus();
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
+      returnFocusRef.current?.()?.focus();
     };
   }, [open]);
 

@@ -404,6 +404,9 @@ export default function GivenRewards({
         </h2>
         <CountBadge
           value={historyQ.data ? `${rows.length} of ${total}` : undefined}
+          // The previous filter's page is held while the next one loads
+          // (keepPreviousData): its count is not this list's (review L5).
+          loading={historyQ.isPlaceholderData}
           failed={historyQ.isError}
         />
         <div className="ml-auto">

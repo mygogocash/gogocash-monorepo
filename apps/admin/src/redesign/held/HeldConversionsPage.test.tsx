@@ -250,9 +250,11 @@ describe("Held conversions, page 17 (#4202)", () => {
   it("1D · loading draws grey rows, not the list", () => {
     answer({ isPending: true });
     renderPage();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Loading held conversions",
-    );
+    // The grey rows' status, and the error line's region, empty until a
+    // failure arrives in it (#5710 review L2).
+    expect(
+      screen.getAllByRole("status").map((status) => status.textContent),
+    ).toEqual(["Loading held conversions", ""]);
     expect(screen.queryByRole("table")).toBeNull();
   });
 

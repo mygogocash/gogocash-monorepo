@@ -382,10 +382,12 @@ function WaitLine({
   shown,
   actions,
   takesFocus,
+  about,
 }: {
   shown: ErrorCase;
   actions: ErrorActions;
   takesFocus: boolean;
+  about?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -399,11 +401,17 @@ function WaitLine({
     >
       <Notice tone="rule">
         <span className="flex flex-col gap-0.5">
+          <AboutWords about={about} />
           <ErrorCaseView shown={shown} actions={actions} place="line" />
         </span>
       </Notice>
     </div>
   );
+}
+
+/** What failed, read first in the line and not drawn: the page shows where (`ErrorLineProps.about`). */
+function AboutWords({ about }: { about?: string }) {
+  return about ? <span className="sr-only">{`${about} `}</span> : null;
 }
 
 /** A failure that needs a decision: an alert, or the grey refusal line for a 403. */
@@ -412,11 +420,13 @@ function DecisionLine({
   shown,
   actions,
   onFixField,
+  about,
 }: {
   error: unknown;
   shown: ErrorCase;
   actions: ErrorActions;
   onFixField?: (field: string) => void;
+  about?: string;
 }) {
   const messageRef = useRef<HTMLElement>(null);
   const fixRef = useRef(onFixField);
@@ -440,6 +450,7 @@ function DecisionLine({
       <div className="flex flex-col gap-0.5">
         <RefusalLine
           error={error}
+          about={about}
           ref={messageRef as Ref<HTMLParagraphElement>}
         />
         <p className="text-ggc-caption text-ggc-ink-faint font-ggc-mono m-0">
@@ -457,6 +468,7 @@ function DecisionLine({
         ref={messageRef as Ref<HTMLDivElement>}
         className={`flex flex-col gap-0.5 ${FOCUS_RING}`}
       >
+        <AboutWords about={about} />
         <CaseWords shown={shown} left={null} canRetry={false} place="line" />
       </div>
       <CaseActions shown={shown} actions={actions} />
@@ -480,6 +492,14 @@ export type ErrorLineProps = ErrorActions & {
   fields?: DescribeOptions["fields"];
   /** Validation: focus the field the server named. Called with the server's name for it. */
   onFixField?: (field: string) => void;
+  /**
+   * What failed, as a sentence: "Could not load the withdrawal totals."
+   * Read first inside the line's alert, refusal or wait status, and not
+   * drawn, since the line sits where that part would be. A page with more
+   * than one line, or a block whose title sits outside the line, names each
+   * (#5710 review L3).
+   */
+  about?: string;
 };
 
 /**
@@ -515,6 +535,7 @@ export default function ErrorLine({
   fields,
   scope,
   onFixField,
+  about,
   ...actions
 }: ErrorLineProps) {
   // A new key for each error object: a new line, a new announcement, a new
@@ -561,7 +582,13 @@ export default function ErrorLine({
 
   const waitLine =
     waits && placed && shown ? (
-      <WaitLine key={key} shown={shown} actions={actions} takesFocus={focus} />
+      <WaitLine
+        key={key}
+        shown={shown}
+        actions={actions}
+        takesFocus={focus}
+        about={about}
+      />
     ) : null;
   // `contents`: the box adds no layout of its own, so the parts sit in the
   // page's own column (and its gap) as before.
@@ -584,6 +611,7 @@ export default function ErrorLine({
           shown={shown}
           actions={actions}
           onFixField={onFixField}
+          about={about}
         />
       ) : null}
     </KeepFocus>

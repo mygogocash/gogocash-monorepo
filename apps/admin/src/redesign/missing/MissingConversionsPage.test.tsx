@@ -352,6 +352,21 @@ describe("Missing conversions (redesign Page 5): list states", () => {
     expect(within(heading.parentElement!).queryByText("4 of 41")).toBeNull();
   });
 
+  it("given a new range is loading while the old page is held > then the count badge shows a dash, not the old range's count (#5710 review L5)", async () => {
+    renderPage();
+    const heading = await screen.findByRole("heading", { name: "Claims" });
+    expect(
+      await within(heading.parentElement!).findByText("4 of 41"),
+    ).toBeTruthy();
+    api.getMissingOrders.mockImplementation(() => new Promise(() => {}));
+    fireEvent.click(screen.getByRole("radio", { name: "30D" }));
+    await waitFor(() =>
+      expect(lastListCall()?.from).toMatch(/^\d{4}-\d{2}-\d{2}$/),
+    );
+    expect(await within(heading.parentElement!).findByText("—")).toBeTruthy();
+    expect(within(heading.parentElement!).queryByText("4 of 41")).toBeNull();
+  });
+
   it("given the list fails > then the API's reason and a retry that reads again", async () => {
     api.getMissingOrders.mockRejectedValueOnce(
       axiosError(500, "Claims store is down"),

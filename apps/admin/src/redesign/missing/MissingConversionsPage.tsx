@@ -213,6 +213,9 @@ function MissingConversionsPage() {
           </h2>
           <CountBadge
             value={listQ.data ? `${rows.length} of ${total}` : undefined}
+            // The previous filter's page is held while the next one loads
+            // (keepPreviousData): its count is not this list's (review L5).
+            loading={listQ.isPlaceholderData}
             failed={listQ.isError}
           />
           <div className="ml-auto">
@@ -258,19 +261,17 @@ function MissingConversionsPage() {
           ]}
         />
 
-        {listQ.isError ? (
+        {listQ.isError || listQ.isLoading ? (
+          // One block for loading and failed, so the error line stays on the
+          // page across both (#5710 review L2).
           <StateBlock
-            variant="error"
+            variant="read"
             what="claims"
-            error={listQ.error}
-            onRetry={() => void listQ.refetch()}
-          />
-        ) : listQ.isLoading ? (
-          <StateBlock
-            variant="loading"
             shape="rows"
             count={5}
             label="Loading claims"
+            error={listQ.isError ? listQ.error : null}
+            onRetry={() => void listQ.refetch()}
           />
         ) : rows.length === 0 ? (
           <p className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5">

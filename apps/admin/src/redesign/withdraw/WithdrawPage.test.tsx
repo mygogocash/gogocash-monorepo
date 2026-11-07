@@ -209,6 +209,110 @@ describe("WithdrawPage: overview", () => {
       expect(screen.getByText("— to review")).toBeTruthy();
       expect(screen.queryByText(/^0 to review$/)).toBeNull();
     });
+
+    it("review L1: the Transferred sub-page's chip and every tab count are dashes while the totals failed, never 0 or blank", async () => {
+      h.search = "view=transferred&tab=all";
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      const nav = screen.getByRole("navigation", { name: "Transferred views" });
+      for (const label of [
+        "All methods",
+        "Bank transfer",
+        "PromptPay",
+        "Crypto",
+      ]) {
+        expect(
+          within(nav).getByRole("link", { name: new RegExp(`^${label}`) }),
+        ).toHaveTextContent(`${label} —`);
+      }
+      const heading = screen.getByRole("heading", {
+        level: 1,
+        name: /Transferred/,
+      });
+      expect(within(heading.parentElement!).getByText("—")).toBeTruthy();
+      expect(screen.queryByText(/^0 requests?$/)).toBeNull();
+    });
+
+    it("review L1: the totals failed on the overview > no frame is drawn, so none reads '0 requests' for a number the server did not give", async () => {
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      expect(await screen.findByText("38 total")).toBeTruthy();
+      await screen.findByRole("alert");
+      expect(screen.queryByRole("button", { name: /^Pending/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Transferred/ })).toBeNull();
+      expect(screen.queryByText(/^0$/)).toBeNull();
+    });
+
+    it("review L3: the totals' line and the requests' line each say what failed, inside the alert", async () => {
+      h.getWithdrawSummary.mockRejectedValue(down);
+      const first = renderPage();
+      const totals = await screen.findByRole("alert");
+      expect(totals).toHaveTextContent(
+        /^Could not load the withdrawal totals\./,
+      );
+      first.unmount();
+      h.getWithdrawSummary.mockResolvedValue(summary);
+      h.getWithdraws.mockRejectedValue(down);
+      renderPage();
+      const requests = await screen.findByRole("alert");
+      expect(requests).toHaveTextContent(
+        /^Could not load the withdrawal requests\./,
+      );
+    });
+
+    it("review L4: the totals failed on a sub-page > one line under the tabs says so and offers Try again, which reads them again", async () => {
+      h.search = "view=pending&tab=review";
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(
+        /^Could not load the withdrawal totals\./,
+      );
+      const reads = h.getWithdrawSummary.mock.calls.length;
+      h.getWithdrawSummary.mockResolvedValue(summary);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("3 to review")).toBeTruthy();
+      expect(h.getWithdrawSummary.mock.calls.length).toBeGreaterThan(reads);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("review L4: the Awaiting member details count failed on the Pending sub-page > the totals' line says so and Try again reads it again", async () => {
+      h.search = "view=pending&tab=review";
+      h.getWithdraws.mockImplementation(async (query: { status?: string }) => {
+        if (query.status === "awaiting_payout_details") throw down;
+        return page([pendingBank], 1);
+      });
+      renderPage();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(
+        /^Could not load the withdrawal totals\./,
+      );
+      h.getWithdraws.mockResolvedValue(page([awaitingBank], 4));
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      const nav = screen.getByRole("navigation", { name: "Pending views" });
+      await waitFor(() => {
+        expect(
+          within(nav).getByRole("link", { name: /Awaiting member details/ }),
+        ).toHaveTextContent("Awaiting member details 4");
+      });
+    });
+
+    it("review L5: a search is loading while the previous page is held > the badge shows a dash, not the previous list's count", async () => {
+      renderPage();
+      expect(await screen.findByText("38 total")).toBeTruthy();
+      h.getWithdraws.mockReturnValue(new Promise(() => {}));
+      fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: "somchai" },
+      });
+      await waitFor(() => {
+        expect(h.getWithdraws).toHaveBeenCalledWith(
+          expect.objectContaining({ search: "somchai" }),
+        );
+      });
+      expect(await screen.findByText("— total")).toBeTruthy();
+      expect(screen.queryByText("38 total")).toBeNull();
+    });
   });
 
   it("data > Pending and Transferred frames carry the one THB line, the oldest wait and the method shares", async () => {

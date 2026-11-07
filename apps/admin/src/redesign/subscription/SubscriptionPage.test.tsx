@@ -111,11 +111,15 @@ import { stackedCard } from "@/redesign/testing/stackedCard";
 
 import SubscriptionPage from "./SubscriptionPage";
 
+// Inside a <main>, as the frame draws every page (AdminFrame.tsx): a focus
+// move to the main panel then shows here as it does live (#5710 r1 M1).
 function renderPage() {
   const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <SubscriptionPage />
+      <main>
+        <SubscriptionPage />
+      </main>
     </QueryClientProvider>,
   );
 }

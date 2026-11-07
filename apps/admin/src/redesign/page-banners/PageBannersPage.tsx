@@ -167,23 +167,21 @@ export default function PageBannersPage() {
 
       {saved ? <Notice tone="confirmation">{saved}</Notice> : null}
 
-      {loadError ? (
+      {loadError || loading ? (
+        // One block for loading and failed, so the error line stays on the
+        // page across both (#5710 review L2).
         <StateBlock
-          variant="error"
+          variant="read"
           what="page banners"
-          error={loadError}
+          shape="rows"
+          count={5}
+          label="Loading page banners"
+          error={loadError ?? null}
           onRetry={() => {
             targetQueries.forEach((query) => {
               if (query.isError) void query.refetch();
             });
           }}
-        />
-      ) : loading ? (
-        <StateBlock
-          variant="loading"
-          shape="rows"
-          count={5}
-          label="Loading page banners"
         />
       ) : (
         <DataTable

@@ -35,8 +35,9 @@ export type ConfirmDialogProps = {
   onCancel: () => void;
   /**
    * Where focus goes on close when the opener has left the page, as a menu
-   * item does once it has been pressed: the row's More button. With none,
-   * focus goes to the page's main panel (#5710, WCAG 2.4.3).
+   * item does once it has been pressed: the row's More button, else the
+   * page's main panel through `focusablePage` (#5710, WCAG 2.4.3). With none,
+   * the page places focus itself (Dialog's `returnFocus`).
    */
   returnFocus?: () => HTMLElement | null;
 };
@@ -51,8 +52,7 @@ const CHECKBOX =
  * drawn in the kit Dialog, which holds the shell's rules: focus moves in on
  * open (the reason, else the tick, else Cancel), Tab stays inside, Escape
  * cancels before the page sees it, a focus move behind the dialog comes back
- * (#5309), and focus goes back to the opener on close, else to `returnFocus`, else to
- * the page's main panel.
+ * (#5309), and focus goes back to the opener on close, else to `returnFocus`.
  */
 export default function ConfirmDialog(props: ConfirmDialogProps) {
   if (!props.open) return null;

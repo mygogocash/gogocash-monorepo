@@ -341,6 +341,36 @@ export default function WithdrawPage() {
   // drawn for them (#5710 UX 17), not two identical ones.
   const bothFailed =
     view.view === "overview" && summary.isError && list.isError;
+  // The totals' line, on every view (#5710 review L4): on a sub-page the
+  // chip and tab counts are dashes while the totals load or after they
+  // failed, so the line tells the two apart and offers Try again. On the
+  // Pending sub-page the Awaiting member details count is its own read and
+  // fails into the same line.
+  const awaitingFailed = view.view === "pending" && awaiting.isError;
+  const totalsError = summary.isError
+    ? summary.error
+    : awaitingFailed
+      ? awaiting.error
+      : null;
+  const totalsLine = (
+    <ErrorLine
+      error={totalsError}
+      op="read"
+      // What failed, read first in the line, so the totals and the list
+      // never read the same words (review L3).
+      about={
+        bothFailed
+          ? "Could not load the withdrawal totals or the requests."
+          : "Could not load the withdrawal totals."
+      }
+      onRetry={() => {
+        if (summary.isError) void summary.refetch();
+        if (awaitingFailed) void awaiting.refetch();
+        // One block speaks for both reads when both failed.
+        if (bothFailed) void list.refetch();
+      }}
+    />
+  );
   const overviewHref = withdrawHref(
     { view: "overview" },
     { market: filters.market },
@@ -379,15 +409,6 @@ export default function WithdrawPage() {
           title="Withdrawal requests"
           subtitle="Status and method narrow the list; search matches text in the rows below."
           sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
-        />
-        <ErrorLine
-          error={summary.isError ? summary.error : null}
-          op="read"
-          onRetry={() => {
-            void summary.refetch();
-            // One block speaks for both reads when both failed.
-            if (bothFailed) void list.refetch();
-          }}
         />
         {summary.isError ? null : (
           <WithdrawTotals
@@ -522,6 +543,9 @@ export default function WithdrawPage() {
   return (
     <div className="font-ggc text-ggc-body text-ggc-ink relative flex w-full flex-col gap-6">
       {header}
+      {/* Under the overview's header, where the frames are while the totals
+          failed, and under a sub-page's tabs. */}
+      {totalsLine}
       {view.view === "overview" ? (
         <div className="bg-ggc-line h-px" aria-hidden="true" />
       ) : null}
@@ -547,6 +571,9 @@ export default function WithdrawPage() {
             <CountBadge
               value={inScope ? list.data?.pagination.total : 0}
               unit="total"
+              // The previous filter's page is held while the next one loads
+              // (keepPreviousData): its count is not this list's (review L5).
+              loading={list.isPlaceholderData}
               failed={list.isError}
             />
           )}
@@ -562,6 +589,7 @@ export default function WithdrawPage() {
         <ErrorLine
           error={list.isError && !bothFailed ? list.error : null}
           op="read"
+          about="Could not load the withdrawal requests."
           onRetry={() => void list.refetch()}
         />
         {bothFailed ? (
