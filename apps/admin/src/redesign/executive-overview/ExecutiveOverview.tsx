@@ -237,11 +237,10 @@ export default function ExecutiveOverview() {
           {/* min-w-0: a flex item keeps its content's width unless told
               otherwise. Around the old scrolling box this row held the
               toggle's 328px, hung over the column at 360px and was cut by
-              the frame at 320px (measured). From 768px the kit's toggle
-              wraps (#4350); below 768px it is one row that scrolls inside a
-              box whose least width is 0 (#5707), so the row fits without
-              this too. It stays so no control holds the row wider than the
-              column. */}
+              the frame at 320px (measured). The kit's toggle now wraps
+              (#4350) and the row fits from 320px without it too (measured
+              6 Nov 2026); it stays so no control holds the row wider than
+              the column. */}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <RangeToggle
               options={EXEC_PERIODS}

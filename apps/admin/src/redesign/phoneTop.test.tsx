@@ -1,15 +1,23 @@
 // @vitest-environment happy-dom
 /**
  * #5707 (ux-audit item 23): below 768px the top of a page must not push the
- * work down. Stat cards become a compact strip, the range toggle is one row
- * that scrolls sideways, and the subtitle starts at the page's left edge.
+ * work down. Stat cards become a compact strip and the subtitle starts at the
+ * page's left edge. The range toggle keeps wrapping to a second row and never
+ * scrolls sideways (founder R164, 4 Nov 2026).
  * happy-dom applies no stylesheet, so these tests pin the responsive classes
  * (`max-md:` is Tailwind's "below 768px"), each as a whole class token, so
  * `max-md:grid-cols-2` never passes for `max-md:grid`. The width harness spec
  * (`e2e/width-harness/phone-top.spec.ts`) measures the real layout.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { KpiFrames } from "./dashboard/PlatformNumbers";
 import type { KpiFrame } from "./dashboard/dashboardModel";
@@ -38,36 +46,28 @@ function expectTokens(node: Element | null | undefined, classList: string) {
   }
 }
 
-describe("range toggle on a phone", () => {
-  it("given a toggle > then below 768px its track is one row that scrolls sideways, and from 768px it still wraps", () => {
+describe("range toggle on a phone (founder R164)", () => {
+  it("given a toggle > then on a phone it wraps exactly as from 768px: no phone strip, no fade, no box of its own", () => {
+    // R164 (4 Nov 2026, #4274 and #4350, option C): the kit toggle wraps to
+    // a second row on a narrow screen and never scrolls sideways (WCAG 2.2
+    // Reflow 1.4.10). This card keeps it so (PR #5808 round 3).
     render(
-      <RangeToggle options={FILED_RANGES} value="30D" onChange={() => {}} />,
+      <div data-testid="row">
+        <RangeToggle options={FILED_RANGES} value="30D" onChange={() => {}} />
+      </div>,
     );
     const track = screen.getByRole("radiogroup");
-    expectTokens(track, `max-md:flex-nowrap ${STRIP_SCROLL}`);
-    // Desktop and tablet unchanged.
-    expectTokens(track, "flex-wrap");
-    // A fade only on an end that hides more: the track says which.
-    expect(track).toHaveAttribute("data-edges", "none");
-    // The old end padding and the fade that was always drawn are gone.
-    expect(tokens(track)).not.toContain("max-md:pr-5");
-    expect(tokens(track).some((t) => t.startsWith("max-md:[mask-image"))).toBe(
-      false,
-    );
-    // Its box's least width is 0 below 768px, so the track scrolls inside
-    // the column that holds it instead of widening it (round 1, M1).
-    expectTokens(
-      track.parentElement,
-      "contents max-md:inline-grid max-md:grid-cols-1",
-    );
-  });
-
-  it("given a toggle > then no option shrinks or breaks its words on a phone, and its focus ring sits inside it", () => {
-    render(
-      <RangeToggle options={FILED_RANGES} value="30D" onChange={() => {}} />,
-    );
-    for (const radio of screen.getAllByRole("radio")) {
-      expectTokens(radio, `shrink-0 whitespace-nowrap ${STRIP_ITEM_FOCUS}`);
+    expectTokens(track, "inline-flex max-w-full flex-wrap");
+    expect(track.parentElement).toBe(screen.getByTestId("row"));
+    expect(track).not.toHaveAttribute("data-edges");
+    for (const node of [track, ...screen.getAllByRole("radio")]) {
+      expect(
+        tokens(node).filter((t) => t.startsWith("max-md:")),
+        node.textContent || "track",
+      ).toEqual([]);
+    }
+    for (const token of [...STRIP_SCROLL.split(" "), STRIP_ITEM_FOCUS]) {
+      expect(tokens(track), token).not.toContain(token);
     }
   });
 });
@@ -212,6 +212,87 @@ describe("stat cards on a phone", () => {
         `max-md:min-w-44 max-md:shrink-0 max-md:gap-2 max-md:px-3 max-md:py-3 ${STRIP_ITEM_FOCUS}`,
       );
     }
+  });
+
+  it("given a method frame partly past the strip's end > then keyboard focus scrolls it clear of the fades, and a press moves nothing", async () => {
+    // PR #5808 review round 3, L2: at 390 Tab to PromptPay left its last
+    // 20px clipped and the 20px before that under the fade, ring included.
+    render(
+      <WithdrawTotals
+        {...totals}
+        methods={[
+          ...totals.methods,
+          {
+            key: "crypto" as const,
+            title: "Crypto",
+            value: 3,
+            unit: "requests",
+            label: "Crypto",
+            onOpen: () => {},
+          },
+        ]}
+      />,
+    );
+    const bank = screen.getByRole("button", { name: "Bank transfer" });
+    const promptpay = screen.getByRole("button", { name: "PromptPay" });
+    const strip = bank.parentElement as HTMLElement;
+    // happy-dom draws no layout: three 176px frames 8px apart (544px) in a
+    // 300px strip at x = 0.
+    let scrolled = 0;
+    Object.defineProperty(strip, "clientWidth", { value: 300 });
+    Object.defineProperty(strip, "scrollWidth", { value: 544 });
+    Object.defineProperty(strip, "scrollLeft", {
+      get: () => scrolled,
+      set: (value: number) => {
+        scrolled = value;
+      },
+    });
+    const at = (left: number, width: number) =>
+      ({
+        left,
+        right: left + width,
+        x: left,
+        width,
+        top: 0,
+        y: 0,
+        bottom: 100,
+        height: 100,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    strip.getBoundingClientRect = () => at(0, 300);
+    bank.getBoundingClientRect = () => at(0 - scrolled, 176);
+    promptpay.getBoundingClientRect = () => at(184 - scrolled, 176);
+
+    // A press focuses without :focus-visible: the strip stays put, so the
+    // click lands on the frame under the finger.
+    const matches = Element.prototype.matches;
+    const pointer = vi
+      .spyOn(Element.prototype, "matches")
+      .mockImplementation(function (this: Element, selector: string) {
+        return selector === ":focus-visible"
+          ? false
+          : matches.call(this, selector);
+      });
+    try {
+      fireEvent.mouseDown(promptpay);
+      act(() => promptpay.focus());
+    } finally {
+      pointer.mockRestore();
+    }
+    expect(scrolled).toBe(0);
+
+    // Keyboard: Tab from Bank transfer to PromptPay (184 to 360) scrolls
+    // until it ends one fade (20px) before the strip's edge.
+    act(() => bank.focus());
+    const user = userEvent.setup();
+    await user.tab();
+    expect(document.activeElement).toBe(promptpay);
+    expect(scrolled).toBe(360 - 280);
+    expect(promptpay.getBoundingClientRect().right).toBe(280);
+    // Shift+Tab back: Bank transfer (-80 to 96) scrolls back to the start.
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(bank);
+    expect(scrolled).toBe(0);
   });
 
   it("given a long count > then each number line wraps its unit under the figure instead of running past the frame", () => {

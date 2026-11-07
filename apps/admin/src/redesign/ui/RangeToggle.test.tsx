@@ -1,10 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * The RangeToggle card as a radiogroup: one selected window, one tab stop, and
- * the arrow keys, Home and End to move and select. Up to six windows: from
- * 768px up wrapped to a second row, never scrolled sideways; below 768px one
- * row that scrolls inside its own box, with the checked window kept in view
- * (#5707).
+ * the arrow keys, Home and End to move and select. Up to six windows, wrapped
+ * to a second row on a narrow screen, never scrolled sideways.
  */
 import {
   cleanup,
@@ -194,7 +192,7 @@ describe("RangeToggle", () => {
     expect(option.className).toContain("min-w-11");
   });
 
-  it("wraps its options to a second row from 768px up, and is one scrolling row below it", () => {
+  it("wraps its options to a second row on a narrow screen and never scrolls sideways", () => {
     // Founder, 4 Nov 2026 (#4350): sideways scrolling risks the WCAG 2.2
     // Reflow rule, and page 10's six periods (389px) were clipped at 320px.
     render(<Windows options={PAGE_10_PERIODS} />);
@@ -216,25 +214,7 @@ describe("RangeToggle", () => {
         "gap-0.5",
         "border",
         "p-0.5",
-        // Below 768px only (#5707, ux-audit item 23): one row that scrolls
-        // inside its own box, a thin scrollbar, and a fade only on an end
-        // that hides more. The card overrides the 4 Nov rule on phones; see
-        // phoneTop.test.tsx and phoneStrip.test.tsx.
-        "max-md:flex-nowrap",
-        "max-md:overflow-x-auto",
-        "max-md:[scrollbar-width:thin]",
-        "max-md:data-[edges=end]:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]",
-        "max-md:data-[edges=start]:[mask-image:linear-gradient(to_left,black_calc(100%-20px),transparent)]",
-        "max-md:data-[edges=both]:[mask-image:linear-gradient(to_right,transparent,black_20px,black_calc(100%-20px),transparent)]",
       ].sort(),
-    );
-    // Below 768px the track sits in a box whose least width is 0 (one
-    // minmax(0,1fr) column), so the track never sets its parent's least
-    // width and scrolls inside whatever column holds it (review round 1,
-    // M1: Product access's toggle hung 25px out of its card at 390). From
-    // 768px the box is `contents`, so the track lays out as before.
-    expect(tokens(group.parentElement as HTMLElement)).toEqual(
-      ["contents", "max-md:inline-grid", "max-md:grid-cols-1"].sort(),
     );
     // An option moves whole: its words never break, and never clip, inside
     // its 30px box.
@@ -244,16 +224,12 @@ describe("RangeToggle", () => {
       "text-ggc-body",
       "h-[30px]",
       "min-w-11",
-      "shrink-0",
       "border-0",
       "px-2.5",
       "whitespace-nowrap",
       "focus-visible:outline-2",
       "focus-visible:outline-offset-2",
       "focus-visible:outline-ggc-focus",
-      // Below 768px the ring sits inside the option: the scrolling track
-      // clips its content at the top and bottom (review round 1, M2).
-      "max-md:focus-visible:-outline-offset-2",
     ];
     // The first window is selected; the selected look adds its own four.
     expect(tokens(screen.getByRole("radio", { name: "7D" }))).toEqual(
@@ -1127,14 +1103,12 @@ function tokens(element: HTMLElement): string[] {
 
 function Windows({
   options,
-  initial = options[0],
   onChange,
 }: {
   options: readonly string[];
-  initial?: string;
   onChange?: (value: string) => void;
 }) {
-  const [value, setValue] = useState(initial);
+  const [value, setValue] = useState(options[0]);
   return (
     <RangeToggle
       options={options}
@@ -1148,29 +1122,15 @@ function Windows({
   );
 }
 
-/** Each option is 60px wide, 2px apart, after the track's 3px of border and padding. */
-const OPTION_STEP = 62;
-
-function rect(left: number, width: number): DOMRect {
-  return {
-    left,
-    right: left + width,
-    x: left,
-    width,
-    top: 0,
-    y: 0,
-    bottom: 30,
-    height: 30,
-    toJSON: () => ({}),
-  } as DOMRect;
-}
-
 /**
- * happy-dom draws no layout, so this lays every radiogroup out as a phone
- * would: the track shows `visible` px from x = 0, and its options sit in one
- * row that moves with the track's `scrollLeft`. Returns the undo.
+ * happy-dom draws no layout, so this lays every radiogroup out as a narrow
+ * phone column would if the track did not wrap: 150px of it show from x = 0,
+ * over options 60px wide and 2px apart. Any code that scrolls the track to
+ * show an option would move `scrollLeft`. Returns the undo.
  */
-function layOutTracks(visible: number): () => void {
+function layOutTooNarrow(): () => void {
+  const VISIBLE = 150;
+  const STEP = 62;
   const proto = HTMLElement.prototype;
   const names = [
     "clientWidth",
@@ -1183,18 +1143,28 @@ function layOutTracks(visible: number): () => void {
   );
   const scrolls = new WeakMap<HTMLElement, number>();
   const isTrack = (el: HTMLElement) => el.getAttribute("role") === "radiogroup";
-  const content = (track: HTMLElement) =>
-    3 + track.children.length * OPTION_STEP + 1;
+  const box = (left: number, width: number) =>
+    ({
+      left,
+      right: left + width,
+      x: left,
+      width,
+      top: 0,
+      y: 0,
+      bottom: 30,
+      height: 30,
+      toJSON: () => ({}),
+    }) as DOMRect;
   Object.defineProperty(proto, "clientWidth", {
     configurable: true,
     get(this: HTMLElement) {
-      return isTrack(this) ? visible : 0;
+      return isTrack(this) ? VISIBLE : 0;
     },
   });
   Object.defineProperty(proto, "scrollWidth", {
     configurable: true,
     get(this: HTMLElement) {
-      return isTrack(this) ? Math.max(visible, content(this)) : 0;
+      return isTrack(this) ? 4 + this.children.length * STEP : 0;
     },
   });
   Object.defineProperty(proto, "scrollLeft", {
@@ -1209,16 +1179,13 @@ function layOutTracks(visible: number): () => void {
   Object.defineProperty(proto, "getBoundingClientRect", {
     configurable: true,
     value(this: HTMLElement) {
-      if (isTrack(this)) return rect(0, visible);
+      if (isTrack(this)) return box(0, VISIBLE);
       const track = this.parentElement;
       if (this.getAttribute("role") === "radio" && track) {
         const index = Array.from(track.children).indexOf(this);
-        return rect(
-          3 + index * OPTION_STEP - (scrolls.get(track) ?? 0),
-          OPTION_STEP - 2,
-        );
+        return box(3 + index * STEP - (scrolls.get(track) ?? 0), STEP - 2);
       }
-      return rect(0, 0);
+      return box(0, 0);
     },
   });
   return () => {
@@ -1229,7 +1196,13 @@ function layOutTracks(visible: number): () => void {
   };
 }
 
-describe("RangeToggle below 768px: one row that keeps the checked window in view", () => {
+describe("RangeToggle on a phone: it wraps and never scrolls sideways (founder R164)", () => {
+  // R164 (4 Nov 2026, batch 4 item 2, #4274 and #4350, option C): on a
+  // narrow screen the toggle wraps to a second row and never scrolls
+  // sideways; a sideways scroll risks WCAG 2.2 Reflow (1.4.10) and is
+  // clipped at 320px. PR #5808 round 3 put back the wrap after a one-row
+  // phone strip. The width harness (`e2e/width-harness/phone-top.spec.ts`)
+  // measures the wrap at 320, 360 and 390 on every page with a toggle.
   let undo: (() => void) | null = null;
   afterEach(() => {
     cleanup();
@@ -1237,179 +1210,61 @@ describe("RangeToggle below 768px: one row that keeps the checked window in view
     undo = null;
   });
 
-  function track(): HTMLElement {
-    return screen.getByRole("radiogroup", { name: "Period" });
-  }
-
-  it("scrolls a checked window past the visible end into view on mount, clear of the fade, by the track's own scroll", () => {
-    // Six options are 376px of track; a phone column shows 150 of them.
-    undo = layOutTracks(150);
+  it("has no layout of its own below 768px: the track sits straight in the page's row, with no box, no fade and no phone-only class", () => {
     render(
-      <RangeToggle
-        options={PAGE_10_PERIODS}
-        value="Last month"
-        onChange={() => {}}
-        label="Period"
-      />,
+      <div data-testid="row">
+        <Windows options={PAGE_10_PERIODS} />
+      </div>,
     );
-    // Scrolled to its end: the checked option shows whole, and no end fade
-    // is left to cover it.
-    expect(track().scrollLeft).toBe(376 - 150);
-    const option = screen
-      .getByRole("radio", { name: "Last month" })
-      .getBoundingClientRect();
-    expect(option.left).toBeGreaterThanOrEqual(0);
-    expect(option.right).toBeLessThanOrEqual(150);
-    expect(track()).toHaveAttribute("data-edges", "start");
+    const group = screen.getByRole("radiogroup", { name: "Period" });
+    expect(group.parentElement).toBe(screen.getByTestId("row"));
+    expect(group).not.toHaveAttribute("data-edges");
+    for (const element of [group, ...screen.getAllByRole("radio")]) {
+      const phoneOnly = tokens(element).filter(
+        (token) =>
+          /^max-(sm|md|lg|xl|2xl):/.test(token) ||
+          token.includes("overflow") ||
+          token.includes("mask-image") ||
+          token.endsWith("flex-nowrap"),
+      );
+      expect(phoneOnly, element.textContent || "track").toEqual([]);
+    }
   });
 
-  it("scrolls the newly checked window clear of the fade when the page changes the value", () => {
-    undo = layOutTracks(150);
+  it("never scrolls its track to show an option, though its options do not fit: not on mount, not on a new value, not on keyboard focus", async () => {
+    undo = layOutTooNarrow();
+    const onChange = vi.fn();
     const { rerender } = render(
       <RangeToggle
         options={PAGE_10_PERIODS}
-        value="7D"
-        onChange={() => {}}
+        value="Last month"
+        onChange={onChange}
         label="Period"
       />,
     );
-    expect(track().scrollLeft).toBe(0);
+    const group = screen.getByRole("radiogroup", { name: "Period" });
+    // The last option starts past the 150px that show: a wrapping track
+    // moves it to the next row, so nothing scrolls.
+    expect(group.scrollLeft).toBe(0);
     rerender(
       <RangeToggle
         options={PAGE_10_PERIODS}
         value="90D"
-        onChange={() => {}}
-        label="Period"
-      />,
-    );
-    // 90D spans 127 to 187; it now ends 20px (the fade) before the edge.
-    expect(track().scrollLeft).toBe(187 - 130);
-    expect(
-      screen.getByRole("radio", { name: "90D" }).getBoundingClientRect().right,
-    ).toBe(130);
-  });
-
-  /** The window under `x`, or the track where no window is. */
-  function under(x: number): HTMLElement {
-    return (
-      screen.getAllByRole("radio").find((option) => {
-        const box = option.getBoundingClientRect();
-        return x >= box.left && x < box.right;
-      }) ?? track()
-    );
-  }
-
-  /**
-   * A tap or a click at `x` as a browser runs it (review round 2, M1):
-   * mousedown on the window under `x` focuses it, then mouseup lands on
-   * whatever is under `x` once that focus has run, and the click goes to the
-   * nearest box that holds both. A press never matches `:focus-visible`;
-   * happy-dom reads it as `:focus`, so the press says so while it focuses.
-   */
-  function press(x: number) {
-    const down = under(x);
-    fireEvent.pointerDown(down);
-    fireEvent.mouseDown(down);
-    const matches = Element.prototype.matches;
-    const pointer = vi
-      .spyOn(Element.prototype, "matches")
-      .mockImplementation(function (this: Element, selector: string) {
-        return selector === ":focus-visible"
-          ? false
-          : matches.call(this, selector);
-      });
-    try {
-      down.focus();
-    } finally {
-      pointer.mockRestore();
-    }
-    const up = under(x);
-    fireEvent.pointerUp(up);
-    fireEvent.mouseUp(up);
-    fireEvent.click(up === down ? down : track());
-  }
-
-  it("picks a window that shows only in the end fade on the first tap or click, then scrolls it clear", () => {
-    undo = layOutTracks(150);
-    const onChange = vi.fn();
-    render(<Windows options={PAGE_10_PERIODS} onChange={onChange} />);
-    // 90D spans 127 to 187; the end fade runs from 130 to the edge at 150.
-    expect(under(140)).toBe(screen.getByRole("radio", { name: "90D" }));
-    press(140);
-    expect(onChange.mock.calls).toEqual([["90D"]]);
-    expect(screen.getByRole("radio", { name: "90D" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    // The new value, not the press, scrolls it clear: it ends at 130.
-    expect(track().scrollLeft).toBe(187 - 130);
-  });
-
-  it("picks a window that shows only in the start fade on the first tap or click, then scrolls it clear", () => {
-    undo = layOutTracks(150);
-    const onChange = vi.fn();
-    render(
-      <Windows
-        options={PAGE_10_PERIODS}
-        initial="Last month"
-        onChange={onChange}
-      />,
-    );
-    // Scrolled to its end (226): All spans -37 to 23, the start fade 0 to 20.
-    expect(track().scrollLeft).toBe(376 - 150);
-    expect(under(10)).toBe(screen.getByRole("radio", { name: "All" }));
-    press(10);
-    expect(onChange.mock.calls).toEqual([["All"]]);
-    expect(screen.getByRole("radio", { name: "All" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    // It now starts 20px (the fade) after the track's start.
-    expect(track().scrollLeft).toBe(189 - 20);
-  });
-
-  it("scrolls a window that takes keyboard focus clear of the fade, even while the page keeps its value", async () => {
-    undo = layOutTracks(150);
-    const onChange = vi.fn();
-    // Product access asks first and keeps its value until the answer, so
-    // the value effect does not move the track: the keyboard focus does.
-    render(
-      <RangeToggle
-        options={PAGE_10_PERIODS}
-        value="7D"
         onChange={onChange}
         label="Period"
       />,
     );
+    expect(group.scrollLeft).toBe(0);
     const user = userEvent.setup();
     await user.tab();
     expect(document.activeElement).toBe(
-      screen.getByRole("radio", { name: "7D" }),
+      screen.getByRole("radio", { name: "90D" }),
     );
-    expect(track().scrollLeft).toBe(0);
     await user.keyboard("{End}");
-    expect(onChange.mock.calls).toEqual([["Last month"]]);
     expect(document.activeElement).toBe(
       screen.getByRole("radio", { name: "Last month" }),
     );
-    // Last month spans 313 to 373: the track scrolls to its end (226).
-    expect(track().scrollLeft).toBe(376 - 150);
-  });
-
-  it("says which ends hide more options: the end, both, the start, then none once they fit", () => {
-    undo = layOutTracks(150);
-    render(<Windows options={PAGE_10_PERIODS} />);
-    expect(track()).toHaveAttribute("data-edges", "end");
-    track().scrollLeft = 100;
-    fireEvent.scroll(track());
-    expect(track()).toHaveAttribute("data-edges", "both");
-    track().scrollLeft = 376 - 150;
-    fireEvent.scroll(track());
-    expect(track()).toHaveAttribute("data-edges", "start");
-    cleanup();
-    undo();
-    undo = layOutTracks(400);
-    render(<Windows options={PAGE_10_PERIODS} />);
-    expect(track()).toHaveAttribute("data-edges", "none");
+    expect(onChange.mock.calls).toEqual([["Last month"]]);
+    expect(group.scrollLeft).toBe(0);
   });
 });

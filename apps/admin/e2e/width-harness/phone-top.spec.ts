@@ -5,55 +5,68 @@ import { WIDTH_HARNESS_ROUTES } from "./routes";
 
 /**
  * #5707 (ux-audit item 23): the top of a page on a phone. On the mock admin
- * with every redesign piece on, at 360, 390 and 768 px in light and dark:
+ * with every redesign piece on, at 320, 360, 390 and 768 px in light and
+ * dark:
  *
  * 1. the page does not scroll sideways;
- * 2. every phone strip (the kit range toggle's track, Withdraw's method
- *    frames: each carries `data-edges`) sits inside its card or column. The
- *    frame's `main` is `overflow-clip`, so a strip wider than its column is
- *    cut while the page never scrolls sideways (PR #5808 review round 1,
- *    M1: Product access's toggle ran 25px out of its card at 390);
- * 3. below 768px each toggle is one row, its checked option shows inside
- *    the track, a strip fades only while it scrolls, and a control in a
- *    strip draws its focus ring inside itself (round 1, M2);
+ * 2. every kit range toggle wraps to a second row and never scrolls sideways
+ *    (founder R164, 4 Nov 2026, #4274 and #4350, option C; WCAG 2.2 Reflow
+ *    1.4.10): no option hides past the track's end, every option sits
+ *    inside the track, the track sits inside its card or column, nothing
+ *    fades it, and below 768px Executive's six periods take a second row
+ *    (PR #5808 round 3 put back the wrap after a one-row phone strip);
+ * 3. Withdraw's payout method strip (`data-edges`, the one phone strip)
+ *    sits inside its column; below 768px it fades only while it scrolls, a
+ *    frame draws its focus ring inside itself (round 1, M2), and Tab or
+ *    Shift+Tab to a frame past either end scrolls it clear of the fades
+ *    (round 3, L2);
  * 4. below 768px Withdraw's request list heading sits above the bottom dock;
  * 5. below 768px a header's title sits beside its tile and the subtitle
- *    starts at the tile's left edge (round 1, M3);
- * 6. a tap or a click on a toggle option that shows only in a fade picks it
- *    on the first press, at 360 and 320 (round 2, M1: a reveal on focus
- *    scrolled the option from under the finger between mousedown and
- *    mouseup).
+ *    starts at the tile's left edge (round 1, M3).
  *
- * The three widths are set inside the test, so only the 390 projects run it
- * (one per theme); the theme is the project's. The baseline reporter leaves
- * these titles out: they name no page.
+ * The widths are set inside the test, so only the 390 projects run it (one
+ * per theme); the theme is the project's. The baseline reporter leaves these
+ * titles out: they name no page.
  */
 
-const WIDTHS = [360, 390, 768] as const;
+const WIDTHS = [320, 360, 390, 768] as const;
 const HEIGHT = 844;
 /** The bottom dock's height plus a margin: the list must start above it. */
 const DOCK = 90;
+/** Each strip fade is 20px (`ui/phoneStrip.ts`). */
+const FADE = 20;
 
 /**
  * Pages with a kit range toggle (`git grep "<RangeToggle"`), and the three
- * the card names. `header` marks a page whose head has a tile and a
- * subtitle.
+ * the card names. `toggles` counts the kit toggles in the page's main
+ * column, `strips` its phone strips (Withdraw's method frames). `header`
+ * marks a page whose head has a tile and a subtitle.
  */
-const PAGES: readonly { url: string; strips: number; header: boolean }[] = [
-  { url: "/withdraw", strips: 1, header: true },
-  { url: "/executive", strips: 1, header: true },
-  { url: "/dashboard", strips: 1, header: true },
-  { url: "/referral-payouts", strips: 1, header: true },
-  { url: "/transactions", strips: 1, header: true },
-  { url: "/missing-orders", strips: 1, header: true },
-  { url: "/product-access", strips: 2, header: true },
-  { url: "/brands/parents", strips: 1, header: true },
-  { url: "/referral", strips: 1, header: true },
-  { url: "/referral-programme", strips: 1, header: true },
-  { url: "/invite-funnel", strips: 1, header: true },
-  { url: "/notifications", strips: 1, header: true },
-  { url: "/points", strips: 2, header: true },
-  { url: "/withdraw/u1?section=benefits", strips: 1, header: false },
+const PAGES: readonly {
+  url: string;
+  toggles: number;
+  strips: number;
+  header: boolean;
+}[] = [
+  { url: "/withdraw", toggles: 0, strips: 1, header: true },
+  { url: "/executive", toggles: 1, strips: 0, header: true },
+  { url: "/dashboard", toggles: 1, strips: 0, header: true },
+  { url: "/referral-payouts", toggles: 1, strips: 0, header: true },
+  { url: "/transactions", toggles: 1, strips: 0, header: true },
+  { url: "/missing-orders", toggles: 1, strips: 0, header: true },
+  { url: "/product-access", toggles: 2, strips: 0, header: true },
+  { url: "/brands/parents", toggles: 1, strips: 0, header: true },
+  { url: "/referral", toggles: 1, strips: 0, header: true },
+  { url: "/referral-programme", toggles: 1, strips: 0, header: true },
+  { url: "/invite-funnel", toggles: 1, strips: 0, header: true },
+  { url: "/notifications", toggles: 1, strips: 0, header: true },
+  { url: "/points", toggles: 2, strips: 0, header: true },
+  {
+    url: "/withdraw/u1?section=benefits",
+    toggles: 1,
+    strips: 0,
+    header: false,
+  },
 ];
 
 function headingOf(url: string): string {
@@ -74,88 +87,136 @@ async function open(page: Page, url: string, heading: string): Promise<void> {
   await page.waitForTimeout(400);
 }
 
-type StripBox = {
+/** A box and the content box of the card or column that holds it. */
+type Held = {
   what: string;
   left: number;
   right: number;
-  /** The content box of the card or column that holds the strip. */
   holderLeft: number;
   holderRight: number;
   holder: string;
-  scrolls: boolean;
-  edges: string | null;
-  /** Radio option tops, for a toggle; empty for the method frames. */
-  tops: number[];
-  /** The checked option inside the track's box (null: none checked). */
-  checkedInside: boolean | null;
 };
 
-/** Every visible phone strip and the card or column it must stay inside. */
-async function strips(page: Page): Promise<StripBox[]> {
+type ToggleBox = Held & {
+  /** Px of options hidden past the track's end (0: nothing scrolls). */
+  hidden: number;
+  overflowX: string;
+  wrap: string;
+  mask: string;
+  edges: string | null;
+  /** How many rows the options take. */
+  rows: number;
+  /** Options that stick out of the track's box. */
+  outside: string[];
+};
+
+type StripBox = Held & { scrolls: boolean; edges: string | null };
+
+/**
+ * Every visible kit range toggle in the page's main column (Withdraw's
+ * member hub draws its own column, so `main` holds them all) and every
+ * phone strip, each with the card or column it must stay inside.
+ */
+async function measure(
+  page: Page,
+): Promise<{ toggles: ToggleBox[]; strips: StripBox[] }> {
   return page.evaluate(() => {
     const visible = (el: Element) => {
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     };
-    return Array.from(document.querySelectorAll<HTMLElement>("[data-edges]"))
+    const held = (el: HTMLElement, what: string) => {
+      // The nearest box that draws an edge or clips: a bordered card, a
+      // section, or the frame's main.
+      let holder: HTMLElement | null = el.parentElement;
+      while (holder) {
+        const s = getComputedStyle(holder);
+        if (
+          holder.tagName === "MAIN" ||
+          holder.tagName === "SECTION" ||
+          parseFloat(s.borderRightWidth) > 0 ||
+          s.overflowX !== "visible"
+        ) {
+          break;
+        }
+        holder = holder.parentElement;
+      }
+      const r = el.getBoundingClientRect();
+      const h = (holder ?? document.body).getBoundingClientRect();
+      const hs = getComputedStyle(holder ?? document.body);
+      return {
+        what,
+        left: r.left,
+        right: r.right,
+        holderLeft:
+          h.left + parseFloat(hs.borderLeftWidth) + parseFloat(hs.paddingLeft),
+        holderRight:
+          h.right -
+          parseFloat(hs.borderRightWidth) -
+          parseFloat(hs.paddingRight),
+        holder: `${holder?.tagName ?? "BODY"}.${holder?.className ?? ""}`.slice(
+          0,
+          80,
+        ),
+      };
+    };
+    const toggles = Array.from(
+      document.querySelectorAll<HTMLElement>('main [role="radiogroup"]'),
+    )
       .filter(visible)
       .map((el) => {
-        // The nearest box that draws an edge or clips: a bordered card, a
-        // section, or the frame's main.
-        let holder: HTMLElement | null = el.parentElement;
-        while (holder) {
-          const s = getComputedStyle(holder);
-          if (
-            holder.tagName === "MAIN" ||
-            holder.tagName === "SECTION" ||
-            parseFloat(s.borderRightWidth) > 0 ||
-            s.overflowX !== "visible"
-          ) {
-            break;
-          }
-          holder = holder.parentElement;
-        }
+        const s = getComputedStyle(el);
         const r = el.getBoundingClientRect();
-        const h = (holder ?? document.body).getBoundingClientRect();
-        const hs = getComputedStyle(holder ?? document.body);
         const radios = Array.from(
           el.querySelectorAll<HTMLElement>('[role="radio"]'),
         );
-        const checked = radios.find(
-          (radio) => radio.getAttribute("aria-checked") === "true",
-        );
-        const c = checked?.getBoundingClientRect();
         return {
-          what:
-            el.getAttribute("aria-label") ??
-            el.firstElementChild?.getAttribute("aria-label") ??
-            "strip",
-          left: r.left,
-          right: r.right,
-          holderLeft:
-            h.left +
-            parseFloat(hs.borderLeftWidth) +
-            parseFloat(hs.paddingLeft),
-          holderRight:
-            h.right -
-            parseFloat(hs.borderRightWidth) -
-            parseFloat(hs.paddingRight),
-          holder:
-            `${holder?.tagName ?? "BODY"}.${holder?.className ?? ""}`.slice(
-              0,
-              80,
-            ),
-          scrolls: el.scrollWidth - el.clientWidth > 1,
+          ...held(el, el.getAttribute("aria-label") ?? "toggle"),
+          hidden: el.scrollWidth - el.clientWidth,
+          overflowX: s.overflowX,
+          wrap: s.flexWrap,
+          mask:
+            s.maskImage ||
+            (s as unknown as { webkitMaskImage?: string }).webkitMaskImage ||
+            "none",
           edges: el.getAttribute("data-edges"),
-          tops: radios.map((radio) =>
-            Math.round(radio.getBoundingClientRect().top),
-          ),
-          checkedInside: c
-            ? c.left >= r.left - 1 && c.right <= r.right + 1
-            : null,
+          rows: new Set(
+            radios.map((radio) =>
+              Math.round(radio.getBoundingClientRect().top),
+            ),
+          ).size,
+          outside: radios
+            .filter((radio) => {
+              const o = radio.getBoundingClientRect();
+              return o.left < r.left - 1 || o.right > r.right + 1;
+            })
+            .map((radio) => (radio.textContent ?? "").trim()),
         };
       });
+    const strips = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-edges]"),
+    )
+      .filter(visible)
+      .map((el) => ({
+        ...held(
+          el,
+          el.firstElementChild?.getAttribute("aria-label") ?? "strip",
+        ),
+        scrolls: el.scrollWidth - el.clientWidth > 1,
+        edges: el.getAttribute("data-edges"),
+      }));
+    return { toggles, strips };
   });
+}
+
+function expectHeld(box: Held): void {
+  const where = `${box.what} in ${box.holder}`;
+  expect(box.left, `${where}: left edge`).toBeGreaterThanOrEqual(
+    box.holderLeft - 1,
+  );
+  expect(box.right, `${where}: right edge`).toBeLessThanOrEqual(
+    box.holderRight + 1,
+  );
 }
 
 /** The header's tile, title and subtitle, by place. */
@@ -199,6 +260,34 @@ async function headSits(page: Page): Promise<{
   });
 }
 
+/**
+ * How far the focused frame of a phone strip sits clear of the strip's
+ * edges and of any fade drawn on them (negative: clipped or faded).
+ */
+async function clearOfFades(
+  page: Page,
+): Promise<{ name: string; start: number; end: number; edges: string }> {
+  await page.waitForTimeout(150);
+  return page.evaluate((fade) => {
+    const item = document.activeElement as HTMLElement | null;
+    const strip = item?.parentElement;
+    if (!item || !strip?.hasAttribute("data-edges")) {
+      throw new Error("focus is not on a strip frame");
+    }
+    const s = strip.getBoundingClientRect();
+    const r = item.getBoundingClientRect();
+    const edges = strip.getAttribute("data-edges") ?? "none";
+    const startFade = edges === "start" || edges === "both" ? fade : 0;
+    const endFade = edges === "end" || edges === "both" ? fade : 0;
+    return {
+      name: item.getAttribute("aria-label") ?? "",
+      start: r.left - (s.left + startFade),
+      end: s.right - endFade - r.right,
+      edges,
+    };
+  }, FADE);
+}
+
 for (const target of PAGES) {
   for (const width of WIDTHS) {
     test(`${target.url} top of page at ${width}`, async ({
@@ -216,43 +305,83 @@ for (const target of PAGES) {
       );
       expect(overflow, "sideways scroll").toBeLessThanOrEqual(1);
 
-      const boxes = await strips(page);
-      expect(boxes.length, "phone strips drawn").toBe(target.strips);
-      for (const box of boxes) {
-        const where = `${box.what} in ${box.holder}`;
-        expect(box.left, `${where}: left edge`).toBeGreaterThanOrEqual(
-          box.holderLeft - 1,
+      const { toggles, strips } = await measure(page);
+
+      // R164: every toggle wraps, at every width, and never scrolls.
+      expect(toggles.length, "range toggles drawn").toBe(target.toggles);
+      for (const toggle of toggles) {
+        expectHeld(toggle);
+        expect(toggle.wrap, `${toggle.what}: wraps`).toBe("wrap");
+        expect(toggle.overflowX, `${toggle.what}: no scroll box`).toBe(
+          "visible",
         );
-        expect(box.right, `${where}: right edge`).toBeLessThanOrEqual(
-          box.holderRight + 1,
-        );
+        expect(
+          toggle.hidden,
+          `${toggle.what}: nothing hidden past its end`,
+        ).toBeLessThanOrEqual(1);
+        expect(toggle.outside, `${toggle.what}: options inside it`).toEqual([]);
+        expect(toggle.mask, `${toggle.what}: no fade`).toBe("none");
+        expect(toggle.edges, `${toggle.what}: not a phone strip`).toBeNull();
       }
+      if (target.url === "/executive" && width < 768) {
+        // Six periods (389px) do not fit a phone column: they take a
+        // second row instead of a sideways scroll.
+        expect(toggles[0]?.rows, "the periods wrap").toBeGreaterThan(1);
+      }
+
+      expect(strips.length, "phone strips drawn").toBe(target.strips);
+      for (const strip of strips) expectHeld(strip);
 
       if (width >= 768) return;
 
-      for (const box of boxes) {
-        if (box.tops.length > 0) {
-          expect(new Set(box.tops).size, `${box.what}: one row`).toBe(1);
-        }
-        if (box.checkedInside !== null) {
-          expect(box.checkedInside, `${box.what}: checked option shows`).toBe(
-            true,
-          );
-        }
+      for (const strip of strips) {
         // A fade only while the strip scrolls.
-        if (box.scrolls) expect(box.edges, box.what).not.toBe("none");
-        else expect(box.edges, box.what).toBe("none");
+        if (strip.scrolls) expect(strip.edges, strip.what).not.toBe("none");
+        else expect(strip.edges, strip.what).toBe("none");
       }
 
-      // A control in a strip draws its ring inside itself.
-      const item = page.locator("[data-edges] button").first();
-      await page.keyboard.press("Tab");
-      await item.focus();
-      const ring = await item.evaluate((node) => ({
-        visible: node.matches(":focus-visible"),
-        offset: getComputedStyle(node).outlineOffset,
-      }));
-      expect(ring).toEqual({ visible: true, offset: "-2px" });
+      if (target.strips > 0) {
+        // A frame in a strip draws its ring inside itself.
+        const frames = page.locator("[data-edges] > button");
+        const first = frames.first();
+        await page.keyboard.press("Tab");
+        await first.focus();
+        const ring = await first.evaluate((node) => ({
+          visible: node.matches(":focus-visible"),
+          offset: getComputedStyle(node).outlineOffset,
+        }));
+        expect(ring).toEqual({ visible: true, offset: "-2px" });
+
+        // Tab to each next frame, then Shift+Tab back: each shows whole,
+        // clear of a drawn fade (round 3, L2).
+        const count = await frames.count();
+        for (let index = 1; index < count; index += 1) {
+          await page.keyboard.press("Tab");
+          await expect(frames.nth(index)).toBeFocused();
+          const at = await clearOfFades(page);
+          expect(
+            at.start,
+            `${at.name} (${at.edges}): start`,
+          ).toBeGreaterThanOrEqual(-1);
+          expect(
+            at.end,
+            `${at.name} (${at.edges}): end`,
+          ).toBeGreaterThanOrEqual(-1);
+        }
+        for (let index = count - 2; index >= 0; index -= 1) {
+          await page.keyboard.press("Shift+Tab");
+          await expect(frames.nth(index)).toBeFocused();
+          const at = await clearOfFades(page);
+          expect(
+            at.start,
+            `${at.name} (${at.edges}): start`,
+          ).toBeGreaterThanOrEqual(-1);
+          expect(
+            at.end,
+            `${at.name} (${at.edges}): end`,
+          ).toBeGreaterThanOrEqual(-1);
+        }
+      }
 
       if (target.url === "/withdraw") {
         const top = await page
@@ -276,206 +405,3 @@ for (const target of PAGES) {
     });
   }
 }
-
-/** Where to press an option that shows only in a fade. */
-type FadePress = {
-  name: string;
-  /** The option checked before the press. */
-  checked: string | null;
-  x: number;
-  y: number;
-  scrollLeft: number;
-  /** The px the track can still scroll toward the option. */
-  room: number;
-  /** The option is what the press point hits before the press. */
-  hits: boolean;
-};
-
-/**
- * Swipes the toggle named `label` to the first place where an unchecked
- * option shows inside the `side` fade with room left to scroll toward it
- * (the place a person taps to reach a hidden option), and says where to
- * press. A reveal run by the press's focus would scroll the option out from
- * under that point before mouseup, so the click would land on the track and
- * pick nothing (PR #5808 review round 2, M1). The end fade is swiped to from
- * the track's start, the start fade from its end. Null: no such place.
- */
-async function swipeToFade(
-  page: Page,
-  label: string,
-  side: "start" | "end",
-): Promise<FadePress | null> {
-  const found = await page.evaluate(
-    ({ label, side }) => {
-      const FADE = 20;
-      const track = Array.from(
-        document.querySelectorAll<HTMLElement>('[role="radiogroup"]'),
-      ).find((el) => el.getAttribute("aria-label") === label);
-      if (!track) throw new Error(`no toggle named ${label}`);
-      // On screen, where a finger can reach it and a point can hit it.
-      track.scrollIntoView({ block: "center", inline: "nearest" });
-      const radios = Array.from(
-        track.querySelectorAll<HTMLElement>('[role="radio"]'),
-      );
-      const checked =
-        radios
-          .find((radio) => radio.getAttribute("aria-checked") === "true")
-          ?.textContent?.trim() ?? null;
-      const max = track.scrollWidth - track.clientWidth;
-      const box = track.getBoundingClientRect();
-      const places: number[] = [];
-      for (let left = 0; left <= max; left += 2) places.push(left);
-      if (side === "start") places.reverse();
-      for (const left of places) {
-        track.scrollLeft = left;
-        const now = track.scrollLeft;
-        for (const [index, option] of radios.entries()) {
-          if (option.getAttribute("aria-checked") === "true") continue;
-          // An option at the track's own end has no room past it.
-          if (side === "end" ? index === radios.length - 1 : index === 0) {
-            continue;
-          }
-          const at = option.getBoundingClientRect();
-          const from =
-            side === "end"
-              ? Math.max(at.left, box.right - FADE)
-              : Math.max(at.left, box.left + 1);
-          const to =
-            side === "end"
-              ? Math.min(at.right, box.right - 1)
-              : Math.min(at.right, box.left + FADE);
-          if (to - from < 6) continue;
-          const x = (from + to) / 2;
-          // How far a reveal would scroll, and whether that moves the
-          // option out from under x.
-          const room = side === "end" ? max - now : now;
-          const shift =
-            side === "end"
-              ? Math.min(room, at.right - (box.right - FADE))
-              : Math.min(room, box.left + FADE - at.left);
-          const lost =
-            side === "end" ? at.right - shift <= x : at.left + shift >= x;
-          if (!lost) continue;
-          const y = at.top + at.height / 2;
-          const hit = document.elementFromPoint(x, y);
-          return {
-            name: (option.textContent ?? "").trim(),
-            checked,
-            x,
-            y,
-            scrollLeft: now,
-            room,
-            hits: !!hit && option.contains(hit),
-          };
-        }
-      }
-      return null;
-    },
-    { label, side },
-  );
-  // Let the scroll's own measure (the fade) settle before the press.
-  await page.waitForTimeout(200);
-  return found;
-}
-
-/**
- * Item 6: where a swipe leaves an option showing in a fade with room to
- * scroll past it, a tap and a click on that sliver each pick the option on
- * the first press: its question opens (Product access asks before some
- * changes) or it is checked. Product access at 360, swiped back from its
- * end, is the review's case. Executive's periods leave a non-last option in
- * the end fade only on a 320px screen. The tap and the click use different
- * Product access toggles, and each puts the mock's mode back, so runs that
- * share a server do not change each other's start.
- */
-test.describe("a press on a toggle option in a fade", () => {
-  test.use({ hasTouch: true });
-
-  const CASES = [
-    {
-      url: "/product-access",
-      width: 360,
-      side: "start",
-      labels: {
-        tap: "Who can use GoGoSpend",
-        click: "Who can use GoGoCompare",
-      },
-      saves: true,
-    },
-    {
-      url: "/executive",
-      width: 320,
-      side: "end",
-      labels: { tap: "Period", click: "Period" },
-      saves: false,
-    },
-    {
-      url: "/executive",
-      width: 320,
-      side: "start",
-      labels: { tap: "Period", click: "Period" },
-      saves: false,
-    },
-  ] as const;
-
-  for (const target of CASES) {
-    for (const how of ["tap", "click"] as const) {
-      test(`${target.url} at ${target.width}: a ${how} in the ${target.side} fade picks the option first time`, async ({
-        page,
-      }, testInfo) => {
-        test.skip(
-          testInfo.project.name !== "390-light",
-          "sets its own width; the theme does not change a press",
-        );
-        const label = target.labels[how];
-        await page.setViewportSize({ width: target.width, height: HEIGHT });
-        await open(page, target.url, headingOf(target.url));
-
-        const at = await swipeToFade(page, label, target.side);
-        expect(
-          at,
-          `${label}: an option shows in the ${target.side} fade with room to scroll`,
-        ).not.toBeNull();
-        if (!at) return;
-        expect(at.hits, `${at.name} is under the press`).toBe(true);
-        expect(at.room, "room to scroll past it").toBeGreaterThan(0);
-
-        if (how === "tap") await page.touchscreen.tap(at.x, at.y);
-        else await page.mouse.click(at.x, at.y);
-
-        const toggle = page.getByRole("radiogroup", { name: label });
-        const dialog = page.getByRole("dialog");
-        const pressed = toggle.getByRole("radio", {
-          name: at.name,
-          exact: true,
-          checked: true,
-        });
-        await expect(dialog.or(pressed), `${at.name} picked`).toBeVisible();
-
-        if (!target.saves || !at.checked) return;
-        // Put the mock's mode back.
-        if (await dialog.isVisible()) {
-          await page.keyboard.press("Escape");
-          await expect(dialog).toBeHidden();
-          return;
-        }
-        await toggle
-          .getByRole("radio", { name: at.checked, exact: true })
-          .click();
-        const before = toggle.getByRole("radio", {
-          name: at.checked,
-          exact: true,
-          checked: true,
-        });
-        await expect(dialog.or(before)).toBeVisible();
-        // Only a way back to Everyone asks first.
-        if (await dialog.isVisible()) {
-          await dialog
-            .getByRole("button", { name: "Open to everyone" })
-            .click();
-        }
-        await expect(before).toBeVisible();
-      });
-    }
-  }
-});

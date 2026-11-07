@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 
 import { FrameIcon } from "../frame/frameIcons";
 import {
+  focusedByKeyboard,
+  revealInStrip,
   STRIP_ITEM_FOCUS,
   STRIP_SCROLL,
   useStripEdges,
@@ -83,8 +85,9 @@ function TotalLine({ text }: { text?: string }) {
  * 768px the frames are compact: Pending and Transferred side by side and the
  * methods one sideways-scrolling strip, so the list starts in the first
  * screen (#5707, ux-audit item 23). The strip fades only an end that hides
- * more frames, and a frame's focus ring sits inside it there, since the
- * strip clips its content at the top and bottom (`ui/phoneStrip.ts`).
+ * more frames, a frame's focus ring sits inside it there, since the strip
+ * clips its content at the top and bottom, and a frame that takes keyboard
+ * focus scrolls clear of the fades (`ui/phoneStrip.ts`).
  */
 export default function WithdrawTotals({
   pending,
@@ -158,6 +161,17 @@ export default function WithdrawTotals({
             aria-label={method.label}
             title={method.label}
             onClick={method.onOpen}
+            onFocus={(event) => {
+              // Keyboard focus only: a press focuses on mousedown, and a
+              // scroll before mouseup would move the frame from under the
+              // finger (PR #5808 review round 2, M1). Tab to a frame past
+              // either end brings it clear of the fades (round 3, L2).
+              const strip = stripRef.current;
+              const frame = event.currentTarget;
+              if (strip && focusedByKeyboard(frame)) {
+                revealInStrip(strip, frame);
+              }
+            }}
             className={`${FRAME} items-start gap-3 px-5 py-4 max-md:min-w-44 max-md:shrink-0 max-md:gap-2 max-md:px-3 max-md:py-3 ${STRIP_ITEM_FOCUS}`}
           >
             <span

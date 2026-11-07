@@ -9,10 +9,11 @@ import {
 } from "react";
 
 /**
- * A phone strip (#5707, ux-audit item 23): below 768px a row of controls that
- * does not fit scrolls sideways inside its own box, as the kit RangeToggle's
- * track and Withdraw's payout method frames do. The page itself never
- * scrolls sideways.
+ * A phone strip (#5707, ux-audit item 23): below 768px a row of stat frames
+ * that does not fit scrolls sideways inside its own box, as Withdraw's
+ * payout method frames do. The page itself never scrolls sideways. Never
+ * for the kit RangeToggle: it wraps to a second row and never scrolls
+ * sideways (founder R164, 4 Nov 2026, #4274 and #4350).
  *
  * Which ends of the strip hide more of it: `end` while there is more to the
  * right, `start` once scrolled to the right end, `both` in between, `none`
