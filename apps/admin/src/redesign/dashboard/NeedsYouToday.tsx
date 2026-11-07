@@ -1,5 +1,6 @@
 import { FrameIcon } from "../frame/frameIcons";
-import { ButtonLink } from "../ui/Button";
+import Button, { ButtonLink } from "../ui/Button";
+import StatusPill from "../ui/StatusPill";
 import { DashboardIcon, type DashboardIconName } from "./dashboardIcons";
 import {
   taskCountLabel,
@@ -16,6 +17,11 @@ type Props = {
   /** True until every source the admin may read has answered or failed. */
   checking: boolean;
   failures: readonly TaskSourceFailure[];
+  /** How many sources failed, and how many the admin may read in all. */
+  failedSources: number;
+  totalSources: number;
+  /** Asks the sources that failed again. */
+  onRetry: () => void;
   open: boolean;
   onToggle: () => void;
 };
@@ -48,9 +54,13 @@ export default function NeedsYouToday({
   tasks,
   checking,
   failures,
+  failedSources,
+  totalSources,
+  onRetry,
   open,
   onToggle,
 }: Props) {
+  const unchecked = failedSources > 0;
   const canOpen = !checking && tasks.length > 0;
   const expanded = canOpen && open;
   const chip = checking ? (
@@ -59,7 +69,7 @@ export default function NeedsYouToday({
     <span className={`${CHIP} bg-ggc-warning-soft text-ggc-warning`}>
       {taskCountLabel(tasks.length)}
     </span>
-  ) : (
+  ) : unchecked ? null : (
     <span className={`${CHIP} bg-ggc-accent-soft text-ggc-accent-strong`}>
       Nothing to do
     </span>
@@ -79,7 +89,15 @@ export default function NeedsYouToday({
       >
         Needs you today
       </span>
-      <span className="flex flex-auto">{chip}</span>
+      <span className="flex flex-auto flex-wrap items-center gap-2">
+        {chip}
+        {!checking && unchecked ? (
+          <StatusPill
+            tone="unknown"
+            label={`Could not check ${failedSources} of ${totalSources}`}
+          />
+        ) : null}
+      </span>
     </>
   );
 
@@ -119,17 +137,27 @@ export default function NeedsYouToday({
       </h2>
 
       {failures.length > 0 ? (
-        <ul className="m-0 mt-2 flex list-none flex-col gap-0.5 p-0">
-          {failures.map((failure) => (
-            <li
-              key={failure.label}
-              role="alert"
-              className="text-ggc-caption text-ggc-danger"
-            >
-              Could not check {failure.label}: {failure.message}
-            </li>
-          ))}
-        </ul>
+        <div className="mt-2 flex flex-wrap items-start gap-x-3 gap-y-2">
+          <ul className="m-0 flex min-w-0 flex-[1_1_320px] list-none flex-col gap-0.5 p-0">
+            {failures.map((failure) => (
+              <li
+                key={failure.label}
+                role="alert"
+                className="text-ggc-caption text-ggc-danger"
+              >
+                Could not check {failure.label}: {failure.message}
+              </li>
+            ))}
+          </ul>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onRetry}
+            aria-label="Try again: Needs you today"
+          >
+            Try again
+          </Button>
+        </div>
       ) : null}
 
       {expanded ? (

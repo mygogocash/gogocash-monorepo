@@ -22,6 +22,11 @@ import type { DashboardInsightRange } from "@/types/api";
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import ConversionsChart from "./ConversionsChart";
+import {
+  readNeedsYouTodayChoice,
+  saveNeedsYouTodayChoice,
+  type NeedsYouTodayChoice,
+} from "./needsYouTodayChoice";
 import NeedsYouToday, { type TaskSourceFailure } from "./NeedsYouToday";
 import PlatformNumbers, {
   KpiFrames,
@@ -97,7 +102,11 @@ const VIEW_ALL_HREF = "/conversion";
 export default function PlatformDashboard() {
   const [range, setRange] = useState<DashboardRangeLabel>("30D");
   const [market, setMarket] = useState("");
-  const [tasksOpen, setTasksOpen] = useState(false);
+  // The admin's own choice for the panel, read once per visit; null means they
+  // never chose, and the panel then opens by itself when tasks wait.
+  const [tasksChoice, setTasksChoice] = useState<NeedsYouTodayChoice | null>(
+    readNeedsYouTodayChoice,
+  );
   const { countrySet = "all", can } = usePermissions();
 
   const mayOpen = (path: string) => {
@@ -151,11 +160,25 @@ export default function PlatformDashboard() {
   if (bankDetails) {
     failures.push({ label: "bank details requests", message: bankDetails });
   }
+  // A source counts as not checked when its read failed, and the withdrawals
+  // source also when it answered without the bank-details figure.
+  const failedSources =
+    sources.filter((s) => s.on && s.query.isError).length +
+    (bankDetails && !(sources[0].on && sources[0].query.isError) ? 1 : 0);
+  const totalSources = sources.filter((s) => s.on).length;
+  const retryFailed = () => {
+    for (const s of sources) {
+      if (s.on && s.query.isError) void s.query.refetch();
+    }
+    if (bankDetails) void everyCountry.refetch();
+  };
   const tasks = buildTasks({
     insights: taskInsights,
     missingStats: answered(mayMissing, missingStats),
     held: answered(mayHeld, held),
   });
+
+  const tasksOpenNow = tasksChoice ? tasksChoice === "open" : tasks.length > 0;
 
   const data = view.data;
   // Each currency in its own money (D22). The answer is typed as #4416 sends
@@ -265,8 +288,15 @@ export default function PlatformDashboard() {
         tasks={tasks}
         checking={checking}
         failures={failures}
-        open={tasksOpen}
-        onToggle={() => setTasksOpen((was) => !was)}
+        failedSources={failedSources}
+        totalSources={totalSources}
+        onRetry={retryFailed}
+        open={tasksOpenNow}
+        onToggle={() => {
+          const next = tasksOpenNow ? "closed" : "open";
+          saveNeedsYouTodayChoice(next);
+          setTasksChoice(next);
+        }}
       />
       <PlatformNumbers
         range={range}

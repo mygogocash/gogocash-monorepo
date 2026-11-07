@@ -330,7 +330,9 @@ async function openTasks(count: number) {
     name: new RegExp(`${count} tasks? needs? your action`),
   });
   await act(async () => {});
-  fireEvent.click(toggle);
+  // A panel with tasks waiting opens by itself (#5705, P2-20); only click a
+  // folded one.
+  if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
 }
 
 /**
@@ -395,6 +397,7 @@ function moneyText(amount: number, currency: string): string {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   permissions.countrySet = "all";
   permissions.denied = new Set();
   permissions.role = null;
@@ -463,17 +466,13 @@ describe("PlatformDashboard", () => {
     expect(within(brands).getByText("1.50 USD")).toBeTruthy();
   });
 
-  it("1B: folds the tasks to one line, and Show lists each with its link", async () => {
+  it("1B: opens by itself when tasks wait, lists each with its link, and Hide folds it to one line", async () => {
     renderPage();
 
     const toggle = await screen.findByRole("button", {
       name: /5 tasks need your action/,
     });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByText("Withdrawals waiting for review")).toBeNull();
-
     await act(async () => {});
-    fireEvent.click(toggle);
 
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     const list = document.getElementById("dashboard-todo-list");
@@ -768,6 +767,234 @@ describe("PlatformDashboard", () => {
     expect(
       await screen.findByRole("button", { name: /4 tasks need your action/ }),
     ).toBeTruthy();
+  });
+
+  describe("the Needs you today pill (#5705, P1-2)", () => {
+    const TRY_AGAIN = "Try again: Needs you today";
+    const WARNING = "bg-ggc-warning-soft text-ggc-warning";
+    const GREEN = "bg-ggc-accent-soft text-ggc-accent-strong";
+    const noTasks = () => {
+      api.getDashboardInsights.mockResolvedValue(
+        insights({
+          withdrawByStatus: {
+            pending: { count: 0, total: 0, oldestAt: null },
+            approved: { count: 0, total: 0 },
+            rejected: { count: 0, total: 0 },
+          },
+          withdrawMetrics: {
+            approvalRatePct: null,
+            pendingOver48hCount: 0,
+            rejectedSharePct: null,
+          },
+          withdrawQueue: undefined,
+          awaitingPayoutDetailsByCurrency: [],
+        }),
+      );
+      api.getMissingOrderStats.mockResolvedValue({ byStatus: {} });
+      api.listHeldConversions.mockResolvedValue({
+        ...HELD,
+        rows: [],
+        total: 0,
+      });
+    };
+
+    it("all sources fail: no green Nothing to do, a warning Could not check 3 of 3, and Try again asks all three again", async () => {
+      api.getDashboardInsights.mockRejectedValue(new Error("Insights down."));
+      api.getMissingOrderStats.mockRejectedValue(new Error("Claims down."));
+      api.listHeldConversions.mockRejectedValue(new Error("Held down."));
+      renderPage();
+
+      const pill = await screen.findByText("Could not check 3 of 3");
+      expect(pill.className).toContain(WARNING);
+      expect(screen.queryByText("Nothing to do")).toBeNull();
+      expect(
+        screen.getAllByText(/^Could not check (with|miss|held)/),
+      ).toHaveLength(3);
+
+      api.getDashboardInsights.mockClear();
+      api.getMissingOrderStats.mockClear();
+      api.listHeldConversions.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: TRY_AGAIN }));
+      await waitFor(() => {
+        expect(api.getDashboardInsights).toHaveBeenCalled();
+        expect(api.getMissingOrderStats).toHaveBeenCalledTimes(1);
+        expect(api.listHeldConversions).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("some sources fail and the rest answer zero: still warning, Could not check 1 of 3, never green", async () => {
+      noTasks();
+      api.listHeldConversions.mockRejectedValue(new Error("Held down."));
+      renderPage();
+
+      const pill = await screen.findByText("Could not check 1 of 3");
+      expect(pill.className).toContain(WARNING);
+      expect(screen.queryByText("Nothing to do")).toBeNull();
+      expect(screen.getByRole("button", { name: TRY_AGAIN })).toBeTruthy();
+    });
+
+    it("Try again asks only the sources that failed", async () => {
+      noTasks();
+      api.listHeldConversions.mockRejectedValue(new Error("Held down."));
+      renderPage();
+      await screen.findByText("Could not check 1 of 3");
+      api.getMissingOrderStats.mockClear();
+      api.getDashboardInsights.mockClear();
+      api.listHeldConversions.mockClear();
+      api.listHeldConversions.mockResolvedValue({
+        ...HELD,
+        rows: [],
+        total: 0,
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: TRY_AGAIN }));
+
+      expect(await screen.findByText("Nothing to do")).toBeTruthy();
+      expect(api.listHeldConversions).toHaveBeenCalledTimes(1);
+      expect(api.getMissingOrderStats).not.toHaveBeenCalled();
+      expect(api.getDashboardInsights).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+    });
+
+    it("a missing bank-details figure counts the withdrawals source as not checked", async () => {
+      const answer = insights();
+      answer.awaitingPayoutDetailsByCurrency = null;
+      api.getDashboardInsights.mockResolvedValue(answer);
+      renderPage();
+
+      expect(await screen.findByText("Could not check 1 of 3")).toBeTruthy();
+      expect(screen.getByRole("button", { name: TRY_AGAIN })).toBeTruthy();
+    });
+
+    it("every source answers zero: green Nothing to do, and no Try again", async () => {
+      noTasks();
+      renderPage();
+
+      const pill = await screen.findByText("Nothing to do");
+      expect(pill.className).toContain(GREEN);
+      expect(screen.queryByText(/Could not check/)).toBeNull();
+      expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+    });
+
+    it("a source still being read: Checking shows, and no Could not check pill yet", async () => {
+      api.listHeldConversions.mockRejectedValue(new Error("Held down."));
+      api.getMissingOrderStats.mockReturnValue(new Promise(() => {}));
+      renderPage();
+
+      expect(await screen.findByText("Checking")).toBeTruthy();
+      await screen.findByText(/Could not check held conversions/);
+      expect(screen.queryByText(/Could not check \d of \d/)).toBeNull();
+    });
+
+    it("tasks wait and one source failed: both the task count and the warning show", async () => {
+      api.listHeldConversions.mockRejectedValue(new Error("Held down."));
+      renderPage();
+
+      expect(await screen.findByText("Could not check 1 of 3")).toBeTruthy();
+      expect(screen.getByText("4 tasks need your action")).toBeTruthy();
+      expect(screen.queryByText("Nothing to do")).toBeNull();
+    });
+  });
+
+  describe("the Needs you today panel opens by itself (#5705, P2-20)", () => {
+    const KEY = "ggc-admin-needs-you-today";
+    const waiting = (toggle: HTMLElement) =>
+      toggle.getAttribute("aria-expanded");
+
+    it("tasks wait and nothing is saved: the panel opens by itself", async () => {
+      renderPage();
+      const toggle = await screen.findByRole("button", {
+        name: /5 tasks need your action/,
+      });
+      expect(waiting(toggle)).toBe("true");
+      expect(document.getElementById("dashboard-todo-list")).not.toBeNull();
+    });
+
+    it("Hide is remembered in this browser: the next visit stays folded", async () => {
+      const first = renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: /Hide/ }));
+      expect(window.localStorage.getItem(KEY)).toBe("closed");
+      first.unmount();
+
+      renderPage();
+      const toggle = await screen.findByRole("button", {
+        name: /5 tasks need your action/,
+      });
+      expect(waiting(toggle)).toBe("false");
+      expect(document.getElementById("dashboard-todo-list")).toBeNull();
+    });
+
+    it("a saved open choice keeps it open, and Show saves it", async () => {
+      window.localStorage.setItem(KEY, "closed");
+      const first = renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: /Show/ }));
+      expect(window.localStorage.getItem(KEY)).toBe("open");
+      first.unmount();
+
+      renderPage();
+      const toggle = await screen.findByRole("button", {
+        name: /5 tasks need your action/,
+      });
+      expect(waiting(toggle)).toBe("true");
+    });
+
+    it("an unreadable saved value is ignored, and blocked site data does not break the panel", async () => {
+      window.localStorage.setItem(KEY, "banana");
+      const first = renderPage();
+      expect(
+        (await screen.findByRole("button", { name: /Hide/ })).getAttribute(
+          "aria-expanded",
+        ),
+      ).toBe("true");
+      first.unmount();
+      cleanup();
+
+      const original = Object.getOwnPropertyDescriptor(window, "localStorage");
+      Object.defineProperty(window, "localStorage", {
+        configurable: true,
+        get() {
+          throw new Error("blocked");
+        },
+      });
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: /Hide/ }));
+      expect(
+        screen
+          .getByRole("button", { name: /5 tasks need your action/ })
+          .getAttribute("aria-expanded"),
+      ).toBe("false");
+      if (original) Object.defineProperty(window, "localStorage", original);
+    });
+
+    it("no tasks waiting: nothing to open, and a saved choice does not matter", async () => {
+      window.localStorage.setItem(KEY, "open");
+      api.getMissingOrderStats.mockResolvedValue({ byStatus: {} });
+      api.listHeldConversions.mockResolvedValue({
+        ...HELD,
+        rows: [],
+        total: 0,
+      });
+      api.getDashboardInsights.mockResolvedValue(
+        insights({
+          withdrawByStatus: {
+            pending: { count: 0, total: 0, oldestAt: null },
+            approved: { count: 0, total: 0 },
+            rejected: { count: 0, total: 0 },
+          },
+          withdrawMetrics: {
+            approvalRatePct: null,
+            pendingOver48hCount: 0,
+            rejectedSharePct: null,
+          },
+          withdrawQueue: undefined,
+          awaitingPayoutDetailsByCurrency: [],
+        }),
+      );
+      renderPage();
+
+      expect(await screen.findByText("Nothing to do")).toBeTruthy();
+      expect(document.getElementById("dashboard-todo-list")).toBeNull();
+    });
   });
 
   describe("Waiting on member bank details (#4965)", () => {
@@ -1257,7 +1484,7 @@ describe("PlatformDashboard against the Phase 4 mock (#4378)", () => {
       name: /tasks? needs? your action/,
     });
     await act(async () => {});
-    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
 
     const row = taskRows().find((text) =>
       text.startsWith("Waiting on member bank details"),
