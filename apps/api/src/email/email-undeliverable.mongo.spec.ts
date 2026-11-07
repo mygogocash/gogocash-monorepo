@@ -22,6 +22,11 @@ import {
 } from '../test-support/local-mongo-uri';
 import { User, UserSchema } from '../user/schemas/user.schema';
 import { UserService } from '../user/user.service';
+import {
+  UserContactOtp,
+  UserContactOtpSchema,
+} from '../withdraw/schemas/user-contact-otp.schema';
+import { UserContactOtpService } from '../withdraw/user-contact-otp.service';
 import { BrandedEmailRenderer } from './branded-email.renderer';
 import { markEmailUndeliverable } from './email-undeliverable';
 import type { ResendLike } from './resend.provider';
@@ -72,6 +77,9 @@ describeLocalMongo(
     let notifications: NotificationService;
     let sendEmail: jest.Mock;
     let memberId: Types.ObjectId;
+    let otps: Model<UserContactOtp>;
+    let sendOtp: jest.Mock;
+    let contacts: UserContactOtpService;
 
     const clear = (address: string, now: Date) =>
       (
@@ -98,6 +106,19 @@ describeLocalMongo(
           ...rest: unknown[]
         ) => Promise<unknown>
       ).call({ userModel: users }, ...args);
+
+    /**
+     * The admin's withdraw-page contact save (#5724 review round 2, F1), with
+     * the member's code relayed: send, verify, save, through the real service.
+     */
+    const adminSaveEmail = async (target: string) => {
+      const userId = memberId.toHexString();
+      await contacts.sendOtp({ userId, channel: 'email', target });
+      const calls = sendOtp.mock.calls;
+      const code = calls[calls.length - 1][1] as string;
+      await contacts.verifyOtp({ userId, channel: 'email', target, otp: code });
+      return contacts.updateWithdrawUser({ userId, emails: [target] });
+    };
 
     /** A member email Resend took, with the id its events will carry. */
     const sentEmail = (emailId: string, sentAt: Date, occurrence = emailId) =>
@@ -173,7 +194,8 @@ describeLocalMongo(
         ResendWebhookEvent.name,
         ResendWebhookEventSchema,
       );
-      await Promise.all([users.init(), deliveries.init()]);
+      otps = connection.model(UserContactOtp.name, UserContactOtpSchema);
+      await Promise.all([users.init(), deliveries.init(), otps.init()]);
       webhook = new ResendWebhookService(
         deliveries,
         opsAlerts,
@@ -190,6 +212,16 @@ describeLocalMongo(
         new BrandedEmailRenderer({
           get: () => 'https://logo.test/gogocash-logo.png',
         } as never),
+      );
+      sendOtp = jest.fn();
+      contacts = new UserContactOtpService(
+        otps as never,
+        users,
+        { sendOtp } as never,
+        notifications,
+        {} as never,
+        // The session end is UserService's own write, pinned elsewhere.
+        { incrementSessionVersion: async () => 1 } as never,
       );
     });
 
@@ -212,6 +244,8 @@ describeLocalMongo(
       );
       sendEmail.mockReset();
       sendEmail.mockResolvedValue({ providerMessageId: 'msg-after' });
+      sendOtp.mockReset();
+      sendOtp.mockResolvedValue(undefined);
       const created = await users.create({
         id_firebase: 'firebase-bounced-member',
         email: FIXTURE_ADDRESS,
@@ -540,6 +574,100 @@ describeLocalMongo(
       expect(after).not.toHaveProperty('email_undeliverable_fingerprint');
       await expect(notify('w-link')).resolves.toEqual({ status: 'sent' });
       expect(sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    // #5724 review round 2, F1: the admin's withdraw-page contact save is the
+    // third writer that stores an address only after a code to it. The code
+    // (verifyOtp) runs while the account holds Y, so nothing clears X's mark
+    // unless the save lifts it.
+    describe('the admin withdraw-page contact save (#5724 review round 2, F1)', () => {
+      const OTHER = 'other.address@example.com';
+
+      it('X to Y to X, each with a code to the address: the mark lifts, the save alert and later notices send, and a late event does not mark again', async () => {
+        await hardBounce('11111111-1111-4111-8111-111111111111', 'svix-1');
+        expect(await member()).toMatchObject({
+          email_undeliverable_fingerprint: FINGERPRINT,
+        });
+        // The proof's expiry is checked against `new Date()`, the real clock.
+        jest.mocked(Date.now).mockRestore();
+        const before = new Date();
+
+        await adminSaveEmail(OTHER);
+        await adminSaveEmail(FIXTURE_ADDRESS);
+
+        const after = await member();
+        expect(after).toMatchObject({
+          email: FIXTURE_ADDRESS,
+          email_verified: true,
+        });
+        expect(after).not.toHaveProperty('email_undeliverable_at');
+        expect(after).not.toHaveProperty('email_undeliverable_reason');
+        expect(after).not.toHaveProperty('email_undeliverable_fingerprint');
+        const clearedAt = after!.email_undeliverable_cleared_at as Date;
+        expect(clearedAt).toBeInstanceOf(Date);
+        expect(clearedAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
+        // Both saves' security.email_changed went out, the second to X.
+        expect(sendEmail.mock.calls.map(([message]) => message.to)).toEqual([
+          OTHER,
+          FIXTURE_ADDRESS,
+        ]);
+        await expect(notify('w-after')).resolves.toEqual({ status: 'sent' });
+
+        // A late complaint about an email sent to X before the save back does
+        // not mark it again.
+        await sentEmail(
+          '44444444-4444-4444-8444-444444444444',
+          new Date(before.getTime() - 60_000),
+        );
+        jest.spyOn(Date, 'now').mockReturnValue(NOW_SECONDS * 1000 + 30_000);
+        await deliver(
+          'email.complained',
+          '44444444-4444-4444-8444-444444444444',
+          'svix-late-admin',
+        );
+        expect(await member()).not.toHaveProperty('email_undeliverable_at');
+      });
+
+      it('clearing the email takes the mark with it; adding X back with a code sends again', async () => {
+        await hardBounce('11111111-1111-4111-8111-111111111111', 'svix-1');
+        jest.mocked(Date.now).mockRestore();
+        const userId = memberId.toHexString();
+
+        await contacts.updateWithdrawUser({ userId, emails: [] });
+        const cleared = await member();
+        expect(cleared).not.toHaveProperty('email');
+        expect(cleared).not.toHaveProperty('email_undeliverable_fingerprint');
+        expect(cleared).not.toHaveProperty('email_undeliverable_at');
+        // No code proved anything, so no clear time.
+        expect(cleared).not.toHaveProperty('email_undeliverable_cleared_at');
+
+        await adminSaveEmail(FIXTURE_ADDRESS);
+        expect(await member()).not.toHaveProperty(
+          'email_undeliverable_fingerprint',
+        );
+        expect(sendEmail.mock.calls.map(([message]) => message.to)).toEqual([
+          FIXTURE_ADDRESS,
+        ]);
+        await expect(notify('w-after')).resolves.toEqual({ status: 'sent' });
+      });
+    });
+
+    // #5724 review round 2, F2: the code clear matches the stored address as
+    // typed or lower-cased, and the app sends it lower-cased, so a stored
+    // address with capitals could be marked but never cleared by the member's
+    // code. Such an address is not marked: it fails open, as before.
+    it('a stored address with capitals is not marked by a hard bounce, so notices still send', async () => {
+      await users.updateOne(
+        { _id: memberId },
+        { $set: { email: 'Bounced.Member@Example.com' } },
+      );
+
+      await expect(
+        hardBounce('11111111-1111-4111-8111-111111111111', 'svix-1'),
+      ).resolves.toMatchObject({ received: true });
+
+      expect(await member()).not.toHaveProperty('email_undeliverable_at');
+      await expect(notify('w2')).resolves.toEqual({ status: 'sent' });
     });
 
     it('the mark write is a compare-and-set on the address: a change that lands between the read and the write wins', async () => {

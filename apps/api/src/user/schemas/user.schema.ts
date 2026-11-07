@@ -358,8 +358,10 @@ export class User {
    * address `email_undeliverable_fingerprint` names. Written only by the
    * Resend webhook; see `src/email/email-undeliverable.ts`. Lifted by a
    * correct code: POST /auth/email/verify-otp (through `email_1`), and the
-   * email change and link writes that store a proven address. No index: it
-   * is read on the member's own document.
+   * email change, the email link and the admin's withdraw-page contact save,
+   * the writes that store a proven address. Never written on an address
+   * stored with capitals or spaces (review round 2, F2). No index: it is read
+   * on the member's own document.
    */
   @Prop({ type: Date, required: false })
   email_undeliverable_at?: Date;
@@ -378,8 +380,8 @@ export class User {
 
   /**
    * When a correct code last lifted the mark: verify-otp on the address the
-   * account holds, or the email change or link that stored a proven address
-   * (stamped on every such write, mark or not). An event about an email sent
+   * account holds, or the email change, link or admin contact save that
+   * stored a proven address (stamped on every such write, mark or not). An event about an email sent
    * before this does not mark the address again.
    */
   @Prop({ type: Date, required: false })

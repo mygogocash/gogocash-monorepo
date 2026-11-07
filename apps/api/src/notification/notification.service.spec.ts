@@ -678,7 +678,11 @@ describe('NotificationService.dispatch > an undeliverable address (#5724 slice 3
     });
   });
 
-  it('given the same address in other case or with spaces > then it is still skipped', async () => {
+  // #5724 review round 2, F2: the member's code clears a mark by the stored
+  // address as typed or lower-cased (the app sends it lower-cased), so a mark
+  // on a stored address with capitals or spaces could never be cleared. It
+  // does not apply: the notice fails open and sends.
+  it('given the stored address has capitals or spaces > then the mark does not apply and it sends', async () => {
     const h = await buildHarness({
       user: markedMember({ email: ' Member@Example.com ' }),
     });
@@ -689,8 +693,8 @@ describe('NotificationService.dispatch > an undeliverable address (#5724 slice 3
         event: 'withdrawal.paid',
         occurrenceId: 'withdraw-1',
       }),
-    ).resolves.toEqual({ status: 'skipped_undeliverable' });
-    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+    ).resolves.toEqual({ status: 'sent' });
+    expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
   });
 
   it('given a cleared mark (no mark time) > then it sends', async () => {

@@ -20,15 +20,25 @@ import type { User } from '../user/schemas/user.schema';
  * receives mail and lifts the mark, in two places:
  * - POST /auth/email/verify-otp clears a mark on the address the account
  *   holds now ({@link clearEmailUndeliverable});
- * - the two writers that store a code-proven address, the email change
- *   (`UserService.replaceVerifiedEmail`) and the email link
- *   (`UserService.claimVerifiedEmail`), lift any mark in the same write
- *   ({@link UNDELIVERABLE_MARK_UNSET}). Their code runs before the address is
- *   on the account, so the verify-otp clear cannot find it: without this, a
- *   member changing back to an address that bounced before would keep its
- *   old mark (#5724 review round 1, M1).
+ * - the three writers that store a code-proven address, the email change
+ *   (`UserService.replaceVerifiedEmail`), the email link
+ *   (`UserService.claimVerifiedEmail`) and the admin's withdraw-page contact
+ *   save (`UserContactOtpService.updateWithdrawUser`, a code the member
+ *   relays), lift any mark in the same write ({@link UNDELIVERABLE_MARK_UNSET}).
+ *   Their code runs before the address is on the account, so the verify-otp
+ *   clear cannot find it: without this, changing back to an address that
+ *   bounced before would keep its old mark (#5724 review round 1, M1; round
+ *   2, F1). The contact save also drops the mark when it clears the email.
  * `email_undeliverable_cleared_at` then keeps a late event about an email sent
  * before that proof from marking it again.
+ *
+ * Only an address stored trimmed and lower-cased is marked, and a mark applies
+ * only while the stored address is in that form ({@link isMarkableAddress}).
+ * The verify-otp clear finds the account by the stored address as typed or
+ * lower-cased, and the app sends it lower-cased, so a stored address with
+ * capitals could otherwise be marked but never cleared by the member's code
+ * (#5724 review round 2, F2). Such an address fails open: notices to it send,
+ * as before this slice.
  *
  * `EMAIL_UNDELIVERABLE_SKIP_ENABLED=0` stops marks already written from
  * holding notices back, without a deploy ({@link undeliverableSkipEnabled}).
@@ -75,6 +85,18 @@ export function undeliverableReasonOf(event: {
   return null;
 }
 
+/**
+ * Whether a stored address can carry a mark: a string already trimmed and
+ * lower-cased, the form every code clear can find through the `email` index.
+ */
+function isMarkableAddress(address: unknown): address is string {
+  return (
+    typeof address === 'string' &&
+    address !== '' &&
+    address === address.trim().toLowerCase()
+  );
+}
+
 type MarkedUser = {
   email?: unknown;
   email_undeliverable_at?: unknown;
@@ -84,12 +106,15 @@ type MarkedUser = {
 
 /**
  * The mark that applies to the member now: set, and naming the address the
- * member has. A mark for an address the member no longer has is ignored.
+ * member has. A mark for an address the member no longer has is ignored, and
+ * so is one on a stored address with capitals or spaces, which the member's
+ * code could not clear (#5724 review round 2, F2).
  */
 export function activeUndeliverableMark(
   user: MarkedUser | null | undefined,
 ): { at: Date; reason: EmailUndeliverableReason } | null {
   if (!user || !(user.email_undeliverable_at instanceof Date)) return null;
+  if (!isMarkableAddress(user.email)) return null;
   const current = emailAddressFingerprint(user.email);
   if (!current || current !== user.email_undeliverable_fingerprint) {
     return null;
@@ -129,11 +154,16 @@ export const UNDELIVERABLE_MARK_UNSET = Object.freeze({
 } as const);
 
 export type MarkUndeliverableOutcome =
-  'marked' | 'unchanged' | 'not_current_address';
+  | 'marked'
+  | 'unchanged'
+  | 'not_current_address'
+  /** The stored address has capitals or spaces (#5724 review round 2, F2). */
+  | 'not_normalized';
 
 /**
  * Marks the member's address, when the event is about the address the member
- * has now (its recipient's fingerprint matches). One compare-and-set:
+ * has now (its recipient's fingerprint matches) and that address is stored
+ * trimmed and lower-cased ({@link isMarkableAddress}). One compare-and-set:
  * - `email` is the address just read, so a change that lands meanwhile wins;
  * - an address already marked keeps its first time and reason;
  * - an address cleared at or after the email was sent is not marked again
@@ -162,6 +192,9 @@ export async function markEmailUndeliverable(
   ) {
     return 'not_current_address';
   }
+  // #5724 review round 2, F2: a mark the member's code cannot clear is never
+  // written; the address fails open.
+  if (!isMarkableAddress(email)) return 'not_normalized';
   const result = await users.updateOne(
     {
       _id: input.userId,
@@ -190,12 +223,15 @@ export async function markEmailUndeliverable(
 /**
  * Clears the mark on one address: a correct code to it proves it receives
  * mail. Found through the `email` index (the address as typed and
- * lower-cased, the way every writer stores it) and the fingerprint, so only
- * a mark naming that address is touched. Returns how many were cleared.
+ * lower-cased) and the fingerprint, so only a mark naming that address is
+ * touched. A mark is only ever on an address stored lower-cased
+ * ({@link isMarkableAddress}), so the lower-cased spelling always finds it,
+ * whatever case the member types. Returns how many were cleared.
  *
  * It finds only an account that holds the address now. A code that comes
- * before the address is stored (an email change or link) is covered by the
- * writer that stores it, which lifts the mark itself.
+ * before the address is stored (an email change, a link or the admin's
+ * contact save) is covered by the writer that stores it, which lifts the mark
+ * itself.
  */
 export async function clearEmailUndeliverable(
   users: Model<User>,

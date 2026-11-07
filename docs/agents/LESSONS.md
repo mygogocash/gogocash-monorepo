@@ -341,8 +341,13 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: #5696 caught the shop reads per row, but the one username read still failed page 17's whole list, and with the `deeplinks` or `offers` read down each of up to 500 rows retried its own shop and logged its own warning.
 - Source: #5185 (#5696 review L1, L4)
 
+### 2026-11-08 — Sweep a proof's siblings by the check it makes, not by who relays the code
+- Lesson: To find every writer of a "proven by a code" class, grep for each check of the proof (`requireVerifiedProof`, the temp-token consumers) and count an admin-relayed code too: it was mailed to the address, so it proves the address receives mail. Then make the mark and the clear normalize the address the same way (or fail open), so nothing can be marked that the member's code cannot clear.
+- Why: In #5815 round 1 listed the admin's withdraw-page contact save as "not a code proof", so X to Y to X there brought X's bounce mark back and skipped the save's own alert; and the mark ignored case while the clear matched the stored value, so a stored address with capitals could be marked but never cleared.
+- Source: #5724 (#5815 review round 2, F1 and F2)
+
 ### 2026-11-07 — A clear keyed on the account's current address misses a proof that comes before the address is stored
-- Lesson: When a correct code lifts a mark on an address, lift it in the write that stores the proven address too (here the email change and link writes), not only where the code is checked; a clear that filters on the account's current address finds nothing while the account still holds the old one.
+- Lesson: When a correct code lifts a mark on an address, lift it in the write that stores the proven address too (here the email change, the email link and the admin's withdraw-page contact save), not only where the code is checked; a clear that filters on the account's current address finds nothing while the account still holds the old one.
 - Why: In #5815 the verify-otp clear ran during an email change back to an address that had bounced, while the account still held the other address; the change then reinstated the old fingerprint, and every notice to the proven address, the security alert about the change among them, was skipped.
 - Source: #5724 (#5815 review round 1, M1)
 

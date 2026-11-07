@@ -92,12 +92,21 @@ describe('activeUndeliverableMark', () => {
       at: new Date('2026-11-07T01:02:00.000Z'),
       reason: 'hard_bounce',
     });
-    expect(
-      activeUndeliverableMark({
-        ...marked,
-        email: ' Bounced.Member@example.com',
-      }),
-    ).not.toBeNull();
+  });
+
+  // #5724 review round 2, F2: the code clear finds the account by the stored
+  // address as typed or lower-cased, and the app sends it lower-cased, so a
+  // stored address with capitals or spaces could be marked but never cleared
+  // by the member's code. A mark does not apply to such an address: it fails
+  // open, as before this slice.
+  it('does not apply to a stored address with capitals or surrounding spaces, which the code clear cannot find', () => {
+    for (const email of [
+      ' Bounced.Member@example.com',
+      'Bounced.Member@Example.com',
+      'bounced.member@example.com ',
+    ]) {
+      expect(activeUndeliverableMark({ ...marked, email })).toBeNull();
+    }
   });
 
   it('is per address: a member whose address changed is not marked', () => {
@@ -187,6 +196,27 @@ describe('markEmailUndeliverable', () => {
       }),
     ).resolves.toBe('not_current_address');
     expect(users.updateOne).not.toHaveBeenCalled();
+  });
+
+  // #5724 review round 2, F2: such an address could be marked but never
+  // cleared by the member's code (the clear matches the stored value).
+  it('a stored address with capitals or surrounding spaces > nothing is marked', async () => {
+    for (const email of [
+      'Bounced.Member@Example.com',
+      ' bounced.member@example.com',
+    ]) {
+      const users = fakeUsers({ _id: userId, email });
+      await expect(
+        markEmailUndeliverable(users as never, {
+          userId,
+          reason: 'hard_bounce',
+          at,
+          sentAt,
+          recipientFingerprint: sha256(ADDRESS),
+        }),
+      ).resolves.toBe('not_normalized');
+      expect(users.updateOne).not.toHaveBeenCalled();
+    }
   });
 
   it('no recipient fingerprint, no member or no address > nothing is marked', async () => {
