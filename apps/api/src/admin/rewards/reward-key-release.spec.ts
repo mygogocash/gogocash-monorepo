@@ -12,6 +12,7 @@ import { mergedAccountRefusal } from 'src/user/merged-account-lock';
 import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
 import {
   closedAccountCreditRefusal,
+  disabledAccountCreditRefusal,
   frozenWalletCreditRefusal,
 } from '../wallets/frozen-wallet-refusal';
 import { assertRewardWithinCap } from './reward-cap';
@@ -52,6 +53,11 @@ describe('rewardKeyRefusalCode (#5484)', () => {
       'a frozen wallet (403)',
       () => frozenWalletCreditRefusal(),
       'wallet_frozen',
+    ],
+    [
+      'a disabled account (403, #5376)',
+      () => disabledAccountCreditRefusal(),
+      'account_disabled',
     ],
     ['a merged account (409)', () => mergedAccountRefusal(), 'account_merged'],
     [

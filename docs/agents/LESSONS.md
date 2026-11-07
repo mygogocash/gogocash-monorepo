@@ -24,6 +24,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — A framed redesign page never scrolls sideways: check its controls too
+- Lesson: A width check of an admin redesign page must also test that every visible control sits inside the viewport (one in a sideways scroller counts when the scroller does), as `apps/admin/e2e/width-harness/measure.ts` does, and measure only after animations end.
+- Why: The frame's `main` is `overflow-clip`, so a block wider than the column is cut off while `scrollWidth - innerWidth` stays 0; and the DetailPanel slides in, so a panel measured mid-slide reads 300px off-screen at 1280.
+- Source: card #5705 (S8)
+
+### 2026-11-07 — A page-level e2e check must prove the page drew before it measures
+- Lesson: Before a browser check measures a page on the mock admin, assert the HTTP status, that the browser stayed on that path, and the page's `h1`. Also fail on any `/api/mock/*` response of 400 or more that the route does not declare (`page.on("response")`), as `apps/admin/e2e/width-harness/width-harness.spec.ts` does.
+- Why: The first width harness passed a 404 typo URL and seven pages that drew "Mock endpoint not found" where their data should be. Searching the page text for that message found 7 pages. The response listener found 11, because a read made by a side panel, or one whose error is never shown, does not print the message.
+- Source: card #5705 (S8), review round 1 of PR #5741
+
 ### 2026-11-07 — A responsive mode swap keeps focus only on nodes that keep their slot
 - Lesson: When a component draws two layouts from JS (cards below 768px, a table above), render one root with the same child slots in both branches (`{cards ? <ul/> : <Table/>}{cards && inside ? <Pager/> : null}{below ? <Pager/> : null}`) so a shared part such as the pager keeps its node, and record a focus spot (row, column, control index, or pager control) for every part that changes parent. Test each focusable part across the line in both directions, asserting the same element or the same named control, never only "not body".
 - Why: Two early returns put the pager below at child 2 in one branch and child 1 in the other, so React remounted it and a focused Next dropped to `<body>` on a phone rotation; the focus tests covered only rows, and a cell with Approve and Reject restored to the first control.
@@ -201,6 +211,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — Send a member notification's time as an ISO instant; the copy catalog formats it
+- Lesson: Put times in `NotificationEventVars` (`dueAt`, `occurredAt`) as one ISO-8601 instant and let each locale in `notification-copy.catalog.ts` show it on the Bangkok clock; never write a time text or a "UTC" label in the sender. Build member date and time text from `BANGKOK_UTC_OFFSET_MS` and written-out month names, not `toLocaleString` with a time pattern or `timeZoneName`: ICU output differs between Node releases. Pass an OTP email the flow's own lifetime from the constant that sets the stored expiry.
+- Why: Senders wrote "2026-11-06 23:30 UTC" in every language, so a Bangkok or Vietnam member read a 06:30 sign-in on the 7th as the night of the 6th; one fixed "5 minutes" told members their 10-minute codes had died. The first fix used `toLocaleString`: Node 26.13 (ICU 79) printed "06:30 น. GMT+7" in Thai, while Node 26.5.1 (CI and the API image) printed "06:30 GMT+7", so CI went red and the proofs showed text production would not send.
+- Source: #5722 slice 1.1
+
 ### 2026-11-07 — A new index on a schema that builds its own indexes goes in the consumer's ready fence
 - Lesson: When a new reader needs an index on a collection whose schema has autoIndex on (`notificationdeliveries`, `opsalertdeliveries`), do not add `.index()` to that schema; export the key and options, build them with `collection.createIndex` in the new reader's once-per-process fence, answer 503 until it succeeds, and pin the plan with `explain` in a `*.mongo.spec.ts`.
 - Why: A schema `.index()` there is built by every deploy of every module that registers the model, which is what the repo rule "a deploy never builds an index" forbids; the fence builds it only when the feature is switched on.
@@ -374,6 +389,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5487
 
 ## money
+
+### 2026-11-06 — A new member refusal on a reward writer needs its row code and its key-refusal code
+- Lesson: When a reward credit gains a refusal (a coded 403 from `commitWalletAdjustment` or the single give), also map its code in `notGivenCodeOf` (list rows and later payouts), in `recordRefusedRow`, and in `rewardKeyRefusalCode`, with the contract codes (`ADMIN_V2_REWARD_NOT_GIVEN_CODES`, `..._SCHEDULE_NOT_GIVEN_CODES`, `..._KEY_REFUSAL_CODES`) and the admin's words in the same PR.
+- Why: An unmapped refusal reads as a commit of unknown result, so a list row answers `failed` (send the same key again, forever) and the single give's refused key is never recorded, so a money approver can never release it.
+- Source: #5376
 
 ### 2026-11-07 — A refusal that comes from a read, not from the row, lives in the stored preview
 - Lesson: When Release depends on something the server read at preview time (the held click proof) and not on a field of the row, put the refusal in the stored preview's summary and make the decide refuse what its preview did not offer (`previewedReleaseRefusal`). Run that read on every preview: never let a client flag such as `include_review` decide whether the gate runs.

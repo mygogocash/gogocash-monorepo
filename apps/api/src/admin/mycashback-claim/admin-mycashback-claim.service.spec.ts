@@ -142,10 +142,48 @@ describe('AdminMyCashbackClaimService', () => {
       to: 'owner@gogocash.co',
       otp: '123456',
       userHint: expect.stringMatching(/…/),
+      validForMinutes: 10,
     });
     expect(JSON.stringify(result)).not.toContain('123456');
     expect(result.success).toBe(true);
     expect(result.message).toMatch(/sent/i);
+  });
+
+  /**
+   * #5722 review round 1 (L3): the email states the minutes the stored code
+   * lives, from the one constant that sets the expiry, so the two cannot drift.
+   */
+  it('requestClaim > when it emails the code > then the minutes it states are the stored expiry', async () => {
+    stubFind([
+      {
+        _id: new Types.ObjectId(ACCOUNT_ID),
+        email: 'owner@gogocash.co',
+      },
+    ]);
+    otpModel.findOneAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({}),
+    });
+    emailService.sendMyCashbackLinkOtp.mockResolvedValue(undefined);
+    adminActivity.append.mockResolvedValue(undefined);
+
+    const before = Date.now();
+    await service.requestClaim(
+      actor,
+      { userId: USER_ID, channel: 'email', target: 'owner@gogocash.co' },
+      HQ_ACCESS,
+    );
+    const after = Date.now();
+
+    const { validForMinutes } =
+      emailService.sendMyCashbackLinkOtp.mock.calls[0][0];
+    const expiresAt: Date =
+      otpModel.findOneAndUpdate.mock.calls[0][1].$set.expiresAt;
+    expect(expiresAt.getTime()).toBeGreaterThanOrEqual(
+      before + validForMinutes * 60_000,
+    );
+    expect(expiresAt.getTime()).toBeLessThanOrEqual(
+      after + validForMinutes * 60_000,
+    );
   });
 
   it('requestClaim > given a phone with a unique MyCashback email > then it emails the code', async () => {
@@ -177,6 +215,7 @@ describe('AdminMyCashbackClaimService', () => {
       to: 'owner@gogocash.co',
       otp: '123456',
       userHint: expect.stringMatching(/…/),
+      validForMinutes: 10,
     });
     expect(JSON.stringify(result)).not.toContain('123456');
   });

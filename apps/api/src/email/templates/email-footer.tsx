@@ -6,6 +6,12 @@ const c = emailTheme.color;
 type Props = {
   variant: BrandVariant;
   locale: EmailLocale;
+  /**
+   * The footer's own language mark, set only when the document is declared in
+   * another language (#5722 review round 1): a Vietnamese email borrows this
+   * English footer, and a screen reader should read it with English rules.
+   */
+  lang?: EmailLocale;
 };
 
 type FooterCopy = {
@@ -50,11 +56,11 @@ const HELP_URL = 'https://gogocash.co/help';
 const PRIVACY_URL = 'https://gogocash.co/privacy';
 
 /** Branded footer: wordmark, tagline, help/privacy links, address. */
-export function EmailFooter({ variant, locale }: Props) {
+export function EmailFooter({ variant, locale, lang }: Props) {
   const copy = COPY[variant][locale];
   const isAdmin = variant === 'admin';
   return (
-    <Section style={{ padding: '20px 28px 24px', backgroundColor: '#FCFDFC' }}>
+    <Section lang={lang} style={{ padding: '20px 28px 24px', backgroundColor: '#FCFDFC' }}>
       <Row>
         <Column>
           <Text style={{ margin: 0, fontSize: '15px', fontWeight: 700, letterSpacing: '-0.02em' }}>
