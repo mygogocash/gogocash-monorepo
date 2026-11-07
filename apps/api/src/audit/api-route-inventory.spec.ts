@@ -1099,12 +1099,18 @@ describe('API route inventory', () => {
       //   and the secret is set, then 401 unless resend.webhooks.verify
       //   accepts the raw body and svix headers, before anything is read or
       //   written. Stores delivery outcomes on the two email ledgers only.
-      total: 723,
-      controllers: 123,
-      paths: 627,
+      // 2026-11-07 (#5723 slice 2.3): AdminEmailCountsController (+1
+      //   controller) with GET /admin/emails/counts (+1 path, +1 total, +1
+      //   role_gated). `viewer` + `notification:view`, like the catalog;
+      //   head office only in the handler (403 EMAIL_COUNTS_COUNTRY_SCOPED),
+      //   since the counts cover every country; 10 a minute per admin. Counts
+      //   only, no member data, so no access-log row. Not MCP-allowlisted.
+      total: 724,
+      controllers: 124,
+      paths: 628,
       public: 98,
       authenticated: 149,
-      role_gated: 463,
+      role_gated: 464,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1709,6 +1715,27 @@ describe('API route inventory', () => {
         roles: [like === list ? 'viewer' : 'support'],
       });
     }
+  });
+
+  // #5723 slice 2.3: the email counts carry the catalog's class guards on a
+  // controller of their own, with the catalog's viewer floor, plus the
+  // handler's rate limit.
+  it('classifies the email counts read like the email catalog, plus a rate limit (#5723)', () => {
+    const catalog = findRoute(inventory, 'GET', '/admin/emails/catalog');
+    expect(catalog).toMatchObject({
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+    });
+    expect(findRoute(inventory, 'GET', '/admin/emails/counts')).toEqual({
+      ...catalog,
+      path: '/admin/emails/counts',
+      controller: 'AdminEmailCountsController',
+      handler: 'counts',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+    });
+    expect(findRoute(inventory, 'GET', '/admin/emails/counts')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
   });
 
   it('classifies AdminEmails GET members/catalog/ops-routing as role-gated', () => {

@@ -46,6 +46,7 @@ import { MONEY_APPROVAL_KEY } from './money-approval';
 import { AdminEmailsController } from 'src/notification-campaign/admin-emails.controller';
 import { NotificationCampaignAdminController } from 'src/notification-campaign/notification-campaign-admin.controller';
 import { MemberActivityController } from './member-activity/member-activity.controller';
+import { AdminEmailCountsController } from 'src/notification-campaign/admin-email-counts.controller';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -2058,6 +2059,75 @@ describe('the membership summary carries its list guards (#4361)', () => {
         }),
       ).toThrow(ForbiddenException);
     }
+  });
+});
+
+/**
+ * #5723 (email slice 2.3), checked with the REAL RolesGuard: the 30-day email
+ * counts are a catalog-level read, `viewer` + `notification:view` (a custom
+ * role needs the permission), 10 a minute per admin and 40 per address, not
+ * MCP-allowlisted. Head office only is the handler's check (403
+ * EMAIL_COUNTS_COUNTRY_SCOPED), pinned in admin-email-counts.http.spec.ts.
+ */
+describe('Email counts carry the catalog read guards (#5723 slice 2.3)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const handler = (
+    AdminEmailCountsController.prototype as unknown as Record<string, object>
+  ).counts;
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => AdminEmailCountsController,
+    } as unknown as ExecutionContext);
+
+  it('declares viewer + notification:view, the class guards, a per-admin rate limit and no MCP key', () => {
+    expect(handler).toBeDefined();
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, AdminEmailCountsController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
+      'notification:view',
+    ]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+      windowMs: 60_000,
+      max: 10,
+      authenticatedPrincipal: { maxPerClient: 40 },
+    });
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+  });
+
+  it('lets every built-in rank read, and a custom role only with notification:view', () => {
+    for (const role of [
+      'viewer',
+      'accountant',
+      'support',
+      'editor',
+      'approver',
+      'admin',
+      'superadmin',
+      'super_admin',
+    ]) {
+      expect(run({ sub: `${role}-1`, role })).toBe(true);
+    }
+    expect(
+      run({
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['notification:view'],
+      }),
+    ).toBe(true);
+    expect(() =>
+      run({ sub: 'custom-2', role: 'ops_custom', permissions: ['inbox:view'] }),
+    ).toThrow(ForbiddenException);
+    expect(() => run({ sub: 'unknown-1', role: 'not-a-role' })).toThrow(
+      ForbiddenException,
+    );
   });
 });
 
