@@ -70,7 +70,10 @@ function TotalLine({ text }: { text?: string }) {
 
 /**
  * The Withdraw board's frames: Pending and Transferred, two to a row, then
- * one frame per payout method. Every frame opens its filtered view.
+ * one frame per payout method. Every frame opens its filtered view. Below
+ * 768px the frames are compact: Pending and Transferred side by side and the
+ * methods one sideways-scrolling strip, so the list starts in the first
+ * screen (#5707, ux-audit item 23).
  */
 export default function WithdrawTotals({
   pending,
@@ -82,14 +85,14 @@ export default function WithdrawTotals({
     0,
   );
   return (
-    <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
+    <div className="flex flex-col gap-4 max-md:gap-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4 max-md:grid-cols-2 max-md:gap-2">
         <button
           type="button"
           aria-label={pending.label}
           title={pending.label}
           onClick={pending.onOpen}
-          className={`${FRAME} flex-col gap-1.5 px-6 py-5`}
+          className={`${FRAME} flex-col gap-1.5 px-6 py-5 max-md:gap-1 max-md:px-3 max-md:py-3`}
         >
           <span className="text-ggc-ink-muted">{pending.title}</span>
           <NumberLine value={pending.value} unit={pending.unit} large />
@@ -106,7 +109,7 @@ export default function WithdrawTotals({
           aria-label={transferred.label}
           title={transferred.label}
           onClick={transferred.onOpen}
-          className={`${FRAME} flex-col gap-1.5 px-6 py-5`}
+          className={`${FRAME} flex-col gap-1.5 px-6 py-5 max-md:gap-1 max-md:px-3 max-md:py-3`}
         >
           <span className="text-ggc-ink-muted">{transferred.title}</span>
           <NumberLine value={transferred.value} unit={transferred.unit} large />
@@ -130,7 +133,7 @@ export default function WithdrawTotals({
           </span>
         </button>
       </div>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4 max-md:flex max-md:[scrollbar-width:none] max-md:gap-2 max-md:overflow-x-auto max-md:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)] max-md:pr-5">
         {methods.map((method) => (
           <button
             key={method.key}
@@ -138,7 +141,7 @@ export default function WithdrawTotals({
             aria-label={method.label}
             title={method.label}
             onClick={method.onOpen}
-            className={`${FRAME} items-start gap-3 px-5 py-4`}
+            className={`${FRAME} items-start gap-3 px-5 py-4 max-md:min-w-44 max-md:shrink-0 max-md:gap-2 max-md:px-3 max-md:py-3`}
           >
             <span
               aria-hidden="true"

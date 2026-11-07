@@ -192,7 +192,7 @@ describe("RangeToggle", () => {
     expect(option.className).toContain("min-w-11");
   });
 
-  it("wraps its options to a second row on a narrow screen and never scrolls sideways", () => {
+  it("wraps its options to a second row from 768px up, and is one scrolling row below it", () => {
     // Founder, 4 Nov 2026 (#4350): sideways scrolling risks the WCAG 2.2
     // Reflow rule, and page 10's six periods (389px) were clipped at 320px.
     render(<Windows options={PAGE_10_PERIODS} />);
@@ -214,6 +214,14 @@ describe("RangeToggle", () => {
         "gap-0.5",
         "border",
         "p-0.5",
+        // Below 768px only (#5707, ux-audit item 23): one row that scrolls
+        // inside its own box, with a faded right edge. The card overrides
+        // the 4 Nov rule on phones; see phoneTop.test.tsx.
+        "max-md:flex-nowrap",
+        "max-md:overflow-x-auto",
+        "max-md:pr-5",
+        "max-md:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]",
+        "max-md:[scrollbar-width:none]",
       ].sort(),
     );
     // An option moves whole: its words never break, and never clip, inside
@@ -224,6 +232,7 @@ describe("RangeToggle", () => {
       "text-ggc-body",
       "h-[30px]",
       "min-w-11",
+      "shrink-0",
       "border-0",
       "px-2.5",
       "whitespace-nowrap",

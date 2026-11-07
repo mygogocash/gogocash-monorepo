@@ -33,7 +33,7 @@ export function WithdrawLeadHeader({ title, subtitle, sample }: LeadProps) {
           </span>
         ) : null}
       </div>
-      <p className="text-ggc-ink-muted m-0 ml-14">{subtitle}</p>
+      <p className="text-ggc-ink-muted m-0 md:ml-14">{subtitle}</p>
     </div>
   );
 }

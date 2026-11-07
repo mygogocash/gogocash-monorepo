@@ -190,9 +190,13 @@ const PREVIOUS_KEYS = new Set(["ArrowLeft", "ArrowUp"]);
  * with `shadow-ggc-selected` and bold text. A radiogroup: one tab stop, the
  * arrow keys, Home and End move and select.
  *
- * On a narrow screen the options that do not fit move whole to a second row
- * of the track, which is never wider than its column and never scrolls
- * sideways (WCAG 2.2 Reflow; founder, 4 Nov 2026, #4350).
+ * From 768px up, the options that do not fit move whole to a second row of
+ * the track, which is never wider than its column and never scrolls sideways
+ * (WCAG 2.2 Reflow; founder, 4 Nov 2026, #4350). Below 768px the track is one
+ * row that scrolls sideways inside its own box, so the page's work stays
+ * high on a phone (#5707, ux-audit item 23); a fade at the right edge shows
+ * that more options wait, and the track's end padding keeps the last option
+ * clear of it.
  *
  * With `custom`, a 36px Custom range button follows the track and opens From
  * and To day boxes under it. Apply (or Enter in a box) checks the range;
@@ -238,7 +242,7 @@ export default function RangeToggle<T extends string>({
       role="radiogroup"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className="rounded-ggc-md border-ggc-line bg-ggc-subtle inline-flex max-w-full flex-wrap gap-0.5 border p-0.5"
+      className="rounded-ggc-md border-ggc-line bg-ggc-subtle inline-flex max-w-full flex-wrap gap-0.5 border p-0.5 max-md:[scrollbar-width:none] max-md:flex-nowrap max-md:overflow-x-auto max-md:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)] max-md:pr-5"
     >
       {options.map((option, index) => {
         const selected = index === selectedIndex;
@@ -256,7 +260,7 @@ export default function RangeToggle<T extends string>({
             // control-ok: our guide's segmented control, 30px options in a
             // 2px track with a 1px border, 36px overall (22 Oct 2026). A
             // wrapped row adds 32px; an option never breaks its words.
-            className={`rounded-ggc-sm font-ggc text-ggc-body h-[30px] min-w-11 border-0 px-2.5 whitespace-nowrap ${
+            className={`rounded-ggc-sm font-ggc text-ggc-body h-[30px] min-w-11 shrink-0 border-0 px-2.5 whitespace-nowrap ${
               selected
                 ? "bg-ggc-surface text-ggc-ink shadow-ggc-selected font-bold"
                 : "text-ggc-ink-muted bg-transparent font-medium"
