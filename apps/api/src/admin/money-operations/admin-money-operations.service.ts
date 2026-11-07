@@ -38,7 +38,10 @@ import {
   keepNoteVersion,
   legacyHoldKeepOf,
 } from 'src/involve/hold-keep-record';
-import { holdReleaseOf } from 'src/involve/hold-release-receipt';
+import {
+  hasHoldReleaseField,
+  holdReleaseOf,
+} from 'src/involve/hold-release-receipt';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   applyPostbackIntegrityQuarantine,
@@ -615,13 +618,16 @@ function rawOf(row: Record<string, unknown>): Record<string, unknown> {
 /**
  * A reviewable hold that is still open: held for a reason the reviewed
  * release accepts, with no release receipt (#3108). The list's `open_hold`
- * and Keep's refusal (#5218) both read it.
+ * and Keep's refusal (#5218) both read it. #5185 review round 1 (L2): no
+ * `hold_release` at all, readable or not, the condition the Keep's write and
+ * the release's write land on (`hasHoldReleaseField`), so the screen never
+ * offers a Keep that its write would refuse.
  */
 function isOpenHeldRow(row: Record<string, unknown>): boolean {
   return (
     row.conversion_status === QUARANTINED &&
     isReleasableQuarantineReason(row.flag_reason) &&
-    holdReleaseOf(row) === null
+    !hasHoldReleaseField(row)
   );
 }
 
@@ -2659,7 +2665,10 @@ export class AdminMoneyOperationsService {
     const raw = rawOf(row);
     const original = raw.original_conversion_status;
     // The release receipt, not `raw.released_at`: a postback can write `raw`.
-    if (holdReleaseOf(row) !== null) return 'already_released';
+    // #5185 review round 1 (L2): any `hold_release`, readable or not, as the
+    // release path refuses it and its write's guard reads it, so the screen
+    // never offers a Release that answers already_released on every press.
+    if (hasHoldReleaseField(row)) return 'already_released';
     if (row.conversion_status !== QUARANTINED) return 'not_quarantined';
     if (row.ingest_fx_pending === true) return 'fx_pending';
     if (!isReleasableQuarantineReason(row.flag_reason)) {

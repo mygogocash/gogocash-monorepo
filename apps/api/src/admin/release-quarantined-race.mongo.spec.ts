@@ -60,6 +60,12 @@ import { HQ_ACCESS } from './scope/admin-geo-scope';
  * both have passed every check before either writes. The money is the same
  * either way: one restored status, the payout as it was.
  *
+ * Review round 1 (M1): the release and the claim attach write a copy of the
+ * row they read, so a partner write that lands in between (a network
+ * rejection, an amount change) was overwritten and the order paid. Their
+ * writes now also need the original status they restore and the money they
+ * copy back, so those rounds write nothing and answer from the row as it is.
+ *
  * Its own database, dropped in afterAll. `npm run test:mongo -w gogocash-api
  * -- src/admin/release-quarantined-race.mongo.spec.ts` starts one.
  */
@@ -455,5 +461,233 @@ describeLocalMongo(
         }
       }
     }, 60_000);
+
+    /*
+     * #5185 review round 1, M1: the release copies back the row it read
+     * before the click-proof read. A partner write that lands during that
+     * read (a rejection, an amount change) must not be overwritten by the
+     * stale copy: the release's write matches nothing, writes nothing, and
+     * answers from the row as it is now.
+     */
+    describe('a partner write that lands during the click-proof read (#5185 round 1, M1)', () => {
+      /** The row a refused release leaves: still held, nothing of its own. */
+      const expectNothingWritten = async (conversionId: number) => {
+        const row = await stored(conversionId);
+        expect(row).toMatchObject({
+          conversion_status: 'quarantined',
+          flag_reason: 'unmatched_attribution',
+        });
+        expect(row).not.toHaveProperty('hold_release');
+        expect(row?.raw).not.toHaveProperty('released_by');
+        expect(row?.raw).not.toHaveProperty('release_refused_reason');
+        expect(
+          await audits(conversionId, 'conversion.quarantine_release'),
+        ).toEqual([]);
+        return row!;
+      };
+
+      it('legacy writer (production today): a network rejection postback is not overwritten, so the order is not paid', async () => {
+        const { ingest } = buildIngest(false);
+        const service = buildAdminService(ingest);
+        const { conversionId } = await hold(ingest);
+        const realRead = ingest.issuedMintIds.bind(ingest);
+        let mid: Record<string, unknown> | null = null;
+        let fired = false;
+        jest
+          .spyOn(ingest, 'issuedMintIds')
+          .mockImplementation(async (...args) => {
+            if (!fired) {
+              fired = true;
+              await ingest.upsertFromPostback({
+                conversion_id: String(conversionId),
+                offer_id: '10',
+                offer_name: 'Shop',
+                datetime_conversion: orderedAt,
+                payout: '50',
+                sale_amount: '1000',
+                status: 'rejected',
+                aff_sub: `user_id:${member}`,
+              });
+              mid = await stored(conversionId);
+            }
+            return realRead(...args);
+          });
+
+        const answer = await service.releaseQuarantinedConversion(
+          { conversion_id: String(conversionId), note: NOTE },
+          ADMIN_A,
+          HQ_ACCESS,
+        );
+
+        // The rejection kept the row held and recorded `rejected` as the
+        // original: the state the stale copy used to overwrite.
+        expect(mid).toMatchObject({
+          conversion_status: 'quarantined',
+          flag_reason: 'unmatched_attribution',
+          raw: { original_conversion_status: 'rejected' },
+        });
+        expect(answer).toEqual({
+          released: false,
+          reason: 'original_status_not_releasable',
+          original_status: 'rejected',
+        });
+        const row = await expectNothingWritten(conversionId);
+        expect(row.raw).toMatchObject({
+          original_conversion_status: 'rejected',
+        });
+      }, 30_000);
+
+      describe.each([
+        ['the legacy writer (production today)', false],
+        ['the task-v2 transactional writer', true],
+      ])('%s', (_label, durable) => {
+        it('the original status turns rejected during the read: refused as original_status_not_releasable, nothing written', async () => {
+          const { ingest } = buildIngest(durable);
+          const service = buildAdminService(ingest);
+          const { conversionId } = await hold(ingest);
+          const realRead = ingest.issuedMintIds.bind(ingest);
+          jest
+            .spyOn(ingest, 'issuedMintIds')
+            .mockImplementationOnce(async (...args) => {
+              await connection
+                .collection('conversions')
+                .updateOne(
+                  { conversion_id: conversionId },
+                  { $set: { 'raw.original_conversion_status': 'rejected' } },
+                );
+              return realRead(...args);
+            });
+
+          await expect(
+            service.releaseQuarantinedConversion(
+              { conversion_id: String(conversionId), note: NOTE },
+              ADMIN_A,
+              HQ_ACCESS,
+            ),
+          ).resolves.toEqual({
+            released: false,
+            reason: 'original_status_not_releasable',
+            original_status: 'rejected',
+          });
+          const row = await expectNothingWritten(conversionId);
+          expect(row.raw).toMatchObject({
+            original_conversion_status: 'rejected',
+          });
+        }, 30_000);
+
+        it('the partner amount changes during the read: the new amount stays, the answer is lifecycle_rejected with no stamp, and a second press releases the new amount', async () => {
+          const { ingest } = buildIngest(durable);
+          const service = buildAdminService(ingest);
+          const { conversionId, held } = await hold(ingest);
+          const realRead = ingest.issuedMintIds.bind(ingest);
+          jest
+            .spyOn(ingest, 'issuedMintIds')
+            .mockImplementationOnce(async (...args) => {
+              await connection
+                .collection('conversions')
+                .updateOne(
+                  { conversion_id: conversionId },
+                  { $set: { payout: 35 } },
+                );
+              return realRead(...args);
+            });
+          expect(held.payout).not.toBe(35);
+
+          await expect(
+            service.releaseQuarantinedConversion(
+              { conversion_id: String(conversionId), note: NOTE },
+              ADMIN_A,
+              HQ_ACCESS,
+            ),
+          ).resolves.toEqual({ released: false, reason: 'lifecycle_rejected' });
+          const row = await expectNothingWritten(conversionId);
+          expect(row.payout).toBe(35);
+
+          await expect(
+            service.releaseQuarantinedConversion(
+              { conversion_id: String(conversionId), note: NOTE },
+              ADMIN_A,
+              HQ_ACCESS,
+            ),
+          ).resolves.toEqual({
+            released: true,
+            conversion_id: String(conversionId),
+            restored_status: 'approved',
+          });
+          expect(await stored(conversionId)).toMatchObject({
+            conversion_status: 'approved',
+            payout: 35,
+            hold_release: { by: ADMIN_A.label },
+          });
+        }, 30_000);
+
+        it('claim attach: the original status turns rejected between its checks and its write: refused as original_status_not_releasable, no member written, no audit', async () => {
+          const { lifecycle, ingest } = buildIngest(durable);
+          const claimant = new Types.ObjectId();
+          await connection
+            .collection('users')
+            .insertOne({ _id: claimant, market: 'TH' });
+          const conversionId = nextId;
+          nextId += 1;
+          await connection.collection('conversions').insertOne({
+            conversion_id: conversionId,
+            source: 'involve',
+            offer_id: 10,
+            merchant_id: 77,
+            offer_name: 'Shop',
+            conversion_status: 'quarantined',
+            flag_reason: 'unattributed_manual_link',
+            flagged: true,
+            aff_sub1: '',
+            currency: 'THB',
+            sale_amount: 1000,
+            payout: 50,
+            datetime_conversion: new Date(Date.now() - 2 * DAY_MS),
+            raw: { original_conversion_status: 'approved' },
+            createdAt: new Date(Date.now() - 2 * DAY_MS),
+          });
+          const realIngest = lifecycle.ingest.bind(lifecycle);
+          jest
+            .spyOn(lifecycle, 'ingest')
+            .mockImplementationOnce(async (...args) => {
+              await connection
+                .collection('conversions')
+                .updateOne(
+                  { conversion_id: conversionId },
+                  { $set: { 'raw.original_conversion_status': 'rejected' } },
+                );
+              return realIngest(...args);
+            });
+          const audit = jest.fn(async () => undefined);
+
+          await expect(
+            ingest.attachClaimMemberToUnattributedConversion(
+              String(conversionId),
+              {
+                userId: claimant.toHexString(),
+                reviewedBy: 'ops@gogocash.co',
+                reason: 'Member missing-order claim for this order',
+                idempotencyKey: randomBytes(18).toString('base64url'),
+                verifyStateHash: () => true,
+                audit,
+              },
+            ),
+          ).resolves.toEqual({
+            attached: false,
+            reason: 'original_status_not_releasable',
+            restored_status: 'rejected',
+          });
+          expect(audit).not.toHaveBeenCalled();
+          const row = await stored(conversionId);
+          expect(row).toMatchObject({
+            conversion_status: 'quarantined',
+            flag_reason: 'unattributed_manual_link',
+            raw: { original_conversion_status: 'rejected' },
+          });
+          expect(row).not.toHaveProperty('user_id');
+          expect(row).not.toHaveProperty('attribution_source');
+        }, 30_000);
+      });
+    });
   },
 );

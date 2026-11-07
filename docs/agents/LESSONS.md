@@ -365,6 +365,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-07 — A write that copies the row back must guard every field it copies, not only the state it checked
+- Lesson: When a reviewed write spreads the row it read (`...stored`) into the lifecycle, its `onlyIfStoredMatches` must also pin what it copies back that decides money: the original status it restores and the amounts and currency (`releaseWriteGuard`, `claimAttachWriteGuard`). Add equality only for a value of the schema's type, because Mongoose casts the filter value and a legacy string amount would never match. Answer the loser by re-running the same row checks on the row as it is now.
+- Why: The open-hold guard covered status, reason and receipt only. A network rejection that landed during the click-proof read kept the row held and set its original to `rejected`; the stale copy wrote `approved` back and the order was payable again.
+- Source: card #5185 (PR #5746 review round 1, M1)
+
 ### 2026-11-07 — A check made before a slow read is only a guess; put it in the write
 - Lesson: When a money write checks the row, then does a slow read (a shop read, a lookup), then writes through the conversion lifecycle, pass the check as `onlyIfStoredMatches` so it becomes a clause of the write (legacy update filter; task-v2 in-transaction read plus compare-and-set), and answer the loser from the row as it is now. Prove it with a real-Mongo probe that lines both calls up at the slow read (`release-quarantined-race.mongo.spec.ts`).
 - Why: The conversion table's Release read the click proof between its checks and its write, so two presses both released: two `released: true` answers and two audit rows on the legacy writer, and a `lifecycle_rejected` stamp on a released row on task-v2. A lock on one route misses the other routes that write the same row.

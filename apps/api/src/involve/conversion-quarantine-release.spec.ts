@@ -621,16 +621,18 @@ describe('releaseQuarantinedAttribution', () => {
    * replica set in `src/admin/release-quarantined-race.mongo.spec.ts`.
    */
   describe('two releases at once (#5185)', () => {
+    /*
+     * The row the release checked, as a clause of its write: still held for
+     * the reason it read, no receipt, the original status it restores, no
+     * FX wait, and (#5185 review round 1, M1) the same money it copies back.
+     * QUARANTINED_ROW carries no amounts, so none are in its guard.
+     */
     const OPEN_HOLD = {
       conversion_status: 'quarantined',
-      flag_reason: {
-        $in: [
-          'unmatched_attribution',
-          'predates_mint',
-          'unconfirmed_first_approval',
-        ],
-      },
+      flag_reason: 'unmatched_attribution',
       hold_release: { $exists: false },
+      'raw.original_conversion_status': 'pending',
+      ingest_fx_pending: { $ne: true },
     };
     const RECEIPT = {
       at: new Date('2026-11-07T03:00:00.000Z'),
@@ -658,6 +660,49 @@ describe('releaseQuarantinedAttribution', () => {
       expect(lifecycle.ingest).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ onlyIfStoredMatches: OPEN_HOLD }),
+      );
+    });
+
+    /*
+     * #5185 review round 1, M1: a network rejection that lands during the
+     * click-proof read keeps the row held and sets its original status to
+     * `rejected`. The release copies back the original it read, so the
+     * write must still find that original, and the amounts it copies back.
+     */
+    it('the write carries the original status it restores and the money it copies back (#5185 round 1, M1)', async () => {
+      const { service, lifecycle } = build({
+        ...QUARANTINED_ROW,
+        payout: 50,
+        sale_amount: 1000,
+        currency: 'THB',
+        raw: { original_conversion_status: 'approved' },
+      });
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+      ).resolves.toMatchObject({ released: true });
+      expect(lifecycle.ingest.mock.calls[0][1].onlyIfStoredMatches).toEqual({
+        ...OPEN_HOLD,
+        'raw.original_conversion_status': 'approved',
+        payout: 50,
+        sale_amount: 1000,
+        currency: 'THB',
+      });
+    });
+
+    it('an amount the schema would cast is left out of the guard, so the equality can still match the row (#5185 round 1, M1)', async () => {
+      const { service, lifecycle } = build({
+        ...QUARANTINED_ROW,
+        payout: '50',
+        sale_amount: null,
+        currency: 7,
+      });
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+      ).resolves.toMatchObject({ released: true });
+      expect(lifecycle.ingest.mock.calls[0][1].onlyIfStoredMatches).toEqual(
+        OPEN_HOLD,
       );
     });
 
@@ -736,7 +781,87 @@ describe('releaseQuarantinedAttribution', () => {
         expect(conversionModel.updateOne).not.toHaveBeenCalled();
       },
     );
+
+    /*
+     * #5185 review round 1, L1: the answer runs the release's own row
+     * checks, in its order, on the row as it is now. None is stamped on the
+     * row here: the next press reads the row and records its own answer.
+     */
+    it('the network rejected the order during the read: original_status_not_releasable with the rejected original, and no stamp (#5185 round 1, M1 and L1)', async () => {
+      const { service, conversionModel } = lostRace({
+        ...QUARANTINED_ROW,
+        raw: { original_conversion_status: 'rejected' },
+      });
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+      ).resolves.toEqual({
+        released: false,
+        reason: 'original_status_not_releasable',
+        restored_status: 'rejected',
+      });
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('a row that started waiting for a USD rate during the read answers fx_pending (#5185 round 1, L1)', async () => {
+      const { service, conversionModel } = lostRace({
+        ...QUARANTINED_ROW,
+        ingest_fx_pending: true,
+      });
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+      ).resolves.toEqual({ released: false, reason: 'fx_pending' });
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('a row that is still an open, releasable hold (its amount changed) is not called wrong_flag_reason: lifecycle_rejected, and no stamp, so a second press can release it (#5185 round 1, L1)', async () => {
+      const { service, conversionModel } = lostRace({
+        ...QUARANTINED_ROW,
+        payout: 75,
+      });
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+      ).resolves.toEqual({ released: false, reason: 'lifecycle_rejected' });
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    });
   });
+
+  /*
+   * #5185 review round 1, L2: the release's write, the Keep's write and the
+   * held screens all read a row that carries `hold_release` as closed,
+   * whatever its value. A null or malformed one used to pass this check and
+   * miss in the write, so the screens kept offering a Release that always
+   * answered already_released.
+   */
+  it.each([
+    ['null', null],
+    ['malformed', { at: 'not a date', by: '', reason: 'x' }],
+  ])(
+    'a held row whose hold_release is %s answers already_released before the click proof or any write (#5185 round 1, L2)',
+    async (_label, receipt) => {
+      const { service, lifecycle, conversionModel } = build({
+        ...QUARANTINED_ROW,
+        hold_release: receipt,
+      });
+      const clickProofReadable = jest.fn().mockResolvedValue(true);
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', {
+          reviewedBy: 'ops',
+          clickProofReadable,
+        }),
+      ).resolves.toEqual({
+        released: false,
+        reason: 'already_released',
+        restored_status: 'quarantined',
+      });
+      expect(clickProofReadable).not.toHaveBeenCalled();
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    },
+  );
 
   describe('approval time (#3107 D3)', () => {
     const RELEASE_AT = new Date('2026-11-12T03:00:00.000Z');

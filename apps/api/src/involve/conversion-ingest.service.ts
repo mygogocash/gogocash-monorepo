@@ -148,6 +148,7 @@ import {
 import {
   AUTHORITATIVE_PULL_RELEASER,
   HOLD_RELEASE_FIELD,
+  hasHoldReleaseField,
   holdReleaseOf,
   leftReviewableHold,
   type HoldReleaseReceipt,
@@ -221,17 +222,114 @@ type ReleaseRecord = Partial<
 >;
 
 /**
- * #5185 (#5740 review L4): a stored row that is still an open reviewable
- * hold, the condition the reviewed release's write lands on: held, for a
- * releasable reason, and with no release receipt (only an absent one; see
- * `releaseLostRaceAnswer`). The Keep's conditional write uses the same
- * condition (`recordQuarantineKeep`).
+ * #5185 review round 1 (M1): the money fields a reviewed write (the release,
+ * the claim attach) copies back from the row it read, with the type the
+ * schema casts a filter value to. See `unchangedMoneyFilter`.
  */
-const OPEN_RELEASABLE_HOLD_FILTER: Readonly<Record<string, unknown>> = {
-  conversion_status: QUARANTINE_STATUS,
-  flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-  [HOLD_RELEASE_FIELD]: { $exists: false },
-};
+const REVIEWED_WRITE_MONEY_FIELDS = [
+  ['payout', 'number'],
+  ['sale_amount', 'number'],
+  ['currency', 'string'],
+] as const;
+
+/**
+ * #5185 review round 1 (M1): equality on each money field the reviewed write
+ * copies back, so a partner amount or currency change that lands between its
+ * checks and its write is not overwritten by the stale copy: the write
+ * matches nothing instead. A field the row lacks is not written back, so it
+ * needs no clause. A value of another type (a legacy string amount, NaN) is
+ * left out, because Mongoose casts the filter value to the schema type and
+ * the equality could never match that row, which would refuse it for good.
+ */
+function unchangedMoneyFilter(
+  stored: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    REVIEWED_WRITE_MONEY_FIELDS.flatMap(([field, type]) => {
+      const value = stored[field];
+      const comparable =
+        type === 'number'
+          ? typeof value === 'number' && Number.isFinite(value)
+          : typeof value === 'string';
+      return comparable ? [[field, value]] : [];
+    }),
+  );
+}
+
+/**
+ * #5185 (#5740 review L4, review round 1 M1): the row the reviewed release
+ * checked, as a clause of its write. Still held for the reason it read, with
+ * no `hold_release` at all (a null or malformed one is closed too, as for the
+ * Keep's write and the held screens: `hasHoldReleaseField`), still carrying
+ * the original status the release restores, not waiting for a USD rate, and
+ * with the same money it copies back. Two releases at once both pass the
+ * checks, but only one write matches; and a network rejection that lands
+ * during the click-proof read (it keeps the row held and sets
+ * `raw.original_conversion_status: rejected`) is no longer overwritten by
+ * the stale copy and paid.
+ */
+function releaseWriteGuard(
+  stored: Record<string, unknown>,
+  originalStatus: string,
+): Record<string, unknown> {
+  return {
+    conversion_status: QUARANTINE_STATUS,
+    flag_reason: stored.flag_reason,
+    [HOLD_RELEASE_FIELD]: { $exists: false },
+    'raw.original_conversion_status': originalStatus,
+    ingest_fx_pending: { $ne: true },
+    ...unchangedMoneyFilter(stored),
+  };
+}
+
+/**
+ * #5185 review round 1 (M1, the claim-attach half): the row the claim attach
+ * checked, as a clause of its write: still held as an untagged link with no
+ * other hold recorded, still carrying the original status it restores, not
+ * waiting for a USD rate, not paid, and with the same money it copies back.
+ * `user_id` and `attribution_source` need no clause: the lifecycle already
+ * writes them only where the row has none.
+ */
+function claimAttachWriteGuard(
+  stored: Record<string, unknown>,
+  originalStatus: string,
+): Record<string, unknown> {
+  return {
+    conversion_status: QUARANTINE_STATUS,
+    flag_reason: UNATTRIBUTED_LINK_REASON,
+    'raw.original_conversion_status': originalStatus,
+    'raw.original_flag_reason': { $exists: false },
+    ingest_fx_pending: { $ne: true },
+    add_point: { $ne: true },
+    ...unchangedMoneyFilter(stored),
+  };
+}
+
+/**
+ * The release's checks on the row itself, in its order. `stamp` names the
+ * two answers recorded on the row (`persistReleaseRefusal`).
+ */
+type ReleaseRowCheck =
+  | { releasable: true; originalStatus: string }
+  | {
+      releasable: false;
+      reason: QuarantineReleaseRefusal;
+      restored_status?: string;
+      stamp?: 'original_status_not_releasable' | 'integrity_hold';
+    };
+
+/** The release's answer for a row check that refused. */
+function releaseRefusalResult(
+  check: Extract<ReleaseRowCheck, { releasable: false }>,
+): QuarantineReleaseResult {
+  return {
+    released: false,
+    reason: check.reason,
+    ...(check.restored_status !== undefined
+      ? { restored_status: check.restored_status }
+      : {}),
+  };
+}
 
 type StoredTrustState = {
   conversion_status?: unknown;
@@ -1044,6 +1142,41 @@ function memberClaimUserOf(row: Record<string, unknown>): string | null {
       ? ''
       : String(row.user_id).trim().toLowerCase();
   return OBJECT_ID_HEX_24.test(userId) ? userId : null;
+}
+
+/**
+ * The claim attach's answer for a row a claim attach already gave a member:
+ * another member's (`already_attached_other_user`), a replay of this same
+ * request (same idempotency key), or `already_attached`. Null when the row
+ * has no claim-attached member. Read before the attach's checks, and again
+ * on the row as it is now when its write matched nothing (#5185 review
+ * round 1, M1), so a double press that lost replays the first answer.
+ */
+function claimAttachAnswerForAttachedRow(
+  stored: Record<string, unknown>,
+  conversionId: string,
+  userId: string,
+  idempotencyKey: string,
+): ClaimAttachResult | null {
+  const attachedTo = memberClaimUserOf(stored);
+  if (!attachedTo) return null;
+  if (attachedTo !== userId) {
+    return {
+      attached: false,
+      reason: 'already_attached_other_user',
+      user_id: attachedTo,
+    };
+  }
+  if (rawOf(stored).claim_attach_idempotency_key === idempotencyKey) {
+    return {
+      attached: true,
+      replayed: true,
+      conversion_id: conversionId,
+      user_id: userId,
+      restored_status: String(stored.conversion_status ?? ''),
+    };
+  }
+  return { attached: false, reason: 'already_attached', user_id: userId };
 }
 
 /**
@@ -4167,102 +4300,20 @@ export class ConversionIngestService {
         ? (stored.raw as Record<string, unknown>)
         : {};
 
-    // Idempotency: a second call is a no-op, not a second transition. Keyed on
-    // the release receipt rather than the status, so a row later moved on by
-    // normal validation still reports as released rather than as a fresh
-    // candidate. The receipt is the decision (#3108): `raw.released_at` is a copy
-    // a postback can write, so it never blocks a release.
-    if (holdReleaseOf(stored) !== null) {
-      return {
-        released: false,
-        reason: 'already_released',
-        restored_status:
-          typeof stored.conversion_status === 'string'
-            ? stored.conversion_status
-            : undefined,
-      };
+    // The row's own refusals, in the release's order (`releaseRowCheck`). The
+    // two that will answer the same on every retry are recorded on the row.
+    const check = this.releaseRowCheck(stored);
+    if (check.releasable === false) {
+      if (check.stamp) {
+        await this.persistReleaseRefusal(conversionId, {
+          reason: check.stamp,
+          reviewedBy,
+          now: release.now ?? new Date(),
+        });
+      }
+      return releaseRefusalResult(check);
     }
-    if (stored.conversion_status !== QUARANTINE_STATUS) {
-      return { released: false, reason: 'not_quarantined' };
-    }
-    // #3097 — a held row stored while no USD rate was available still carries
-    // its original currency amounts. Releasing replays the stored row straight
-    // into the lifecycle, past pricing, so it would restore a payable status on
-    // money we never valued. Not persisted as a refusal: once a pull prices the
-    // row, the release becomes available.
-    if (stored.ingest_fx_pending === true) {
-      return { released: false, reason: 'fx_pending' };
-    }
-    // Scope fence. `amount_out_of_range` and the forgeable-`offer_name` guard
-    // quarantine for different threats and must not be released by this path.
-    // SEC-9 postback-trust holds are reviewable the same way.
-    if (!isReleasableQuarantineReason(stored.flag_reason)) {
-      return { released: false, reason: 'wrong_flag_reason' };
-    }
-
-    const originalStatus = raw.original_conversion_status;
-    if (typeof originalStatus !== 'string' || originalStatus.trim() === '') {
-      return { released: false, reason: 'original_status_missing' };
-    }
-    if (!isReleasableOriginalConversionStatus(originalStatus)) {
-      await this.persistReleaseRefusal(conversionId, {
-        reason: 'original_status_not_releasable',
-        reviewedBy,
-        now: release.now ?? new Date(),
-      });
-      return {
-        released: false,
-        reason: 'original_status_not_releasable',
-        restored_status: originalStatus,
-      };
-    }
-
-    /*
-     * The integrity guard the claim-attach runs (#3484 S1 review L6). A held row
-     * can carry a forged offer name behind a releasable reason, and the release
-     * replays it straight into the lifecycle, so the guard runs on the status it
-     * would restore. A row the guard would quarantine again is refused.
-     */
-    const restored = applyPostbackIntegrityQuarantine({
-      ...stored,
-      conversion_status: originalStatus,
-      flag_reason: undefined,
-    });
-    if (restored.conversion_status === QUARANTINE_STATUS) {
-      // The same answer on every retry, so it is recorded on the row. The Held
-      // screen then stops offering a Release that this guard would refuse
-      // (#3484 S1 review L6).
-      await this.persistReleaseRefusal(conversionId, {
-        reason: 'integrity_hold',
-        reviewedBy,
-        now: release.now ?? new Date(),
-      });
-      return { released: false, reason: 'integrity_hold' };
-    }
-    // #3118: while the flagged-programme hold is on, an order that carries its
-    // hold time waits for that hold's own review. Another hold's reason an off
-    // window left on it (a backdated postback's predates_mint, say) would
-    // otherwise end both holds here: the receipt this writes is never held
-    // again. Checked after every refusal before the write, so the two refusals
-    // recorded on the row (original_status_not_releasable, integrity_hold)
-    // still answer first. The lifecycle's own refusals come after it: a held
-    // order the lifecycle would refuse answers programme_hold here, not
-    // lifecycle_quarantined or lifecycle_rejected. Not recorded on the row, so
-    // it lifts once the switch is off. When this hold becomes releasable
-    // (#3118 slice 2), its own Release must pass here. Off, this is today's
-    // release.
-    if (programmeNoCashbackHoldEnabled() && programmeHoldOf(stored) !== null) {
-      return { released: false, reason: 'programme_hold' };
-    }
-    // #5438 slice 2: the same rule for the cap-currency hold, while its
-    // switch is not off (`1` or `dry-run`, review round 1, L1). Off, this is
-    // today's release.
-    if (
-      capCurrencyGuardMode() !== 'off' &&
-      capCurrencyHoldOf(stored) !== null
-    ) {
-      return { released: false, reason: 'cap_currency_hold' };
-    }
+    const { originalStatus } = check;
     // #5185 (founder decision, 7 Nov 2026): money never moves on a click
     // proof nobody could read. Asked last, so a row refused for its own
     // reason keeps that answer, as on the held preview; the lifecycle's own
@@ -4320,13 +4371,17 @@ export class ConversionIngestService {
       // proof read can be slow, so two Releases at once (two presses, two
       // admins, or page 17 and the conversion table) both passed them. The
       // write lands only while the row is still the open hold they checked,
-      // the condition the Keep's own write uses (`recordQuarantineKeep`), so
-      // exactly one writes the receipt and its audit row.
-      onlyIfStoredMatches: OPEN_RELEASABLE_HOLD_FILTER,
+      // so exactly one writes the receipt and its audit row. Review round 1
+      // (M1): also only while it carries the original status this restores
+      // and the money it copies back, so a network rejection or an amount
+      // change that lands during the read is not overwritten
+      // (`releaseWriteGuard`).
+      onlyIfStoredMatches: releaseWriteGuard(stored, originalStatus),
     });
 
-    // #5185: another release wrote first. Nothing was written here: no
-    // receipt, no audit row, no refusal stamp on the row.
+    // #5185: the row moved after the checks (almost always another release
+    // wrote first). Nothing was written here: no receipt, no audit row, no
+    // refusal stamp on the row.
     if (outcome.outcome === 'precondition_failed') {
       return this.releaseLostRaceAnswer(conversionId);
     }
@@ -4373,15 +4428,134 @@ export class ConversionIngestService {
   }
 
   /**
-   * #5185 (#5740 review L4): the answer to a release whose write matched
-   * nothing because the row stopped being an open hold after its checks
-   * (`OPEN_RELEASABLE_HOLD_FILTER`), read from the row as it is now. Almost
-   * always another release won: `already_released`, with the status it
-   * restored, the answer a later press gets. A `hold_release` the receipt
-   * check cannot read (null or malformed) is not an open hold either, and
-   * answers the same; no writer produces one today (the Keep's write refuses
-   * it the same way). Otherwise the status or the reason moved, and the
-   * answer is the check that now refuses.
+   * The reviewed release's checks on the row itself, in its order, with no
+   * write: the receipt, the status, the FX wait (#3097), the reason, the
+   * original status and its allowlist, the integrity guard (#3484 S1 review
+   * L6), and the programme (#3118) and cap-currency (#5438) holds. The release
+   * runs it on the row it read before its click proof and its write, and
+   * (#5185 review round 1, L1) again on the row as it is now when its write
+   * matched nothing (`releaseLostRaceAnswer`), so both give the same answer
+   * in the same order. `stamp` names the two answers recorded on the row;
+   * only the first run records them.
+   */
+  private releaseRowCheck(stored: Record<string, unknown>): ReleaseRowCheck {
+    const raw =
+      stored.raw && typeof stored.raw === 'object' && !Array.isArray(stored.raw)
+        ? (stored.raw as Record<string, unknown>)
+        : {};
+
+    // Idempotency: a second call is a no-op, not a second transition. Keyed on
+    // the release receipt rather than the status, so a row later moved on by
+    // normal validation still reports as released rather than as a fresh
+    // candidate. The receipt is the decision (#3108): `raw.released_at` is a copy
+    // a postback can write, so it never blocks a release. #5185 review round 1
+    // (L2): any `hold_release`, readable or not, as the write's guard and the
+    // held screens read it (`hasHoldReleaseField`), so a null or malformed one
+    // is refused here and the screens never offer it.
+    if (hasHoldReleaseField(stored)) {
+      return {
+        releasable: false,
+        reason: 'already_released',
+        restored_status:
+          typeof stored.conversion_status === 'string'
+            ? stored.conversion_status
+            : undefined,
+      };
+    }
+    if (stored.conversion_status !== QUARANTINE_STATUS) {
+      return { releasable: false, reason: 'not_quarantined' };
+    }
+    // #3097 — a held row stored while no USD rate was available still carries
+    // its original currency amounts. Releasing replays the stored row straight
+    // into the lifecycle, past pricing, so it would restore a payable status on
+    // money we never valued. Not persisted as a refusal: once a pull prices the
+    // row, the release becomes available.
+    if (stored.ingest_fx_pending === true) {
+      return { releasable: false, reason: 'fx_pending' };
+    }
+    // Scope fence. `amount_out_of_range` and the forgeable-`offer_name` guard
+    // quarantine for different threats and must not be released by this path.
+    // SEC-9 postback-trust holds are reviewable the same way.
+    if (!isReleasableQuarantineReason(stored.flag_reason)) {
+      return { releasable: false, reason: 'wrong_flag_reason' };
+    }
+
+    const originalStatus = raw.original_conversion_status;
+    if (typeof originalStatus !== 'string' || originalStatus.trim() === '') {
+      return { releasable: false, reason: 'original_status_missing' };
+    }
+    if (!isReleasableOriginalConversionStatus(originalStatus)) {
+      return {
+        releasable: false,
+        reason: 'original_status_not_releasable',
+        restored_status: originalStatus,
+        stamp: 'original_status_not_releasable',
+      };
+    }
+
+    /*
+     * The integrity guard the claim-attach runs (#3484 S1 review L6). A held row
+     * can carry a forged offer name behind a releasable reason, and the release
+     * replays it straight into the lifecycle, so the guard runs on the status it
+     * would restore. A row the guard would quarantine again is refused.
+     */
+    const restored = applyPostbackIntegrityQuarantine({
+      ...stored,
+      conversion_status: originalStatus,
+      flag_reason: undefined,
+    });
+    if (restored.conversion_status === QUARANTINE_STATUS) {
+      // The same answer on every retry, so it is recorded on the row. The Held
+      // screen then stops offering a Release that this guard would refuse
+      // (#3484 S1 review L6).
+      return {
+        releasable: false,
+        reason: 'integrity_hold',
+        stamp: 'integrity_hold',
+      };
+    }
+    // #3118: while the flagged-programme hold is on, an order that carries its
+    // hold time waits for that hold's own review. Another hold's reason an off
+    // window left on it (a backdated postback's predates_mint, say) would
+    // otherwise end both holds here: the receipt this writes is never held
+    // again. Checked after every refusal before the write, so the two refusals
+    // recorded on the row (original_status_not_releasable, integrity_hold)
+    // still answer first. The lifecycle's own refusals come after it: a held
+    // order the lifecycle would refuse answers programme_hold here, not
+    // lifecycle_quarantined or lifecycle_rejected. Not recorded on the row, so
+    // it lifts once the switch is off. When this hold becomes releasable
+    // (#3118 slice 2), its own Release must pass here. Off, this is today's
+    // release.
+    if (programmeNoCashbackHoldEnabled() && programmeHoldOf(stored) !== null) {
+      return { releasable: false, reason: 'programme_hold' };
+    }
+    // #5438 slice 2: the same rule for the cap-currency hold, while its
+    // switch is not off (`1` or `dry-run`, review round 1, L1). Off, this is
+    // today's release.
+    if (
+      capCurrencyGuardMode() !== 'off' &&
+      capCurrencyHoldOf(stored) !== null
+    ) {
+      return { releasable: false, reason: 'cap_currency_hold' };
+    }
+    return { releasable: true, originalStatus };
+  }
+
+  /**
+   * #5185 (#5740 review L4, review round 1 L1): the answer to a release whose
+   * write matched nothing because the row moved after its checks
+   * (`releaseWriteGuard`), read from the row as it is now. It runs the
+   * release's own row checks (`releaseRowCheck`) in the same order, so almost
+   * always another release won and the answer is `already_released` with the
+   * status it restored, the answer a later press gets; a network rejection
+   * that landed during the click-proof read answers
+   * `original_status_not_releasable` with the rejected original. None is
+   * recorded on the row here: the next press reads the row and records its
+   * own. A row that passes every check is still an open, releasable hold
+   * whose original status or money changed, or that the lifecycle could not
+   * find by its own address: `lifecycle_rejected`, also not recorded, so the
+   * table keeps offering Release and a second press releases what the row
+   * now says.
    */
   private async releaseLostRaceAnswer(
     conversionId: string,
@@ -4392,20 +4566,11 @@ export class ConversionIngestService {
     if (!row) {
       return { released: false, reason: 'not_found' };
     }
-    if (row[HOLD_RELEASE_FIELD] !== undefined) {
-      return {
-        released: false,
-        reason: 'already_released',
-        restored_status:
-          typeof row.conversion_status === 'string'
-            ? row.conversion_status
-            : undefined,
-      };
+    const check = this.releaseRowCheck(row);
+    if (check.releasable === false) {
+      return releaseRefusalResult(check);
     }
-    if (row.conversion_status !== QUARANTINE_STATUS) {
-      return { released: false, reason: 'not_quarantined' };
-    }
-    return { released: false, reason: 'wrong_flag_reason' };
+    return { released: false, reason: 'lifecycle_rejected' };
   }
 
   /**
@@ -4421,9 +4586,10 @@ export class ConversionIngestService {
    * being an unreleased reviewable hold (no release receipt, #3108), so a keep
    * can never land on a row that was released in the meantime. The condition
    * reads only an absent receipt (`$exists: false`). A null or malformed
-   * `hold_release` passes the preview's open-hold check (`holdReleaseOf`) and
-   * matches nothing here, so the Keep is refused as not an open hold. No writer
-   * produces such a value today.
+   * `hold_release` matches nothing here, and since #5185 review round 1 (L2)
+   * the preview reads it as closed too (`hasHoldReleaseField`), so the screen
+   * no longer offers a Keep this write would refuse. No writer produces such a
+   * value today.
    *
    * #5218: also conditional on the row not being kept yet (no Keep record
    * and no stamp in `raw`, `NOT_KEPT_FILTER`), so a second Keep never
@@ -4667,26 +4833,13 @@ export class ConversionIngestService {
     if (!stored) {
       return { attached: false, reason: 'not_found' };
     }
-    const attachedTo = memberClaimUserOf(stored);
-    if (attachedTo) {
-      if (attachedTo !== userId) {
-        return {
-          attached: false,
-          reason: 'already_attached_other_user',
-          user_id: attachedTo,
-        };
-      }
-      if (rawOf(stored).claim_attach_idempotency_key === idempotencyKey) {
-        return {
-          attached: true,
-          replayed: true,
-          conversion_id: conversionId,
-          user_id: userId,
-          restored_status: String(stored.conversion_status ?? ''),
-        };
-      }
-      return { attached: false, reason: 'already_attached', user_id: userId };
-    }
+    const attachedAnswer = claimAttachAnswerForAttachedRow(
+      stored,
+      conversionId,
+      userId,
+      idempotencyKey,
+    );
+    if (attachedAnswer) return attachedAnswer;
     if (await this.conversionIdIsAmbiguous(conversionId)) {
       return { attached: false, reason: 'ambiguous_conversion_id' };
     }
@@ -4756,7 +4909,26 @@ export class ConversionIngestService {
       // yet. The row carries the claim_attach_* record either way; this only
       // lets the activity mirror be written right after the apply.
       allowNonTransactionalAudit: true,
+      // #5185 review round 1 (M1): the checks above read the row, then the
+      // member and the order's compensation, before this write of a copy of
+      // that row. The write lands only on the row they checked, so a network
+      // rejection or an amount change that lands in between is not
+      // overwritten and paid to the member (`claimAttachWriteGuard`).
+      onlyIfStoredMatches: claimAttachWriteGuard(
+        stored,
+        evaluation.restored_status,
+      ),
     });
+    // #5185 review round 1 (M1): the row moved after the checks. Nothing was
+    // written and no audit row exists; the answer is read from the row now.
+    if (outcome.outcome === 'precondition_failed') {
+      return this.claimAttachLostRaceAnswer(
+        conversionId,
+        userId,
+        idempotencyKey,
+        member,
+      );
+    }
     if (outcome.outcome === 'quarantined') {
       return { attached: false, reason: 'lifecycle_quarantined' };
     }
@@ -4780,6 +4952,53 @@ export class ConversionIngestService {
       user_id: userId,
       restored_status: evaluation.restored_status,
     };
+  }
+
+  /**
+   * #5185 review round 1 (M1): the answer to a claim attach whose write
+   * matched nothing because the row moved after its checks
+   * (`claimAttachWriteGuard`), read from the row as it is now with the same
+   * checks: attached meanwhile (a double press of this request replays its
+   * first answer), or the refusal the row now gets (a network rejection that
+   * landed in between answers `original_status_not_releasable`). A row that
+   * could still be attached changed what the admin previewed (its amount,
+   * say), so the answer is `preview_stale` and the admin previews it again.
+   * Nothing is written here.
+   */
+  private async claimAttachLostRaceAnswer(
+    conversionId: string,
+    userId: string,
+    idempotencyKey: string,
+    member: ClaimAttachMember | null,
+  ): Promise<ClaimAttachResult> {
+    const row = await this.loadClaimAttachRow(conversionId);
+    if (!row) {
+      return { attached: false, reason: 'not_found' };
+    }
+    const attachedAnswer = claimAttachAnswerForAttachedRow(
+      row,
+      conversionId,
+      userId,
+      idempotencyKey,
+    );
+    if (attachedAnswer) return attachedAnswer;
+    const evaluation = this.evaluateClaimAttach(
+      conversionId,
+      row,
+      userId,
+      member,
+    );
+    if (evaluation.attachable === false) {
+      return {
+        attached: false,
+        reason: evaluation.reason,
+        ...(evaluation.user_id ? { user_id: evaluation.user_id } : {}),
+        ...(evaluation.restored_status
+          ? { restored_status: evaluation.restored_status }
+          : {}),
+      };
+    }
+    return { attached: false, reason: 'preview_stale' };
   }
 
   /** The Involve row a claim-attach addresses (legacy rows may lack `source`). */
