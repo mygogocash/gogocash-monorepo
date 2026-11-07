@@ -233,8 +233,10 @@ describe("PlatformActivityPage: drawn states", () => {
       screen.getByRole("button", { name: "Views of personal data" }),
     );
 
+    // The row's accessible name carries "via browser agent" too, so a screen
+    // reader hears it, not only a sighted operator (#5706 review r1 L5).
     const agentRow = await screen.findByRole("button", {
-      name: "Open Viewed the member list",
+      name: "Open Viewed the member list, via browser agent",
     });
     const pageRow = screen.getByRole("button", {
       name: "Open Viewed a member's activity",

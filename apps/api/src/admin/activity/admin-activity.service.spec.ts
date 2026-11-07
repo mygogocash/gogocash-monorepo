@@ -657,10 +657,36 @@ describe('AdminActivityService', () => {
       await service.exportCsv(exportQuery, countryAccess);
 
       expect(chain.select).toHaveBeenCalledWith(
-        'occurred_at actor_type actor_id actor_label action entity_type entity_id summary metadata access_kind',
+        'occurred_at actor_type actor_id actor_label action entity_type entity_id summary metadata access_kind via',
       );
       expect(chain.sort).toHaveBeenCalledWith({ occurred_at: -1 });
       expect(chain.limit).toHaveBeenCalledWith(10001);
+    });
+
+    it('carries via into the file, so an agent read is told from a page read (#5706 review r1 L6)', async () => {
+      activityModel.find.mockReturnValueOnce(
+        queryReturning([
+          exportRow({
+            _id: 'agent',
+            action: 'user.list_viewed',
+            access_kind: 'read',
+            via: 'webmcp',
+          }),
+          exportRow({
+            _id: 'page',
+            action: 'user.list_viewed',
+            access_kind: 'read',
+          }),
+        ]),
+      );
+
+      const { csv } = await service.exportCsv(exportQuery, countryAccess);
+
+      const [, agent, page] = csv.split('\n');
+      expect(agent).toContain(',user.list_viewed,read,withdraw,');
+      expect(agent.endsWith(',webmcp')).toBe(true);
+      expect(page).toContain(',user.list_viewed,read,withdraw,');
+      expect(page.endsWith('}",')).toBe(true);
     });
 
     it('refuses more than 10,000 matches before it reads a row', async () => {

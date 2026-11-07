@@ -97,7 +97,7 @@ describe("registerAdminWebMcpTools", () => {
     expect(JSON.stringify(result)).not.toContain("+66123456789");
   });
 
-  it("hands the agent's cancel signal to the API request", async () => {
+  it("hands the agent's cancel to the API request", async () => {
     const { context, tools } = fakeModelContext();
     const api = client(async () => ({}));
     await registerAdminWebMcpTools({
@@ -110,7 +110,10 @@ describe("registerAdminWebMcpTools", () => {
 
     await tools.get("admin_whoami")!.tool.execute({}, { signal: call.signal });
 
-    expect(api.signals).toEqual([call.signal]);
+    expect(api.signals).toHaveLength(1);
+    expect(api.signals[0]?.aborted).toBe(false);
+    call.abort();
+    expect(api.signals[0]?.aborted).toBe(true);
   });
 
   it("surfaces an API failure as a short error", async () => {
@@ -263,6 +266,141 @@ describe("registerAdminWebMcpTools", () => {
       ]);
       for (const finish of pending.splice(0)) finish();
       await Promise.all(calls);
+    });
+
+    /** Three tools called at once against an API that answers only when told. */
+    async function threeCallsAtOnce(registration: AbortController) {
+      const { context, tools } = fakeModelContext();
+      const pending: Array<() => void> = [];
+      const api = client(
+        () =>
+          new Promise((resolve) => {
+            pending.push(() => resolve({}));
+          }),
+      );
+      await registerAdminWebMcpTools({
+        modelContext: context,
+        client: api,
+        signal: registration.signal,
+        tools: ADMIN_WEB_READ_TOOLS,
+        limiter: createWebMcpCallLimiter(),
+      });
+      const cancelThird = new AbortController();
+      const calls = [
+        tools.get("admin_whoami")!.tool.execute({}, executeOptions()),
+        tools.get("list_banners")!.tool.execute({}, executeOptions()),
+        tools
+          .get("list_markets")!
+          .tool.execute({}, { signal: cancelThird.signal }),
+      ].map((call) =>
+        call.then(
+          () => "done",
+          (error: unknown) => error,
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.paths).toEqual(["/admin/profile", "/admin/banner-home"]);
+      return { api, pending, calls, cancelThird };
+    }
+
+    it("drops a waiting call the agent cancels: it never reaches the API", async () => {
+      const { api, pending, calls, cancelThird } = await threeCallsAtOnce(
+        new AbortController(),
+      );
+
+      cancelThird.abort();
+      expect(await calls[2]).toMatchObject({ name: "AbortError" });
+      pending.shift()!();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.paths).toEqual(["/admin/profile", "/admin/banner-home"]);
+
+      for (const finish of pending.splice(0)) finish();
+      expect(await Promise.all(calls.slice(0, 2))).toEqual(["done", "done"]);
+    });
+
+    it("withdraws waiting and running calls when the tools are withdrawn (sign-out, role change)", async () => {
+      const registration = new AbortController();
+      const { api, pending, calls } = await threeCallsAtOnce(registration);
+
+      registration.abort();
+      // The running calls' requests are cancelled, and the waiting one never
+      // starts, even when a slot frees.
+      expect(api.signals.map((signal) => signal?.aborted)).toEqual([
+        true,
+        true,
+      ]);
+      expect(await calls[2]).toMatchObject({ name: "AbortError" });
+      for (const finish of pending.splice(0)) finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.paths).toEqual(["/admin/profile", "/admin/banner-home"]);
+    });
+
+    it("refuses a call made after the tools were withdrawn, before it spends budget", async () => {
+      const { context, tools } = fakeModelContext();
+      const api = client(async () => ({}));
+      const registration = new AbortController();
+      const limiter = createWebMcpCallLimiter({ perToolPerMinute: 1 });
+      await registerAdminWebMcpTools({
+        modelContext: context,
+        client: api,
+        signal: registration.signal,
+        tools: ADMIN_WEB_READ_TOOLS,
+        limiter,
+      });
+      const whoami = tools.get("admin_whoami")!.tool;
+
+      registration.abort();
+      await expect(whoami.execute({}, executeOptions())).rejects.toMatchObject({
+        name: "AbortError",
+      });
+      expect(api.paths).toEqual([]);
+      await expect(limiter.run("admin_whoami", async () => "ok")).resolves.toBe(
+        "ok",
+      );
+    });
+  });
+
+  // The page's one budget (no `limiter` passed): a role change or remount
+  // withdraws the tools and registers them again, and must not reset what the
+  // agent already spent. A time well past any real clock keeps the other
+  // tests' calls on the shared budget out of this minute.
+  describe("the page's shared call budget (#5706 S15)", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2099-01-01T00:00:00.000Z"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("keeps what was spent when the tools are withdrawn and registered again", async () => {
+      const api = client(async () => []);
+      const first = fakeModelContext();
+      const firstRegistration = new AbortController();
+      await registerAdminWebMcpTools({
+        modelContext: first.context,
+        client: api,
+        signal: firstRegistration.signal,
+        tools: ADMIN_WEB_READ_TOOLS,
+      });
+      for (let call = 1; call <= 20; call += 1) {
+        await first.tools
+          .get("list_quests")!
+          .tool.execute({}, executeOptions());
+      }
+      firstRegistration.abort();
+
+      const second = fakeModelContext();
+      await registerAdminWebMcpTools({
+        modelContext: second.context,
+        client: api,
+        signal: new AbortController().signal,
+        tools: ADMIN_WEB_READ_TOOLS,
+      });
+      await expect(
+        second.tools.get("list_quests")!.tool.execute({}, executeOptions()),
+      ).rejects.toThrow(/^rate limited, retry after 60 s$/);
+      expect(api.paths).toHaveLength(20);
     });
   });
 
