@@ -36,7 +36,14 @@ import StatusPill from "./StatusPill";
  */
 type Listener = () => void;
 let viewportWidth = 1024;
-const liveQueries = new Set<{ notify: () => void }>();
+const liveQueries = new Set<{
+  notify: () => void;
+  listenerCount: () => number;
+}>();
+
+/** Change listeners still attached to any query the table asked for. */
+const listening = () =>
+  [...liveQueries].reduce((sum, query) => sum + query.listenerCount(), 0);
 
 function fakeMatchMedia(media: string) {
   const found = /^\(min-width: (\d+)px\)$/.exec(media);
@@ -64,6 +71,7 @@ function fakeMatchMedia(media: string) {
       last = now;
       listeners.forEach((listener) => listener());
     },
+    listenerCount: () => listeners.size,
   };
   liveQueries.add(query);
   return query;
@@ -190,15 +198,29 @@ const stacked: DataTableStacked<Claim> = {
 
 type TableProps = Parameters<typeof DataTable<Claim>>[0];
 
-function renderTable(props: Partial<TableProps> = {}, onOpen = vi.fn()) {
-  return render(
+function tableElement(props: Partial<TableProps> = {}, onOpen = vi.fn()) {
+  return (
     <DataTable
       title="Claims"
       columns={columnsFor(onOpen)}
       rows={claims}
       rowKey={(row) => row.id}
       {...props}
-    />,
+    />
+  );
+}
+
+function renderTable(props: Partial<TableProps> = {}, onOpen = vi.fn()) {
+  return render(tableElement(props, onOpen));
+}
+
+/** The table's columns with one column's cell replaced. */
+function withCell(
+  key: string,
+  cell: DataTableColumn<Claim>["cell"],
+): DataTableColumn<Claim>[] {
+  return columnsFor(vi.fn()).map((column) =>
+    column.key === key ? { ...column, cell } : column,
   );
 }
 
@@ -348,6 +370,8 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     const table = screen.getByRole("table", { name: "Claims" });
     expect(table.style.minWidth).toBe("1000px");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
+    // The dock's scroll margin is the cards' alone; the table keeps main's.
+    expect(table.closest('[class*="--admin-dock-height"]')).toBeNull();
   });
 
   it("given the 768px line > then 767px draws cards and 768px draws the table", () => {
@@ -768,6 +792,102 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     ).toHaveLength(1);
   });
 
+  it("given a card > then the card, its heading, its chevron and its action group carry their exact layout tokens", () => {
+    setViewport(390);
+    renderTable({ stacked });
+    const [first] = screen.getAllByRole("listitem");
+    expect(classes(first).sort()).toEqual(
+      [
+        "border-ggc-line",
+        "rounded-ggc-xl",
+        "flex",
+        "min-w-0",
+        "flex-col",
+        "gap-3",
+        "border",
+        "p-4",
+        "bg-ggc-surface",
+      ].sort(),
+    );
+    // A long title with no spaces wraps inside the card.
+    expect(classes(within(first).getByRole("heading")).sort()).toEqual(
+      [
+        "text-ggc-body",
+        "text-ggc-ink",
+        "m-0",
+        "min-w-0",
+        "font-bold",
+        "[overflow-wrap:anywhere]",
+        "focus-visible:outline-2",
+        "focus-visible:outline-offset-2",
+        "focus-visible:outline-ggc-focus",
+      ].sort(),
+    );
+    expect(
+      classes(first.querySelector("summary svg")).includes(
+        "group-open:rotate-180",
+      ),
+    ).toBe(true);
+    // Each action spans the card's width; an empty group is hidden.
+    const actions = within(first).getByRole("group", {
+      name: "Actions for Shopee TH order 1234567890120001",
+    });
+    expect(classes(actions).sort()).toEqual(
+      [
+        "flex",
+        "min-w-0",
+        "flex-wrap",
+        "items-center",
+        "gap-2",
+        "[&_a]:min-h-11",
+        "[&_button]:min-h-11",
+        "[&>*]:flex-auto",
+        "empty:hidden",
+      ].sort(),
+    );
+  });
+
+  it("given cell components that draw nothing for a viewer > then the empty action group, status and fact row are hidden, not left as empty parts", () => {
+    setViewport(390);
+    const Nothing = (): ReactNode => null;
+    const columns = columnsFor(vi.fn()).map((column) =>
+      ["action", "status", "member"].includes(column.key)
+        ? { ...column, cell: () => <Nothing /> }
+        : column,
+    );
+    render(
+      <DataTable
+        title="Claims"
+        columns={columns}
+        rows={claims}
+        rowKey={(row) => row.id}
+        stacked={stacked}
+      />,
+    );
+    for (const item of screen.getAllByRole("listitem")) {
+      // The cell function returned an element, so the card cannot know it
+      // draws nothing until the browser lays it out: CSS hides the empty part.
+      const group = item.querySelector<HTMLElement>(
+        '[data-column-key="action"]',
+      );
+      expect(group?.getAttribute("role")).toBe("group");
+      expect(group?.matches(":empty")).toBe(true);
+      expect(classes(group)).toContain("empty:hidden");
+      const status = item.querySelector<HTMLElement>(
+        '[data-column-key="status"]',
+      );
+      expect(status?.matches(":empty")).toBe(true);
+      expect(classes(status)).toContain("empty:hidden");
+      const member = item.querySelector<HTMLElement>(
+        '[data-column-key="member"]',
+      );
+      expect(member?.querySelector(":scope > dd")?.matches(":empty")).toBe(
+        true,
+      );
+      expect(classes(member)).toContain("has-[>dd:empty]:hidden");
+    }
+  });
+
   it("given reduced motion > then the cards carry no transition or animation", () => {
     setViewport(390);
     renderTable({ stacked, selectedKey: "c1" });
@@ -930,17 +1050,121 @@ describe("redesign DataTable stacked cards: focus across a mode change (#5707 S1
     expect(row.hasAttribute("tabindex")).toBe(false);
   });
 
-  it("given focus on a card heading > when the window widens > then focus lands in the same table row", () => {
-    setViewport(1280);
-    renderTable({ stacked });
-    screen
-      .getByRole("button", { name: "Copy order ID 1234567890120002" })
-      .focus();
+  it("given focus on a card heading, whose row has controls > when the window widens > then focus lands on the table row itself, not its first control", () => {
     setViewport(390);
+    renderTable({ stacked });
+    within(screen.getAllByRole("listitem")[1])
+      .getByRole("heading", { level: 3 })
+      .focus();
     setViewport(1280);
-    const active = document.activeElement as HTMLElement;
-    expect(active).not.toBe(document.body);
-    expect(active.closest("tr")).toBe(screen.getAllByRole("row")[2]);
+    const row = screen.getAllByRole("row")[2];
+    expect(document.activeElement).toBe(row);
+    expect(row.getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("given focus on a card's More details > when the window widens and narrows again > then focus goes to the row, then the heading, and More details stays closed", () => {
+    setViewport(390);
+    // Member waits under More details, so the row's first control (its copy
+    // button) sits in a column the card keeps closed.
+    renderTable({ stacked: { title: claimTitle, facts: ["filed", "amount"] } });
+    (
+      screen.getAllByRole("listitem")[1].querySelector("summary") as HTMLElement
+    ).focus();
+    setViewport(1280);
+    expect(document.activeElement).toBe(screen.getAllByRole("row")[2]);
+    setViewport(390);
+    const card = screen.getAllByRole("listitem")[1];
+    expect(document.activeElement).toBe(within(card).getByRole("heading"));
+    expect(card.querySelector("details")?.open).toBe(false);
+  });
+
+  it("given focus on the second of two controls in one cell > when the window narrows and widens > then focus stays on that same control", () => {
+    const columns = withCell("action", (row) => (
+      <>
+        <Button size="sm" variant="primary">{`Approve ${row.id}`}</Button>
+        <Button size="sm" variant="secondary">{`Reject ${row.id}`}</Button>
+      </>
+    ));
+    setViewport(1280);
+    render(
+      <DataTable
+        title="Claims"
+        columns={columns}
+        rows={claims}
+        rowKey={(row) => row.id}
+        stacked={stacked}
+      />,
+    );
+    screen.getByRole("button", { name: "Reject c2" }).focus();
+    setViewport(390);
+    const card = screen.getAllByRole("listitem")[1];
+    expect(document.activeElement).toBe(
+      within(card).getByRole("button", { name: "Reject c2" }),
+    );
+    setViewport(1280);
+    expect(document.activeElement).toBe(
+      within(screen.getAllByRole("row")[2]).getByRole("button", {
+        name: "Reject c2",
+      }),
+    );
+  });
+
+  it("given focus on a part of a cell that is not a control, beside a button > when the window narrows > then focus lands on the card heading, not on the button the user did not pick", () => {
+    const columns = withCell("action", (row) => (
+      <>
+        <span tabIndex={-1} data-testid={`note-${row.id}`}>
+          Waiting
+        </span>
+        <Button size="sm" variant="primary">{`Approve ${row.id}`}</Button>
+      </>
+    ));
+    setViewport(1280);
+    render(
+      <DataTable
+        title="Claims"
+        columns={columns}
+        rows={claims}
+        rowKey={(row) => row.id}
+        stacked={stacked}
+      />,
+    );
+    screen.getByTestId("note-c2").focus();
+    setViewport(390);
+    expect(document.activeElement).toBe(
+      within(screen.getAllByRole("listitem")[1]).getByRole("heading", {
+        level: 3,
+      }),
+    );
+  });
+
+  it("given focus on a part of a cell whose only button is disabled > when the window narrows > then focus lands on the card heading, never the disabled button", () => {
+    const columns = withCell("action", (row) => (
+      <>
+        <span tabIndex={-1} data-testid={`locked-${row.id}`}>
+          Locked
+        </span>
+        <Button size="sm" variant="primary" disabled>
+          {`Approve ${row.id}`}
+        </Button>
+      </>
+    ));
+    setViewport(1280);
+    render(
+      <DataTable
+        title="Claims"
+        columns={columns}
+        rows={claims}
+        rowKey={(row) => row.id}
+        stacked={stacked}
+      />,
+    );
+    screen.getByTestId("locked-c2").focus();
+    setViewport(390);
+    expect(document.activeElement).toBe(
+      within(screen.getAllByRole("listitem")[1]).getByRole("heading", {
+        level: 3,
+      }),
+    );
   });
 
   it("given something else takes focus during the swap > then the table leaves focus there", () => {
@@ -985,5 +1209,109 @@ describe("redesign DataTable stacked cards: focus across a mode change (#5707 S1
     outside.focus();
     setViewport(390);
     expect(document.activeElement).toBe(outside);
+  });
+
+  it("given the table unmounts > then it stops listening to the window", () => {
+    setViewport(390);
+    const { unmount } = renderTable({ stacked });
+    expect(listening()).toBe(1);
+    unmount();
+    expect(listening()).toBe(0);
+  });
+
+  it("given a table that does not opt in > then it never asks the window for its width", () => {
+    setViewport(390);
+    renderTable();
+    setViewport(1280);
+    expect(liveQueries.size).toBe(0);
+  });
+});
+
+/** Page 2 of 4, so Previous, Next and Show can all take focus. */
+const PAGE_TWO = { page: 2, pageSize: 10, total: 32 };
+
+function pagerControl(name: "Previous" | "Next" | "Show"): HTMLElement {
+  const pager = screen.getByRole("navigation", { name: "Claims pages" });
+  return name === "Show"
+    ? within(pager).getByLabelText("Show")
+    : within(pager).getByRole("button", { name });
+}
+
+describe("redesign DataTable stacked cards: focus on the pager across a mode change (#5707 S11)", () => {
+  for (const [from, to] of [
+    [390, 1280],
+    [1280, 390],
+  ] as const) {
+    for (const name of ["Previous", "Next", "Show"] as const) {
+      it(`given focus on ${name} in the pager below at ${from}px > when the window crosses to ${to}px > then that same control keeps focus, in the new mode's size`, () => {
+        setViewport(from);
+        renderTable({
+          stacked,
+          pager: {
+            ...PAGE_TWO,
+            onPageChange: vi.fn(),
+            onPageSizeChange: vi.fn(),
+          },
+        });
+        const control = pagerControl(name);
+        control.focus();
+        setViewport(to);
+        // React keeps the pager's node, so a screen reader keeps its place.
+        expect(document.activeElement).toBe(control);
+        expect(pagerControl(name)).toBe(control);
+        expect(classes(control).includes("min-h-11")).toBe(to < 768);
+        expect(
+          to < 768
+            ? screen.getByRole("list", { name: "Claims" })
+            : screen.getByRole("table", { name: "Claims" }),
+        ).toBeTruthy();
+      });
+    }
+    for (const name of ["Previous", "Next"] as const) {
+      it(`given focus on ${name} in the pager inside at ${from}px > when the window crosses to ${to}px > then focus lands on ${name} in the other mode's pager`, () => {
+        setViewport(from);
+        renderTable({
+          stacked,
+          pagerPlacement: "inside",
+          pager: { ...PAGE_TWO, onPageChange: vi.fn() },
+        });
+        pagerControl(name).focus();
+        setViewport(to);
+        const active = document.activeElement as HTMLElement;
+        expect(active).not.toBe(document.body);
+        expect(active).toBe(pagerControl(name));
+        expect(classes(active).includes("min-h-11")).toBe(to < 768);
+        // Table mode: the pager is the frame's last row, under the table.
+        expect(
+          active
+            .closest("nav")
+            ?.parentElement?.querySelector('[role="table"]') !== null,
+        ).toBe(to >= 768);
+      });
+    }
+  }
+
+  it("given focus on a pager step the same update disables > when the window crosses > then focus lands on the step still enabled", () => {
+    setViewport(390);
+    const pager = { ...PAGE_TWO, onPageChange: vi.fn() };
+    const { rerender } = render(
+      tableElement({ stacked, pagerPlacement: "inside", pager }),
+    );
+    pagerControl("Next").focus();
+    act(() => {
+      viewportWidth = 1280;
+      liveQueries.forEach((query) => query.notify());
+      // The last page arrives in the same commit, so Next is now disabled.
+      rerender(
+        tableElement({
+          stacked,
+          pagerPlacement: "inside",
+          pager: { ...pager, page: 4 },
+        }),
+      );
+    });
+    expect(screen.getByRole("table", { name: "Claims" })).toBeTruthy();
+    expect((pagerControl("Next") as HTMLButtonElement).disabled).toBe(true);
+    expect(document.activeElement).toBe(pagerControl("Previous"));
   });
 });

@@ -126,11 +126,30 @@ const ROW_RING =
  */
 const TABLE_FROM = "(min-width: 768px)";
 
-/** Where focus sat in the table or the cards: the row, and the column. */
-type FocusSpot = { row: string; column: string | null };
+/** A pager control, tagged `data-pager-control` in both pagers. */
+type PagerControl = "previous" | "next" | "size";
+
+/**
+ * Where focus sat in the table or the cards: the row, the column, and which
+ * of the cell's controls (a cell can draw Approve and Reject); or the pager
+ * control, since the inside pager changes parent between the modes.
+ */
+type FocusSpot =
+  | { row: string; column: string | null; control: number | null }
+  | { pager: PagerControl };
 
 const FOCUSABLE =
   "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
+
+const PAGER_CONTROLS: readonly string[] = ["previous", "next", "size"];
+
+function isPagerControl(value: string | undefined): value is PagerControl {
+  return value !== undefined && PAGER_CONTROLS.includes(value);
+}
+
+function controlsIn(scope: ParentNode): HTMLElement[] {
+  return Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE));
+}
 
 function canMatchMedia() {
   return (
@@ -150,24 +169,6 @@ function byData(
   );
 }
 
-/** The row and column holding focus, when focus is inside this table. */
-function focusSpot(root: HTMLElement | null): FocusSpot | null {
-  const active = root?.ownerDocument.activeElement;
-  if (!root || !(active instanceof HTMLElement) || !root.contains(active)) {
-    return null;
-  }
-  const row = active.closest<HTMLElement>("[data-row-key]");
-  if (!row?.dataset.rowKey || !root.contains(row)) return null;
-  const column = active.closest<HTMLElement>("[data-column-key]");
-  return {
-    row: row.dataset.rowKey,
-    column:
-      column && row.contains(column)
-        ? (column.dataset.columnKey ?? null)
-        : null,
-  };
-}
-
 /** Focus for one move only, so a later Tab never stops on the whole row. */
 function focusableOnce(el: HTMLElement): HTMLElement {
   if (el.tabIndex < 0 && !el.hasAttribute("tabindex")) {
@@ -179,12 +180,78 @@ function focusableOnce(el: HTMLElement): HTMLElement {
   return el;
 }
 
+/** The spot holding focus, when focus is inside this table or its pager. */
+function focusSpot(root: HTMLElement | null): FocusSpot | null {
+  const active = root?.ownerDocument.activeElement;
+  if (!root || !(active instanceof HTMLElement) || !root.contains(active)) {
+    return null;
+  }
+  const pager = active.dataset.pagerControl;
+  if (isPagerControl(pager)) return { pager };
+  const row = active.closest<HTMLElement>("[data-row-key]");
+  if (!row?.dataset.rowKey || !root.contains(row)) return null;
+  const column = active.closest<HTMLElement>("[data-column-key]");
+  const cell = column && row.contains(column) ? column : null;
+  const control = cell ? controlsIn(cell).indexOf(active) : -1;
+  return {
+    row: row.dataset.rowKey,
+    column: cell?.dataset.columnKey ?? null,
+    control: control < 0 ? null : control,
+  };
+}
+
+/**
+ * Where a row's spot lands in the mode now drawn: the same control of the
+ * same cell, else the card heading, else the table row itself. A heading,
+ * More details or a part that is not a control has no twin, so it lands on
+ * the heading or the row, never on a control the user did not pick (which
+ * could open a More details they never opened).
+ */
+function rowTarget(
+  root: HTMLElement,
+  spot: { row: string; column: string | null; control: number | null },
+): HTMLElement | null {
+  const row = byData(root, "rowKey", spot.row);
+  if (!row) return null;
+  const cell =
+    spot.column === null ? undefined : byData(row, "columnKey", spot.column);
+  const control =
+    cell && spot.control !== null ? controlsIn(cell)[spot.control] : undefined;
+  if (control) {
+    // A column under More details: open it, so its control can take focus.
+    const more = control.closest("details");
+    if (more && !more.open) more.open = true;
+    return control;
+  }
+  return (
+    row.querySelector<HTMLElement>("[data-row-anchor]") ?? focusableOnce(row)
+  );
+}
+
+/** The same pager control, else a step still enabled, else the pager. */
+function pagerTarget(
+  root: HTMLElement,
+  control: PagerControl,
+): HTMLElement | null {
+  const steps = Array.from(
+    root.querySelectorAll<HTMLElement>("[data-pager-control]"),
+  );
+  const enabled = steps.filter((step) => step.matches(FOCUSABLE));
+  const nav = steps[0]?.closest<HTMLElement>("nav");
+  return (
+    enabled.find((step) => step.dataset.pagerControl === control) ??
+    enabled[0] ??
+    (nav ? focusableOnce(nav) : null)
+  );
+}
+
 /**
  * True from 768px, or when the table has not opted in. The server and the
  * first paint draw the table (`matchMedia` is the window's), so hydration
  * matches and a phone swaps to cards straight after. When the line is
  * crossed with focus inside, the spot is kept before the swap, so the other
- * mode can put focus back on the same row instead of dropping it to the page.
+ * mode can put focus back on the same control instead of dropping it to the
+ * page.
  */
 function useTableMode(
   optedIn: boolean,
@@ -284,33 +351,28 @@ export default function DataTable<Row>({
     const root = rootRef.current;
     if (!spot || !root) return;
     const active = root.ownerDocument.activeElement;
-    // Something else took focus during the swap: leave it there.
+    // Focus stayed on a kept node (the pager below), or something else took
+    // it during the swap: leave it there.
     if (active && active !== root.ownerDocument.body) return;
-    const row = byData(root, "rowKey", spot.row);
-    if (!row) return;
-    const cell =
-      spot.column === null ? undefined : byData(row, "columnKey", spot.column);
-    // A column under More details: open it, so its control can take focus.
-    const more = cell?.closest("details");
-    if (more && !more.open) more.open = true;
     const target =
-      cell?.querySelector<HTMLElement>(FOCUSABLE) ??
-      row.querySelector<HTMLElement>("[data-row-anchor]") ??
-      row.querySelector<HTMLElement>(FOCUSABLE) ??
-      focusableOnce(row);
-    target.focus();
+      "pager" in spot ? pagerTarget(root, spot.pager) : rowTarget(root, spot);
+    target?.focus();
   }, [cards]);
 
-  if (cards) {
-    return (
-      <div
-        ref={rootRef}
-        // A focused control, on a card or in the pager, scrolls clear of the
-        // phone dock.
-        className={[STACK, DOCK_CLEAR, fill ? "flex-auto" : null]
-          .filter(Boolean)
-          .join(" ")}
-      >
+  // One root with three fixed slots in both modes: the rows, the cards'
+  // inside pager, then the pager below. The pager below keeps its slot, so
+  // React keeps its node across a swap and a focused Previous, Next or Show
+  // keeps focus. The inside pager changes parent; its spot puts focus back.
+  return (
+    <div
+      ref={rootRef}
+      // Cards: a focused control, on a card or in the pager, scrolls clear of
+      // the phone dock.
+      className={[STACK, cards ? DOCK_CLEAR : null, fill ? "flex-auto" : null]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {cards ? (
         <ul
           role="list"
           aria-label={title}
@@ -333,18 +395,64 @@ export default function DataTable<Row>({
             );
           })}
         </ul>
-        {pager && inside ? (
-          <div className={`${FRAME} ${RADIUS[radius]} overflow-clip`}>
-            <InsidePager title={title} touch {...pager} />
-          </div>
-        ) : null}
-        {pager && !inside ? (
-          <DataTablePager title={title} touch {...pager} />
-        ) : null}
-      </div>
-    );
-  }
+      ) : (
+        <TableFrame
+          title={title}
+          columns={columns}
+          rows={rows}
+          rowKey={rowKey}
+          selectedKey={selectedKey}
+          isHighlighted={isHighlighted}
+          minWidth={minWidth}
+          density={density}
+          fill={fill}
+          radius={radius}
+          inside={inside}
+          insidePager={inside ? pager : undefined}
+        />
+      )}
+      {cards && pager && inside ? (
+        <div className={`${FRAME} ${RADIUS[radius]} overflow-clip`}>
+          <InsidePager title={title} touch {...pager} />
+        </div>
+      ) : null}
+      {pager && !inside ? (
+        <DataTablePager title={title} touch={cards} {...pager} />
+      ) : null}
+    </div>
+  );
+}
 
+type TableFrameProps<Row> = Pick<
+  Props<Row>,
+  "title" | "columns" | "rows" | "rowKey" | "isHighlighted"
+> & {
+  selectedKey: string | null;
+  minWidth: number;
+  density: NonNullable<Props<Row>["density"]>;
+  fill: boolean;
+  radius: NonNullable<Props<Row>["radius"]>;
+  /** `pagerPlacement="inside"`: only the columns scroll sideways. */
+  inside: boolean;
+  /** The board's pager, as the frame's last row. */
+  insidePager?: DataTablePagerProps;
+};
+
+/** The table in its frame, from 768px or when a page does not opt in. */
+function TableFrame<Row>({
+  title,
+  columns,
+  rows,
+  rowKey,
+  selectedKey,
+  isHighlighted,
+  minWidth,
+  density,
+  fill,
+  radius,
+  inside,
+  insidePager,
+}: TableFrameProps<Row>) {
   const tracks = columns.map((column) => column.width).join(" ");
   const table = (
     <table
@@ -411,25 +519,19 @@ export default function DataTable<Row>({
   );
   return (
     <div
-      ref={rootRef}
-      className={[STACK, fill ? "flex-auto" : null].filter(Boolean).join(" ")}
+      className={[
+        FRAME,
+        RADIUS[radius],
+        // With the pager inside, only the columns scroll sideways: the pager
+        // keeps the card's visible width, its line and range always in view.
+        inside ? "overflow-clip" : "overflow-x-auto",
+        fill ? "flex-auto" : null,
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
-      <div
-        className={[
-          FRAME,
-          RADIUS[radius],
-          // With the pager inside, only the columns scroll sideways: the pager
-          // keeps the card's visible width, its line and range always in view.
-          inside ? "overflow-clip" : "overflow-x-auto",
-          fill ? "flex-auto" : null,
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      >
-        {inside ? <div className="overflow-x-auto">{table}</div> : table}
-        {pager && inside ? <InsidePager title={title} {...pager} /> : null}
-      </div>
-      {pager && !inside ? <DataTablePager title={title} {...pager} /> : null}
+      {inside ? <div className="overflow-x-auto">{table}</div> : table}
+      {insidePager ? <InsidePager title={title} {...insidePager} /> : null}
     </div>
   );
 }
@@ -488,7 +590,9 @@ function Facts<Row>({ cells }: { cells: readonly DrawnCell<Row>[] }) {
         <div
           key={column.key}
           data-column-key={column.key}
-          className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-0.5"
+          // A cell component that draws nothing leaves an empty value: hide
+          // the row, as a cell function's own `null` gives no row at all.
+          className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-0.5 has-[>dd:empty]:hidden"
         >
           {/* The label sits on the value's first line (16 on 20). */}
           <dt className="text-ggc-caption text-ggc-ink-faint shrink-0 grow-0 basis-22 pt-0.5 font-medium">
@@ -544,7 +648,7 @@ function StackedCard<Row>({
         {status ? (
           <div
             data-column-key={status.column.key}
-            className="flex max-w-[50%] min-w-0 flex-col items-end gap-0.5"
+            className="flex max-w-[50%] min-w-0 flex-col items-end gap-0.5 empty:hidden"
           >
             {status.node}
           </div>
@@ -576,7 +680,9 @@ function StackedCard<Row>({
           role="group"
           aria-label={`Actions for ${name}`}
           data-column-key={action.column.key}
-          className="flex min-w-0 flex-wrap items-center gap-2 [&_a]:min-h-11 [&_button]:min-h-11 [&>*]:flex-auto"
+          // A component that returns null for a viewer leaves the group empty:
+          // hidden, so no screen reader hears an empty "Actions for" group.
+          className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden [&_a]:min-h-11 [&_button]:min-h-11 [&>*]:flex-auto"
         >
           {action.node}
         </div>
@@ -673,6 +779,7 @@ function InsidePager({
       </span>
       <button
         type="button"
+        data-pager-control="previous"
         className={step}
         disabled={current <= 1}
         onClick={() => pager.onPageChange(current - 1)}
@@ -684,6 +791,7 @@ function InsidePager({
       </span>
       <button
         type="button"
+        data-pager-control="next"
         className={step}
         disabled={current >= pages}
         onClick={() => pager.onPageChange(current + 1)}
@@ -733,6 +841,7 @@ function DataTablePager({
           onChange={(event) => onPageSizeChange?.(Number(event.target.value))}
           disabled={!onPageSizeChange}
           className={`${PAGER_BOX} bg-ggc-field text-ggc-ink h-8 px-2${touch ? ` ${TOUCH}` : ""}`}
+          data-pager-control="size"
         >
           {options.map((size) => (
             <option key={size} value={size}>
@@ -746,6 +855,7 @@ function DataTablePager({
       </span>
       <button
         type="button"
+        data-pager-control="previous"
         className={step}
         disabled={current <= 1}
         onClick={() => onPageChange(current - 1)}
@@ -764,6 +874,7 @@ function DataTablePager({
       </span>
       <button
         type="button"
+        data-pager-control="next"
         className={step}
         disabled={current >= pages}
         onClick={() => onPageChange(current + 1)}
