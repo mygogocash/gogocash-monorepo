@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -214,6 +215,38 @@ describe('OpsAlertService', () => {
         { $set: { status: 'failed', provider_error_kind: 'rate_limited' } },
       );
       expect(OpsAlertDeliverySchema.path('provider_error_kind')).toBeDefined();
+    });
+
+    // #5722 review round 1: `failed` rows are the manual-replay signal, so an
+    // alert Resend took must never be recorded as one.
+    it('given Resend took the alert but the sent write fails > then the row is not marked failed, and the dispatch reports sent', async () => {
+      const { service, emailService, deliveryModel } = await buildHarness();
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      deliveryModel.updateOne.mockImplementation(
+        async (_filter: unknown, update: unknown) => {
+          const set = (update as { $set?: { status?: string } }).$set;
+          if (set?.status === 'sent') throw new Error('mongo blip');
+          return { modifiedCount: 1 };
+        },
+      );
+
+      const result = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-5s',
+      });
+
+      expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+      expect(result.status).toBe('sent');
+      expect(deliveryModel.updateOne).not.toHaveBeenCalledWith(
+        { idempotency_key: 'ops.withdrawal.requested:email:withdrawal-5s' },
+        { $set: expect.objectContaining({ status: 'failed' }) },
+      );
+      const logged = errors.mock.calls.flat().join('\n');
+      expect(logged).toContain('sent but not recorded');
+      expect(logged).not.toContain(OPS_MAILBOX);
+      errors.mockRestore();
     });
 
     it('resolves to failed when the ledger write itself explodes', async () => {

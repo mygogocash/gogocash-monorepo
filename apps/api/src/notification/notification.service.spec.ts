@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
@@ -413,6 +414,45 @@ describe('NotificationService.dispatch', () => {
     ).toBeDefined();
   });
 
+  // #5722 review round 1: `failed` rows are the manual-replay signal, so an
+  // email Resend took must never be recorded as one. A failed `sent` write
+  // leaves the row claimed (nothing replays a claimed row) and is logged.
+  it('given Resend took the email but the sent write fails > then the row is not marked failed, and the dispatch reports sent', async () => {
+    const h = await buildHarness();
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    h.deliveryModel.updateOne.mockImplementation(
+      async (filter: { idempotency_key?: string }, update: unknown) => {
+        const set = (update as { $set?: { status?: string } }).$set;
+        if (
+          filter.idempotency_key === 'withdrawal.paid:email:withdraw-1' &&
+          set?.status === 'sent'
+        ) {
+          throw new Error('mongo blip');
+        }
+        return { modifiedCount: 1 };
+      },
+    );
+
+    const result = await h.service.dispatch({
+      userId: USER_ID,
+      event: 'withdrawal.paid',
+      occurrenceId: 'withdraw-1',
+    });
+
+    expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe('sent');
+    expect(h.deliveryModel.updateOne).not.toHaveBeenCalledWith(
+      { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
+      { $set: expect.objectContaining({ status: 'failed' }) },
+    );
+    const logged = errors.mock.calls.flat().join('\n');
+    expect(logged).toContain('sent but not recorded');
+    expect(logged).not.toContain('member@example.com');
+    errors.mockRestore();
+  });
+
   it('given the user lookup throws > then it resolves failed instead of propagating', async () => {
     const h = await buildHarness();
     h.userModel.findById.mockImplementation(() => {
@@ -483,10 +523,18 @@ describe('NotificationService.dispatch over a fake Resend client', () => {
     // Two requests, one email: both carry the same idempotency key, so Resend
     // would answer a duplicate with the first result instead of sending again.
     expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[1][1]).toEqual(send.mock.calls[0][1]);
-    expect(send.mock.calls[0][1]).toEqual({
+    const optionsOf = (call: number) =>
+      send.mock.calls[call][1] as {
+        idempotencyKey: string;
+        signal: AbortSignal;
+      };
+    expect(optionsOf(1).idempotencyKey).toBe(optionsOf(0).idempotencyKey);
+    // Review round 1: each attempt has its own signal, cut off at its limit.
+    expect(optionsOf(0)).toEqual({
       idempotencyKey: expect.any(String),
+      signal: expect.any(AbortSignal),
     });
+    expect(optionsOf(1).signal).not.toBe(optionsOf(0).signal);
     expect(claimsFor(h.deliveryModel.create, 'email')).toHaveLength(1);
     const emailWrites = h.deliveryModel.updateOne.mock.calls.filter(
       ([filter]) =>

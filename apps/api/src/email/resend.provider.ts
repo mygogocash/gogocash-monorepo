@@ -31,8 +31,12 @@ export interface ResendLike {
        * #5722 slice 1.3: sent as the `Idempotency-Key` header. Resend keeps a
        * key for 24 hours and answers a repeat with the first result instead
        * of sending again, so a retry after a lost answer cannot email twice.
+       *
+       * `signal` (#5722 review round 1) aborts the request at the attempt's
+       * time limit. The SDK hands it to `fetch` and reports the abort as
+       * `application_error` with a null status, like any lost answer.
        */
-      options?: { idempotencyKey?: string },
+      options?: { idempotencyKey?: string; signal?: AbortSignal },
     ) => Promise<{
       data: { id: string } | null;
       /**

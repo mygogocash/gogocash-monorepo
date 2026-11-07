@@ -12,12 +12,36 @@ const DEFAULT_FROM = 'GoGoCash <noreply@gogocash.co>';
  * #5722 slice 1.3: attempts per send, and the wait between them. Exponential
  * with equal jitter (half the step, plus up to half again): 250 to 500 ms
  * before the 2nd attempt, 500 to 1000 ms before the 3rd. A `retry-after` from
- * Resend lengthens the wait, never past the cap, so one send waits 4 seconds
- * at most. Resend's default limit is 10 requests a second per team.
+ * Resend lengthens a wait, never past 2 seconds. Resend's default limit is 10
+ * requests a second per team.
  */
 const EMAIL_SEND_ATTEMPTS = 3;
 const EMAIL_RETRY_BASE_MS = 500;
 const EMAIL_RETRY_MAX_MS = 2_000;
+
+/**
+ * #5722 review round 1: how long one attempt may wait for Resend, and how long
+ * one send may take in all, waits included. Without them a hung connection
+ * ends only at undici's 300-second header timeout, and three attempts would
+ * hold the callers that wait on a send (the sign-in alert before the sign-in
+ * answer, the OTP request, the withdrawal request, the quest outbox, campaign
+ * batches) three times as long as one request.
+ *
+ * Resend usually answers well inside a second. An attempt still unanswered at
+ * its limit is aborted and counts as no answer (`network`); the next attempt
+ * carries the same idempotency key, so asking again cannot send twice. A
+ * retry starts only when at least `EMAIL_MIN_ATTEMPT_MS` of the send's time is
+ * left after its wait, and an attempt never runs past what is left. So one
+ * send takes 10 seconds at most, however Resend behaves.
+ *
+ * A send with an attachment (the PDPA export, up to 25 MB) uploads far more,
+ * so it gets 60 seconds an attempt and 2 minutes in all.
+ */
+const EMAIL_ATTEMPT_TIMEOUT_MS = 5_000;
+const EMAIL_SEND_BUDGET_MS = 10_000;
+const EMAIL_ATTACHMENT_ATTEMPT_TIMEOUT_MS = 60_000;
+const EMAIL_ATTACHMENT_SEND_BUDGET_MS = 120_000;
+const EMAIL_MIN_ATTEMPT_MS = 1_000;
 
 type ResendPayload = Parameters<ResendLike['emails']['send']>[0];
 type ResendError = NonNullable<
@@ -35,12 +59,40 @@ type AttemptFailure = {
 type AttemptOutcome = { sent: string } | { failed: AttemptFailure };
 
 /**
- * What Resend's error means for this send. Retried: a rate limit (429
- * `rate_limit_exceeded`), a 5xx, no answer at all (the SDK reports it with a
- * null status and `application_error`), and a request with the same key still
- * in progress (409 `concurrent_idempotent_requests`). Not retried: a used-up
- * quota, a missing key, and every other refusal, including an error with no
- * status and no name, since only what is known to be temporary is retried.
+ * Resend error names that mean "try again later", whatever status the body
+ * carries: `service_unavailable` (503 in Resend's error list),
+ * `internal_server_error` (one of the SDK's error names) and
+ * `concurrent_idempotent_requests` (409: a request with the same key is still
+ * in progress).
+ */
+const RETRYABLE_RESEND_ERRORS: ReadonlySet<string> = new Set([
+  'service_unavailable',
+  'internal_server_error',
+  'concurrent_idempotent_requests',
+]);
+
+/** Resend's quota refusals: retrying inside one send cannot help. */
+const QUOTA_RESEND_ERRORS: ReadonlySet<string> = new Set([
+  'daily_quota_exceeded',
+  'monthly_quota_exceeded',
+  'email_above_quota',
+]);
+
+/**
+ * What Resend's error means for this send. Retried: a rate limit (429 or
+ * `rate_limit_exceeded`), a 5xx, a name in `RETRYABLE_RESEND_ERRORS`, and no
+ * answer at all (the SDK reports it as `application_error` with a null
+ * status). Not retried: a used-up quota, a missing key, and every other
+ * refusal, including an error with no status and no name, since only what is
+ * known to be temporary is retried.
+ *
+ * Both the status and the name are read, because neither is promised: the SDK
+ * passes Resend's error body through as `error` without adding the HTTP
+ * status, and Resend's errors page lists names and statuses but not the body's
+ * fields. `application_error` is also the SDK's own label for an answer it
+ * could not read (an HTML page from a proxy), with that answer's status, so a
+ * 4xx under that name stays a refusal. An `application_error` body with no
+ * status is read as no answer (`network`); both are retried.
  */
 function classifyResendError(
   error: ResendError,
@@ -50,20 +102,23 @@ function classifyResendError(
   if (name === 'missing_api_key') {
     return { kind: 'not_configured', retryable: false };
   }
-  if (name === 'daily_quota_exceeded' || name === 'monthly_quota_exceeded') {
+  if (QUOTA_RESEND_ERRORS.has(name)) {
     return { kind: 'quota_exceeded', retryable: false };
   }
   if (status === 429 || name === 'rate_limit_exceeded') {
     return { kind: 'rate_limited', retryable: true };
   }
-  if (name === 'concurrent_idempotent_requests') {
+  if (name === 'application_error') {
+    if (status === null) return { kind: 'network', retryable: true };
+    return status >= 500
+      ? { kind: 'provider_error', retryable: true }
+      : { kind: 'rejected', retryable: false };
+  }
+  if (RETRYABLE_RESEND_ERRORS.has(name)) {
     return { kind: 'provider_error', retryable: true };
   }
   if (status !== null && status >= 500) {
     return { kind: 'provider_error', retryable: true };
-  }
-  if (status === null && name === 'application_error') {
-    return { kind: 'network', retryable: true };
   }
   return { kind: 'rejected', retryable: false };
 }
@@ -188,7 +243,9 @@ export class EmailService {
    *
    * #5722 slice 1.3: a rate limit, a 5xx or no answer is tried again, up to 3
    * attempts with a capped, jittered wait; a refusal is not. Every attempt
-   * carries one Resend idempotency key, so a retry cannot email twice.
+   * carries one Resend idempotency key, so a retry cannot email twice. Each
+   * attempt is cut off at its time limit, and the whole send ends within 10
+   * seconds (2 minutes with an attachment), waits included.
    */
   async sendEmail(opts: {
     /**
@@ -232,20 +289,34 @@ export class EmailService {
     );
     // The tag value, never the recipient or subject: logs name the event only.
     const event = payload.tags?.[0]?.value ?? 'unknown';
+    const withAttachment = (payload.attachments?.length ?? 0) > 0;
+    const attemptLimitMs = withAttachment
+      ? EMAIL_ATTACHMENT_ATTEMPT_TIMEOUT_MS
+      : EMAIL_ATTEMPT_TIMEOUT_MS;
+    const budgetMs = withAttachment
+      ? EMAIL_ATTACHMENT_SEND_BUDGET_MS
+      : EMAIL_SEND_BUDGET_MS;
+    const startedAt = Date.now();
+    const leftMs = () => budgetMs - (Date.now() - startedAt);
 
     for (let attempt = 1; ; attempt += 1) {
-      const outcome = await this.attemptSend(payload, idempotencyKey);
+      const outcome = await this.attemptSend(
+        payload,
+        idempotencyKey,
+        Math.min(attemptLimitMs, leftMs()),
+      );
       if ('sent' in outcome) {
         return { providerMessageId: outcome.sent };
       }
       const { kind, retryable, retryAfterMs: retryAfter } = outcome.failed;
-      if (!retryable || attempt >= EMAIL_SEND_ATTEMPTS) {
+      const delay = retryDelayMs(attempt, retryAfter);
+      const canRetry = retryable && attempt < EMAIL_SEND_ATTEMPTS;
+      if (!canRetry || leftMs() - delay < EMAIL_MIN_ATTEMPT_MS) {
         this.logger.error(
-          `Email provider send failed for event ${event}: ${kind} after ${attempt} attempt(s).`,
+          `Email provider send failed for event ${event}: ${kind} after ${attempt} attempt(s)${canRetry ? ', out of time' : ''}.`,
         );
         throw new EmailDeliveryError(kind);
       }
-      const delay = retryDelayMs(attempt, retryAfter);
       this.logger.warn(
         `Email provider answered ${kind} for event ${event}, attempt ${attempt} of ${EMAIL_SEND_ATTEMPTS}; retrying in ${delay} ms.`,
       );
@@ -253,18 +324,46 @@ export class EmailService {
     }
   }
 
-  /** One request to Resend, read into an outcome. Never throws. */
+  /**
+   * One request to Resend, read into an outcome. Never throws, and never
+   * waits past `timeoutMs`: the request is aborted then and counts as no
+   * answer. The race, not the signal alone, holds the limit, so a client that
+   * ignores the signal cannot hold the send either.
+   */
   private async attemptSend(
     payload: ResendPayload,
     idempotencyKey: string,
+    timeoutMs: number,
   ): Promise<AttemptOutcome> {
-    let result: Awaited<ReturnType<ResendLike['emails']['send']>>;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        resolve(null);
+      }, timeoutMs);
+    });
+    let result: Awaited<ReturnType<ResendLike['emails']['send']>> | null;
     try {
-      result = await this.resend.emails.send(payload, { idempotencyKey });
+      result = await Promise.race([
+        this.resend.emails.send(payload, {
+          idempotencyKey,
+          signal: controller.signal,
+        }),
+        timedOut,
+      ]);
     } catch {
       // The real SDK reports a failed request as an error result; a throw is
       // treated as no answer. The thrown object is not logged: provider errors
       // may echo recipient data.
+      return { failed: { kind: 'network', retryable: true } };
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (result === null) {
+      // No answer in time. Resend may still have taken the request; the next
+      // attempt's same idempotency key makes asking again safe.
       return { failed: { kind: 'network', retryable: true } };
     }
 

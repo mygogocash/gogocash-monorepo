@@ -125,8 +125,9 @@ describe('EmailService (Resend)', () => {
         subject: 'Hi',
         html: '<p>x</p>',
       }),
-      // #5722 slice 1.3: every send carries a Resend idempotency key.
-      { idempotencyKey: expect.any(String) },
+      // #5722 slice 1.3: every send carries a Resend idempotency key, and
+      // (review round 1) a signal that cuts the attempt off at its limit.
+      { idempotencyKey: expect.any(String), signal: expect.any(AbortSignal) },
     );
   });
 
@@ -145,7 +146,7 @@ describe('EmailService (Resend)', () => {
         to: 'a@b.co',
         attachments: [{ filename: 'gogocash-data-export.zip', content }],
       }),
-      { idempotencyKey: expect.any(String) },
+      { idempotencyKey: expect.any(String), signal: expect.any(AbortSignal) },
     );
   });
 
@@ -312,6 +313,17 @@ describe('EmailService transport (Resend retries and idempotency)', () => {
     error: { statusCode, name, message },
     headers,
   });
+  /**
+   * #5722 review round 1: an error body with a name and no `statusCode`.
+   * Resend's errors page lists names and statuses but not the body's fields,
+   * and the SDK passes the body through as `error` without adding the status.
+   */
+  const namedOnly = (name: string): FakeAnswer =>
+    ({
+      data: null,
+      error: { name, message: `Resend refused the email to ${RECIPIENT}` },
+      headers: {},
+    }) as unknown as FakeAnswer;
 
   let service: EmailService;
   let send: jest.Mock;
@@ -460,6 +472,17 @@ describe('EmailService transport (Resend retries and idempotency)', () => {
         'a request with the same key still in progress (409)',
         refused(409, 'concurrent_idempotent_requests'),
       ],
+      // #5722 review round 1: retried by status alone, and by name alone.
+      ['a 429 with no error name', refused(429, '')],
+      [
+        '503 service_unavailable with no status',
+        namedOnly('service_unavailable'),
+      ],
+      [
+        'internal_server_error with no status',
+        namedOnly('internal_server_error'),
+      ],
+      ['500 application_error with no status', namedOnly('application_error')],
     ])(
       'given %s then a 200 > then it retries and succeeds',
       async (_label, first) => {
@@ -516,6 +539,19 @@ describe('EmailService transport (Resend retries and idempotency)', () => {
         'not_configured',
         refused(null, 'missing_api_key'),
       ],
+      // #5722 review round 1: the SDK labels an answer it could not read
+      // (a proxy's HTML 413, say) `application_error` with that answer's
+      // status. A 4xx refusal stays a refusal whatever its label.
+      [
+        '413 application_error (an answer the SDK could not read)',
+        'rejected',
+        refused(413, 'application_error'),
+      ],
+      [
+        '403 email_above_quota',
+        'quota_exceeded',
+        refused(403, 'email_above_quota'),
+      ],
       [
         'an error with no status and no name',
         'rejected',
@@ -554,6 +590,11 @@ describe('EmailService transport (Resend retries and idempotency)', () => {
       ],
       ['5xx every time', 'provider_error', refused(503, 'service_unavailable')],
       ['no answer every time', 'network', refused(null, 'application_error')],
+      [
+        'service_unavailable with no status every time',
+        'provider_error',
+        namedOnly('service_unavailable'),
+      ],
     ])(
       'given %s > then it stops after 3 attempts and fails with kind %s',
       async (_label, kind, answer) => {
@@ -645,6 +686,163 @@ describe('EmailService transport (Resend retries and idempotency)', () => {
 
       expect(gaps[0]).toBeGreaterThanOrEqual(250);
       expect(gaps[0]).toBeLessThanOrEqual(500);
+    });
+  });
+
+  /**
+   * #5722 review round 1 (Medium): a slow or hung Resend must not hold a send,
+   * and the sign-in, OTP, withdrawal and outbox paths that wait on it, three
+   * times as long as one request. Each attempt is cut off after 5 seconds
+   * (60 with an attachment) and the whole send after 10 (120), waits included.
+   */
+  describe('time limits', () => {
+    const neverAnswers = () => new Promise<FakeAnswer>(() => undefined);
+    const answersAfter = (ms: number, answer: FakeAnswer) => () =>
+      new Promise<FakeAnswer>((resolve) => {
+        setTimeout(() => resolve(answer), ms);
+      });
+    const withAttachment = {
+      attachments: [
+        {
+          filename: 'gogocash-data-export.zip',
+          content: Buffer.from('zip-bytes'),
+          contentType: 'application/zip',
+        },
+      ],
+    };
+
+    /** Move the fake clock on by `ms`; what the send settled to, if it did. */
+    async function settledWithin(
+      promise: Promise<unknown>,
+      ms: number,
+    ): Promise<{ value?: unknown; error?: unknown } | undefined> {
+      let settled: { value?: unknown; error?: unknown } | undefined;
+      void promise.then(
+        (value) => {
+          settled = { value };
+        },
+        (error: unknown) => {
+          settled = { error };
+        },
+      );
+      await jest.advanceTimersByTimeAsync(ms);
+      await jest.advanceTimersByTimeAsync(0);
+      return settled;
+    }
+
+    /** Run a send to the end; what it settled to and how long it took. */
+    async function timed(promise: Promise<unknown>) {
+      const startedAt = Date.now();
+      const outcome = await settle(promise);
+      return { ...outcome, tookMs: Date.now() - startedAt };
+    }
+
+    it('given Resend never answers > then the send fails with kind network within 10 seconds, not at the socket timeout', async () => {
+      send.mockImplementation(neverAnswers);
+
+      const outcome = await settledWithin(sendOne(), 10_000);
+
+      expect(outcome).toBeDefined();
+      expect(outcome?.error).toBeInstanceOf(ServiceUnavailableException);
+      expect(emailFailureKind(outcome?.error)).toBe('network');
+      // The 2nd attempt gets what is left of the 10 seconds; no 3rd fits.
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it('given Resend never answers > then the attempt is aborted after 5 seconds, so the SDK drops the request', async () => {
+      send.mockImplementation(neverAnswers);
+      const pending = sendOne().catch(() => undefined);
+      await jest.advanceTimersByTimeAsync(0);
+
+      const { signal } = send.mock.calls[0][1] as { signal: AbortSignal };
+      expect(signal).toBeInstanceOf(AbortSignal);
+      await jest.advanceTimersByTimeAsync(4_999);
+      expect(signal.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(signal.aborted).toBe(true);
+
+      await jest.runAllTimersAsync();
+      await pending;
+    });
+
+    it('given a client that ignores the signal and never answers > then the send still ends within 10 seconds', async () => {
+      // The fake never looks at the signal: the limit holds on its own.
+      send.mockImplementation(neverAnswers);
+
+      const outcome = await settledWithin(
+        sendOne({ idempotencyKey: undefined }),
+        10_000,
+      );
+
+      expect(emailFailureKind(outcome?.error)).toBe('network');
+    });
+
+    it('given a 503 after 2 seconds on every attempt > then all 3 attempts fit, and the send ends within 10 seconds', async () => {
+      // The reviewer's probe: 7.2 s with the real SDK against a slow server.
+      send.mockImplementation(
+        answersAfter(2_000, refused(503, 'service_unavailable')),
+      );
+
+      const outcome = await timed(sendOne());
+
+      expect(send).toHaveBeenCalledTimes(3);
+      expect(emailFailureKind(outcome.error)).toBe('provider_error');
+      expect(outcome.tookMs).toBeLessThanOrEqual(10_000);
+    });
+
+    it('given a 503 after 4.5 seconds on every attempt > then no 3rd attempt starts that would run past 10 seconds', async () => {
+      send.mockImplementation(
+        answersAfter(4_500, refused(503, 'service_unavailable')),
+      );
+
+      const outcome = await timed(sendOne());
+
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(emailFailureKind(outcome.error)).toBe('provider_error');
+      expect(outcome.tookMs).toBeLessThanOrEqual(10_000);
+    });
+
+    it('given a slow 200 inside the attempt limit > then it is used, with no retry', async () => {
+      send.mockImplementation(answersAfter(4_900, accepted('email_slow')));
+
+      const outcome = await timed(sendOne());
+
+      expect(outcome.value).toEqual({ providerMessageId: 'email_slow' });
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('given an attachment (the PDPA export) answering after 30 seconds > then it is not cut off', async () => {
+      send.mockImplementation(answersAfter(30_000, accepted('email_zip')));
+
+      const outcome = await timed(sendOne(withAttachment));
+
+      expect(outcome.value).toEqual({ providerMessageId: 'email_zip' });
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('given an attachment and Resend never answers > then the send still ends within 2 minutes', async () => {
+      send.mockImplementation(neverAnswers);
+
+      const outcome = await settledWithin(sendOne(withAttachment), 120_000);
+
+      expect(emailFailureKind(outcome?.error)).toBe('network');
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it('given a time-limited failure > then the log says the send ran out of time, and names no recipient', async () => {
+      const lines: string[] = [];
+      jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation((message: unknown) => {
+          lines.push(String(message));
+        });
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      send.mockImplementation(neverAnswers);
+
+      await settledWithin(sendOne(), 10_000);
+
+      expect(lines.join('\n')).toContain('out of time');
+      expect(lines.join('\n')).not.toContain(RECIPIENT);
     });
   });
 

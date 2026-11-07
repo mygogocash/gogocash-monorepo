@@ -6,19 +6,33 @@ import { ServiceUnavailableException } from '@nestjs/common';
  * (`notificationdeliveries`, `opsalertdeliveries`). A plain word, never the
  * provider's message, which can repeat the recipient's address.
  *
- * - `rate_limited`: Resend answered 429 `rate_limit_exceeded` on every attempt.
- * - `quota_exceeded`: Resend's daily or monthly quota is used up (429, not
- *   retried: the daily quota resets at midnight UTC, the monthly one never
- *   within a send).
+ * - `rate_limited`: Resend answered 429 `rate_limit_exceeded` on the last
+ *   attempt it was asked.
+ * - `quota_exceeded`: a Resend quota is used up (429 daily or monthly, 403
+ *   `email_above_quota`), not retried: the daily quota resets at midnight
+ *   UTC, the monthly one never within a send.
  * - `provider_error`: Resend answered 5xx, or a request with the same
- *   idempotency key was still in progress (409), on every attempt.
- * - `network`: no answer from Resend on any attempt.
+ *   idempotency key was still in progress (409), on the last attempt.
+ * - `network`: no answer from Resend in an attempt's time limit, on the last
+ *   attempt (the send stops early when its time is used up).
  * - `rejected`: Resend refused the email (400, 403, 409 for a key reused with
  *   another payload, 422, or an error it did not label). Never retried.
  * - `not_configured`: no `RESEND_API_KEY`, or Resend says the key is missing.
  * - `no_message_id`: Resend answered without the id of the email it took.
- * - `internal`: something on our side failed around the send (the render, the
- *   recipient lookup), not the provider.
+ * - `internal`: something on our side failed before the send (the render, the
+ *   recipient lookup), not the provider. An email Resend took is never
+ *   recorded as `internal`: the ledgers write `sent` outside the send's
+ *   failure path (#5722 review round 1).
+ *
+ * Replaying a `failed` row. `network`, `provider_error` and `no_message_id`
+ * do NOT prove the email was not sent: an attempt cut off at its time limit,
+ * a 5xx after Resend took the request, or a 200 without an id may all have
+ * been delivered. The kind is also the LAST attempt's, so a retried send that
+ * ends `rate_limited` may follow an earlier attempt that went unanswered.
+ * Before replaying a money or security email, look it up in Resend (by its
+ * event tag and time), or replay it within 24 hours through the same ledger
+ * key with the same payload: Resend's idempotency key then answers with the
+ * first result instead of sending again.
  */
 export type EmailProviderErrorKind =
   | 'rate_limited'

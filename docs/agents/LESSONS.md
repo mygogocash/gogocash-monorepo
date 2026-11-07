@@ -196,6 +196,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Day-keyed occurrence ids (`ops-daily-report:<day>`) repeat in every environment on the same Resend team, and Resend answers a reused key with another payload with 409 `invalid_idempotent_request`, which drops the second email; a raw key can also hold an address or pass Resend's 256-character limit.
 - Source: #5722 (slice 1.3)
 
+### 2026-11-07 — Retries around a provider call that a request waits on need a per-attempt timeout and an overall deadline
+- Lesson: When you add retries around a provider call that a request awaits (Resend from the sign-in alert, the OTP request, the withdrawal request), pass an `AbortSignal` per attempt, race the call against the same timer so a client that ignores the signal cannot hold it, and skip a retry when the time left after its wait is too short; pin it with a fake `send` that never resolves under fake timers.
+- Why: Without them, a Resend 503 that took 2 s held one send for 7.2 s, and a hung connection would end only at undici's 300-second header timeout on each attempt, about 15 minutes for three.
+- Source: #5722 (slice 1.3, review round 1)
+
 ### 2026-11-07 — A new index on a schema that builds its own indexes goes in the consumer's ready fence
 - Lesson: When a new reader needs an index on a collection whose schema has autoIndex on (`notificationdeliveries`, `opsalertdeliveries`), do not add `.index()` to that schema; export the key and options, build them with `collection.createIndex` in the new reader's once-per-process fence, answer 503 until it succeeds, and pin the plan with `explain` in a `*.mongo.spec.ts`.
 - Why: A schema `.index()` there is built by every deploy of every module that registers the model, which is what the repo rule "a deploy never builds an index" forbids; the fence builds it only when the feature is switched on.
