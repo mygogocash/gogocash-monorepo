@@ -20,25 +20,6 @@ const sources = () =>
     .filter((p) => /\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p))
     .map((p) => ({ path: p, text: readFileSync(resolve(srcDir, p), "utf8") }));
 
-/** Each `import … from "<module>"` statement's named bindings, per file. */
-function importsOf(text: string, module: string): string[][] {
-  const found: string[][] = [];
-  const pattern = new RegExp(
-    `import\\s*(?:type\\s*)?(\\{[^}]*\\}|\\*\\s*as\\s*\\w+|\\w+)\\s*from\\s*["']${module.replace(/[/]/g, "\\/")}["']`,
-    "g",
-  );
-  for (const m of text.matchAll(pattern)) {
-    found.push(
-      m[1]
-        .replace(/[{}]/g, "")
-        .split(",")
-        .map((name) => name.trim().replace(/^type\s+/, ""))
-        .filter(Boolean),
-    );
-  }
-  return found;
-}
-
 /**
  * The only paths of the library admin source may load: `motion/react` for
  * the root, AnimatePresence and the hooks, and `motion/react-m` for the light
@@ -47,12 +28,41 @@ function importsOf(text: string, module: string): string[][] {
  */
 const ALLOWED_MOTION_PATHS = new Set(["motion/react", "motion/react-m"]);
 
+/** Any path of the library, quoted: `motion`, `motion/…`, `framer-motion`, `framer-motion/…`. */
+const MOTION_PATH = String.raw`["'](?:framer-)?motion(?:\/[^"']*)?["']`;
+/** `import("<a motion path>")` or `require("<a motion path>")`. */
+const MOTION_LOAD = String.raw`(?:\bimport|\brequire)\s*\(\s*${MOTION_PATH}\s*\)`;
+/** Reading the `motion` member: `.motion`, `?.motion`, `["motion"]` or `?.["motion"]`. */
+const MOTION_MEMBER = String.raw`\s*(?:\??\.\s*motion\b|(?:\?\.)?\s*\[\s*["'\x60]motion["'\x60]\s*\])`;
+
+/**
+ * Whether a `{ … }` list of import names or destructured keys takes `motion`
+ * (`motion`, `motion as M`, `motion: M`, `motion = …`), and the name a
+ * `...rest` element gathers the remaining members under, if any.
+ */
+function motionIn(list: string): { takes: boolean; rest: string | null } {
+  const names = list
+    .split(",")
+    .map((name) => name.trim().replace(/^type\s+/, ""));
+  return {
+    takes: names.some((name) =>
+      /^["']?motion["']?\s*(?:\bas\b|:|=|$)/.test(name),
+    ),
+    rest:
+      names.map((name) => /^\.\.\.\s*(\w+)$/.exec(name)?.[1]).find(Boolean) ??
+      null,
+  };
+}
+
 /**
  * Every way a source names the full `motion` component or a path of the
- * library outside ALLOWED_MOTION_PATHS (review round 1, L2): a static or
- * type import, an `export … from`, a side-effect import, `import()` or
- * `require()` of any `motion` or `framer-motion` path; the `motion` binding
- * from any of them; and a namespace import's `.motion` member.
+ * library outside ALLOWED_MOTION_PATHS (review rounds 1 and 2, L2 and L3): a
+ * static or type import, an `export … from`, an `export *`, a side-effect
+ * import, `import()` or `require()` of any `motion` or `framer-motion` path;
+ * the `motion` binding from any of them, destructured from `import()`,
+ * `require()` or their `.then`; and the `.motion` member of anything that
+ * holds the whole module: a namespace import, a binding of `import()` or
+ * `require()`, a `...rest` of one, or the call itself.
  */
 function motionBreaches(text: string): string[] {
   const breaches: string[] = [];
@@ -63,23 +73,73 @@ function motionBreaches(text: string): string[] {
       breaches.push(`path ${match[1]}`);
     }
   }
-  const named =
-    /\b(?:import|export)\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["'](?:framer-)?motion(?:\/[^"']*)?["']/g;
-  for (const match of text.matchAll(named)) {
-    const names = match[1]
-      .split(",")
-      .map((name) => name.trim().replace(/^type\s+/, ""));
-    if (names.some((name) => /^motion(\s+as\s+\w+)?$/.test(name))) {
-      breaches.push("the motion binding");
-    }
+  // `export *` hands on every member, `motion` among them.
+  if (
+    new RegExp(String.raw`\bexport\s*\*[^;'"]*?\bfrom\s*${MOTION_PATH}`).test(
+      text,
+    )
+  ) {
+    breaches.push("export * of the library");
   }
-  const namespace =
-    /\bimport\s*\*\s*as\s*(\w+)\s*from\s*["'](?:framer-)?motion(?:\/react)?["']/g;
-  for (const match of text.matchAll(namespace)) {
-    const member = new RegExp(
-      `\\b${match[1]}\\s*(?:\\.\\s*motion\\b|\\[\\s*["']motion["']\\s*\\])`,
-    );
-    if (member.test(text)) breaches.push(`${match[1]}.motion`);
+  // Names that hold the whole module.
+  const wholes = new Set<string>();
+  const takesFrom = (list: string, where: string) => {
+    const { takes, rest } = motionIn(list);
+    if (takes) breaches.push(`the motion binding (${where})`);
+    if (rest) wholes.add(rest);
+  };
+  const named = new RegExp(
+    String.raw`\b(?:import|export)\s*(?:type\s*)?\{([^}]*)\}\s*from\s*${MOTION_PATH}`,
+    "g",
+  );
+  for (const match of text.matchAll(named)) takesFrom(match[1], "import");
+  const namespace = new RegExp(
+    String.raw`\bimport\s*\*\s*as\s*(\w+)\s*from\s*${MOTION_PATH}`,
+    "g",
+  );
+  for (const match of text.matchAll(namespace)) wholes.add(match[1]);
+  // const M = await import("motion/react"), const M = require("motion/react").
+  const bound = new RegExp(
+    String.raw`\b(?:const|let|var)\s+(\w+)\s*=\s*(?:await\s+)?${MOTION_LOAD}`,
+    "g",
+  );
+  for (const match of text.matchAll(bound)) wholes.add(match[1]);
+  // const { motion } = await import("motion/react").
+  const destructured = new RegExp(
+    String.raw`\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?${MOTION_LOAD}`,
+    "g",
+  );
+  for (const match of text.matchAll(destructured))
+    takesFrom(match[1], "import()");
+  // import("motion/react").then(({ motion }) => …) or .then((M) => M.motion).
+  const thenParam = String.raw`${MOTION_LOAD}\s*\.\s*then\s*\(\s*(?:async\s+)?(?:function\b\s*\w*\s*)?`;
+  for (const match of text.matchAll(
+    new RegExp(String.raw`${thenParam}\(\s*\{([^}]*)\}`, "g"),
+  )) {
+    takesFrom(match[1], "import().then");
+  }
+  for (const match of text.matchAll(
+    new RegExp(String.raw`${thenParam}\(?\s*(\w+)\s*\)?\s*(?:=>|\{)`, "g"),
+  )) {
+    wholes.add(match[1]);
+  }
+  // (await import("motion/react")).motion, require("motion/react").motion.
+  if (new RegExp(String.raw`${MOTION_LOAD}\s*\)?${MOTION_MEMBER}`).test(text)) {
+    breaches.push("the motion member of import() or require()");
+  }
+  for (const name of wholes) {
+    if (new RegExp(String.raw`\b${name}${MOTION_MEMBER}`).test(text)) {
+      breaches.push(`${name}.motion`);
+    }
+    // const { motion } = M, for any M that holds the whole module.
+    for (const match of text.matchAll(
+      new RegExp(
+        String.raw`\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*${name}\b`,
+        "g",
+      ),
+    )) {
+      if (motionIn(match[1]).takes) breaches.push(`motion from ${name}`);
+    }
   }
   return breaches;
 }
@@ -118,6 +178,61 @@ describe("the full-motion detector (review round 1, L2)", () => {
       `import * as M from "motion/react";\nconst P = M["motion"];`,
       "a namespace's motion member by name",
     ],
+    [
+      `import * as M from "motion/react";\nconst P = M?.motion;`,
+      "a namespace's motion member through ?.",
+    ],
+    [
+      `import * as M from "motion/react";\nconst { motion } = M;`,
+      "motion destructured from a namespace import",
+    ],
+    [
+      `const { motion } = await import("motion/react");`,
+      "motion destructured from import() (review round 2, L3)",
+    ],
+    [
+      `const { AnimatePresence, motion: M } = await import("motion/react");`,
+      "motion renamed in a destructure of import()",
+    ],
+    [
+      `const { motion } = require("motion/react");`,
+      "motion destructured from require()",
+    ],
+    [
+      `const M = await import("motion/react");\nconst x = <M.motion.div />;`,
+      "a namespace taken from import() (review round 2, L3)",
+    ],
+    [
+      `const M = require("motion/react");\nconst P = M["motion"];`,
+      "a namespace taken from require()",
+    ],
+    [
+      `const M = await import("motion/react");\nconst { motion } = M;`,
+      "motion destructured from a namespace taken from import()",
+    ],
+    [
+      `const { AnimatePresence, ...rest } = await import("motion/react");\nconst x = <rest.motion.div />;`,
+      "the rest of a destructured import()",
+    ],
+    [
+      `const P = (await import("motion/react")).motion;`,
+      "the motion member straight off import()",
+    ],
+    [
+      `const P = require("motion/react").motion;`,
+      "the motion member straight off require()",
+    ],
+    [
+      `import("motion/react").then(({ motion }) => motion);`,
+      "motion destructured in import().then",
+    ],
+    [
+      `import("motion/react").then((M) => M.motion);`,
+      "a namespace taken in import().then",
+    ],
+    [`export * from "motion/react";`, "export * (review round 2, L3)"],
+    [`export * as M from "motion/react";`, "export * as a namespace"],
+    [`export * from "framer-motion";`, "export * of framer-motion"],
   ])("given %s (%s) > then it is a breach", (source) => {
     expect(motionBreaches(source)).not.toEqual([]);
   });
@@ -126,8 +241,18 @@ describe("the full-motion detector (review round 1, L2)", () => {
     [`import * as m from "motion/react-m";\nconst x = <m.div />;`],
     [`import { AnimatePresence, useIsPresent } from "motion/react";`],
     [`import * as M from "motion/react";\nconst x = M.AnimatePresence;`],
+    [`import * as M from "motion/react";\nconst { AnimatePresence } = M;`],
     [`import { motionFeatures } from "./motionFeatures";`],
     [`import MotionRoot from "../ui/MotionRoot";`],
+    [`const { AnimatePresence } = await import("motion/react");`],
+    [`const M = await import("motion/react");\nconst x = M.AnimatePresence;`],
+    [`const M = await import("motion/react");\nconst { AnimatePresence } = M;`],
+    [`const mm = await import("motion/react-m");\nconst x = <mm.div />;`],
+    [`import("motion/react").then(({ AnimatePresence }) => AnimatePresence);`],
+    [`import("motion/react").then((M) => M.AnimatePresence);`],
+    [`const { motionValue } = await import("motion/react");`],
+    [`export { AnimatePresence } from "motion/react";`],
+    [`export * from "./motionTokens";`],
   ])("given %s > then it is allowed", (source) => {
     expect(motionBreaches(source)).toEqual([]);
   });
@@ -152,13 +277,9 @@ describe("motion's lazy-loading contract", () => {
     ).toEqual([]);
   });
 
-  it("given every admin source > then only the features chunk names motion's feature bundles", () => {
+  it("given every admin source > then only the features chunk names motion's feature bundles, by any route: a static import, import(), require() or a member (review round 2, L3 sibling)", () => {
     expect(
-      where(({ text }) =>
-        importsOf(text, "motion/react").some((names) =>
-          names.some((name) => /^dom(Animation|Max|Min)\b/.test(name)),
-        ),
-      ),
+      where(({ text }) => /\bdom(?:Animation|Max|Min)\b/.test(text)),
     ).toEqual(["redesign/ui/motionFeatures.ts"]);
   });
 

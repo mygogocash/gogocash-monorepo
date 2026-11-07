@@ -604,6 +604,27 @@ describe("DetailPanel motion (#5709 M2)", () => {
     );
   }
 
+  it("given a panel opened while motion is still loading > then the features landing keeps the same panel, with what was typed and where focus is (review round 2, L2)", async () => {
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <DetailPanel open title="Shopee TH" onClose={() => {}}>
+          <ReasonField />
+        </DetailPanel>
+      </MotionRoot>,
+    );
+    expect(screen.getByTestId("motion-ready").textContent).toBe("loading");
+    const panel = screen.getByRole("dialog", { name: "Shopee TH" });
+    const box = screen.getByRole("textbox", { name: "Reason" });
+    fireEvent.change(box, { target: { value: "typed before motion" } });
+    box.focus();
+    await waitForMotion();
+    expect(screen.getByRole("dialog", { name: "Shopee TH" })).toBe(panel);
+    expect(screen.getByRole("textbox", { name: "Reason" })).toBe(box);
+    expect(box).toHaveValue("typed before motion");
+    expect(box).toHaveFocus();
+  });
+
   function ReasonList() {
     const [openId, setOpenId] = useState<string | null>(null);
     return (

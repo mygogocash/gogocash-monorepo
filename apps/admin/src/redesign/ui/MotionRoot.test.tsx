@@ -5,10 +5,16 @@
  * lazily, and tells the kit when they have arrived. Until then, and outside
  * the root, the kit draws without motion, never stuck at a starting frame.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MotionConfigContext, useIsPresent } from "motion/react";
 import * as m from "motion/react-m";
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MotionReadyProbe, stubMedia, waitForMotion } from "../testing/motion";
@@ -116,6 +122,37 @@ describe("KitPresence", () => {
       </MotionRoot>,
     );
     expect(screen.queryByText("Part")).toBeNull();
+  });
+
+  it("given a part opened while motion is still loading > then the features landing keeps that same part with its state and focus, never drawing it afresh (review round 2, L2)", async () => {
+    function Field() {
+      const [text, setText] = useState("");
+      return (
+        <input
+          aria-label="Reason"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+      );
+    }
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <KitPresence>
+          <m.div key="part">
+            <Field />
+          </m.div>
+        </KitPresence>
+      </MotionRoot>,
+    );
+    expect(screen.getByTestId("motion-ready").textContent).toBe("loading");
+    const box = screen.getByRole("textbox", { name: "Reason" });
+    fireEvent.change(box, { target: { value: "typed before motion" } });
+    box.focus();
+    await waitForMotion();
+    expect(screen.getByRole("textbox", { name: "Reason" })).toBe(box);
+    expect(box).toHaveValue("typed before motion");
+    expect(box).toHaveFocus();
   });
 
   it("given a loaded motion root > then a closed part plays its exit before it goes", async () => {

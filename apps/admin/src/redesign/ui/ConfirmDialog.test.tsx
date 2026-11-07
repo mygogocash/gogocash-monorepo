@@ -534,6 +534,28 @@ describe("ConfirmDialog motion (#5709 M2)", () => {
     expect(opener).toHaveFocus();
   });
 
+  it("given the dialog opened while motion is still loading > then the features landing keeps the same dialog, with the typed reason and focus in it (review round 2, L2)", async () => {
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <Page reason={{ required: true }} />
+      </MotionRoot>,
+    );
+    expect(screen.getByTestId("motion-ready").textContent).toBe("loading");
+    const opener = screen.getByRole("button", { name: "Switch off" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: TITLE });
+    const box = screen.getByRole("textbox", { name: /Reason/ });
+    fireEvent.change(box, { target: { value: "Partner asked to pause" } });
+    expect(box).toHaveFocus();
+    await waitForMotion();
+    expect(screen.getByRole("dialog", { name: TITLE })).toBe(dialog);
+    expect(screen.getByRole("textbox", { name: /Reason/ })).toBe(box);
+    expect(box).toHaveValue("Partner asked to pause");
+    expect(box).toHaveFocus();
+  });
+
   it("given the dialog opened again while the last one leaves > then the new one starts fresh (empty reason, unticked box, button off, focus on the reason) and hears Escape, and the leaving one stays inert", async () => {
     const sentence = "I checked the brand has no live campaign.";
     const onCancel = vi.fn();

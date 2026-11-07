@@ -12,9 +12,9 @@
       "note": "The first build of main with Expo granular chunking (#4148, #5668). Each route now loads __shared chunks that only its async-import list names, so the web numbers were measured again and the web budgets reset in #3359 review round 2."
     },
     "admin": {
-      "commit": "2f0a3a4f789be2b2eea25837a1c0802d52f649b0",
-      "date": "2026-11-06",
-      "note": "Unchanged by #4148."
+      "commit": "9391d856ae78ce1035f956325b5f481802761469",
+      "date": "2026-11-07",
+      "note": "The motion library in the admin redesign kit (#5709 M2, PR #5748): about 19 KB gzip more on each admin page's first load, which the founder approved on 7 Nov 2026 (motion at about 30 KB). Measured by the Perf budgets admin check on that pull request's head and rounded to 0.1 KB as the check prints them; the three admin budgets were reset on that build. The earlier admin numbers came from 2f0a3a4f7, unchanged by #4148."
     },
     "note": "measuredBytes: the same metric on main at measured.<app>.commit, built with the flags in .depot/workflows/perf-budgets.yml."
   },
@@ -98,8 +98,8 @@
       "label": "Admin, files shared by every page",
       "baselineRow": "Admin, files shared by every page, gzip",
       "baselineBytes": 290000,
-      "measuredBytes": 295090,
-      "budgetBytes": 310000
+      "measuredBytes": 318100,
+      "budgetBytes": 335000
     },
     {
       "id": "admin-median-page",
@@ -109,8 +109,8 @@
       "label": "Admin, median page first load",
       "baselineRow": "Admin, median page first load, gzip",
       "baselineBytes": 312000,
-      "measuredBytes": 334853,
-      "budgetBytes": 355000
+      "measuredBytes": 361200,
+      "budgetBytes": 380000
     },
     {
       "id": "admin-heaviest-page",
@@ -120,8 +120,8 @@
       "label": "Admin, heaviest page first load",
       "baselineRow": "Admin, heaviest page first load (/withdraw/[id]), gzip",
       "baselineBytes": 471000,
-      "measuredBytes": 504563,
-      "budgetBytes": 530000
+      "measuredBytes": 531800,
+      "budgetBytes": 560000
     }
   ]
 }
