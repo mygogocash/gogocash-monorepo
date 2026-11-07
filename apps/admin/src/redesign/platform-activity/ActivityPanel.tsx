@@ -26,6 +26,7 @@ import {
   memberUserIdFromEvent,
   openedRecordRows,
   topBrandsFromEvent,
+  viaLabel,
 } from "./activityModel";
 
 type Props = {
@@ -295,6 +296,12 @@ function OpenedRecordBits({ event }: { event: AdminV2ActivityEvent }) {
 export default function ActivityPanel({ event, onClose, canViewSlip }: Props) {
   const open = Boolean(event);
   const title = event ? actionLabel(event.action, event.summary) : "Change";
+  // #5706 S17: who did it, and whether the browser agent made the read.
+  const byLine = event
+    ? [event.actor_label ? `By ${event.actor_label}` : null, viaLabel(event)]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
 
   return (
     <DetailPanel
@@ -306,10 +313,8 @@ export default function ActivityPanel({ event, onClose, canViewSlip }: Props) {
       closeLabel="Close change"
       recordId={event?._id}
       meta={
-        event?.actor_label ? (
-          <span className="text-ggc-caption text-ggc-ink-muted">
-            {`By ${event.actor_label}`}
-          </span>
+        byLine ? (
+          <span className="text-ggc-caption text-ggc-ink-muted">{byLine}</span>
         ) : null
       }
     >

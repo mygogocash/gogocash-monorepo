@@ -1,6 +1,11 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 
+import {
+  ADMIN_V2_ACTIVITY_VIA,
+  type AdminV2ActivityVia,
+} from '@gogocash/contracts';
+
 export type AdminActivityEventDocument = HydratedDocument<AdminActivityEvent>;
 
 export const ADMIN_ACTIVITY_ACTOR_TYPES = [
@@ -51,6 +56,14 @@ export class AdminActivityEvent {
    */
   @Prop({ type: String, required: false, enum: ['read', 'write'] })
   access_kind?: 'read' | 'write';
+
+  /**
+   * #5706 S17: `webmcp` on a read the admin's in-page browser agent made.
+   * Unset on a page's read, on every change and on rows written before.
+   * Attribution only; nothing filters or authorises on it.
+   */
+  @Prop({ type: String, required: false, enum: [...ADMIN_V2_ACTIVITY_VIA] })
+  via?: AdminV2ActivityVia;
 
   /**
    * TTL deadline for read events only. Mutation rows leave this unset so

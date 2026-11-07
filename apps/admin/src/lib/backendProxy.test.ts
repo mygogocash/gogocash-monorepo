@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createServer } from "node:http";
 
+import { ADMIN_AGENT_HEADER } from "@gogocash/contracts";
+
 import {
   MAX_PROXY_BODY_BYTES,
   PUBLIC_BACKEND_PATHS,
@@ -194,6 +196,19 @@ describe("filterOutgoingRequestHeaders", () => {
     );
     expect(outgoing.get("Accept")).toBe("application/json");
     expect(outgoing.get("X-Expected-Admin-Id")).toBe("admin-1");
+  });
+
+  it("given the WebMCP agent header > then forwards it to the API unchanged (#5706 S17)", () => {
+    // The API stamps `via: webmcp` on the read entry from this header, so the
+    // proxy must pass it through. It grants nothing upstream.
+    const incoming = new Headers({
+      Accept: "application/json",
+      [ADMIN_AGENT_HEADER]: "webmcp",
+    });
+
+    const outgoing = filterOutgoingRequestHeaders(incoming);
+
+    expect(outgoing.get(ADMIN_AGENT_HEADER)).toBe("webmcp");
   });
 
   it("given Cloudflare edge headers on the inbound request > then strips them from the upstream request", () => {

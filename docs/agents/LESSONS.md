@@ -64,6 +64,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Page 50's question kept "Pick a send time after now." as one node on a second Confirm; the clear-on-start fix of #5683 only works when the words come back in a later render (a server answer).
 - Source: #5265 (#5683 review L4)
 
+### 2026-11-07 — A rate budget in front of a queue charges at send time, and counts the waiting calls
+- Lesson: When a client-side call budget sits in front of a concurrency queue, charge each call when it gets its slot and goes out, and count the calls still waiting against the same budget, so a backed-up queue cannot release several minutes of calls at once. Pin it with a fake-timer test that backs the queue up and asserts the most sends in any window, not with a test that only fires calls one by one.
+- Why: The WebMCP budget charged at enqueue, so a parallel burst sent 60 `search_users` calls to `/user` inside one minute, which is the whole route limit the operator's page shares.
+- Source: #5706 (#5731 review r1 M1)
+
 ### 2026-11-07 — After a write with no clear answer, keep writes off until the list answers, and re-open what landed
 - Lesson: Gate every write control on `busy || loading` (the list read again), not `busy` alone, so a second press cannot repeat a write that may have landed. When the list read again holds exactly what the press sent (same content and send time) in a newer version, re-open it as a confirmed save does and say what the list shows; only edits typed or another record opened since the press stay on screen.
 - Why: The classic composer turned Save back on while it re-read the list after an unclear save (a second press created a duplicate draft), and a save that had landed raised "a newer version was saved" beside "may have been saved".
@@ -472,6 +477,31 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-06 — Run a whole-tree test suite after the parallel run, not inside it
+- Lesson: When a `node --test` file scans whole trees in child processes, chain it after the shared run (`node --test <others> && node --test <heavy>`) and test the CLI on fixture repos, not the real tree; a ratchet that a rewrite command can grow needs that command to refuse growth over the previous baseline (and a ceiling only a reviewed change can raise), or the first fix leaves a gap the next rewrite fills with new findings and a green check.
+- Why: Adding the token audit's suite to the delivery job's parallel run starved `mongo-r2-backup.test.mjs`, whose child has a 3 s budget, on the 4-vCPU runner, and the CI gate went red on a PR that never touched backups. In round 2 a baseline fixed from 3 to 1 under a ceiling of 194 took 5 new literals through `--write-baseline` with exit 0.
+- Source: #3357 (PR #5662 review rounds 1 and 2: H1, M1)
+
+### 2026-11-07 — A number every fix must edit merges wrong when two fixes land
+- Lesson: In a ratchet, never make each fix edit one shared number (a ceiling that must equal the baseline, a total, a count): two PRs make the identical edit, git merges it as one with no conflict, and main goes red under a number that is now too high. Keep the shared cap above the baseline and lower it in a separate ratchet change; stop growth in the rewrite command instead (never over the previous file or the copy at HEAD); and when one line can still be lowered by two fixes, write something per change into it (here the file's hash) so the second merge conflicts. Prove it with a test that merges two fix branches with real `git merge`.
+- Why: Round 2 made `--check` fail unless `ceilings.app` equalled the baseline, so two drift fixes each changed `"app": 5323` to `5322`; both merged cleanly and main held 5,321 under 5,322, failing the admin lint, the app suite and the delivery suite for every later PR.
+- Source: #3357 (PR #5662 review round 3: M1)
+
+### 2026-11-07 — The raise path needs the same care as the fix path: stamp it with what it agrees to
+- Lesson: When a ratchet lets a reviewed change raise a cap, make the raise write something unique to that change (here `"app": { "max": N, "raisedFor": "<hash of the exact new baseline>" }`, printed by the refused rewrite), never only the new number, and give new baseline rows the file hash as changed rows have. Then pin it with a test that merges two growth branches with real `git merge` and expects a conflict.
+- Why: Round 3 fixed the fix path, but two agreed growths each changed the ceiling from N to N+1, git merged the identical edit once, and main ended over its ceiling; a ceiling lowered in the same change also counted as agreement, and a raise committed before the rewrite was refused for good.
+- Source: #3357 (PR #5662 review round 4: M2, L2)
+
+### 2026-11-07 — A source scan treats every token definition as a token, not only the ones in `@theme`
+- Lesson: When a literal scan skips token definitions, list every place tokens are defined (in the admin, `@theme` and the `.dark` rule that `ggcTokens.css.test.ts` pins to tokens.json) and skip custom properties set there, with a test both ways (`--color-x: #123` in `.dark` does not count, `.dark .foo { color: #123 }` does).
+- Why: The `.dark` block counted as 44 findings "to migrate" that never could be, and #5729's new dark scrim token turned the ratchet PR's CI gate red on the merge ref.
+- Source: #3357 (PR #5662 review round 4: H1, M1)
+
+### 2026-11-06 — A check that must agree with another check imports its reading code
+- Lesson: When one source scan must see a file exactly as another gate does, move the gate's reading functions into a module with no side effects and import them in both; pin the agreement by running both on one fixture, not by comparing function text.
+- Why: The token audit kept text copies of the design-set gate's comment masking and chunk extraction; a test kept the text equal but not the `design-ok:` window or how the copies were called, so the two could disagree with every test green.
+- Source: #3357 (design-token ratchet), #5046 review LOW
+
 ### 2026-11-06 — A guard script's run test compares real paths, and a test runs its command line
 - Lesson: In a Node script that is both imported by tests and run by a build, write the run test as `realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url))` in a try/catch (see `scripts/check-hidden-code.mjs`), never ``import.meta.url === `file://${process.argv[1]}` ``; and add a test that spawns `node <script>` and checks its exit code, including from a symlinked folder.
 - Why: `import.meta.url` is a percent-encoded URL of the real path, so from a checkout path with a space, Thai, `%` or `#`, or through a symlink, the script did nothing and exited 0; tests that import the function stayed green with the run test replaced by `if (false)`.
@@ -513,6 +543,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — A second `jest.spyOn` on the same method is the first spy, calls and all
+- Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.
+- Why: `jest.spyOn` on a method that is already a spy returns that spy, so earlier calls count. The real-Mongo release spec read "2 calls" for a release that made none, and only failed because the count was exact.
+- Source: card #5185 (conversion-table Release)
 
 ### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
 - Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.
