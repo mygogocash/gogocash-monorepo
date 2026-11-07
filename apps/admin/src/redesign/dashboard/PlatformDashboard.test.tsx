@@ -16,6 +16,7 @@ import {
   ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   type AdminV2DashboardCurrencyMoney,
 } from "@gogocash/contracts";
+import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   PHONE_WIDTH,
@@ -322,6 +323,11 @@ function taskRows(): string[] {
   return within(list)
     .getAllByRole("listitem")
     .map((item) => item.textContent ?? "");
+}
+
+/** The "Needs you today" section, which says `aria-busy` while it reads. */
+function todoSection(): HTMLElement {
+  return screen.getByRole("region", { name: "Needs you today" });
 }
 
 /** Opens the task list from its folded line, which names `count` tasks. */
@@ -874,9 +880,10 @@ describe("PlatformDashboard", () => {
       expect(pill.className).toContain(GREEN);
       expect(screen.queryByText(/Could not check/)).toBeNull();
       expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+      expect(todoSection().getAttribute("aria-busy")).toBeNull();
     });
 
-    it("a source still being read: Checking shows, and no Could not check pill yet", async () => {
+    it("a source still being read: Checking shows, the section says it is busy, and no Could not check pill yet", async () => {
       api.listHeldConversions.mockRejectedValue(new Error("Held down."));
       api.getMissingOrderStats.mockReturnValue(new Promise(() => {}));
       renderPage();
@@ -884,6 +891,8 @@ describe("PlatformDashboard", () => {
       expect(await screen.findByText("Checking")).toBeTruthy();
       await screen.findByText(/Could not check held conversions/);
       expect(screen.queryByText(/Could not check \d of \d/)).toBeNull();
+      // #5798 review round 2, L3 (mutant R25): a reader hears it is still read.
+      expect(todoSection().getAttribute("aria-busy")).toBe("true");
     });
 
     it("tasks wait and one source failed: both the task count and the warning show", async () => {
@@ -1306,6 +1315,21 @@ describe("PlatformDashboard: Needs you today after a refusal or a retry (#5798 r
     screen.getByRole("heading", { name: /Needs you today/ });
 
   /**
+   * Whether a real browser lets `focus()` land on the element. happy-dom
+   * focuses an `h2` with no tabindex and a browser does not, so a heading
+   * that takes focus when Try again leaves needs its `tabindex` pinned, or
+   * focus falls to `<body>` in the browser while every test stays green
+   * (#5798 review round 2, L1, mutant R20).
+   */
+  function focusableInABrowser(element: HTMLElement): boolean {
+    const tabindex = element.getAttribute("tabindex");
+    if (tabindex !== null && /^-?\d+$/.test(tabindex.trim())) return true;
+    return element.matches(
+      "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
+    );
+  }
+
+  /**
    * One macrotask: TanStack hands its updates to React on a timer, so a read
    * that starts on a click draws its pending state only after one.
    */
@@ -1378,13 +1402,43 @@ describe("PlatformDashboard: Needs you today after a refusal or a retry (#5798 r
       renderPage();
 
       expect(await screen.findByText("Could not check 1 of 3")).toBeTruthy();
-      expect(
-        screen.getByText(
-          "Could not check bank details requests: This server does not total them yet.",
-        ),
-      ).toBeTruthy();
+      const line = screen.getByText(
+        "Could not check bank details requests: This server does not total them yet.",
+      );
+      // #5798 review round 2, L3 (mutant R14): grey, never the danger red
+      // that goes with Try again.
+      expect(line.className).toContain("text-ggc-ink-muted");
+      expect(line.className).not.toContain("text-ggc-danger");
       expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
     });
+
+    it.each([
+      ["a proxy's HTML page", "<html><body>Forbidden</body></html>"],
+      ["an empty body", ""],
+    ])(
+      "a 403 that carries no words of its own (%s): the plain no-permission line, never It did not answer (#5798 review round 2, L2)",
+      async (_label, body) => {
+        api.getDashboardInsights.mockRejectedValue({ status: 403, data: body });
+        api.listHeldConversions.mockRejectedValue({ status: 403, data: body });
+        renderPage();
+
+        const noPermission = friendlyStatusMessage(403);
+        expect(
+          await screen.findByText(`Held conversions: ${noPermission}`),
+        ).toBeTruthy();
+        expect(
+          await screen.findByText(`Withdrawals: ${noPermission}`),
+        ).toBeTruthy();
+        // The numbers panel's refusal says the same.
+        expect(screen.getByText(noPermission)).toBeTruthy();
+        expect(screen.queryByText(/did not answer/)).toBeNull();
+        expect(screen.queryByText(/Forbidden|<html/)).toBeNull();
+        expect(screen.queryByText(PILL)).toBeNull();
+        expect(screen.queryAllByRole("button", { name: /Try again/ })).toEqual(
+          [],
+        );
+      },
+    );
 
     it("the missing figure beside a failure: Try again asks only the failed source, never insights for a figure it does not send", async () => {
       const answer = insights();
@@ -1434,6 +1488,7 @@ describe("PlatformDashboard: Needs you today after a refusal or a retry (#5798 r
       expect(button.isConnected).toBe(true);
       expect(document.activeElement).toBe(button);
       expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(todoSection().getAttribute("aria-busy")).toBe("true");
       expect(screen.getByText("Checking")).toBeTruthy();
       expect(screen.queryByText(PILL)).toBeNull();
       const calls = () => [
@@ -1455,6 +1510,7 @@ describe("PlatformDashboard: Needs you today after a refusal or a retry (#5798 r
       expect(document.activeElement).not.toBe(document.body);
       expect(document.activeElement).toBe(button);
       expect(button.getAttribute("aria-disabled")).toBeNull();
+      expect(todoSection().getAttribute("aria-busy")).toBeNull();
     });
 
     it("the retry succeeds: Try again leaves and focus moves to the Needs you today heading, never <body>", async () => {
@@ -1475,6 +1531,7 @@ describe("PlatformDashboard: Needs you today after a refusal or a retry (#5798 r
       expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
       expect(document.activeElement).not.toBe(document.body);
       expect(document.activeElement).toBe(heading());
+      expect(focusableInABrowser(heading())).toBe(true);
     });
 
     it("the retry comes back refused: Try again leaves, focus moves to the heading, and the line turns into the server's words", async () => {
@@ -1498,6 +1555,7 @@ describe("PlatformDashboard: Needs you today after a refusal or a retry (#5798 r
       expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
       expect(document.activeElement).not.toBe(document.body);
       expect(document.activeElement).toBe(heading());
+      expect(focusableInABrowser(heading())).toBe(true);
     });
 
     it.each([
@@ -1526,10 +1584,12 @@ describe("PlatformDashboard: Needs you today after a refusal or a retry (#5798 r
           await read.fail(new Error("Still unavailable."));
           await screen.findByRole("button", { name: "Try again" });
         }
+        const title = screen.getByRole("heading", {
+          name: "How the platform did",
+        });
         expect(document.activeElement).not.toBe(document.body);
-        expect(document.activeElement).toBe(
-          screen.getByRole("heading", { name: "How the platform did" }),
-        );
+        expect(document.activeElement).toBe(title);
+        expect(focusableInABrowser(title)).toBe(true);
       },
     );
   });
@@ -1609,6 +1669,177 @@ describe("PlatformDashboard: Needs you today after a refusal or a retry (#5798 r
       expect(screen.queryByText(PILL)).toBeNull();
       expect(screen.queryByText(/Could not check withdrawals/)).toBeNull();
       expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+    });
+  });
+
+  // TanStack puts a source with no rows back to pending when it is read
+  // again, but keeps one that still holds rows from an earlier read in error
+  // while it fetches. The tests above pin the first; these pin the second,
+  // the normal revisit path for withdrawals (`refetchOnMount: "always"`, a
+  // 30-minute cache).
+  describe("review round 2, M1: a retry of a source that still holds rows from an earlier read", () => {
+    /** The dashboard on one client, so a second render finds the first's rows. */
+    function pageOn(client = makeTestQueryClient()) {
+      return () => (
+        <QueryClientProvider client={client}>
+          <PlatformDashboard />
+        </QueryClientProvider>
+      );
+    }
+
+    it("withdrawals read on an earlier visit, failed on this one: Try again is busy while it reads, no pill, a second press sends nothing, and a retry that fails again is a new alert", async () => {
+      const page = pageOn();
+      const first = render(page());
+      await openTasks(5);
+      first.unmount();
+
+      api.getDashboardInsights.mockRejectedValue(
+        new Error("The dashboard is down."),
+      );
+      render(page());
+      const line = await screen.findByText(
+        "Could not check withdrawals: The dashboard is down.",
+      );
+      expect(screen.getByText("Could not check 1 of 3")).toBeTruthy();
+      const button = screen.getByRole("button", { name: TRY_AGAIN });
+      button.focus();
+
+      const read = hold<Answer>();
+      api.getDashboardInsights.mockClear();
+      api.getDashboardInsights.mockImplementation(read.read);
+      fireEvent.click(button);
+      await tick();
+
+      expect(api.getDashboardInsights).toHaveBeenCalledTimes(1);
+      expect(button.isConnected).toBe(true);
+      expect(document.activeElement).toBe(button);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(todoSection().getAttribute("aria-busy")).toBe("true");
+      expect(screen.queryByText(PILL)).toBeNull();
+      expect(line.isConnected).toBe(false);
+      // The rows the earlier visit read never come back while it reads.
+      expect(screen.queryByText("800.00 THB")).toBeNull();
+      fireEvent.click(button);
+      await tick();
+      expect(api.getDashboardInsights).toHaveBeenCalledTimes(1);
+
+      await read.fail(new Error("The dashboard is down."));
+      const again = await screen.findByText(
+        "Could not check withdrawals: The dashboard is down.",
+      );
+      // A new alert node, so a screen reader hears that it failed again.
+      expect(again).not.toBe(line);
+      expect(again.getAttribute("role")).toBe("alert");
+      expect(screen.getByText("Could not check 1 of 3")).toBeTruthy();
+      expect(document.activeElement).toBe(button);
+      expect(button.getAttribute("aria-disabled")).toBeNull();
+      expect(todoSection().getAttribute("aria-busy")).toBeNull();
+    });
+
+    it("held conversions failed after an invalidation: Try again is busy while it reads, one request, and focus moves to the heading once it answers", async () => {
+      const client = makeTestQueryClient();
+      render(pageOn(client)());
+      await openTasks(5);
+      api.listHeldConversions.mockRejectedValue(
+        new Error("Held list is down."),
+      );
+      await act(() =>
+        client.invalidateQueries({
+          queryKey: ["redesign-dashboard", "held-conversions"],
+        }),
+      );
+      await screen.findByText(
+        "Could not check held conversions: Held list is down.",
+      );
+      expect(screen.getByText("Could not check 1 of 3")).toBeTruthy();
+      const button = screen.getByRole("button", { name: TRY_AGAIN });
+      button.focus();
+
+      const read = hold<typeof HELD>();
+      api.listHeldConversions.mockClear();
+      api.listHeldConversions.mockImplementation(read.read);
+      fireEvent.click(button);
+      await tick();
+
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(todoSection().getAttribute("aria-busy")).toBe("true");
+      expect(screen.queryByText(PILL)).toBeNull();
+      expect(screen.queryByText("412.60 THB")).toBeNull();
+      fireEvent.click(button);
+      await tick();
+      expect(api.listHeldConversions).toHaveBeenCalledTimes(1);
+
+      await read.answer(HELD);
+      await screen.findByRole("button", { name: /5 tasks need your action/ });
+      expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
+      expect(screen.queryByText(PILL)).toBeNull();
+      expect(document.activeElement).toBe(heading());
+    });
+
+    it("the bank-details figure still missing after Try again: the line goes while insights is read and comes back as a new alert", async () => {
+      const answer = insights();
+      answer.awaitingPayoutDetailsByCurrency = null;
+      api.getDashboardInsights.mockResolvedValue(answer);
+      renderPage();
+      const words = /^Could not check bank details requests: /;
+      const line = await screen.findByText(words);
+      const button = screen.getByRole("button", { name: TRY_AGAIN });
+      button.focus();
+
+      const read = hold<Answer>();
+      api.getDashboardInsights.mockImplementation(read.read);
+      fireEvent.click(button);
+      await tick();
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(line.isConnected).toBe(false);
+
+      const stillNull = insights();
+      stillNull.awaitingPayoutDetailsByCurrency = null;
+      await read.answer(stillNull);
+      const again = await screen.findByText(words);
+      expect(again).not.toBe(line);
+      expect(again.getAttribute("role")).toBe("alert");
+      expect(screen.getByText("Could not check 1 of 3")).toBeTruthy();
+      expect(document.activeElement).toBe(button);
+      expect(button.getAttribute("aria-disabled")).toBeNull();
+    });
+
+    it("the numbers panel (a sibling) read on an earlier visit, failed on this one: Try again gives way to the loading frames, never the old numbers, and a retry that fails again is a new alert", async () => {
+      const page = pageOn();
+      const first = render(page());
+      await openTasks(5);
+      first.unmount();
+
+      const down = "Dashboard data is temporarily unavailable.";
+      api.getDashboardInsights.mockRejectedValue(new Error(down));
+      render(page());
+      const button = await screen.findByRole("button", { name: "Try again" });
+      const alert = screen.getByText(down);
+      button.focus();
+
+      const read = hold<Answer>();
+      api.getDashboardInsights.mockClear();
+      api.getDashboardInsights.mockImplementation(read.read);
+      fireEvent.click(button);
+      await tick();
+
+      expect(api.getDashboardInsights).toHaveBeenCalledTimes(1);
+      // Nothing left to press twice, and focus on the title, never <body>.
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(screen.getByText("Loading the platform numbers")).toBeTruthy();
+      expect(screen.queryByText("1,284")).toBeNull();
+      const title = screen.getByRole("heading", {
+        name: "How the platform did",
+      });
+      expect(document.activeElement).toBe(title);
+      expect(focusableInABrowser(title)).toBe(true);
+
+      await read.fail(new Error(down));
+      const again = await screen.findByText(down);
+      expect(again).not.toBe(alert);
+      expect(again.getAttribute("role")).toBe("alert");
+      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      expect(document.activeElement).toBe(title);
     });
   });
 });

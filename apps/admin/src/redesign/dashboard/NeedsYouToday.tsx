@@ -36,10 +36,15 @@ type Props = {
   checking: boolean;
   /**
    * True while a source that failed is read again (Try again, or a visit
-   * after a failure). The rows the other sources gave stay, and Try again
-   * stays on the page, busy, so focus on it stays too.
+   * after a failure), whether or not it still holds rows from an earlier
+   * read. The rows the other sources gave stay, and Try again stays on the
+   * page, busy, so focus on it stays too.
    */
   rereading: boolean;
+  /**
+   * The sources whose last read gave no rows, left out while one is read
+   * again: its line comes back as a new alert if the read fails again.
+   */
   failures: readonly TaskSourceFailure[];
   /** How many sources the admin may read, refused ones left out. */
   totalSources: number;

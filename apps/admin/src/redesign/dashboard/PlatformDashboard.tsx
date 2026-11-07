@@ -146,19 +146,29 @@ export default function PlatformDashboard() {
     { label: "missing conversion claims", on: mayMissing, query: missingStats },
     { label: "held conversions", on: mayHeld, query: held },
   ] as const;
-  // A source read again after it failed has no rows to keep, so TanStack puts
-  // it back to pending; `isFetched` tells that re-read from a first read. Only
-  // a first read folds the list (#5798 review round 1, L1).
-  const pendingSources = sources.filter((s) => s.on && s.query.isPending);
-  const checking = pendingSources.some((s) => !s.query.isFetched);
+  type Source = (typeof sources)[number];
+  // A first read folds the list; a read again after a failure does not (#5798
+  // review round 1, L1). TanStack draws that re-read two ways: a source with
+  // no rows goes back to pending (`isFetched` tells it from a first read),
+  // and one that still holds rows from an earlier read stays in error while
+  // it fetches, the normal revisit path for withdrawals (review round 2, M1).
+  // Either way it is busy, and its failure line waits for the answer, so a
+  // retry that fails again draws a new alert a screen reader announces.
+  const checking = sources.some(
+    (s) => s.on && s.query.isPending && !s.query.isFetched,
+  );
+  const readAgain = (s: Source) =>
+    s.on &&
+    ((s.query.isPending && s.query.isFetched) ||
+      (s.query.isError && s.query.isFetching));
   // A refusal (a 403) is the server's answer, and trying again cannot change
   // it (checklist rule 11): it shows the server's words, offers no Try again,
   // and is left out of the count, as a source the permission check leaves out
   // is (#5798 review round 1, M1).
-  const refused = (s: (typeof sources)[number]) =>
+  const refused = (s: Source) =>
     s.on && s.query.isError && isRefusal(s.query.error);
   const failures = sources
-    .filter((s) => s.on && s.query.isError)
+    .filter((s) => s.on && s.query.isError && !readAgain(s))
     .map((s): TaskSourceFailure =>
       refused(s)
         ? {
@@ -180,12 +190,14 @@ export default function PlatformDashboard() {
   // Insights answered, so the withdrawals read did not fail: the bank-details
   // figure is that source's only line, and each line is one source (L3).
   const bankDetails = taskInsights ? bankDetailsFailure(taskInsights) : null;
-  if (bankDetails) {
+  // The figure the server could not total just now, asked again: its line
+  // waits for the answer too.
+  const bankDetailsReadAgain =
+    bankDetails?.kind === "failed" && everyCountry.isFetching;
+  if (bankDetails && !bankDetailsReadAgain) {
     failures.push({ label: "bank details requests", ...bankDetails });
   }
-  const rereading =
-    pendingSources.some((s) => s.query.isFetched) ||
-    (bankDetails?.kind === "failed" && everyCountry.isFetching);
+  const rereading = sources.some(readAgain) || bankDetailsReadAgain;
   const totalSources = sources.filter((s) => s.on && !refused(s)).length;
   // Only what can read differently next time: never a refusal, and never the
   // figure an older server does not send.
@@ -228,6 +240,14 @@ export default function PlatformDashboard() {
         You have no countries assigned, so there are no numbers to show.
       </p>
     );
+  } else if (view.isError && view.isFetching) {
+    // Read again after a failure while the numbers of an earlier read are
+    // still cached: TanStack keeps it in error, so draw what a read with
+    // nothing cached draws. Try again goes (nothing to press twice, and
+    // `KeepFocus` moves focus to the title), the old numbers never come back,
+    // and a retry that fails again draws a new alert (#5798 review round 2,
+    // M1's sibling).
+    numbers = <KpiFramesLoading />;
   } else if (view.isError && isRefusal(view.error)) {
     // Trying again cannot change a refusal (rule 11): the server's words, and
     // no Try again (#5798 review round 1, M1's sibling).
