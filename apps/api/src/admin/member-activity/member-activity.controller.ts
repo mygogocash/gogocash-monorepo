@@ -1,7 +1,10 @@
 import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
-import { ADMIN_V2_SIGN_INS_READ_ACTION } from '@gogocash/contracts';
+import {
+  ADMIN_V2_MEMBER_MESSAGES_READ_ACTION,
+  ADMIN_V2_SIGN_INS_READ_ACTION,
+} from '@gogocash/contracts';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { recordAdminRead } from '../activity/admin-activity-read';
@@ -11,6 +14,7 @@ import { RolesGuard } from '../roles.guard';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { MemberActivityQueryDto } from './dto/member-activity-query.dto';
 import { MemberBillingQueryDto } from './dto/member-billing-query.dto';
+import { MemberMessagesQueryDto } from './dto/member-messages-query.dto';
 import { MemberSignInsQueryDto } from './dto/member-sign-ins-query.dto';
 import { MemberActivityService } from './member-activity.service';
 
@@ -19,6 +23,7 @@ import { MemberActivityService } from './member-activity.service';
  * and out, rewards, points and invited friends, newest first. Read-only.
  * #4069: the same member's GoGoPass billing history and trial use.
  * #3478: the same member's sign-ins and registrations.
+ * #5723 slice 2.4: the same member's messages (Super Admin only).
  *
  * Country scope comes from the admin's own assignment, and the scope service
  * is required so a wiring mistake fails closed. Every read is written to the
@@ -101,6 +106,34 @@ export class MemberActivityController {
       entity_type: 'user',
       entity_id: userId,
       summary: 'Viewed member sign-ins',
+      result: { data: [], pagination: result.meta },
+    });
+    return result;
+  }
+
+  /**
+   * #5723 slice 2.4: the member's messages, newest first: each catalog event
+   * on email, push, LINE and the in-app Activity row, with our send status,
+   * the email provider's report and the start of its message id, from the
+   * member delivery ledger. Super Admin only, as the member emails on
+   * Campaigns (#4232 decision 2): no custom role is admitted. The same member
+   * lookup, country scope and access log as the timeline; the log entry holds
+   * the page numbers. Not readable through the admin MCP.
+   */
+  @Get(':userId/messages')
+  @Roles('superadmin')
+  async messages(
+    @Param('userId') userId: string,
+    @Query() query: MemberMessagesQueryDto,
+    @Req() req: Request,
+  ) {
+    const access = await this.adminScope.resolveFromRequest(req);
+    const result = await this.memberActivity.messages(userId, query, access);
+    await recordAdminRead(this.adminActivity, req, {
+      action: ADMIN_V2_MEMBER_MESSAGES_READ_ACTION,
+      entity_type: 'user',
+      entity_id: userId,
+      summary: 'Viewed member messages',
       result: { data: [], pagination: result.meta },
     });
     return result;

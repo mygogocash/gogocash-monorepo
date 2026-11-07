@@ -1099,12 +1099,20 @@ describe('API route inventory', () => {
       //   and the secret is set, then 401 unless resend.webhooks.verify
       //   accepts the raw body and svix headers, before anything is read or
       //   written. Stores delivery outcomes on the two email ledgers only.
-      total: 723,
+      // +1 path / +1 total / +1 role_gated 2026-11-07 (#5723 slice 2.4): GET
+      //   /admin/members/{userId}/messages on MemberActivityController
+      //   (controllers unchanged). `superadmin` on the handler, as the member
+      //   emails on Campaigns (#4232 decision 2), so no custom role; the
+      //   activity read's member lookup and country scope (403 outside the
+      //   admin's markets); access-logged as member.messages_viewed (page
+      //   numbers only); not MCP-allowlisted. Read only: the member's rows of
+      //   the member delivery ledger, no address, words or full provider id.
+      total: 724,
       controllers: 123,
-      paths: 627,
+      paths: 628,
       public: 98,
       authenticated: 149,
-      role_gated: 463,
+      role_gated: 464,
       partner_scoped: 1,
       internal: 12,
     });
@@ -3121,6 +3129,35 @@ describe('API route inventory', () => {
       controller: 'MemberActivityController',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
+    });
+  });
+
+  // #5723 slice 2.4: the member's Messages tab carries the sign-ins read's
+  // class guards on the same controller, with `superadmin` on the handler
+  // (#4232 decision 2); the service applies the same member lookup and
+  // country scope.
+  it('classifies the member messages read as a Super Admin read beside the sign-ins (#5723)', () => {
+    const signIns = findRoute(
+      inventory,
+      'GET',
+      '/admin/members/{userId}/sign-ins',
+    );
+    const messages = findRoute(
+      inventory,
+      'GET',
+      '/admin/members/{userId}/messages',
+    );
+    expect(messages).toEqual({
+      ...signIns,
+      path: '/admin/members/{userId}/messages',
+      handler: 'messages',
+      roles: ['superadmin'],
+    });
+    expect(messages).toMatchObject({
+      classification: 'role-gated',
+      controller: 'MemberActivityController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
     });
   });
 

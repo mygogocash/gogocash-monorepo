@@ -109,6 +109,10 @@ export const ADMIN_READ_ACTIONS = [
   // the friends shown, the inviter whose invite was searched and the kind
   // and length typed, never the code.
   'referral.invite_code_searched',
+  // #5723 slice 2.4: one member's Messages tab (Super Admin): the event,
+  // channel, status and time of each message the member was sent. The entry
+  // holds the page numbers, never a row.
+  'member.messages_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

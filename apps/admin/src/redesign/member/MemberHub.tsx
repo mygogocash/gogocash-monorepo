@@ -255,6 +255,13 @@ function Attention({
   );
 }
 
+/**
+ * #5723 slice 2.4: the hub reads no message for this card, so a hub visit
+ * writes no access-log row; the Messages page reads, and logs, on its own.
+ */
+const MESSAGES_NOTE =
+  "What GoGoCash sent this member by email, push, LINE and in-app, and what the email provider reported. Only Super Admins see it, and each look is logged.";
+
 function Note({ children }: { children: string }) {
   return <p className="text-ggc-body text-ggc-ink-muted m-0">{children}</p>;
 }
@@ -378,6 +385,17 @@ function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
           href={links.referrals}
         >
           <Rows rows={card.rows} labelWidth={150} />
+        </Card>
+      );
+    case "messages":
+      return (
+        <Card
+          title="Messages"
+          icon="bell"
+          tile={TILE.neutral}
+          href={links.messages}
+        >
+          <Note>{MESSAGES_NOTE}</Note>
         </Card>
       );
     case "delete":

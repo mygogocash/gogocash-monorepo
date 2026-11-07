@@ -22,6 +22,7 @@ import MemberDeletePage from "./MemberDeletePage";
 import { LoadError } from "./MemberDrill";
 import MemberHub from "./MemberHub";
 import MemberLoginPage from "./MemberLoginPage";
+import MemberMessagesPage from "./MemberMessagesPage";
 import MemberProfileEditPage from "./MemberProfileEditPage";
 import MemberProfilePage from "./MemberProfilePage";
 import MemberReferralsPage from "./MemberReferralsPage";
@@ -48,15 +49,27 @@ const SECTION_CRUMBS: Readonly<Record<string, readonly string[]>> = {
   activity: ["Activity"],
   login: ["Login and tracking history"],
   referrals: ["Referrals"],
+  messages: ["Messages"],
   delete: ["Delete personal data"],
   merge: ["Merge two accounts"],
 };
 
 /**
+ * Sections only a Super Admin may open: the merge routes are
+ * `@Roles('superadmin')` on the API (#4336), and so is the Messages read
+ * (#5723 slice 2.4, as the member emails, #4232 decision 2).
+ */
+const SUPER_ADMIN_SECTIONS: ReadonlySet<string> = new Set([
+  "merge",
+  "messages",
+]);
+
+/**
  * `/withdraw/[id]` with the `member` design-mix piece on. `?classic=1` keeps
  * today's page, including its tabs. Slice 1 is the hub and profile details.
  * `merge` is the `merge` piece (#4337): More actions › Merge with another
- * account and `?section=merge`, for Super Admins only.
+ * account and `?section=merge`, for Super Admins only. `?section=messages`
+ * (#5723 slice 2.4) is the member's Messages tab, for Super Admins only.
  */
 export default function MemberRoute({
   legacy,
@@ -94,16 +107,18 @@ function MemberRedesign({
 }) {
   const router = useRouter();
   const pathname = usePathname() || "";
-  // The merge routes are @Roles('superadmin') on the API (#4336), so only a
-  // Super Admin is offered the item or the page; anyone else who opens
-  // `?section=merge` gets Access denied, named as the guards name it.
+  // The merge routes and the Messages read are @Roles('superadmin') on the
+  // API (#4336, #5723), so only a Super Admin is offered their item, card or
+  // page; anyone else who opens `?section=merge` or `?section=messages` gets
+  // Access denied, named as the guards name it.
   const { apiRole, ready } = usePermissions();
   const superAdmin = isSuperadminApiRole(apiRole);
-  const mergeDenied = section === "merge" && ready && !superAdmin;
+  const superAdminSection = SUPER_ADMIN_SECTIONS.has(section ?? "");
+  const sectionDenied = superAdminSection && ready && !superAdmin;
   useEffect(() => {
-    if (mergeDenied)
+    if (sectionDenied)
       router.replace(`/403?from=${encodeURIComponent(pathname)}`);
-  }, [mergeDenied, pathname, router]);
+  }, [sectionDenied, pathname, router]);
   const record = useMemberRecord(userId, from);
   const name =
     record.phase === "ready"
@@ -122,10 +137,10 @@ function MemberRedesign({
   useFramePageCrumbs(
     name ? [name, ...(SECTION_CRUMBS[section ?? ""] ?? [])] : [],
   );
-  if (mergeDenied) {
+  if (sectionDenied) {
     return <p className="text-ggc-body text-ggc-ink-muted m-0">Redirecting…</p>;
   }
-  if (record.phase === "loading" || (section === "merge" && !ready)) {
+  if (record.phase === "loading" || (superAdminSection && !ready)) {
     return <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>;
   }
   if (record.phase === "error") {
@@ -201,6 +216,17 @@ function MemberRedesign({
       />
     );
   }
+  if (section === "messages") {
+    const profile = buildMemberProfile(record.source);
+    return (
+      <MemberMessagesPage
+        userId={profile.userId}
+        heading={profile.heading}
+        chip={profile.chip}
+        links={links}
+      />
+    );
+  }
   if (section === "activity") {
     const profile = buildMemberProfile(record.source);
     return (
@@ -254,6 +280,7 @@ function MemberRedesign({
       links={links}
       sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
       mergeHref={merge && superAdmin ? links.merge : null}
+      messages={superAdmin}
     />
   );
 }
@@ -268,16 +295,19 @@ function MemberHubSection({
   links,
   sample,
   mergeHref,
+  messages,
 }: {
   source: MemberSource;
   links: MemberLinks;
   sample: boolean;
   mergeHref: string | null;
+  /** The Messages card, for a Super Admin (#5723 slice 2.4). */
+  messages: boolean;
 }) {
   const signIns = useMemberSignIns(source.routeUserId);
   return (
     <MemberHub
-      model={buildMemberHub({ ...source, signIns })}
+      model={buildMemberHub({ ...source, signIns }, { messages })}
       links={links}
       sample={sample}
       mergeHref={mergeHref}

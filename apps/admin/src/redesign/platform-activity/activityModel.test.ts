@@ -68,6 +68,10 @@ describe("activityModel", () => {
     expect(actionLabel("member.sign_ins_viewed")).toBe(
       "Viewed a member's sign-ins",
     );
+    // #5723 slice 2.4: the member's Messages tab, as the API logs it.
+    expect(actionLabel("member.messages_viewed")).toBe(
+      "Viewed a member's messages",
+    );
   });
 
   it("names the membership tier events and files them under Members (#4367)", () => {

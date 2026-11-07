@@ -313,6 +313,30 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
     expect(nextBilling({})).toMatch(/ · 49\.00 THB$/);
   });
 
+  it("cards > a Super Admin's hub adds Messages after Login history (#5723 slice 2.4)", () => {
+    expect(
+      buildMemberHub(source(), { messages: true }).cards.map(
+        (card) => card.kind,
+      ),
+    ).toEqual([
+      "attention",
+      "profile",
+      "benefits",
+      "wallet",
+      "withdrawals",
+      "activity",
+      "login",
+      "messages",
+      "referrals",
+      "delete",
+    ]);
+    expect(
+      buildMemberHub(source(), { messages: false }).cards.map(
+        (card) => card.kind,
+      ),
+    ).not.toContain("messages");
+  });
+
   it("cards > the board's order: Activity and Login history after Withdrawals", () => {
     expect(buildMemberHub(source()).cards.map((card) => card.kind)).toEqual([
       "attention",

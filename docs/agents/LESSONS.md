@@ -709,6 +709,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-07 — Two agents on one card share a scratchpad: keep mutation scripts in a per-slice folder
+- Lesson: When a workflow runs several slices of one card at once, put scripts, backups and logs in a folder named for the slice (`scratchpad/s24/`, `cards/<n>/s24/`), never at the shared root, and check with `ls` that a script path is new before writing it.
+- Why: The slice 2.2 and 2.4 agents of #5723 shared the session scratchpad and `cards/5723/`; 2.4's `mutate.py`, which edits files by absolute worktree path, overwrote 2.2's copy, so a rerun from that path would have mutated the other agent's worktree.
+- Source: #5723 (slice 2.4)
+
 ### 2026-11-07 — A "who sends this" source scan must parse, and must prove removing the sender goes red
 - Lesson: Scan the API's source with `apps/api/src/test-support/source-scan.ts` (swc, already a devDependency): `valueStrings` skips types, property names, `case` labels and comparisons, and `emailSendSites` ties each send to its method. Add a test that edits the real source in memory to remove the only sender and expects the scan to come back empty.
 - Why: A text regex counted the `withdrawal.*` type union as a sender and checked files, not sends, so removing the only `withdrawal.approved` sender or the admin password reset send left the catalog specs green while the admin page said "Sent".
