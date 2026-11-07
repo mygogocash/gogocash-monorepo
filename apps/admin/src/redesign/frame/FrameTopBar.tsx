@@ -1,23 +1,18 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
 
 import { publishAdminHeaderBottom } from "@/lib/adminResponsive";
-import { opsSearchHref } from "@/lib/globalDashboardSearch";
 
 import FrameProfileMenu from "./FrameProfileMenu";
 import { FrameIcon } from "./frameIcons";
 
 /**
- * The search box opens Find linked records (page 23, `/ops-search?q=`) with
- * what was typed (#4354); it no longer searches in place. Its look follows the
+ * The search box is the command palette's door (#5796): a click, Enter, the
+ * down arrow or the first typed character opens the palette, with what was
+ * typed, and the box itself stays empty. In the palette, Enter on an ID still
+ * opens Find linked records (page 23, `/ops-search?q=`, #4354), below the
+ * pages whose names match; nothing searches in place. Its look follows the
  * board to the pixel: 36px with a hairline border, the 16px icon 12px inside
  * the border, the text 2px after the icon's 8px gap, and "⌘K" as one word 8px
  * inside the border. Placeholder "Search members, orders" (owner's pick on the
@@ -44,6 +39,8 @@ type Props = {
    * day and night switch below 768px (#5705 S5b review L1).
    */
   phoneThemeSwitch?: boolean;
+  /** Opens the command palette with what was typed in the box (#5796). */
+  onOpenPalette: (query: string) => void;
 };
 
 /**
@@ -56,30 +53,15 @@ export default function FrameTopBar({
   breadcrumb,
   showSearch,
   phoneThemeSwitch = false,
+  onOpenPalette,
 }: Props) {
-  const router = useRouter();
-  const [query, setQuery] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLElement>(null);
+  // Enter on the empty box opens the palette; Cmd+K and Ctrl+K are the
+  // frame's own (AdminFrame), with or without this box.
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const trimmed = query.trim();
-    if (!trimmed) return;
-    router.push(opsSearchHref(trimmed));
+    onOpenPalette("");
   };
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === "k") {
-        // Without a search box (no conversion:view) the browser keeps Cmd+K.
-        if (!inputRef.current) return;
-        event.preventDefault();
-        inputRef.current.focus();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   // Overlays that sit under the header (the coupon editor) read this edge,
   // exactly as they do under the old header.
@@ -118,15 +100,21 @@ export default function FrameTopBar({
                 <FrameIcon name="search" size={16} strokeWidth={2} />
               </span>
               <input
-                ref={inputRef}
                 type="search"
                 name="q"
                 enterKeyHint="search"
                 autoComplete="off"
                 aria-label="Search linked records"
                 placeholder={SEARCH_PLACEHOLDER}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                // Empty for good: what is typed goes to the palette.
+                value=""
+                onChange={(event) => onOpenPalette(event.target.value)}
+                onClick={() => onOpenPalette("")}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowDown") return;
+                  event.preventDefault();
+                  onOpenPalette("");
+                }}
                 className={SEARCH_CLASSES.input}
               />
               <span className={SEARCH_CLASSES.shortcut}>

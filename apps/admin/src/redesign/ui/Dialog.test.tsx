@@ -383,6 +383,87 @@ describe("redesign Dialog", () => {
     });
   });
 
+  describe("placement palette: the command palette (#5796)", () => {
+    const classesOf = (node: HTMLElement) => node.className.split(/\s+/);
+
+    it("given placement palette > then below 640px the whole window, clear of the notch, the home bar and the mock banner; from 640px a centred box 12% down, at most 560px tall", async () => {
+      const { dialog } = await openPage({
+        placement: "palette",
+        width: 640,
+        closeLabel: "Close",
+      });
+      const scrim = dialog.parentElement as HTMLElement;
+      expect(classesOf(scrim)).toEqual(
+        expect.arrayContaining([
+          "fixed",
+          "inset-0",
+          "bg-ggc-scrim/55",
+          "items-stretch",
+          "pt-[var(--app-top-inset,0px)]",
+          "sm:items-start",
+          "sm:p-4",
+          "sm:pt-[calc(var(--app-top-inset,0px)+12dvh)]",
+        ]),
+      );
+      // No gutter on a phone: it meets the window's edges.
+      expect(classesOf(scrim)).not.toContain("p-4");
+      expect(classesOf(dialog)).toEqual(
+        expect.arrayContaining([
+          "w-full",
+          "h-full",
+          "max-w-[640px]",
+          "pt-[env(safe-area-inset-top,0px)]",
+          "pb-[env(safe-area-inset-bottom,0px)]",
+          "sm:h-auto",
+          "sm:max-h-[min(560px,76dvh)]",
+          "sm:rounded-ggc-2xl",
+          "sm:pt-0",
+          "sm:pb-0",
+        ]),
+      );
+      // Square on a phone, never a rounded card floating in the window.
+      expect(classesOf(dialog)).not.toContain("rounded-ggc-2xl");
+      expect(dialog).toHaveAttribute("aria-modal", "true");
+    });
+
+    it("given placement palette > then its body fills what is left under the head, so a list inside scrolls and the head stays put", async () => {
+      const { dialog } = await openPage({
+        placement: "palette",
+        closeLabel: "Close",
+        body: <a href="/transactions">Transactions</a>,
+      });
+      const body = screen.getByRole("link", { name: "Transactions" })
+        .parentElement as HTMLElement;
+      expect(body.parentElement).toBe(dialog);
+      expect(classesOf(body)).toEqual(
+        expect.arrayContaining(["min-h-0", "flex-1"]),
+      );
+      const close = screen.getByRole("button", { name: "Close" });
+      expect(body.contains(close)).toBe(false);
+    });
+
+    it("given placement palette > then the close icon is a 44px touch target below 640px", async () => {
+      await openPage({ placement: "palette", closeLabel: "Close" });
+      expect(classesOf(screen.getByRole("button", { name: "Close" }))).toEqual(
+        expect.arrayContaining(["max-sm:min-h-11", "max-sm:min-w-11"]),
+      );
+    });
+
+    it("given a press on the palette's scrim > then it closes, focus back on the opener; a press inside leaves it open", async () => {
+      const onClose = vi.fn();
+      const { user, opener, dialog } = await openPage({
+        placement: "palette",
+        onClose,
+      });
+      await user.click(dialog);
+      expect(onClose).not.toHaveBeenCalled();
+      await user.click(dialog.parentElement as HTMLElement);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(queryDialog()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    });
+  });
+
   describe("focus moves in on open", () => {
     it("given a field > then opening moves focus to the body's first control, never to the close icon", async () => {
       await openPage({ closeLabel: "Close" });

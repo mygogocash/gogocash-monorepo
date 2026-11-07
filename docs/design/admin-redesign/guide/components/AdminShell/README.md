@@ -57,7 +57,7 @@ The frame every admin page sits in: a 64px icon rail, the section nav, and the b
 
 - Do mark the current section in the rail and the current item in the nav, and end the breadcrumb with the page name.
 - Do use sentence case for nav labels and crumbs: "Brands and catalog", "Missing conversions".
-- Do keep the search placeholder and the ⌘K hint. Enter opens Find linked records (`/ops-search?q=`) with the query; the box is hidden for a role that cannot open that page (#4354).
+- Do keep the search placeholder and the ⌘K hint. The box is the command palette's door (#5796, see CommandPalette): a click, Enter, the down arrow or the first typed character opens the palette with what was typed, and the box stays empty. In the palette, Enter on an ID opens Find linked records (`/ops-search?q=`) with it, as the box did (#4354). The box is hidden for a role that cannot open that page; Cmd+K and Ctrl+K still open the palette for its pages.
 - The account button opens the profile menu (see FrameProfileMenu).
 - Don't add emoji, a second logo or a redrawn partner or bank mark. The only mark is the GO tile.
 - Don't put a page header or a filter row inside the breadcrumb bar. The page header comes directly below it.
