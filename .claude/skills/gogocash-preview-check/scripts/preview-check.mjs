@@ -49,6 +49,7 @@ import {
   UsageError,
   buildComment,
   captureProblems,
+  contextOptions,
   ghCommentArgs,
   isEmail,
   parseCli,
@@ -240,12 +241,7 @@ async function runCapture(opts) {
       for (const theme of opts.themes) {
         // No storage state: Chrome holds no cookie. Admin-host requests are
         // served from `api`, which holds the session.
-        const context = await browser.newContext({
-          viewport,
-          deviceScaleFactor: 1,
-          serviceWorkers: "block",
-          colorScheme: theme,
-        });
+        const context = await browser.newContext(contextOptions(viewport, theme));
         await guardContext(context, { base, api, stats });
         await applyTheme(context, base, theme);
         for (const route of opts.pages) {

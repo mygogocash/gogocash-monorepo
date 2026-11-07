@@ -155,7 +155,7 @@ export function makeAdminApi(api, base, accessHeaders = null) {
   };
 }
 
-/** Preview data is real: open side panels and the member header are masked whole. Mock data is fake. */
+/** Preview data is real: open side panels, the member header and stacked card headings are masked whole. Mock data is fake. */
 export function maskPanelsFor(base) {
   return base?.kind !== "local";
 }
@@ -603,6 +603,20 @@ export function viewportFor(width) {
 }
 
 /**
+ * The browser context of one width and theme. The color scheme is the second
+ * theme signal: with no saved choice, the admin's theme script follows it.
+ * No storage state: Chrome holds no cookie.
+ */
+export function contextOptions(viewport, theme) {
+  return {
+    viewport,
+    deviceScaleFactor: 1,
+    serviceWorkers: "block",
+    colorScheme: theme === "dark" ? "dark" : "light",
+  };
+}
+
+/**
  * The widths a capture runs at, in the order given, with no repeats.
  * --widths replaces the default 1280. --mobile adds 390 (the old behavior with
  * no --widths is 1280 then 390). Each width is a whole number from 320 to 2560.
@@ -722,6 +736,13 @@ export function captureProblems(result) {
     problems.push(`${result.failedCalls.length} failed call(s)`);
   }
   if (result.stateError) problems.push(`state not reached: ${result.stateError}`);
+  // drawnTheme is what the page drew; a report from before this check has none.
+  const asked = result.theme === "dark" ? "dark" : "light";
+  if (result.drawnTheme === "dark" || result.drawnTheme === "light") {
+    if (result.drawnTheme !== asked) problems.push(`asked for ${asked}, page drew ${result.drawnTheme}`);
+  } else if (result.drawnTheme !== undefined && asked === "dark") {
+    problems.push("asked for dark, the page's theme could not be read");
+  }
   if (result.maskFailed || !(Number(result.masked) >= 0) || !result.file) {
     problems.push("personal-data mask failed: no screenshot taken");
   }

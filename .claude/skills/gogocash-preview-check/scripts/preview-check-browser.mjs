@@ -31,8 +31,14 @@ import {
 /** Elements the screenshot masks carry this attribute. */
 export const MASK_ATTRIBUTE = "data-preview-check-mask";
 
-/** Data rows of a native or kit table; header rows (th / columnheader) are left out. */
-const DATA_ROWS = "table tbody tr, [role='row']:not(:has(th, [role='columnheader']))";
+/**
+ * Data rows of a native or kit table, header rows (th / columnheader) left
+ * out, and the kit DataTable's stacked cards, which it draws in place of its
+ * rows below 768px (#5707 S11): a list item with the row's key, whose View or
+ * Open sits in the card's "Actions for ..." group.
+ */
+const DATA_ROWS =
+  "table tbody tr, [role='row']:not(:has(th, [role='columnheader'])), [role='list'] > li[data-row-key]";
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -365,19 +371,24 @@ export function guardPage(page) {
  * - inputs and selects whose value looks personal;
  * - avatars and photos;
  * - table columns headed by a person label (English or Thai), row headers
- *   included;
+ *   included, and a column or fact headed exactly By, Who, Admin or Friend;
  * - the value next to a person label: dt/dd, and label/value element pairs
  *   such as the Withdraw panel's "Pay to" rows;
  * - the kit's "Copy user ID" member cells, name chips next to an initials
  *   avatar, and any element marked data-pii;
  * - with maskPanels (preview), every open side panel or dialog, titles
- *   included, and the member hub header (section[aria-label="Member"]).
+ *   included, the member hub header (section[aria-label="Member"]), and the
+ *   heading of every stacked card the kit DataTable draws below 768px, which
+ *   is the row's title, often a member's name ("Membership of <name>").
  */
 export function tagPersonalData({ attribute, maskPanels }) {
   const STRONG =
     /\b(account name|account holder|holder|owner|created by|updated by|approved by|requested by|reviewed by|submitted by|assigned to|member|members|e-?mail|phone|mobile|tel|telephone|bank account|account no|account number|promptpay|line id|line|national id|id card|passport|tax id|address|recipient|payee|beneficiary|referrer|referee|inviter|invitee|customer|user|users|username|user id|member id|full name|first name|last name|surname|nickname|contact|date of birth|birthday)\b/i;
   const STRONG_TH = /(ชื่อ|นามสกุล|สมาชิก|ผู้ใช้|อีเมล|โทรศัพท์|เบอร์|ที่อยู่|บัญชี|ผู้ถือ|เจ้าของ|สร้างโดย|ผู้รับ|พร้อมเพย์|บัตรประชาชน|ไลน์)/;
   const WEAK = /\bname\b/i;
+  // Short headers that name a person only as the whole label ("By", "Who",
+  // "Admin", "Friend"); inside a longer label ("Sort by") they do not.
+  const EXACT = /^(by|who|admin|friends?)$/i;
   const NOT_PERSON =
     /\b(shop|brand|offer|merchant|partner|campaign|quest|category|product|file|programme|program|banner|coupon|rule|role|country|market|page|sponsor|tier|bank)\b/i;
   const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
@@ -386,7 +397,7 @@ export function tagPersonalData({ attribute, maskPanels }) {
   const isPersonLabel = (text) => {
     const t = clean(text).replace(/[:：]$/, "");
     if (!t || t.length > 60) return false;
-    if (STRONG.test(t) || STRONG_TH.test(t)) return true;
+    if (STRONG.test(t) || STRONG_TH.test(t) || EXACT.test(t)) return true;
     return WEAK.test(t) && !NOT_PERSON.test(t);
   };
   const looksPersonal = (text) => {
@@ -459,7 +470,8 @@ export function tagPersonalData({ attribute, maskPanels }) {
     if (isPersonLabel(label.textContent)) mark(label.nextElementSibling);
   }
   for (const control of document.querySelectorAll("[aria-label]")) {
-    if (/copy (user|member) id/i.test(control.getAttribute("aria-label") ?? "")) {
+    // "Copy user ID of <name>", and a qualified one such as "Copy friend user ID".
+    if (/copy (?:\S+ )?(user|member) id/i.test(control.getAttribute("aria-label") ?? "")) {
       mark(control.closest("td, [role='cell'], dd") ?? control.parentElement?.parentElement ?? control.parentElement);
     }
   }
@@ -480,6 +492,9 @@ export function tagPersonalData({ attribute, maskPanels }) {
     for (const panel of document.querySelectorAll("[role='dialog'], [role='alertdialog'], [aria-modal='true']")) mark(panel);
     // The member hub header: the member's full name, initials and username.
     for (const header of document.querySelectorAll("section[aria-label='Member']")) mark(header);
+    // A stacked card's heading (below 768px): the row's title, such as
+    // "Membership of <name>", "Admin <name>" or "Score of <member>".
+    for (const heading of document.querySelectorAll("li[data-row-key] [data-row-anchor]")) mark(heading);
   }
   return marked;
 }
@@ -547,7 +562,7 @@ export async function applyTheme(context, base, theme) {
  */
 export async function capture({ context, base, url, routeLabel, state, viewport, theme = "light", path, secrets }) {
   // Decided here from the base, not by the caller: preview data is real, so
-  // open side panels and the member header are masked whole there.
+  // open side panels, the member header and stacked card headings are masked whole there.
   const maskPanels = maskPanelsFor(base);
   const page = await context.newPage();
   guardPage(page);
@@ -592,6 +607,11 @@ export async function capture({ context, base, url, routeLabel, state, viewport,
 
   const landed = new URL(page.url());
   const redesignKit = (await page.locator('[class*="ggc-"]').count().catch(() => 0)) > 0;
+  // The theme the page really drew (the admin's theme script puts "dark" on
+  // <html>), so a dark shot is never labelled by the request alone.
+  const drawnTheme = await page
+    .evaluate(() => (document.documentElement.classList.contains("dark") ? "dark" : "light"))
+    .catch(() => null);
   // A state may have scrolled the page to reach its control. Sticky bars are
   // drawn where the page is scrolled to, so go back to the top first.
   await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
@@ -618,6 +638,7 @@ export async function capture({ context, base, url, routeLabel, state, viewport,
     state: state?.name ?? "default",
     width: viewport.width,
     theme,
+    drawnTheme,
     status,
     landedPath: landed.pathname,
     landedHostIsAccess: normalizeHost(landed.hostname).endsWith(".cloudflareaccess.com"),

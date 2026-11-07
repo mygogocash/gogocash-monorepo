@@ -200,6 +200,9 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
        button;
      - `row:<n>` presses the **View or Open** button of data row n, to open
        its side panel. A row without one is reported, and nothing is pressed.
+       Below 768px the kit DataTable draws stacked cards in place of rows, and
+       row n is then card n: its View or Open in the card's "Actions for ..."
+       group. So `panel=row:1` captures the side panel at 390 too.
    - `--widths <list>` takes comma-separated widths (repeatable), each from
      320 to 2560, such as `--widths 390,768,1024,1280`. The list replaces the
      default 1280, so name 1280 if you want it. Each width is captured in the
@@ -213,6 +216,10 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
      with the browser's dark color scheme as well. It is a browser-side
      setting only. No request is sent, no write goes out, and the Light / Dark
      toggle is never pressed.
+   - Each result also records `drawnTheme`, the theme the page really drew
+     (the admin puts `dark` on `<html>`). A shot whose page drew another theme
+     than the one asked for is flagged, for example "asked for dark, page drew
+     light", so a dark shot is never labelled by the request alone.
    - File names are `NN-<route>[--<state>]-<width>.png` for light and
      `NN-<route>[--<state>]-<width>-dark.png` for dark (for example
      `02-conversion-768-dark.png`). `report.json` gives each result a `width`
@@ -230,19 +237,28 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
 3. **Judge every screenshot in that folder.** Open each PNG.
    - **Personal data first.** The mask draws magenta boxes over:
      - emails, and phone, account, member and id numbers;
-     - person columns, in English or Thai headers, row headers included;
+     - person columns, in English or Thai headers, row headers included, and
+       a column or fact headed exactly By, Who, Admin or Friend;
      - the value next to a person label (Name, Account name, Holder, Created
        by, Owner, Member, Email, Phone and others), as in the Withdraw "Pay
        to" list;
      - selects and inputs holding personal data, avatars, and labelled text
        such as `LINE: @id`;
      - name chips next to an initials avatar, such as the member drill-down
-       chip "Full Name · username", and any element marked `data-pii`.
+       chip "Full Name · username", member cells with a "Copy user ID" button
+       (also "Copy friend user ID" and the like), and any element marked
+       `data-pii`.
 
-     On preview, two things are masked whole: every open side panel or dialog,
-     titles included, because a panel title often holds a member's name; and
-     the member hub header (`section[aria-label="Member"]`: full name,
-     initials, username), on member pages and on `/withdraw/[id]`.
+     On preview, three things are masked whole:
+     - every open side panel or dialog, titles included, because a panel title
+       often holds a member's name;
+     - the member hub header (`section[aria-label="Member"]`: full name,
+       initials, username), on member pages and on `/withdraw/[id]`;
+     - below 768px, the heading of every stacked card the kit DataTable draws
+       in place of a row (`li[data-row-key] [data-row-anchor]`). It is the
+       row's title, such as "Membership of <name>", "Admin <name>" or "Score
+       of <member>", so a name masked in its column at 1280 stays masked at
+       390.
 
      Free text that names a person outside those places is **not** detected.
      Check every shot for anything left unmasked. If you find any, do not post
@@ -258,6 +274,7 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
      - uncaught page errors;
      - failed calls;
      - a state that could not be reached;
+     - a page that drew another theme than the one asked for;
      - a failed mask.
 4. **Post the folder you checked.** Never capture again to post:
 
@@ -416,8 +433,9 @@ output, a transcript, a comment or a commit, treat both as compromised:
 Prove changes against a LOCAL mock admin, never preview.
 - The mock signs `viewer@...` in as a Viewer.
 - A local base must use a keychain service whose name ends in `-localtest`.
-- On a local base, side panels are not masked whole, because mock data is
-  fake. The other masking rules still apply.
+- On a local base, side panels, the member hub header and stacked card
+  headings are not masked whole, because mock data is fake. The other masking
+  rules still apply.
 - Use a **production build**, as preview does. Under `next dev` the page stays
   on "Loading…". The dev client's HMR WebSocket cannot connect, because Chrome
   can neither resolve the admin host nor, from a page served by Node, open a

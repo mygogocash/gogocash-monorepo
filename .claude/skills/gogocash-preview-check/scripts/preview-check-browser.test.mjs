@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import {
   MASK_ATTRIBUTE,
   applyState,
+  applyTheme,
   capture,
   guardContext,
   guardPage,
@@ -224,9 +225,32 @@ describe("browser guards", { skip }, () => {
       assert.equal(c.token, CANARY, `${c.url} went without the token`);
     }
     const insecure = stats.blockedInsecure.join("\n");
-    for (const path of ["/sub-over-http", "/nav-over-http", "/other-port", "/direct"]) {
+    for (const path of ["/sub-over-http", "/nav-over-http", "/other-port"]) {
       assert.ok(insecure.includes(path), `${path} not counted: ${insecure}`);
     }
+    // Chrome 157 turns a typed http:// address on this host into https itself,
+    // before any request leaves it (round 1 L3: --disable-features=HttpsUpgrades
+    // does not change that). Either the guard counted it, or it reached Node over
+    // https only; the loop above has already refused any http call to Node.
+    assert.ok(
+      insecure.includes("/direct") || asked.includes(`${PREVIEW.origin}/direct`),
+      `/direct was neither counted nor upgraded: ${insecure} | ${asked.join()}`,
+    );
+  });
+
+  it("blocks and counts a direct http:// address on an admin host Chrome does not upgrade (round 1 L3)", async () => {
+    // The same guard as above, on a host with no https upgrade, so Chrome
+    // really sends the http request and the guard must stop it.
+    const base = { origin: "https://admin.example.test", host: "admin.example.test", kind: "preview" };
+    const raw = recordingApi({});
+    const stats = newStats();
+    const context = await browser.newContext();
+    await guardContext(context, { base, api: makeAdminApi(raw, base, ACCESS), stats });
+    const page = await context.newPage();
+    await page.goto("http://admin.example.test/direct").catch(() => {});
+    await context.close();
+    assert.deepEqual(raw.calls.map((c) => c.url), [], "Node was asked for the http address");
+    assert.ok(stats.blockedInsecure.join("\n").includes("http://admin.example.test/direct"), stats.blockedInsecure.join());
   });
 
   it("hands a cross-host sub-request redirect to Chrome and checks every same-host redirect (L3)", async () => {
@@ -468,6 +492,111 @@ describe("browser guards", { skip }, () => {
     assert.equal(onLocal.masked, 0, `local masked ${onLocal.masked}: mock panels stay visible`);
   });
 
+  /**
+   * The kit DataTable (apps/admin/src/redesign/ui/DataTable.tsx) draws a table
+   * from 768px and stacked cards below it (#5707 S11). A card's heading is the
+   * row's stacked title, such as MembersTable's "Membership of <member name>";
+   * the Member column goes under the card's closed More details, and View into
+   * the card's "Actions for ..." group. A plain list (the nav) comes first.
+   */
+  const STACKED_PAGE = `
+    <script>window.__clicks = [];</script>
+    <nav><ul role="list"><li><a href="#">Members</a></li></ul></nav>
+    <main class="ggc-page" id="out"></main>
+    <script>
+      const TABLE = '<table role="table" aria-label="Members on a paid tier"><thead role="rowgroup"><tr role="row">'
+        + '<th role="columnheader">Member</th><th role="columnheader">Tier</th><th role="columnheader">View</th></tr></thead>'
+        + '<tbody role="rowgroup"><tr role="row" data-row-key="u1"><td role="cell" id="tname">Somchai Jaidee</td><td role="cell" id="ttier">Gold</td>'
+        + '<td role="cell"><button aria-label="View Somchai Jaidee" onclick="__clicks.push(\\'view-u1\\')">View</button></td></tr></tbody></table>';
+      const CARDS = '<ul role="list" aria-label="Members on a paid tier" data-list-frame="">'
+        + '<li data-row-key="u1"><div><h3 data-row-anchor tabindex="-1" id="cardhead">Membership of Somchai Jaidee</h3>'
+        + '<div data-column-key="status"><span id="cardstatus">Active</span></div></div>'
+        + '<dl><div data-column-key="tier"><dt>Tier</dt><dd id="cardtier">Gold</dd></div></dl>'
+        + '<details><summary>More details<span class="sr-only"> for Membership of Somchai Jaidee</span></summary>'
+        + '<div><dl><div data-column-key="member"><dt>Member</dt><dd id="cardmember">Somchai Jaidee</dd></div></dl></div></details>'
+        + '<div role="group" aria-label="Actions for Membership of Somchai Jaidee" data-column-key="view">'
+        + '<button aria-label="View Somchai Jaidee" onclick="__clicks.push(\\'view-u1\\')">View</button></div></li>'
+        + '<li data-row-key="u2"><div><h2 data-row-anchor tabindex="-1" id="cardhead2">Admin Napat Wong</h2></div>'
+        + '<div role="group" aria-label="Actions for Admin Napat Wong"><button onclick="__clicks.push(\\'delete-u2\\')">Delete</button></div></li>'
+        + '</ul>';
+      document.getElementById("out").innerHTML = innerWidth < 768 ? CARDS : TABLE;
+    </script>`;
+  const stackedPage = async (width) => {
+    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    await page.setContent(STACKED_PAGE);
+    return page;
+  };
+
+  it("masks a stacked card's heading below 768px on preview, as the Member column is masked from 768px (round 1 M1)", async () => {
+    const tagAt = async (width, maskPanels) => {
+      const page = await stackedPage(width);
+      await page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels });
+      const marked = await markedIds(page);
+      await page.close();
+      return marked;
+    };
+    const phone = await tagAt(390, true);
+    for (const id of ["cardhead", "cardhead2", "cardmember"]) assert.ok(phone.includes(id), `${id} not masked at 390: ${phone}`);
+    for (const id of ["cardstatus", "cardtier"]) assert.ok(!phone.includes(id), `${id} masked at 390: ${phone}`);
+    const desktop = await tagAt(1280, true);
+    assert.ok(desktop.includes("tname"), `the Member column is not masked at 1280: ${desktop}`);
+    assert.ok(!desktop.includes("ttier"), `the Tier column is masked at 1280: ${desktop}`);
+    // Mock data is fake: a local base leaves card headings visible, as it leaves side panels.
+    const local = await tagAt(390, false);
+    assert.ok(!local.includes("cardhead"), `a local base masked the card heading: ${local}`);
+    assert.ok(local.includes("cardmember"), `a local base left the Member fact unmasked: ${local}`);
+  });
+
+  it("masks person columns and facts headed Friend, By, Who or Admin, and a qualified copy-user-ID cell (round 1 M1 siblings)", async () => {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <table><thead><tr><th>Friend</th><th>By</th><th>Who</th><th>Admin</th><th>Winners</th><th>Status</th></tr></thead>
+        <tbody><tr><td id="friend">Kanya Dee</td><td id="by">Napat Wong</td><td id="who">Anan Sukjai</td><td id="admincol">Somchai Jaidee</td>
+        <td id="winners">12 winners</td><td id="status2">Active</td></tr></tbody></table>
+      <dl><div><dt>Friend</dt><dd id="factfriend">Kanya Dee</dd></div><div><dt>Sort by</dt><dd id="sortby">Newest</dd></div></dl>
+      <p><span><span id="friendid">665f1c2e9b1e8a00a1b2c3d4</span><button aria-label="Copy friend user ID">copy</button></span></p>
+    `);
+    await page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels: false });
+    const marked = await markedIds(page);
+    await page.close();
+    for (const id of ["friend", "by", "who", "admincol", "factfriend", "friendid"]) assert.ok(marked.includes(id), `${id} not masked: ${marked}`);
+    for (const id of ["winners", "status2", "sortby"]) assert.ok(!marked.includes(id), `${id} masked: ${marked}`);
+  });
+
+  it("row:<n> presses the View of stacked card n below 768px, and of table row n from 768px (round 1 M2)", async () => {
+    const phone = await stackedPage(390);
+    await applyState(phone, { name: "panel", kind: "row", arg: 1 });
+    await assert.rejects(applyState(phone, { name: "q", kind: "row", arg: 2 }), /no View or Open control/);
+    await assert.rejects(applyState(phone, { name: "r", kind: "row", arg: 3 }), /no data row 3/);
+    const phoneClicks = await phone.evaluate(() => window.__clicks);
+    await phone.close();
+    assert.deepEqual(phoneClicks, ["view-u1"]);
+    const desktop = await stackedPage(1280);
+    await applyState(desktop, { name: "panel", kind: "row", arg: 1 });
+    const desktopClicks = await desktop.evaluate(() => window.__clicks);
+    await desktop.close();
+    assert.deepEqual(desktopClicks, ["view-u1"]);
+  });
+
+  it("applyTheme saves the dark choice on the admin origin only, and nothing for light (round 1 L2)", async () => {
+    // Chrome resolves nothing here, so each page is answered by the route itself.
+    const base = localBase(9);
+    const savedTheme = async (theme, origin) => {
+      const context = await browser.newContext();
+      await context.route("**/*", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<p>x</p>" }));
+      await applyTheme(context, base, theme);
+      const page = await context.newPage();
+      await page.goto(`${origin}/`);
+      const value = await page.evaluate(() => localStorage.getItem("theme"));
+      await context.close();
+      return value;
+    };
+    assert.equal(await savedTheme("dark", base.origin), "dark");
+    assert.equal(await savedTheme("dark", "http://127.0.0.1:10"), null, "the dark choice was saved on another port");
+    assert.equal(await savedTheme("dark", "http://other.localhost:9"), null, "the dark choice was saved on another host");
+    assert.equal(await savedTheme("light", base.origin), null, "a light capture saved a theme");
+  });
+
   it("takes no screenshot when the mask cannot be applied (M2 fail closed)", async () => {
     const admin = await startServer((req, res) =>
       html(res, `<main class="ggc-x"><p>alice.member@example.com +66 81 234 5678</p></main>
@@ -572,6 +701,18 @@ describe("CLI end to end with Chrome", { skip }, () => {
            <style>html{background:#fff}html.dark{background:#121614}</style>
            <main class="ggc-page"><h1>Themed</h1></main>`,
         );
+      }
+      if (req.url.startsWith("/system-themed")) {
+        // Ignores the saved choice: only the browser's color scheme can make it dark.
+        return html(
+          res,
+          `<script>if(matchMedia('(prefers-color-scheme:dark)').matches)document.documentElement.classList.add('dark');</script>
+           <main class="ggc-page"><h1>System themed</h1></main>`,
+        );
+      }
+      if (req.url.startsWith("/never-dark")) {
+        // A page that never draws dark, whatever it is asked.
+        return html(res, `<main class="ggc-page"><h1>Never dark</h1></main>`);
       }
       if (req.url.startsWith("/writes")) {
         return html(res, `<main class="ggc-page">w</main><script>fetch("/api/backend/admin/update-offer/1", { method: "PUT", body: "{}" });</script>`);
@@ -681,6 +822,9 @@ describe("CLI end to end with Chrome", { skip }, () => {
       ["768", "dark", "true"],
     ]);
     assert.notEqual(report.results[0].sha256, report.results[1].sha256, "dark looks the same as light");
+    // Each result records the theme the page drew, and it matches the one asked for (round 1 L1).
+    assert.deepEqual(report.results.map((x) => x.drawnTheme), ["light", "dark", "light", "dark"]);
+    assert.ok(!/asked for/.test(comment), comment);
     // No write: the only non-read requests are the sign-in and sign-out of the run itself.
     const writes = admin.seen.filter((x) => !["GET", "HEAD", "OPTIONS"].includes(x.method)).map((x) => `${x.method} ${x.url}`);
     assert.deepEqual(
@@ -689,6 +833,23 @@ describe("CLI end to end with Chrome", { skip }, () => {
     );
     assert.deepEqual(report.blockedWrites, []);
     assert.equal(fs.existsSync(ghLog), false, "a capture run called gh");
+  });
+
+  it("asks for dark through the color scheme too, and flags a dark shot the page drew light (round 1 L1)", async () => {
+    const out = path.join(tmp, "drawn");
+    const r = await run("/system-themed,/never-dark", out, [], ["--widths", "1024", "--dark"]);
+    assert.equal(r.code, 0, r.all);
+    const report = JSON.parse(fs.readFileSync(path.join(out, "report.json"), "utf8"));
+    assert.deepEqual(report.results.map((x) => [x.route, x.theme, x.drawnTheme]), [
+      ["/system-themed", "light", "light"],
+      ["/never-dark", "light", "light"],
+      ["/system-themed", "dark", "dark"],
+      ["/never-dark", "dark", "light"],
+    ]);
+    const comment = fs.readFileSync(path.join(out, "comment.md"), "utf8");
+    assert.equal((comment.match(/asked for dark, page drew light/g) ?? []).length, 1, comment);
+    assert.match(comment, /\| 4 \| \/never-dark \| default \| 1024 \| dark \|.*asked for dark, page drew light/);
+    assert.match(r.all, /\/never-dark \[default\] 1024px dark .*FLAGS: .*asked for dark, page drew light/);
   });
 
   it("fails when the page tries to write, and marks the folder FAIL", async () => {

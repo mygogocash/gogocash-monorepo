@@ -27,6 +27,7 @@ import {
   buildComment,
   captureProblems,
   chromeArgs,
+  contextOptions,
   decideRequest,
   describeSignInError,
   ghCommentArgs,
@@ -46,6 +47,7 @@ import {
   shotFileName,
   targetUrl,
   validateManifest,
+  viewportFor,
 } from "./preview-check-lib.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -452,6 +454,23 @@ describe("parseCli", () => {
     assert.throws(() => parseCli(["--page", six, "--widths", "390,768,1024,1280,1440", "--dark"]), UsageError);
   });
 
+  it("gives a phone-shaped window below 768 and a desktop one from 768 (round 1 L2)", () => {
+    assert.deepEqual(viewportFor(320), { width: 320, height: 844 });
+    assert.deepEqual(viewportFor(767), { width: 767, height: 844 });
+    assert.deepEqual(viewportFor(768), { width: 768, height: 800 });
+    assert.deepEqual(viewportFor(2560), { width: 2560, height: 800 });
+  });
+
+  it("opens each theme's browser context with that color scheme, scale 1 and no service workers (round 1 L1)", () => {
+    assert.deepEqual(contextOptions({ width: 390, height: 844 }, "dark"), {
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 1,
+      serviceWorkers: "block",
+      colorScheme: "dark",
+    });
+    assert.equal(contextOptions({ width: 1280, height: 800 }, "light").colorScheme, "light");
+  });
+
   it("--post takes neither --widths nor --dark", () => {
     assert.throws(() => parseCli(["--post", "/tmp/run", "--card", "1", "--widths", "390"]), UsageError);
     assert.throws(() => parseCli(["--post", "/tmp/run", "--card", "1", "--dark"]), UsageError);
@@ -554,6 +573,30 @@ describe("comment and files", () => {
     assert.match(md, /\| 2 \| \/conversion \| default \| 768 \| dark \|/);
     assert.match(md, /#### 2\. \/conversion · default · 768px · dark/);
     assert.match(md, /\(\.\/02-conversion-768-dark\.png\)/);
+    // The image text names the theme too (round 1 L2).
+    assert.ok(md.includes("![/conversion default 1280px light](./01-conversion-1280.png)"), md);
+    assert.ok(md.includes("![/conversion default 768px dark](./02-conversion-768-dark.png)"), md);
+  });
+
+  it("flags a capture whose page drew another theme than the one asked for (round 1 L1)", () => {
+    assert.deepEqual(captureProblems({ ...result, theme: "dark", drawnTheme: "dark" }), []);
+    assert.deepEqual(captureProblems({ ...result, theme: "light", drawnTheme: "light" }), []);
+    assert.match(captureProblems({ ...result, theme: "dark", drawnTheme: "light" }).join(), /asked for dark, page drew light/);
+    assert.match(captureProblems({ ...result, theme: "light", drawnTheme: "dark" }).join(), /asked for light, page drew dark/);
+    assert.match(captureProblems({ ...result, theme: "dark", drawnTheme: null }).join(), /asked for dark, the page's theme could not be read/);
+    // A report written before the theme check has no drawnTheme: no flag.
+    assert.deepEqual(captureProblems({ ...result, theme: "dark" }), []);
+    const md = buildComment({
+      base: { origin: "https://admin-preview.gogocash.co", kind: "preview" },
+      manifest: null,
+      role: "viewer",
+      startedAt: "t",
+      results: [{ ...result, theme: "dark", drawnTheme: "light", file: "01-conversion-1280-dark.png" }],
+      verdict: null,
+      note: null,
+      ...empty,
+    });
+    assert.match(md, /\| 1 \| \/conversion \| default \| 1280 \| dark \|.*asked for dark, page drew light/);
   });
 
   it("builds the target URL with a query state", () => {
