@@ -3,9 +3,11 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { boardHeaderPath } from "../testing/boardIcons";
 import { isNavSubItemVisible, navItems } from "@/layout/AppSidebarContent";
 import type { Permission } from "@/lib/rbac";
 
+import { FRAME_ICON_PATHS } from "./frameIcons";
 import {
   FRAME_SECTIONS,
   dockSections,
@@ -877,5 +879,28 @@ describe("isNavSubItemVisible (shared with the sidebar)", () => {
     const sub = { name: "X", path: "/x", permission: "fee:view" as const };
     expect(isNavSubItemVisible(sub, () => false, "superadmin")).toBe(false);
     expect(isNavSubItemVisible(sub, allowAll, null)).toBe(true);
+  });
+});
+
+describe("menu icons (#5739 I2, founder decisions of 7 Nov 2026)", () => {
+  const iconOf = (label: string) =>
+    FRAME_SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.items)).find(
+      (item) => item.label === label,
+    )?.icon;
+
+  it("given the Fee structure line > then it draws the receipt, as its page header does", () => {
+    expect(iconOf("Fee structure")).toBe("receipt");
+  });
+
+  it("given the Platform dashboard line > then it draws the board's centred-bar chart", () => {
+    expect(iconOf("Platform dashboard")).toBe("chart");
+    expect(FRAME_ICON_PATHS.chart).toBe(
+      boardHeaderPath("Dashboard.dc.html", "Platform dashboard"),
+    );
+  });
+
+  it("given the icon set > then no Cashback rate icon exists until a board draws one", () => {
+    expect(Object.keys(FRAME_ICON_PATHS)).not.toContain("percent");
+    expect(Object.keys(FRAME_ICON_PATHS)).not.toContain("badgePercent");
   });
 });

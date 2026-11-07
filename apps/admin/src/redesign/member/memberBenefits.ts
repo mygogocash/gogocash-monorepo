@@ -73,7 +73,7 @@ export function membershipCard(
   m: UserMembership | null,
   tier?: MembershipTier,
 ): BenefitCardModel {
-  const admin = { href: "/membership", label: "Open membership admin →" };
+  const admin = { href: "/membership", label: "Open membership admin" };
   if (!m) {
     return {
       title: "Membership",
@@ -140,7 +140,7 @@ export function subscriptionCard(
   plan?: SubscriptionPlan,
   trialStatus: unknown = "unknown",
 ): BenefitCardModel {
-  const admin = { href: "/subscription", label: "Open subscription admin →" };
+  const admin = { href: "/subscription", label: "Open subscription admin" };
   if (!s) {
     return {
       title: "Subscription",

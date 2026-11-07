@@ -1,13 +1,18 @@
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { ConfigService } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 
 import { EmailService } from 'src/email/email.service';
+import { EmailDeliveryError } from 'src/email/email-delivery-error';
+import { RESEND_CLIENT } from 'src/email/resend.provider';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { User } from 'src/user/schemas/user.schema';
 import { NotificationService } from './notification.service';
 import {
   NotificationDelivery,
+  NotificationDeliverySchema,
   NotificationDeliveryVarsSchema,
 } from './schemas/notification-delivery.schema';
 import { NotificationPreference } from './schemas/notification-preference.schema';
@@ -46,6 +51,11 @@ const leanOnce = <T>(value: T) => ({
 async function buildHarness(overrides?: {
   user?: Record<string, unknown> | null;
   preference?: Record<string, unknown> | null;
+  /**
+   * #5722 slice 1.3: a fake Resend client behind the REAL EmailService, so a
+   * test can follow one dispatch through the transport's retries to the row.
+   */
+  resend?: { emails: { send: jest.Mock } };
 }): Promise<Harness> {
   const user =
     overrides && 'user' in overrides
@@ -78,7 +88,13 @@ async function buildHarness(overrides?: {
         provide: getModelToken(NotificationDelivery.name),
         useValue: deliveryModel,
       },
-      { provide: EmailService, useValue: emailService },
+      ...(overrides?.resend
+        ? [
+            EmailService,
+            { provide: RESEND_CLIENT, useValue: overrides.resend },
+            { provide: ConfigService, useValue: { get: () => undefined } },
+          ]
+        : [{ provide: EmailService, useValue: emailService }]),
       {
         // Real renderer so payload.html is the actual branded body (asserted
         // below); a fake config supplies the logo URL.
@@ -348,11 +364,93 @@ describe('NotificationService.dispatch', () => {
 
     expect(result.status).toBe('failed');
     // The claim is marked failed and NOT released: a duplicate money email is
-    // worse than a missing one.
+    // worse than a missing one. A failure the transport did not classify is
+    // `internal` (#5722 slice 1.3).
     expect(h.deliveryModel.updateOne).toHaveBeenCalledWith(
+      { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
+      { $set: { status: 'failed', provider_error_kind: 'internal' } },
+    );
+  });
+
+  // #5722 slice 1.3: the row says what kind of failure it was, so a replay
+  // decision (wait out a rate limit, fix a refusal) needs no log digging.
+  it.each(['rate_limited', 'provider_error', 'network', 'rejected'] as const)(
+    'given the transport fails with kind %s > then the failed row records that kind',
+    async (kind) => {
+      const h = await buildHarness();
+      h.emailService.sendEmail.mockRejectedValue(new EmailDeliveryError(kind));
+
+      const result = await h.service.dispatch({
+        userId: USER_ID,
+        event: 'withdrawal.paid',
+        occurrenceId: 'withdraw-1',
+      });
+
+      expect(result.status).toBe('failed');
+      expect(h.deliveryModel.updateOne).toHaveBeenCalledWith(
+        { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
+        { $set: { status: 'failed', provider_error_kind: kind } },
+      );
+    },
+  );
+
+  it('given a send > then the ledger key goes to the transport as the idempotency key, and the schema keeps the failure kind', async () => {
+    const h = await buildHarness();
+
+    await h.service.dispatch({
+      userId: USER_ID,
+      event: 'withdrawal.paid',
+      occurrenceId: 'withdraw-1',
+    });
+
+    expect(h.emailService.sendEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: 'withdrawal.paid:email:withdraw-1',
+      }),
+    );
+    // Declared, or Mongoose strips it from the `$set` before it is written.
+    expect(
+      NotificationDeliverySchema.path('provider_error_kind'),
+    ).toBeDefined();
+  });
+
+  // #5722 review round 1: `failed` rows are the manual-replay signal, so an
+  // email Resend took must never be recorded as one. A failed `sent` write
+  // leaves the row claimed (nothing replays a claimed row) and is logged.
+  it('given Resend took the email but the sent write fails > then the row is not marked failed, and the dispatch reports sent', async () => {
+    const h = await buildHarness();
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    h.deliveryModel.updateOne.mockImplementation(
+      async (filter: { idempotency_key?: string }, update: unknown) => {
+        const set = (update as { $set?: { status?: string } }).$set;
+        if (
+          filter.idempotency_key === 'withdrawal.paid:email:withdraw-1' &&
+          set?.status === 'sent'
+        ) {
+          throw new Error('mongo blip');
+        }
+        return { modifiedCount: 1 };
+      },
+    );
+
+    const result = await h.service.dispatch({
+      userId: USER_ID,
+      event: 'withdrawal.paid',
+      occurrenceId: 'withdraw-1',
+    });
+
+    expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe('sent');
+    expect(h.deliveryModel.updateOne).not.toHaveBeenCalledWith(
       { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
       { $set: expect.objectContaining({ status: 'failed' }) },
     );
+    const logged = errors.mock.calls.flat().join('\n');
+    expect(logged).toContain('sent but not recorded');
+    expect(logged).not.toContain('member@example.com');
+    errors.mockRestore();
   });
 
   it('given the user lookup throws > then it resolves failed instead of propagating', async () => {
@@ -381,5 +479,94 @@ describe('NotificationService.dispatch', () => {
 
     expect(result.status).toBe('failed');
     expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #5722 slice 1.3, end to end through the real EmailService: what the member
+ * ledger records when Resend answers with a rate limit or a refusal.
+ */
+describe('NotificationService.dispatch over a fake Resend client', () => {
+  const answer = {
+    accepted: (id: string) => ({ data: { id }, error: null, headers: {} }),
+    refused: (statusCode: number, name: string) => ({
+      data: null,
+      error: { statusCode, name, message: `refused for member@example.com` },
+      headers: {},
+    }),
+  };
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  async function dispatchSettled(h: Harness) {
+    const pending = h.service.dispatch({
+      userId: USER_ID,
+      event: 'withdrawal.paid',
+      occurrenceId: 'withdraw-1',
+      vars: { amount: '25.00', currency: 'USDT', method: 'minipay_manual' },
+    });
+    await jest.runAllTimersAsync();
+    return pending;
+  }
+
+  it('given Resend answers 429 then 200 > then the member gets one email and the row records sent', async () => {
+    const send = jest
+      .fn()
+      .mockResolvedValueOnce(answer.refused(429, 'rate_limit_exceeded'))
+      .mockResolvedValueOnce(answer.accepted('re_after_429'));
+    const h = await buildHarness({ resend: { emails: { send } } });
+
+    const result = await dispatchSettled(h);
+
+    expect(result.status).toBe('sent');
+    // Two requests, one email: both carry the same idempotency key, so Resend
+    // would answer a duplicate with the first result instead of sending again.
+    expect(send).toHaveBeenCalledTimes(2);
+    const optionsOf = (call: number) =>
+      send.mock.calls[call][1] as {
+        idempotencyKey: string;
+        signal: AbortSignal;
+      };
+    expect(optionsOf(1).idempotencyKey).toBe(optionsOf(0).idempotencyKey);
+    // Review round 1: each attempt has its own signal, cut off at its limit.
+    expect(optionsOf(0)).toEqual({
+      idempotencyKey: expect.any(String),
+      signal: expect.any(AbortSignal),
+    });
+    expect(optionsOf(1).signal).not.toBe(optionsOf(0).signal);
+    expect(claimsFor(h.deliveryModel.create, 'email')).toHaveLength(1);
+    const emailWrites = h.deliveryModel.updateOne.mock.calls.filter(
+      ([filter]) =>
+        (filter as { idempotency_key: string }).idempotency_key ===
+        'withdrawal.paid:email:withdraw-1',
+    );
+    expect(emailWrites).toEqual([
+      [
+        { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
+        {
+          $set: expect.objectContaining({
+            status: 'sent',
+            provider_message_id: 're_after_429',
+          }),
+        },
+      ],
+    ]);
+  });
+
+  it('given Resend refuses with a 400 > then it is not retried and the row records failed with kind rejected', async () => {
+    const send = jest
+      .fn()
+      .mockResolvedValue(answer.refused(400, 'validation_error'));
+    const h = await buildHarness({ resend: { emails: { send } } });
+
+    const result = await dispatchSettled(h);
+
+    expect(result.status).toBe('failed');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(h.deliveryModel.updateOne).toHaveBeenCalledWith(
+      { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
+      { $set: { status: 'failed', provider_error_kind: 'rejected' } },
+    );
   });
 });

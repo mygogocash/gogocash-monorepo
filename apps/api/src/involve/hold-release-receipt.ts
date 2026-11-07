@@ -59,6 +59,20 @@ export function holdReleaseOf(row: unknown): HoldReleaseReceipt | null {
 }
 
 /**
+ * Whether a stored row carries a `hold_release` field at all, readable or not
+ * (#5185 review round 1, L2). The writes that need an open hold, the reviewed
+ * release (`releaseWriteGuard`) and the Keep (`recordQuarantineKeep`), match
+ * only a row without the field (`$exists: false`), so the checks and screens
+ * that offer them read this, not `holdReleaseOf`: a null or malformed value
+ * is not an open hold either. No writer produces one today; a row that has
+ * one stays closed until its data is fixed, and no money moves on it.
+ */
+export function hasHoldReleaseField(row: unknown): boolean {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
+  return (row as Record<string, unknown>)[HOLD_RELEASE_FIELD] !== undefined;
+}
+
+/**
  * Whether a stored row is a reviewable hold that a reviewed release has left:
  * the row exists, its status is not `quarantined`, and it either carries a
  * receipt or still has a releasable reason. A partner rejection of such a row is

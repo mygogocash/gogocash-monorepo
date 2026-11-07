@@ -54,6 +54,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: `iconSweep.guard.test.ts` skipped headers with dynamic titles, so 2 of the PR's 19 header fixes could be reverted with every test green, and a comment said a board drew `chart` when it drew a variant.
 - Source: #5739 (PR #5744 review round 1)
 
+### 2026-11-07 — Two page lists drift: derive the second one, and pin an e2e mock gap in CI
+- Lesson: A test that walks every admin redesign page takes its URLs and mock gaps from `WIDTH_HARNESS_ROUTES` (`e2e/width-harness/routes.ts`), as the agent-contract sweep does (`redesign/testing/builtPages.ts`); a vitest pin checks each declared `mockGaps` read still answers 404 from `handleMockApiRequest`, and a gap excuses only that 404.
+- Why: The sweep's own list and the harness's differed on 3 ids within a day, and the sweep's mock fixes left 4 harness gaps stale; the harness runs outside CI, so only its manual run would have failed, 32 times.
+- Source: #5728 (card #5708, review round 2 M1, L1, L4)
+
 ### 2026-11-07 — A framed redesign page never scrolls sideways: check its controls too
 - Lesson: A width check of an admin redesign page must also test that every visible control sits inside the viewport (one in a sideways scroller counts when the scroller does), as `apps/admin/e2e/width-harness/measure.ts` does, and measure only after animations end.
 - Why: The frame's `main` is `overflow-clip`, so a block wider than the column is cut off while `scrollWidth - innerWidth` stays 0; and the DetailPanel slides in, so a panel measured mid-slide reads 300px off-screen at 1280.
@@ -73,6 +78,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Build a class list with a condition as `[base, cond ? "a b" : null].filter(Boolean).join(" ")`, not `` `base py-3${cond ? "" : "a b"}` ``, and pin the element's class tokens as an exact set (`className.split(/\s+/)`), not with `toContain` on the string.
 - Why: A missing leading space turned the kit DataTable's inside pager into `py-3border-ggc-line border-t`, so every Withdraw, Members and Subscription pager lost its padding and line colour at every width, while a `toContain("border-t")` test stayed green.
 - Source: card #5707 (S11 stacked cards, review round 1 M1)
+
+### 2026-11-07 — `vi.mock` does not reach concurrent `import()` calls from one module: mock a statically imported door
+- Lesson: When code loads a module on demand (`await import("@/lib/mockApiCore")`) and several calls fire together, Vitest 4 hands every call after the first the unmocked file (it tracks the mock on one shared call stack per importer; its own source says it "will not work if user does Promise.all(import(), import())"). Route such loads through one small module that callers import statically (`answerMockApiInProcess` in `lib/inProcessMockApi.ts`), mock that module, and pin with a source scan that nothing else loads the target. A page-render sweep also records every mock answer and fails on a refusal or error, so a page is never judged on its error block.
+- Why: The agent-contract sweep stubbed the session role on `mockApiCore`; page 17's three reads fired together, went out with no role, and the page was swept on "You don't have permission"; 10 other addresses were swept on mock 404s with no one noticing.
+- Source: #5728 (card #5708, review round 1 M1)
+
+### 2026-11-07 — A custom axios adapter must reject what `validateStatus` refuses
+- Lesson: An adapter that answers in-process (the static review build's `firebaseStaticMockAdapter`) applies `config.validateStatus` and throws an `AxiosError` carrying the response, as axios's own `core/settle.js` does.
+- Why: Axios leaves the status check to the adapter; the static adapter returned a mock 404 as data, so pages read `{ message }` as their rows and crashed (`rows.filter is not a function` on Store shops) instead of drawing their error state.
+- Source: #5708 (S19, agent-contract sweep)
 
 ### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
 - Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
@@ -240,6 +255,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #938; see [mock-mode](../../knowledge/admin/mock-mode.md)
 
 ## api
+
+### 2026-11-07 — Derive a provider idempotency key from the ledger key and the payload, and retry on the SDK's error result
+- Lesson: When a ledger `idempotency_key` backs a provider's `Idempotency-Key` (Resend), send a hash of that key together with the whole request (a random seed when there is no ledger row), not the key itself; and decide retries from the SDK's error result, since the Resend SDK never throws on a network failure: it returns `error: { statusCode: null, name: 'application_error' }`.
+- Why: Day-keyed occurrence ids (`ops-daily-report:<day>`) repeat in every environment on the same Resend team, and Resend answers a reused key with another payload with 409 `invalid_idempotent_request`, which drops the second email; a raw key can also hold an address or pass Resend's 256-character limit.
+- Source: #5722 (slice 1.3)
+
+### 2026-11-07 — Retries around a provider call that a request waits on need a per-attempt timeout and an overall deadline
+- Lesson: When you add retries around a provider call that a request awaits (Resend from the sign-in alert, the OTP request, the withdrawal request), pass an `AbortSignal` per attempt, race the call against the same timer so a client that ignores the signal cannot hold it, and skip a retry when the time left after its wait is too short; pin it with a fake `send` that never resolves under fake timers.
+- Why: Without them, a Resend 503 that took 2 s held one send for 7.2 s, and a hung connection would end only at undici's 300-second header timeout on each attempt, about 15 minutes for three.
+- Source: #5722 (slice 1.3, review round 1)
 
 ### 2026-11-07 — Send a member notification's time as an ISO instant; the copy catalog formats it
 - Lesson: Put times in `NotificationEventVars` (`dueAt`, `occurredAt`) as one ISO-8601 instant and let each locale in `notification-copy.catalog.ts` show it on the Bangkok clock; never write a time text or a "UTC" label in the sender. Build member date and time text from `BANGKOK_UTC_OFFSET_MS` and written-out month names, not `toLocaleString` with a time pattern or `timeZoneName`: ICU output differs between Node releases. Pass an OTP email the flow's own lifetime from the constant that sets the stored expiry.
@@ -419,6 +444,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5487
 
 ## money
+
+### 2026-11-07 — A write that copies the row back must guard every field it copies, not only the state it checked
+- Lesson: When a reviewed write spreads the row it read (`...stored`) into the lifecycle, its `onlyIfStoredMatches` must also pin what it copies back that decides money: the original status it restores and the amounts and currency (`releaseWriteGuard`, `claimAttachWriteGuard`). Add equality only for a value of the schema's type, because Mongoose casts the filter value and a legacy string amount would never match. Answer the loser by re-running the same row checks on the row as it is now.
+- Why: The open-hold guard covered status, reason and receipt only. A network rejection that landed during the click-proof read kept the row held and set its original to `rejected`; the stale copy wrote `approved` back and the order was payable again.
+- Source: card #5185 (PR #5746 review round 1, M1)
+
+### 2026-11-07 — A check made before a slow read is only a guess; put it in the write
+- Lesson: When a money write checks the row, then does a slow read (a shop read, a lookup), then writes through the conversion lifecycle, pass the check as `onlyIfStoredMatches` so it becomes a clause of the write (legacy update filter; task-v2 in-transaction read plus compare-and-set), and answer the loser from the row as it is now. Prove it with a real-Mongo probe that lines both calls up at the slow read (`release-quarantined-race.mongo.spec.ts`).
+- Why: The conversion table's Release read the click proof between its checks and its write, so two presses both released: two `released: true` answers and two audit rows on the legacy writer, and a `lifecycle_rejected` stamp on a released row on task-v2. A lock on one route misses the other routes that write the same row.
+- Source: card #5185 (#5740 review L4)
 
 ### 2026-11-06 — A new member refusal on a reward writer needs its row code and its key-refusal code
 - Lesson: When a reward credit gains a refusal (a coded 403 from `commitWalletAdjustment` or the single give), also map its code in `notGivenCodeOf` (list rows and later payouts), in `recordRefusedRow`, and in `rewardKeyRefusalCode`, with the contract codes (`ADMIN_V2_REWARD_NOT_GIVEN_CODES`, `..._SCHEDULE_NOT_GIVEN_CODES`, `..._KEY_REFUSAL_CODES`) and the admin's words in the same PR.
@@ -613,6 +648,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — Query by role one role string at a time in happy-dom
+- Lesson: Give Testing Library's `queryAllByRole` a role string, never a function (`(role) => set.has(role)`); loop over the roles you need. Pin any "finds nothing" accessibility check with a planted breach it must find.
+- Why: A function role becomes an invalid CSS selector inside Testing Library; happy-dom rejects it, and the agent-contract check's unnamed-control rule found nothing on 93 pages until a planted unnamed button showed it was blind.
+- Source: #5708 (S19, agent-contract sweep)
 
 ### 2026-11-07 — A second `jest.spyOn` on the same method is the first spy, calls and all
 - Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.

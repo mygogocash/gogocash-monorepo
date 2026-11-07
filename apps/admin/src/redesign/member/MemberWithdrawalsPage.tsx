@@ -115,7 +115,7 @@ const METHOD_COLUMNS: readonly DataTableColumn<PayoutMethodLine>[] = [
     width: "90px",
     cell: (row) =>
       row.isDefault ? (
-        <StatusPill label="✓ Default" tone="positive" />
+        <StatusPill label="Default" tone="positive" icon="check" />
       ) : (
         <Muted>—</Muted>
       ),

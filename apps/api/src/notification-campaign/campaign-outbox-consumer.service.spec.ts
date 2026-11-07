@@ -1,6 +1,8 @@
 import { Types } from 'mongoose';
 
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
+import { CampaignRecipientSchema } from './schemas/campaign-recipient.schema';
+import { EmailDeliveryError } from 'src/email/email-delivery-error';
 
 const CAMPAIGN_ID = new Types.ObjectId();
 
@@ -335,7 +337,45 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     expect(h.emailService.sendEmail.mock.calls[0][0]).toMatchObject({
       tags: { event: 'campaign', category: 'campaign' },
     });
+    // #5722 review round 1: the Resend key is derived from the (campaign,
+    // member) claim, so a replay of the same email within Resend's 24 hours
+    // is answered with the first result instead of a second email.
+    expect(h.emailService.sendEmail.mock.calls[0][0]).toMatchObject({
+      idempotencyKey: `campaign:${String(CAMPAIGN_ID)}:email:${String(user)}`,
+    });
+    // A sent email records no failure kind.
+    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
+      { campaign_id: CAMPAIGN_ID, user_id: user },
+      { $set: { dispatch_status: 'sent' } },
+    );
   });
+
+  it.each([
+    ['rate_limited', new EmailDeliveryError('rate_limited'), 'rate_limited'],
+    ['network', new EmailDeliveryError('network'), 'network'],
+    ['an unclassified throw', new Error('render broke'), 'internal'],
+  ])(
+    'given the campaign email fails with %s > then the recipient row records that email failure kind (#5722 review round 1)',
+    async (_label, failure, kind) => {
+      const user = new Types.ObjectId();
+      const h = harness({
+        users: [user],
+        optedIn: [user],
+        emailUsers: [{ id: user, email: 'member@example.com' }],
+        campaign: { channels: ['email'] },
+      });
+      h.emailService.sendEmail.mockRejectedValueOnce(failure);
+
+      await h.service.drainOne();
+
+      expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
+        { campaign_id: CAMPAIGN_ID, user_id: user },
+        { $set: { dispatch_status: 'skipped', email_error_kind: kind } },
+      );
+      // Declared, or Mongoose strips it from the `$set` before it is written.
+      expect(CampaignRecipientSchema.path('email_error_kind')).toBeDefined();
+    },
+  );
 
   it('still emails an email-only campaign when the push kill switch is off', async () => {
     delete process.env.PUSH_ENABLED;

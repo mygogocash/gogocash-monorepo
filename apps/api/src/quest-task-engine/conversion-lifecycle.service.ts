@@ -102,6 +102,21 @@ export type ConversionLifecycleOptions = {
    * `admin_activity_events` mirror is written inside the same transaction.
    */
   allowNonTransactionalAudit?: boolean;
+  /**
+   * #5185 (#5740 review L4): a filter the stored row must still match when
+   * the write lands, for a caller that checked the row before it asked for
+   * the write. It is part of the write itself: the legacy path adds it to
+   * its conditional update, and the task-v2 path reads it in the
+   * transaction, before any write, and adds it to its compare-and-set (a
+   * write that lands meanwhile conflicts, so the retry reads it again).
+   * When the row no longer matches, nothing is written, no audit or
+   * analytics runs, and the outcome is `precondition_failed`. Left out,
+   * the ingest is unchanged.
+   *
+   * The reviewed release passes "still an open hold", so of two releases
+   * of one row at once only one writes (`releaseQuarantinedAttribution`).
+   */
+  onlyIfStoredMatches?: Record<string, unknown>;
 };
 
 export type ConversionLifecycleOutcome = {
@@ -114,7 +129,10 @@ export type ConversionLifecycleOutcome = {
     | 'excluded_synthetic'
     /** #3107 — the notice would move a final row back to open (or, on the
      * legacy path, re-approve a rejected row without authority); not written. */
-    | 'ignored_regression';
+    | 'ignored_regression'
+    /** #5185 — the stored row no longer matched `onlyIfStoredMatches`; not
+     * written. */
+    | 'precondition_failed';
   event_type?: string;
   from_status?: string;
   to_status?: string;
@@ -436,6 +454,12 @@ export class QuestConversionLifecycleService {
       const existing = (await this.conversionModel.findOne(
         legacyCompatibleFilter,
       )) as unknown as Record<string, unknown> | null;
+      // #5185: a conditional caller checked a row that must still be there;
+      // it never inserts one.
+      const storedGuard = options.onlyIfStoredMatches;
+      if (storedGuard && !existing) {
+        return { outcome: 'precondition_failed' };
+      }
       if (
         existing &&
         (immutableAttributionConflict(existing, conversion) ||
@@ -517,16 +541,18 @@ export class QuestConversionLifecycleService {
           ...attributionBackfillFields,
           ...financialIdentityBackfillFields,
         ];
+        // #5185: the caller's guard is a clause of this one write, so two
+        // conditional writers cannot both match the row they checked.
+        const writeConditions = [
+          ...backfillFields.map((field) => ({
+            [field]: { $exists: false },
+          })),
+          ...(storedGuard ? [storedGuard] : []),
+        ];
         const updated = await this.conversionModel.findOneAndUpdate(
           {
             ...legacyCompatibleFilter,
-            ...(backfillFields.length > 0
-              ? {
-                  $and: backfillFields.map((field) => ({
-                    [field]: { $exists: false },
-                  })),
-                }
-              : {}),
+            ...(writeConditions.length > 0 ? { $and: writeConditions } : {}),
           },
           {
             $set: {
@@ -547,6 +573,20 @@ export class QuestConversionLifecycleService {
           },
           { upsert: false, returnDocument: 'after' },
         );
+        // #5185: the row moved on since the caller checked it (another
+        // writer won). Nothing was written; the backfill fence answers
+        // only when the guard still matches.
+        if (
+          !updated &&
+          storedGuard &&
+          (backfillFields.length === 0 ||
+            !(await this.conversionModel.findOne(
+              { ...legacyCompatibleFilter, $and: [storedGuard] },
+              { _id: 1 },
+            )))
+        ) {
+          return { outcome: 'precondition_failed' };
+        }
         if (!updated && backfillFields.length > 0) {
           return this.quarantineImmutableTimestamp(
             address,
@@ -1001,6 +1041,23 @@ export class QuestConversionLifecycleService {
       }
     }
     const highWater = number(existing?.lifecycle_transition_version);
+    // #5185: read in this transaction, before any write. A writer that
+    // changes the row after this read makes the write below conflict, and
+    // the retry reads the guard again.
+    const storedGuard = options.onlyIfStoredMatches;
+    if (
+      storedGuard &&
+      !(
+        existing &&
+        (await this.conversionModel.findOne(
+          { _id: existing._id, $and: [storedGuard] },
+          { _id: 1 },
+          { session },
+        ))
+      )
+    ) {
+      return { outcome: 'precondition_failed', high_water_version: highWater };
+    }
     const lifecycleInitialized = highWater > 0;
     const storedConversionAt = immutableConversionDate(
       existing?.datetime_conversion,
@@ -1188,18 +1245,22 @@ export class QuestConversionLifecycleService {
       lifecycle_payload_hash: hash,
     };
     const expectedFilter = existing
-      ? lifecycleInitialized
-        ? {
-            _id: existing._id,
-            lifecycle_transition_version: highWater,
-          }
-        : {
-            _id: existing._id,
-            $or: [
-              { lifecycle_transition_version: 0 },
-              { lifecycle_transition_version: { $exists: false } },
-            ],
-          }
+      ? {
+          ...(lifecycleInitialized
+            ? {
+                _id: existing._id,
+                lifecycle_transition_version: highWater,
+              }
+            : {
+                _id: existing._id,
+                $or: [
+                  { lifecycle_transition_version: 0 },
+                  { lifecycle_transition_version: { $exists: false } },
+                ],
+              }),
+          // #5185: the caller's guard is part of the compare-and-set too.
+          ...(storedGuard ? { $and: [storedGuard] } : {}),
+        }
       : address;
     const projected = await this.conversionModel.findOneAndUpdate(
       expectedFilter,
