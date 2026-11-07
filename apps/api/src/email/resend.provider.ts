@@ -23,10 +23,25 @@ export interface ResendLike {
         content: Buffer | string;
         contentType?: string;
       }>;
+      /** #5724 slice 3.1: event and category, echoed back on webhook events. */
+      tags?: Array<{ name: string; value: string }>;
     }) => Promise<{
       data: { id: string } | null;
       error: { message: string } | null;
     }>;
+  };
+  /**
+   * #5724 slice 3.1: the SDK's Standard Webhooks check for `POST
+   * /webhooks/resend`. Optional on purpose: the client built without
+   * RESEND_API_KEY has none, and the webhook then refuses with 503 (no key
+   * means nothing was sent, so there is nothing to record).
+   */
+  webhooks?: {
+    verify: (options: {
+      payload: string;
+      headers: { id: string; timestamp: string; signature: string };
+      webhookSecret: string;
+    }) => unknown;
   };
 }
 

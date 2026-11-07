@@ -1092,10 +1092,17 @@ describe('API route inventory', () => {
       //   length of the search, the All count and the members whose chats it
       //   matched (at most 50), never the words. Without a search it writes
       //   none. Not MCP-allowlisted.
-      total: 722,
-      controllers: 122,
-      paths: 626,
-      public: 97,
+      // 2026-11-07 (#5724 slice 3.1): ResendWebhookController (+1
+      //   controller) with POST /webhooks/resend (+1 path, +1 total, +1
+      //   public). No Nest guard, like the LINE and Messenger webhooks: the
+      //   service answers 503 unless RESEND_WEBHOOK_ENABLED is the literal 1
+      //   and the secret is set, then 401 unless resend.webhooks.verify
+      //   accepts the raw body and svix headers, before anything is read or
+      //   written. Stores delivery outcomes on the two email ledgers only.
+      total: 723,
+      controllers: 123,
+      paths: 627,
+      public: 98,
       authenticated: 149,
       role_gated: 463,
       partner_scoped: 1,
@@ -2345,6 +2352,12 @@ describe('API route inventory', () => {
     expect(
       findRoute(inventory, 'GET', '/webhooks/facebook-messenger'),
     ).toMatchObject({
+      classification: 'public',
+      guards: [],
+      roles: [],
+    });
+    // #5724 slice 3.1: signature-checked in the service, switch first.
+    expect(findRoute(inventory, 'POST', '/webhooks/resend')).toMatchObject({
       classification: 'public',
       guards: [],
       roles: [],

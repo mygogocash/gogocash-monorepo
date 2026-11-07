@@ -721,6 +721,7 @@ export class CampaignOutboxConsumerService {
         subject: rendered.subject,
         html,
         text: rendered.text,
+        tags: { event: 'campaign', category: 'campaign' },
       });
       return 'sent';
     } catch (error) {

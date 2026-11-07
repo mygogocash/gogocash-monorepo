@@ -1,6 +1,11 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 
+import {
+  EmailProviderOutcome,
+  EmailProviderOutcomeSchema,
+} from '../../email/email-provider-outcome.schema';
+
 export type OpsAlertDeliveryDocument = HydratedDocument<OpsAlertDelivery>;
 
 /**
@@ -49,6 +54,14 @@ export class OpsAlertDelivery {
   /** Number of subject records for batched alerts; absent for single-subject ones. */
   @Prop({ type: Number, required: false })
   batch_size?: number;
+
+  /**
+   * #5724 slice 3.1: what Resend said after the send, from `POST
+   * /webhooks/resend`. One message per alert, so a bounce from any one of
+   * its recipients marks the row.
+   */
+  @Prop({ type: EmailProviderOutcomeSchema, required: false })
+  provider_outcome?: EmailProviderOutcome;
 }
 
 export const OpsAlertDeliverySchema =

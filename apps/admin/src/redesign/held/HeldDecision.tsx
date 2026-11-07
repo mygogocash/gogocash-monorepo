@@ -17,6 +17,7 @@ import {
 } from "@/lib/api/moneyOperationsApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
+import Button from "../ui/Button";
 import { DetailPanelSection } from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
 import StateBlock from "../ui/StateBlock";
@@ -35,6 +36,7 @@ import {
   PICK_A_DECISION,
   REASON_CLEARED,
   sameKeepNote,
+  waitsForClickProofReread,
   type HeldDecisionKind,
   type UnknownDecision,
 } from "./heldModel";
@@ -155,6 +157,32 @@ export default function HeldDecision({
   const previewAgain = () => {
     void queryClient.resetQueries({ queryKey: previewKey(id), exact: true });
   };
+
+  /*
+   * #5185 (founder decision, 7 Nov 2026): Try again after the server could
+   * not read the click proof reads the preview again. The pressed button is
+   * gone while it loads, so once the answer lands focus goes to what it
+   * leaves to press: Release when it opened, Try again when the proof still
+   * could not be read, or Could not load's Try again. Focus the admin moved
+   * meanwhile stays where it is.
+   */
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const rereadPressed = useRef(false);
+  const reread = () => {
+    rereadPressed.current = true;
+    previewAgain();
+  };
+  useEffect(() => {
+    if (!rereadPressed.current || preview.isPending) return;
+    rereadPressed.current = false;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const root = bodyRef.current;
+    const target =
+      root?.querySelector<HTMLElement>("[data-reread-focus]:not(:disabled)") ??
+      root?.querySelector<HTMLElement>("button:not(:disabled)");
+    target?.focus();
+  }, [preview.isPending, preview.dataUpdatedAt, preview.errorUpdatedAt]);
 
   /**
    * No clear answer: keep the request for the retry and say it may have been
@@ -321,6 +349,7 @@ export default function HeldDecision({
         locked={unanswered !== null}
         resetKey={`${id}:${round}:${preview.data.preview_token ?? "none"}`}
         onSubmit={submit}
+        onReread={reread}
       />
     );
   }
@@ -337,7 +366,9 @@ export default function HeldDecision({
           {problem}
         </p>
       ) : null}
-      {body}
+      <div ref={bodyRef} className="contents">
+        {body}
+      </div>
     </DetailPanelSection>
   );
 }
@@ -357,6 +388,7 @@ function DecisionForm({
   locked,
   resetKey,
   onSubmit,
+  onReread,
 }: {
   id: string;
   groupId: string;
@@ -375,6 +407,8 @@ function DecisionForm({
   locked: boolean;
   resetKey: string;
   onSubmit: (choice: HeldDecisionKind, token: string | null) => void;
+  /** Reads the preview again (#5185): offered while the click proof could not be read. */
+  onReread: () => void;
 }) {
   const open = options.some((option) => !option.disabled);
   // #5218 round 3: the chosen card is Update note on a kept row.
@@ -402,6 +436,8 @@ function DecisionForm({
                 name={`held-decision-${id}`}
                 aria-label={option.label}
                 aria-describedby={helpId}
+                // #5185: where focus lands when a re-read opens Release.
+                data-reread-focus={option.key === "release" ? "" : undefined}
                 checked={on}
                 disabled={option.disabled || busy || locked}
                 onChange={() => onPick(option.key)}
@@ -419,6 +455,22 @@ function DecisionForm({
           );
         })}
       </fieldset>
+      {waitsForClickProofReread(summary) ? (
+        // #5185 (founder decision, 7 Nov 2026): Release stays off until a
+        // re-read works; the Release card above says why, in the words this
+        // button is described by.
+        <div>
+          <Button
+            variant="secondary"
+            data-reread-focus=""
+            aria-describedby={`${groupId}-release`}
+            disabled={busy || locked}
+            onClick={onReread}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
       {choice ? (
         <>
           <FormField
