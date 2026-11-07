@@ -95,9 +95,12 @@ const TRACKING_COLUMNS: readonly DataTableColumn<TrackingLine>[] = [
     header: "Tracking link",
     width: "minmax(0, 1.6fr)",
     cell: (row) => (
+      // The table cuts a long link to one line (its title has the rest). A
+      // phone has no hover, so on a card (below 768px) it wraps instead
+      // (#5707 S12).
       <span
         title={row.link}
-        className="font-ggc-mono text-ggc-id-body text-ggc-ink block min-w-0 truncate"
+        className="font-ggc-mono text-ggc-id-body text-ggc-ink block min-w-0 truncate max-md:[overflow-wrap:anywhere] max-md:whitespace-normal"
       >
         {row.link}
       </span>
@@ -244,7 +247,12 @@ export default function MemberLoginPage({
         rowKey={(row) => row.id}
         minWidth={720}
         stacked={{
-          title: (row) => `Sign-in ${row.date} ${row.time}`.trim(),
+          // What, when and from where: two sign-ins in one minute still read
+          // apart (#5707 S12).
+          title: (row) =>
+            [row.action, "at", row.date, row.time, "from", row.ip]
+              .filter(Boolean)
+              .join(" "),
           facts: ["when", "action", "ip", "app"],
         }}
         pager={{
@@ -284,8 +292,18 @@ export default function MemberLoginPage({
         rowKey={(row) => row.id}
         minWidth={880}
         stacked={{
+          // With the minute it was made, so two links for one shop on one
+          // day read apart; a link with no shop leaves no double space.
           title: (row) =>
-            `Tracking link ${row.source} ${row.shop} ${row.created.date}`.trim(),
+            [
+              "Tracking link",
+              row.source,
+              row.shop,
+              row.created.date,
+              row.created.time,
+            ]
+              .filter(Boolean)
+              .join(" "),
           facts: ["source", "clicks", "link", "created"],
         }}
         pager={{

@@ -234,7 +234,16 @@ export default function MemberBenefitsPage({
               rowKey={(row) => row.id}
               minWidth={640}
               stacked={{
-                title: (row) => `Billing ${row.date} ${row.benefit}`,
+                // A purchase and its refund on one day differ by amount and
+                // status (#5707 S12).
+                title: (row) =>
+                  [
+                    "Billing",
+                    row.date,
+                    row.benefit,
+                    row.amount,
+                    row.status,
+                  ].join(" "),
                 status: "status",
                 facts: ["date", "benefit", "amount", "method"],
               }}

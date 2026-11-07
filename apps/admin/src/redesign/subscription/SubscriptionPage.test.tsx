@@ -107,6 +107,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 
 import SubscriptionPage from "./SubscriptionPage";
 
@@ -1865,7 +1866,7 @@ describe("SubscriptionPage below 768px (#5707 S12)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("draws one card per subscription with plan, date, status and View, and no table", async () => {
+  it("draws one card per subscription with the status in its head, the plan, date and member ID, and View in its action group", async () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
 
@@ -1875,20 +1876,18 @@ describe("SubscriptionPage below 768px (#5707 S12)", () => {
       FIXTURE_SUBSCRIPTIONS.length,
     );
 
-    const card = within(list)
-      .getByRole("heading", { name: "Subscription of nattaya.s" })
-      .closest("li") as HTMLElement;
-    expect(within(card).getByText("Yearly plan")).toBeTruthy();
-    expect(within(card).getByText("02/03/2026")).toBeTruthy();
-    expect(within(card).getByText("Active")).toBeTruthy();
-    expect(within(card).getByText("Not available")).toBeTruthy();
-    // View is the card's primary action, in its action group.
+    const card = stackedCard(list, "Subscription of nattaya.s");
+    expect(card.status().textContent).toBe("Active");
+    expect(card.fact("plan").textContent).toBe("Yearly plan");
+    expect(card.fact("started").textContent).toContain("02/03/2026");
+    const nattaya = FIXTURE_SUBSCRIPTIONS.find(
+      (row) => row.userName === "nattaya.s",
+    );
+    expect(card.fact("member").textContent).toContain(nattaya?.userId ?? "?");
+    // Renewal ("Not available" on every row) is under More details only.
+    expect(() => card.fact("renewal")).toThrow();
     expect(
-      within(
-        within(card).getByRole("group", {
-          name: "Actions for Subscription of nattaya.s",
-        }),
-      ).getByRole("button", { name: "View nattaya.s" }),
+      within(card.actions()).getByRole("button", { name: "View nattaya.s" }),
     ).toBeTruthy();
   });
 
@@ -1896,8 +1895,11 @@ describe("SubscriptionPage below 768px (#5707 S12)", () => {
     stubViewportWidth(PHONE_WIDTH);
     const user = userEvent.setup();
     renderPage();
+    const list = await screen.findByRole("list", { name: "Subscriptions" });
     await user.click(
-      await screen.findByRole("button", { name: "View nattaya.s" }),
+      within(
+        stackedCard(list, "Subscription of nattaya.s").actions(),
+      ).getByRole("button", { name: "View nattaya.s" }),
     );
     expect(screen.getByRole("dialog", { name: "nattaya.s" })).toBeTruthy();
   });

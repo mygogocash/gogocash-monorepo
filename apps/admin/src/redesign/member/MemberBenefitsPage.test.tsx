@@ -19,6 +19,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 import { contrastRatio, drawnColour } from "@/redesign/testing/themeColours";
 
 const api = vi.hoisted(() => ({
@@ -752,20 +753,20 @@ describe("MemberBenefitsPage below 768px (#5707 S12)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("audit > a card per override with the change, reason and admin, and no table", async () => {
+  it("audit > a card per override headed by the change and when, with the reason and admin, and no table", async () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
     const list = await screen.findByRole("list", { name: "Audit" });
     expect(screen.queryByRole("table", { name: "Audit" })).toBeNull();
-    const items = within(list).getAllByRole("listitem");
-    expect(items).toHaveLength(1);
-    expect(items[0]!.textContent).toContain("690 → 700");
-    expect(items[0]!.textContent).toContain("Goodwill");
-    expect(items[0]!.textContent).toContain("nok.s · Approver");
-    expect(items[0]!.textContent).toContain("admin-7");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    const card = stackedCard(list, "Override 690 → 700, 02/08/2026 14:10");
+    expect(card.fact("change").textContent).toBe("690 → 700");
+    expect(card.fact("reason").textContent).toBe("Goodwill");
+    expect(card.fact("by").textContent).toContain("nok.s · Approver");
+    expect(card.fact("by").textContent).toContain("admin-7");
   });
 
-  it("billing history > a card per payment with its amount, and no table", async () => {
+  it("billing history > a purchase and its refund on one day get two titles, each with its status in the head", async () => {
     stubViewportWidth(PHONE_WIDTH);
     http.get.mockResolvedValue(
       billingBody([
@@ -777,8 +778,18 @@ describe("MemberBenefitsPage below 768px (#5707 S12)", () => {
     const list = await screen.findByRole("list", { name: "Billing history" });
     expect(screen.queryByRole("table", { name: "Billing history" })).toBeNull();
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(list).getByText("49.00 THB")).toBeTruthy();
-    expect(within(list).getByText("-49.00 THB")).toBeTruthy();
+    const bought = stackedCard(
+      list,
+      "Billing 15/10/2026 gogopass_plus_monthly 49.00 THB Renewal",
+    );
+    const refunded = stackedCard(
+      list,
+      "Billing 15/10/2026 gogopass_plus_monthly -49.00 THB Renewal",
+    );
+    expect(bought.card).not.toBe(refunded.card);
+    expect(bought.status().textContent).toBe("Renewal");
+    expect(bought.fact("amount").textContent).toBe("49.00 THB");
+    expect(refunded.fact("amount").textContent).toBe("-49.00 THB");
   });
 
   it("keeps the audit table from 768px", async () => {

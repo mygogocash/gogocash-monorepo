@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import toast from "react-hot-toast";
 
 import { usePermissions } from "@/hooks/usePermissions";
@@ -90,7 +90,12 @@ function historyColumns(
       width: "90px",
       cell: (row) =>
         canWrite && row.canUndo ? (
-          <Button variant="secondary" size="sm" onClick={() => onUndo(row)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-repair-undo={row.id}
+            onClick={() => onUndo(row)}
+          >
             Undo
           </Button>
         ) : null,
@@ -155,6 +160,16 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
   } | null>(null);
   const [undoing, setUndoing] = useState<RepairLine | null>(null);
   const [undoReason, setUndoReason] = useState("");
+  // The reason form opens under the whole list, a screen away from a card's
+  // Undo on a phone (#5707 S12): focus goes to its field, back to that Undo
+  // on Cancel, and to the history's heading once the undo lands and the
+  // Undo is gone.
+  const undoReasonRef = useRef<HTMLInputElement>(null);
+  const historyHeadingRef = useRef<HTMLHeadingElement>(null);
+  const undoingId = undoing?.id ?? null;
+  useEffect(() => {
+    if (undoingId !== null) undoReasonRef.current?.focus();
+  }, [undoingId]);
 
   const historyQ = useQuery({
     queryKey: ["admin", "ref", "repairs", userId],
@@ -195,6 +210,7 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
       );
       setUndoing(null);
       setUndoReason("");
+      historyHeadingRef.current?.focus();
       void queryClient.invalidateQueries({ queryKey: ["admin", "ref"] });
     },
   });
@@ -290,6 +306,7 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
       </DrillBlock>
       <DrillBlock
         title="Repair history"
+        titleRef={historyHeadingRef}
         chip={`${history.length} ${history.length === 1 ? "repair" : "repairs"}`}
       >
         {historyQ.isError ? (
@@ -311,7 +328,12 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
             rowKey={(row) => row.id}
             minWidth={780}
             stacked={{
-              title: (row) => `Repair ${row.date} ${row.time}`.trim(),
+              // The change and when: two repairs in one minute still read
+              // apart (#5707 S12).
+              title: (row) =>
+                [`Repair ${row.change},`, row.date, row.time]
+                  .filter(Boolean)
+                  .join(" "),
               status: "status",
               facts: ["date", "change", "reason", "by"],
               action: "action",
@@ -336,6 +358,7 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
                 Undo reason (required)
               </label>
               <input
+                ref={undoReasonRef}
                 id={undoReasonId}
                 type="text"
                 placeholder={`Why the repair of ${undoing.date} (${undoing.change}) is taken back`}
@@ -349,7 +372,16 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
                 type="button"
                 variant="secondary"
                 size="md"
-                onClick={() => setUndoing(null)}
+                onClick={() => {
+                  // Back to the Undo that opened the form, in the table or
+                  // on the card, whichever is drawn now.
+                  const opener = document.querySelector<HTMLElement>(
+                    `[data-repair-undo="${CSS.escape(undoing.id)}"]`,
+                  );
+                  setUndoing(null);
+                  if (opener) opener.focus();
+                  else historyHeadingRef.current?.focus();
+                }}
               >
                 Cancel
               </Button>

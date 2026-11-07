@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -18,6 +19,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 
 const api = vi.hoisted(() => ({
   getMissingOrders: vi.fn(),
@@ -249,7 +251,7 @@ describe("MemberWalletPage below 768px (#5707 S12)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("claims > the card keeps Submit to partner and Open", async () => {
+  it("claims > Submit to partner and Open sit in each card's action group, with the status in its head", async () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
     const list = await screen.findByRole("list", {
@@ -259,25 +261,98 @@ describe("MemberWalletPage below 768px (#5707 S12)", () => {
       screen.queryByRole("table", { name: "Missing conversion claims" }),
     ).toBeNull();
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    const fresh = stackedCard(
+      list,
+      "Claim Shopee order 2410-77310 · bought 08/10/2026",
+    );
+    expect(fresh.status().textContent).toContain("New");
     fireEvent.click(
-      within(list).getByRole("button", { name: "Submit to partner" }),
+      within(fresh.actions()).getByRole("button", {
+        name: "Submit to partner",
+      }),
     );
     await waitFor(() =>
       expect(api.putMissingOrderSubmit).toHaveBeenCalledWith("c1"),
     );
+    const sent = stackedCard(
+      list,
+      "Claim Central Online order CO-7712045 · bought 29/09/2026",
+    );
+    expect(sent.status().textContent).toContain("Waiting for the partner");
     expect(
-      within(list).getByRole("link", { name: "Open" }).getAttribute("href"),
+      within(sent.actions())
+        .getByRole("link", { name: "Open" })
+        .getAttribute("href"),
     ).toBe("/missing-orders?claim=c2");
-    expect(within(list).getByText("Waiting for the partner")).toBeTruthy();
   });
 
-  it("all conversions > a card per conversion, filtered by Status as the table is", async () => {
+  it("claims > a Submit still running when the window crosses 768px stays off on the card, so no second PUT goes out", async () => {
+    const viewport = stubViewportWidth(1024);
+    api.putMissingOrderSubmit.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    const table = await screen.findByRole("table", {
+      name: "Missing conversion claims",
+    });
+    fireEvent.click(
+      within(table).getByRole("button", { name: "Submit to partner" }),
+    );
+    await waitFor(() =>
+      expect(api.putMissingOrderSubmit).toHaveBeenCalledTimes(1),
+    );
+    act(() => viewport.resize(PHONE_WIDTH));
+    const list = await screen.findByRole("list", {
+      name: "Missing conversion claims",
+    });
+    const submit = within(
+      stackedCard(
+        list,
+        "Claim Shopee order 2410-77310 · bought 08/10/2026",
+      ).actions(),
+    ).getByRole("button", { name: "Submit to partner" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(submit);
+    expect(api.putMissingOrderSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("claims > after the 200, Submit stays off until the claims re-read lands, so it cannot be pressed again in between", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", {
+      name: "Missing conversion claims",
+    });
+    const reads = api.getMissingOrders.mock.calls.length;
+    // The re-read after the submit never answers.
+    api.getMissingOrders.mockReturnValue(new Promise(() => {}));
+    const submit = within(
+      stackedCard(
+        list,
+        "Claim Shopee order 2410-77310 · bought 08/10/2026",
+      ).actions(),
+    ).getByRole("button", { name: "Submit to partner" }) as HTMLButtonElement;
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(api.getMissingOrders.mock.calls.length).toBeGreaterThan(reads),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(api.putMissingOrderSubmit).toHaveBeenCalledTimes(1);
+    expect(submit.disabled).toBe(true);
+  });
+
+  it("all conversions > a card per conversion with its status in the head, filtered by Status as the table is", async () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
     const list = await screen.findByRole("list", { name: "All conversions" });
     expect(screen.queryByRole("table", { name: "All conversions" })).toBeNull();
     await waitFor(() => expect(list.textContent).toContain("48577"));
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(
+      stackedCard(list, "Conversion 1 Shopee").status().textContent,
+    ).toContain("Approved");
+    expect(
+      stackedCard(list, "Conversion 2 Lazada").status().textContent,
+    ).toContain("Pending");
     fireEvent.change(
       within(
         screen.getByRole("search", { name: "Search all conversions" }),
@@ -288,13 +363,18 @@ describe("MemberWalletPage below 768px (#5707 S12)", () => {
     expect(list.textContent).toContain("48512");
   });
 
-  it("freeze log > a card per change with who made it", async () => {
+  it("freeze log > a card per change headed by what happened, when and who, with the change in its head", async () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
     const list = await screen.findByRole("list", { name: "Freeze log" });
     expect(screen.queryByRole("table", { name: "Freeze log" })).toBeNull();
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
-    expect(within(list).getByText("ploy.k · Approver")).toBeTruthy();
+    const card = stackedCard(
+      list,
+      "Unfrozen 13/08/2026 09:02 by ploy.k · Approver",
+    );
+    expect(card.status().textContent).toBe("Unfrozen");
+    expect(card.fact("by").textContent).toBe("ploy.k · Approver");
   });
 
   it("keeps the tables from 768px", async () => {

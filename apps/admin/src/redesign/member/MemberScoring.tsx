@@ -457,7 +457,12 @@ export default function MemberScoring({ userId }: { userId: string }) {
             rowKey={(row) => row.id}
             minWidth={640}
             stacked={{
-              title: (row) => `Override ${row.date} ${row.time}`.trim(),
+              // The change and when: two overrides in one minute still read
+              // apart (#5707 S12).
+              title: (row) =>
+                [`Override ${row.change},`, row.date, row.time]
+                  .filter(Boolean)
+                  .join(" "),
               facts: ["date", "change", "reason", "by"],
             }}
           />

@@ -300,13 +300,8 @@ function GoGoPassLive() {
                 rows={[]}
                 rowKey={(row) => row.userId}
                 minWidth={900}
-                stacked={{
-                  title: (row) =>
-                    `GoGoPass member ${gogopassMemberName(row) ?? row.userId}`,
-                  status: "status",
-                  facts: ["joined", "store", "withdrawals"],
-                  action: "view",
-                }}
+                // No `stacked`: this greyed table has no rows, and its column
+                // heads are what shows what will appear, at 390 too (#5707).
               />
             </div>
           </StateBlock>

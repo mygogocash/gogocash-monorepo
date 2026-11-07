@@ -69,6 +69,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 import { ROLES_QUERY_KEY } from "@/hooks/useRoles";
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { PERMISSION_CATALOG } from "@/lib/rbac";
@@ -1714,48 +1715,42 @@ describe("RolesPage below 768px (#5707 S12)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("draws one card per role with the same data and actions, and no table", async () => {
+  it("draws one card per role, an h2 under the page's h1, with Edit in its action group, and no table", async () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
 
     const list = await screen.findByRole("list", { name: "Roles" });
     expect(screen.queryByRole("table")).toBeNull();
-    const items = within(list).getAllByRole("listitem");
-    expect(items).toHaveLength(ROLES.length);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(ROLES.length);
 
-    const night = within(list).getByRole("heading", {
-      name: "Role Night shift",
-    });
-    const card = night.closest("li");
-    if (!(card instanceof HTMLElement)) throw new Error("No card");
-    expect(card.textContent).toContain("Answers members after hours.");
-    expect(card.textContent).toContain("3 actions");
-    expect(card.textContent).toContain("No admins");
+    const night = stackedCard(list, "Role Night shift");
+    expect(night.heading.tagName).toBe("H2");
+    expect(night.fact("role").textContent).toContain(
+      "Answers members after hours.",
+    );
+    expect(night.fact("actions").textContent).toBe("3 actions");
+    expect(night.fact("admins").textContent).toBe("No admins");
     expect(
-      within(
-        within(card).getByRole("group", {
-          name: "Actions for Role Night shift",
-        }),
-      ).getByRole("button", { name: "Edit Night shift" }),
+      within(night.actions()).getByRole("button", { name: "Edit Night shift" }),
     ).toBeTruthy();
     // A built-in role keeps its pill and offers no Edit.
-    const superCard = within(list)
-      .getByRole("heading", { name: "Role Super Admin" })
-      .closest("li") as HTMLElement;
-    expect(within(superCard).getByText("Built in")).toBeTruthy();
-    expect(within(superCard).queryByRole("button", { name: /^Edit/ })).toBe(
-      null,
-    );
+    const superCard = stackedCard(list, "Role Super Admin");
+    expect(within(superCard.actions()).getByText("Built in")).toBeTruthy();
+    expect(
+      within(superCard.card).queryByRole("button", { name: /^Edit/ }),
+    ).toBeNull();
   });
 
-  it("opens the role's panel from the card, as the table row does", async () => {
+  it("opens the role's panel from the card's role name, a 44px target on a phone", async () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
     const user = userEvent.setup();
     const list = await screen.findByRole("list", { name: "Roles" });
-    await user.click(
-      within(list).getByRole("button", { name: "Content lead" }),
-    );
+    const name = within(
+      stackedCard(list, "Role Content lead").fact("role"),
+    ).getByRole("button", { name: "Content lead" });
+    expect(name.className.split(" ")).toContain("max-md:min-h-11");
+    await user.click(name);
     expect(
       await screen.findByRole("dialog", { name: "Content lead" }),
     ).toBeTruthy();

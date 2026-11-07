@@ -18,6 +18,9 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
+
+import { formatDateTimeParts } from "../format";
 
 import MemberLoginPage from "./MemberLoginPage";
 import { memberLinks } from "./memberLinks";
@@ -494,22 +497,65 @@ describe("MemberLoginPage below 768px (#5707 S12)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("user log > a card per sign-in with the action, IP and app, and no table", async () => {
+  const LINK = {
+    id: "t1",
+    userId: "u1",
+    email: "s@example.com",
+    source: "involve_xtra_click",
+    offerId: 7,
+    offerName: "Lazada",
+    deeplink: "https://invl.me/cl000002",
+    clicks: 2,
+    lastClickAt: "2026-10-09T12:44:00.000Z",
+    createDate: "2026-10-09T12:40:00.000Z",
+    updateDate: "2026-10-09T12:44:00.000Z",
+  };
+
+  /** "Tracking link <source> [shop] <date> <time>", in the viewer's zone. */
+  const linkTitle = (shop: string, createDate: string) => {
+    const when = formatDateTimeParts(createDate);
+    return ["Tracking link Involve Xtra (tap)", shop, when.date, when.time]
+      .filter(Boolean)
+      .join(" ");
+  };
+
+  it("user log > a card per sign-in headed by what, when (Bangkok) and from where, with the IP and app", async () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
     const list = await screen.findByRole("list", { name: "User log" });
     expect(screen.queryByRole("table", { name: "User log" })).toBeNull();
-    const items = within(list).getAllByRole("listitem");
-    expect(items).toHaveLength(3);
-    expect(items[0]!.textContent).toContain("Sign in · LINE");
-    expect(items[0]!.textContent).toContain("203.0.113.24");
-    expect(items[0]!.textContent).toContain("iOS · 3.12.0");
-    expect(items[1]!.textContent).toContain("198.51.100.7");
-    expect(within(items[1]!).getByText("Unverified")).toBeTruthy();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+    const line = stackedCard(
+      list,
+      "Sign in · LINE at 28/10/2026 09:15 from 203.0.113.24",
+    );
+    expect(line.fact("ip").textContent).toBe("203.0.113.24");
+    expect(line.fact("app").textContent).toBe("iOS · 3.12.0");
+    const web = stackedCard(
+      list,
+      "Sign in · Firebase at 28/10/2026 00:05 from 198.51.100.7",
+    );
+    expect(within(web.fact("ip")).getByText("Unverified")).toBeTruthy();
   });
 
-  it("tracking > a card per link with its source, clicks and link, and no table", async () => {
+  it("tracking > two links for one shop on one day and a link with no shop each get their own title", async () => {
     stubViewportWidth(PHONE_WIDTH);
+    h.getTrackingLinks.mockResolvedValue({
+      data: [
+        LINK,
+        { ...LINK, id: "t2", createDate: "2026-10-09T12:52:00.000Z" },
+        {
+          ...LINK,
+          id: "t3",
+          offerName: "  ",
+          createDate: "2026-10-09T13:05:00.000Z",
+        },
+      ],
+      page: 1,
+      limit: 5,
+      total: 3,
+      totalPages: 1,
+    });
     renderPage();
     const list = await screen.findByRole("list", {
       name: "Tracking links from offers, shops & brands",
@@ -519,8 +565,35 @@ describe("MemberLoginPage below 768px (#5707 S12)", () => {
         name: "Tracking links from offers, shops & brands",
       }),
     ).toBeNull();
-    expect(list.textContent).toContain("Involve Xtra (tap)");
-    expect(list.textContent).toContain("Lazada");
+    const first = stackedCard(list, linkTitle("Lazada", LINK.createDate));
+    const second = stackedCard(
+      list,
+      linkTitle("Lazada", "2026-10-09T12:52:00.000Z"),
+    );
+    expect(first.card).not.toBe(second.card);
+    expect(
+      stackedCard(list, linkTitle("", "2026-10-09T13:05:00.000Z")).heading
+        .textContent,
+    ).not.toContain("  ");
+    expect(first.fact("source").textContent).toContain("Involve Xtra (tap)");
+  });
+
+  it("tracking > the card's link wraps to show all of it, as a phone has no hover for its title", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", {
+      name: "Tracking links from offers, shops & brands",
+    });
+    const link = stackedCard(list, linkTitle("Lazada", LINK.createDate))
+      .fact("link")
+      .querySelector("span") as HTMLElement;
+    expect(link.textContent).toBe("https://invl.me/cl000002");
+    expect(link.className.split(" ")).toEqual(
+      expect.arrayContaining([
+        "max-md:whitespace-normal",
+        "max-md:[overflow-wrap:anywhere]",
+      ]),
+    );
   });
 
   it("keeps the tables from 768px", async () => {

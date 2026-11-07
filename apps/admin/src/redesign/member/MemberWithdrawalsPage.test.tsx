@@ -17,6 +17,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 
 const h = vi.hoisted(() => ({ fetcherPost: vi.fn() }));
 
@@ -200,21 +201,24 @@ describe("MemberWithdrawalsPage below 768px (#5707 S12)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("payout methods > a card per account with both names and Default, and no table", async () => {
+  it("payout methods > a card per account with both names, and Default in its head", async () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
     const list = await screen.findByRole("list", { name: "Payout methods" });
     expect(screen.queryByRole("table", { name: "Payout methods" })).toBeNull();
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
-    expect(within(list).getByText("Kasikorn Bank")).toBeTruthy();
-    expect(within(list).getByText("สมชาย ใจดี")).toBeTruthy();
-    expect(within(list).getByText("✓ Default")).toBeTruthy();
+    const card = stackedCard(list, "Payout method 1");
+    expect(card.status().textContent).toBe("✓ Default");
+    expect(card.fact("bank").textContent).toContain("Kasikorn Bank");
+    expect(card.fact("name").textContent).toContain("สมชาย ใจดี");
     expect(
-      within(list).getByRole("button", { name: "Copy account number" }),
+      within(card.fact("number")).getByRole("button", {
+        name: "Copy account number",
+      }),
     ).toBeTruthy();
   });
 
-  it("requests > the card keeps Update, which opens the review panel", async () => {
+  it("requests > each card has its status in the head and Update in its action group, which opens the review panel", async () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
     const list = await screen.findByRole("list", {
@@ -224,14 +228,17 @@ describe("MemberWithdrawalsPage below 768px (#5707 S12)", () => {
       screen.queryByRole("table", { name: "Withdrawal requests" }),
     ).toBeNull();
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(list).getByText("GGC + MCB")).toBeTruthy();
-    expect(within(list).getByText("2,300.00 THB")).toBeTruthy();
-    expect(within(list).getByText("2,280.00 THB")).toBeTruthy();
-    const [first] = within(list).getAllByRole("listitem");
-    const actions = within(first!).getByRole("group", {
-      name: /^Actions for Withdrawal request /,
-    });
-    fireEvent.click(within(actions).getByRole("button", { name: "Update" }));
+    const first = stackedCard(list, "Withdrawal request 1");
+    expect(first.status().textContent).toContain("Pending");
+    expect(first.fact("wallet").textContent).toBe("GGC + MCB");
+    expect(first.fact("requested").textContent).toBe("2,300.00 THB");
+    expect(first.fact("net").textContent).toBe("2,280.00 THB");
+    expect(
+      stackedCard(list, "Withdrawal request 2").status().textContent,
+    ).toContain("Approved");
+    fireEvent.click(
+      within(first.actions()).getByRole("button", { name: "Update" }),
+    );
     expect(
       screen.getByRole("dialog", { name: "Review withdrawal" }),
     ).toBeTruthy();

@@ -68,6 +68,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 
 const PLUS_ID = "64f2a1c9e3b07d5a1c2e9f99";
 const MAX_ID = "64f2a1c9e3b07d5a1c2e9f98";
@@ -1970,45 +1971,72 @@ describe("Membership below 768px (#5707 S12)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("draws a card per tier and a card per member, with the same actions, and no table", async () => {
+  it("draws a card per tier, On or Off on its face, with Edit and Delete in its action group, and no table", async () => {
     stubViewportWidth(PHONE_WIDTH);
+    routes.tiers = ok([TIERS[0], { ...TIERS[1], is_active: false }]);
     renderPage();
 
     const tiers = await screen.findByRole("list", { name: "Tiers" });
+    expect(screen.queryByRole("table", { name: "Tiers" })).toBeNull();
+    expect(within(tiers).getAllByRole("listitem")).toHaveLength(TIERS.length);
+
+    const plus = stackedCard(tiers, "Tier GoGoPass Plus");
+    expect(within(plus.fact("tier")).getByText("On")).toBeTruthy();
+    expect(plus.fact("month").textContent).toBe("49.00 THB a month");
+    expect(plus.fact("cashback").textContent).toBe("+20%");
+    expect(
+      within(plus.actions()).getByRole("button", {
+        name: "Edit GoGoPass Plus",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(plus.actions()).getByRole("button", {
+        name: "Delete GoGoPass Plus",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(stackedCard(tiers, "Tier GoGoPass Max").fact("tier")).getByText(
+        "Off",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("draws a card per member with the status in its head and View in its action group", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
     const members = await screen.findByRole("list", {
       name: "Members on a paid tier",
     });
-    expect(screen.queryByRole("table")).toBeNull();
-    expect(within(tiers).getAllByRole("listitem")).toHaveLength(TIERS.length);
+    expect(
+      screen.queryByRole("table", { name: "Members on a paid tier" }),
+    ).toBeNull();
     expect(within(members).getAllByRole("listitem")).toHaveLength(2);
 
-    const plus = within(tiers)
-      .getByRole("heading", { name: "Tier GoGoPass Plus" })
-      .closest("li") as HTMLElement;
-    expect(within(plus).getByText("49.00 THB a month")).toBeTruthy();
-    expect(within(plus).getByText("+20%")).toBeTruthy();
-    const plusActions = within(plus).getByRole("group", {
-      name: "Actions for Tier GoGoPass Plus",
-    });
+    const somchai = stackedCard(members, "Membership of somchai.j");
+    expect(somchai.status().textContent).toBe("Active");
+    expect(somchai.fact("tier").textContent).toContain("GoGoPass Plus");
     expect(
-      within(plusActions).getByRole("button", { name: "Edit GoGoPass Plus" }),
+      within(somchai.actions()).getByRole("button", { name: "View somchai.j" }),
     ).toBeTruthy();
     expect(
-      within(plusActions).getByRole("button", { name: "Delete GoGoPass Plus" }),
-    ).toBeTruthy();
+      stackedCard(members, "Membership of ploy.k").status().textContent,
+    ).toBe("Cancelled");
+  });
 
-    const somchai = within(members)
-      .getByRole("heading", { name: "Membership of somchai.j" })
-      .closest("li") as HTMLElement;
-    expect(within(somchai).getByText("Active")).toBeTruthy();
-    expect(within(somchai).getByText("GoGoPass Plus")).toBeTruthy();
+  it("heads a membership whose account is gone by its place in the list, with no View", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    routes.members = ok(
+      membersPage([apiMember(), apiMember({ _id: "m-gone-1", user_id: null })]),
+    );
+    renderPage();
+    const members = await screen.findByRole("list", {
+      name: "Members on a paid tier",
+    });
+    const gone = stackedCard(members, "Membership 2 (account removed)");
+    expect(gone.status().textContent).toBe("Active");
     expect(
-      within(
-        within(somchai).getByRole("group", {
-          name: "Actions for Membership of somchai.j",
-        }),
-      ).getByRole("button", { name: "View somchai.j" }),
-    ).toBeTruthy();
+      within(gone.card).queryByRole("button", { name: /^View/ }),
+    ).toBeNull();
   });
 
   it("gives a viewer no tier actions on the cards, as on the table", async () => {
@@ -2020,14 +2048,22 @@ describe("Membership below 768px (#5707 S12)", () => {
     const tiers = await screen.findByRole("list", { name: "Tiers" });
     expect(within(tiers).getAllByRole("listitem")).toHaveLength(TIERS.length);
     expect(within(tiers).queryByRole("button")).toBeNull();
+    expect(
+      within(tiers).queryByRole("group", { name: /^Actions for / }),
+    ).toBeNull();
   });
 
   it("opens the member's panel from the card's View", async () => {
     stubViewportWidth(PHONE_WIDTH);
     const user = userEvent.setup();
     renderPage();
+    const members = await screen.findByRole("list", {
+      name: "Members on a paid tier",
+    });
     await user.click(
-      await screen.findByRole("button", { name: "View somchai.j" }),
+      within(
+        stackedCard(members, "Membership of somchai.j").actions(),
+      ).getByRole("button", { name: "View somchai.j" }),
     );
     expect(screen.getByRole("dialog", { name: "somchai.j" })).toBeTruthy();
   });

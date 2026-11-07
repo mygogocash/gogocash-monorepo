@@ -201,6 +201,8 @@ export default function MemberReferralReceipt({
             stacked={{
               title: (line) =>
                 `Conversion ${line.conversion_id || "with no ID"}`,
+              // Under the receipt's h3 (the inviter and the friend).
+              headingLevel: 4,
               status: "status",
               facts: ["received", "percent", "bonus", "paid"],
             }}

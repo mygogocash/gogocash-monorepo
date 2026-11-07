@@ -12,6 +12,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
@@ -191,15 +192,15 @@ describe("MemberProfilePage below 768px (#5707 S12)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("balances > a card per balance with its amount and date, and no table", () => {
+  it("balances > a card per balance headed by its currency and country, with its amount and date", () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
     const list = screen.getByRole("list", { name: "MyCashback balances" });
     expect(screen.queryByRole("table")).toBeNull();
-    const items = within(list).getAllByRole("listitem");
-    expect(items).toHaveLength(1);
-    expect(items[0]!.textContent).toContain("380.00");
-    expect(items[0]!.textContent).toContain("08:41");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    const card = stackedCard(list, "Balance THB TH");
+    expect(card.fact("amount").textContent).toContain("380.00");
+    expect(card.fact("updated").textContent).toContain("08:41");
   });
 
   it("keeps the table from 768px", () => {

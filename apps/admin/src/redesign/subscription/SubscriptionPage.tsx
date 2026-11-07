@@ -347,7 +347,9 @@ export default function SubscriptionPage() {
           stacked={{
             title: (row) => `Subscription of ${memberWords(row)}`,
             status: "status",
-            facts: ["plan", "started", "renewal"],
+            // The member's ID, not Renewal: the server sends no renewal
+            // date yet, so that cell is the same on every row (#5707 S12).
+            facts: ["plan", "started", "member"],
             action: "view",
           }}
           pager={{

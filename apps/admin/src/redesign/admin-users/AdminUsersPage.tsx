@@ -783,6 +783,8 @@ export default function AdminUsersPage() {
         minWidth={920}
         stacked={{
           title: (row) => `Admin ${row.name}`,
+          // The page has no h2: the cards sit straight under its h1.
+          headingLevel: 2,
           status: "status",
           facts: ["admin", "role", "countries", "added"],
           action: "more",
