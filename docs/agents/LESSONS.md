@@ -469,6 +469,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-07 — A second `jest.spyOn` on the same method is the first spy, calls and all
+- Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.
+- Why: `jest.spyOn` on a method that is already a spy returns that spy, so earlier calls count. The real-Mongo release spec read "2 calls" for a release that made none, and only failed because the count was exact.
+- Source: card #5185 (conversion-table Release)
+
 ### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
 - Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.
 - Why: The Withdraw piece printed the payout-details deadline in the viewer's zone, and every existing test, run in Bangkok, UTC and LA, stayed green; only a viewer at UTC+8 or beyond sees the day after the one the member was told.
