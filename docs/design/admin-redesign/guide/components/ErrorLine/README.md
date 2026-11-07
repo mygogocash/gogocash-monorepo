@@ -53,13 +53,17 @@ Every case shows a support code under the words, in `caption` mono `ink-faint`: 
 - `fields` and `onFixField`: the fields the page draws, as the server names them, with their labels (`{ nickname: "Nickname" }`), and a function that focuses one.
 - `onRetry`, `onCheck`, `onReload`, `listHref`: what the page can do. The kit shows only what fits the case.
 
+## Report this problem
+
+Every line, a refusal and a wait included, ends with "Report this problem" (the ReportProblem card, #5710 E3): Copy for AI copies a redacted report of this error to the clipboard, and nothing is sent anywhere. The page passes nothing extra; mark the page's personal data with `data-personal` so the report removes it.
+
 ## Request keys
 
 `requestKey(scope)` gives the key to send with a write, the same one on every send until `settleRequestKey(scope, error?)` settles it. A success, or an error the admin fixes before sending again, starts a new key; no answer, a 5xx, a 409 `IN_FLIGHT`, `OPERATION_IN_PROGRESS` or `REQUEST_ALREADY_SAVED`, a rate limit, offline and signed out keep it, so a retry is the same request to the server and a money operation never runs twice. A send with no clear answer is remembered on the scope until it settles, for the `scope` words above. The scope names the action and its record (`"merge:" + memberId`), and the key survives a remount.
 
 ## Anatomy and sizes
 
-- A failure: the title in `body` `danger` (500), the detail in `body` `ink-muted`, the code below, then the buttons (kit `Button` `secondary` `sm`, 36px) in a row 8px below.
+- A failure: the title in `body` `danger` (500), the detail in `body` `ink-muted`, the code below, then the buttons (kit `Button` `secondary` `sm`, 36px) in a row 8px below, then "Report this problem".
 - A refusal: the RefusalLine (`body` `ink-muted`, never `danger`) and the code.
 - A wait (rate limited, offline): the amber Notice (`rule`), every part in `notice-ink`.
 - No motion. Light and dark values both reach 4.5:1 (`errorKitContrast.test.tsx`).

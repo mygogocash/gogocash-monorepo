@@ -1,6 +1,12 @@
 "use client";
 
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+} from "react";
 import type { AdminV2CountryRegionGroup } from "@gogocash/contracts";
 
 import { FrameIcon } from "../frame/frameIcons";
@@ -22,6 +28,10 @@ const FOCUS =
  * summary; the list opens under it, grouped by region, with search,
  * Worldwide first (it stands alone) and Select all per region. Esc closes
  * the list and puts focus back on the box.
+ *
+ * An empty choice is drawn red only once the admin has been here: the list
+ * closed, a tick changed, or focus left the field (#5705 P2-15, review r1
+ * M1). The help line always says what to pick.
  */
 export default function CountriesField({
   regions,
@@ -44,11 +54,13 @@ export default function CountriesField({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [touched, setTouched] = useState(false);
   const boxRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const labelId = useId();
   const helpId = useId();
   const empty = !value.worldwide && value.codes.length === 0;
+  const red = empty && !disabled && touched;
   const count = value.worldwide
     ? "Worldwide"
     : empty
@@ -63,7 +75,18 @@ export default function CountriesField({
 
   const close = () => {
     setOpen(false);
+    setTouched(true);
     boxRef.current?.focus();
+  };
+  const pick = (next: CountryChoice) => {
+    setTouched(true);
+    onChange(next);
+  };
+  // Focus moving out of the box and its list is a visit, as a blur is for a
+  // FormField on "after-touch".
+  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget as Node | null;
+    if (!next || !event.currentTarget.contains(next)) setTouched(true);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape" && open) {
@@ -73,7 +96,11 @@ export default function CountriesField({
   };
 
   return (
-    <div className="flex flex-col gap-1.5" onKeyDown={onKeyDown}>
+    <div
+      className="flex flex-col gap-1.5"
+      onKeyDown={onKeyDown}
+      onBlur={onBlur}
+    >
       <span id={labelId} className="text-ggc-body text-ggc-ink font-medium">
         Countries
       </span>
@@ -85,9 +112,12 @@ export default function CountriesField({
         aria-labelledby={labelId}
         aria-describedby={helpId}
         disabled={disabled}
-        onClick={() => setOpen((was) => !was)}
+        onClick={() => {
+          if (open) setTouched(true);
+          setOpen(!open);
+        }}
         className={`rounded-ggc-md bg-ggc-field flex min-h-9 w-full items-center gap-2 border px-3 py-1.5 text-left disabled:cursor-not-allowed ${
-          empty && !disabled
+          red
             ? "border-ggc-danger ring-ggc-danger ring-1"
             : "border-ggc-line-strong"
         } ${FOCUS}`}
@@ -108,7 +138,7 @@ export default function CountriesField({
       </button>
       <span
         id={helpId}
-        className={`text-ggc-caption ${empty && !disabled ? "text-ggc-danger" : "text-ggc-ink-muted"}`}
+        className={`text-ggc-caption ${red ? "text-ggc-danger" : "text-ggc-ink-muted"}`}
       >
         {help}
       </span>
@@ -133,7 +163,7 @@ export default function CountriesField({
                 type="checkbox"
                 className="size-4"
                 checked={value.worldwide}
-                onChange={() => onChange(toggleWorldwide(value))}
+                onChange={() => pick(toggleWorldwide(value))}
               />
               Worldwide
               <span className="text-ggc-caption text-ggc-ink-muted font-normal">
@@ -168,7 +198,7 @@ export default function CountriesField({
                     variant="text"
                     className="ml-auto"
                     aria-label={`${all ? "Clear" : "Select all"} in ${region.label}`}
-                    onClick={() => onChange(toggleRegion(value, codes))}
+                    onClick={() => pick(toggleRegion(value, codes))}
                   >
                     {all ? "Clear" : "Select all"}
                   </Button>
@@ -184,7 +214,7 @@ export default function CountriesField({
                         className="size-4"
                         checked={value.codes.includes(country.iso2)}
                         onChange={() =>
-                          onChange(toggleCountry(value, country.iso2))
+                          pick(toggleCountry(value, country.iso2))
                         }
                       />
                       {country.name}

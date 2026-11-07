@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -19,6 +20,8 @@ import {
 } from "./ErrorLine";
 import { describeError, type ErrorCase, type ErrorOp } from "./errorCases";
 import KeepFocus, { KEEP_FOCUS_TARGET, keepFocusItem } from "./KeepFocus";
+import ReportProblem from "./ReportProblem";
+import { ReportOutcomeSlot } from "./reportOutcomeSlot";
 
 /**
  * One toast. `info` is a short message about a background event ("Export
@@ -245,6 +248,13 @@ function ErrorToast({
           place="toast"
           after={onDismiss}
         />
+        {/* Its own panel: pressing it never closes the toast. */}
+        <ReportProblem
+          error={toast.error}
+          shown={shown}
+          op={toast.op}
+          subject={toast.subject}
+        />
       </span>
       <IconButton
         label="Close message"
@@ -334,7 +344,9 @@ function caseOf(toast: Extract<StackToast, { tone: "error" }>): ErrorCase {
  *   so; a held wait still runs its retry, then closes. Above the phone dock
  *   on a phone, top right under the frame's top bar on a desktop. No motion,
  *   in either colour scheme.
- * - An error toast names what failed (`subject`) above its case's words.
+ * - An error toast names what failed (`subject`) above its case's words, and
+ *   ends with "Report this problem" (`ReportProblem`, #5710 E3), which opens
+ *   its own panel and never closes the toast.
  * - Keep the toast objects in state: a new object is a new message.
  * - Both regions are `aria-atomic="false"`, so a new toast is read alone, not
  *   with every toast already there.
@@ -356,6 +368,9 @@ export default function ToastStack({
   useEffect(() => {
     dismissRef.current = onDismiss;
   }, [onDismiss]);
+  // Outside both regions: where a toast's "Report this problem" says its outcome.
+  const [outcomeSlot, setOutcomeSlot] = useState<HTMLElement | null>(null);
+  const outcomes = useMemo(() => ({ slot: outcomeSlot }), [outcomeSlot]);
 
   const urgent: ReactNode[] = [];
   const calm: ReactNode[] = [];
@@ -405,22 +420,31 @@ export default function ToastStack({
   // Phone: above the dock, whose height the frame publishes on the window's
   // root below 768px (#5707; this stack is drawn at the body, so a variable
   // set on the frame's own box would not reach it). Desktop: top right; the
-  // dock is 0 there, so the box spans down to 1rem above the bottom, lets
-  // the pointer through, and the toasts stack from the top.
+  // dock is 0 there, so the box spans down to the bottom, lets the pointer
+  // through, and the toasts stack from the top. The toasts sit inside the
+  // box's padding, where they always sat (16px from the sides and 1rem above
+  // the dock; 80px from the top and 24px from the right on a desktop), which
+  // leaves their shadow room in the scroller. The box is never taller than
+  // the room above the dock: on a landscape phone, or with an open "Report
+  // this problem" panel, the stack scrolls inside, so Close and Copy for AI
+  // stay reachable (#5710 E3 review round 1, L6).
   const stack = (
-    <KeepFocus className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--admin-dock-height,0px)+1rem)] z-50 flex flex-col gap-2 lg:inset-x-auto lg:top-20 lg:right-6 lg:w-[420px]">
-      <div role="alert" aria-atomic="false" className="flex flex-col gap-2">
-        {urgent}
-        {waiting > 0 ? (
-          <p className="rounded-ggc-xl border-ggc-line bg-ggc-surface font-ggc text-ggc-caption text-ggc-ink-muted shadow-ggc-dialog m-0 border px-4 py-2 tabular-nums">
-            {waitingWords(waiting)}
-          </p>
-        ) : null}
-      </div>
-      <div role="status" aria-atomic="false" className="flex flex-col gap-2">
-        {calm}
-      </div>
-      {held}
+    <KeepFocus className="pointer-events-none fixed inset-x-0 bottom-[var(--admin-dock-height,0px)] z-50 flex max-h-[calc(100dvh-var(--admin-dock-height,0px)-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain px-4 pt-2 pb-4 lg:inset-x-auto lg:top-18 lg:right-2 lg:max-h-none lg:w-[452px]">
+      <ReportOutcomeSlot.Provider value={outcomes}>
+        <div role="alert" aria-atomic="false" className="flex flex-col gap-2">
+          {urgent}
+          {waiting > 0 ? (
+            <p className="rounded-ggc-xl border-ggc-line bg-ggc-surface font-ggc text-ggc-caption text-ggc-ink-muted shadow-ggc-dialog m-0 border px-4 py-2 tabular-nums">
+              {waitingWords(waiting)}
+            </p>
+          ) : null}
+        </div>
+        <div role="status" aria-atomic="false" className="flex flex-col gap-2">
+          {calm}
+        </div>
+        {held}
+      </ReportOutcomeSlot.Provider>
+      <div ref={setOutcomeSlot} className="sr-only" />
     </KeepFocus>
   );
 

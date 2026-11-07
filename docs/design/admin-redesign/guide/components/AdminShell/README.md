@@ -30,7 +30,7 @@ The frame every admin page sits in: a 64px icon rail, the section nav, and the b
 - Breadcrumb bar: padding 12px 24px, 1px `line` bottom border, 12px gap. It wraps.
 - Crumbs: `ink-faint` in `body`, with a 14px chevron. The current crumb is `ink` at weight 500 (`label`).
 - Search: 36px high, `radius-md`, 1px `line` border, `field` fill. Width `0 1 300px` with a 180px minimum. Icon 16px in `ink-faint`. The ⌘K hint is `caption` in `ink-muted` on `subtle`, with a 1px `line` border, `radius-sm` and padding 2px 6px.
-- Search placeholder clip: at 300px the input is about 213px wide, and "Search members, orders, partners" needs about 221px, so its end is cut off ("…parti"). The source clips it the same way. Owner decision: shorten the placeholder (for example "Search members, orders") or let the box grow to about 330px.
+- Search placeholder: the board's "Search members, orders, partners" promised a name search the server does not do (it matches a whole ID, email, phone number or order number), and at 300px it was cut to "…parti". The box now says "Find by ID, email, phone or order no." and its name says "Find by ID, email, phone or order number", in full, since a screen reader reads "no." as the word "no" (#5707, UX review P1-4).
 - Account button: 36 × 36, `radius-pill`, `ink` fill, `surface` text (12/16, 700). It follows the search in the same row, 12px after it.
 - Wrapping: below about 960px the bar wraps. The breadcrumb takes the first row, and the search and the account button take the second.
 
@@ -51,13 +51,14 @@ The frame every admin page sits in: a 64px icon rail, the section nav, and the b
 - A dock button opens its section's pages in a bottom sheet (the kit Dialog's `sheet` placement); More opens every other section, each under its own heading. Page links are 44px targets. Focus moves to the first page, Tab stays in the sheet, and Escape, Close or a press that starts and ends beside it return focus to the button that opened it. Following a link closes it and puts focus on the page (`main`, focusable for that one move), not on the button: the page changes under it. A link opened in a new tab or window (Cmd, Ctrl, Shift, Alt or the middle button) leaves the sheet open and focus where it is, since this tab does not move. The sheet scrolls its list only, so its title and Close stay in view. A sheet belongs to the page it was opened on: a path change (Back, Forward, a swipe) closes it for good, so coming back to that page never opens it again; a change to the query alone leaves it open.
 - The dock hides while the on-screen keyboard is open: a field that takes typing has focus and the visible viewport has shrunk by more than 150px. Its space stays, so the page never changes height under the caret.
 - The frame publishes the dock's height plus the safe area as `--admin-dock-height` below 768px, on the frame and on the window's root (`<html>`), so a toast drawn at the body reads it too. The frame's foot, every sticky bottom bar (UnsavedBar, Create brand's bar, Sign-in options), every toast or line fixed to the window's bottom (Create brand's toast, the Brands toast, Markets' waiting line) and the side panel's height leave that space free. `frame/dockClearance.guard.test.ts` fails on a `sticky` or `fixed` bottom offset under `src/redesign` that leaves it out; the dock itself is the one exception.
+- Below 640px the breadcrumb bar is one row, 69px tall: the open page's crumb alone (no arrow), a 44px search icon and the 44px account button. The icon opens the search across the whole row with a Close button; the placeholder there is the shorter "ID, email, phone or order no.", and the ⌘K hint is hidden, since the box is narrow and a phone has no ⌘ key. Escape, Close and sending a search put the row back with focus on the search icon, and a new page closes it. The account menu is the kit Dialog's bottom sheet, with 44px rows and Sign out. From 640px the bar is as drawn above (#5707, UX review P1-5).
 - There is no menu button or menu drawer at any width.
 
 ## Do / Don't
 
 - Do mark the current section in the rail and the current item in the nav, and end the breadcrumb with the page name.
 - Do use sentence case for nav labels and crumbs: "Brands and catalog", "Missing conversions".
-- Do keep the search placeholder and the ⌘K hint. Enter opens Find linked records (`/ops-search?q=`) with the query; the box is hidden for a role that cannot open that page (#4354).
+- Do keep the search placeholder and, from 640px, the ⌘K hint. Enter opens Find linked records (`/ops-search?q=`) with the query; the box is hidden for a role that cannot open that page (#4354).
 - The account button opens the profile menu (see FrameProfileMenu).
 - Don't add emoji, a second logo or a redrawn partner or bank mark. The only mark is the GO tile.
 - Don't put a page header or a filter row inside the breadcrumb bar. The page header comes directly below it.

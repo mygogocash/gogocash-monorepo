@@ -36,6 +36,7 @@ import FrameThemeSwitch from "./FrameThemeSwitch";
 import FrameSectionMenu from "./FrameSectionMenu";
 import FrameTopBar, { FrameBreadcrumb } from "./FrameTopBar";
 import { PageCrumbsProvider, PagePlaceProvider } from "./pageCrumbs";
+import { useStickyBarHidesDock } from "../ui/stickyBar";
 import { useOnScreenKeyboard } from "./useOnScreenKeyboard";
 
 /**
@@ -47,6 +48,14 @@ import { useOnScreenKeyboard } from "./useOnScreenKeyboard";
  */
 const DOCK_SPACE =
   "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]";
+
+/**
+ * While a sticky save bar shows, the dock steps aside below 768px and its
+ * space is 0, so the bar is the only thing at the screen's foot and covers no
+ * field with the dock under it (#5705 P1-6). Create brand's bar shows for the
+ * whole flow, so it leaves the dock in place (review r1 L4).
+ */
+const DOCK_OFF = "max-md:[--admin-dock-height:0px]";
 
 /** The page's `main`, which Skip to content names (#5705 S6). */
 const MAIN_ID = "admin-content";
@@ -126,11 +135,13 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   const keyboardOpen = useOnScreenKeyboard();
   // Toasts and lines drawn at the body sit outside the frame, so the window's
   // root carries the dock's space too (review L1).
+  const barHidesDock = useStickyBarHidesDock();
+  const dockSpace = barHidesDock ? DOCK_OFF : DOCK_SPACE;
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.add(DOCK_SPACE);
-    return () => root.classList.remove(DOCK_SPACE);
-  }, []);
+    root.classList.add(dockSpace);
+    return () => root.classList.remove(dockSpace);
+  }, [dockSpace]);
   // Pages outside the menu take only the rail's width (#4354).
   const outsideMenu =
     resolveFrameLocation(sections, pagePlace ?? pathname, "") === null;
@@ -200,7 +211,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
     // screen reader reaches only the sheet (#5705 S6).
     <div
       inert={sheetOpen}
-      className={`bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh pb-[var(--admin-dock-height,0px)] tabular-nums ${DOCK_SPACE}`}
+      className={`bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh pb-[var(--admin-dock-height,0px)] tabular-nums ${dockSpace}`}
     >
       <a
         href={`#${MAIN_ID}`}
@@ -304,7 +315,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
                 more={dock.more}
                 currentSection={location?.section.key ?? null}
                 openSheet={openSheet}
-                hidden={keyboardOpen}
+                hidden={keyboardOpen || barHidesDock}
                 onOpen={showSheet}
               />
               {sheetOpen ? (

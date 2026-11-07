@@ -375,6 +375,8 @@ function CustomRangeBox({
         aria-expanded={open}
         aria-controls={open ? boxId : undefined}
         aria-label={days ? `Custom range, ${days}` : undefined}
+        // Escape on the open button closes the boxes, inside a Dialog too (`ownsEscape.ts`).
+        data-owns-escape={open ? "" : undefined}
         onClick={() => (open ? close() : openBox())}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || !open) return;
@@ -389,6 +391,7 @@ function CustomRangeBox({
           id={boxId}
           role="group"
           aria-label="Custom range"
+          data-owns-escape=""
           onKeyDown={onBoxKeyDown}
           className="flex basis-full flex-wrap items-end gap-3"
         >

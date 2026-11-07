@@ -29,6 +29,8 @@ const DRAWS_AT_THE_BODY: Readonly<Record<string, string>> = {
   "ui/Toast.tsx": "the kit's message, with its live region",
   "ui/ToastStack.tsx":
     "the error kit's stack of background messages (#5710), with its alert and status regions",
+  "ui/ReportProblem.tsx":
+    "not at the body: inside a toast or a wait line it says its outcome in the slot its live-region parent (ToastStack, ErrorLine) keeps outside that region, so no status nests in an alert (#5710 E3 review round 1, L1)",
   "markets/MarketSwitches.tsx":
     "its waiting line is no dialog: a polite live region with Cancel at the foot of the window while a question's read is out, with focus left on the switch. Toast is a short message that closes on its own after 6 seconds and holds no action, so it cannot carry the line",
 };
