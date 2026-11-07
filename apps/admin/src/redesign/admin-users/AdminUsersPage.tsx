@@ -650,7 +650,12 @@ export default function AdminUsersPage() {
                 ref={moreRef}
                 role="menu"
                 aria-label={`Actions for ${row.name}`}
-                className="border-ggc-line bg-ggc-surface-raised rounded-ggc-md shadow-ggc-panel absolute top-9 right-0 z-20 flex min-w-[200px] flex-col border py-1"
+                // Below 768px the row is a card whose action group does not
+                // stretch this wrapper (#5707), so the wrapper is the 44px
+                // button at the card's left edge: the menu opens rightward
+                // from it, under the button. From 768px it hangs from the
+                // table button's right edge as before (#5789 review r1, M1).
+                className="border-ggc-line bg-ggc-surface-raised rounded-ggc-md shadow-ggc-panel absolute top-9 right-0 z-20 flex min-w-[200px] flex-col border py-1 max-md:top-full max-md:right-auto max-md:left-0 max-md:mt-1"
               >
                 {actions.changeCountries ? (
                   <button

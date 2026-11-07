@@ -167,6 +167,17 @@ describe("redesign IdCopy", () => {
     expect(screen.getByRole("status").textContent).toBe("Copied");
   });
 
+  it("given withText on a phone below 768px > then the boxed Copy is a 44px touch target, and from 768px it keeps the 32px box (#5789 review r1, L1)", () => {
+    render(<CopyButton value="1980.00" label="Copy amount to send" withText />);
+    const classes = screen
+      .getByRole("button", { name: "Copy amount to send" })
+      .className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["h-8", "max-md:min-h-11"]));
+    // The word makes it wider than 44px already; nothing unprefixed changes
+    // the desktop box.
+    expect(classes).not.toContain("min-h-11");
+  });
+
   it("given no clipboard API > then says Not copied", async () => {
     stubClipboard(undefined);
     render(<CopyButton value="990000021" label="Copy conversion ID" />);

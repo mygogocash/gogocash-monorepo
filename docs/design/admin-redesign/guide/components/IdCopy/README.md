@@ -22,7 +22,7 @@ An ID with its copy button, in two sizes: `id` (12px) in tables under a name or 
 Table size, `id` (12px):
 
 - The ID uses the `id` style: 12/16, mono, `ink-muted`, `white-space: nowrap`, so it never wraps.
-- The copy button is 24px square with `margin: -4px 0`, so the line stays 16px tall. It has transparent fill, `radius-sm` (6px) corners and a 14px `ink-muted` icon.
+- The copy button is 24px square with `margin: -4px 0`, so the line stays 16px tall. It has transparent fill, `radius-sm` (6px) corners and a 14px `ink-muted` icon. Below 768px it is a 44px square touch target with no pull-up margin (#5707); the icon stays 14px.
 - The ID sits under a name or brand in a table cell. The cell's lines are 2px apart (`space-2`), and the ID and button are 2px apart.
 
 Detail size, `id-body` (14px), in the Page 5 `isLines` list:
@@ -30,7 +30,9 @@ Detail size, `id-body` (14px), in the Page 5 `isLines` list:
 - A detail list frame: `surface` fill, 1px `line` border, `radius-xl` (12px), 4px (`space-4`) above and below and 16px (`space-16`) at the sides.
 - Each row is a grid of three columns: the label `140px`, the value `minmax(0, 1fr)`, and the copy button `28px`. Columns are 8px apart (`space-8`), and the row is at least 32px high, with its items centred vertically.
 - The label is `body` in `ink-muted`. The value uses `id-body` (14/20, mono) in `ink`, with `overflow-wrap: anywhere`, so a long value wraps inside its column.
-- The copy button is 28px square at the row end, with a 14px `ink-muted` icon and `radius-sm` corners.
+- The copy button is 28px square at the row end, with a 14px `ink-muted` icon and `radius-sm` corners. Below 768px it is a 44px square touch target, and the copy column is 44px wide to hold it (#5707).
+- Below 400px the label stacks over the value, so a long label does not squeeze the value (#5707).
+- The boxed "Copy" with its word (`withText`, the Withdraw panel's amount to send) is 32px tall, and 44px tall below 768px.
 - Rows are 2px apart. Each part of a detail list has 12px (`space-12`) above and below its rows. Parts after the first start with a 1px `line` border above.
 
 Both sizes:

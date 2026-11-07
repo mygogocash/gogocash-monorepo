@@ -114,15 +114,76 @@ async function checkStacked(page: Page, name: string): Promise<void> {
       `the ${name} list is not also ${phone ? "a table" : "cards"}`,
     )
     .toHaveCount(0);
-  // Below 768 px the cards' controls are phone touch targets (#5707).
-  if (phone) {
+  // Below 768 px the cards' controls are phone touch targets (#5707), on this
+  // list's cards only, so a page with two lists reports each problem once.
+  if (phone && (await cards.count()) === 1) {
     expect
       .soft(
-        words(await page.evaluate(measureCardTargets)),
+        words(await cards.evaluate(measureCardTargets)),
         `every control on the ${name} cards is 44px and no pill in an action group is stretched`,
       )
       .toEqual([]);
+    expect
+      .soft(
+        await openedMenuProblems(page, cards),
+        `every item of a menu opened from the ${name} cards sits inside the viewport`,
+      )
+      .toEqual([]);
   }
+}
+
+/** The most menus opened per list: the cards share one layout. */
+const MENUS_PER_LIST = 3;
+
+/**
+ * Opens each menu a card's action group holds (Admin users' "More for …"),
+ * measures its items against the viewport, and closes it with Escape. A
+ * closed card cannot show where its menu opens: on PR #5789 the menu opened
+ * at x -123 to 77 on every phone width while every closed card passed
+ * (review round 1, M1).
+ */
+async function openedMenuProblems(
+  page: Page,
+  cards: Locator,
+): Promise<string[]> {
+  const openers = cards.locator(
+    '[role="group"][aria-label^="Actions for"] [aria-haspopup="menu"]',
+  );
+  const count = Math.min(await openers.count(), MENUS_PER_LIST);
+  const problems: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const opener = openers.nth(index);
+    const label =
+      (await opener.getAttribute("aria-label")) ?? `menu ${index + 1}`;
+    try {
+      await opener.click({ timeout: 15_000 });
+    } catch (error) {
+      problems.push(
+        `${label} could not be clicked: ${String(error).split("\n")[0]}`,
+      );
+      continue;
+    }
+    const menu = page.getByRole("menu").first();
+    try {
+      await menu.waitFor({ state: "visible", timeout: 5_000 });
+    } catch {
+      problems.push(`${label} opened no menu`);
+      continue;
+    }
+    await animationsDone(page);
+    for (const problem of words(
+      await page.evaluate(controlsOutsideViewport, '[role="menu"]'),
+    )) {
+      problems.push(`${label}: ${problem}`);
+    }
+    await page.keyboard.press("Escape");
+    try {
+      await menu.waitFor({ state: "hidden", timeout: 5_000 });
+    } catch {
+      problems.push(`${label}: Escape left the menu open`);
+    }
+  }
+  return problems;
 }
 
 async function checkPanel(

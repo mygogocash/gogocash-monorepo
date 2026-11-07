@@ -22,7 +22,8 @@ type CopyButtonProps = {
   size?: 24 | 28;
   /**
    * The Withdraw panel's boxed "Copy" beside the amount to send: 32px, line
-   * border, the icon then the word in 13px. `size` does not apply.
+   * border, the icon then the word in 13px; 44px tall below 768px (#5707).
+   * `size` does not apply.
    */
   withText?: boolean;
 };
@@ -66,8 +67,8 @@ export function CopyButton({
   };
 
   const look = withText
-    ? // control-ok: the guide's 32px small button.
-      "h-8 gap-1.5 rounded-ggc-md border border-ggc-line bg-ggc-surface-raised px-3 text-ggc-control-sm text-ggc-ink"
+    ? // control-ok: the guide's 32px small button; a 44px touch target below 768px (#5707).
+      "h-8 gap-1.5 rounded-ggc-md border border-ggc-line bg-ggc-surface-raised px-3 text-ggc-control-sm text-ggc-ink max-md:min-h-11"
     : `rounded-ggc-sm border-0 bg-transparent p-0 text-ggc-ink-muted ${
         size === 24 ? "-my-1 h-6 w-6 max-md:my-0" : "h-7 w-7"
       } max-md:min-h-11 max-md:min-w-11`;

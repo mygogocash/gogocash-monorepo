@@ -143,9 +143,11 @@ export function controlsOutsideViewport(scope: string | null): WidthProblem[] {
  * least 44px each way, and nothing in an action group that is not a button or
  * a link (a status pill such as Roles' "Built in") grows to fill the line.
  * Hidden or inert controls are left out; a control under a closed More
- * details has no box and is skipped with them.
+ * details has no box and is skipped with them. `list` is the one card list
+ * to measure (`locator.evaluate` hands it in); with none, every card list on
+ * the page.
  */
-export function measureCardTargets(): WidthProblem[] {
+export function measureCardTargets(list?: Element | null): WidthProblem[] {
   const MIN = 44;
   const problems: WidthProblem[] = [];
   const name = (el: Element): string => {
@@ -153,7 +155,9 @@ export function measureCardTargets(): WidthProblem[] {
     const text = label || (el.textContent ?? "").replace(/\s+/g, " ").trim();
     return `${el.tagName.toLowerCase()} "${text.slice(0, 48)}"`;
   };
-  const cards = Array.from(document.querySelectorAll("ul > li[data-row-key]"));
+  const cards = list
+    ? Array.from(list.querySelectorAll(":scope > li[data-row-key]"))
+    : Array.from(document.querySelectorAll("ul > li[data-row-key]"));
   for (const card of cards) {
     const targets = Array.from(
       card.querySelectorAll(

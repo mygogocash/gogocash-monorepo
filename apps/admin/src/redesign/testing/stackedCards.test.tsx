@@ -268,14 +268,96 @@ describe("stackedCards: the merged set pins where each part sits (#5707 S12)", (
     expect(() => expectCardParts(card, { action: "Open r1" })).toThrow();
   });
 
-  it("expectCards fails for a table, a repeated heading and a heading at the wrong level", () => {
+  it("expectCards fails for a heading at the wrong level and for a first title that is not the first card's", () => {
     stubPhoneWidth(390);
-    renderList({ ...STACKED, title: () => "Same" });
-    expect(() => expectCards("Things", "Same")).toThrow();
-    cleanup();
     renderList(STACKED);
     expect(() => expectCards("Things", "Thing r1", 2)).toThrow();
     expect(() => expectCards("Things", "Thing r2")).toThrow();
+    expect(expectCards("Things", "Thing r1")).toHaveLength(2);
+  });
+
+  it("expectCards passes when the kit numbers repeated titles, so two cards stay apart", () => {
+    stubPhoneWidth(390);
+    renderList({ ...STACKED, title: () => "Same" });
+    // The kit draws "Same (1)" and "Same (2)", never two "Same" cards.
+    expect(() => expectCards("Things", "Same")).toThrow();
+    expect(expectCards("Things", "Same (1)")).toHaveLength(2);
+  });
+
+  it("expectCards fails for two cards with one heading, which no card list may draw (#5789 review r1, L2)", () => {
+    // The kit cannot draw this; a page that builds its own list could.
+    render(
+      <>
+        <h2>Things</h2>
+        <ul aria-label="Things">
+          <li>
+            <div>
+              <h3>Same</h3>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Same</h3>
+            </div>
+          </li>
+        </ul>
+      </>,
+    );
+    expect(() => expectCards("Things", "Same")).toThrow(
+      /card headings shared by two rows/,
+    );
+  });
+
+  it("expectCards fails when a table of that name is drawn beside the cards (#5789 review r1, L2)", () => {
+    stubPhoneWidth(390);
+    render(
+      <>
+        <DataTable
+          title="Things"
+          columns={COLUMNS}
+          rows={ROWS}
+          rowKey={(row) => row.id}
+          stacked={STACKED}
+        />
+        {/* Not opted in, so it stays a table at any width. */}
+        <DataTable
+          title="Things"
+          columns={COLUMNS}
+          rows={ROWS}
+          rowKey={(row) => row.id}
+        />
+      </>,
+    );
+    expect(screen.getAllByRole("list", { name: "Things" })).toHaveLength(1);
+    expect(screen.getByRole("table", { name: "Things" })).toBeTruthy();
+    expect(() => expectCards("Things", "Thing r1")).toThrow();
+  });
+
+  it("expectCardParts reads the status words from the status slot only, never from under More details (#5789 review r1, L2)", () => {
+    stubPhoneWidth(390);
+    renderList(STACKED);
+    const [card] = expectCards("Things", "Thing r1");
+    // "c1" is in the card, under More details (Charlie), but the status slot
+    // shows "Pending": a page whose status slot draws the wrong pill fails.
+    expect(card.querySelector("details")?.textContent).toContain("c1");
+    expect(() => expectCardParts(card, { status: "c1" })).toThrow();
+    expect(() => expectCardParts(card, { status: "Pending" })).not.toThrow();
+  });
+
+  it("expectCardParts pins the folded labels' order and content, not only whether More details is there (#5789 review r1, L2)", () => {
+    stubPhoneWidth(390);
+    renderList({ title: STACKED.title, facts: ["a", "b"], action: "action" });
+    const [card] = expectCards("Things", "Thing r1");
+    expect(() =>
+      expectCardParts(card, { folded: ["Status", "Charlie"] }),
+    ).not.toThrow();
+    expect(() =>
+      expectCardParts(card, { folded: ["Charlie", "Status"] }),
+    ).toThrow();
+    expect(() => expectCardParts(card, { folded: ["Status"] })).toThrow();
+    expect(() =>
+      expectCardParts(card, { folded: ["Status", "Charlie", "Action"] }),
+    ).toThrow();
   });
 
   it("expectOnCardFace and moreDetailsColumns tell the face from More details", () => {

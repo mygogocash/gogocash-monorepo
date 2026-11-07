@@ -11,8 +11,9 @@ export type KeyValueItem = {
   /** `id-body` mono: IDs, order numbers, conversion IDs, account numbers, links. Never phones or names. */
   mono?: boolean;
   /**
-   * Adds the 28px copy button at the row end, named by `copyLabel` ("Copy
-   * order ID"). Only on IDs and amounts, plus the Member block's email and phone.
+   * Adds the copy button at the row end (28px, a 44px touch target below
+   * 768px), named by `copyLabel` ("Copy order ID"). Only on IDs and amounts,
+   * plus the Member block's email and phone.
    */
   copy?: { text: string; label: string };
   /** A status pill after the value. */

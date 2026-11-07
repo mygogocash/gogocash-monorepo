@@ -2222,6 +2222,38 @@ describe("AdminUsersPage below 768px (#5707 S12)", () => {
     ).toBeTruthy();
   });
 
+  it("opens the More menu from the button's left edge on a card, under the 44px button, so its actions sit inside a 360px screen (#5789 review r1, M1)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Admin users" });
+    const card = stackedCard(list, "Admin mali.t");
+    await user.click(
+      within(card.actions()).getByRole("button", { name: "More for mali.t" }),
+    );
+    const menu = within(card.actions()).getByRole("menu", {
+      name: "Actions for mali.t",
+    });
+    const classes = menu.className.split(/\s+/);
+    // The card's action group grows only direct buttons and links (#5707),
+    // so the More wrapper is the 44px button at the card's left edge. A menu
+    // anchored to that wrapper's right edge opened 200px leftward, at x -123
+    // to 77, with Change countries, Reset password and Remove off-screen.
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "max-md:left-0",
+        "max-md:right-auto",
+        "max-md:top-full",
+        "max-md:mt-1",
+      ]),
+    );
+    // From 768px the table's menu keeps its place under the button's right
+    // edge: no unprefixed class moves it.
+    expect(classes).toEqual(expect.arrayContaining(["right-0", "top-9"]));
+    expect(classes).not.toContain("left-0");
+    expect(within(menu).getAllByRole("menuitem")).toHaveLength(3);
+  });
+
   it("keeps the table from 768px", async () => {
     stubViewportWidth(768);
     renderPage();

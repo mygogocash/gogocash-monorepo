@@ -20,7 +20,7 @@ export const WIDTH_HARNESS_VIEWPORTS = [
 export const WIDTH_HARNESS_THEMES: readonly HarnessTheme[] = ["light", "dark"];
 
 /**
- * One Playwright project per width and theme (`390-light` … `1280-dark`). A
+ * One Playwright project per width and theme (`360-light` … `1280-dark`). A
  * run that measured every page in all of them is a full baseline; anything
  * less is partial.
  */

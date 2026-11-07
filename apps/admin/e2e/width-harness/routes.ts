@@ -603,6 +603,9 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/admin-users",
     heading: "Admin users",
     pieces: ["admin-users"],
+    // Below 768 px the harness also opens each card's "More for" menu (#5789
+    // review round 1, M1).
+    stacked: "Admin users",
     panel: { name: /^Invite an admin$/, folder: "admin-users" },
   },
   {
@@ -610,6 +613,9 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/roles",
     heading: "Roles",
     pieces: ["roles"],
+    // A built-in role's "Built in" pill sits in its card's action group and
+    // must not stretch (#5707).
+    stacked: "Roles",
     panel: { name: /^Editor$/, folder: "roles" },
   },
   {
