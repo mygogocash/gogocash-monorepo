@@ -131,6 +131,71 @@ describe("AppearanceToggle", () => {
     ).toBe("0");
   });
 
+  it.each([
+    ["light", "ArrowRight", "dark"],
+    ["light", "ArrowDown", "dark"],
+    ["light", "ArrowLeft", "dark"],
+    ["light", "ArrowUp", "dark"],
+    ["light", "End", "dark"],
+    ["dark", "ArrowRight", "light"],
+    ["dark", "ArrowDown", "light"],
+    ["dark", "ArrowLeft", "light"],
+    ["dark", "ArrowUp", "light"],
+    ["dark", "Home", "light"],
+  ] as const)(
+    "given %s and %s on the group > then focus and the choice move to %s, as a radio group's keys do (review round 3 L4)",
+    (from, key, to) => {
+      theme.theme = from;
+      render(<AppearanceToggle />);
+      const name = (mode: "light" | "dark") =>
+        mode === "light" ? "Light" : "Dark";
+      const start = screen.getByRole("radio", { name: name(from) });
+      expect(start.getAttribute("tabindex")).toBe("0");
+      start.focus();
+      const event = fireEvent.keyDown(start, { key });
+
+      expect(theme.setTheme).toHaveBeenCalledTimes(1);
+      expect(theme.setTheme).toHaveBeenCalledWith(to);
+      expect(theme.toggleTheme).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(
+        screen.getByRole("radio", { name: name(to) }),
+      );
+      // The key moves the choice, never the page underneath.
+      expect(event).toBe(false);
+    },
+  );
+
+  it.each([
+    ["light", "Home"],
+    ["dark", "End"],
+  ] as const)(
+    "given a saved %s and %s, the mode already chosen > then nothing changes and focus stays put",
+    (from, key) => {
+      theme.theme = from;
+      render(<AppearanceToggle />);
+      const start = screen.getByRole("radio", {
+        name: from === "light" ? "Light" : "Dark",
+      });
+      start.focus();
+      fireEvent.keyDown(start, { key });
+
+      expect(theme.setTheme).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(start);
+    },
+  );
+
+  it("given another key on the group (Tab, Enter, a letter) > then the group leaves it alone", () => {
+    theme.theme = "light";
+    render(<AppearanceToggle />);
+    const start = screen.getByRole("radio", { name: "Light" });
+    start.focus();
+    for (const key of ["Tab", "Enter", "a"]) {
+      expect(fireEvent.keyDown(start, { key }), key).toBe(true);
+    }
+    expect(theme.setTheme).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(start);
+  });
+
   it("given nothing saved, the page light as the computer is, and a press on Light > then Light is saved as a choice through ThemeContext", () => {
     theme.theme = "light";
     theme.hasExplicitPreference = false;

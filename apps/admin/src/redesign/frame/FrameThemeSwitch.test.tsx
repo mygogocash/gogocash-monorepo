@@ -293,11 +293,43 @@ describe("AdminFrame > the day and night switch", () => {
       expect(column.classList.contains("self-start")).toBe(false);
 
       // The sections sit in their own list, which is the part that gives way
-      // and scrolls; its padding keeps the focus rings unclipped.
+      // and scrolls. It sits in a box of its own that carries the edge fades
+      // (review round 3 M1); that box is the column's child that shrinks.
       const list = within(rail).getByRole("button", { name: "Home" })
         .parentElement as HTMLElement;
-      expect(list.parentElement).toBe(column);
-      for (const name of ["overflow-y-auto", "min-h-0", "py-1", "scroll-py-1"])
+      expect(list.hasAttribute("data-rail-sections")).toBe(true);
+      const sectionsBox = list.parentElement as HTMLElement;
+      expect(sectionsBox.parentElement).toBe(column);
+      // The full rail width (review round 3 L3, mutant T): without `w-full`
+      // the column's `items-center` shrinks the box to the 44px buttons, and
+      // the scroll box clips every section's focus ring. It stretches the
+      // list (no `items-center` of its own), and `-my-1` cancels the list's
+      // `py-1`, so every button sits where it does on main (review round 3
+      // L2, mutant D). `relative` holds the fades over the list's ends.
+      for (const name of [
+        "relative",
+        "flex",
+        "flex-col",
+        "min-h-0",
+        "w-full",
+        "-my-1",
+      ])
+        expect(sectionsBox.classList.contains(name), name).toBe(true);
+      for (const name of ["items-center", "shrink-0", "flex-1"])
+        expect(sectionsBox.classList.contains(name), name).toBe(false);
+      // The list gives way and scrolls. `py-1` keeps a ring at either end
+      // unclipped, and `scroll-py-6` makes keyboard focus stop a fade's
+      // height (h-6) short of each end, clear of the fade. Its scrollbar is
+      // hidden: a 17px Windows scrollbar left the list 46px wide and cut every
+      // ring by 3px (review round 3 L1); the fades say it scrolls instead.
+      for (const name of [
+        "overflow-y-auto",
+        "min-h-0",
+        "py-1",
+        "scroll-py-6",
+        "no-scrollbar",
+        "items-center",
+      ])
         expect(list.classList.contains(name), name).toBe(true);
       expect(list.classList.contains("shrink-0")).toBe(false);
       expect(list.classList.contains("flex-1")).toBe(false);
@@ -325,7 +357,7 @@ describe("AdminFrame > the day and night switch", () => {
         ).toBe(column);
       }
       for (const child of column.children) {
-        if (child === list) continue;
+        if (child === sectionsBox) continue;
         const grows = child.classList.contains("flex-1");
         expect(
           grows
@@ -352,13 +384,19 @@ describe("AdminFrame > the day and night switch", () => {
     const row = await within(sheet).findByRole("button", {
       name: "Switch to dark mode",
     });
+    // The labelled row, not the rail's bare icon (review round 3 L3, mutant
+    // V): a phone sheet draws the words beside the icon, at 44px tall.
+    expect(row.textContent).toBe("Switch to dark mode");
+    expect(row.classList.contains("min-h-11")).toBe(true);
+    expect(row.classList.contains("w-11")).toBe(false);
     await act(async () => {
       fireEvent.click(row);
     });
     expect(window.localStorage.getItem("theme")).toBe("dark");
-    expect(
-      within(sheet).getByRole("button", { name: "Switch to light mode" }),
-    ).toBeTruthy();
+    const after = within(sheet).getByRole("button", {
+      name: "Switch to light mode",
+    });
+    expect(after.textContent).toBe("Switch to light mode");
   });
 
   it("given More opened from the keyboard > then focus lands on the first page, not on the switch, so Enter opens a page and saves no theme (review M1)", async () => {
@@ -411,6 +449,10 @@ describe("AdminFrame > the day and night switch", () => {
     });
     // From 768px the rail has the switch, so the menu's copy is phones only.
     expect(row.closest(".md\\:hidden")).not.toBeNull();
+    // The labelled row, as in More, not the rail's bare icon (review round 3
+    // L3, sibling of mutant V).
+    expect(row.textContent).toBe("Switch to dark mode");
+    expect(row.classList.contains("w-11")).toBe(false);
     await act(async () => {
       fireEvent.click(row);
     });
@@ -431,6 +473,233 @@ describe("AdminFrame > the day and night switch", () => {
     expect(
       within(menu).queryByRole("button", { name: /Switch to/ }),
     ).toBeNull();
+  });
+});
+
+describe("AdminFrame > the rail's section list on a short window (review round 3 M1)", () => {
+  /** Where each list starts, and the rail's own geometry (FrameRail). */
+  const LIST_TOP = 100;
+  const PAD = 4; // py-1
+  const BUTTON = 44; // h-11
+  const STEP = 50; // h-11 plus gap-1.5
+  const FADE = 24; // h-6
+
+  const isList = (el: Element) => el.hasAttribute("data-rail-sections");
+  const contentHeight = (list: Element) =>
+    PAD + list.children.length * STEP - (STEP - BUTTON) + PAD;
+  const box = (top: number, bottom: number) =>
+    ({
+      x: 0,
+      y: top,
+      left: 0,
+      right: 64,
+      width: 64,
+      top,
+      bottom,
+      height: bottom - top,
+      toJSON: () => ({}),
+    }) as DOMRect;
+
+  /**
+   * A window too short for every section, laid out as Chromium does it:
+   * each section list is `height` px tall at y 100, its buttons 44px tall,
+   * 6px apart, under 4px of padding, moved up by the list's own scrollTop.
+   * happy-dom does no layout, so the rail reads this instead.
+   */
+  function layOut(height: number) {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: Element) {
+        if (isList(this)) return box(LIST_TOP, LIST_TOP + height);
+        const list = this.parentElement;
+        if (list && isList(list)) {
+          const index = [...list.children].indexOf(this);
+          const top = LIST_TOP + PAD + index * STEP - list.scrollTop;
+          return box(top, top + BUTTON);
+        }
+        return box(0, 0);
+      },
+    );
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(
+      function (this: Element) {
+        return isList(this) ? contentHeight(this) : 0;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return isList(this) ? Math.min(height, contentHeight(this)) : 0;
+      },
+    );
+  }
+
+  function renderFrameAt(pathname: string) {
+    nav.pathname = pathname;
+    return render(
+      <ThemeProvider>
+        <AdminFrame>
+          <p>Page body</p>
+        </AdminFrame>
+      </ThemeProvider>,
+    );
+  }
+
+  const rails = () => [
+    screen.getByTestId("frame-pane-rail"),
+    screen.getByTestId("frame-rail"),
+  ];
+  const listOf = (rail: HTMLElement) =>
+    rail.querySelector("[data-rail-sections]") as HTMLElement;
+  const fades = (rail: HTMLElement) =>
+    [...rail.querySelectorAll<HTMLElement>("[data-edge-fade]")].map(
+      (fade) => fade.dataset.edgeFade,
+    );
+  /** The section the rail marks: pressed on the pane, current on the tablet. */
+  const marked = (rail: HTMLElement) =>
+    listOf(rail).querySelector<HTMLElement>(
+      '[aria-pressed="true"], [aria-current="page"]',
+    );
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    nav.pathname = "/withdraw";
+  });
+
+  it("given 1366x657 on /catalog/orders, where Store sat below the list's end > then on both rails the list scrolls, and only the list, until Store is fully in view", async () => {
+    // A 398px list: the rail at 1366x657 (Chromium, review round 3 M1).
+    layOut(398);
+    renderFrameAt("/catalog/orders");
+    await screen.findAllByRole("button", { name: "Switch to dark mode" });
+    for (const rail of rails()) {
+      const list = listOf(rail);
+      const store = marked(rail) as HTMLElement;
+      expect(store.getAttribute("aria-label")).toBe("Store");
+      // To the list's end (502 - 398): Store's foot is in view, and with
+      // nothing below it there is no bottom fade to clear.
+      expect(list.scrollTop).toBe(104);
+      const shown = store.getBoundingClientRect();
+      expect(shown.top).toBeGreaterThanOrEqual(LIST_TOP);
+      expect(shown.bottom).toBeLessThanOrEqual(LIST_TOP + 398);
+      expect(fades(rail)).toEqual(["top"]);
+      // The landmark and the page stay where they are.
+      expect(rail.scrollTop).toBe(0);
+    }
+  });
+
+  it("given a shorter list and a shown section in its middle (Marketing on /referral) > then it scrolls just far enough to clear the bottom fade, and both ends show a fade", async () => {
+    layOut(300);
+    renderFrameAt("/referral");
+    await screen.findAllByRole("button", { name: "Switch to dark mode" });
+    for (const rail of rails()) {
+      const list = listOf(rail);
+      expect(marked(rail)?.getAttribute("aria-label")).toBe("Marketing");
+      // Marketing's foot (100 + 4 + 7 x 50 + 44 = 498) up to 24px above the
+      // list's foot (400): 122px, short of the end (202).
+      expect(list.scrollTop).toBe(122);
+      const shown = (marked(rail) as HTMLElement).getBoundingClientRect();
+      expect(shown.bottom).toBe(LIST_TOP + 300 - FADE);
+      expect(fades(rail)).toEqual(["top", "bottom"]);
+    }
+  });
+
+  it("given the shown section already in view > then the list stays put, a fade marks the cut end only, and the fades follow a scroll by hand", async () => {
+    layOut(398);
+    renderFrameAt("/withdraw");
+    await screen.findAllByRole("button", { name: "Switch to dark mode" });
+    for (const rail of rails()) {
+      const list = listOf(rail);
+      expect(marked(rail)?.getAttribute("aria-label")).toBe("Money");
+      expect(list.scrollTop).toBe(0);
+      expect(fades(rail)).toEqual(["bottom"]);
+
+      list.scrollTop = 50;
+      fireEvent.scroll(list);
+      expect(fades(rail)).toEqual(["top", "bottom"]);
+
+      list.scrollTop = 104;
+      fireEvent.scroll(list);
+      expect(fades(rail)).toEqual(["top"]);
+
+      list.scrollTop = 0;
+      fireEvent.scroll(list);
+      expect(fades(rail)).toEqual(["bottom"]);
+    }
+    // Each fade is the frame's own `page` colour running out to nothing over
+    // the list's end, so it works in light and dark; clicks pass through and
+    // screen readers skip it.
+    const fade = rails()[0].querySelector<HTMLElement>(
+      '[data-edge-fade="bottom"]',
+    ) as HTMLElement;
+    expect(fade.getAttribute("aria-hidden")).toBe("true");
+    for (const name of [
+      "pointer-events-none",
+      "absolute",
+      "inset-x-0",
+      "bottom-0",
+      "h-6",
+      "from-ggc-page",
+      "to-transparent",
+      "bg-linear-to-t",
+    ])
+      expect(fade.classList.contains(name), name).toBe(true);
+  });
+
+  it("given a window tall enough for every section > then nothing scrolls and no fade shows, even for the last section", async () => {
+    layOut(600);
+    renderFrameAt("/catalog/orders");
+    await screen.findAllByRole("button", { name: "Switch to dark mode" });
+    for (const rail of rails()) {
+      expect(listOf(rail).scrollTop).toBe(0);
+      expect(fades(rail)).toEqual([]);
+    }
+  });
+
+  it("given a window made shorter after the first paint > then the resized list brings the shown section back into view and shows its fades", async () => {
+    const lists = new Map<Element, ResizeObserverCallback>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(el: Element) {
+          if (isList(el)) lists.set(el, this.callback);
+        }
+        disconnect() {}
+      },
+    );
+    layOut(600);
+    renderFrameAt("/catalog/orders");
+    await screen.findAllByRole("button", { name: "Switch to dark mode" });
+    for (const rail of rails()) {
+      expect(listOf(rail).scrollTop).toBe(0);
+      expect(fades(rail)).toEqual([]);
+    }
+
+    vi.restoreAllMocks();
+    layOut(398);
+    act(() => {
+      for (const callback of lists.values()) callback([], {} as ResizeObserver);
+    });
+    expect(lists.size).toBe(2);
+    for (const rail of rails()) {
+      expect(listOf(rail).scrollTop).toBe(104);
+      expect(fades(rail)).toEqual(["top"]);
+    }
+  });
+
+  it("given a rail pick of a section out of view, and then one above the list's top > then each pick scrolls the pane's list to it, and the tablet rail keeps the open page's section", async () => {
+    layOut(398);
+    renderFrameAt("/withdraw");
+    await screen.findAllByRole("button", { name: "Switch to dark mode" });
+    const [pane, tablet] = rails();
+
+    fireEvent.click(within(pane).getByRole("button", { name: "Store" }));
+    expect(marked(pane)?.getAttribute("aria-label")).toBe("Store");
+    expect(listOf(pane).scrollTop).toBe(104);
+    expect(fades(pane)).toEqual(["top"]);
+    expect(listOf(tablet).scrollTop).toBe(0);
+
+    fireEvent.click(within(pane).getByRole("button", { name: "Home" }));
+    expect(marked(pane)?.getAttribute("aria-label")).toBe("Home");
+    expect(listOf(pane).scrollTop).toBe(0);
+    expect(fades(pane)).toEqual(["bottom"]);
   });
 });
 
@@ -479,6 +748,33 @@ describe("Account settings' Appearance beside the rail switch (review M2)", () =
     expect(checked("Dark")).toBe("true");
     expect(checked("Light")).toBe("false");
     expect(window.localStorage.getItem("theme")).toBeNull();
+  });
+
+  it("given the keyboard alone > then Tab reaches the checked mode and an arrow key moves to the other one and makes the page dark, as a radio group does (review round 3 L4)", async () => {
+    const user = userEvent.setup();
+    render(
+      <ThemeProvider>
+        <AppearanceToggle />
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(checked("Light")).toBe("true"));
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", { name: "Light" }),
+    );
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(pageIsDark()).toBe(true));
+    expect(window.localStorage.getItem("theme")).toBe("dark");
+    expect(checked("Dark")).toBe("true");
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", { name: "Dark" }),
+    );
+    await user.keyboard("{ArrowLeft}");
+    await waitFor(() => expect(pageIsDark()).toBe(false));
+    expect(checked("Light")).toBe("true");
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", { name: "Light" }),
+    );
   });
 
   it("given the rail switched first > then Appearance follows it at once", async () => {
