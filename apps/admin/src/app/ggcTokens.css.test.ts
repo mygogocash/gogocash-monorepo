@@ -43,6 +43,7 @@ type TokenFile = {
   spacing: { tokens: Named<string>[] };
   radius: { tokens: Named<string>[] };
   size: { tokens: Named<string>[] };
+  motion: { tokens: Named<string>[] };
 };
 
 const adminRoot = resolve(__dirname, "../..");
@@ -138,6 +139,20 @@ const colour = (value: string) => {
 
 const shadowKey = (name: string) => name.replace(/^shadow-/, "");
 
+/**
+ * A motion token's variable (#5709). `duration-medium` is
+ * `--duration-ggc-medium` and `ease-enter` is `--easing-ggc-enter`: neither is
+ * a Tailwind theme namespace (`--transition-duration-*`, `--ease-*`), so
+ * Tailwind makes no second `duration-ggc-*` or `ease-ggc-*` utility without
+ * the reduced-motion rule the kit's own utilities carry.
+ */
+const motionVar = (name: string) => {
+  const m = /^(duration|ease)-(.+)$/.exec(name);
+  if (!m)
+    throw new Error(`motion token ${name} is neither duration- nor ease-`);
+  return `--${m[1] === "ease" ? "easing" : "duration"}-ggc-${m[2]}`;
+};
+
 const normalised = (map: Record<string, string>) =>
   Object.fromEntries(Object.entries(map).map(([k, v]) => [k, norm(v)]));
 
@@ -167,6 +182,9 @@ function expectedLight() {
     if (MIRRORED_SIZES.includes(t.name)) {
       out[`--spacing-ggc-${t.name}`] = t.value;
     }
+  }
+  for (const t of tokens.motion.tokens) {
+    out[motionVar(t.name)] = t.value;
   }
   return normalised(out);
 }
