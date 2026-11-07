@@ -347,6 +347,16 @@ describe("rewardListModel (#4373 slice 2a)", () => {
     ).toBe(
       `Not given: the account is closed (anonymized, being deleted, or merged into another account).${EARLIER_SEND}`,
     );
+    // #5376: a disabled account (it cannot sign in) takes no credit.
+    expect(
+      rowOutcomeWords(
+        row(MEMBER_A, {
+          key: null,
+          sent: false,
+          answer: { outcome: "not_given", code: "account_disabled" },
+        }),
+      ),
+    ).toBe("Not given: the account is disabled, so the member cannot sign in.");
     // A retry the server could not write: its earlier send may still pay
     // (#5421 review round 2, M1). A first send it could not write kept
     // nothing under its key.

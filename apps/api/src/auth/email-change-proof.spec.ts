@@ -1339,6 +1339,10 @@ describe('email-change routes: wiring and rate limits (#3664)', () => {
       }),
     );
     expect(dispatch.mock.calls[0][0].occurrenceId).not.toContain('@');
+    // #5722: the time goes out as one ISO instant, which the copy catalog
+    // shows per locale on the Bangkok clock; never a pre-formatted UTC text.
+    const sentAt = dispatch.mock.calls[0][0].vars.occurredAt as string;
+    expect(sentAt).toBe(new Date(sentAt).toISOString());
   });
 
   it('a failed alert does not fail a change that already landed, and a refused change sends none', async () => {

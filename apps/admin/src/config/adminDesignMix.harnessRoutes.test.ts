@@ -1,0 +1,312 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  UNTESTED_PANELS,
+  WIDTH_HARNESS_ROUTES,
+} from "../../e2e/width-harness/routes";
+import { ADMIN_DESIGN_MIX_PIECES } from "./adminDesignMix";
+
+/**
+ * The width harness (#5705 S8, `npm run test:e2e:width`) runs outside CI, so
+ * this pins its route list to the app in CI: a page that starts to call
+ * `isAdminDesignMixOn` without a harness entry, an entry whose page stopped
+ * switching, a URL that opens another route than the one it names, a member
+ * section or a side panel no URL opens.
+ */
+const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const APP_ROOT = join(SRC, "app");
+const REDESIGN_ROOT = join(SRC, "redesign");
+/** One design-mix call, also as prettier wraps it (`(\n  "piece",\n)`). */
+const PIECE_CALL = /isAdminDesignMixOn\(\s*"([a-z-]+)"\s*,?\s*\)/g;
+
+type Pinned = { route: string; pieces: readonly string[] };
+
+function filesUnder(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    return entry.isDirectory() ? filesUnder(path) : [path];
+  });
+}
+
+const isTest = (file: string) => /\.test\.tsx?$/.test(file);
+
+/** `(admin)/(others-pages)/brands/[id]/page.tsx` is `/brands/[id]`. */
+function routeOf(file: string): string {
+  const parts = relative(APP_ROOT, file).split(sep).slice(0, -1);
+  if (file.endsWith(`${sep}not-found.tsx`) && parts.length === 0) {
+    return "(not-found)";
+  }
+  return `/${parts.filter((p) => !/^\(.*\)$/.test(p)).join("/")}`;
+}
+
+const APP_FILES = filesUnder(APP_ROOT);
+
+/** The design-mix pieces each source calls, read with `PIECE_CALL`. */
+function piecesIn(source: string): string[] {
+  return [...source.matchAll(PIECE_CALL)].map((m) => m[1]);
+}
+
+/** Each switched page (and the root not-found page) with its pieces. */
+function switchedRoutes(): Map<string, Set<string>> {
+  const routes = new Map<string, Set<string>>();
+  for (const file of APP_FILES) {
+    const isPage = file.endsWith(`${sep}page.tsx`);
+    const isRootNotFound = file === join(APP_ROOT, "not-found.tsx");
+    if (!isPage && !isRootNotFound) continue;
+    const pieces = piecesIn(readFileSync(file, "utf8"));
+    if (pieces.length > 0) routes.set(routeOf(file), new Set(pieces));
+  }
+  return routes;
+}
+
+/** `route piece` for each switched piece no harness entry visits. */
+function missingPieces(
+  switched: ReadonlyMap<string, ReadonlySet<string>>,
+  pinned: readonly Pinned[],
+): string[] {
+  const missing: string[] = [];
+  for (const [route, pieces] of switched) {
+    const covered = new Set(
+      pinned.filter((r) => r.route === route).flatMap((r) => r.pieces),
+    );
+    for (const piece of pieces) {
+      if (!covered.has(piece)) missing.push(`${route} ${piece}`);
+    }
+  }
+  return missing;
+}
+
+/** `route piece` for each harness piece its page no longer switches. */
+function stalePieces(
+  switched: ReadonlyMap<string, ReadonlySet<string>>,
+  pinned: readonly Pinned[],
+): string[] {
+  return pinned.flatMap((r) =>
+    r.pieces
+      .filter((piece) => !switched.get(r.route)?.has(piece))
+      .map((piece) => `${r.route} ${piece}`),
+  );
+}
+
+/** Every page route in `src/app`, route groups dropped. */
+const APP_ROUTES = APP_FILES.filter((f) => f.endsWith(`${sep}page.tsx`)).map(
+  routeOf,
+);
+
+/**
+ * The route Next.js draws for a pathname: the matching route whose segments
+ * are most specific, a fixed segment beating `[param]` at the first place they
+ * differ. Null when no route matches (the not-found page).
+ */
+function resolveRoute(
+  pathname: string,
+  routes: readonly string[],
+): string | null {
+  const parts = pathname.split("/").filter(Boolean);
+  const matches = routes.filter((route) => {
+    const segments = route.split("/").filter(Boolean);
+    return (
+      segments.length === parts.length &&
+      segments.every((s, i) => /^\[[^.\]]+\]$/.test(s) || s === parts[i])
+    );
+  });
+  const rank = (route: string) =>
+    route
+      .split("/")
+      .filter(Boolean)
+      .map((s) => (s.startsWith("[") ? "1" : "0"))
+      .join("");
+  return matches.sort((a, b) => rank(a).localeCompare(rank(b)))[0] ?? null;
+}
+
+/** The first `src/redesign` folder of each file that draws a side panel. */
+function panelFolders(): Set<string> {
+  const folders = new Set<string>();
+  for (const file of filesUnder(REDESIGN_ROOT)) {
+    if (!file.endsWith(".tsx") || isTest(file)) continue;
+    const folder = relative(REDESIGN_ROOT, file).split(sep)[0];
+    // The kit itself and the frame that hosts the panel layer.
+    if (folder === "ui" || folder === "frame") continue;
+    if (/<DetailPanel(Dock)?\b/.test(readFileSync(file, "utf8"))) {
+      folders.add(folder);
+    }
+  }
+  return folders;
+}
+
+describe("width harness routes", () => {
+  const switched = switchedRoutes();
+
+  it("finds the switched pages it pins (the scan itself works)", () => {
+    expect(switched.get("/withdraw")).toEqual(new Set(["withdraw"]));
+    expect(switched.get("/withdraw/[id]")).toEqual(
+      new Set(["member", "merge"]),
+    );
+    expect(switched.get("/brands/brand/[brandId]/[country]")).toEqual(
+      new Set(["brands"]),
+    );
+    expect(switched.get("(not-found)")).toEqual(new Set(["errors"]));
+    expect(switched.size).toBeGreaterThan(80);
+  });
+
+  it("reads a call that prettier wraps over lines with a trailing comma", () => {
+    expect(
+      piecesIn(
+        'if (isAdminDesignMixOn("member")) {}\nif (\n  isAdminDesignMixOn(\n    "cash-flow",\n  )\n) {}',
+      ),
+    ).toEqual(["member", "cash-flow"]);
+  });
+
+  it("names a switched piece no entry visits, and a listed piece that no longer switches", () => {
+    const planted = new Map([
+      ["/a", new Set(["one", "two"])],
+      ["/b", new Set(["three"])],
+    ]);
+    const pinned: Pinned[] = [
+      { route: "/a", pieces: ["one"] },
+      { route: "/b", pieces: ["three", "four"] },
+      { route: "/gone", pieces: ["five"] },
+    ];
+    expect(missingPieces(planted, pinned)).toEqual(["/a two"]);
+    expect(stalePieces(planted, pinned)).toEqual(["/b four", "/gone five"]);
+    expect(
+      missingPieces(planted, [...pinned, { route: "/a", pieces: ["two"] }]),
+    ).toEqual([]);
+  });
+
+  it("visits every piece of every page the design mix switches", () => {
+    expect(missingPieces(switched, WIDTH_HARNESS_ROUTES)).toEqual([]);
+  });
+
+  it("lists no page or piece the design mix does not switch", () => {
+    expect(stalePieces(switched, WIDTH_HARNESS_ROUTES)).toEqual([]);
+  });
+
+  it("resolves a pathname to the route Next.js draws", () => {
+    expect(resolveRoute("/brands/o1", APP_ROUTES)).toBe("/brands/[id]");
+    expect(resolveRoute("/brands/create-brand", APP_ROUTES)).toBe(
+      "/brands/create-brand",
+    );
+    expect(resolveRoute("/brands/brand/b1/TH", APP_ROUTES)).toBe(
+      "/brands/brand/[brandId]/[country]",
+    );
+    expect(resolveRoute("/fees", APP_ROUTES)).toBeNull();
+    expect(resolveRoute("/fee", APP_ROUTES)).toBe("/fee");
+    // A fixed segment wins whatever order the files are read in, at the
+    // first place two matching routes differ.
+    for (const routes of [
+      ["/a/[id]", "/a/new", "/a/[x]/c", "/a/b/[y]"],
+      ["/a/b/[y]", "/a/[x]/c", "/a/new", "/a/[id]"],
+    ]) {
+      expect(resolveRoute("/a/new", routes)).toBe("/a/new");
+      expect(resolveRoute("/a/old", routes)).toBe("/a/[id]");
+      expect(resolveRoute("/a/b/c", routes)).toBe("/a/b/[y]");
+    }
+  });
+
+  it("opens, at each URL, the route the entry names", () => {
+    const wrong = WIDTH_HARNESS_ROUTES.map((r) => {
+      const { pathname } = new URL(r.url, "http://harness.local");
+      const drawn = resolveRoute(pathname, APP_ROUTES) ?? "(not-found)";
+      return drawn === r.route
+        ? null
+        : `${r.url} draws ${drawn}, not ${r.route}`;
+    }).filter(Boolean);
+    expect(wrong).toEqual([]);
+  });
+
+  it("opens only tabs and sections the app names", () => {
+    const source = [
+      ...APP_FILES,
+      ...filesUnder(REDESIGN_ROOT),
+      ...filesUnder(join(SRC, "components")),
+    ]
+      .filter((f) => /\.tsx?$/.test(f) && !isTest(f))
+      .map((f) => readFileSync(f, "utf8"))
+      .join("\n");
+    const unknown: string[] = [];
+    for (const r of WIDTH_HARNESS_ROUTES) {
+      for (const [key, value] of new URL(r.url, "http://harness.local")
+        .searchParams) {
+        if (key !== "tab" && key !== "section") {
+          unknown.push(`${r.url}: ${key}`);
+        } else if (!source.includes(`"${value}"`)) {
+          unknown.push(`${r.url}: ${key} "${value}" is in no source file`);
+        }
+      }
+    }
+    expect(unknown).toEqual([]);
+  });
+
+  it("opens every member section page, and its merge piece only where it draws", () => {
+    const memberRoute = readFileSync(
+      join(REDESIGN_ROOT, "member", "MemberRoute.tsx"),
+      "utf8",
+    );
+    const sections = new Set(
+      [...memberRoute.matchAll(/section === "([a-z-]+)"/g)].map((m) => m[1]),
+    );
+    expect(sections.size).toBeGreaterThanOrEqual(10);
+    const member = WIDTH_HARNESS_ROUTES.filter(
+      (r) => r.route === "/withdraw/[id]",
+    );
+    const visited = new Set(
+      member.map((r) =>
+        new URL(r.url, "http://harness.local").searchParams.get("section"),
+      ),
+    );
+    expect([...sections].filter((s) => !visited.has(s))).toEqual([]);
+    expect(
+      member.filter((r) => r.pieces.includes("merge")).map((r) => r.url),
+    ).toEqual(["/withdraw/u1?section=merge"]);
+  });
+
+  it("opens the side panel of every redesign folder that draws one, or says why not", () => {
+    const opened = new Set(
+      WIDTH_HARNESS_ROUTES.flatMap((r) => (r.panel ? [r.panel.folder] : [])),
+    );
+    const excused = new Set(UNTESTED_PANELS.map((p) => p.folder));
+    const drawn = panelFolders();
+    expect(drawn.size).toBeGreaterThan(40);
+    expect(
+      [...drawn].filter((f) => !opened.has(f) && !excused.has(f)).sort(),
+    ).toEqual([]);
+    // An opener or an excuse for a folder that draws no panel is stale.
+    expect([...opened, ...excused].filter((f) => !drawn.has(f))).toEqual([]);
+    expect([...excused].filter((f) => opened.has(f))).toEqual([]);
+  });
+
+  it("says what each page draws, and which pages the mock draws only in part", () => {
+    const problems: string[] = [];
+    for (const r of WIDTH_HARNESS_ROUTES) {
+      const gaps = r.mockGaps ?? [];
+      if (r.heading === null ? gaps.length === 0 : r.heading.trim() === "") {
+        problems.push(`${r.url}: no heading (null only with mockGaps)`);
+      }
+      for (const gap of gaps) {
+        if (!/^(GET|POST|PUT|PATCH|DELETE) \/\S+$/.test(gap)) {
+          problems.push(`${r.url}: mock gap "${gap}" is not "METHOD /path"`);
+        }
+      }
+      if ((r.expectStatus === 404) !== (r.route === "(not-found)")) {
+        problems.push(`${r.url}: expectStatus 404 belongs to (not-found) only`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("uses known pieces, opens each URL once, and fills every route segment", () => {
+    const known = new Set<string>(ADMIN_DESIGN_MIX_PIECES);
+    const urls = WIDTH_HARNESS_ROUTES.map((r) => r.url);
+    expect(new Set(urls).size).toBe(urls.length);
+    for (const r of WIDTH_HARNESS_ROUTES) {
+      for (const piece of r.pieces) expect(known.has(piece)).toBe(true);
+      expect(r.url.startsWith("/")).toBe(true);
+      expect(r.url).not.toMatch(/\[|\]/);
+    }
+  });
+});

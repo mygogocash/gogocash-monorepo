@@ -10,6 +10,8 @@ type MyCashbackLinkOtpProps = {
   logoUrl: string;
   otp: string;
   userHint: string;
+  /** The sender's code lifetime, from its expiry constant (#5722). */
+  validForMinutes: number;
 };
 
 /** Admin MyCashback balance-link OTP. Must not reuse OtpEmail (that one says never share with staff). */
@@ -17,6 +19,7 @@ export function MyCashbackLinkOtpEmail({
   logoUrl,
   otp,
   userHint,
+  validForMinutes,
 }: MyCashbackLinkOtpProps) {
   return (
     <BrandedLayout
@@ -28,8 +31,8 @@ export function MyCashbackLinkOtpEmail({
       <BodyHeading>MyCashback link code</BodyHeading>
       <BodyText>
         A GoGoCash operator asked to attach your MyCashback balance to GoGoCash
-        account {userHint}. Give this code to that operator. It is valid for 10
-        minutes.
+        account {userHint}. Give this code to that operator.{' '}
+        {`It is valid for ${validForMinutes} minutes.`}
       </BodyText>
       <CodeBox code={otp} />
       <FineText>
@@ -40,8 +43,13 @@ export function MyCashbackLinkOtpEmail({
   );
 }
 
+type OtpEmailProps = Props & {
+  /** The calling flow's code lifetime (#5722): 5 for sign-up, 10 for the others. */
+  validForMinutes: number;
+};
+
 /** Email-verification OTP (English) — the LINE-signup / contact-verification flow. */
-export function OtpEmail({ logoUrl, otp }: Props) {
+export function OtpEmail({ logoUrl, otp, validForMinutes }: OtpEmailProps) {
   return (
     <BrandedLayout
       logoUrl={logoUrl}
@@ -56,8 +64,7 @@ export function OtpEmail({ logoUrl, otp }: Props) {
       </BodyText>
       <CodeBox code={otp} />
       <BodyText>
-        This code expires in 5 minutes. For your security, never share it with
-        anyone — not even GoGoCash staff.
+        {`This code expires in ${validForMinutes} minutes. For your security, never share it with anyone — not even GoGoCash staff.`}
       </BodyText>
       <FineText>
         Didn't request this? You can safely ignore this email; no changes will

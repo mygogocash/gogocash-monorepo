@@ -2,6 +2,8 @@
 
 import { useId, useState, type ChangeEvent } from "react";
 
+import { FrameIcon } from "../frame/frameIcons";
+
 /**
  * Password FormField with show/hide. The kit FormField icon is decorative
  * only, so this page-owned control keeps FormField sizes and tokens while
@@ -64,7 +66,7 @@ export default function AuthPasswordField({
           aria-label={show ? "Hide password" : "Show password"}
           className="rounded-ggc-md text-ggc-ink-muted focus-visible:outline-ggc-focus absolute top-1/2 right-2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2"
         >
-          <EyeIcon open={show} />
+          <FrameIcon name={show ? "eye" : "eyeOff"} size={20} />
         </button>
       </span>
       {helpId ? (
@@ -78,38 +80,5 @@ export default function AuthPasswordField({
         </span>
       ) : null}
     </div>
-  );
-}
-
-function EyeIcon({ open }: { open: boolean }) {
-  return open ? (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
-      <path
-        d="M2.5 10s2.75-5 7.5-5 7.5 5 7.5 5-2.75 5-7.5 5-7.5-5-7.5-5z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <circle
-        cx="10"
-        cy="10"
-        r="2.25"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-    </svg>
-  ) : (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
-      <path
-        d="M2.5 10s2.75-5 7.5-5 7.5 5 7.5 5-2.75 5-7.5 5-7.5-5-7.5-5z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M4 4l12 12"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
   );
 }

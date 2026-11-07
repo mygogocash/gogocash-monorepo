@@ -219,7 +219,7 @@ export default function NoOfferBrandsPage({
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
         title="No-offer brands"
-        icon="link"
+        icon="warning"
         tile="accent"
         subtitle={
           listQ.isPending && !listQ.data

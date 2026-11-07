@@ -697,6 +697,65 @@ describe('POST /admin/rewards/give: outcomes, in the order sent (#3504 S1)', () 
     expect(answer.results[0].code).toBe('account_closed');
   });
 
+  // #5376 (founder, 3 Nov 2026): every admin credit refuses a disabled
+  // account, read from the row the writer locks; the other rows still pay.
+  it('a disabled member is account_disabled, nothing written, and the other rows still pay (#5376)', async () => {
+    const h = harness();
+    const a = h.member();
+    const disabled = h.member({ disabled: true });
+
+    const answer = await give(h, [row(a), row(disabled), row(a)]);
+
+    expect(answer.results.map((r) => [r.outcome, r.code ?? null])).toEqual([
+      ['paid', null],
+      ['not_given', 'account_disabled'],
+      ['paid', null],
+    ]);
+    expect(answer.results[1].replayed).toBe(false);
+    expect(answer.counts).toEqual({ paid: 2, scheduled: 0, not_given: 1 });
+    expect(
+      h.adjustments.map((adjustment) => String(adjustment.user_id)),
+    ).toEqual([a, a]);
+    expect(
+      h.activity.find((entry) => entry.row.action === 'reward.list_given')?.row
+        .metadata,
+    ).toMatchObject({ not_given_codes: { account_disabled: 1 } });
+  });
+
+  it.each<[string, string, Row]>([
+    [
+      'anonymized and disabled',
+      'account_closed',
+      {
+        anonymized_at: new Date('2026-10-30T00:00:00.000Z'),
+        disabled: true,
+      },
+    ],
+    [
+      'merged and disabled',
+      'account_closed',
+      { merged_into_user_id: new Types.ObjectId(), disabled: true },
+    ],
+    [
+      'disabled and frozen',
+      'account_disabled',
+      { disabled: true, wallet_frozen: true },
+    ],
+    ['disabled: false', 'paid', { disabled: false }],
+    ['disabled: "true" (not the literal true)', 'paid', { disabled: 'true' }],
+  ])(
+    'a member %s > %s (closed, then disabled, then frozen) (#5376)',
+    async (_label, expected, fields) => {
+      const h = harness();
+
+      const answer = await give(h, [row(h.member(fields))]);
+
+      expect(answer.results[0].code ?? answer.results[0].outcome).toBe(
+        expected,
+      );
+    },
+  );
+
   it('answers the member ID in lower case', async () => {
     const h = harness();
     const a = h.member();
@@ -1292,6 +1351,11 @@ describe('POST /admin/rewards/give: a row that pays later (#3504 S2)', () => {
       { merged_into_user_id: new Types.ObjectId() },
       'account_closed',
     ],
+    [
+      'whose account is disabled (#5376)',
+      { disabled: true },
+      'account_disabled',
+    ],
     ['that does not exist', null, 'member_not_found'],
   ])(
     'a later row to a member %s > not_given %s, nothing kept',
@@ -1323,6 +1387,32 @@ describe('POST /admin/rewards/give: a row that pays later (#3504 S2)', () => {
 
     expect(answer.results[0].code).toBe('account_closed');
   });
+
+  it.each<[string, string, Row]>([
+    [
+      'anonymized and disabled',
+      'account_closed',
+      {
+        anonymized_at: new Date('2026-10-30T00:00:00.000Z'),
+        disabled: true,
+      },
+    ],
+    [
+      'disabled and frozen',
+      'account_disabled',
+      { disabled: true, wallet_frozen: true },
+    ],
+  ])(
+    'a later row to a member %s > %s (closed, then disabled, then frozen) (#5376)',
+    async (_label, code, fields) => {
+      const h = harness();
+
+      const answer = await give(h, [later(h.member(fields))]);
+
+      expect(answer.results[0].code).toBe(code);
+      expect(h.scheduled).toEqual([]);
+    },
+  );
 
   it('the same list again before its time: replayed as scheduled with its first scheduled_id, nothing written, no member lock taken', async () => {
     const h = harness();
@@ -1720,6 +1810,26 @@ describe('POST /admin/rewards/give: refused keys are recorded, released keys nev
     expect(h.keys.refusalWrites.map((write) => write.options)).toEqual(
       Array.from({ length: 4 }, () => ({ upsert: true })),
     );
+  });
+
+  it('records a row refused for a disabled account, paying now or later, as account_disabled (#5376)', async () => {
+    process.env.REWARD_SCHEDULE_ENABLED = '1';
+    const h = harness();
+    const disabled = h.member({ disabled: true });
+    const rows = [row(disabled), row(disabled, { pay_at: at(10 * MINUTE) })];
+
+    const answer = await give(h, rows);
+
+    expect(answer.results.map((r) => r.code)).toEqual([
+      'account_disabled',
+      'account_disabled',
+    ]);
+    expect(
+      h.keys.refusals.map((r) => [r.idempotency_key, r.code, r.source]),
+    ).toEqual([
+      [rows[0].key, 'account_disabled', 'list'],
+      [rows[1].key, 'account_disabled', 'list'],
+    ]);
   });
 
   it('records a later row refused when it is kept (closed, frozen, missing member)', async () => {

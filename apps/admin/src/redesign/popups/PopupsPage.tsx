@@ -328,7 +328,7 @@ export default function PopupsPage() {
     <div className="relative mx-auto flex w-full max-w-[1200px] flex-col gap-6">
       <PageHeader
         title="Modal pop-ups"
-        icon="chat"
+        icon="layers"
         tile="violet"
         subtitle="Choose the picture members see when they open the app, where a tap takes them, and on which days it shows."
         actions={

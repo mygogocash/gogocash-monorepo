@@ -116,10 +116,10 @@ export class BrandedEmailRenderer {
     );
   }
 
-  /** Email-verification OTP (English). */
-  renderOtp(otp: string): Promise<string> {
+  /** Email-verification OTP (English), stating the caller's code lifetime. */
+  renderOtp(otp: string, validForMinutes: number): Promise<string> {
     return renderEmailHtml(
-      createElement(OtpEmail, { logoUrl: this.logoUrl, otp }),
+      createElement(OtpEmail, { logoUrl: this.logoUrl, otp, validForMinutes }),
     );
   }
 
@@ -130,13 +130,18 @@ export class BrandedEmailRenderer {
     );
   }
 
-  /** Admin MyCashback balance-link OTP (English). */
-  renderMyCashbackLinkOtp(otp: string, userHint: string): Promise<string> {
+  /** Admin MyCashback balance-link OTP (English), stating the code lifetime. */
+  renderMyCashbackLinkOtp(
+    otp: string,
+    userHint: string,
+    validForMinutes: number,
+  ): Promise<string> {
     return renderEmailHtml(
       createElement(MyCashbackLinkOtpEmail, {
         logoUrl: this.logoUrl,
         otp,
         userHint,
+        validForMinutes,
       }),
     );
   }

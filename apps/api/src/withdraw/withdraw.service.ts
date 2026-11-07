@@ -207,8 +207,10 @@ import { commitWalletAdjustment } from 'src/admin/wallets/wallet-adjustment-comm
 import {
   MEMBER_CREDIT_STATE_PROJECTION,
   closedAccountCreditRefusal,
+  disabledAccountCreditRefusal,
   frozenWalletCreditRefusal,
   isAccountClosed,
+  isAccountDisabled,
   isWalletFrozen,
 } from 'src/admin/wallets/frozen-wallet-refusal';
 import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
@@ -7585,6 +7587,12 @@ export class WithdrawService {
         if (!questRank && isAccountClosed(member)) {
           throw closedAccountCreditRefusal();
         }
+        // #5376 (founder, 3 Nov 2026): nor a disabled account (it cannot
+        // sign in), from the same locked row, after closed (anonymizing also
+        // sets `disabled`) and before frozen.
+        if (!questRank && isAccountDisabled(member)) {
+          throw disabledAccountCreditRefusal();
+        }
         if (!questRank && isWalletFrozen(member)) {
           throw frozenWalletCreditRefusal();
         }
@@ -7749,6 +7757,8 @@ export class WithdrawService {
         actor,
         idempotencyKey,
         refuseClosedAccount: true,
+        // #5376: and a disabled account, after closed and before frozen.
+        refuseDisabledAccount: true,
         beforeWrite: async (session) => {
           const racing = await this.conversionModel
             .findOne({ reward_idempotency_key: idempotencyKey })
