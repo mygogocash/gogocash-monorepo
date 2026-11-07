@@ -1,0 +1,144 @@
+// @vitest-environment happy-dom
+/**
+ * A browser that blocks site data throws on `localStorage` itself. The theme
+ * must still load, follow the computer's setting, and switch for the visit
+ * (#5705, S5). Before the fix, the first read threw inside the provider's
+ * effect and took the whole admin down.
+ */
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@mui/material/styles", () => ({
+  ThemeProvider: ({ children }: { children: React.ReactNode }) => (
+    <>{children}</>
+  ),
+}));
+vi.mock("@/lib/adminMuiTheme", () => ({
+  createAdminMuiTheme: (mode: string) => ({ mode }),
+}));
+
+import { ThemeProvider, useTheme } from "./ThemeContext";
+
+function ThemeProbe() {
+  const { theme, hasExplicitPreference, toggleTheme } = useTheme();
+  return (
+    <>
+      <span data-testid="theme">{theme}</span>
+      <span data-testid="explicit">{String(hasExplicitPreference)}</span>
+      <button type="button" onClick={toggleTheme}>
+        Switch theme
+      </button>
+    </>
+  );
+}
+
+/** What the computer's `prefers-color-scheme: dark` query answers. */
+function computerPrefersDark(matches: boolean) {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({
+      matches,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
+}
+
+let restoreStorage: (() => void) | null = null;
+
+/**
+ * Site data blocked. "access": reading `localStorage` itself throws, as Chrome
+ * does; "read": the storage is there but every call on it throws.
+ */
+function blockStorage(how: "access" | "read" = "access") {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const refuse = () => {
+    throw new DOMException("The operation is insecure.", "SecurityError");
+  };
+  Object.defineProperty(
+    globalThis,
+    "localStorage",
+    how === "access"
+      ? { configurable: true, get: refuse }
+      : {
+          configurable: true,
+          value: { getItem: refuse, setItem: refuse, removeItem: refuse },
+        },
+  );
+  restoreStorage = () => {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+  };
+}
+
+const html = () => document.documentElement;
+
+/** ThemeProvider writes color-scheme on <html> once it has read the choice. */
+const choiceApplied = () =>
+  waitFor(() => expect(html().style.colorScheme).not.toBe(""));
+
+beforeEach(() => {
+  html().classList.remove("dark");
+  html().style.colorScheme = "";
+  computerPrefersDark(false);
+});
+
+afterEach(() => {
+  cleanup();
+  restoreStorage?.();
+  restoreStorage = null;
+  localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("theme > storage blocked", () => {
+  it("given the computer set to dark > then the admin loads dark with no saved choice", async () => {
+    computerPrefersDark(true);
+    blockStorage();
+    render(
+      <ThemeProvider>
+        <ThemeProbe />
+      </ThemeProvider>,
+    );
+
+    await choiceApplied();
+    expect(screen.getByTestId("theme").textContent).toBe("dark");
+    expect(screen.getByTestId("explicit").textContent).toBe("false");
+    expect(html().classList.contains("dark")).toBe(true);
+  });
+
+  it("given the computer set to light > then the switch still changes the theme for this visit", async () => {
+    blockStorage();
+    render(
+      <ThemeProvider>
+        <ThemeProbe />
+      </ThemeProvider>,
+    );
+    await choiceApplied();
+    expect(screen.getByTestId("theme").textContent).toBe("light");
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch theme" }));
+
+    await screen.findByText("dark");
+    expect(html().classList.contains("dark")).toBe(true);
+  });
+
+  it("given a storage read that throws > then the computer's setting decides", async () => {
+    computerPrefersDark(true);
+    blockStorage("read");
+    render(
+      <ThemeProvider>
+        <ThemeProbe />
+      </ThemeProvider>,
+    );
+
+    await choiceApplied();
+    expect(screen.getByTestId("theme").textContent).toBe("dark");
+  });
+});

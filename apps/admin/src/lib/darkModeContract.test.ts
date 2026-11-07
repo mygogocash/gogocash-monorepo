@@ -51,6 +51,58 @@ describe("Admin dark-mode pairing contract", () => {
     expect(result.stderr).toBe("");
   });
 
+  describe("raw colours in src/redesign (#5705)", () => {
+    it("rejects the planted bg-[#EAF0FB] text-ggc-info and every other raw colour with no dark twin or reason", () => {
+      const result = runChecker("src/redesign/raw-hex-unpaired.tsx");
+
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("raw-hex-unpaired.tsx");
+
+      // Every shape is named as written, so none of them passes by accident.
+      for (const token of [
+        "MISSING[bg-[#EAF0FB]]",
+        "border-[#C9D8F5]",
+        "text-[#1F2421]",
+        "border-t-[#EEF1E0]",
+        "ring-[#C9D8F1]",
+        "MISSING[bg-[#FDEDE6]]",
+        "MISSING[sm:bg-[#FFFBF9]]",
+        "MISSING[placeholder:text-[#757575]]",
+        "MISSING[bg-[#fff]/50]",
+        "MISSING[bg-[rgb(234,240,251)]]",
+        "MISSING[bg-[#F3FAF0]]",
+        "MISSING[bg-[#00AA81]]",
+        "MISSING[border-[#C9D8F2]]",
+        "MISSING[text-[#1F2420]]",
+        // `design-ok:` excuses raw colours only, never a ramp surface.
+        "MISSING[bg-sky-50]",
+      ]) {
+        expect(result.stderr).toContain(token);
+      }
+      // The planted tile's token class is not itself a finding.
+      expect(result.stderr).not.toContain("MISSING[text-ggc-info]");
+      // The way out names both reason markers.
+      expect(result.stderr).toContain("design-ok:");
+    });
+
+    it("accepts raw colours with a dark twin for the same property and variants, or a design-ok or dark-ok reason", () => {
+      const result = runChecker("src/redesign/raw-hex-paired.tsx");
+
+      expect(result.error).toBeUndefined();
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(0);
+    });
+
+    it("leaves raw colours outside src/redesign to the design-token ratchet", () => {
+      const result = runChecker("raw-hex-outside-redesign.tsx");
+
+      expect(result.error).toBeUndefined();
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(0);
+    });
+  });
+
   // NOTE: the whole-tree scan is deliberately NOT repeated here. `lint:dark-pairs`
   // already runs it in `lint` and `lint:ci`, and duplicating a 450-file subprocess
   // scan inside vitest only added CPU contention to the coverage run — enough to

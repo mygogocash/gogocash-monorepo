@@ -16,13 +16,25 @@
  * of a template literal), because `docs/DESIGN_SYSTEM.md` §1's convention is that
  * twins are written adjacent. Measured at 0 counter-examples across the tree.
  *
- * Known false negatives, accepted: interaction states (see `dark-pairing.mjs`),
- * arbitrary values (`bg-[#fff]`), class names assembled from variables, and
- * anything in `.css`. The `.css` gap is why the base-layer border rule is the
- * systemic backstop for borders.
+ * RAW COLOURS IN THE REDESIGN (#5705). Inside `src/redesign/`, a Tailwind
+ * arbitrary colour (`bg-[#EAF0FB]`, `border-[rgb(…)]`) is also a finding unless
+ * the same chunk has a `dark:` twin for the same property and variants. The
+ * redesign paints with `ggc` tokens, which carry a light and a dark value; a raw
+ * colour carries one, which is how the Member hub tiles read 1.7:1 in dark.
+ * The rule lives in `unpairedRawColourTokens` (`dark-pairing.mjs`). Outside the
+ * redesign, the classic admin's raw colours stay with the design-token ratchet
+ * (`scripts/design-tokens/audit.mjs`, #3357), which counts every literal.
+ *
+ * Known false negatives, accepted: interaction states of ramp colours (see
+ * `dark-pairing.mjs`), raw colours outside `src/redesign/`, class names
+ * assembled from variables, and anything in `.css`. The `.css` gap is why the
+ * base-layer border rule is the systemic backstop for borders.
  *
  * Suppress a finding with a `dark-ok:` comment on the same line or within the
- * five lines above, and say WHY. Deliberately not a path allowlist: allowlisting
+ * five lines above, and say WHY. A raw colour also accepts the design gate's
+ * `design-ok:` reason, read through that gate's own `isSuppressed`, so the one
+ * comment that tells the design-token ratchet a board swatch is deliberate
+ * tells this gate too. Deliberately not a path allowlist: allowlisting
  * a file blinds this check to the next real bug in that file. Five rather than
  * two or three because a prettier-wrapped ternary plus a two-line JSX comment
  * already spans four lines, so a tighter window forces one marker per branch.
@@ -33,7 +45,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { unpairedLightTokens } from "./dark-pairing.mjs";
+import {
+  unpairedLightTokens,
+  unpairedRawColourTokens,
+} from "./dark-pairing.mjs";
+import { isSuppressed as hasDesignReason } from "./design-set.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const adminRoot = path.join(__dirname, "..");
@@ -47,6 +63,13 @@ const SKIP_DIRS = new Set([
   "__tests__",
 ]);
 const SUPPRESS_LOOKBEHIND = 6; // the line itself plus five above
+
+/**
+ * The redesign folder, matched like the design gate's `REDESIGN_DIR`: with a
+ * leading slash on both sides, so `src/redesign/x.tsx` and a fixture under
+ * `lint-fixtures/dark-mode/src/redesign/` match and `mysrc/redesign/` does not.
+ */
+const REDESIGN_DIR = "/src/redesign/";
 
 /**
  * Tests never render shipped UI, and they legitimately quote class names as
@@ -129,18 +152,29 @@ function findingsFor(file) {
   const raw = fs.readFileSync(file, "utf8");
   const text = maskComments(raw);
   const lines = raw.split("\n");
+  const relative = path.relative(adminRoot, file);
+  const inRedesign = `/${relative.split(path.sep).join("/")}`.includes(
+    REDESIGN_DIR,
+  );
   const findings = [];
 
   for (const chunk of extractChunks(text)) {
-    const missing = unpairedLightTokens(chunk.value);
-    if (missing.length === 0) continue;
+    const light = unpairedLightTokens(chunk.value);
+    const rawColours = inRedesign ? unpairedRawColourTokens(chunk.value) : [];
+    if (light.length === 0 && rawColours.length === 0) continue;
 
     const line = lineOf(text, chunk.index);
     if (isSuppressed(lines, line)) continue;
+    // `design-ok:` speaks for raw colours only; a ramp still needs `dark-ok:`.
+    const missing = hasDesignReason(lines, line)
+      ? light
+      : [...light, ...rawColours];
+    if (missing.length === 0) continue;
     findings.push({
-      file: path.relative(adminRoot, file),
+      file: relative,
       line,
       missing,
+      raw: missing.some((token) => rawColours.includes(token)),
       chunk: chunk.value.replace(/\s+/g, " ").trim().slice(0, 120),
     });
   }
@@ -168,6 +202,13 @@ if (findings.length > 0) {
       "Pair each light utility with its dark: twin (docs/DESIGN_SYSTEM.md §1),\n" +
       "or add a `dark-ok:` comment on/above the line explaining why it is correct.\n",
   );
+  if (findings.some((f) => f.raw)) {
+    console.error(
+      "A raw colour in src/redesign/ keeps its light value in dark: use a ggc token,\n" +
+        "add a dark: twin for the same property and variants, or give the reason in a\n" +
+        "`design-ok:` or `dark-ok:` comment on/above the line.\n",
+    );
+  }
   process.exit(1);
 }
 

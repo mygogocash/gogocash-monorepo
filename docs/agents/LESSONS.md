@@ -559,6 +559,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-07 — A spy on `Storage.prototype` does nothing under happy-dom
+- Lesson: To test code with browser storage blocked under happy-dom, replace the global with `Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new DOMException("…", "SecurityError"); } })` (or a `value` whose methods throw) and put the saved descriptor back in `afterEach`; never `vi.spyOn(Storage.prototype, "getItem")`.
+- Why: happy-dom's `localStorage` is a Proxy that binds each method onto the instance, so the prototype spy never runs and the "storage throws" test passed with the unguarded read still in place. Chrome also throws on reading `localStorage` itself, which a method spy cannot reproduce.
+- Source: card #5705 (S5)
+
 ### 2026-11-07 — A second `jest.spyOn` on the same method is the first spy, calls and all
 - Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.
 - Why: `jest.spyOn` on a method that is already a spy returns that spy, so earlier calls count. The real-Mongo release spec read "2 calls" for a release that made none, and only failed because the count was exact.

@@ -20,6 +20,8 @@
  * same shade would be too strict, since dark twins legitimately change shade.
  */
 
+import { REDESIGN_TEXT_SIZES } from "./design-set.mjs";
+
 /** Colour families in use: the project `@theme` ramps plus the stock ones. */
 const RAMP =
   "gray|brand|success|error|warning|blue-light|orange|theme-pink|theme-purple|" +
@@ -103,10 +105,25 @@ function isInteractionVariant(variant) {
   );
 }
 
-/** `dark:sm:hover:!bg-gray-100` -> { variants: Set{dark,sm,hover}, base } */
+/**
+ * `dark:sm:hover:!bg-gray-100` -> { variants: Set{dark,sm,hover}, base }.
+ * Colons inside brackets or parentheses belong to an arbitrary variant or value
+ * (`supports-[display:grid]:`, `bg-[color:#fff]`), not to the variant list.
+ */
 function parseToken(token) {
-  const segments = token.split(":");
-  const base = segments.pop().replace(/^!/, "");
+  const segments = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < token.length; i += 1) {
+    const c = token[i];
+    if (c === "[" || c === "(") depth += 1;
+    else if (c === "]" || c === ")") depth -= 1;
+    else if (c === ":" && depth === 0) {
+      segments.push(token.slice(start, i));
+      start = i + 1;
+    }
+  }
+  const base = token.slice(start).replace(/^!/, "");
   return { variants: new Set(segments), base };
 }
 
@@ -122,6 +139,153 @@ function sameVariantsIgnoringDark(a, b) {
       .sort()
       .join("|");
   return strip(a) === strip(b);
+}
+
+/**
+ * RAW COLOURS (#5705). A Tailwind arbitrary colour, `bg-[#EAF0FB]` or
+ * `bg-[rgb(234,240,251)]`, has no light and dark value: it paints the same in
+ * both themes. The Member hub tiles shipped that way and read 1.7:1 in dark.
+ *
+ * The rule is stricter than the ramp rule above, on purpose. Every raw colour
+ * needs a `dark:` twin, whatever its shade, because a mid-tone fill can still
+ * be wrong on a dark ground and only a person can say it is not. Interaction
+ * variants count too: a ramp's hover shade sits on a themed base, but
+ * `placeholder:text-[#757575]` is the whole placeholder, and it read 3.85:1 on
+ * the dark field. A correct exception carries a reason comment instead
+ * (`check-dark-pairs.mjs` reads it), which is what the redesign already writes
+ * for the board's swatches.
+ */
+
+/** Utilities whose arbitrary value is a colour, longest first. */
+const RAW_FAMILIES = [
+  "ring-offset",
+  "decoration",
+  "outline",
+  "divide",
+  "border-x",
+  "border-y",
+  "border-t",
+  "border-r",
+  "border-b",
+  "border-l",
+  "border-s",
+  "border-e",
+  "border",
+  "accent",
+  "shadow",
+  "stroke",
+  "caret",
+  "ring",
+  "fill",
+  "text",
+  "from",
+  "via",
+  "bg",
+  "to",
+];
+
+/** `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, or rgb()/hsl() with literal numbers. */
+const RAW_VALUE =
+  /^(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(?:rgba?|hsla?)\(\s*-?[\d.]+[^)]*\))$/;
+
+/** `bg-[#fff]/50` and `bg-[#fff]/[0.5]`: the modifier is not part of the value. */
+const MODIFIER = /\/(?:\d{1,3}|\[[^\]]+\])$/;
+
+/**
+ * Splits a base utility into its family and value, `border-t-[#eee]` into
+ * `border-t` and `[#eee]`, or null when no colour family starts it. The v4
+ * important marker (`bg-[#fff]!`) and an opacity modifier are dropped.
+ */
+function familyAndValue(base) {
+  const family = RAW_FAMILIES.find((f) => base.startsWith(`${f}-`));
+  if (!family) return null;
+  const value = base
+    .slice(family.length + 1)
+    .replace(/!$/, "")
+    .replace(MODIFIER, "");
+  return { family, value };
+}
+
+/** The raw colour family of a base utility, or null when it is not one. */
+function rawColourFamily(base) {
+  const parts = familyAndValue(base);
+  if (!parts || !parts.value.startsWith("[") || !parts.value.endsWith("]")) {
+    return null;
+  }
+  const inner = parts.value.slice(1, -1).replace(/^color:/, "");
+  return RAW_VALUE.test(inner) ? parts.family : null;
+}
+
+/** A side border (`border-t`) is also painted by the whole `border`. */
+function twinFamilies(family) {
+  return family.startsWith("border-") ? [family, "border"] : [family];
+}
+
+/**
+ * Values that set a width, a side, a style, a size, an alignment or an offset,
+ * never a colour: `border-2`, `border-x`, `border-dashed`, `ring-[3px]`,
+ * `outline-offset-2`, `text-sm`, `text-center`, `shadow-lg`.
+ */
+const NOT_A_COLOUR = new RegExp(
+  `^(?:${[
+    "\\d+(?:\\.\\d+)?",
+    "[xytrblse]",
+    "px|solid|dashed|dotted|double|hidden|none|inset|reverse|auto",
+    "offset-.+",
+    "xs|sm|md|base|lg|\\d?xl|inner",
+    "left|center|right|justify|start|end|wrap|nowrap|balance|pretty|clip|ellipsis",
+    "\\[(?:length:|number:)?-?[\\d.]+[a-z%]*\\]",
+  ].join("|")})$`,
+);
+
+/** `text-ggc-body` is a size and `shadow-ggc-panel` a shadow, not colours. */
+const GGC_TEXT_SIZES = new Set(REDESIGN_TEXT_SIZES);
+
+/**
+ * Whether a `dark:` utility sets a colour for one of these families: a token
+ * (`bg-ggc-info-soft`), a ramp or named colour, or an arbitrary colour
+ * (`border-[color-mix(…)]`). Widths, styles and sizes are not twins.
+ */
+function setsColour(base, families) {
+  const parts = familyAndValue(base);
+  if (!parts || !families.includes(parts.family)) return false;
+  const { family, value } = parts;
+  if (value === "" || NOT_A_COLOUR.test(value)) return false;
+  if (value.startsWith("ggc-")) {
+    if (family === "shadow") return false;
+    if (family === "text") return !GGC_TEXT_SIZES.has(`text-${value}`);
+  }
+  return true;
+}
+
+/**
+ * Raw colour tokens in `classString` with no `dark:` twin for the same family
+ * and the same variants. Empty array means correctly paired.
+ *
+ * @param {string} classString one `className` value / one static template chunk
+ * @returns {string[]} the offending tokens, verbatim
+ */
+export function unpairedRawColourTokens(classString) {
+  const tokens = String(classString ?? "")
+    .split(/\s+/)
+    .filter(Boolean);
+  const parsed = tokens.map(parseToken);
+
+  const missing = [];
+  parsed.forEach((token, i) => {
+    if (token.variants.has("dark")) return;
+    const family = rawColourFamily(token.base);
+    if (!family) return;
+    const families = twinFamilies(family);
+    const paired = parsed.some(
+      (other) =>
+        other.variants.has("dark") &&
+        setsColour(other.base, families) &&
+        sameVariantsIgnoringDark(token.variants, other.variants),
+    );
+    if (!paired) missing.push(tokens[i]);
+  });
+  return missing;
 }
 
 /**

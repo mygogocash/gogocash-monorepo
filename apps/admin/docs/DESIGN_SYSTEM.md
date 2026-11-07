@@ -38,7 +38,21 @@ cards shipped white-on-dark: `DashboardActionCenter.tsx` and
 - Fixtures in `lint-fixtures/dark-mode/` pin both verdicts; `src/lib/darkModeContract.test.ts`
   spawns the real script against them.
 
-It cannot see arbitrary values (`bg-[#fff]`), computed class names, or `.css`.
+- **Raw colours in `src/redesign/`** (#5705). The redesign paints with `ggc`
+  tokens, which carry a light and a dark value. A Tailwind arbitrary colour
+  (`bg-[#EAF0FB]`, `border-[rgb(…)]`) carries one, so inside `src/redesign/` it
+  needs a `dark:` twin for the same property and variants (any `ggc` token, ramp
+  or arbitrary colour, such as `dark:bg-ggc-info-soft`), whatever its shade and
+  whatever its variant (`placeholder:` and `hover:` included). A deliberate
+  board swatch carries the reason instead: a `dark-ok:` comment, or the
+  `design-ok:` comment the design-token ratchet already reads. The rule is
+  `unpairedRawColourTokens` in `scripts/dark-pairing.mjs`; the fixtures under
+  `lint-fixtures/dark-mode/src/redesign/` pin it. The planted
+  `bg-[#EAF0FB] text-ggc-info` (the Member hub tile before #5729) fails.
+
+Outside `src/redesign/` it cannot see arbitrary values (`bg-[#fff]`); the
+design-token ratchet (`scripts/design-tokens/audit.mjs`, #3357) counts those.
+It cannot see computed class names or `.css` anywhere.
 
 #### Which dark treatment for a semantic colour
 
