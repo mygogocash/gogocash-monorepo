@@ -6,6 +6,7 @@ import { Model } from 'mongoose';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 import { EmailService } from 'src/email/email.service';
+import { emailFailureKind } from 'src/email/email-delivery-error';
 import {
   OPS_ALERT_EVENT_CATALOG,
   renderOpsAlertEvent,
@@ -154,6 +155,7 @@ export class OpsAlertService {
       input.vars ?? {},
       input.table,
     );
+    let providerMessageId: string;
     try {
       // Rendered after the ledger claim and inside this try, so a render failure
       // resolves to `failed` (claim retained) exactly like a transport failure.
@@ -176,13 +178,38 @@ export class OpsAlertService {
         input.event,
         this.recipient,
       );
-      const { providerMessageId } = await this.emailService.sendEmail({
+      ({ providerMessageId } = await this.emailService.sendEmail({
         to,
         subject: rendered.subject,
         html,
         text: rendered.text,
         tags: { event: input.event, category: 'ops' },
-      });
+        // #5722 slice 1.3: the transport's retries carry one Resend
+        // idempotency key, derived from this occurrence's claim.
+        idempotencyKey,
+      }));
+    } catch (error) {
+      // The claim stays. Re-alerting on a money event is worse than losing one
+      // alert; `failed` rows are the operational signal for a manual replay,
+      // with the kind of failure beside them (#5722 slice 1.3). `network` and
+      // `provider_error` may still have been delivered; see
+      // `EmailProviderErrorKind` before replaying one.
+      const kind = emailFailureKind(error);
+      await this.deliveryModel.updateOne(
+        { idempotency_key: idempotencyKey },
+        { $set: { status: 'failed', provider_error_kind: kind } },
+      );
+      this.logger.error(
+        `Ops alert transport rejected event ${input.event} (${kind}).`,
+      );
+      return { status: 'failed' };
+    }
+
+    // Resend took the alert. Recorded outside the send's try (#5722 review
+    // round 1): a failed write here must not become a `failed` row, the
+    // manual-replay signal, which would page the mailbox twice. The row stays
+    // `claimed`, which nothing replays.
+    try {
       await this.deliveryModel.updateOne(
         { idempotency_key: idempotencyKey },
         {
@@ -193,16 +220,13 @@ export class OpsAlertService {
           },
         },
       );
-      return { status: 'sent' };
-    } catch {
-      // The claim stays. Re-alerting on a money event is worse than losing one
-      // alert; `failed` rows are the operational signal for a manual replay.
-      await this.deliveryModel.updateOne(
-        { idempotency_key: idempotencyKey },
-        { $set: { status: 'failed' } },
+    } catch (error) {
+      this.logger.error(
+        `Ops alert sent but not recorded for event ${input.event}: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }; the row stays claimed.`,
       );
-      this.logger.error(`Ops alert transport rejected event ${input.event}.`);
-      return { status: 'failed' };
     }
+    return { status: 'sent' };
   }
 }

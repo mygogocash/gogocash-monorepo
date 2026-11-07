@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import AuthShell from "./AuthShell";
@@ -24,5 +24,23 @@ describe("AuthShell", () => {
     );
     expect(screen.getByText(MARKUP_SUBTITLE)).toBeInTheDocument();
     expect(document.querySelector("img[src='x']")).toBeNull();
+  });
+
+  // The sign-in pages sit outside the frame, whose <main> every other page
+  // shares; without their own, an agent or a screen reader finds no page
+  // content landmark (#5708, the agent contract).
+  it("is the page's main landmark, holding the title and the form", () => {
+    render(
+      <AuthShell title="Sign in" subtitle="Use your admin account.">
+        <form aria-label="Sign in form" />
+      </AuthShell>,
+    );
+    const main = screen.getByRole("main");
+    expect(
+      within(main).getByRole("heading", { level: 1, name: "Sign in" }),
+    ).toBeInTheDocument();
+    expect(
+      within(main).getByRole("form", { name: "Sign in form" }),
+    ).toBeInTheDocument();
   });
 });

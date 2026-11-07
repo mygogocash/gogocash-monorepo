@@ -2,6 +2,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { FRAME_ICON_PATHS } from "../frame/frameIcons";
 import ProgressSteps, {
   CLAIM_STEP_TITLES,
   NumberedSteps,
@@ -20,6 +21,11 @@ function stepsFor(states: StepState[]): ProgressStep[] {
     state: states[index],
     sub: index === 0 ? "14/10/2026 · 20:41" : undefined,
   }));
+}
+
+/** The one icon path a step dot draws, or null when it shows a number. */
+function iconPath(dot: HTMLElement): string | null {
+  return dot.querySelector("svg path")?.getAttribute("d") ?? null;
 }
 
 describe("redesign ProgressSteps", () => {
@@ -51,9 +57,11 @@ describe("redesign ProgressSteps", () => {
     const items = screen.getAllByRole("listitem");
     const dot = (index: number) =>
       items[index].querySelector('[aria-hidden="true"]') as HTMLElement;
-    expect(dot(0).textContent).toBe("✓");
+    expect(iconPath(dot(0))).toBe(FRAME_ICON_PATHS.check);
+    expect(dot(0).textContent).toBe("");
     expect(dot(0).className).toContain("bg-ggc-accent");
-    expect(dot(2).textContent).toBe("✕");
+    expect(iconPath(dot(2))).toBe(FRAME_ICON_PATHS.close);
+    expect(dot(2).textContent).toBe("");
     expect(dot(2).className).toContain("border-ggc-danger-strong");
     expect(dot(3).textContent).toBe("4");
     expect(dot(3).className).toContain("border-ggc-line-strong");
@@ -68,7 +76,7 @@ describe("redesign ProgressSteps", () => {
     );
     const items = screen.getAllByRole("listitem");
     const connector = (index: number) =>
-      items[index].querySelectorAll('[aria-hidden="true"]')[1] as
+      items[index].querySelectorAll('span[aria-hidden="true"]')[1] as
         HTMLElement | undefined;
     expect(connector(0)?.className).toContain("bg-ggc-accent");
     expect(connector(1)?.className).toContain("bg-ggc-line");
@@ -129,7 +137,8 @@ describe("redesign NumberedSteps", () => {
     const items = screen.getAllByRole("listitem");
     const dot = (index: number) =>
       items[index].querySelector('[aria-hidden="true"]') as HTMLElement;
-    expect(dot(0).textContent).toBe("✓");
+    expect(iconPath(dot(0))).toBe(FRAME_ICON_PATHS.check);
+    expect(dot(0).textContent).toBe("");
     expect(dot(1).textContent).toBe("2");
     expect(dot(2).textContent).toBe("3");
     expect(dot(1).className).toContain("border-ggc-accent");
@@ -182,7 +191,7 @@ describe("redesign NumberedSteps", () => {
         screen.getByRole("list", { name: `Steps ${direction}` }),
       ).getAllByRole("listitem");
       const marks = (index: number) =>
-        items[index].querySelectorAll('[aria-hidden="true"]');
+        items[index].querySelectorAll('span[aria-hidden="true"]');
       expect(marks(0)[1].className).toContain("bg-ggc-accent");
       expect(marks(1)[1].className).toContain("bg-ggc-line");
       expect(marks(2)).toHaveLength(1);
