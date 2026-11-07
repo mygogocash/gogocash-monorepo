@@ -266,6 +266,12 @@ export default function QuestListPage() {
             rows={paged.rows}
             rowKey={(row) => row._id}
             minWidth={960}
+            stacked={{
+              title: (row) => questListName(row),
+              status: "status",
+              facts: ["runs", "tasks", "winners"],
+              action: "actions",
+            }}
             pager={{
               page: paged.page,
               pageSize: PAGE_SIZE,

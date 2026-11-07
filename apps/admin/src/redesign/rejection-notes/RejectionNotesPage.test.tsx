@@ -106,6 +106,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 import RejectionNotesPage from "./RejectionNotesPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { stubViewport } from "@/redesign/testing/stackedViewport";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -874,5 +875,79 @@ describe("RejectionNotesPage: permissions (#4204)", () => {
         "Unsorted rejection notes are for head-office admins only.",
       ),
     ).toBeTruthy();
+  });
+});
+
+describe("RejectionNotesPage: on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("waiting notes are cards with the note, its example orders and the same Save control", async () => {
+    stubViewport(390);
+    const user = userEvent.setup();
+    renderPage();
+    await waitForList();
+    expect(screen.queryByRole("table")).toBeNull();
+    const list = screen.getByRole("list", {
+      name: "Notes waiting for a reason type",
+    });
+    const items = within(list).getAllByRole("listitem");
+    const fraud = items.find((item) =>
+      within(item).queryByRole("heading", {
+        name: "Note “Due to fraudulent activity detected.”",
+      }),
+    ) as HTMLElement;
+    expect(fraud).toBeTruthy();
+    expect(
+      within(fraud).getByRole("button", { name: "Copy order ID 600001" }),
+    ).toBeTruthy();
+    const select = within(fraud).getByLabelText(
+      "Reason type for “Due to fraudulent activity detected.”",
+    ) as HTMLSelectElement;
+    const save = within(fraud).getByRole("button", {
+      name: "Save the reason type for “Due to fraudulent activity detected.”",
+    }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    // The reason type control is the card's action, not under More details.
+    expect(select.closest("details")).toBeNull();
+    expect(save.closest("details")).toBeNull();
+    await user.selectOptions(select, "repeat");
+    expect(save.disabled).toBe(false);
+  });
+
+  it("a viewer's waiting cards have no reason type control, only the note and orders", async () => {
+    stubViewport(390);
+    h.perms.apiRole = "viewer";
+    renderPage();
+    await waitForList();
+    const list = screen.getByRole("list", {
+      name: "Notes waiting for a reason type",
+    });
+    expect(within(list).queryAllByRole("combobox")).toHaveLength(0);
+    expect(
+      within(list).queryAllByRole("button", { name: /^Save/ }),
+    ).toHaveLength(0);
+  });
+
+  it("saved notes are cards with who saved them and the same Change control", async () => {
+    stubViewport(390);
+    h.search = "tab=saved";
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Saved notes" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const returned = within(list)
+      .getAllByRole("listitem")
+      .find((item) =>
+        within(item).queryByRole("heading", {
+          name: "Saved note “Returned item”",
+        }),
+      ) as HTMLElement;
+    expect(returned).toBeTruthy();
+    expect(
+      within(returned)
+        .getByRole("button", {
+          name: "Change the reason type for “Returned item”",
+        })
+        .closest("details"),
+    ).toBeNull();
   });
 });

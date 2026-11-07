@@ -78,6 +78,7 @@ import {
   effectiveTasks,
 } from "./rankPrizesFixtures";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { stubViewport } from "@/redesign/testing/stackedViewport";
 import { makeQueryClient } from "@/lib/query/queryClient";
 import {
   questEffectiveTasksQueryKey,
@@ -2528,5 +2529,50 @@ describe("RankPrizesPage: review round 5 (#4252)", () => {
     expect(
       screen.queryByText(/That quest is no longer in your list/),
     ).toBeNull();
+  });
+});
+
+describe("RankPrizesPage: on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each rank is a card with its prize and Edit, and Edit opens the same panel", async () => {
+    stubViewport(390);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Rank prizes" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(5);
+    expect(
+      within(items[0]).getByRole("heading", { name: "Rank 1 prize" }),
+    ).toBeTruthy();
+    expect(within(items[0]).getByText("1,200.00 THB")).toBeTruthy();
+    const edit = await within(items[0]).findByRole("button", {
+      name: "Edit rank 1",
+    });
+    expect(edit.closest("details")).toBeNull();
+    await user.click(edit);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("a running quest's cards show the lock, not Edit", async () => {
+    stubViewport(390);
+    serve(FIXTURE_QUEST_RUNNING, CAPS_RUNNING);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Rank prizes" });
+    await waitFor(() =>
+      expect(within(list).getAllByText("Locked")).toHaveLength(5),
+    );
+    expect(
+      within(list).queryByRole("button", { name: /^Edit rank/ }),
+    ).toBeNull();
+  });
+
+  it("from 768px it is the table", async () => {
+    stubViewport(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Rank prizes" }),
+    ).toBeTruthy();
   });
 });

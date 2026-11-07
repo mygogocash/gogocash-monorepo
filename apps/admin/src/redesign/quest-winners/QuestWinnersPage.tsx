@@ -549,6 +549,11 @@ export default function QuestWinnersPage() {
             rowKey={rowKey}
             selectedKey={payTarget ? rowKey(payTarget.row) : null}
             minWidth={960}
+            stacked={{
+              title: (row) => `Rank ${row.rank}, ${winnerWords(row)}`,
+              facts: ["member", "email", "points", "prize"],
+              action: "paid",
+            }}
             pager={{
               page: currentPage,
               pageSize,

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GENERIC_ERROR_MESSAGE } from "@/lib/getApiErrorMessage";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { stubViewport } from "@/redesign/testing/stackedViewport";
 import type { ReferralFunnel } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({ useInviteFunnel: vi.fn() }));
@@ -501,5 +502,51 @@ describe("permission: a viewer (analyst@gogocash.co)", () => {
     ];
     expect(controls.length).toBeGreaterThan(0);
     for (const control of controls) expect(control).toHaveAccessibleName();
+  });
+});
+
+describe("Invite funnel on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("By device and Links that go nowhere are cards, not tables cut off at 390", () => {
+    stubViewport(390);
+    answer({ data: boardFunnel() });
+    renderPage();
+    expect(screen.queryByRole("table")).toBeNull();
+    const devices = within(
+      screen.getByRole("list", { name: "By device" }),
+    ).getAllByRole("listitem");
+    expect(devices).toHaveLength(7);
+    expect(
+      within(devices[0]).getByRole("heading", { name: "Device iPhone" }),
+    ).toBeInTheDocument();
+    for (const figure of ["604", "236", "39%"]) {
+      expect(within(devices[0]).getByText(figure)).toBeInTheDocument();
+    }
+    const dead = within(
+      screen.getByRole("list", { name: "Links that go nowhere" }),
+    ).getAllByRole("listitem");
+    expect(
+      within(dead[0]).getByRole("heading", { name: "Invite code 4PLZ8N" }),
+    ).toBeInTheDocument();
+    // The code stays on the card's face with its Copy button.
+    expect(
+      within(dead[0])
+        .getByRole("button", { name: "Copy invite code 4PLZ8N" })
+        .closest("details"),
+    ).toBeNull();
+    expect(within(dead[0]).getByText("98% went nowhere")).toBeInTheDocument();
+  });
+
+  it("from 768px both are tables again", () => {
+    stubViewport(768);
+    answer({ data: boardFunnel() });
+    renderPage();
+    expect(
+      screen.getByRole("table", { name: "By device" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("table", { name: "Links that go nowhere" }),
+    ).toBeInTheDocument();
   });
 });

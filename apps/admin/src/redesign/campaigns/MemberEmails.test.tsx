@@ -62,6 +62,7 @@ vi.mock("next/link", () => ({
 }));
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import { stubViewport } from "@/redesign/testing/stackedViewport";
 
 import CampaignsPage from "./CampaignsPage";
 
@@ -355,5 +356,35 @@ describe("Member emails: the cache, the classic tab and the pager (#5265)", () =
     await waitFor(() =>
       expect(h.members).toHaveBeenLastCalledWith("VN", 1, 50),
     );
+  });
+});
+
+describe("Member emails on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each member is a card with market, country and tier, the address still masked, and no table", async () => {
+    stubViewport(390);
+    const user = userEvent.setup();
+    renderPage();
+    const section = await openMemberEmails(user);
+    const list = await within(section).findByRole("list", {
+      name: "Member emails",
+    });
+    expect(within(section).queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(
+      within(items[1]).getByRole("heading", {
+        name: "Member b***@example.test",
+      }),
+    ).toBeInTheDocument();
+    expect(within(items[1]).getByText("US")).toBeInTheDocument();
+    expect(
+      within(items[1]).getByText("GoGoPass Plus").closest("details"),
+    ).toBeNull();
+    for (const address of FULL) {
+      expect(document.body.innerHTML.includes(address)).toBe(false);
+    }
+    expect(within(section).queryByRole("button", { name: /copy/i })).toBeNull();
   });
 });

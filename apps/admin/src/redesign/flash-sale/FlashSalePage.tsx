@@ -324,6 +324,12 @@ export default function FlashSalePage() {
             rows={filtered}
             rowKey={(row) => row.id}
             minWidth={900}
+            stacked={{
+              title: (row) => row.title,
+              status: "status",
+              facts: ["starts", "ends", "coupons"],
+              action: "actions",
+            }}
           />
         )}
       </div>

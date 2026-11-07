@@ -78,6 +78,7 @@ vi.mock("next/link", () => ({
 }));
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import { stubViewport } from "@/redesign/testing/stackedViewport";
 
 import CampaignsPage from "./CampaignsPage";
 
@@ -2196,5 +2197,58 @@ describe("CampaignsPage: a save with no clear answer says it may have been saved
       screen.getByRole("dialog", { name: "Schedule Payday push?" }),
     ).toBeInTheDocument();
     expect(h.create).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("CampaignsPage: on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each campaign is a card with its status, channels, audience, when, and an Open that opens the panel", async () => {
+    stubViewport(390);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Campaigns" });
+    expect(screen.queryByRole("table", { name: "Campaigns" })).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(8);
+    const waiting = items.find((item) =>
+      within(item).queryByRole("heading", {
+        name: "Campaign Songkran cashback week",
+      }),
+    ) as HTMLElement;
+    expect(waiting).toBeTruthy();
+    // The status pill and the three facts are on the card's face.
+    for (const text of [
+      "Waiting for a second admin",
+      "Push · Email",
+      "Thailand",
+    ]) {
+      const part = within(waiting).getByText(text);
+      expect(part).toBeInTheDocument();
+      expect(part.closest("details")).toBeNull();
+    }
+    // The campaign's ID copy button is under More details, not dropped.
+    expect(
+      within(waiting).getByRole("button", {
+        name: "Copy campaign ID cmp-0001-aaaaaaaa",
+      }),
+    ).toBeInTheDocument();
+    const open = within(waiting).getByRole("button", {
+      name: "Open Songkran cashback week",
+    });
+    // The primary action sits on the card's face, not under More details.
+    expect(open.closest("details")).toBeNull();
+    await user.click(open);
+    expect(
+      screen.getByRole("dialog", { name: "Songkran cashback week" }),
+    ).toBeInTheDocument();
+  });
+
+  it("from 768px it is the table", async () => {
+    stubViewport(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Campaigns" }),
+    ).toBeInTheDocument();
   });
 });

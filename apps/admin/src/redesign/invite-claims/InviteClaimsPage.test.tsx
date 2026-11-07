@@ -17,6 +17,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { stubViewport } from "@/redesign/testing/stackedViewport";
 import type { ReferralClaim } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({
@@ -2866,5 +2867,51 @@ describe("Invite claims: members without a username (D3, #3667)", () => {
       within(dialog).getAllByRole("button", { name: "Copy user ID" }),
     ).toHaveLength(2);
     expect(within(dialog).queryByText(/username|unknown member/i)).toBeNull();
+  });
+});
+
+describe("Invite claims on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each claim is a card with the same facts and the same Review action as the table row", async () => {
+    stubViewport(390);
+    serve({ pending: WAITING, approved: [APPROVED], rejected: [REJECTED] });
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Invite claims" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(
+      within(items[0]).getByRole("heading", { name: "Claim from somchai.j" }),
+    ).toBeInTheDocument();
+    expect(within(items[0]).getByText("By User ID")).toBeInTheDocument();
+    expect(within(items[0]).getByText("Strong match")).toBeInTheDocument();
+    expect(within(items[0]).getByText("mali.t")).toBeInTheDocument();
+    expect(within(items[0]).getByText("5 days")).toHaveClass(
+      "text-ggc-warning",
+    );
+    expect(within(items[1]).getByText("No account found")).toBeInTheDocument();
+    const review = within(items[0]).getByRole("button", {
+      name: "Review claim from somchai.j",
+    });
+    expect(review.closest("details")).toBeNull();
+  });
+
+  it("Review on a card opens the same decision panel", async () => {
+    stubViewport(390);
+    serve({ pending: WAITING, approved: [APPROVED], rejected: [REJECTED] });
+    renderPage();
+    const user = userEvent.setup();
+    const panel = await openClaim(user, "Review claim from somchai.j");
+    expect(panel).toBeInTheDocument();
+  });
+
+  it("from 768px it is the table", async () => {
+    stubViewport(768);
+    serve({ pending: WAITING });
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Invite claims" }),
+    ).toBeInTheDocument();
   });
 });

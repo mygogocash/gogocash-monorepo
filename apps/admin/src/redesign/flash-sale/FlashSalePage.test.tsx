@@ -108,6 +108,7 @@ vi.mock("next/link", () => ({
 import FlashSalePage from "./FlashSalePage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { stubViewport } from "@/redesign/testing/stackedViewport";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -251,5 +252,41 @@ describe("FlashSalePage: permissions", () => {
     expect(
       screen.queryByRole("button", { name: "Edit Lunch flash" }),
     ).toBeNull();
+  });
+});
+
+describe("FlashSalePage: on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each sale is a card with its status, times, item count and Edit, and no table", async () => {
+    stubViewport(390);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Flash sales" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items.length).toBeGreaterThan(3);
+    const lunch = items.find((item) =>
+      within(item).queryByRole("heading", { name: "Lunch flash" }),
+    ) as HTMLElement;
+    expect(lunch).toBeTruthy();
+    expect(within(lunch).getByText("Live").closest("details")).toBeNull();
+    expect(within(lunch).getByText("28/10/2026 · 10:00")).toBeInTheDocument();
+    expect(within(lunch).getByText(/items?$/)).toBeInTheDocument();
+    expect(
+      within(lunch)
+        .getByRole("button", { name: "Edit Lunch flash" })
+        .closest("details"),
+    ).toBeNull();
+  });
+
+  it("a viewer's cards carry no Edit", async () => {
+    stubViewport(390);
+    perms.role = "viewer";
+    perms.denied.add("banner:manage");
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Flash sales" });
+    expect(
+      within(list).queryAllByRole("button", { name: /^Edit / }),
+    ).toHaveLength(0);
   });
 });

@@ -64,6 +64,7 @@ import {
 } from "./questListFixtures";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { stubViewport } from "@/redesign/testing/stackedViewport";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -148,5 +149,39 @@ describe("QuestListPage: drawn states", () => {
       expect(screen.getByText(/Could not load quest list/i)).toBeTruthy();
     });
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
+
+describe("QuestListPage: on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("draws one card per quest with its status, facts and both links, and no table", async () => {
+    stubViewport(390);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Quests" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(4);
+    const first = items[0];
+    expect(
+      within(first).getByRole("heading", { name: "GGC October 2026" }),
+    ).toBeInTheDocument();
+    expect(within(first).getByText("Running").closest("details")).toBeNull();
+    const edit = within(first).getByRole("link", {
+      name: "Edit GGC October 2026",
+    });
+    expect(edit).toHaveAttribute("href", "/quest/q_oct_2026/edit");
+    expect(edit.closest("details")).toBeNull();
+    expect(
+      within(first).getByRole("link", { name: "Winners of GGC October 2026" }),
+    ).toHaveAttribute("href", "/quest/q_oct_2026/edit?panel=winners");
+  });
+
+  it("from 768px it is the table", async () => {
+    stubViewport(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Quests" }),
+    ).toBeInTheDocument();
   });
 });

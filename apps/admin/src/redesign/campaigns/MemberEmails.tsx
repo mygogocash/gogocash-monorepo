@@ -99,6 +99,10 @@ export default function MemberEmails({ market }: { market: string }) {
         rows={list.members}
         rowKey={(row) => row.id}
         minWidth={640}
+        stacked={{
+          title: (row) => `Member ${maskEmail(row.email)}`,
+          facts: ["market", "country", "tier"],
+        }}
         pager={{
           page,
           pageSize: MEMBER_EMAILS_PAGE_SIZE,

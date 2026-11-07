@@ -507,6 +507,11 @@ export default function InviteClaimsPage() {
         rowKey={(claim) => claim.id}
         selectedKey={selected?.id ?? null}
         minWidth={900}
+        stacked={{
+          title: (claim) => `Claim from ${inviterWord(claim)}`,
+          facts: ["filed", "inviter", "named", "friend"],
+          action: "action",
+        }}
         pager={{
           page,
           pageSize,

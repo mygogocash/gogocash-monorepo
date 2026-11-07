@@ -183,6 +183,12 @@ export default function CampaignsTable({
             rowKey={(row) => row.id}
             selectedKey={selectedId}
             minWidth={960}
+            stacked={{
+              title: (row) => `Campaign ${row.name}`,
+              status: "status",
+              facts: ["channels", "audience", "when"],
+              action: "open",
+            }}
             pager={{
               page: current,
               pageSize,

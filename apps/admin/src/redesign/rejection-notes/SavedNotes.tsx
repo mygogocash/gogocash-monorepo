@@ -63,6 +63,13 @@ export default function SavedNotes({
         rows={rows}
         rowKey={(row) => row.note_key}
         minWidth={canMap ? 960 : 720}
+        stacked={{
+          title: (row) => `Saved note ${quotedNote(savedNoteText(row))}`,
+          facts: canMap
+            ? (["note", "saved-by"] as const)
+            : (["note", "saved-by", "type"] as const),
+          action: canMap ? "type" : undefined,
+        }}
         density="list"
       />
       {capLine ? (

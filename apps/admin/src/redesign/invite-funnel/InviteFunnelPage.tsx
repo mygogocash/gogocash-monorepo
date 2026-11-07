@@ -207,6 +207,11 @@ function FunnelReport({
                   rows={funnel.devices}
                   rowKey={(row) => row.device}
                   minWidth={360}
+                  stacked={{
+                    title: (row) => `Device ${deviceLabel(row.device)}`,
+                    headingLevel: 3,
+                    facts: ["opened", "joined", "rate"],
+                  }}
                   density="compact"
                 />
               )}
@@ -232,6 +237,10 @@ function FunnelReport({
                   rows={funnel.deadLinks}
                   rowKey={(row) => row.referralCode}
                   minWidth={380}
+                  stacked={{
+                    title: (row) => `Invite code ${row.referralCode}`,
+                    facts: ["code", "opened", "worked", "problem"],
+                  }}
                   density="compact"
                 />
               )}

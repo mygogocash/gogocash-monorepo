@@ -211,6 +211,11 @@ export default function WaitingNotes({
           rows={visible}
           rowKey={(row) => row.note_key}
           minWidth={canMap ? 960 : 640}
+          stacked={{
+            title: (row) => `Note ${quotedNote(row.sample_note)}`,
+            facts: ["note", "examples"],
+            action: canMap ? "type" : undefined,
+          }}
           density="list"
         />
       )}
