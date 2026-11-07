@@ -348,7 +348,9 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
       level: 1,
       name: "Withdrawal requests",
     });
-    const row = title.parentElement;
+    // The title and its chip share a box beside the tile (#5707: below
+    // 768px a long title wraps there instead of under the tile).
+    const row = title.parentElement?.parentElement;
     const tile = row?.firstElementChild;
     expect(classesOf(tile)).toEqual(
       expect.arrayContaining([

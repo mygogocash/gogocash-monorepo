@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 /**
  * The RangeToggle card as a radiogroup: one selected window, one tab stop, and
- * the arrow keys, Home and End to move and select. Up to six windows, wrapped
- * to a second row on a narrow screen, never scrolled sideways.
+ * the arrow keys, Home and End to move and select. Up to six windows: from
+ * 768px up wrapped to a second row, never scrolled sideways; below 768px one
+ * row that scrolls inside its own box, with the checked window kept in view
+ * (#5707).
  */
 import {
   cleanup,
@@ -215,14 +217,24 @@ describe("RangeToggle", () => {
         "border",
         "p-0.5",
         // Below 768px only (#5707, ux-audit item 23): one row that scrolls
-        // inside its own box, with a faded right edge. The card overrides
-        // the 4 Nov rule on phones; see phoneTop.test.tsx.
+        // inside its own box, a thin scrollbar, and a fade only on an end
+        // that hides more. The card overrides the 4 Nov rule on phones; see
+        // phoneTop.test.tsx and phoneStrip.test.tsx.
         "max-md:flex-nowrap",
         "max-md:overflow-x-auto",
-        "max-md:pr-5",
-        "max-md:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]",
-        "max-md:[scrollbar-width:none]",
+        "max-md:[scrollbar-width:thin]",
+        "max-md:data-[edges=end]:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]",
+        "max-md:data-[edges=start]:[mask-image:linear-gradient(to_left,black_calc(100%-20px),transparent)]",
+        "max-md:data-[edges=both]:[mask-image:linear-gradient(to_right,transparent,black_20px,black_calc(100%-20px),transparent)]",
       ].sort(),
+    );
+    // Below 768px the track sits in a box whose least width is 0 (one
+    // minmax(0,1fr) column), so the track never sets its parent's least
+    // width and scrolls inside whatever column holds it (review round 1,
+    // M1: Product access's toggle hung 25px out of its card at 390). From
+    // 768px the box is `contents`, so the track lays out as before.
+    expect(tokens(group.parentElement as HTMLElement)).toEqual(
+      ["contents", "max-md:inline-grid", "max-md:grid-cols-1"].sort(),
     );
     // An option moves whole: its words never break, and never clip, inside
     // its 30px box.
@@ -239,6 +251,9 @@ describe("RangeToggle", () => {
       "focus-visible:outline-2",
       "focus-visible:outline-offset-2",
       "focus-visible:outline-ggc-focus",
+      // Below 768px the ring sits inside the option: the scrolling track
+      // clips its content at the top and bottom (review round 1, M2).
+      "max-md:focus-visible:-outline-offset-2",
     ];
     // The first window is selected; the selected look adds its own four.
     expect(tokens(screen.getByRole("radio", { name: "7D" }))).toEqual(
@@ -1130,3 +1145,170 @@ function Windows({
     />
   );
 }
+
+/** Each option is 60px wide, 2px apart, after the track's 3px of border and padding. */
+const OPTION_STEP = 62;
+
+function rect(left: number, width: number): DOMRect {
+  return {
+    left,
+    right: left + width,
+    x: left,
+    width,
+    top: 0,
+    y: 0,
+    bottom: 30,
+    height: 30,
+    toJSON: () => ({}),
+  } as DOMRect;
+}
+
+/**
+ * happy-dom draws no layout, so this lays every radiogroup out as a phone
+ * would: the track shows `visible` px from x = 0, and its options sit in one
+ * row that moves with the track's `scrollLeft`. Returns the undo.
+ */
+function layOutTracks(visible: number): () => void {
+  const proto = HTMLElement.prototype;
+  const names = [
+    "clientWidth",
+    "scrollWidth",
+    "scrollLeft",
+    "getBoundingClientRect",
+  ] as const;
+  const saved = names.map(
+    (name) => [name, Object.getOwnPropertyDescriptor(proto, name)] as const,
+  );
+  const scrolls = new WeakMap<HTMLElement, number>();
+  const isTrack = (el: HTMLElement) => el.getAttribute("role") === "radiogroup";
+  const content = (track: HTMLElement) =>
+    3 + track.children.length * OPTION_STEP + 1;
+  Object.defineProperty(proto, "clientWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isTrack(this) ? visible : 0;
+    },
+  });
+  Object.defineProperty(proto, "scrollWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isTrack(this) ? Math.max(visible, content(this)) : 0;
+    },
+  });
+  Object.defineProperty(proto, "scrollLeft", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return scrolls.get(this) ?? 0;
+    },
+    set(this: HTMLElement, value: number) {
+      scrolls.set(this, value);
+    },
+  });
+  Object.defineProperty(proto, "getBoundingClientRect", {
+    configurable: true,
+    value(this: HTMLElement) {
+      if (isTrack(this)) return rect(0, visible);
+      const track = this.parentElement;
+      if (this.getAttribute("role") === "radio" && track) {
+        const index = Array.from(track.children).indexOf(this);
+        return rect(
+          3 + index * OPTION_STEP - (scrolls.get(track) ?? 0),
+          OPTION_STEP - 2,
+        );
+      }
+      return rect(0, 0);
+    },
+  });
+  return () => {
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(proto, name, descriptor);
+      else delete (proto as unknown as Record<string, unknown>)[name];
+    }
+  };
+}
+
+describe("RangeToggle below 768px: one row that keeps the checked window in view", () => {
+  let undo: (() => void) | null = null;
+  afterEach(() => {
+    cleanup();
+    undo?.();
+    undo = null;
+  });
+
+  function track(): HTMLElement {
+    return screen.getByRole("radiogroup", { name: "Period" });
+  }
+
+  it("scrolls a checked window past the visible end into view on mount, clear of the fade, by the track's own scroll", () => {
+    // Six options are 376px of track; a phone column shows 150 of them.
+    undo = layOutTracks(150);
+    render(
+      <RangeToggle
+        options={PAGE_10_PERIODS}
+        value="Last month"
+        onChange={() => {}}
+        label="Period"
+      />,
+    );
+    // Scrolled to its end: the checked option shows whole, and no end fade
+    // is left to cover it.
+    expect(track().scrollLeft).toBe(376 - 150);
+    const option = screen
+      .getByRole("radio", { name: "Last month" })
+      .getBoundingClientRect();
+    expect(option.left).toBeGreaterThanOrEqual(0);
+    expect(option.right).toBeLessThanOrEqual(150);
+    expect(track()).toHaveAttribute("data-edges", "start");
+  });
+
+  it("scrolls the newly checked window clear of the fade when the page changes the value", () => {
+    undo = layOutTracks(150);
+    const { rerender } = render(
+      <RangeToggle
+        options={PAGE_10_PERIODS}
+        value="7D"
+        onChange={() => {}}
+        label="Period"
+      />,
+    );
+    expect(track().scrollLeft).toBe(0);
+    rerender(
+      <RangeToggle
+        options={PAGE_10_PERIODS}
+        value="90D"
+        onChange={() => {}}
+        label="Period"
+      />,
+    );
+    // 90D spans 127 to 187; it now ends 20px (the fade) before the edge.
+    expect(track().scrollLeft).toBe(187 - 130);
+    expect(
+      screen.getByRole("radio", { name: "90D" }).getBoundingClientRect().right,
+    ).toBe(130);
+  });
+
+  it("scrolls a window that takes focus clear of the fade", () => {
+    undo = layOutTracks(150);
+    render(<Windows options={PAGE_10_PERIODS} />);
+    fireEvent.focus(screen.getByRole("radio", { name: "This month" }));
+    // This month spans 251 to 311.
+    expect(track().scrollLeft).toBe(311 - 130);
+  });
+
+  it("says which ends hide more options: the end, both, the start, then none once they fit", () => {
+    undo = layOutTracks(150);
+    render(<Windows options={PAGE_10_PERIODS} />);
+    expect(track()).toHaveAttribute("data-edges", "end");
+    track().scrollLeft = 100;
+    fireEvent.scroll(track());
+    expect(track()).toHaveAttribute("data-edges", "both");
+    track().scrollLeft = 376 - 150;
+    fireEvent.scroll(track());
+    expect(track()).toHaveAttribute("data-edges", "start");
+    cleanup();
+    undo();
+    undo = layOutTracks(400);
+    render(<Windows options={PAGE_10_PERIODS} />);
+    expect(track()).toHaveAttribute("data-edges", "none");
+  });
+});

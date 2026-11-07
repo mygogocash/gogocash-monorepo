@@ -129,16 +129,18 @@ const TREND_ONE_DAY = "Trend line · One day so far";
  * line in its place, decorative like the trend line, and the reason under
  * it, never a made-up line. A series the server does not send yet says the
  * kit's greyed "Waiting on the server"; a window of one day, where the
- * server is missing nothing, says so in the muted ink of a note.
+ * server is missing nothing, says so in the muted ink of a note. Below
+ * 768px no card draws a trend line (#5707), so the grey line and its words
+ * are hidden together: a phone says nothing about a line it never draws.
  */
 function TrendGap({ oneDay }: { oneDay: boolean }) {
   return (
-    <span className="flex flex-col gap-1 pt-1.5">
+    <span className="flex flex-col gap-1 pt-1.5 max-md:hidden">
       <svg
         viewBox="0 0 120 32"
         preserveAspectRatio="none"
         aria-hidden="true"
-        className="block h-8 w-full max-md:hidden"
+        className="block h-8 w-full"
       >
         <line
           x1={0}

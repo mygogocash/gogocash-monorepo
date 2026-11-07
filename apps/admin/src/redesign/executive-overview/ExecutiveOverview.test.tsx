@@ -1853,22 +1853,24 @@ describe("ExecutiveOverview: accessibility", () => {
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
     const toggle = screen.getByRole("radiogroup", { name: "Period" });
     expect(within(toggle).getAllByRole("radio")).toHaveLength(6);
-    // The kit's toggle wraps its options to a second row on a narrow screen
-    // and never scrolls sideways (#4350, pinned in RangeToggle.test.tsx;
-    // founder, 4 Nov 2026). A scrolling box around it would hide options
-    // again, and a clipping one cuts every option's focus ring, which runs
-    // outside the track (measured in Chrome, #4274 cleanup review). So
-    // nothing from the toggle's row up to the Scorecard section itself
-    // scrolls or clips, at any breakpoint.
+    // From 768px the kit's toggle wraps its options to a second row and
+    // never scrolls sideways (#4350, pinned in RangeToggle.test.tsx;
+    // founder, 4 Nov 2026); below 768px only its own track scrolls, with
+    // each focus ring inside its option (#5707). A scrolling box around it
+    // would hide options again, and a clipping one cuts every option's
+    // focus ring, which runs outside the track from 768px (measured in
+    // Chrome, #4274 cleanup review). So nothing from the toggle's row up to
+    // the Scorecard section itself scrolls or clips, at any breakpoint.
     const scorecard = screen.getByRole("region", { name: "Scorecard" });
     expect(scorecard).toContainElement(toggle);
     for (let el = toggle.parentElement; el; el = el.parentElement) {
       expect(overflowClasses(el), el.className).toEqual([]);
       if (el === scorecard) break;
     }
-    // Straight in the row with Custom range and Export, not in a box of
-    // its own.
-    const controls = toggle.parentElement as HTMLElement;
+    // In the row with Custom range and Export. The kit's own box sits
+    // between: `contents` from 768px, below it a one-column grid whose least
+    // width is 0 (pinned in RangeToggle.test.tsx).
+    const controls = toggle.parentElement?.parentElement as HTMLElement;
     expect(controls).toContainElement(
       screen.getByRole("button", { name: "Custom range" }),
     );
@@ -1880,9 +1882,10 @@ describe("ExecutiveOverview: accessibility", () => {
   it("at 360px and 320px the toggle stays inside the column: the row of controls that holds it wraps, and may shrink below the toggle", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
-    // The row that holds the periods, Custom range and Export.
+    // The row that holds the periods (in the kit's own box), Custom range
+    // and Export.
     const controls = screen.getByRole("radiogroup", { name: "Period" })
-      .parentElement as HTMLElement;
+      .parentElement?.parentElement as HTMLElement;
     expect(controls).toContainElement(
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
     );
@@ -1899,9 +1902,10 @@ describe("ExecutiveOverview: accessibility", () => {
     // Measured in Chrome (#5372 review): a flex item keeps its content's
     // width unless told otherwise, so the row held the toggle's 328px in
     // the old scrolling box. It hung 16px over the column at 360px, and at
-    // 320px the frame cut 40px off a picked "Last month". The kit's toggle
-    // now wraps (#4350); min-width 0 stays as the guard that keeps the row,
-    // and the toggle wrapping inside it, within the column.
+    // 320px the frame cut 40px off a picked "Last month". From 768px the
+    // kit's toggle wraps (#4350) and below it scrolls in a box whose least
+    // width is 0 (#5707); min-width 0 stays as the guard that keeps the
+    // row, and the toggle inside it, within the column.
     expect(controls).toHaveClass("min-w-0");
   });
 

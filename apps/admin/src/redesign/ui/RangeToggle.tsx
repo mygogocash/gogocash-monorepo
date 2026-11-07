@@ -12,6 +12,12 @@ import {
 
 import Button from "./Button";
 import FormField from "./FormField";
+import {
+  revealInStrip,
+  STRIP_ITEM_FOCUS,
+  STRIP_SCROLL,
+  useStripEdges,
+} from "./phoneStrip";
 
 /** Filed claims (Page 5). */
 export const FILED_RANGES = ["7D", "30D", "90D", "All"] as const;
@@ -194,9 +200,12 @@ const PREVIOUS_KEYS = new Set(["ArrowLeft", "ArrowUp"]);
  * the track, which is never wider than its column and never scrolls sideways
  * (WCAG 2.2 Reflow; founder, 4 Nov 2026, #4350). Below 768px the track is one
  * row that scrolls sideways inside its own box, so the page's work stays
- * high on a phone (#5707, ux-audit item 23); a fade at the right edge shows
- * that more options wait, and the track's end padding keeps the last option
- * clear of it.
+ * high on a phone (#5707, ux-audit item 23). There the track sits in a box
+ * whose least width is 0, so it never holds its column wider than the
+ * column's own place, wherever a page puts it; a fade shows only on an end
+ * that hides more options; the checked option scrolls into view on mount,
+ * on a new value and on focus; and a focus ring sits inside its option,
+ * since the scroll box clips the ring's top and bottom (`phoneStrip.ts`).
  *
  * With `custom`, a 36px Custom range button follows the track and opens From
  * and To day boxes under it. Apply (or Enter in a box) checks the range;
@@ -211,11 +220,24 @@ export default function RangeToggle<T extends string>({
   custom,
 }: Props<T>) {
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const {
+    stripRef: trackRef,
+    measure,
+    edges,
+  } = useStripEdges<HTMLDivElement>();
   const [customOpen, setCustomOpen] = useState(false);
   // A custom range in use leaves every window unpicked.
   const selectedIndex = custom?.value ? -1 : options.indexOf(value);
   // With no match the first option keeps the group reachable by Tab.
   const tabStop = selectedIndex === -1 ? 0 : selectedIndex;
+
+  // On a phone the checked option may start past the track's visible end:
+  // Product access opens on "Everyone", its last option.
+  useEffect(() => {
+    const track = trackRef.current;
+    const option = optionRefs.current[selectedIndex];
+    if (track && option) revealInStrip(track, option);
+  }, [selectedIndex, trackRef]);
 
   function pick(index: number) {
     optionRefs.current[index]?.focus();
@@ -238,38 +260,51 @@ export default function RangeToggle<T extends string>({
   }
 
   const track = (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      onKeyDown={onKeyDown}
-      className="rounded-ggc-md border-ggc-line bg-ggc-subtle inline-flex max-w-full flex-wrap gap-0.5 border p-0.5 max-md:[scrollbar-width:none] max-md:flex-nowrap max-md:overflow-x-auto max-md:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)] max-md:pr-5"
-    >
-      {options.map((option, index) => {
-        const selected = index === selectedIndex;
-        return (
-          <button
-            key={option}
-            ref={(node) => {
-              optionRefs.current[index] = node;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            tabIndex={index === tabStop ? 0 : -1}
-            onClick={() => pick(index)}
-            // control-ok: our guide's segmented control, 30px options in a
-            // 2px track with a 1px border, 36px overall (22 Oct 2026). A
-            // wrapped row adds 32px; an option never breaks its words.
-            className={`rounded-ggc-sm font-ggc text-ggc-body h-[30px] min-w-11 shrink-0 border-0 px-2.5 whitespace-nowrap ${
-              selected
-                ? "bg-ggc-surface text-ggc-ink shadow-ggc-selected font-bold"
-                : "text-ggc-ink-muted bg-transparent font-medium"
-            } ${FOCUS}`}
-          >
-            {option}
-          </button>
-        );
-      })}
+    // Below 768px: one minmax(0,1fr) column, so this box's least width is 0
+    // and the track's one row never sets its parent's least width (review
+    // round 1, M1). From 768px it is `contents`: the track lays out as
+    // before.
+    <div className="contents max-md:inline-grid max-md:grid-cols-1">
+      <div
+        ref={trackRef}
+        role="radiogroup"
+        aria-label={label}
+        data-edges={edges}
+        onKeyDown={onKeyDown}
+        onScroll={measure}
+        className={`rounded-ggc-md border-ggc-line bg-ggc-subtle inline-flex max-w-full flex-wrap gap-0.5 border p-0.5 max-md:flex-nowrap ${STRIP_SCROLL}`}
+      >
+        {options.map((option, index) => {
+          const selected = index === selectedIndex;
+          return (
+            <button
+              key={option}
+              ref={(node) => {
+                optionRefs.current[index] = node;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              tabIndex={index === tabStop ? 0 : -1}
+              onClick={() => pick(index)}
+              onFocus={(event) => {
+                const box = trackRef.current;
+                if (box) revealInStrip(box, event.currentTarget);
+              }}
+              // control-ok: our guide's segmented control, 30px options in a
+              // 2px track with a 1px border, 36px overall (22 Oct 2026). A
+              // wrapped row adds 32px; an option never breaks its words.
+              className={`rounded-ggc-sm font-ggc text-ggc-body h-[30px] min-w-11 shrink-0 border-0 px-2.5 whitespace-nowrap ${
+                selected
+                  ? "bg-ggc-surface text-ggc-ink shadow-ggc-selected font-bold"
+                  : "text-ggc-ink-muted bg-transparent font-medium"
+              } ${FOCUS} ${STRIP_ITEM_FOCUS}`}
+            >
+              {option}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 

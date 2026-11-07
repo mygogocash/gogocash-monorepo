@@ -1,6 +1,13 @@
+"use client";
+
 import type { ReactNode } from "react";
 
 import { FrameIcon } from "../frame/frameIcons";
+import {
+  STRIP_ITEM_FOCUS,
+  STRIP_SCROLL,
+  useStripEdges,
+} from "../ui/phoneStrip";
 import type { PayoutKind } from "./withdrawModel";
 
 /**
@@ -50,8 +57,10 @@ function NumberLine({
   unit: string;
   large: boolean;
 }) {
+  // flex-wrap: in a half-width phone frame a long count puts its unit on the
+  // next line instead of running past the frame (#5707 round 1, L3).
   return (
-    <span className="flex items-baseline gap-1.5">
+    <span className="flex flex-wrap items-baseline gap-1.5">
       <span
         className={`${large ? "text-ggc-stat-large" : "text-ggc-stat"} font-bold`}
       >
@@ -73,13 +82,16 @@ function TotalLine({ text }: { text?: string }) {
  * one frame per payout method. Every frame opens its filtered view. Below
  * 768px the frames are compact: Pending and Transferred side by side and the
  * methods one sideways-scrolling strip, so the list starts in the first
- * screen (#5707, ux-audit item 23).
+ * screen (#5707, ux-audit item 23). The strip fades only an end that hides
+ * more frames, and a frame's focus ring sits inside it there, since the
+ * strip clips its content at the top and bottom (`ui/phoneStrip.ts`).
  */
 export default function WithdrawTotals({
   pending,
   transferred,
   methods,
 }: Props) {
+  const { stripRef, measure, edges } = useStripEdges<HTMLDivElement>();
   const sum = transferred.segments.reduce(
     (total, segment) => total + Math.max(0, segment.value),
     0,
@@ -133,7 +145,12 @@ export default function WithdrawTotals({
           </span>
         </button>
       </div>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4 max-md:flex max-md:[scrollbar-width:none] max-md:gap-2 max-md:overflow-x-auto max-md:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)] max-md:pr-5">
+      <div
+        ref={stripRef}
+        data-edges={edges}
+        onScroll={measure}
+        className={`grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4 max-md:flex max-md:gap-2 ${STRIP_SCROLL}`}
+      >
         {methods.map((method) => (
           <button
             key={method.key}
@@ -141,7 +158,7 @@ export default function WithdrawTotals({
             aria-label={method.label}
             title={method.label}
             onClick={method.onOpen}
-            className={`${FRAME} items-start gap-3 px-5 py-4 max-md:min-w-44 max-md:shrink-0 max-md:gap-2 max-md:px-3 max-md:py-3`}
+            className={`${FRAME} items-start gap-3 px-5 py-4 max-md:min-w-44 max-md:shrink-0 max-md:gap-2 max-md:px-3 max-md:py-3 ${STRIP_ITEM_FOCUS}`}
           >
             <span
               aria-hidden="true"
