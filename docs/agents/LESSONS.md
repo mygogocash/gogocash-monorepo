@@ -360,6 +360,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-07 — A check made before a slow read is only a guess; put it in the write
+- Lesson: When a money write checks the row, then does a slow read (a shop read, a lookup), then writes through the conversion lifecycle, pass the check as `onlyIfStoredMatches` so it becomes a clause of the write (legacy update filter; task-v2 in-transaction read plus compare-and-set), and answer the loser from the row as it is now. Prove it with a real-Mongo probe that lines both calls up at the slow read (`release-quarantined-race.mongo.spec.ts`).
+- Why: The conversion table's Release read the click proof between its checks and its write, so two presses both released: two `released: true` answers and two audit rows on the legacy writer, and a `lifecycle_rejected` stamp on a released row on task-v2. A lock on one route misses the other routes that write the same row.
+- Source: card #5185 (#5740 review L4)
+
 ### 2026-11-07 — A refusal that comes from a read, not from the row, lives in the stored preview
 - Lesson: When Release depends on something the server read at preview time (the held click proof) and not on a field of the row, put the refusal in the stored preview's summary and make the decide refuse what its preview did not offer (`previewedReleaseRefusal`). Run that read on every preview: never let a client flag such as `include_review` decide whether the gate runs.
 - Why: The decide cannot rebuild a failed read from the row, so without the stored refusal it releases on proof nobody saw; and a gate that runs only when the client asks for the facts is skipped by any caller that leaves the flag out (the classic Held panel).

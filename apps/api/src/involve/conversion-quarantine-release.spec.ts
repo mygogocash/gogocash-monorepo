@@ -613,6 +613,131 @@ describe('releaseQuarantinedAttribution', () => {
     });
   });
 
+  /*
+   * #5185 (#5740 review L4): two Releases of one row at once both passed the
+   * checks above on a row that was still held. The write is conditional on
+   * the row still being an open hold, so the one that loses writes nothing
+   * and answers from the row as it is now. The race itself runs on a real
+   * replica set in `src/admin/release-quarantined-race.mongo.spec.ts`.
+   */
+  describe('two releases at once (#5185)', () => {
+    const OPEN_HOLD = {
+      conversion_status: 'quarantined',
+      flag_reason: {
+        $in: [
+          'unmatched_attribution',
+          'predates_mint',
+          'unconfirmed_first_approval',
+        ],
+      },
+      hold_release: { $exists: false },
+    };
+    const RECEIPT = {
+      at: new Date('2026-11-07T03:00:00.000Z'),
+      by: 'other-admin',
+      reason: 'unmatched_attribution',
+    };
+
+    /** The lifecycle refused the write: the row stopped being an open hold. */
+    function lostRace(rowNow: Record<string, unknown> | null) {
+      const built = build(QUARANTINED_ROW, { outcome: 'precondition_failed' });
+      built.conversionModel.findOne
+        .mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(QUARANTINED_ROW),
+        })
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue(rowNow) });
+      return built;
+    }
+
+    it('asks the lifecycle to write only while the row is still an open hold, the Keep write condition', async () => {
+      const { service, lifecycle } = build(QUARANTINED_ROW);
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+      ).resolves.toMatchObject({ released: true });
+      expect(lifecycle.ingest).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ onlyIfStoredMatches: OPEN_HOLD }),
+      );
+    });
+
+    it('the release that lost to another one answers already_released with the status it restored, and writes nothing', async () => {
+      const afterApplyInTransaction = jest.fn();
+      const { service, conversionModel, lifecycle } = lostRace({
+        ...QUARANTINED_ROW,
+        conversion_status: 'pending',
+        flagged: false,
+        hold_release: RECEIPT,
+      });
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', {
+          reviewedBy: 'ops',
+          afterApplyInTransaction,
+        }),
+      ).resolves.toEqual({
+        released: false,
+        reason: 'already_released',
+        restored_status: 'pending',
+      });
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      // The row is read again by its id, for the answer only.
+      expect(conversionModel.findOne).toHaveBeenCalledTimes(2);
+      expect(conversionModel.findOne).toHaveBeenLastCalledWith({
+        conversion_id: '4242',
+      });
+      // No refusal stamp on the released row, and no audit row.
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+      expect(afterApplyInTransaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'a receipt the receipt check cannot read (null)',
+        { hold_release: null },
+      ],
+      [
+        'a malformed receipt',
+        { hold_release: { at: 'not a date', by: '', reason: 'x' } },
+      ],
+    ])(
+      'a row that is not an open hold because of %s answers already_released, as the Keep write treats it',
+      async (_label, change) => {
+        const { service } = lostRace({ ...QUARANTINED_ROW, ...change });
+
+        await expect(
+          service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+        ).resolves.toEqual({
+          released: false,
+          reason: 'already_released',
+          restored_status: 'quarantined',
+        });
+      },
+    );
+
+    it.each([
+      ['not_found', null],
+      [
+        'not_quarantined',
+        { ...QUARANTINED_ROW, conversion_status: 'approved' },
+      ],
+      [
+        'wrong_flag_reason',
+        { ...QUARANTINED_ROW, flag_reason: 'amount_out_of_range' },
+      ],
+    ])(
+      'when no release won, the answer is the check that refuses the row now (%s), and nothing is written',
+      async (reason, rowNow) => {
+        const { service, conversionModel } = lostRace(rowNow);
+
+        await expect(
+          service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+        ).resolves.toEqual({ released: false, reason });
+        expect(conversionModel.updateOne).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe('approval time (#3107 D3)', () => {
     const RELEASE_AT = new Date('2026-11-12T03:00:00.000Z');
     const EARLIER = new Date('2026-09-01T00:00:00.000Z');

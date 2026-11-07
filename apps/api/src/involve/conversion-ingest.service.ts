@@ -220,6 +220,19 @@ type ReleaseRecord = Partial<
   Record<(typeof RELEASE_RECORD_FIELDS)[number], unknown>
 >;
 
+/**
+ * #5185 (#5740 review L4): a stored row that is still an open reviewable
+ * hold, the condition the reviewed release's write lands on: held, for a
+ * releasable reason, and with no release receipt (only an absent one; see
+ * `releaseLostRaceAnswer`). The Keep's conditional write uses the same
+ * condition (`recordQuarantineKeep`).
+ */
+const OPEN_RELEASABLE_HOLD_FILTER: Readonly<Record<string, unknown>> = {
+  conversion_status: QUARANTINE_STATUS,
+  flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
+  [HOLD_RELEASE_FIELD]: { $exists: false },
+};
+
 type StoredTrustState = {
   conversion_status?: unknown;
   flag_reason?: unknown;
@@ -4303,8 +4316,20 @@ export class ConversionIngestService {
       // exists the transactional path is used automatically and this flag stops
       // mattering.
       allowNonTransactionalAudit: true,
+      // #5185 (#5740 review L4): the checks above read the row, and the click
+      // proof read can be slow, so two Releases at once (two presses, two
+      // admins, or page 17 and the conversion table) both passed them. The
+      // write lands only while the row is still the open hold they checked,
+      // the condition the Keep's own write uses (`recordQuarantineKeep`), so
+      // exactly one writes the receipt and its audit row.
+      onlyIfStoredMatches: OPEN_RELEASABLE_HOLD_FILTER,
     });
 
+    // #5185: another release wrote first. Nothing was written here: no
+    // receipt, no audit row, no refusal stamp on the row.
+    if (outcome.outcome === 'precondition_failed') {
+      return this.releaseLostRaceAnswer(conversionId);
+    }
     if (outcome.outcome === 'quarantined') {
       await this.persistReleaseRefusal(conversionId, {
         reason: 'lifecycle_quarantined',
@@ -4345,6 +4370,42 @@ export class ConversionIngestService {
       restored_status: originalStatus,
       lifecycle_outcome: outcome.outcome,
     };
+  }
+
+  /**
+   * #5185 (#5740 review L4): the answer to a release whose write matched
+   * nothing because the row stopped being an open hold after its checks
+   * (`OPEN_RELEASABLE_HOLD_FILTER`), read from the row as it is now. Almost
+   * always another release won: `already_released`, with the status it
+   * restored, the answer a later press gets. A `hold_release` the receipt
+   * check cannot read (null or malformed) is not an open hold either, and
+   * answers the same; no writer produces one today (the Keep's write refuses
+   * it the same way). Otherwise the status or the reason moved, and the
+   * answer is the check that now refuses.
+   */
+  private async releaseLostRaceAnswer(
+    conversionId: string,
+  ): Promise<QuarantineReleaseResult> {
+    const row = (await this.conversionModel
+      .findOne({ conversion_id: conversionId } as never)
+      .lean()) as unknown as Record<string, unknown> | null;
+    if (!row) {
+      return { released: false, reason: 'not_found' };
+    }
+    if (row[HOLD_RELEASE_FIELD] !== undefined) {
+      return {
+        released: false,
+        reason: 'already_released',
+        restored_status:
+          typeof row.conversion_status === 'string'
+            ? row.conversion_status
+            : undefined,
+      };
+    }
+    if (row.conversion_status !== QUARANTINE_STATUS) {
+      return { released: false, reason: 'not_quarantined' };
+    }
+    return { released: false, reason: 'wrong_flag_reason' };
   }
 
   /**
