@@ -191,6 +191,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — An agent's call budget lives in the API's shared rate-limit store, before the route's own limit
+- Lesson: A budget for a browser agent (or any client that can open several tabs) belongs in the API's rate-limit layer, keyed on the admin and the route, in the same store `RateLimitGuard` uses (Mongo across replicas), and runs after the sign-in and role guards but before the route's `RateLimitGuard`. Pin it with concurrent requests from several "tabs" and with two app instances sharing one store.
+- Why: The in-page WebMCP budget lived in one page load of one tab, so three tabs sent 60 calls to `/user` in a minute; and a refusal placed after the route limit would still spend the page's share of it.
+- Source: #5706 (L1 of #5731)
+
 ### 2026-11-07 — A new index on a schema that builds its own indexes goes in the consumer's ready fence
 - Lesson: When a new reader needs an index on a collection whose schema has autoIndex on (`notificationdeliveries`, `opsalertdeliveries`), do not add `.index()` to that schema; export the key and options, build them with `collection.createIndex` in the new reader's once-per-process fence, answer 503 until it succeeds, and pin the plan with `explain` in a `*.mongo.spec.ts`.
 - Why: A schema `.index()` there is built by every deploy of every module that registers the model, which is what the repo rule "a deploy never builds an index" forbids; the fence builds it only when the feature is switched on.
@@ -538,6 +543,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — Test a redaction allowlist with a row copied from the route's real projection
+- Lesson: When a tool or export keeps only allowlisted fields of an API row, build its test fixture from the route's own `$project` or schema field names (`conversion_status`, `datetime_conversion`, `amount_total`), not from the names the redactor expects.
+- Why: The Admin MCP conversion redactor read `status`, `amount` and `createdAt`, and the withdrawal one `amount`, fields those rows never carry, so every conversion reached the agent with no status, amount or date and every withdrawal with no amount, while fixtures written with the same wrong names kept the tests green.
+- Source: #5706 (S16)
 
 ### 2026-11-07 — A second `jest.spyOn` on the same method is the first spy, calls and all
 - Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.

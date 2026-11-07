@@ -19,6 +19,7 @@ import {
 } from '@nestjs/common';
 import { UserService } from './user.service';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { MyCashbackClaimService } from './mycashback-claim.service';
 import { isReferralLinkShape } from './referral-link-open';
@@ -576,7 +577,7 @@ export class UserController {
     stream.pipe(res);
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, WebMcpBudgetGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 60 })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication

@@ -145,13 +145,13 @@ const BACKING_ROUTES: Record<
     get: "@Get('withdraw-all')",
   },
   list_missing_orders: {
-    request: '"/admin/missing-orders"',
+    request: "`/admin/missing-orders?",
     file: "admin/missing-orders/missing-orders.controller.ts",
     controller: "@Controller('admin/missing-orders')",
     get: "@Get()",
   },
   list_banners: {
-    request: '"/admin/banner-home"',
+    request: "`/admin/banner-home${",
     file: "admin/admin.controller.ts",
     controller: "@Controller('admin')",
     get: "@Get('banner-home')",
@@ -434,5 +434,33 @@ describe("the WebMCP call budget leaves the page at least half of each route's r
       list_withdrawals: 60,
       list_missing_orders: 60,
     });
+  });
+});
+
+/**
+ * #5706 L1: the in-page budget lives in one page load of one tab, so the API
+ * holds the same budget per admin across tabs (`WebMcpBudgetGuard`). Its
+ * figure is this page's, and every backing route carries the guard; the API's
+ * `webmcp-budget.routes.spec.ts` pins where it runs among the route's guards.
+ */
+describe("the API holds the WebMCP budget across tabs (#5706 L1)", () => {
+  const GUARD_SOURCE = read("apps/api/src/auth/webmcp-budget.guard.ts");
+
+  it("allows the same calls a minute per tool as the page", () => {
+    const match = GUARD_SOURCE.match(
+      /\nexport const WEBMCP_CALLS_PER_TOOL_PER_MINUTE = (\d+);\n/,
+    );
+    expect(match, "the API's WEBMCP_CALLS_PER_TOOL_PER_MINUTE").toBeTruthy();
+    expect(Number(match![1])).toBe(WEBMCP_CALLS_PER_TOOL_PER_MINUTE);
+  });
+
+  it.each(Object.keys(BACKING_ROUTES))("%s's route spends it", (name) => {
+    const route = BACKING_ROUTES[name];
+    const source = read(`apps/api/src/${route.file}`);
+    const guarded = [
+      ...routeLines(source, route.get),
+      ...classDecoratorLines(source),
+    ].some((line) => /\bWebMcpBudgetGuard\b/.test(line));
+    expect(guarded).toBe(true);
   });
 });

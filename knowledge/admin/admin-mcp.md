@@ -33,6 +33,8 @@ Cloudflare Access secrets, DNS, and `wrangler deploy` stay founder-owned. Do not
 
 Reads: whoami, offers, users (redacted), conversions, withdrawals (view), missing orders, banners, quests, markets, fee-rate GET, activity.
 
+Each read's description (`tool-schemas.ts`, #5706 S16) names its result shape, units, page size and country scope: money is reported cut, never rounded, to 2 decimals with its currency (USD and the dollar tokens on withdrawals at 6), and a day is a Bangkok calendar day. Lists that the API already filters take `status` (a closed set per list: offers, conversions, withdrawals, missing orders) and `market` (two letters, upper-cased: offers, users, conversions, withdrawals, banners); any other value is refused before the API is called. Each list asks for the page size its description names.
+
 Writes (flag + confirm): tracking-link patch, country membership, offer approve/reject, top-brands. Never fee, withdraw approve, wallet credit, IAM, markets close.
 
 ## Related

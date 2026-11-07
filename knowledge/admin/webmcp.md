@@ -21,7 +21,9 @@ fee-rate GET, activity. Descriptions, input schemas, input limits and
 **redaction** come from `@gogocash/admin-mcp/browser`, so both AI paths strip
 the same fields (emails, phones, account numbers, remarks). Every tool is
 `readOnlyHint` and `untrustedContentHint` (even whoami: operators can rename
-themselves).
+themselves). Each description names its result, units, page size and country
+scope, and the lists take the `status` and `market` filters their routes
+already read (#5706 S16, see [admin-mcp](./admin-mcp.md)).
 
 **No writes.** In the browser the call rides the operator's web session through
 the BFF (`/api/backend/*`), so the API's MCP write gate
@@ -73,6 +75,21 @@ load alone never answers the page with a 429. A route with `RateLimitGuard`
 but no `@RateLimit` counts at the guard's default (20 a minute), which fails
 that check.
 
+That budget lives in one page load of one tab: in a probe, three tabs sent 60
+calls to `/user` in a minute. So the API holds the same budget per admin
+(#5706 L1): `WebMcpBudgetGuard` (`apps/api/src/auth/webmcp-budget.guard.ts`)
+sits on every backing route, after `AuthAdminGuard` and `RolesGuard` and before
+the route's own `RateLimitGuard`. A request that carries `x-admin-agent` (any
+non-empty value) spends one of its admin's 20 calls a minute for that route, in
+the store `RateLimitGuard` uses (Mongo in production, shared by every API
+replica), so it holds across tabs, page loads and replicas. The 21st is a 429
+`RATE_LIMITED` with bucket `webmcp-admin` and `Retry-After`, which the tool
+reports as `API 429`. A page read carries no header, passes at once and spends
+nothing, and a refused agent call never spends the page's share of the route's
+own limit. The guard only refuses: a role `RolesGuard` refuses never reaches
+it. `webmcp-budget.http.spec.ts` sends three tabs of 20 calls at once (20
+pass) and spreads them over two app instances sharing one store.
+
 ## Attribution: "via browser agent"
 
 The browser client sends `x-admin-agent: webmcp` on every call (#5706 S17,
@@ -80,10 +97,11 @@ The browser client sends `x-admin-agent: webmcp` on every call (#5706 S17,
 the API's `recordAdminRead` stores `via: "webmcp"` on the read entry it writes
 (only that exact value; a page's read has no `via`). Platform activity v2
 (piece `platform-activity`) shows "via browser agent" on the row and in the
-opened entry. The header is attribution only: nothing else in the API reads
-it, so it grants no role, country scope or rate-limit budget
+opened entry. The header grants nothing: besides the read log, only the
+agent's call budget above reads it, and that can only refuse, so it grants no
+role, country scope or rate-limit budget
 (`webmcp-read-attribution.http.spec.ts`). A page that sent it would only mark
-its own read as the agent's. The Platform activity CSV export carries `via` as
+its own read as the agent's and spend the agent's budget. The Platform activity CSV export carries `via` as
 its last column, so every earlier column keeps its place: `webmcp` on an
 agent read, empty otherwise. The
 row's screen-reader name says "via browser agent" too.
