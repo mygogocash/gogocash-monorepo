@@ -47,12 +47,39 @@ The list table for admin pages: a header row, rows of stacked cells, a selected 
 - Tracking note: a caption line under the order ID, such as "*Shop Now link failed" or "*No tracking found". It is never a pill.
 - Status with a caption: "Submitted" with the submit date under the pill.
 
+## Stacked cards below 768px (#5707)
+
+Preview: `preview-stacked.html`, the Claims list at 390px.
+
+- **Opt in per page** with `stacked`; each list page adopts it in its own PR (#5707 S12). A table that leaves it out keeps its minimum width and scrolls sideways at every width, so a dense report table stays a table.
+- **One mode at a time.** Below 768px (Tailwind's `md`, where the frame's dock gives way to the rail) the rows are drawn as cards and the table is not in the page. From 768px the table is back, unchanged. The server and the first paint draw the table, and a phone swaps to cards as soon as the page loads.
+- **What you provide:**
+  - `title(row)`: the record's name in words, which becomes the card's heading. It is text, never a control.
+  - `status`: the key of the column whose cell is the status pill.
+  - `facts`: two to four column keys, in the order the card shows them.
+  - `action`: the key of the column that holds the row's primary action.
+  - `headingLevel`: 3 by default, under the list's `h2` title; 4 when the list title is an `h3`.
+- **Same data, same actions.** Every part names a column, so the card draws that column's own cell, never a second copy. Every column the card does not name goes under a closed "More details", in table order. A phone keeps every value and every control the row has. A key that names no column, a column named twice, or fewer than two or more than four facts throws at every width, so the page's own tests catch it.
+- **Anatomy:**
+  - List: a `ul` (`role="list"`) named by `title`, cards 10px (`space-10`) apart.
+  - Card: `surface` fill, 1px `line` border, `radius-xl`, 16px padding, 12px between its parts. The selected record (`selectedKey`) is `accent-tint` with `aria-current="true"`; a row just given is `accent-tint` alone, as in the table.
+  - Head: the heading in `body-strong` (an `h3` by default), with the status pill and its caption at the right end.
+  - Facts: a definition list, 8px apart. The column header in `caption` `ink-faint` (weight 500) sits in an 88px label, and the column's cell takes the rest of the line, at least 200px. When the card is too narrow for both (a 360px phone), the cell drops under its label. A 24-character ID with its copy button then still fits, since an ID in a table cell never wraps.
+  - More details: a `summary` in `label` `accent` with a 16px chevron, 44px tall. Screen readers hear "More details for <record>". It opens to the remaining columns in the same label and value rows.
+  - Action: the action column's cell in a group named "Actions for <record>". It spans the card, and every button or link in it is at least 44px tall.
+  - Pager: the same pager with the same range and moves, its controls 44px tall. The board's inside pager (Withdraw) sits in a frame of its own under the cards.
+- **Keyboard and screen readers.** Each card is a list item with a heading, so list and heading navigation reach every record. Tab follows the card: status, facts, More details, then the action. When the window crosses 768px with focus inside, focus moves to the same control in the other mode, opening More details when the control is there. A control with no twin hands focus to the record's heading on a card, or to its row in the table. Focus never drops to the page.
+- **Phone dock.** The frame keeps the dock's space free at its foot, and a control on a card that takes focus scrolls clear of the dock (`scroll-margin-bottom` from `--admin-dock-height`).
+- **Dark mode and motion.** The cards use the same tokens as the table, so dark mode follows them. Nothing moves: no transition, no animation, so reduced motion needs no change.
+- **Choosing facts.** Pick the two to four values an admin needs to choose the record, such as when it was filed, who it belongs to and the amount. Everything else stays one tap away under More details.
+
 ## Do / Don't
 
 - Do put the date over the time in the first column, and the member cell (MemberCell) in the second.
 - Do give every status a pill that states its state in words, using the pairs in status-language.md.
 - Do write headers in sentence case: "Brand and order", "Sale amount".
-- Don't squeeze the columns below the 1000px width or hide columns to fit. Let the frame scroll sideways.
+- Don't squeeze the columns below the 1000px width or hide columns to fit. Let the frame scroll sideways, or, on a list or queue page, opt in to stacked cards below 768px.
+- Don't leave a column off a stacked card to hide it. A column the card does not name stays under More details.
 - Don't add a notice that repeats the status, date or amount a row already shows.
 - Don't join a date and time with " · " in a table cell. Pass the time as `sub`, so it sits on its own line.
 

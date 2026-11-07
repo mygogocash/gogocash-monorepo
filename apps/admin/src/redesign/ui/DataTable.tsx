@@ -1,5 +1,15 @@
-import type { ReactNode } from "react";
+"use client";
 
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from "react";
+
+import { FrameIcon } from "../frame/frameIcons";
 import IdCopy from "./IdCopy";
 
 export type DataTableColumn<Row> = {
@@ -23,6 +33,29 @@ export type DataTablePagerProps = {
   pageSizeOptions?: readonly number[];
   onPageChange: (page: number) => void;
   onPageSizeChange?: (pageSize: number) => void;
+};
+
+/**
+ * Stacked cards below 768px (#5707 S11), opted into one page at a time. Each
+ * row becomes a card: its heading, its status pill, two to four facts and its
+ * primary action. Every part names a column, so the card draws that column's
+ * own cell: the same data and the same actions as the table, never a second
+ * copy that can drift.
+ */
+export type DataTableStacked<Row> = {
+  /** The card's heading, in words: the record's name ("Shopee TH"). */
+  title: (row: Row) => string;
+  /** The column whose cell is the row's status pill, beside the heading. */
+  status?: string;
+  /** Two to four columns, each shown under its header, in this order. */
+  facts:
+    | readonly [string, string]
+    | readonly [string, string, string]
+    | readonly [string, string, string, string];
+  /** The column whose cell holds the row's primary action. */
+  action?: string;
+  /** 3 (the default) under the list's h2 title; 4 under an h3. */
+  headingLevel?: 2 | 3 | 4;
 };
 
 type Props<Row> = {
@@ -54,6 +87,11 @@ type Props<Row> = {
   pagerPlacement?: "below" | "inside";
   /** The frame's corners: `xl` 12px (the default), `lg` 10px (Withdraw). */
   radius?: "lg" | "xl";
+  /**
+   * Opt in to stacked cards below 768px (#5707). Leave it out on a dense
+   * report table: that table keeps its minimum width and scrolls sideways.
+   */
+  stacked?: DataTableStacked<Row>;
 };
 
 const STACK = "flex min-w-0 flex-col gap-2.5";
@@ -69,11 +107,145 @@ const ROW_DENSITY = {
 const CELL = "flex min-w-0 flex-col items-start gap-0.5";
 const CELL_END = "flex min-w-0 items-start justify-end gap-1";
 
+const FOCUS_RING =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
+/** A row takes focus only after a mode swap whose spot has no control. */
+const ROW_RING =
+  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ggc-focus";
+
+/**
+ * The table from 768px, Tailwind's `md`: the line where the frame's phone
+ * dock gives way to the rail (#5707). Below it an opted-in table draws cards.
+ */
+const TABLE_FROM = "(min-width: 768px)";
+
+/** Where focus sat in the table or the cards: the row, and the column. */
+type FocusSpot = { row: string; column: string | null };
+
+const FOCUSABLE =
+  "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
+
+function canMatchMedia() {
+  return (
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+  );
+}
+
+function byData(
+  scope: ParentNode,
+  attribute: "rowKey" | "columnKey",
+  value: string,
+): HTMLElement | undefined {
+  const selector =
+    attribute === "rowKey" ? "[data-row-key]" : "[data-column-key]";
+  return Array.from(scope.querySelectorAll<HTMLElement>(selector)).find(
+    (el) => el.dataset[attribute] === value,
+  );
+}
+
+/** The row and column holding focus, when focus is inside this table. */
+function focusSpot(root: HTMLElement | null): FocusSpot | null {
+  const active = root?.ownerDocument.activeElement;
+  if (!root || !(active instanceof HTMLElement) || !root.contains(active)) {
+    return null;
+  }
+  const row = active.closest<HTMLElement>("[data-row-key]");
+  if (!row?.dataset.rowKey || !root.contains(row)) return null;
+  const column = active.closest<HTMLElement>("[data-column-key]");
+  return {
+    row: row.dataset.rowKey,
+    column:
+      column && row.contains(column)
+        ? (column.dataset.columnKey ?? null)
+        : null,
+  };
+}
+
+/** Focus for one move only, so a later Tab never stops on the whole row. */
+function focusableOnce(el: HTMLElement): HTMLElement {
+  if (el.tabIndex < 0 && !el.hasAttribute("tabindex")) {
+    el.tabIndex = -1;
+    el.addEventListener("blur", () => el.removeAttribute("tabindex"), {
+      once: true,
+    });
+  }
+  return el;
+}
+
+/**
+ * True from 768px, or when the table has not opted in. The server and the
+ * first paint draw the table (`matchMedia` is the window's), so hydration
+ * matches and a phone swaps to cards straight after. When the line is
+ * crossed with focus inside, the spot is kept before the swap, so the other
+ * mode can put focus back on the same row instead of dropping it to the page.
+ */
+function useTableMode(
+  optedIn: boolean,
+  rootRef: RefObject<HTMLDivElement | null>,
+  spotRef: RefObject<FocusSpot | null>,
+): boolean {
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!optedIn || !canMatchMedia()) return () => {};
+      const query = window.matchMedia(TABLE_FROM);
+      const onChange = () => {
+        spotRef.current = focusSpot(rootRef.current);
+        notify();
+      };
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    },
+    [optedIn, rootRef, spotRef],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => !optedIn || !canMatchMedia() || window.matchMedia(TABLE_FROM).matches,
+    () => true,
+  );
+}
+
+/**
+ * The card's parts, by column. A part that names no column, a column used
+ * twice, or a fact count outside two to four is a page bug: say which. Every
+ * column the card does not name goes under More details, in table order, so
+ * a phone keeps every value and every control the row has.
+ */
+function stackedColumns<Row>(
+  columns: readonly DataTableColumn<Row>[],
+  stacked: DataTableStacked<Row>,
+) {
+  if (stacked.facts.length < 2 || stacked.facts.length > 4) {
+    throw new Error(
+      `DataTable stacked: ${stacked.facts.length} facts; a card shows 2 to 4`,
+    );
+  }
+  const used = new Set<string>();
+  const pick = (key: string) => {
+    if (used.has(key)) {
+      throw new Error(`DataTable stacked: column "${key}" is used twice`);
+    }
+    used.add(key);
+    const column = columns.find((c) => c.key === key);
+    if (!column) {
+      throw new Error(`DataTable stacked: no column "${key}"`);
+    }
+    return column;
+  };
+  const status = stacked.status === undefined ? null : pick(stacked.status);
+  const facts = stacked.facts.map(pick);
+  const action = stacked.action === undefined ? null : pick(stacked.action);
+  const more = columns.filter((column) => !used.has(column.key));
+  return { status, facts, action, more };
+}
+
 /**
  * The DataTable card: a `subtle` 36px header row, rows of stacked cells with
  * a hairline above, the selected row in `accent-tint`, a frame that scrolls
  * sideways, and the pager 10px under it. Real table elements with explicit
  * roles, because each row is laid out as a grid.
+ *
+ * With `stacked`, below 768px the rows are drawn as cards instead (#5707 S11):
+ * one mode at a time, never both in the page.
  */
 export default function DataTable<Row>({
   title,
@@ -88,9 +260,82 @@ export default function DataTable<Row>({
   fill = false,
   pagerPlacement = "below",
   radius = "xl",
+  stacked,
 }: Props<Row>) {
-  const tracks = columns.map((column) => column.width).join(" ");
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const spotRef = useRef<FocusSpot | null>(null);
+  // Checked at every width, so a page test on a desktop already catches a
+  // card part that names no column.
+  const parts = stacked ? stackedColumns(columns, stacked) : null;
+  const tableMode = useTableMode(stacked !== undefined, rootRef, spotRef);
+  const cards = !tableMode && stacked !== undefined && parts !== null;
   const inside = pagerPlacement === "inside";
+
+  useLayoutEffect(() => {
+    const spot = spotRef.current;
+    spotRef.current = null;
+    const root = rootRef.current;
+    if (!spot || !root) return;
+    const active = root.ownerDocument.activeElement;
+    // Something else took focus during the swap: leave it there.
+    if (active && active !== root.ownerDocument.body) return;
+    const row = byData(root, "rowKey", spot.row);
+    if (!row) return;
+    const cell =
+      spot.column === null ? undefined : byData(row, "columnKey", spot.column);
+    // A column under More details: open it, so its control can take focus.
+    const more = cell?.closest("details");
+    if (more && !more.open) more.open = true;
+    const target =
+      cell?.querySelector<HTMLElement>(FOCUSABLE) ??
+      row.querySelector<HTMLElement>("[data-row-anchor]") ??
+      row.querySelector<HTMLElement>(FOCUSABLE) ??
+      focusableOnce(row);
+    target.focus();
+  }, [cards]);
+
+  if (cards) {
+    return (
+      <div
+        ref={rootRef}
+        className={[STACK, fill ? "flex-auto" : null].filter(Boolean).join(" ")}
+      >
+        <ul
+          role="list"
+          aria-label={title}
+          // A focused card control scrolls clear of the phone dock.
+          className="m-0 flex list-none flex-col gap-2.5 p-0 [&_*]:scroll-mb-[calc(var(--admin-dock-height,0px)+1rem)]"
+        >
+          {rows.map((row) => {
+            const key = rowKey(row);
+            const selected = selectedKey !== null && key === selectedKey;
+            return (
+              <StackedCard
+                key={key}
+                row={row}
+                rowId={key}
+                name={stacked.title(row)}
+                headingLevel={stacked.headingLevel ?? 3}
+                parts={parts}
+                selected={selected}
+                tinted={selected || (isHighlighted?.(row) ?? false)}
+              />
+            );
+          })}
+        </ul>
+        {pager && inside ? (
+          <div className={`${FRAME} ${RADIUS[radius]} overflow-clip`}>
+            <InsidePager title={title} touch {...pager} />
+          </div>
+        ) : null}
+        {pager && !inside ? (
+          <DataTablePager title={title} touch {...pager} />
+        ) : null}
+      </div>
+    );
+  }
+
+  const tracks = columns.map((column) => column.width).join(" ");
   const table = (
     <table
       role="table"
@@ -131,8 +376,9 @@ export default function DataTable<Row>({
             <tr
               key={key}
               role="row"
+              data-row-key={key}
               aria-current={selected ? "true" : undefined}
-              className={`border-ggc-line grid gap-3 border-t px-4 ${ROW_DENSITY[density]} ${
+              className={`border-ggc-line grid gap-3 border-t px-4 ${ROW_RING} ${ROW_DENSITY[density]} ${
                 tinted ? "bg-ggc-accent-tint" : "bg-transparent"
               }`}
               style={{ gridTemplateColumns: tracks }}
@@ -141,6 +387,7 @@ export default function DataTable<Row>({
                 <td
                   key={column.key}
                   role="cell"
+                  data-column-key={column.key}
                   className={column.align === "end" ? CELL_END : CELL}
                 >
                   {column.cell(row)}
@@ -154,6 +401,7 @@ export default function DataTable<Row>({
   );
   return (
     <div
+      ref={rootRef}
       className={[STACK, fill ? "flex-auto" : null].filter(Boolean).join(" ")}
     >
       <div
@@ -173,6 +421,127 @@ export default function DataTable<Row>({
       </div>
       {pager && !inside ? <DataTablePager title={title} {...pager} /> : null}
     </div>
+  );
+}
+
+const HEADING = { 2: "h2", 3: "h3", 4: "h4" } as const;
+
+type StackedCardProps<Row> = {
+  row: Row;
+  rowId: string;
+  name: string;
+  headingLevel: 2 | 3 | 4;
+  parts: ReturnType<typeof stackedColumns<Row>>;
+  selected: boolean;
+  tinted: boolean;
+};
+
+/** Columns as label and value: each column's header over its own cell. */
+function Facts<Row>({
+  row,
+  columns,
+}: {
+  row: Row;
+  columns: readonly DataTableColumn<Row>[];
+}) {
+  return (
+    <dl className="m-0 flex min-w-0 flex-col gap-2">
+      {columns.map((column) => (
+        // The label (88px) and the value (200px or more) share a line when
+        // both fit, and the value drops under the label when they do not, so
+        // a 24-character ID and its copy button (IdCopy never wraps) stay in
+        // the card on a 360px phone.
+        <div
+          key={column.key}
+          data-column-key={column.key}
+          className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-0.5"
+        >
+          {/* The label sits on the value's first line (16 on 20). */}
+          <dt className="text-ggc-caption text-ggc-ink-faint shrink-0 grow-0 basis-22 pt-0.5 font-medium">
+            {column.header}
+          </dt>
+          <dd className={`m-0 grow basis-50 ${CELL}`}>{column.cell(row)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * One row as a card below 768px (#5707 S11): a list item with the record's
+ * heading and its status pill, the chosen facts as label and value, every
+ * other column under a closed More details, and the row's primary action in
+ * a group named for the record. Every value is the column's own cell. The
+ * selected record keeps `accent-tint` and `aria-current`, as its row does.
+ */
+function StackedCard<Row>({
+  row,
+  rowId,
+  name,
+  headingLevel,
+  parts,
+  selected,
+  tinted,
+}: StackedCardProps<Row>) {
+  const Heading = HEADING[headingLevel];
+  return (
+    <li
+      data-row-key={rowId}
+      aria-current={selected ? "true" : undefined}
+      className={`border-ggc-line rounded-ggc-xl flex min-w-0 flex-col gap-3 border p-4 ${
+        tinted ? "bg-ggc-accent-tint" : "bg-ggc-surface"
+      }`}
+    >
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        {/* The swap's landing spot when the focused column is not on the card. */}
+        <Heading
+          data-row-anchor
+          tabIndex={-1}
+          className={`text-ggc-body text-ggc-ink m-0 min-w-0 font-bold [overflow-wrap:anywhere] ${FOCUS_RING}`}
+        >
+          {name}
+        </Heading>
+        {parts.status ? (
+          <div
+            data-column-key={parts.status.key}
+            className="flex max-w-[50%] min-w-0 flex-col items-end gap-0.5"
+          >
+            {parts.status.cell(row)}
+          </div>
+        ) : null}
+      </div>
+      <Facts row={row} columns={parts.facts} />
+      {parts.more.length > 0 ? (
+        <details className="group min-w-0">
+          {/* control-ok: phone touch targets of 44px or more (#5707 standard). */}
+          <summary
+            className={`text-ggc-body text-ggc-accent rounded-ggc-md flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 font-medium [&::-webkit-details-marker]:hidden ${FOCUS_RING}`}
+          >
+            <FrameIcon
+              name="chevronDown"
+              size={16}
+              strokeWidth={2}
+              className="group-open:rotate-180"
+            />
+            More details<span className="sr-only">{` for ${name}`}</span>
+          </summary>
+          <div className="pt-1">
+            <Facts row={row} columns={parts.more} />
+          </div>
+        </details>
+      ) : null}
+      {parts.action ? (
+        // control-ok: phone touch targets of 44px or more (#5707 standard).
+        <div
+          role="group"
+          aria-label={`Actions for ${name}`}
+          data-column-key={parts.action.key}
+          className="flex min-w-0 flex-wrap items-center gap-2 [&_a]:min-h-11 [&_button]:min-h-11 [&>*]:flex-auto"
+        >
+          {parts.action.cell(row)}
+        </div>
+      ) : null}
+    </li>
   );
 }
 
@@ -213,6 +582,16 @@ export function TextCell({ children, strong, sub, id, foot }: TextCellProps) {
 const PAGER_BOX =
   "rounded-ggc-md border border-ggc-line text-ggc-body focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
 
+/**
+ * `touch` (the stacked cards below 768px, #5707): every pager control is a
+ * 44px touch target, and the board's pager has a frame of its own, so it
+ * drops the line it draws as the frame's last row.
+ */
+type PagerLook = { title: string; touch?: boolean };
+
+/** control-ok: phone touch targets of 44px or more (#5707 standard). */
+const TOUCH = "min-h-11";
+
 function pageWindow({
   page,
   pageSize,
@@ -232,15 +611,18 @@ function pageWindow({
  */
 function InsidePager({
   title,
+  touch = false,
   ...pager
-}: DataTablePagerProps & { title: string }) {
+}: DataTablePagerProps & PagerLook) {
   const { pages, current, first, last } = pageWindow(pager);
   // control-ok: the board's 32px pager step.
-  const step = `${PAGER_BOX} h-8 px-3 text-ggc-control-sm bg-ggc-surface-raised text-ggc-ink disabled:cursor-not-allowed disabled:bg-ggc-subtle disabled:text-ggc-ink-faint`;
+  const step = `${PAGER_BOX} h-8 px-3 text-ggc-control-sm bg-ggc-surface-raised text-ggc-ink disabled:cursor-not-allowed disabled:bg-ggc-subtle disabled:text-ggc-ink-faint${touch ? ` ${TOUCH}` : ""}`;
   return (
     <nav
       aria-label={`${title} pages`}
-      className="border-ggc-line text-ggc-ink-muted flex flex-wrap items-center gap-3 border-t px-4 py-3"
+      className={`text-ggc-ink-muted flex flex-wrap items-center gap-3 px-4 py-3${
+        touch ? "" : "border-ggc-line border-t"
+      }`}
     >
       <span className="flex-auto tabular-nums" aria-live="polite">
         {`Showing ${first} to ${last} of ${pager.total} results`}
@@ -275,13 +657,14 @@ function InsidePager({
  */
 function DataTablePager({
   title,
+  touch = false,
   page,
   pageSize,
   total,
   pageSizeOptions = [10, 25, 50],
   onPageChange,
   onPageSizeChange,
-}: DataTablePagerProps & { title: string }) {
+}: DataTablePagerProps & PagerLook) {
   const { pages, current, first, last } = pageWindow({
     page,
     pageSize,
@@ -291,7 +674,7 @@ function DataTablePager({
     ? pageSizeOptions
     : [...pageSizeOptions, pageSize].sort((a, b) => a - b);
   // control-ok: the guide's 32px pager control (`control-height-sm`).
-  const step = `${PAGER_BOX} h-8 bg-ggc-surface-raised px-3 text-ggc-ink disabled:cursor-not-allowed disabled:text-ggc-ink-faint`;
+  const step = `${PAGER_BOX} h-8 bg-ggc-surface-raised px-3 text-ggc-ink disabled:cursor-not-allowed disabled:text-ggc-ink-faint${touch ? ` ${TOUCH}` : ""}`;
 
   return (
     <nav
@@ -305,7 +688,7 @@ function DataTablePager({
           value={pageSize}
           onChange={(event) => onPageSizeChange?.(Number(event.target.value))}
           disabled={!onPageSizeChange}
-          className={`${PAGER_BOX} bg-ggc-field text-ggc-ink h-8 px-2`}
+          className={`${PAGER_BOX} bg-ggc-field text-ggc-ink h-8 px-2${touch ? ` ${TOUCH}` : ""}`}
         >
           {options.map((size) => (
             <option key={size} value={size}>
