@@ -2,7 +2,10 @@ import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { EmailService } from './email.service';
-import { emailFailureKind } from './email-delivery-error';
+import {
+  emailFailureKind,
+  emailMayHaveBeenDelivered,
+} from './email-delivery-error';
 import { RESEND_CLIENT } from './resend.provider';
 import { BrandedEmailRenderer } from './branded-email.renderer';
 
@@ -888,6 +891,106 @@ describe('EmailService transport (Resend retries and idempotency)', () => {
 
       expect(lines.join('\n')).toContain('out of time');
       expect(lines.join('\n')).not.toContain(RECIPIENT);
+    });
+  });
+
+  /**
+   * #5722 slice 1.3b (#5747 review L3): a failed send says whether Resend may
+   * still have delivered the email, so a site that emailed a code or a link
+   * keeps it valid instead of deleting what the reader probably holds. Read
+   * across every attempt, not only the last: an attempt cut off at its time
+   * limit may have been taken even when a later attempt was refused.
+   */
+  describe('may have been delivered', () => {
+    const neverAnswers = () => new Promise<FakeAnswer>(() => undefined);
+    const mayHaveBeenDelivered = (error: unknown): unknown =>
+      (error as { mayHaveBeenDelivered?: unknown } | undefined)
+        ?.mayHaveBeenDelivered;
+
+    it('given Resend never answers (it took the request, the answer was lost) > then the failure may have been delivered', async () => {
+      send.mockImplementation(neverAnswers);
+
+      const outcome = await settle(sendOne());
+
+      expect(emailFailureKind(outcome.error)).toBe('network');
+      expect(mayHaveBeenDelivered(outcome.error)).toBe(true);
+      expect(emailMayHaveBeenDelivered(outcome.error)).toBe(true);
+    });
+
+    it.each([
+      ['a 5xx on every attempt', refused(503, 'service_unavailable')],
+      ['no answer on every attempt', refused(null, 'application_error')],
+      ['a 200 without a message id', { data: null, error: null, headers: {} }],
+    ])('given %s > then the failure may have been delivered', async (_l, a) => {
+      send.mockResolvedValue(a);
+
+      const outcome = await settle(sendOne());
+
+      expect(outcome.error).toBeInstanceOf(ServiceUnavailableException);
+      expect(mayHaveBeenDelivered(outcome.error)).toBe(true);
+    });
+
+    it.each([
+      ['400 validation_error', refused(400, 'validation_error')],
+      ['422 invalid_parameter', refused(422, 'invalid_parameter')],
+      ['429 daily_quota_exceeded', refused(429, 'daily_quota_exceeded')],
+      ['403 email_above_quota', refused(403, 'email_above_quota')],
+      ['401 missing_api_key', refused(401, 'missing_api_key')],
+      [
+        '429 rate_limit_exceeded on every attempt',
+        refused(429, 'rate_limit_exceeded'),
+      ],
+    ])(
+      'given %s > then the email was certainly not sent',
+      async (_l, answer) => {
+        send.mockResolvedValue(answer);
+
+        const outcome = await settle(sendOne());
+
+        expect(outcome.error).toBeInstanceOf(ServiceUnavailableException);
+        expect(mayHaveBeenDelivered(outcome.error)).toBe(false);
+        expect(emailMayHaveBeenDelivered(outcome.error)).toBe(false);
+      },
+    );
+
+    it('given the 1st attempt went unanswered and the later ones were rate limited > then it may have been delivered, though the last kind is rate_limited', async () => {
+      send
+        .mockImplementationOnce(neverAnswers)
+        .mockResolvedValue(refused(429, 'rate_limit_exceeded'));
+
+      const outcome = await settle(sendOne());
+
+      expect(send).toHaveBeenCalledTimes(3);
+      expect(emailFailureKind(outcome.error)).toBe('rate_limited');
+      expect(mayHaveBeenDelivered(outcome.error)).toBe(true);
+    });
+
+    it('given a 503 and then a 400 > then it may have been delivered, though the last kind is rejected', async () => {
+      send
+        .mockResolvedValueOnce(refused(503, 'service_unavailable'))
+        .mockResolvedValueOnce(refused(400, 'validation_error'));
+
+      const outcome = await settle(sendOne());
+
+      expect(emailFailureKind(outcome.error)).toBe('rejected');
+      expect(mayHaveBeenDelivered(outcome.error)).toBe(true);
+    });
+
+    it('given a failure before the send (not an EmailDeliveryError) > then it was certainly not sent', () => {
+      expect(emailMayHaveBeenDelivered(new Error('render failed'))).toBe(false);
+      expect(emailMayHaveBeenDelivered(undefined)).toBe(false);
+    });
+
+    it('given a send that may have been delivered > then the HTTP answer is still the same 503 with the same message', async () => {
+      send.mockImplementation(neverAnswers);
+
+      const outcome = await settle(sendOne());
+
+      const error = outcome.error as ServiceUnavailableException;
+      expect(error.getStatus()).toBe(503);
+      expect(error.message).toBe(
+        'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.',
+      );
     });
   });
 

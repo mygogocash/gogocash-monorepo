@@ -12,6 +12,10 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'crypto';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
+import {
+  emailMayHaveBeenDelivered,
+  emailUnconfirmedError,
+} from 'src/email/email-delivery-error';
 import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
 import { requireObjectId } from 'src/common/mongo-query';
 import {
@@ -163,6 +167,11 @@ export class AdminMyCashbackClaimService {
       throw error;
     }
 
+    // #5722 slice 1.3b: a send that may have been delivered keeps its code
+    // for its whole lifetime, since the member most likely holds it, and is
+    // recorded like any other live code. Only a send that was certainly not
+    // delivered gives the code up.
+    let deliveryUnconfirmed = false;
     try {
       await this.emailService.sendMyCashbackLinkOtp({
         to: deliveryEmail,
@@ -171,8 +180,11 @@ export class AdminMyCashbackClaimService {
         validForMinutes: OTP_TTL_MINUTES,
       });
     } catch (error) {
-      await this.otpModel.deleteOne({ userId, channel, target }).exec();
-      throw error;
+      if (!emailMayHaveBeenDelivered(error)) {
+        await this.otpModel.deleteOne({ userId, channel, target }).exec();
+        throw error;
+      }
+      deliveryUnconfirmed = true;
     }
 
     await this.adminActivity.append({
@@ -186,8 +198,19 @@ export class AdminMyCashbackClaimService {
       metadata: {
         channel,
         delivery_hint: this.maskEmail(deliveryEmail),
+        ...(deliveryUnconfirmed ? { delivery: 'unconfirmed' } : {}),
       },
     });
+
+    if (deliveryUnconfirmed) {
+      throw emailUnconfirmedError({
+        carried: 'code',
+        sentTo: this.maskEmail(deliveryEmail),
+        check: 'Ask the member to check that inbox',
+        validFor: `${OTP_TTL_MINUTES} minutes`,
+        retry: 'send the code again',
+      });
+    }
 
     return {
       success: true,

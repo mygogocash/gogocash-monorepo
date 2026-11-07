@@ -221,6 +221,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — Keep a code or link valid when its email may have been delivered
+- Lesson: After a failed send, give up the emailed code or token only when `emailMayHaveBeenDelivered(error)` is false; otherwise keep it, answer `emailUnconfirmedError(...)`, and pin it with `emailServiceWithFakeResend('accepts-then-times-out')` from `src/email/testing/fake-resend.ts`.
+- Why: A send cut off at its time limit (or a 5xx, or a 200 without an id) is often delivered, and deleting the code left the member or admin holding one that no longer worked.
+- Source: #5722 (slice 1.3b, #5747 review L3)
+
 ### 2026-11-07 — Derive a provider idempotency key from the ledger key and the payload, and retry on the SDK's error result
 - Lesson: When a ledger `idempotency_key` backs a provider's `Idempotency-Key` (Resend), send a hash of that key together with the whole request (a random seed when there is no ledger row), not the key itself; and decide retries from the SDK's error result, since the Resend SDK never throws on a network failure: it returns `error: { statusCode: null, name: 'application_error' }`.
 - Why: Day-keyed occurrence ids (`ops-daily-report:<day>`) repeat in every environment on the same Resend team, and Resend answers a reused key with another payload with 409 `invalid_idempotent_request`, which drops the second email; a raw key can also hold an address or pass Resend's 256-character limit.
@@ -603,6 +608,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — Jest stalls at 0% CPU when watchman is overloaded; pass `--no-watchman`
+- Lesson: On a busy machine, run targeted API specs as `npm test -- --no-watchman <specs>`; with fake timers, keep `nextTick` and `queueMicrotask` real (`doNotFake`) when a loop steps the clock with `advanceTimersToNextTimerAsync`.
+- Why: A 6-spec run sat for 7 minutes waiting on watchman and took 9 s without it; a faked `queueMicrotask` job counts in `getTimerCount()` but is never run while no timer is due, so the stepping loop spun until the 5 s test timeout.
+- Source: #5722 (slice 1.3b)
 
 ### 2026-11-07 — A second `jest.spyOn` on the same method is the first spy, calls and all
 - Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.
