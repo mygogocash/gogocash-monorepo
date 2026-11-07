@@ -278,6 +278,20 @@ describe("useAddressView: views and the open record are history entries", () => 
     expect(result.current.openId).toBe("w-8");
   });
 
+  it("closeRecord on a deep link reads the record as closed at once too, before the rewrite lands", async () => {
+    const { result } = renderAddress("/withdraw?page=2&open=w-4");
+    lagAddress();
+    act(() => result.current.closeRecord());
+    expect(address()).toBe("/withdraw?page=2");
+    expect(result.current.openId).toBeNull();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(result.current.openId).toBeNull();
+    // Once the rewrite has landed, the same record opens again.
+    act(() => result.current.openRecord("w-4"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(result.current.openId).toBe("w-4");
+  });
+
   it("dropRecord drops the record in place only while the address still names it", () => {
     const { result } = renderAddress("/withdraw?page=2&open=w-1");
     const before = window.history.length;

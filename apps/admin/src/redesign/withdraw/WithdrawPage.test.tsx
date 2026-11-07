@@ -1119,6 +1119,35 @@ describe("WithdrawPage: the view lives in the address (#5707 S13)", () => {
       expect(row?.textContent).not.toContain("somchai.p");
       expect(screen.getByRole("dialog")).toBeTruthy();
     });
+
+    it("a decision on a deep-linked request closes the panel at once, before its address lands", async () => {
+      startAt("/withdraw?open=w-pending");
+      h.patch.mockResolvedValue({ data: {} });
+      renderPage();
+      await screen.findByRole("dialog", { name: "Review withdrawal" });
+      lagAddress();
+      fireEvent.click(screen.getByRole("radio", { name: /^Reject/ }));
+      fireEvent.change(screen.getByLabelText("Reason for rejection"), {
+        target: { value: "Wrong account" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reject withdrawal" }),
+      );
+      const done = "Rejected the request from somchai.p.";
+      // Microtasks only: the address lands on a timer, after this.
+      for (let i = 0; i < 10 && !screen.queryByText(done); i += 1) {
+        await act(async () => {});
+      }
+      expect(screen.getByText(done)).toBeTruthy();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Reject withdrawal" }),
+      ).toBeNull();
+      await landed();
+      expect(address()).toBe("/withdraw");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(h.patch).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("nothing personal reaches the address: only the view's keys, and the request as its id", async () => {

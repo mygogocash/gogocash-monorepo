@@ -18,7 +18,8 @@ export type AddressView = {
   page: number;
   /**
    * `open`: the open record's id, or null. A value that is not an id reads as
-   * null, and so does a record `closeRecord` is closing.
+   * null, and so does a record `closeRecord` is closing (until the address
+   * names another record or none).
    */
   openId: string | null;
   /** Filters and page: rewrites this history entry. Takes a patch or a whole address. */
@@ -106,9 +107,10 @@ function openedHere(): unknown {
  * - `closeRecord`: steps Back when `openRecord` made this entry and nothing
  *   has rewritten it since; otherwise (a deep link, or a page change while
  *   open) it rewrites the entry without `open`, so closing never leaves the
- *   page and never undoes a change. A browser answers Back a task later, so
- *   `openId` reads null from the moment of the call: the panel goes at once,
- *   and nothing in it can be pressed again.
+ *   page and never undoes a change. A browser answers Back a task later, and
+ *   Next applies a rewrite in a transition, so `openId` reads null from the
+ *   moment of the call: the panel goes at once, and nothing in it can be
+ *   pressed again.
  * - `dropRecord(id)`: drops an `open` the page cannot show.
  *
  * Next's app router (14.1 and later) keeps `useSearchParams` in step with
@@ -187,9 +189,10 @@ export function useAddressView(): AddressView {
   const closeRecord = useCallback(() => {
     const current = new URLSearchParams(window.location.search).get(RECORD_KEY);
     if (current === null || closing.current === current) return;
+    // Back and the rewrite both reach the page later, so it closes now.
+    setClosingId(current);
     if (openedHere() === current) {
       closing.current = current;
-      setClosingId(current);
       window.history.back();
       return;
     }
