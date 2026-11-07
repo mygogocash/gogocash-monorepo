@@ -930,7 +930,8 @@ export function classifyUniversalQuery(
   return kinds;
 }
 
-function maskSearchEmail(email: unknown): string {
+/** `a***@domain`; shared with the command palette lookup (#5796). */
+export function maskSearchEmail(email: unknown): string {
   if (typeof email !== 'string' || !email.includes('@')) return '(none)';
   const [local, domain] = email.split('@');
   return `${local.slice(0, 1)}***@${domain}`;
@@ -1000,7 +1001,7 @@ function toMember(row: unknown): UniversalSearchMember {
  * would undo the email mask next to it. Such a username, or one that is an
  * email or a phone number itself, is masked the same way.
  */
-function maskSearchUsername(
+export function maskSearchUsername(
   username: unknown,
   email: unknown,
 ): string | undefined {

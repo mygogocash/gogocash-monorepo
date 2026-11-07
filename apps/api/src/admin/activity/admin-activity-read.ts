@@ -109,6 +109,10 @@ export const ADMIN_READ_ACTIONS = [
   // the friends shown, the inviter whose invite was searched and the kind
   // and length typed, never the code.
   'referral.invite_code_searched',
+  // #5796 slice 2: the command palette's member and record lookup. The entry
+  // holds the kind and length of the search, the number of results and the
+  // members shown (a record's member included), never the search.
+  'admin_lookup.viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

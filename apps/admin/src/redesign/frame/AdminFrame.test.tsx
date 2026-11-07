@@ -15,6 +15,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readLinkedSearch } from "@/lib/linkedSearchHandoff";
 import type { Permission } from "@/lib/rbac";
 
 const nav = { pathname: "/withdraw", search: "" };
@@ -323,12 +324,34 @@ describe("admin frame > the open page", () => {
 });
 
 describe("admin frame > the top search (#4354)", () => {
-  it("given a query > then Enter opens Find linked records with it", () => {
+  it.each([
+    ["an order number", "ORD-123 456"],
+    ["an email", "somchai@example.com"],
+    ["a phone number", "+66 81 234 5678"],
+  ])(
+    "given %s > then Enter opens Find linked records with it, never in the address (#5796 L4)",
+    (_label, typed) => {
+      renderFrame();
+      const box = within(screen.getByRole("banner")).getByRole("searchbox");
+      fireEvent.change(box, { target: { value: `  ${typed}  ` } });
+      fireEvent.submit(box.closest("form") as HTMLFormElement);
+      expect(push).toHaveBeenCalledTimes(1);
+      const pushed = String(push.mock.calls[0][0]);
+      expect(pushed).toMatch(/^\/ops-search\?ref=[0-9a-f]{16}$/);
+      expect(
+        readLinkedSearch(new URL(pushed, "http://admin.test").searchParams),
+      ).toEqual({ q: typed, lost: false });
+    },
+  );
+
+  it("given an exact ID > then Enter keeps it in the address", () => {
     renderFrame();
     const box = within(screen.getByRole("banner")).getByRole("searchbox");
-    fireEvent.change(box, { target: { value: "  ORD-123 456  " } });
+    fireEvent.change(box, {
+      target: { value: " 66f1c2a9e4b07d3a1c5e8f20 " },
+    });
     fireEvent.submit(box.closest("form") as HTMLFormElement);
-    expect(push).toHaveBeenCalledWith("/ops-search?q=ORD-123%20456");
+    expect(push).toHaveBeenCalledWith("/ops-search?q=66f1c2a9e4b07d3a1c5e8f20");
   });
 
   it("given only spaces > then Enter goes nowhere", () => {

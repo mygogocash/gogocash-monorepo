@@ -18,7 +18,7 @@ import {
 } from "@/lib/api/rejectionReasonsApi";
 import { formatDateTime } from "@/lib/dateFormat";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import { opsSearchHref } from "@/lib/globalDashboardSearch";
+import { opsSearchIdHref } from "@/lib/globalDashboardSearch";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 const QUERY_KEY = ["conversion", "rejection-notes", "unmapped"] as const;
@@ -199,7 +199,7 @@ export default function RejectionNotesPanel() {
                           {row.exampleConversionIds.map((id) => (
                             <Link
                               key={id}
-                              href={opsSearchHref(String(id))}
+                              href={opsSearchIdHref(String(id))}
                               className="text-brand-500 dark:text-brand-400 font-mono underline"
                             >
                               {id}

@@ -144,6 +144,8 @@ import { MemberActivityController } from './member-activity/member-activity.cont
 import { MemberActivityService } from './member-activity/member-activity.service';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { MemberLookupService } from './member-lookup/member-lookup.service';
+import { AdminLookupController } from './lookup/admin-lookup.controller';
+import { AdminLookupService } from './lookup/admin-lookup.service';
 import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { AdminGoGoPassService } from './gogopass/admin-gogopass.service';
 import { MemberMergeController } from './member-merge/member-merge.controller';
@@ -552,6 +554,10 @@ import {
     // #4363: the member lookup the v2 pages share (exact email, phone or
     // member ID; read-only, country-scoped, rate limited, access-logged).
     MemberLookupController,
+    // #5796 slice 2: the command palette's member and record lookup (by
+    // name, email, phone, order number or ID; read-only, country-scoped,
+    // rate limited, access-logged).
+    AdminLookupController,
     // #4209 (BE-10): the GoGoPass pilot members, their fee waivers and Quest
     // bonus points for page 28 (read-only, country-scoped, access-logged).
     AdminGoGoPassController,
@@ -631,6 +637,7 @@ import {
     UniversalSearchService,
     MemberActivityService,
     MemberLookupService,
+    AdminLookupService,
     AdminGoGoPassService,
     MemberMergePreviewService,
     // #4336 slice B2 review M1: worker only; runs whatever MEMBER_MERGE_ENABLED

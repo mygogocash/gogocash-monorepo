@@ -6934,6 +6934,9 @@ const WRITE_READ_ALLOWLIST = new Set<string>([
   "admin/getConversionInWithdraw",
   "admin/commission-management/fetch-best",
   "admin/notification-campaigns/preview",
+  // #5796: the palette lookup is a read sent as a POST so the search stays
+  // out of the address; mockAdminV2Shared checks its roles as the API does.
+  "admin/lookup",
 ]);
 
 /**

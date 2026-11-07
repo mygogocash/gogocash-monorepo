@@ -714,6 +714,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-07 — An in-memory Mongo fake must match a scalar against an array field, as Mongo does
+- Lesson: When a spec answers `find()` from in-memory documents, make its equality test treat an array value as "holds it" (`Array.isArray(value) ? value.some(...)`), and keep a test that reads a multikey field such as `order_number_keys` with a plain `{ field: 'KEY' }` filter.
+- Why: A fake that compares `['LZD-555'] === 'LZD-555'` finds nothing, so a correct order-number read looks broken (or a broken one looks right when the test expects nothing); the palette lookup's first green run failed only on this.
+- Source: card #5796 slice 2a
+
 ### 2026-11-07 — A "who sends this" source scan must parse, and must prove removing the sender goes red
 - Lesson: Scan the API's source with `apps/api/src/test-support/source-scan.ts` (swc, already a devDependency): `valueStrings` skips types, property names, `case` labels and comparisons, and `emailSendSites` ties each send to its method. Add a test that edits the real source in memory to remove the only sender and expects the scan to come back empty.
 - Why: A text regex counted the `withdrawal.*` type union as a sender and checked files, not sends, so removing the only `withdrawal.approved` sender or the admin password reset send left the catalog specs green while the admin page said "Sent".

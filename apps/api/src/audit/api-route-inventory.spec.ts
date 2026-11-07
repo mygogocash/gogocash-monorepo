@@ -749,6 +749,13 @@ describe('API route inventory', () => {
     //   country scoped and access-logged as member.merge_preview_viewed; read
     //   only. The write is a stub behind MEMBER_MERGE_ENABLED (403 while off,
     //   501 while on) that reads and moves nothing until slice B.
+    // 2026-11-07 (#5796 slice 2): AdminLookupController (+1 controller) with
+    //   POST /admin/lookup (+1 path, +1 total, +1 role_gated). `viewer` plus
+    //   conversion:view, users:view, withdraw:view and brands:view, as the
+    //   universal search. A POST so the typed search stays out of request
+    //   addresses; 60 a minute per admin, country scoped, access-logged as
+    //   admin_lookup.viewed, not MCP-allowlisted. Read only: members by name,
+    //   email or phone (masked), records by order number or ID, 10 of each.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -1099,12 +1106,14 @@ describe('API route inventory', () => {
       //   and the secret is set, then 401 unless resend.webhooks.verify
       //   accepts the raw body and svix headers, before anything is read or
       //   written. Stores delivery outcomes on the two email ledgers only.
-      total: 723,
-      controllers: 123,
-      paths: 627,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-07
+      //   (#5796 slice 2): AdminLookupController, described above.
+      total: 724,
+      controllers: 124,
+      paths: 628,
       public: 98,
       authenticated: 149,
-      role_gated: 463,
+      role_gated: 464,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1436,6 +1445,16 @@ describe('API route inventory', () => {
   // support and up and the built-in Accountant. Rate limited per admin.
   it('classifies the admin member lookup route (#4363)', () => {
     expect(findRoute(inventory, 'GET', '/admin/members/lookup')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #5796 slice 2: the command palette's member and record lookup. A POST
+  // read at `viewer`, rate limited per admin like the universal search.
+  it('classifies the admin palette lookup route (#5796)', () => {
+    expect(findRoute(inventory, 'POST', '/admin/lookup')).toMatchObject({
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
       roles: ['viewer'],

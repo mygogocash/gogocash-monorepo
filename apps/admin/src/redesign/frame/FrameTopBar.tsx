@@ -16,8 +16,10 @@ import FrameProfileMenu from "./FrameProfileMenu";
 import { FrameIcon } from "./frameIcons";
 
 /**
- * The search box opens Find linked records (page 23, `/ops-search?q=`) with
- * what was typed (#4354); it no longer searches in place. Its look follows the
+ * The search box opens Find linked records (page 23, `/ops-search`) with
+ * what was typed (#4354); it no longer searches in place. Only an exact ID
+ * goes in the address; an email, a phone number or a name is handed to the
+ * page in memory (#5796 L4, `opsSearchHref`). Its look follows the
  * board to the pixel: 36px with a hairline border, the 16px icon 12px inside
  * the border, the text 2px after the icon's 8px gap, and "⌘K" as one word 8px
  * inside the border. Placeholder "Search members, orders" (owner's pick on the
