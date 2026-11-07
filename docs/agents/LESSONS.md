@@ -512,6 +512,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-06 — Count a granular web route from Metro's async-import lists
+- Lesson: With Expo granular chunking, a route's first load is the `index.html` scripts plus every chunk in the `"paths":{"<module id>":[...]}` list that loads the route and each layout above it (the list names the module's own chunk first); stop with an error when a granular route or layout chunk has no list.
+- Why: Counting only the chunks whose source map names the route or a layout missed the 130 to 150 `__shared` chunks each route loads, so Home read 318 KB instead of about 1,570 KB and five web budgets had about 1.4 MB of headroom.
+- Source: #3359 review round 2 (H2), after #5668 (`scripts/perf-budgets.mjs`)
+
+### 2026-11-06 — Key a per-push diff workflow on the commit, and fail closed on an empty filter
+- Lesson: A workflow that path-filters each push against its own pre-push commit must use `concurrency: group: <name>-${{ github.head_ref || github.sha }}`, and the step that reads `dorny/paths-filter` outputs must exit 1 when an output is neither `true` nor `false`.
+- Why: Keyed on `github.ref` with `cancel-in-progress`, a newer preview push cancelled the older push's run and measured only its own diff, so the older change went unmeasured; and `${WEB_CHANGED:-false}` turned a renamed filter step into skipped builds that looked green.
+- Source: #3359 review round 1 (`.depot/workflows/perf-budgets.yml`)
+
+### 2026-11-06 — Read Metro web source maps through their sections
+- Lesson: To find which customer web chunk holds a file, read `sources` inside each `sections[].map` of the `.js.map` (Metro writes indexed maps), and size bundles only after removing the `//# sourceMappingURL` and `//# debugId` lines a source-map export adds.
+- Why: A top-level `sources` lookup finds nothing in a Metro map, so every route looked absent; sizing with the comment lines left in overcounts every file against a production build.
+- Source: #3359 (`scripts/perf-budgets.mjs`)
+
 ### 2026-11-06 — Run a whole-tree test suite after the parallel run, not inside it
 - Lesson: When a `node --test` file scans whole trees in child processes, chain it after the shared run (`node --test <others> && node --test <heavy>`) and test the CLI on fixture repos, not the real tree; a ratchet that a rewrite command can grow needs that command to refuse growth over the previous baseline (and a ceiling only a reviewed change can raise), or the first fix leaves a gap the next rewrite fills with new findings and a green check.
 - Why: Adding the token audit's suite to the delivery job's parallel run starved `mongo-r2-backup.test.mjs`, whose child has a 3 s budget, on the 4-vCPU runner, and the CI gate went red on a PR that never touched backups. In round 2 a baseline fixed from 3 to 1 under a ceiling of 194 took 5 new literals through `--write-baseline` with exit 0.

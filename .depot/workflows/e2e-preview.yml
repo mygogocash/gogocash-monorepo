@@ -125,6 +125,13 @@ jobs:
           APP_IMAGE_CHANGED: ${{ steps.filter.outputs.app_image }}
         run: |
           set -euo pipefail
+          # Fail closed. On a push the filter always answers true or false; no
+          # answer means its step did not run or its output was renamed, and
+          # reading that as "no rebuild" would test the old preview build.
+          if [ "$EVENT_NAME" = "push" ] && [ "${APP_IMAGE_CHANGED:-}" != "true" ] && [ "${APP_IMAGE_CHANGED:-}" != "false" ]; then
+            echo "::error::The path filter gave no answer for this preview push (app_image='${APP_IMAGE_CHANGED:-}'). Check the step 'Detect whether this push rebuilds the preview app'."
+            exit 1
+          fi
           manifest_url="${APP_WEB_URL}/env-manifest.json"
           expected="${EXPECTED_SHA:0:12}"
           fetch_manifest() {
