@@ -189,6 +189,8 @@ export default function PageBannersPage() {
           minWidth={900}
           stacked={{
             title: (row) => `${row.pageLabel}, ${row.slotLabel}`,
+            // Only the page's h1 is above this list.
+            headingLevel: 2,
             status: "status",
             facts: ["page", "picture", "opens"],
             action: "action",

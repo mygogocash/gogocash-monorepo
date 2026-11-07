@@ -15,7 +15,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
-import { stubViewport } from "@/redesign/testing/stackedViewport";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 import type { BannerData } from "@/types/banner";
 
 import {
@@ -233,6 +236,13 @@ describe("PopupStatusPage: on a phone, below 768px (#5707)", () => {
         .getByText("Needs a picture")
         .closest("details"),
     ).toBeNull();
+    // Every fact on the card's face, never under More details (#5707 review
+    // round 1, L1).
+    expectOnCardFace(withPicture as HTMLElement, {
+      why: "Needs a picture",
+      place: /Pop-up 3/,
+      opens: /\S/,
+    });
     const fix = within(withPicture as HTMLElement).getByRole("link", {
       name: /Add a picture · Pop-up 3/,
     });

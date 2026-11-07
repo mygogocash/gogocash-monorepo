@@ -106,7 +106,10 @@ vi.mock("@/hooks/usePermissions", () => ({
 import RejectionNotesPage from "./RejectionNotesPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
-import { stubViewport } from "@/redesign/testing/stackedViewport";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -891,8 +894,11 @@ describe("RejectionNotesPage: on a phone, below 768px (#5707)", () => {
       name: "Notes waiting for a reason type",
     });
     const items = within(list).getAllByRole("listitem");
+    // Only the page's h1 is above the list, so each card is an h2 (#5707
+    // review round 1, L3).
     const fraud = items.find((item) =>
       within(item).queryByRole("heading", {
+        level: 2,
         name: "Note “Due to fraudulent activity detected.”",
       }),
     ) as HTMLElement;
@@ -900,9 +906,9 @@ describe("RejectionNotesPage: on a phone, below 768px (#5707)", () => {
     expect(
       within(fraud).getByRole("button", { name: "Copy order ID 600001" }),
     ).toBeTruthy();
-    const select = within(fraud).getByLabelText(
-      "Reason type for “Due to fraudulent activity detected.”",
-    ) as HTMLSelectElement;
+    const select = within(fraud).getByRole("combobox", {
+      name: "Reason type for “Due to fraudulent activity detected.”",
+    }) as HTMLSelectElement;
     const save = within(fraud).getByRole("button", {
       name: "Save the reason type for “Due to fraudulent activity detected.”",
     }) as HTMLButtonElement;
@@ -910,6 +916,8 @@ describe("RejectionNotesPage: on a phone, below 768px (#5707)", () => {
     // The reason type control is the card's action, not under More details.
     expect(select.closest("details")).toBeNull();
     expect(save.closest("details")).toBeNull();
+    expectReasonTypeOnCard(fraud, select);
+    expectOnCardFace(fraud, { note: "Due to fraudulent activity detected." });
     await user.selectOptions(select, "repeat");
     expect(save.disabled).toBe(false);
   });
@@ -938,6 +946,7 @@ describe("RejectionNotesPage: on a phone, below 768px (#5707)", () => {
       .getAllByRole("listitem")
       .find((item) =>
         within(item).queryByRole("heading", {
+          level: 2,
           name: "Saved note “Returned item”",
         }),
       ) as HTMLElement;
@@ -949,5 +958,61 @@ describe("RejectionNotesPage: on a phone, below 768px (#5707)", () => {
         })
         .closest("details"),
     ).toBeNull();
+    expectReasonTypeOnCard(
+      returned,
+      within(returned).getByRole("combobox", {
+        name: "Reason type for “Returned item”",
+      }),
+    );
+    expectOnCardFace(returned, {
+      note: "Returned item",
+      // The time is the viewer's own, so only the name is pinned here.
+      "saved-by": /^mod@gogocash\.co · /,
+    });
+  });
+
+  it("a viewer's saved note cards show the reason type as a fact on the face, in words, with no control (#5707 review round 1, L1)", async () => {
+    stubViewport(390);
+    h.perms.apiRole = "viewer";
+    h.perms.denied.add("conversion:manage");
+    h.search = "tab=saved";
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Saved notes" });
+    const returned = within(list)
+      .getAllByRole("listitem")
+      .find((item) =>
+        within(item).queryByRole("heading", {
+          level: 2,
+          name: "Saved note “Returned item”",
+        }),
+      ) as HTMLElement;
+    expect(returned).toBeTruthy();
+    expectOnCardFace(returned, {
+      note: "Returned item",
+      // The time is the viewer's own, so only the name is pinned here.
+      "saved-by": /^mod@gogocash\.co · /,
+      type: "Cancelled or returned",
+    });
+    expect(within(list).queryAllByRole("combobox")).toHaveLength(0);
+    expect(within(returned).queryByRole("group")).toBeNull();
   });
 });
+
+/**
+ * The reason type box on a phone card (#5707 review round 1, L6): the card's
+ * action group draws no column header, so the box shows its own "Reason type"
+ * label below 768px (for screen readers only from 768px, where the header
+ * names it), and the group lifts it to the 44px phone target. The full name,
+ * which says which note, stays the box's accessible name.
+ */
+function expectReasonTypeOnCard(card: HTMLElement, select: HTMLElement) {
+  const label = card.querySelector<HTMLLabelElement>(
+    `label[for="${select.id}"]`,
+  );
+  expect(label).toHaveTextContent(/^Reason type$/);
+  expect(label?.classList.contains("sr-only")).toBe(false);
+  expect(label?.classList.contains("md:sr-only")).toBe(true);
+  const group = select.closest<HTMLElement>('[role="group"]');
+  expect(group).toHaveAccessibleName(/^Actions for /);
+  expect(group?.className.split(/\s+/)).toContain("[&_select]:min-h-11");
+}

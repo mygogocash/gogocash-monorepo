@@ -80,7 +80,10 @@ vi.mock("next/link", () => ({
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { renderWithAppQueryClient } from "@/redesign/testing/appQueryClient";
-import { stubViewport } from "@/redesign/testing/stackedViewport";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 
 import ReferralProgramPage from "./ReferralProgramPage";
 import { periodBoundaryLine } from "./referralProgramModel";
@@ -4394,6 +4397,14 @@ describe("Referral program: referrals on a phone, below 768px (#5707)", () => {
     expect(
       within(items[0]).getByText("3 of 10").closest("details"),
     ).not.toBeNull();
+    // Every fact on the card's face, never under More details (#5707 review
+    // round 1, L1).
+    expectOnCardFace(items[0], {
+      inviter: "somchai.j",
+      friend: "mali.t",
+      joined: "14/10/2026",
+      earned: "64.00 THB",
+    });
   });
 
   it("from 768px it is the table", async () => {

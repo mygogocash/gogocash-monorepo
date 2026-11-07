@@ -64,7 +64,11 @@ import {
 } from "./questListFixtures";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
-import { stubViewport } from "@/redesign/testing/stackedViewport";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
+import { formatDateTimeLine } from "@/redesign/format";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -163,10 +167,22 @@ describe("QuestListPage: on a phone, below 768px (#5707)", () => {
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(4);
     const first = items[0];
+    // Only the page's h1 is above the list, so each card is an h2 (#5707
+    // review round 1, L3); the heading adds the start, as Runs shows it (L4).
     expect(
-      within(first).getByRole("heading", { name: "GGC October 2026" }),
+      within(first).getByRole("heading", {
+        level: 2,
+        name: `Quest GGC October 2026, starts ${formatDateTimeLine(FIXTURE_OCTOBER.start_date)}`,
+      }),
     ).toBeInTheDocument();
     expect(within(first).getByText("Running").closest("details")).toBeNull();
+    // Every fact on the card's face, never under More details (L1).
+    expectOnCardFace(first, {
+      status: "Running",
+      runs: formatDateTimeLine(FIXTURE_OCTOBER.start_date),
+      tasks: "2 tasks",
+      winners: "Not final",
+    });
     const edit = within(first).getByRole("link", {
       name: "Edit GGC October 2026",
     });

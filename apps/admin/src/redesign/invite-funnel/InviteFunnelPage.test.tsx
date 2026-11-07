@@ -7,7 +7,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GENERIC_ERROR_MESSAGE } from "@/lib/getApiErrorMessage";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
-import { stubViewport } from "@/redesign/testing/stackedViewport";
+import {
+  expectOnCardFace,
+  moreDetailsColumns,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 import type { ReferralFunnel } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({ useInviteFunnel: vi.fn() }));
@@ -523,6 +527,19 @@ describe("Invite funnel on a phone, below 768px (#5707)", () => {
     for (const figure of ["604", "236", "39%"]) {
       expect(within(devices[0]).getByText(figure)).toBeInTheDocument();
     }
+    // Every column is on the card's face, so there is no More details that
+    // only repeats the heading (#5707 review round 1, L1 and L5).
+    expectOnCardFace(devices[0], {
+      device: "iPhone",
+      opened: "604",
+      joined: "236",
+      rate: "39%",
+    });
+    expect(moreDetailsColumns(devices[0])).toEqual([]);
+    // Under the section's h2 "By device", so each card is an h3.
+    expect(
+      within(devices[0]).getByRole("heading", { level: 3 }),
+    ).toHaveTextContent("Device iPhone");
     const dead = within(
       screen.getByRole("list", { name: "Links that go nowhere" }),
     ).getAllByRole("listitem");
@@ -536,6 +553,16 @@ describe("Invite funnel on a phone, below 768px (#5707)", () => {
         .closest("details"),
     ).toBeNull();
     expect(within(dead[0]).getByText("98% went nowhere")).toBeInTheDocument();
+    expectOnCardFace(dead[0], {
+      code: "4PLZ8N",
+      opened: "88",
+      worked: "2",
+      problem: "98% went nowhere",
+    });
+    expect(moreDetailsColumns(dead[0])).toEqual([]);
+    expect(
+      within(dead[0]).getByRole("heading", { level: 3 }),
+    ).toHaveTextContent("Invite code 4PLZ8N");
   });
 
   it("from 768px both are tables again", () => {

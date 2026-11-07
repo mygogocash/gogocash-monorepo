@@ -78,7 +78,10 @@ import {
   effectiveTasks,
 } from "./rankPrizesFixtures";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
-import { stubViewport } from "@/redesign/testing/stackedViewport";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 import { makeQueryClient } from "@/lib/query/queryClient";
 import {
   questEffectiveTasksQueryKey,
@@ -2547,6 +2550,9 @@ describe("RankPrizesPage: on a phone, below 768px (#5707)", () => {
       within(items[0]).getByRole("heading", { name: "Rank 1 prize" }),
     ).toBeTruthy();
     expect(within(items[0]).getByText("1,200.00 THB")).toBeTruthy();
+    // Both facts on the card's face, never under More details (#5707 review
+    // round 1, L1).
+    expectOnCardFace(items[0], { rank: "1", prize: "1,200.00 THB" });
     const edit = await within(items[0]).findByRole("button", {
       name: "Edit rank 1",
     });

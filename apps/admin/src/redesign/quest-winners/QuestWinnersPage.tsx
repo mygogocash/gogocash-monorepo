@@ -551,7 +551,9 @@ export default function QuestWinnersPage() {
             minWidth={960}
             stacked={{
               title: (row) => `Rank ${row.rank}, ${winnerWords(row)}`,
-              facts: ["member", "email", "points", "prize"],
+              // The heading names the member, so the member's user ID and
+              // its Copy go under More details, never the rank alone.
+              facts: ["rank", "email", "points", "prize"],
               action: "paid",
             }}
             pager={{

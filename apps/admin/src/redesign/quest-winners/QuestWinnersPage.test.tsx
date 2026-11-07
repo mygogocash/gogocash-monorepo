@@ -101,7 +101,11 @@ import {
   questListQueryKey,
 } from "@/lib/query/questQueries";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
-import { stubViewport } from "@/redesign/testing/stackedViewport";
+import {
+  expectOnCardFace,
+  moreDetailsColumns,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 import type { QuestLeaderboardResponse } from "@/types/quest";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
@@ -1597,6 +1601,16 @@ describe("Winners on a phone, below 768px (#5707)", () => {
     expect(within(krit).getByText("2,000")).toBeTruthy();
     expect(within(krit).getByText("800.00 THB")).toBeTruthy();
     expect(within(krit).getByText("Unpaid")).toBeTruthy();
+    // Every fact on the card's face (#5707 review round 1, L1). The rank is
+    // one of them, so More details holds the member's user ID and its Copy,
+    // never only the heading's rank (L5).
+    expectOnCardFace(krit, {
+      rank: "2",
+      email: "krit@example.com",
+      points: "2,000",
+      prize: "800.00 THB",
+    });
+    expect(moreDetailsColumns(krit)).toEqual(["member"]);
     const pay = within(krit).getByRole("button", {
       name: "Pay into wallet for rank 2, Krit",
     });

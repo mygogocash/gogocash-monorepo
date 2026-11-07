@@ -139,6 +139,15 @@ export function filterQuestListRows(
 
 export { paginateQuestList, questListName };
 
+/**
+ * A quest's card heading below 768px (#5707): its name and its start, as the
+ * Runs column shows it, so two quests with one name read apart. It also
+ * names the card's action group and More details.
+ */
+export function questCardTitle(quest: ResponseQuestDate): string {
+  return `Quest ${questListName(quest)}, starts ${formatDateTimeLine(quest.start_date)}`;
+}
+
 export const QUEST_LIST_STATUS_OPTIONS: readonly {
   value: QuestListStatusUi;
   label: string;

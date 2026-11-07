@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — An auto-fit grid track wider than a phone card is clamped to 100%
+- Lesson: Write a redesign grid's `repeat(auto-fit,minmax(<n>px,1fr))` as `minmax(min(<n>px,100%),1fr)` whenever n is wider than a bordered card's body on a 360px phone (276px); `apps/admin/src/redesign/ui/autoFitGridTracks.test.ts` fails an unclamped one. Check a phone layout by each card's right edge too, not only by its controls.
+- Why: The invite funnel's 380px track sat in a 340px column at 390, so the frame's `overflow-clip` cut 24px off every card while the page never scrolled, and once the tables became cards their copy buttons sat on the left, inside the viewport.
+- Source: #5707 (PR #5761 review round 1, M2)
+
 ### 2026-11-07 — A redesign page header shows its board's icon, else its menu line's
 - Lesson: When a redesign page has no board of its own, give its PageHeader the icon of its menu line in `frameNav.ts`; when its board draws a header tile, use that board's icon. `iconSweep.guard.test.ts` reads every PageHeader and fails a mismatch.
 - Why: 17 page headers picked their own icon (Products drew a shop front, Sponsors a trophy, Pop-up status a bell), so the menu and the page it opened showed two pictures for one meaning.

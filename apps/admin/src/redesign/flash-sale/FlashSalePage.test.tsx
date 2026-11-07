@@ -108,7 +108,10 @@ vi.mock("next/link", () => ({
 import FlashSalePage from "./FlashSalePage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
-import { stubViewport } from "@/redesign/testing/stackedViewport";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -265,13 +268,28 @@ describe("FlashSalePage: on a phone, below 768px (#5707)", () => {
     expect(screen.queryByRole("table")).toBeNull();
     const items = within(list).getAllByRole("listitem");
     expect(items.length).toBeGreaterThan(3);
+    // The page has only its h1 above the list, so each card is an h2 (#5707
+    // review round 1, L3), and the heading adds the start, so two sales with
+    // one title read apart (L4).
     const lunch = items.find((item) =>
-      within(item).queryByRole("heading", { name: "Lunch flash" }),
+      within(item).queryByRole("heading", {
+        level: 2,
+        name: "Flash sale Lunch flash, starts 28/10/2026 · 10:00",
+      }),
     ) as HTMLElement;
     expect(lunch).toBeTruthy();
     expect(within(lunch).getByText("Live").closest("details")).toBeNull();
-    expect(within(lunch).getByText("28/10/2026 · 10:00")).toBeInTheDocument();
+    expect(within(lunch).getAllByText("28/10/2026 · 10:00")).not.toHaveLength(
+      0,
+    );
     expect(within(lunch).getByText(/items?$/)).toBeInTheDocument();
+    // Every fact on the card's face, never under More details (L1).
+    expectOnCardFace(lunch, {
+      status: "Live",
+      starts: "28/10/2026 · 10:00",
+      ends: "28/10/2026 · 22:00",
+      coupons: /\d+ items?$/,
+    });
     expect(
       within(lunch)
         .getByRole("button", { name: "Edit Lunch flash" })

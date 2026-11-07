@@ -185,7 +185,7 @@ function FunnelReport({
       ) : (
         <>
           <WhereTheyStop bars={funnelBars(funnel)} />
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(380px,1fr))] items-start gap-4">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] items-start gap-4">
             <section
               aria-labelledby="invite-funnel-devices"
               className="flex min-w-0 flex-col gap-2.5"
@@ -209,8 +209,8 @@ function FunnelReport({
                   minWidth={360}
                   stacked={{
                     title: (row) => `Device ${deviceLabel(row.device)}`,
-                    headingLevel: 3,
-                    facts: ["opened", "joined", "rate"],
+                    // Device too, so no More details holds only the heading.
+                    facts: ["device", "opened", "joined", "rate"],
                   }}
                   density="compact"
                 />

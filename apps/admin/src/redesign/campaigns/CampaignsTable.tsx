@@ -16,6 +16,7 @@ import {
   STATUS_FILTER_OPTIONS,
   audienceWords,
   bangkokParts,
+  campaignCardTitle,
   campaignFrames,
   campaignPill,
   channelWords,
@@ -184,7 +185,7 @@ export default function CampaignsTable({
             selectedKey={selectedId}
             minWidth={960}
             stacked={{
-              title: (row) => `Campaign ${row.name}`,
+              title: campaignCardTitle,
               status: "status",
               facts: ["channels", "audience", "when"],
               action: "open",

@@ -27,8 +27,10 @@ type FieldProps = {
   /**
    * Keeps the label for screen readers only, for a control in a table cell
    * whose column header already names it on screen ("Withdrawal fee").
+   * `"from-md"`: only from 768px, for a cell of a DataTable that draws its
+   * rows as stacked cards below 768px, where no column header names it.
    */
-  hideLabel?: boolean;
+  hideLabel?: boolean | "from-md";
   /** The helper line: what is allowed, or the Member ID check result. */
   help?: ReactNode;
   /** A pill before the helper text, e.g. `<StatusPill status="Freeze" />`. */
@@ -113,6 +115,12 @@ const INPUT_BOX = "h-9";
 // control-ok: D1 control-height 36px, see above.
 const SELECT_BOX = "h-9 px-2.5";
 const TEXTAREA_BOX = "px-3 py-2.5 resize-y";
+
+/** The label's class: shown, for screen readers only, or only from 768px. */
+function labelHidden(hideLabel: boolean | "from-md"): string {
+  if (hideLabel === "from-md") return "md:sr-only";
+  return hideLabel ? "sr-only" : "";
+}
 
 /**
  * The FormField card: a visible label 6px above a 36px input, select or
@@ -223,7 +231,7 @@ export default function FormField(props: FormFieldProps) {
     >
       <label
         htmlFor={id}
-        className={`font-ggc text-ggc-body text-ggc-ink font-medium ${hideLabel ? "sr-only" : ""}`}
+        className={`font-ggc text-ggc-body text-ggc-ink font-medium ${labelHidden(hideLabel)}`}
       >
         {optional ? `${label} (optional)` : label}
       </label>

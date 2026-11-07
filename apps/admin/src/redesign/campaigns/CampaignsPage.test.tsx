@@ -78,7 +78,10 @@ vi.mock("next/link", () => ({
 }));
 
 import { makeQueryClient } from "@/lib/query/queryClient";
-import { stubViewport } from "@/redesign/testing/stackedViewport";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 
 import CampaignsPage from "./CampaignsPage";
 
@@ -2211,13 +2214,16 @@ describe("CampaignsPage: on a phone, below 768px (#5707)", () => {
     expect(screen.queryByRole("table", { name: "Campaigns" })).toBeNull();
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(8);
+    // The heading adds when the campaign was made, so two campaigns with one
+    // name read apart (#5707 review round 1, L4); an h3 under the h2.
     const waiting = items.find((item) =>
       within(item).queryByRole("heading", {
-        name: "Campaign Songkran cashback week",
+        level: 3,
+        name: /^Campaign Songkran cashback week, created \d{2}\/\d{2}\/\d{4} · \d{2}:\d{2}$/,
       }),
     ) as HTMLElement;
     expect(waiting).toBeTruthy();
-    // The status pill and the three facts are on the card's face.
+    // The status pill and the three facts are on the card's face (L1).
     for (const text of [
       "Waiting for a second admin",
       "Push · Email",
@@ -2227,6 +2233,12 @@ describe("CampaignsPage: on a phone, below 768px (#5707)", () => {
       expect(part).toBeInTheDocument();
       expect(part.closest("details")).toBeNull();
     }
+    expectOnCardFace(waiting, {
+      status: "Waiting for a second admin",
+      channels: "Push · Email",
+      audience: "Thailand",
+      when: "Not scheduled",
+    });
     // The campaign's ID copy button is under More details, not dropped.
     expect(
       within(waiting).getByRole("button", {

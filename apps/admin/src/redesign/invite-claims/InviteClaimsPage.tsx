@@ -42,6 +42,7 @@ import {
   REJECTED_DONE,
   canDecideClaims,
   claimAge,
+  claimCardTitle,
   claimFrames,
   inviterWord,
   isClaimTab,
@@ -146,10 +147,12 @@ function focusIsFree(claimId: string): boolean {
 
 /**
  * The claim of the list row that holds `active`, read from the row's Review
- * or View button, or null when `active` is in no claim's row.
+ * or View button, or null when `active` is in no claim's row. A table row and
+ * a stacked card below 768px (#5707) both carry `data-row-key`; only the
+ * table row has `role="row"`, so the card is found by its key.
  */
 function rowClaimId(active: Element): string | null {
-  const row = active.closest('[role="row"]');
+  const row = active.closest("[data-row-key]");
   const button = row?.querySelector<HTMLElement>("[data-claim-id]");
   return button?.dataset.claimId ?? null;
 }
@@ -508,7 +511,7 @@ export default function InviteClaimsPage() {
         selectedKey={selected?.id ?? null}
         minWidth={900}
         stacked={{
-          title: (claim) => `Claim from ${inviterWord(claim)}`,
+          title: claimCardTitle,
           facts: ["filed", "inviter", "named", "friend"],
           action: "action",
         }}

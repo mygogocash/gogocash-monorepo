@@ -12,7 +12,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
-import { stubViewport } from "@/redesign/testing/stackedViewport";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedViewport";
 import type { BannerData } from "@/types/banner";
 
 const fetchMock = vi.hoisted(() => ({
@@ -248,10 +251,22 @@ describe("PageBannersPage on a phone, below 768px (#5707)", () => {
     const items = within(list).getAllByRole("listitem");
     expect(items.length).toBeGreaterThan(2);
     const first = items[0];
+    // Only the page's h1 is above the list, so each card is an h2 (#5707
+    // review round 1, L3).
     expect(
-      within(first).getByRole("heading", { name: /^All Brands, / }),
+      within(first).getByRole("heading", { level: 2, name: /^All Brands, / }),
     ).toBeInTheDocument();
     expect(within(first).getByText("Showing").closest("details")).toBeNull();
+    // Every fact on the card's face, the picture included (L1).
+    expectOnCardFace(first, {
+      status: "Showing",
+      page: "All Brands",
+      picture: true,
+      opens: "https://gogocash.co/brand",
+    });
+    expect(
+      first.querySelector('[data-column-key="picture"] img'),
+    ).not.toBeNull();
     const edit = within(first).getByRole("button", { name: "Edit" });
     expect(edit.closest("details")).toBeNull();
     await user.click(edit);

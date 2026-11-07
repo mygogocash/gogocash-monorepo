@@ -92,6 +92,10 @@ export default function MemberEmails({ market }: { market: string }) {
       />
     );
   } else {
+    // Masked addresses repeat (s***@gmail.com), so a card's heading also
+    // says where the member sits in the whole list, across pages (#5707).
+    const first = (page - 1) * MEMBER_EMAILS_PAGE_SIZE + 1;
+    const place = new Map(list.members.map((row, i) => [row.id, first + i]));
     body = (
       <DataTable
         title="Member emails"
@@ -100,8 +104,10 @@ export default function MemberEmails({ market }: { market: string }) {
         rowKey={(row) => row.id}
         minWidth={640}
         stacked={{
-          title: (row) => `Member ${maskEmail(row.email)}`,
-          facts: ["market", "country", "tier"],
+          title: (row) =>
+            `Member ${place.get(row.id)}, ${maskEmail(row.email)}`,
+          // The masked address too, so no More details repeats the heading.
+          facts: ["email", "market", "country", "tier"],
         }}
         pager={{
           page,

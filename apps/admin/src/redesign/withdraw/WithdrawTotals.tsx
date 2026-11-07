@@ -82,7 +82,7 @@ export default function WithdrawTotals({
   );
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
         <button
           type="button"
           aria-label={pending.label}
