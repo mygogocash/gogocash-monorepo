@@ -49,6 +49,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: The dev portal takes the first Tab stop (a built admin has none), so a skip-link check reads "nextjs-portal"; a plain `border` beats `sr-only`'s `border-width: 0` and makes the hidden link 2px, which the width harness counts as a visible control.
 - Source: card #5705 (S6 frame accessibility)
 
+### 2026-11-07 — A custom hook returns its ref apart from its state
+- Lesson: Return a hook's ref under its own name next to the state (`{ scrollerRef, measure, sideways }`) and destructure it; never spread the state into the object that also holds `ref`.
+- Why: `react-hooks/refs` (in `lint:ci`) then reads every property of that object as a ref read, so `sideways.cutEnd` in JSX fails with "Cannot access ref value during render" on all seven uses.
+- Source: card #5705 (S9 DataTable scroll region)
+
 ### 2026-11-07 — Test a stacked card's parts by where they sit, not by their text
 - Lesson: In a page test below 768px, read each card part through `stackedCard()` (`redesign/testing/stackedCard.ts`): the whole heading, `status()` in the head, `actions()` in the "Actions for" group and `fact()` on the face; `cardParts()` in the same file also gives the facts in order, More details and the heading level. Never `card.textContent`, `getByText` or `within(card).getByRole("button")` for a part the card names.
 - Why: Under happy-dom a closed `<details>` hides nothing, and the kit draws every column the card does not name there with the same header, so a pill or a button moved under More details still matches text and `fireEvent.click`; 17 of 17 page-config mutants on PR #5758 and 30 of 34 on PR #5762 stayed green that way.
@@ -280,6 +285,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #938; see [mock-mode](../../knowledge/admin/mock-mode.md)
 
 ## api
+
+### 2026-11-07 — An agent's call budget lives in the API's shared rate-limit store, before the route's own limit
+- Lesson: A budget for a browser agent (or any client that can open several tabs) belongs in the API's rate-limit layer, keyed on the admin and the route, in the same store `RateLimitGuard` uses (Mongo across replicas), and runs after the sign-in and role guards but before the route's `RateLimitGuard`. Pin it with concurrent requests from several "tabs" and with two app instances sharing one store.
+- Why: The in-page WebMCP budget lived in one page load of one tab, so three tabs sent 60 calls to `/user` in a minute; and a refusal placed after the route limit would still spend the page's share of it.
+- Source: #5706 (L1 of #5731)
 
 ### 2026-11-07 — Keep a code or link valid when its email may have been delivered
 - Lesson: After a failed send, give up the emailed code or token only when `emailMayHaveBeenDelivered(error)` is false; otherwise keep it, answer `emailUnconfirmedError(...)`, and pin it with `emailServiceWithFakeResend('accepts-then-times-out')` from `src/email/testing/fake-resend.ts`.
@@ -678,6 +688,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — Run a rate-limit guard's spec on an async store too
+- Lesson: A guard that calls `rateLimitStoreFor(...).tryConsume` must also be tested with a store that answers a tick later (`laterTickMemoryStore`), and with the production `MongoRateLimitHitStore` over a fake collection (`fakeMongoRateLimitStore`). Both are in `src/test-support/async-rate-limit-stores.ts`.
+- Why: `MemoryRateLimitHitStore` answers at once, but production's Mongo store answers with a Promise. So the guard's `isThenable` branch is the one that refuses in production. A mutant that made that branch let every call through passed all 80 WebMCP budget and rate-limit tests. A `RateLimitGuard` mutant that skipped the second bucket (the client ceiling after a member's or login subject's bucket) on the async path passed in the same way.
+- Source: #5706 (review round 1, M1)
+
+### 2026-11-07 — Test a redaction allowlist with a row copied from the route's real projection
+- Lesson: When a tool or export keeps only allowlisted fields of an API row, build its test fixture from the route's own `$project` or schema field names (`conversion_status`, `datetime_conversion`, `amount_total`), not from the names the redactor expects.
+- Why: The Admin MCP conversion redactor read `status`, `amount` and `createdAt`, and the withdrawal one `amount`, fields those rows never carry, so every conversion reached the agent with no status, amount or date and every withdrawal with no amount, while fixtures written with the same wrong names kept the tests green.
+- Source: #5706 (S16)
 
 ### 2026-11-07 — Jest stalls at 0% CPU when watchman is overloaded; pass `--no-watchman`
 - Lesson: On a busy machine, run targeted API specs as `npm test -- --no-watchman <specs>`; with fake timers, keep `nextTick` and `queueMicrotask` real (`doNotFake`) when a loop steps the clock with `advanceTimersToNextTimerAsync`.

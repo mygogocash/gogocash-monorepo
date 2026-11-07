@@ -49,7 +49,9 @@ export function createBffAdminMcpClient(options: {
       headers.delete("authorization");
       headers.set("accept", "application/json");
       // #5706 S17: the API writes `via: webmcp` on the read entry, and
-      // Platform activity shows "via browser agent". Attribution only.
+      // Platform activity shows "via browser agent". It also spends the
+      // admin's agent budget on the API (`WebMcpBudgetGuard`, #5706 L1),
+      // which holds across tabs. It grants nothing.
       headers.set(ADMIN_AGENT_HEADER, WEBMCP_VIA);
       if (init.body !== undefined) {
         headers.set("content-type", "application/json");

@@ -18,6 +18,7 @@ import { AdminActivityService } from '../activity/admin-activity.service';
 import { recordAdminRead } from '../activity/admin-activity-read';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
@@ -60,7 +61,7 @@ export class MissingOrdersController {
    */
   @Roles('viewer')
   @AdminMcpRead()
-  @UseGuards(RateLimitGuard)
+  @UseGuards(WebMcpBudgetGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 60 })
   @Get()
   async findAll(@Query() query: MissingOrderQueryDto, @Req() req?: Request) {
