@@ -263,13 +263,19 @@ test('api node:alpine runtime upgrades Alpine openssl past CVE-2026-14456', () =
   );
 });
 
-test('api runtime image pins zlib=1.3.2-r1 on the same apk layer (CVE-2026-85091)', () => {
+test('api runtime image pins zlib=1.4-r0 on the same apk layer (CVE-2026-85091)', () => {
   /*
    * Trivy flagged zlib CVE-2026-85091 HIGH on the gogocash-api candidate
    * (installed 1.3.2-r0, fixed in 1.3.2-r1), which kept the Images lane red on
    * every main commit since 9458a87d1. The pin sits on the same apk line as the
    * libcrypto3/libssl3 upgrade so the layer that moves zlib is the one that
    * already runs as root before `USER node`.
+   *
+   * Alpine v3.24 main replaced 1.3.2-r1 with 1.4-r0 on 2026-11-06, and a
+   * branch's APKINDEX keeps only the newest revision, so `zlib=1.3.2-r1` stopped
+   * resolving and every cold build failed with apk exit 3 (#5783 review round
+   * 1, H1). An exact pin has to follow the index: bump it here and in
+   * apps/api/Dockerfile together whenever Alpine supersedes it.
    */
   const source = read('apps/api/Dockerfile');
   const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
@@ -280,8 +286,8 @@ test('api runtime image pins zlib=1.3.2-r1 on the same apk layer (CVE-2026-85091
   assert.ok(apkLine, 'apps/api/Dockerfile runtime must keep the libcrypto3/libssl3 upgrade on one apk line');
   assert.match(
     apkLine[0],
-    /\bzlib=1\.3\.2-r1(\s|$)/,
-    'apps/api/Dockerfile runtime must pin zlib=1.3.2-r1 on the libcrypto3/libssl3 apk line (CVE-2026-85091)',
+    /\szlib=1\.4-r0(\s|$)/,
+    'apps/api/Dockerfile runtime must pin zlib=1.4-r0 on the libcrypto3/libssl3 apk line (CVE-2026-85091; 1.3.2-r1 left the v3.24 index)',
   );
 });
 

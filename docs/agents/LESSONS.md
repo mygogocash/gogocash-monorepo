@@ -587,6 +587,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-07 — An exact Alpine `pkg=x.y.z-rN` pin breaks cold builds once Alpine supersedes it
+- Lesson: Before you add or change an exact apk pin in a Dockerfile, check the live branch index (`https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/APKINDEX.tar.gz`) for every pinned package on that line, run `docker build --no-cache` of that stage, and wait for a green `Docker cache (Depot) / Bake Railway images on Depot` on the PR head; `CI / CI gate` does not build images.
+- Why: A branch's APKINDEX keeps only the newest revision. Alpine replaced zlib 1.3.2-r1 with 1.4-r0, so `zlib=1.3.2-r1` failed every cold build with `breaks: world[zlib=1.3.2-r1]` (apk exit 3). A warm cache hid it on main, and the PR that edited the line went build red while its gate stayed green.
+- Source: #5784 review round 1 (H1, card #5783)
+
 ### 2026-11-06 — Count a granular web route from Metro's async-import lists
 - Lesson: With Expo granular chunking, a route's first load is the `index.html` scripts plus every chunk in the `"paths":{"<module id>":[...]}` list that loads the route and each layout above it (the list names the module's own chunk first); stop with an error when a granular route or layout chunk has no list.
 - Why: Counting only the chunks whose source map names the route or a layout missed the 130 to 150 `__shared` chunks each route loads, so Home read 318 KB instead of about 1,570 KB and five web budgets had about 1.4 MB of headroom.

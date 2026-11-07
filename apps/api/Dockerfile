@@ -83,14 +83,23 @@ ENV NODE_ENV=production
 # cache when the package moves.
 #
 # zlib: node:26.5.1-alpine ships zlib 1.3.2-r0, which Trivy flags HIGH as
-# CVE-2026-85091; Alpine v3.24 main carries 1.3.2-r1 (checked against the
-# v3.24 main APKINDEX). Pinned on this same line so the layer that moves it is
-# the one that already runs as root.
+# CVE-2026-85091 (fixed in 1.3.2-r1). Alpine v3.24 main replaced 1.3.2-r1 with
+# 1.4-r0 on 2026-11-06, so the pin is 1.4-r0 (checked against the live v3.24
+# main APKINDEX for x86_64 and aarch64 on 2026-11-07). Pinned on this same line
+# so the layer that moves it is the one that already runs as root.
 #
 # musl, musl-utils: node:26.5.1-alpine ships 1.2.6-r2, which Trivy flags HIGH as
 # CVE-2026-107891 in musl-utils; the fix is 1.2.6-r3. Both come from one source
 # package, so they are pinned together on this same line.
-RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r1 musl=1.2.6-r3 musl-utils=1.2.6-r3 zlib=1.3.2-r1
+#
+# Every exact `pkg=x.y.z-rN` pin on this line must be bumped as soon as Alpine
+# supersedes that revision. A branch's APKINDEX keeps only the newest revision,
+# so a superseded pin stops resolving and every cold build fails with
+# `breaks: world[pkg=...]` and apk exit 3, while a warm BuildKit cache hides it
+# until someone edits this line (zlib 1.3.2-r1, #5783). Before changing a pin,
+# check https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/APKINDEX.tar.gz
+# and do a cold build of this stage (`docker build --no-cache`).
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r1 musl=1.2.6-r3 musl-utils=1.2.6-r3 zlib=1.4-r0
 
 # Drop npm/npx from the RUNTIME image. Nothing here runs them: the start command
 # is `node -r dist/analytics/tracing.bootstrap.js dist/main` (apps/api/railway.json),
