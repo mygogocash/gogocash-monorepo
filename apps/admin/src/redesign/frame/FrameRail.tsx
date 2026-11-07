@@ -16,8 +16,12 @@ const LOGO_DARK_SRC = "/images/logo/gogocash-mark-white.svg";
 /** Settings sits under a divider at the foot of the rail, as on the board. */
 const FOOT_SECTION: FrameSectionKey = "settings";
 
+/**
+ * 44px and never shrinking: on a window too short for every button the rail
+ * scrolls instead, so no button drops under 44px (#5705 S5b review M3).
+ */
 const RAIL_BUTTON =
-  "flex h-11 w-11 items-center justify-center rounded-ggc-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent";
+  "flex h-11 w-11 shrink-0 items-center justify-center rounded-ggc-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent";
 /** The pressed section: the board's two greens swapped (owner, 25 Oct 2026). */
 const RAIL_BUTTON_ON = "bg-ggc-accent text-ggc-accent-soft";
 const RAIL_BUTTON_OFF = "text-ggc-ink-muted hover:bg-ggc-line";
@@ -86,7 +90,10 @@ export default function FrameRail({
   };
 
   return (
-    <div className="border-ggc-line flex w-16 shrink-0 flex-col items-center gap-1.5 border-r py-4">
+    // At least the window's height, and taller when the buttons need it: the
+    // rail's landmark around it scrolls then, and the border runs the whole
+    // scrolled height (review M3).
+    <div className="border-ggc-line flex min-h-full w-16 shrink-0 flex-col items-center gap-1.5 self-start border-r py-4">
       <Link
         href="/dashboard"
         aria-label="GoGoCash admin home"
@@ -116,7 +123,10 @@ export default function FrameRail({
       {top.map(railButton)}
       {foot.length > 0 ? (
         <>
-          <div className="bg-ggc-line my-2 h-px w-8" aria-hidden="true" />
+          <div
+            className="bg-ggc-line my-2 h-px w-8 shrink-0"
+            aria-hidden="true"
+          />
           {foot.map(railButton)}
         </>
       ) : null}

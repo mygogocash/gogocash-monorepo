@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — An `h-11` button in a full-height flex column shrinks to its icon: give it `shrink-0` and let the column scroll
+- Lesson: In a column that is `h-dvh` tall (the frame's rail), give every fixed-size child `shrink-0`, put `min-h-0 overflow-y-auto` on the landmark around it, and make the column `self-start min-h-full` so its border runs the scrolled height. Check a short window (650 to 720px) in a real browser; happy-dom does no layout, so pin the classes in a test.
+- Why: A flex item's automatic minimum is its content (the 20px icon), not its `h-11`, so one more rail button made every rail button 40.9px at 720px and 35.5px at 650px, while the PR claimed 44px. The tablet rail already had `overflow-y-auto`, but its stretched column never overflowed, so it squeezed too.
+- Source: #5787 (card #5705, review round 1 M3)
+
 ### 2026-11-07 — A 5xx says "nothing was saved" only when its code says the server refused before writing
 - Lesson: Read a failed write with the error kit (`describeError` in `src/redesign/ui/errorCases.ts`). It says "Not done. Nothing was saved." only for a 5xx whose code is in `REFUSED_BEFORE_WRITE` (sent only before the first write: the admin proxy's `ADMIN_UPSTREAM_*`, Give rewards' `REWARD_BATCH_DISABLED`). Every other 5xx on a write, the API's own envelope included, may have saved: "It may have been saved.", check first, and keep the request key (`requestKey` / `settleRequestKey`). A 409 `IN_FLIGHT` (the same request still running) is read the same way, never as someone else's change.
 - Why: The API's envelope is no proof: `policy-media-write.service.ts` answers 500 "Media write committed without an owner result" after its commit, and the error filter writes "Internal server error" for any unhandled throw, one after the commit included. The first cut of the kit drew "Nothing was saved" over that detail, and a 409 "already in progress" dropped the key, so the next Create would have made a second brand (#5720 review round 1, M1 and M2). Add a code to the set only when every path that sends it refuses before writing.

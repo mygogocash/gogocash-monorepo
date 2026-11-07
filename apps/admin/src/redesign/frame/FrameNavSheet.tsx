@@ -26,19 +26,24 @@ type Props = {
   returnFocus: () => HTMLElement | null;
   /** The page, which takes focus when a link here is followed. */
   pageFocus: () => HTMLElement | null;
-  /** Above the page links, outside the nav: the More sheet's day and night switch, so it needs no scroll. */
+  /**
+   * Above the page links, outside the nav: the More sheet's day and night
+   * switch, so it needs no scroll. It never takes the opening focus.
+   */
   top?: ReactNode;
 };
 
 /**
  * The pages behind a dock or tablet-rail pick (#5707), in the kit Dialog's
  * sheet: a bottom sheet on a phone, a side sheet from 768px. Under More each
- * section has its own heading. Focus moves to the first page, Tab stays in the
- * sheet, and Escape, Close or a press beside it put it away with focus back on
- * the button that opened it. Following a link puts it away too, with focus on
- * the page the link opens, not on the button (review L2). A link opened in a
- * new tab or window (Cmd, Ctrl, Shift, Alt or the middle button) leaves it
- * open, since this tab does not move (review round 2 L2).
+ * section has its own heading. Focus moves to the first page, also under More,
+ * where the day and night switch sits above the pages: Enter straight after
+ * opening follows a link and never flips the theme (#5705 S5b review M1). Tab
+ * stays in the sheet, and Escape, Close or a press beside it put it away with
+ * focus back on the button that opened it. Following a link puts it away too,
+ * with focus on the page the link opens, not on the button (review L2). A link
+ * opened in a new tab or window (Cmd, Ctrl, Shift, Alt or the middle button)
+ * leaves it open, since this tab does not move (review round 2 L2).
  */
 export default function FrameNavSheet({
   title,
@@ -52,6 +57,7 @@ export default function FrameNavSheet({
   const headed = sections.length > 1;
   // Set by a link as it is followed; the Dialog reads it as it closes.
   const followed = useRef(false);
+  const pages = useRef<HTMLElement>(null);
   return (
     <Dialog
       title={title}
@@ -60,11 +66,18 @@ export default function FrameNavSheet({
       onClose={onClose}
       returnFocus={returnFocus}
       closeFocus={() => (followed.current ? pageFocus() : null)}
+      initialFocus={() =>
+        pages.current?.querySelector<HTMLElement>("a[href]") ?? null
+      }
     >
       {top ? (
         <div className="border-ggc-line mb-4 border-b pb-3">{top}</div>
       ) : null}
-      <nav aria-label={`${title} pages`} className="flex flex-col gap-5">
+      <nav
+        ref={pages}
+        aria-label={`${title} pages`}
+        className="flex flex-col gap-5"
+      >
         {sections.map((section) => (
           <div key={section.key} className="flex flex-col gap-3">
             {headed ? (

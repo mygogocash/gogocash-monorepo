@@ -225,8 +225,9 @@ describe("standalone icons meet 3:1 in light and dark (#5739 I1)", () => {
         />
       </div>,
       "rail",
-      // Every section, Collapse and the day and night switch.
-      FRAME_SECTIONS.length + 2,
+      // Every section, Collapse and the day and night switch, which draws
+      // both its moon and its sun and lets the page's dark class pick one.
+      FRAME_SECTIONS.length + 3,
     );
   });
 

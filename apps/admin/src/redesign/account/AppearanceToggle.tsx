@@ -1,9 +1,6 @@
 "use client";
 
-import { useState } from "react";
-
 import { useTheme } from "@/context/ThemeContext";
-import { readSavedTheme } from "@/lib/themeStorage";
 
 type Appearance = "light" | "dark";
 
@@ -11,46 +8,23 @@ const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
 
 /**
- * The saved choice, or the page's theme when none could be read: with site
- * data blocked a switch still counts as a choice but cannot be saved (#5705).
- */
-function readStoredAppearance(theme: Appearance): Appearance {
-  if (typeof window === "undefined") return "light";
-  return readSavedTheme() ?? theme;
-}
-
-function resolvePreferred(
-  hasExplicitPreference: boolean,
-  theme: Appearance,
-): Appearance {
-  if (hasExplicitPreference) return readStoredAppearance(theme);
-  // No saved choice yet: mirror the page, which follows the computer's setting.
-  return theme === "dark" ? "dark" : "light";
-}
-
-/**
  * Light / Dark for Account settings. The preference is saved in this browser
  * (D2). The saved choice wins; with nothing saved, the computer's setting
  * decides. The redesigned frame follows the choice too (ThemeContext).
+ *
+ * The selected option is always the page's own theme, read from ThemeContext,
+ * and a press sets it there. It keeps no copy of its own, so after the frame's
+ * rail switch is used on this screen it still shows the page's mode, and every
+ * press works (#5705 S5b review M2). With site data blocked a choice still
+ * holds for the visit (#5705, S5). Pressing the mode already showing while
+ * the page follows the computer saves it as a choice, so it stays.
  */
 export default function AppearanceToggle() {
-  const { theme, hasExplicitPreference, toggleTheme } = useTheme();
-  const [override, setOverride] = useState<Appearance | null>(null);
-  const preferred = override ?? resolvePreferred(hasExplicitPreference, theme);
+  const { theme, hasExplicitPreference, setTheme } = useTheme();
 
   function choose(next: Appearance) {
-    if (next === preferred) return;
-    const from = resolvePreferred(hasExplicitPreference, theme);
-    if (from !== next) {
-      toggleTheme();
-    } else {
-      try {
-        window.localStorage.setItem("theme", next);
-      } catch {
-        /* private mode / quota */
-      }
-    }
-    setOverride(next);
+    if (next === theme && hasExplicitPreference) return;
+    setTheme(next);
   }
 
   return (
@@ -60,7 +34,7 @@ export default function AppearanceToggle() {
       className="rounded-ggc-md border-ggc-line bg-ggc-subtle inline-flex gap-0.5 border p-0.5"
     >
       {(["light", "dark"] as const).map((option) => {
-        const selected = preferred === option;
+        const selected = theme === option;
         const label = option === "light" ? "Light" : "Dark";
         return (
           <button
