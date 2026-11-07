@@ -15,7 +15,7 @@ Every icon in the admin redesign is a line icon from one of two sets, drawn path
 - One colour source: each icon draws in `currentColor`, with `fill="none"` and no colour of its own, so it follows the text colour around it and the dark theme.
 - Decorative by default: both components set `aria-hidden="true"`. The name belongs to the control: an icon-only button or link carries `aria-label` (the kit's `IconButton` makes `label` its `aria-label` and `title`).
 - No SVG ids, so two copies on one page never clash.
-- Contrast: an icon that stands alone (a header tile, a state box, the dock, a task tile, an icon-only button) meets 3:1 against what it sits on, in light and in dark. Every tile family and the muted, faint and accent inks pass today.
+- Contrast: an icon that stands alone (a header tile, a state box, the rail, the dock, a task tile, an icon-only button, the sign-in eye) meets 3:1 against what it sits on, in light and in dark. Every tile family and the muted, faint and accent inks pass today.
 - Names are closed unions (`FrameIconName`, `DashboardIconName`): an unknown name fails typecheck instead of drawing blank.
 
 ## Sizes
@@ -30,6 +30,18 @@ Every icon in the admin redesign is a line icon from one of two sets, drawn path
 | 22px | The phone dock |
 | 24px and 28px | State boxes (Brands states, Empty and Could not load) |
 
+## Text marks
+
+A few marks are typed characters, not icons, because their own card or board draws them that way. They render in a fallback font (DM Sans has no dingbats), so they sit off the icon grid. No other arrow, tick or cross is typed as text: a back link draws `arrowLeft`, a done mark draws `check` or `checkCircle`.
+
+| Mark | Where | Drawn by |
+|---|---|---|
+| ✓ | ProgressSteps and NumberedSteps: a done step's dot | the ProgressSteps card, the Missing board's steps |
+| ✕ | ProgressSteps: a failed step's dot | the ProgressSteps card, the Missing board's steps |
+| ✓ | Member withdrawals: the default bank account's "✓ Default" pill | MemberC.dc.html |
+
+Moving them onto `FrameIcon` (`check`, `close`) is a design question for the founder.
+
 ## How to add an icon
 
 1. Trace it from the board that draws it, onto the 24px grid, and add it to `FRAME_ICON_PATHS` (or `DASHBOARD_ICON_PATHS` for a dashboard-only tile) with a comment naming the board.
@@ -39,8 +51,10 @@ Every icon in the admin redesign is a line icon from one of two sets, drawn path
 ## How it is pinned
 
 - `apps/admin/src/redesign/frame/frameIcons.test.tsx`: every name of both sets renders a non-empty path inside the viewBox, in `currentColor`, `aria-hidden`, with no id; unknown names are type errors; this card shows every icon at 16, 20 and 24px in light and dark.
-- `apps/admin/src/redesign/iconSweep.guard.test.ts`: a sweep of every redesign source file. Icon-only buttons and links have an accessible name; a raw `<svg>` sits only in the icon sets and the charts; each page header shows its board's or its menu line's icon; More actions draws the dots; every admin name in `icon-names.md` exists.
-- `apps/admin/src/redesign/iconContrast.test.tsx`: standalone icons meet 3:1 in both themes.
+- `apps/admin/src/redesign/iconSweep.guard.test.ts`: a sweep of every redesign source file. Icon-only buttons and links have an accessible name; a raw `<svg>` sits only in the icon sets and the charts; every page header shows its board's or its menu line's icon (a header whose title is a record's name maps by file, and a header the rule cannot read fails instead of passing); each board icon it names is read from that board's own tile; More actions draws the dots; no arrow, tick or cross is typed as text outside the marks above; every admin name in `icon-names.md` exists.
+- `apps/admin/src/redesign/withdraw/WithdrawHeader.test.tsx`: the Withdraw heads, drawn outside PageHeader, show the Withdraw board's wallet, clock and tick in a circle.
+- `apps/admin/src/redesign/auth/AuthPasswordField.test.tsx`: the sign-in eye is crossed out while the password is hidden and open while it shows.
+- `apps/admin/src/redesign/iconContrast.test.tsx`: standalone icons meet 3:1 in both themes, the rail and the sign-in eye included.
 
 ## Do / Don't
 

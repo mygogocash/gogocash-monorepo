@@ -4,8 +4,9 @@ import { dirname, join, relative, resolve } from "node:path";
 import { parse } from "@typescript-eslint/parser";
 import { describe, expect, it } from "vitest";
 
-import { FRAME_ICON_PATHS } from "./frame/frameIcons";
+import { FRAME_ICON_PATHS, type FrameIconName } from "./frame/frameIcons";
 import { FRAME_SECTIONS } from "./frame/frameNav";
+import { boardHeaderPath } from "./testing/boardIcons";
 
 /**
  * #5739 I1: a sweep of every redesign source file for the icon rules a render
@@ -20,8 +21,11 @@ import { FRAME_SECTIONS } from "./frame/frameNav";
  *   either hidden or a named image.
  * - A page header shows the icon its own approved board draws in the header
  *   tile; a page with no board of its own shows its menu line's icon (canvas
- *   tab 9), so the menu and the page it opens show one picture.
+ *   tab 9), so the menu and the page it opens show one picture. Every header
+ *   is read: one the rule cannot resolve fails, never passes unseen.
  * - The More actions button draws the dots, as the Button card says.
+ * - No arrow, tick or cross is typed as text in place of an icon, except the
+ *   marks a card draws as text.
  * - Every admin name in docs/design/icon-names.md is a real icon name.
  */
 const REDESIGN = resolve(process.cwd(), "src/redesign");
@@ -39,28 +43,90 @@ const RAW_SVG_FILES = new Set([
   "member/MemberScoring.tsx",
 ]);
 
+type BoardHeader = {
+  icon: FrameIconName;
+  /** The board file whose page head draws it; the test reads the tile there. */
+  board: string;
+  /**
+   * The board draws a variant of the icon, not its exact path, and the header
+   * keeps the icon until an open founder question decides.
+   */
+  variant?: string;
+};
+
 /**
  * Headers an approved board in docs/design/admin-redesign/canvas/project draws,
- * by H1: the board's header icon wins over the menu line.
+ * by H1: the board's header icon wins over the menu line. The test reads each
+ * board's own tile, so a line here cannot claim a picture its board does not
+ * draw.
  */
-const BOARD_HEADER_ICONS: Readonly<Record<string, string>> = {
+const BOARD_HEADER_ICONS: Readonly<Record<string, BoardHeader>> = {
   // Missing.dc.html (tab 5): the magnifier with a minus on a warning tile.
-  "Missing conversions": "searchMinus",
+  "Missing conversions": { icon: "searchMinus", board: "Missing.dc.html" },
   // Fee.dc.html (tab 8): the receipt; the menu line draws a tag.
-  "Fee structure": "receipt",
+  "Fee structure": { icon: "receipt", board: "Fee.dc.html" },
   // Rewards.dc.html (tab 4): the gift on a plus tile; the menu line ("Give
   // rewards") draws coins.
-  "Rewards and compensation": "gift",
-  // Dashboard.dc.html (tab 7): the bar chart.
-  "Platform dashboard": "chart",
+  "Rewards and compensation": { icon: "gift", board: "Rewards.dc.html" },
+  // Dashboard.dc.html (tab 7) draws a bar chart with centred bars (x 5, 12,
+  // 19), not `chart` (x 5, 11, 17, the menu's drawing on tabs 1 and 9). The
+  // header keeps `chart`, the picture its menu line shows, until founder
+  // design question 3 on #5744 picks one drawing for both.
+  "Platform dashboard": {
+    icon: "chart",
+    board: "Dashboard.dc.html",
+    variant: "M5 20V11M12 20V5M19 20v-6M3 20h18",
+  },
   // Brands.dc.html (tab 6): the shop front, and the plus on Create brand.
-  Brands: "store",
-  "Create brand": "plus",
+  Brands: { icon: "store", board: "Brands.dc.html" },
+  "Create brand": { icon: "plus", board: "Brands.dc.html" },
 };
 
 /** H1s that name their menu line in other words. */
 const MENU_LINE_FOR_TITLE: Readonly<Record<string, string>> = {
   "Store orders": "Orders",
+};
+
+/**
+ * Headers whose H1 is a record's name or a template, by file: they show the
+ * menu line of the list they open from (a product's editor shows Products).
+ */
+const MENU_LINE_FOR_FILE: Readonly<Record<string, string>> = {
+  "store-products/StoreProductEditor.tsx": "Products",
+  "partner-apps/PartnerAppPage.tsx": "Partner apps",
+  "markets/MarketCountryPage.tsx": "Markets",
+  "create-brand/PendingReviewPage.tsx": "Brands",
+  "brands/programPage/ProgramPage.tsx": "Brands",
+  "brands/brandPage/BrandPage.tsx": "Brands",
+};
+
+/**
+ * Headers with no board and no menu line, by H1: the profile menu's two pages,
+ * outside the menu (#4354), which draws no icons. Each keeps the picture its
+ * meaning has elsewhere in the frame.
+ */
+const HEADERS_OUTSIDE_THE_MENU: Readonly<Record<string, FrameIconName>> = {
+  // One person, as on GoGoCash users and Admin users.
+  Profile: "user",
+  // The Settings section's picture on the rail.
+  "Account settings": "sliders",
+};
+
+/**
+ * Arrows, ticks and crosses typed as text. Such a glyph renders in a fallback
+ * font (DM Sans has none), off the icon grid and outside the icon checks, so a
+ * back arrow or a done mark is a FrameIcon. `→` and `×` are left out: they
+ * read as words in sentences ("A → B", "1216 × 400 px").
+ */
+const ICON_GLYPHS = /[←↑↓✓✔✕✖✗✘]/gu;
+
+/** The text marks a card or board itself draws as characters, by file. */
+const CARD_TEXT_MARKS: Readonly<Record<string, string>> = {
+  // The ProgressSteps card (and the Missing board's steps): ✓ done and ✕
+  // failed in the step dot; NumberedSteps reuses the ✓.
+  "ui/ProgressSteps.tsx": "✓✕",
+  // MemberC.dc.html: the default bank account's "✓ Default" pill.
+  "member/MemberWithdrawalsPage.tsx": "✓",
 };
 
 type Node = {
@@ -70,11 +136,13 @@ type Node = {
 type Attr = { name: string; value: Node | null };
 type Found = { file: string; line: number; text: string };
 
-function sourceFiles(dir = REDESIGN): string[] {
+function sourceFiles(dir = REDESIGN, ext = ".tsx"): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return sourceFiles(path);
-    return entry.name.endsWith(".tsx") && !entry.name.endsWith(".test.tsx")
+    if (entry.isDirectory()) return sourceFiles(path, ext);
+    return entry.name.endsWith(ext) &&
+      !entry.name.endsWith(`.test${ext}`) &&
+      !entry.name.endsWith(".d.ts")
       ? [path]
       : [];
   });
@@ -333,6 +401,7 @@ describe("icon sweep of src/redesign (#5739 I1)", () => {
 
   it("given a page header > then it shows its own board's header icon, else its menu line's icon", () => {
     const wrong: string[] = [];
+    const unread: string[] = [];
     let checked = 0;
     for (const { file, el, constants } of elements(
       (tag) => tag === "PageHeader",
@@ -346,11 +415,20 @@ describe("icon sweep of src/redesign (#5739 I1)", () => {
         attrs.find((a) => a.name === "icon")?.value ?? null,
         new Map(),
       );
-      if (!title || !icon) continue;
-      const expected =
-        BOARD_HEADER_ICONS[title] ??
-        MENU_ICONS.get(MENU_LINE_FOR_TITLE[title] ?? title);
-      if (!expected) continue;
+      const expected = title
+        ? (BOARD_HEADER_ICONS[title]?.icon ??
+          MENU_ICONS.get(MENU_LINE_FOR_TITLE[title] ?? title) ??
+          HEADERS_OUTSIDE_THE_MENU[title] ??
+          MENU_ICONS.get(MENU_LINE_FOR_FILE[file] ?? ""))
+        : MENU_ICONS.get(MENU_LINE_FOR_FILE[file] ?? "");
+      if (!icon || !expected) {
+        // Listed, never skipped: every header resolves to one picture, or the
+        // test fails and names it.
+        unread.push(
+          `${file}:${lineOf(el)} "${title ?? "(not a fixed string)"}" draws ${icon ?? "(not a fixed name)"}`,
+        );
+        continue;
+      }
       checked += 1;
       if (icon !== expected) {
         wrong.push(
@@ -359,13 +437,64 @@ describe("icon sweep of src/redesign (#5739 I1)", () => {
       }
     }
     expect(wrong).toEqual([]);
-    // Most of the 80 pages: a sweep that matched nothing would pass too.
-    expect(checked).toBeGreaterThan(70);
+    expect(unread).toEqual([]);
+    // Every header was read: a sweep that matched nothing would pass too.
+    expect(checked).toBeGreaterThan(90);
+  });
+
+  it("given the header rule's own lists > then each line still names a real header and menu line", () => {
+    const headers = elements((tag) => tag === "PageHeader");
+    const files = new Set(headers.map(({ file }) => file));
+    const titles = new Set(
+      headers.map(({ el, constants }) =>
+        stringValue(
+          attributes(el).attrs.find((a) => a.name === "title")?.value ?? null,
+          constants,
+        ),
+      ),
+    );
+    for (const [file, line] of Object.entries(MENU_LINE_FOR_FILE)) {
+      expect(files, file).toContain(file);
+      expect(MENU_ICONS.has(line), `${file} → ${line}`).toBe(true);
+    }
+    for (const title of Object.keys(HEADERS_OUTSIDE_THE_MENU)) {
+      expect(titles, title).toContain(title);
+      expect(MENU_ICONS.has(title), `${title} has a menu line`).toBe(false);
+    }
+  });
+
+  it("given a header the rule says its board draws > then that board's own tile draws that picture", () => {
+    for (const [title, { icon, board, variant }] of Object.entries(
+      BOARD_HEADER_ICONS,
+    )) {
+      const drawn = boardHeaderPath(board, title);
+      if (variant) {
+        // A recorded variant must still be what the board draws, and still
+        // differ from the icon: either changing ends the open question.
+        expect(drawn, `${board} "${title}"`).toBe(variant);
+        expect(drawn, `${board} "${title}"`).not.toBe(FRAME_ICON_PATHS[icon]);
+      } else {
+        expect(drawn, `${board} "${title}"`).toBe(FRAME_ICON_PATHS[icon]);
+      }
+    }
+  });
+
+  it("given the board reader > then it reads a written-out tile and a tile from a header object", () => {
+    // Written out before the H1, and from data (`icon: I.store … title`).
+    expect(boardHeaderPath("Missing.dc.html", "Missing conversions")).toBe(
+      FRAME_ICON_PATHS.searchMinus,
+    );
+    expect(boardHeaderPath("Brands.dc.html", "Brands")).toBe(
+      FRAME_ICON_PATHS.store,
+    );
+    expect(() => boardHeaderPath("Brands.dc.html", "No such page")).toThrow(
+      /no page head/,
+    );
   });
 
   it("given the board and menu icons the header rule reads > then each is a real icon name", () => {
     for (const icon of [
-      ...Object.values(BOARD_HEADER_ICONS),
+      ...Object.values(BOARD_HEADER_ICONS).map((entry) => entry.icon),
       ...MENU_ICONS.values(),
     ]) {
       expect(Object.keys(FRAME_ICON_PATHS)).toContain(icon);
@@ -387,6 +516,48 @@ describe("icon sweep of src/redesign (#5739 I1)", () => {
       }
     }
     expect(wrong).toEqual([]);
+  });
+
+  it("given text in a redesign source file > then no arrow, tick or cross stands in for an icon, except a card's own marks", () => {
+    const found = new Map<string, Set<string>>();
+    const sources = [
+      ...SCANNED.map(({ file, ast }) => ({ file, ast })),
+      ...sourceFiles(REDESIGN, ".ts").map((path) => ({
+        file: relative(REDESIGN, path),
+        ast: parse(readFileSync(path, "utf8"), {
+          loc: true,
+          range: true,
+          sourceType: "module",
+          ecmaVersion: "latest",
+        }) as unknown as Node,
+      })),
+    ];
+    for (const { file, ast } of sources) {
+      walk(ast, (n) => {
+        const text =
+          n.type === "JSXText" ||
+          (n.type === "Literal" && typeof n.value === "string")
+            ? (n.value as string)
+            : n.type === "TemplateElement"
+              ? (n.value as { cooked: string | null }).cooked
+              : null;
+        for (const [glyph] of text?.matchAll(ICON_GLYPHS) ?? []) {
+          found.set(file, (found.get(file) ?? new Set()).add(glyph));
+        }
+      });
+    }
+    const drawn = Object.fromEntries(
+      [...found].map(([file, glyphs]) => [file, [...glyphs].sort().join("")]),
+    );
+    const allowed = Object.fromEntries(
+      Object.entries(CARD_TEXT_MARKS).map(([file, glyphs]) => [
+        file,
+        [...glyphs].sort().join(""),
+      ]),
+    );
+    // Equal both ways: a new glyph fails, and so does a mark the list keeps
+    // after its card stops drawing it.
+    expect(drawn).toEqual(allowed);
   });
 
   it("given docs/design/icon-names.md > then every admin name it lists is a FrameIcon name", () => {

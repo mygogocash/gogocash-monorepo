@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import AuthPasswordField from "./auth/AuthPasswordField";
 import ErrorState from "./errors/ErrorState";
 import StateBox from "./brands/StateBox";
 import NeedsYouToday from "./dashboard/NeedsYouToday";
 import type { DashboardTask } from "./dashboard/dashboardModel";
 import FrameDock from "./frame/FrameDock";
 import { FRAME_SECTIONS } from "./frame/frameNav";
+import FrameRail from "./frame/FrameRail";
 import PageHeader, { type PageHeaderTile } from "./PageHeader";
 import {
   contrastRatio,
@@ -17,6 +19,8 @@ import {
   type Theme,
 } from "./testing/themeColours";
 import { IconButton } from "./ui/Button";
+import ChipsInput from "./ui/ChipsInput";
+import ProofPhoto from "./ui/ProofPhoto";
 import StateBlock from "./ui/StateBlock";
 
 afterEach(() => {
@@ -33,28 +37,30 @@ afterEach(() => {
  */
 const THEMES: readonly Theme[] = ["light", "dark"];
 
-function iconContrast(svg: Element, theme: Theme): number {
-  const ink = (() => {
-    for (let at: Element | null = svg; at; at = at.parentElement) {
-      try {
-        return drawnColour(at, "text", theme);
-      } catch {
-        // No text colour on this element: look further up.
-      }
+/** The nearest `part` colour at or above `from`, or null when none sets one. */
+function nearest(from: Element, part: "text" | "bg", theme: Theme) {
+  for (let at: Element | null = from; at; at = at.parentElement) {
+    try {
+      return drawnColour(at, part, theme);
+    } catch {
+      // No colour for this part on this element: look further up.
     }
-    throw new Error("no text colour above the icon");
-  })();
-  const ground = (() => {
-    for (let at: Element | null = svg; at; at = at.parentElement) {
-      try {
-        return drawnColour(at, "bg", theme);
-      } catch {
-        // No background on this element: look further up.
-      }
-    }
-    return ggcColour("surface", theme);
-  })();
-  return contrastRatio(ink, ground);
+  }
+  return null;
+}
+
+/**
+ * `ground` is the element whose background the icon is drawn over, when that
+ * is not one of its ancestors (the password eye sits on top of the input).
+ */
+function iconContrast(svg: Element, theme: Theme, ground?: Element): number {
+  const ink = nearest(svg, "text", theme);
+  if (!ink) throw new Error("no text colour above the icon");
+  const under =
+    (ground ? drawnColour(ground, "bg", theme) : null) ??
+    nearest(svg, "bg", theme) ??
+    ggcColour("surface", theme);
+  return contrastRatio(ink, under);
 }
 
 function expectStandaloneIcons(ui: ReactElement, label: string, count: number) {
@@ -191,6 +197,68 @@ describe("standalone icons meet 3:1 in light and dark (#5739 I1)", () => {
     expectStandaloneIcons(
       <IconButton label="Close panel" icon="close" bordered muted />,
       "bordered muted",
+      1,
+    );
+  });
+
+  it("given the rail, one section pressed and the rest resting > then every section icon and Collapse", () => {
+    // The rail sits on the frame's page colour, outside the surface panel
+    // (AdminFrame), so the test draws it there.
+    expectStandaloneIcons(
+      <div className="bg-ggc-page">
+        <FrameRail
+          sections={FRAME_SECTIONS}
+          shownSection={FRAME_SECTIONS[1].key}
+          menuCollapsed={false}
+          hasMenu
+          onPick={() => {}}
+          onToggleMenu={() => {}}
+        />
+      </div>,
+      "rail",
+      FRAME_SECTIONS.length + 1,
+    );
+  });
+
+  it("given the sign-in password eye, hidden and shown > then it reads on the field it sits on", () => {
+    // The eye button is drawn over the input, so its ground is the field.
+    const { container } = render(
+      <AuthPasswordField label="Password" value="" onChange={() => {}} />,
+    );
+    const field = container.querySelector("input") as Element;
+    const eye = () => container.querySelector("button svg") as Element;
+    for (const state of ["hidden", "shown"]) {
+      for (const theme of THEMES) {
+        expect(
+          iconContrast(eye(), theme, field),
+          `eye ${state} in ${theme}`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+      fireEvent.click(
+        screen.getByRole("button", { name: /^(Show|Hide) password$/ }),
+      );
+    }
+  });
+
+  it("given the other icon-only controls drawn outside IconButton > then the chip remove and the proof save icons", () => {
+    expectStandaloneIcons(
+      <ChipsInput
+        label="Search words"
+        values={["nike", "shoe"]}
+        onChange={() => {}}
+      />,
+      "chip remove",
+      2,
+    );
+    const photo = { key: "a", label: "Order page", src: "/a.png" };
+    expectStandaloneIcons(
+      <ProofPhoto photos={[photo]} />,
+      "proof save link",
+      1,
+    );
+    expectStandaloneIcons(
+      <ProofPhoto photos={[photo]} onSave={() => {}} />,
+      "proof save button",
       1,
     );
   });
