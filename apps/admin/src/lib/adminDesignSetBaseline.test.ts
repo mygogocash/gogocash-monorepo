@@ -31,11 +31,13 @@ function runGate(...args: string[]) {
 }
 
 function git(cwd: string, ...args: string[]) {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("GIT_")) delete env[key];
+  }
   return spawnSync("git", ["-C", cwd, ...args], {
     encoding: "utf8",
-    env: Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-    ),
+    env,
   });
 }
 
