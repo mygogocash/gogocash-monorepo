@@ -314,6 +314,8 @@ export default function TrackingLivenessPage() {
             density="list"
             stacked={{
               title: (row) => brandTitle(row),
+              // One brand name on two offers: the offer ID tells them apart.
+              tieBreak: (row) => `offer ${offerIdLine(row)}`,
               status: "members",
               facts: ["ids", "lands", "tested"],
               action: "action",

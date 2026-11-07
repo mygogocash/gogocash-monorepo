@@ -631,6 +631,15 @@ function drawCells<Row>(
   });
 }
 
+/**
+ * control-ok: phone touch targets of 44px or more (#5707 standard). An
+ * editor's input, select or textarea drawn as a fact (the fee editor's
+ * country, currency and amounts) grows from 36px to 44px on the card; the
+ * table keeps 36px. A checkbox or radio keeps its own size.
+ */
+const FACT_FIELD_TOUCH =
+  "[&_input:not([type=checkbox]):not([type=radio])]:min-h-11 [&_select]:min-h-11 [&_textarea]:min-h-11";
+
 /** Columns as label and value: each column's header over its own cell. */
 function Facts<Row>({ cells }: { cells: readonly DrawnCell<Row>[] }) {
   return (
@@ -651,7 +660,9 @@ function Facts<Row>({ cells }: { cells: readonly DrawnCell<Row>[] }) {
           <dt className="text-ggc-caption text-ggc-ink-faint shrink-0 grow-0 basis-22 pt-0.5 font-medium">
             {column.header}
           </dt>
-          <dd className={`m-0 grow basis-50 ${CELL}`}>{node}</dd>
+          <dd className={`m-0 grow basis-50 ${CELL} ${FACT_FIELD_TOUCH}`}>
+            {node}
+          </dd>
         </div>
       ))}
     </dl>

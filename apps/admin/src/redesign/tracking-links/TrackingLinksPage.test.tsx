@@ -19,6 +19,7 @@ import {
   expectCards,
   usePhoneWindow,
 } from "@/redesign/testing/stackedCards";
+import { formatDateTimeLine } from "@/redesign/format";
 
 const api = vi.hoisted(() => ({
   getTrackingLinks: vi.fn(),
@@ -219,5 +220,31 @@ describe("TrackingLinksPage below 768px (#5707 S12)", () => {
       action: "View",
     });
     expect(within(cards[0]).getByText("Involve")).toBeTruthy();
+  });
+
+  it("given one member made two links to one shop > then each card adds when it was made", async () => {
+    const first = FIXTURE_TRACKING_LINKS[0];
+    const again = {
+      ...first,
+      id: "tl-1b",
+      createDate: "2026-10-03T05:00:00.000Z",
+    };
+    api.getTrackingLinks.mockResolvedValue({
+      data: [first, again],
+      total: 2,
+      page: 1,
+      limit: 20,
+    });
+    renderPage();
+    await screen.findByRole("list", { name: "User tracking links" });
+    const title = `${first.offerName} link by ${first.userId}`;
+    const cards = expectCards(
+      "User tracking links",
+      `${title}, made ${formatDateTimeLine(first.createDate)}`,
+      2,
+    );
+    expect(within(cards[1]).getByRole("heading").textContent).toBe(
+      `${title}, made ${formatDateTimeLine(again.createDate)}`,
+    );
   });
 });

@@ -582,7 +582,9 @@ function SponsorsAccountsTable({ rows }: { rows: SponsorAccountRow[] }) {
       rowKey={(row) => idString(row._id)}
       stacked={{
         title: (row) => sponsorAccountName(row),
-        tieBreak: (row) => `tax ID ${row.tax_id || idString(row._id)}`,
+        // Without a tax ID, the record ID: never labelled as a tax ID.
+        tieBreak: (row) =>
+          row.tax_id ? `tax ID ${row.tax_id}` : `ID ${idString(row._id)}`,
         titleColumn: "name",
         facts: ["status", "tax"],
         // The page's h1 is the only heading above the list.

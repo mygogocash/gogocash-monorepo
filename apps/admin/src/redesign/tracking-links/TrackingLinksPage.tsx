@@ -172,6 +172,8 @@ export default function TrackingLinksPage() {
           selectedKey={openId}
           stacked={{
             title: (row) => `${row.shop} link by ${row.userId}`,
+            // A member makes more than one link to a shop: when tells them apart.
+            tieBreak: (row) => `made ${row.madeLine}`,
             // The shop cell says only what the title says.
             titleColumn: "shop",
             facts: ["member", "partner", "clicks", "made"],

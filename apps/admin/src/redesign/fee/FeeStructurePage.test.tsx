@@ -23,6 +23,7 @@ import {
   expectShown,
   usePhoneWindow,
 } from "@/redesign/testing/stackedCards";
+import { formatDateTimeLine } from "@/redesign/format";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { FeeRateHistoryResponse, ResponseFee } from "@/types/api";
@@ -741,7 +742,10 @@ describe("Fee structure below 768px (#5707 S12)", () => {
     });
     expect(within(countries[0]).getByText("THB")).toBeTruthy();
     // A change is named for when and by whom, so one admin's changes differ.
-    const history = expectCards("Change history", /^Change on .+ by ploy\.k$/);
+    const history = expectCards(
+      "Change history",
+      `Change on ${formatDateTimeLine(HISTORY.data[0].occurred_at)} by ploy.k`,
+    );
     expectCardParts(history[0], {
       facts: ["When", "Who", "What changed"],
       folded: [],
@@ -811,6 +815,19 @@ describe("Fee structure below 768px (#5707 S12)", () => {
     expect(
       within(cards[cards.length - 1]).getByRole("heading").textContent,
     ).toBe("Thailand, new row 1");
+    // Each field names one control: the new row's labels add "new row 1",
+    // and the saved row keeps its own.
+    for (const field of [
+      "Currency for Thailand",
+      "Withdrawal fee for Thailand",
+      "Minimum withdrawal for Thailand",
+    ]) {
+      expect(screen.getAllByLabelText(field)).toHaveLength(1);
+      expect(within(cards[0]).getByLabelText(field)).toBeTruthy();
+      expect(
+        within(cards[cards.length - 1]).getByLabelText(`${field}, new row 1`),
+      ).toBeTruthy();
+    }
   });
 
   it("after Add a country, crossing 768px keeps focus on the field that had it, not the new row's country", async () => {

@@ -374,4 +374,29 @@ describe("CouponsPage below 768px (#5707 S12)", () => {
       ),
     ).toBe(true);
   });
+
+  it("given two brands' coupons share a name > then each card adds its brand, never a bare number", async () => {
+    api.listCoupons.mockResolvedValue(
+      couponListResponse([
+        { ...FIXTURE_LIVE, name: "Welcome 10%" },
+        {
+          ...FIXTURE_LIVE,
+          _id: "c-live-lazada",
+          code: "LZ10",
+          name: "Welcome 10%",
+          offer_id: {
+            _id: "o-lazada",
+            offer_name: "Lazada TH",
+            offer_name_display: "Lazada TH",
+          },
+        },
+      ]),
+    );
+    renderPage();
+    await screen.findByRole("list", { name: "Coupons" });
+    const cards = expectCards("Coupons", /^Welcome 10%, /, 2);
+    expect(
+      cards.map((card) => within(card).getByRole("heading").textContent).sort(),
+    ).toEqual(["Welcome 10%, Lazada TH", "Welcome 10%, Shopee TH"]);
+  });
 });

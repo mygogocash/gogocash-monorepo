@@ -198,9 +198,28 @@ function WithdrawalEditor({ fee, onCancel, onSaved }: Props) {
   }, [draft.countries]);
   const newRowName = (row: CountryDraft) =>
     `new row ${newRowNumbers.get(row.key) ?? 1}`;
-  /** A row's name in labels: its country, or "new row 1" before one is picked. */
-  const nameOf = (row: CountryDraft) =>
-    row.countryCode ? countryName(row.countryCode) : newRowName(row);
+  // How many rows hold each country: a new row may pick one already listed.
+  const countryRows = useMemo(() => {
+    const seen = new Map<string, number>();
+    for (const row of draft.countries) {
+      if (row.countryCode) {
+        seen.set(row.countryCode, (seen.get(row.countryCode) ?? 0) + 1);
+      }
+    }
+    return seen;
+  }, [draft.countries]);
+  /**
+   * A row's name in labels: its country, or "new row 1" before one is
+   * picked. A new row whose country another row holds adds "new row 1", so
+   * no two fields share a label; a saved row keeps its plain name.
+   */
+  const nameOf = (row: CountryDraft) => {
+    if (!row.countryCode) return newRowName(row);
+    const country = countryName(row.countryCode);
+    return !row.source && (countryRows.get(row.countryCode) ?? 0) > 1
+      ? `${country}, ${newRowName(row)}`
+      : country;
+  };
 
   const setRow = (key: string, patch: Partial<CountryDraft>) =>
     setDraft((current) => ({

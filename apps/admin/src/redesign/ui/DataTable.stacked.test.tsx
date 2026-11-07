@@ -732,6 +732,37 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     expect(clear?.contains(actions)).toBe(true);
   });
 
+  it("given a fact that holds a field > then its input, select and textarea are 44px touch targets on the card, and a checkbox is not stretched", () => {
+    setViewport(390);
+    const fieldCell: DataTableColumn<Claim>["cell"] = (row) => (
+      <>
+        <input aria-label={`Amount for ${row.orderId}`} className="h-9" />
+        <select aria-label={`Currency for ${row.orderId}`} className="h-9">
+          <option>THB</option>
+        </select>
+      </>
+    );
+    renderTable({ stacked, columns: withCell("amount", fieldCell) });
+    const [first] = screen.getAllByRole("listitem");
+    const value = within(first)
+      .getByRole("textbox", { name: "Amount for 1234567890120001" })
+      .closest("dd");
+    expect(value).not.toBeNull();
+    expect(
+      within(value as HTMLElement).getByRole("combobox", {
+        name: "Currency for 1234567890120001",
+      }),
+    ).toBeTruthy();
+    expect(classes(value)).toEqual(
+      expect.arrayContaining([
+        "[&_input:not([type=checkbox]):not([type=radio])]:min-h-11",
+        "[&_select]:min-h-11",
+        "[&_textarea]:min-h-11",
+      ]),
+    );
+    expect(classes(value)).not.toContain("[&_input]:min-h-11");
+  });
+
   it("given the cards' pager, below or inside > then it scrolls clear of the phone dock like the cards", () => {
     setViewport(390);
     for (const pagerPlacement of ["below", "inside"] as const) {

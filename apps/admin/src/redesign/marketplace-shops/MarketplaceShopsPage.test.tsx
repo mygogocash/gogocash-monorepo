@@ -314,4 +314,22 @@ describe("MarketplaceShopsPage below 768px (#5707 S12)", () => {
       cards.map((card) => within(card).getByRole("heading").textContent).sort(),
     ).toEqual(["Samsung Official Store", "Uniqlo Official", "Xiaomi Thailand"]);
   });
+
+  it("given one shop name on two marketplaces > then each card adds its marketplace and country", async () => {
+    api.getShopLinks.mockResolvedValue(
+      listOf([
+        FIXTURE_SHOPS_1A[0],
+        {
+          ...FIXTURE_SHOPS_1A[1],
+          shop_name: FIXTURE_SHOPS_1A[0].shop_name,
+        },
+      ]),
+    );
+    renderPage();
+    await screen.findByRole("list", { name: "Marketplace shops" });
+    const cards = expectCards("Marketplace shops", /^Xiaomi Thailand, /, 2);
+    expect(
+      cards.map((card) => within(card).getByRole("heading").textContent).sort(),
+    ).toEqual(["Xiaomi Thailand, Lazada TH", "Xiaomi Thailand, Shopee TH"]);
+  });
 });

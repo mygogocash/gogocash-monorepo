@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Two PRs add one test helper: keep the merged side's API, then run its callers
+- Lesson: When an add/add conflict hits a shared test helper (`redesign/testing/*.ts`), never resolve it by "keep my version, it is a superset" from reading. Merge `origin/main`, keep every export and every return shape main's version has, and run main's callers of it (`git grep` the import) before you push or write the note.
+- Why: #5760's note said its `narrowViewport.ts` was a superset of #5758's, but its `stubViewportWidth` returned nothing while main's `MemberWalletPage.test.tsx` used the returned `resize`, so keeping it turned main's test red with a TypeError.
+- Source: #5760 (review round 2, H1)
+
 ### 2026-11-07 — Test a stacked card's parts by where they sit, not by their text
 - Lesson: In a page test below 768px, read each card part through `stackedCard()` (`redesign/testing/stackedCard.ts`): the whole heading, `status()` in the head, `actions()` in the "Actions for" group and `fact()` on the face. Never `card.textContent` or `getByText`.
 - Why: Under happy-dom a closed `<details>` hides nothing, so a pill or a button moved under More details still matches text and `fireEvent.click`; 17 of 17 page-config mutants on PR #5758 stayed green that way.

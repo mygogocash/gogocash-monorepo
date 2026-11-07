@@ -439,6 +439,26 @@ describe("SponsorsPage below 768px (#5707 S12)", () => {
     );
   });
 
+  it("given a sponsor with no tax ID shares a name > then its card says ID, never that its record ID is a tax ID", async () => {
+    stubLists({
+      accounts: [
+        FIXTURE_ACCOUNTS[0],
+        { ...FIXTURE_ACCOUNTS[0], _id: "acc_shopee_3", tax_id: "" },
+      ],
+    });
+    nav.tab = "sponsors";
+    renderPage();
+    await screen.findByRole("list", { name: "Sponsors" });
+    const sponsors = expectCards(
+      "Sponsors",
+      "Shopee Thailand, tax ID 0105558000001",
+      2,
+    );
+    expect(within(sponsors[1]).getByRole("heading").textContent).toBe(
+      "Shopee Thailand, ID acc_shopee_3",
+    );
+  });
+
   it("draws each tap or sign-up as a card with billable, click and when, and no table", async () => {
     nav.tab = "taps";
     renderPage();

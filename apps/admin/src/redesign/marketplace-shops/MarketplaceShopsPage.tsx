@@ -429,6 +429,8 @@ export default function MarketplaceShopsPage() {
             minWidth={980}
             stacked={{
               title: (row) => row.shop_name,
+              // One shop name on Shopee and Lazada: the marketplace and country.
+              tieBreak: (row) => marketplaceCountryLabel(row),
               status: "status",
               facts: ["marketplace", "programme", "rate", "xtra"],
               action: "actions",

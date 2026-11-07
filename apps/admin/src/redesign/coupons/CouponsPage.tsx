@@ -439,6 +439,8 @@ export default function CouponsPage() {
           minWidth={1100}
           stacked={{
             title: (row) => row.name,
+            // Names repeat across brands ("Welcome 10%" for two shops).
+            tieBreak: (row) => row.brand,
             status: "status",
             facts: ["brand", "discount", "valid"],
             action: "actions",

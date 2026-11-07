@@ -289,4 +289,44 @@ describe("ProgramRulesPage below 768px (#5707 S12)", () => {
         .getAttribute("href"),
     ).toBe("/brands/o_prohibit_1");
   });
+
+  it("given a program with no name > then its card and its action are named for its offer ID, as its table row is", () => {
+    hook.useProgrammeRulesReport.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { ...REPORT, rows: [row({ offer_id: "o_noname_1", name: "" })] },
+      refetch: vi.fn(),
+    });
+    render(<ProgramRulesPage />);
+    const [card] = expectCards("Prohibit cashback", "o_noname_1", 2);
+    expectCardParts(card, { action: "Open program o_noname_1" });
+  });
+
+  it("given two programs with one name > then each card adds its partner and program ID", () => {
+    hook.useProgrammeRulesReport.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        ...REPORT,
+        rows: [
+          row(),
+          row({
+            offer_id: "o_prohibit_2",
+            source: "accesstrade",
+            programme_id: "77",
+          }),
+        ],
+      },
+      refetch: vi.fn(),
+    });
+    render(<ProgramRulesPage />);
+    const cards = expectCards(
+      "Prohibit cashback",
+      "Lazada TH, involve:4648",
+      2,
+    );
+    expect(within(cards[1]).getByRole("heading").textContent).toBe(
+      "Lazada TH, accesstrade:77",
+    );
+  });
 });

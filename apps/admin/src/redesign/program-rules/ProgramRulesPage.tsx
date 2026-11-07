@@ -256,6 +256,8 @@ export default function ProgramRulesPage() {
             minWidth={960}
             stacked={{
               title: (row) => row.name || row.offer_id,
+              // One program name on two partners: the partner and its ID.
+              tieBreak: (row) => partnerIdLine(row),
               facts: ["countries", "recorded", "partner"],
               action: "open",
               // The page's h1 is the only heading above the list.
