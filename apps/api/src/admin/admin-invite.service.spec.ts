@@ -399,6 +399,15 @@ describe('AdminInviteService', () => {
         }),
       );
       expect((error as { getStatus: () => number }).getStatus()).toBe(409);
+      // #5710 round 2: coded, so the admin error kit reads "still running"
+      // with these words, never "Someone changed it since you opened it".
+      expect(
+        (error as { getResponse: () => unknown }).getResponse(),
+      ).toMatchObject({
+        code: 'IN_FLIGHT',
+        message:
+          'An invitation is already being sent for this email. Please wait a moment and try again.',
+      });
       expect(
         (tokenModel as unknown as { create: jest.Mock }).create,
       ).toHaveBeenCalledTimes(1);

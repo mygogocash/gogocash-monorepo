@@ -18,7 +18,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ErrorLine from "./ErrorLine";
-import { EmptyAnswerError } from "./errorCases";
+import { EmptyAnswerError, requestKey, settleRequestKey } from "./errorCases";
 
 const envelope = (statusCode: number, message: string, extra = {}) => ({
   statusCode,
@@ -120,7 +120,66 @@ describe("ErrorLine: one line per case", () => {
     expect(onCheck).toHaveBeenCalledTimes(1);
   });
 
-  it("a 409 for the same request still running > still being saved, Check and Try again, no Reload", () => {
+  it.each([
+    [
+      "IN_FLIGHT",
+      "This media write is still running. Refresh in a moment to see the result.",
+    ],
+    [
+      "OPERATION_IN_PROGRESS",
+      "This change is still running. Refresh in a moment to see the result.",
+    ],
+  ])(
+    "a 409 %s (the request still running) > still running in the server's words, Check and Try again, no Reload",
+    (code, words) => {
+      render(
+        <ErrorLine
+          error={answer(409, envelope(409, words, { code }))}
+          onCheck={() => {}}
+          onRetry={() => {}}
+          onReload={() => {}}
+        />,
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        `It is still running.${words}HTTP 409 · ${code}`,
+      );
+      expect(screen.getByRole("alert")).not.toHaveTextContent(
+        "Someone changed it",
+      );
+      const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+      expect(buttons).toEqual(["Check if it was saved", "Try again"]);
+    },
+  );
+
+  it("a refusal made before writing after an earlier try got no answer (scope) > 'Not done this time', Check and Try again", () => {
+    const scope = "test:line:give";
+    requestKey(scope);
+    settleRequestKey(scope, new EmptyAnswerError());
+    render(
+      <ErrorLine
+        error={answer(
+          503,
+          envelope(503, "Giving rewards from a list is switched off.", {
+            code: "REWARD_BATCH_DISABLED",
+          }),
+        )}
+        scope={scope}
+        onCheck={() => {}}
+        onRetry={() => {}}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Not done this time. An earlier try may have been saved.",
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent(
+      /nothing was saved/i,
+    );
+    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(buttons).toEqual(["Check if it was saved", "Try again"]);
+    settleRequestKey(scope);
+  });
+
+  it("a 409 for the same request still running, legacy words > never someone else's change", () => {
     render(
       <ErrorLine
         error={answer(
@@ -134,9 +193,7 @@ describe("ErrorLine: one line per case", () => {
         onReload={() => {}}
       />,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "It is still being saved.",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent("It is still running.");
     expect(screen.getByRole("alert")).not.toHaveTextContent(
       "Someone changed it",
     );
@@ -612,6 +669,46 @@ describe("ErrorLine: a wait's status region is on the page before the wait (LESS
     const line = screen.getByText("Too many requests right now.");
     expect(region.contains(line)).toBe(false);
     expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.contains(line)).toBe(true);
+  });
+
+  it("the press turns Save off in the same update (disabled={busy}) > the line takes focus in its slot and never passes through the region", () => {
+    function BusyPage() {
+      const [error, setError] = useState<unknown>(null);
+      const [busy, setBusy] = useState(false);
+      return (
+        <>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setError(RATE_LIMITED());
+            }}
+          >
+            Save
+          </button>
+          <ErrorLine error={error} onRetry={() => {}} />
+        </>
+      );
+    }
+    render(<BusyPage />);
+    const region = screen.getByRole("status");
+    const added: Node[] = [];
+    const watch = new MutationObserver((records) => {
+      for (const r of records) added.push(...r.addedNodes);
+    });
+    watch.observe(region, { childList: true, subtree: true });
+    const save = screen.getByRole("button", { name: "Save" });
+    save.focus();
+    fireEvent.click(save);
+    const line = screen.getByText("Too many requests right now.");
+    for (const r of watch.takeRecords()) added.push(...r.addedNodes);
+    watch.disconnect();
+    expect(save).toBeDisabled();
+    expect(added).toEqual([]);
+    expect(region.contains(line)).toBe(false);
+    expect(document.activeElement).not.toBe(save);
     expect(document.activeElement?.contains(line)).toBe(true);
   });
 

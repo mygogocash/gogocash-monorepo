@@ -26,11 +26,21 @@ import { isRefusal, refusalWords } from "./refusal";
  * other 5xx on a write may have saved (rule 9 of the redesign checklist): the
  * API answers 500 for a media write that committed and then could not read
  * its record back, and the error filter's "Internal server error" stands in
- * for any unhandled throw, one after the commit included. Such a 5xx, and a
- * 409 that says the same request is still running (`IN_FLIGHT`), read as no
- * answer: check first, and the retry keeps the request key. A 409 that says
- * the key went out before with other details (`REQUEST_KEY_REUSED`) is a
- * conflict with the admin's own earlier try, not someone else's change.
+ * for any unhandled throw, one after the commit included. Such a 5xx, a 409
+ * that says the request is still running (`IN_FLIGHT`,
+ * `OPERATION_IN_PROGRESS`) and a 409 that says its write was saved but not
+ * read back (`REQUEST_ALREADY_SAVED`) read as no answer: check first, and the
+ * retry keeps the request key. A refusal made before writing says "Not done
+ * this time" instead of "Nothing was saved" when an earlier try under the same
+ * key got no clear answer (`DescribeOptions.scope`). A 409 that says the key
+ * went out before with other details (`REQUEST_KEY_REUSED`,
+ * `IDEMPOTENCY_KEY_REUSED`), or that its earlier run under the same id did not
+ * finish (`OPERATION_FAILED_EARLIER`), is a conflict with the admin's own
+ * earlier try, not someone else's change.
+ *
+ * A read never mentions saving: a 5xx the server wrote on a read, a 502 or a
+ * 504 for a partner that did not answer included, reads "Could not load. The
+ * server had a problem." with the server's words.
  *
  * Every case carries a support code under the words ("HTTP 409 ·
  * OFFER_CHANGED", "No answer · timed out"), and none ever reads "Something
@@ -71,6 +81,12 @@ export type DescribeOptions = {
   fields?: Readonly<Record<string, string>>;
   /** Whether the browser is online; read from `navigator.onLine` when not given. */
   online?: boolean;
+  /**
+   * The request key's scope, when the write sent `requestKey(scope)`. A
+   * refusal made before writing then says "Not done this time" when an earlier
+   * try under the same key got no clear answer, instead of "Nothing was saved".
+   */
+  scope?: string;
 };
 
 export type ErrorCase = {
@@ -133,11 +149,42 @@ const REFUSED_BEFORE_WRITE: ReadonlySet<string> = new Set([
   "REWARD_SCHEDULE_DISABLED",
 ]);
 
-/** A 409 that says the same request is still running: no answer yet, the key stays. */
-const STILL_RUNNING = "IN_FLIGHT";
+/**
+ * 409 codes that say the request is still running: no answer yet, so the key
+ * stays and the admin checks first. `IN_FLIGHT`: a durable media write (brand,
+ * offer, policy, quest) or an admin invite. `OPERATION_IN_PROGRESS`: a money
+ * operation (`admin-money-operations.service.ts`), either this request id
+ * still running, or another admin's run on the same record, which a retry
+ * under the same key cannot run twice.
+ */
+const STILL_RUNNING: ReadonlySet<string> = new Set([
+  "IN_FLIGHT",
+  "OPERATION_IN_PROGRESS",
+]);
 
-/** A 409 that says this request key went out before with other details. */
-const KEY_REUSED = "REQUEST_KEY_REUSED";
+/**
+ * A 409 that says this request key's write was saved, but its record could
+ * not be read back (`policy-media-write.service.ts`). The key stays: a new key
+ * would save it a second time.
+ */
+const ALREADY_SAVED = "REQUEST_ALREADY_SAVED";
+
+/**
+ * 409 codes that say this request key went out before with other details: a
+ * durable media write or a member merge (`REQUEST_KEY_REUSED`), a money
+ * operation or a Customer Inbox send (`IDEMPOTENCY_KEY_REUSED`).
+ */
+const KEY_REUSED: ReadonlySet<string> = new Set([
+  "REQUEST_KEY_REUSED",
+  "IDEMPOTENCY_KEY_REUSED",
+]);
+
+/**
+ * A 409 that says this request id's earlier run stopped or failed, so the same
+ * id cannot run again (a money operation's `replay()`): the next try is a new
+ * request.
+ */
+const FAILED_EARLIER = "OPERATION_FAILED_EARLIER";
 
 const CHECK_FIRST = "Check whether it was saved before you try again.";
 
@@ -311,14 +358,18 @@ function kindOf(answer: HttpAnswer, op: ErrorOp): ErrorCaseKind {
   }
   if (status === 404 || status === 410) return "notFound";
   if (status === 409 || status === 412) {
-    return code === STILL_RUNNING ? "noAnswer" : "conflict";
+    return code !== null && (STILL_RUNNING.has(code) || code === ALREADY_SAVED)
+      ? "noAnswer"
+      : "conflict";
   }
   if (status === 429) return "rateLimited";
-  if (status === 408 || status === 502 || status === 504) return "noAnswer";
+  if (status === 408) return "noAnswer";
   if (status >= 500) {
     if (code !== null && REFUSED_BEFORE_WRITE.has(code)) return "server";
-    // A read saves nothing, so a 5xx the server wrote is only its problem.
-    return op === "read" && serverWroteIt(answer) ? "server" : "noAnswer";
+    // A read saves nothing, so a 5xx the server wrote, a 502 or a 504 the API
+    // sends for a partner that did not answer included, is only its problem.
+    if (op === "read" && serverWroteIt(answer)) return "server";
+    return "noAnswer";
   }
   if (status >= 400) return "validation";
   // A 1xx to 3xx handed to the error kit is an answer the page could not use.
@@ -332,9 +383,9 @@ function sentence(words: string): string {
 
 /**
  * The words for an answer that does not say whether the write landed: the
- * same request still running, or a 5xx the server wrote that names no
- * refusal made before writing. Null when no such answer came, so the kit
- * says no answer came back.
+ * request still running, its write saved but not read back, or a 5xx the
+ * server wrote on a write that names no refusal made before writing. Null
+ * when no such answer came, so the kit says no answer came back.
  */
 function unsettledWords(
   answer: HttpAnswer,
@@ -343,14 +394,30 @@ function unsettledWords(
   code: string,
 ): Pick<ErrorCase, "title" | "detail" | "code"> | null {
   if (answer.status === 409 || answer.status === 412) {
-    return op === "read"
+    if (op === "read") {
+      return {
+        title: "Could not load yet. The server is still working on it.",
+        detail: null,
+        code,
+      };
+    }
+    // The server's words say what is running and when to look again: this
+    // request, or another admin's run on the same record.
+    return serverCode(answer) === ALREADY_SAVED
       ? {
-          title: "Could not load yet. The server is still working on it.",
-          detail: null,
+          title: "It was already saved.",
+          detail: words
+            ? sentence(words)
+            : "Reload to see it before you send it again.",
           code,
         }
-      : { title: "It is still being saved.", detail: CHECK_FIRST, code };
+      : {
+          title: "It is still running.",
+          detail: words ? sentence(words) : CHECK_FIRST,
+          code,
+        };
   }
+  // A read's 5xx the server wrote is `server` (`kindOf`): never "may have been saved".
   if (answer.status < 500 || !serverWroteIt(answer)) return null;
   const described = words && !UNDESCRIBED_5XX.has(words) ? words : null;
   return {
@@ -454,12 +521,21 @@ export function describeError(
         detail: words,
         code,
       });
-    case "conflict":
-      if (serverCode(answer) === KEY_REUSED) {
+    case "conflict": {
+      const own = serverCode(answer);
+      if (own !== null && KEY_REUSED.has(own)) {
         // The admin's own earlier try, which may have saved: never someone else.
         return finish(kind, {
           title: "Not done: an earlier try sent other details.",
           detail: "Reload to see whether that was saved, then send again.",
+          code,
+        });
+      }
+      if (own === FAILED_EARLIER) {
+        // The admin's own earlier try under this id: it cannot run again.
+        return finish(kind, {
+          title: "An earlier try of this change did not finish.",
+          detail: words ?? "Check the record, then start again.",
           code,
         });
       }
@@ -468,6 +544,7 @@ export function describeError(
         detail: words ?? "Reload to see the change, then decide.",
         code,
       });
+    }
     case "rateLimited":
       return finish(kind, {
         title: "Too many requests right now.",
@@ -475,15 +552,28 @@ export function describeError(
         code,
         retryAfterSeconds: retryAfter(answer),
       });
-    case "server":
+    case "server": {
+      const described = words && !UNDESCRIBED_5XX.has(words) ? words : null;
+      if (op === "write" && earlierTryMayHaveSaved(options.scope)) {
+        // This try was refused before writing, but the try before it got no
+        // clear answer, so "Nothing was saved" would be true of this try only.
+        return finish("noAnswer", {
+          title: "Not done this time. An earlier try may have been saved.",
+          detail: described
+            ? `${sentence(described)} ${CHECK_FIRST}`
+            : CHECK_FIRST,
+          code,
+        });
+      }
       return finish(kind, {
         title:
           op === "read"
             ? "Could not load. The server had a problem."
             : "Not done. Nothing was saved.",
-        detail: words && !UNDESCRIBED_5XX.has(words) ? words : null,
+        detail: described,
         code,
       });
+    }
     case "noAnswer":
       return finish(
         kind,
@@ -532,8 +622,20 @@ function noAnswerWords(
  * when it sends and calls `settleRequestKey(scope, error?)` with the outcome.
  * The scope names the action and its record: `"merge:" + memberId`.
  */
-const requestKeys = new Map<string, string>();
+const requestKeys = new Map<
+  string,
+  {
+    key: string;
+    /** A send under this key got no clear answer, so it may have saved. */
+    mayHaveSaved: boolean;
+  }
+>();
 const MAX_SCOPES = 200;
+
+/** An earlier send under this scope's kept key got no clear answer. */
+function earlierTryMayHaveSaved(scope: string | undefined): boolean {
+  return scope !== undefined && requestKeys.get(scope)?.mayHaveSaved === true;
+}
 
 function newKey(): string {
   const random = globalThis.crypto?.randomUUID?.();
@@ -546,23 +648,32 @@ function newKey(): string {
 /** The key to send now: the same one on every send until the outcome settles it. */
 export function requestKey(scope: string): string {
   const kept = requestKeys.get(scope);
-  if (kept) return kept;
+  if (kept) return kept.key;
   if (requestKeys.size >= MAX_SCOPES) {
     const oldest = requestKeys.keys().next().value;
     if (oldest !== undefined) requestKeys.delete(oldest);
   }
   const key = newKey();
-  requestKeys.set(scope, key);
+  requestKeys.set(scope, { key, mayHaveSaved: false });
   return key;
 }
 
 /**
  * The send's outcome: no error is a success, and the next send is a new
  * request. An error whose case keeps the key (no answer, a 5xx, a rate limit,
- * offline, signed out) leaves it for the retry; any other error drops it,
- * since the admin changes what is sent before sending again.
+ * offline, signed out) leaves it for the retry, and one with no clear answer
+ * is remembered, so a later refusal under the key does not say nothing was
+ * saved (`DescribeOptions.scope`). Any other error drops the key, since the
+ * admin changes what is sent before sending again.
  */
 export function settleRequestKey(scope: string, error?: unknown): void {
-  if (error !== undefined && describeError(error).keepsRequestKey) return;
+  if (error !== undefined) {
+    const shown = describeError(error, { scope });
+    if (shown.keepsRequestKey) {
+      const kept = requestKeys.get(scope);
+      if (kept && shown.kind === "noAnswer") kept.mayHaveSaved = true;
+      return;
+    }
+  }
   requestKeys.delete(scope);
 }

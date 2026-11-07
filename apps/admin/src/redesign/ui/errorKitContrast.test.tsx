@@ -160,13 +160,25 @@ describe("error kit contrast, light and dark (#5710)", () => {
     vi.stubGlobal("navigator", { ...navigator, onLine: label !== "offline" });
     render(
       <ToastStack
-        toasts={[{ id: "t", tone: "error", error, ...ACTIONS }]}
+        toasts={[
+          {
+            id: "t",
+            tone: "error",
+            subject: "Export of October payouts",
+            error,
+            ...ACTIONS,
+          },
+        ]}
         onDismiss={() => {}}
       />,
     );
     const toast = document.querySelector("[data-toast]")!;
     const pairs = wordPairs(toast);
     expect(pairs.length).toBeGreaterThan(1);
+    // The subject that names what failed is checked too.
+    expect(pairs.map((pair) => pair.words)).toContain(
+      "Export of October payouts",
+    );
     for (const { words, fg, bg } of pairs) {
       for (const [scheme, set] of [
         ["light", LIGHT],
@@ -206,6 +218,7 @@ describe("error kit contrast, light and dark (#5710)", () => {
     const err = (id: string) => ({
       id,
       tone: "error" as const,
+      subject: `Export ${id}`,
       error: new EmptyAnswerError(),
     });
     render(

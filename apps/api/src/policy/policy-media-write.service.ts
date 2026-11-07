@@ -165,13 +165,18 @@ export class PolicyMediaWriteService {
       if (replay.status === 'committed') {
         const owner = await input.readCommittedOwner();
         if (owner) return owner;
-        throw new ConflictException(
-          'Committed media command owner could not be read',
-        );
+        // The write committed: the kit keeps the key, so a retry never saves
+        // it a second time (#5710 round 2).
+        throw new ConflictException({
+          code: 'REQUEST_ALREADY_SAVED',
+          message:
+            'This media write was already saved, but its record could not be read back. Reload to see it.',
+        });
       }
       throw new ConflictException({
         code: 'IN_FLIGHT',
-        message: 'This media write is already in progress',
+        message:
+          'This media write is still running. Refresh in a moment to see the result.',
       });
     }
 

@@ -917,6 +917,33 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     );
   });
 
+  it("a bare 409 or 400 with no words > says it for its status, never the generic line (#5710 round 2)", async () => {
+    serve({ pending: WAITING });
+    h.decideReferralClaim
+      .mockRejectedValueOnce({ status: 409, data: "" })
+      .mockRejectedValueOnce({ status: 400, data: "" });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const dialog = await openClaim(user, "Review claim from somchai.j");
+    const approve = within(dialog).getByRole("button", { name: "Approve" });
+    await user.click(approve);
+    const first = await within(dialog).findByRole("alert");
+    expect(first).toHaveTextContent(
+      "Not saved. The claim changed since you opened it. Read it again, then decide.",
+    );
+    expect(first).not.toHaveTextContent(/something went wrong/i);
+    await waitFor(() => expect(approve).toBeEnabled());
+    await user.click(approve);
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "Not saved. The server did not accept this decision. Nothing was changed.",
+      ),
+    );
+    expect(within(dialog).getByRole("alert")).not.toHaveTextContent(
+      /something went wrong/i,
+    );
+  });
+
   it("a step change or a new press hides the last words", async () => {
     serve({ pending: WAITING });
     h.decideReferralClaim

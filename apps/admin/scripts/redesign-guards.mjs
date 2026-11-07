@@ -66,6 +66,7 @@ export const RULES = [
   "viewer-zone-date",
   "generic-error-copy",
   "raw-error-message",
+  "error-line-mounted",
 ];
 
 const USE = {
@@ -83,6 +84,8 @@ const USE = {
     "say what happened and what to do: ErrorLine or ToastStack, or describeError from src/redesign/ui/errorCases.ts",
   "raw-error-message":
     "the server's words through ErrorLine, ToastStack or describeError (src/redesign/ui/errorCases.ts), or getApiErrorMessage(error, '<plain words>')",
+  "error-line-mounted":
+    "keep <ErrorLine error={error} /> on the page and pass error={null}: its status region must be there before a wait arrives (docs/agents/LESSONS.md, #5226)",
 };
 
 /**
@@ -100,6 +103,10 @@ const USE = {
  *     `err.toString()` on an error named `e`, `err` or `error`; and the
  *     `.message` of an error so named shown in JSX or a template
  *     (`{error?.message}`) or put into state (`setNotice(err.message)`).
+ * `generic-error-copy` also catches `friendlyStatusMessage(status)` with any
+ * argument but a status it names (401, 403, 404, 408, 429): it falls back to
+ * the generic line for every other status, so a bare 400, 409 or 422 reads
+ * "Something went wrong" (#5710 round 2). A comparison with it is not caught.
  * A comparison (`error.message === KNOWN_WORDS`) only reads the message and
  * is not caught; nor is a page's own Error class (`instanceof SaveRefused`).
  * Tests quote both to prove a page never shows them, so tests are exempt.
@@ -107,9 +114,24 @@ const USE = {
  * fallback (its default is the generic line; the kit's adoption ticket, E5 of
  * #5710, replaces those calls page by page) and a message read under another
  * name.
+ *
+ * MOUNTED ERROR LINE (#5710 round 2, non-test files). `error-line-mounted`:
+ * the kit's `ErrorLine` (the default import of a module path ending in
+ * `/ErrorLine`, under whatever name) drawn only once there is an error
+ * (`{error ? <ErrorLine ... /> : null}`, `{error && <ErrorLine ... />}`). Its
+ * status region then arrives together with a wait's words, which is often
+ * not read (docs/agents/LESSONS.md, #5226): keep it mounted and pass
+ * `error={null}`. Another component that is also named `ErrorLine` (the
+ * brands' alert line) is not the kit's and is not caught.
  */
 const GENERIC_COPY = /something went wrong/gi;
 const GENERIC_CONSTANT = /\bGENERIC_ERROR_MESSAGE\b/g;
+/** Not compared, and not given a status it names: it may fall back to the generic line. */
+const STATUS_FALLBACK =
+  /(?<![!=]==?\s*)\bfriendlyStatusMessage\s*\((?!\s*(?:401|403|404|408|429)\s*\))/g;
+/** The kit's ErrorLine, by its default import: `import Line from "../ui/ErrorLine"`. */
+const KIT_ERROR_LINE_IMPORT =
+  /\bimport\s+([A-Za-z_$][\w$]*)\s*(?:,\s*\{[^}]*\}\s*)?from\s*["'][^"']*\/ErrorLine["']/g;
 const AXIOS_ENGLISH =
   /Request failed with status code|\bNetwork Error\b|\btimeout of \d+ms exceeded/g;
 const ERROR_NAME = "(?:e|err|error)";
@@ -605,6 +627,24 @@ export function scanSource(source, relFile) {
     }
     for (const m of code.matchAll(GENERIC_CONSTANT)) {
       add(m.index, "generic-error-copy", m[0]);
+    }
+    for (const m of code.matchAll(STATUS_FALLBACK)) {
+      const open = code.indexOf("(", m.index);
+      add(
+        m.index,
+        "generic-error-copy",
+        `friendlyStatusMessage${balancedFrom(code, open)}`,
+      );
+    }
+    for (const imported of code.matchAll(KIT_ERROR_LINE_IMPORT)) {
+      const name = imported[1].replace(/\$/g, "\\$");
+      const mounted = new RegExp(
+        String.raw`(?:&&|\|\||\?)\s*\(?\s*<${name}(?![\w$])`,
+        "g",
+      );
+      for (const m of code.matchAll(mounted)) {
+        add(m.index, "error-line-mounted", m[0]);
+      }
     }
     for (const m of code.matchAll(AXIOS_ENGLISH)) {
       add(m.index, "raw-error-message", lineOf(m.index));

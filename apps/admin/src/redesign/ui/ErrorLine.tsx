@@ -59,9 +59,10 @@ const FOCUS_RING =
  * The wait a rate limit or going offline ends on its own: the seconds left on
  * the countdown (null when there is none), and one call to `onRetry` when the
  * wait is over. The latest `onRetry` is used, so a parent re-render neither
- * restarts the wait nor calls a stale handler.
+ * restarts the wait nor calls a stale handler. `ToastStack` runs it for a
+ * wait held off screen too.
  */
-function useWaitThenRetry(
+export function useWaitThenRetry(
   shown: ErrorCase,
   onRetry: (() => void) | undefined,
 ): number | null {
@@ -472,10 +473,17 @@ function DecisionLine({
 }
 
 export type ErrorLineProps = ErrorActions & {
-  /** What the page's own action failed with, as the client rejected it; null draws nothing. */
+  /**
+   * What the page's own action failed with, as the client rejected it; null
+   * draws nothing. Keep the line on the page and pass null when there is no
+   * error: never mount it only once there is one, or its status region
+   * arrives together with a wait's words and is often not read.
+   */
   error: unknown;
   /** Default `write`. A read never says anything about saving. */
   op?: DescribeOptions["op"];
+  /** The request key's scope, when the write sent one (`DescribeOptions.scope`). */
+  scope?: DescribeOptions["scope"];
   /** The fields the page draws, as the server names them, with their labels: `{ nickname: "Nickname" }`. */
   fields?: DescribeOptions["fields"];
   /** Validation: focus the field the server named. Called with the server's name for it. */
@@ -497,7 +505,10 @@ export type ErrorLineProps = ErrorActions & {
  * A wait's status region is on the page from the first render
  * (screen-reader-only while empty, never hidden), and the wait line goes
  * inside it with no role of its own: a status drawn together with its words
- * is often not read (docs/agents/LESSONS.md, #5226). A wait line that takes
+ * is often not read (docs/agents/LESSONS.md, #5226). So a page keeps
+ * `<ErrorLine error={error} />` mounted and passes `error={null}`; it never
+ * writes `{error ? <ErrorLine ... /> : null}` or `{error && <ErrorLine ... />}`
+ * (`npm run lint:redesign-guards` refuses both). A wait line that takes
  * focus goes into its own slot outside the region instead, so it is read
  * once. A new error object is a new line, so the same failure twice is
  * announced twice.
@@ -506,53 +517,59 @@ export default function ErrorLine({
   error,
   op,
   fields,
+  scope,
   onFixField,
   ...actions
 }: ErrorLineProps) {
   // A new key for each error object: a new line, a new announcement, a new
   // wait. Its case is read once, as it arrives, and kept: the browser coming
   // back online must not turn "You are offline" into another case before the
-  // retry. Whether a wait line takes focus is decided as it arrives too, so a
-  // line that takes focus never passes through the status region.
-  const [seen, setSeen] = useState<Arrival>(() => ({
-    error,
-    key: 0,
-    shown: caseOf(error, { op, fields }),
-    focus: false,
-  }));
+  // retry. Whether a wait line takes focus is decided before it is placed, so
+  // a line that takes focus never passes through the status region.
+  const arrival = (next: unknown, nextKey: number, lost: boolean): Arrival => {
+    const read = caseOf(next, { op, fields, scope });
+    const wait = read !== null && !read.needsDecision;
+    return {
+      error: next,
+      key: nextKey,
+      shown: read,
+      focus: wait && lost,
+      placed: !wait || lost,
+    };
+  };
+  const [seen, setSeen] = useState<Arrival>(() => arrival(error, 0, false));
   let current = seen;
   if (seen.error !== error) {
-    const shown = caseOf(error, { op, fields });
-    current = {
-      error,
-      key: seen.key + 1,
-      shown,
-      focus: shown !== null && !shown.needsDecision && focusIsLost(),
-    };
+    current = arrival(error, seen.key + 1, focusIsLost());
     setSeen(current);
   }
-  const { shown, key, focus } = current;
+  const { shown, key, focus, placed } = current;
   const waits = shown !== null && !shown.needsDecision;
 
   // The update that draws the line can also take away the control focus was
-  // on (the page hides Save while it waits). Checked once it is on the page,
-  // before paint: the line then moves to its focus slot and takes focus.
+  // on: the page hides Save, or turns it off (`disabled={busy}`), while it
+  // waits. That is known only once the update is on the page, so a wait whose
+  // focus was not already lost is placed here, before paint: in its focus
+  // slot when focus is lost now, else in the status region.
   useLayoutEffect(() => {
-    if (!waits || focus || !focusIsLost()) return;
+    if (!waits || placed) return;
+    const lost = focusIsLost();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- focus is only known lost once the update is on the page
-    setSeen((now) => (now.key === key ? { ...now, focus: true } : now));
-  }, [waits, focus, key]);
+    setSeen((now) =>
+      now.key === key ? { ...now, focus: lost, placed: true } : now,
+    );
+  }, [waits, placed, key]);
 
   const waitLine =
-    waits && shown ? (
+    waits && placed && shown ? (
       <WaitLine key={key} shown={shown} actions={actions} takesFocus={focus} />
     ) : null;
   return (
     <>
-      <div className={waits && focus ? undefined : "sr-only"}>
+      <div className={waitLine && focus ? undefined : "sr-only"}>
         {focus ? waitLine : null}
       </div>
-      <div role="status" className={waits && !focus ? undefined : "sr-only"}>
+      <div role="status" className={waitLine && !focus ? undefined : "sr-only"}>
         {focus ? null : waitLine}
       </div>
       {shown && !waits ? (
@@ -568,12 +585,18 @@ export default function ErrorLine({
   );
 }
 
-/** One error as it arrived: its key, its case read once, and whether its wait line takes focus. */
+/**
+ * One error as it arrived: its key, its case read once, whether its wait line
+ * takes focus, and whether that is decided (`placed`). A wait arriving while
+ * focus is already lost is placed at once, in its focus slot; any other wait
+ * waits for the layout check, so it never passes through the status region.
+ */
 type Arrival = {
   error: unknown;
   key: number;
   shown: ErrorCase | null;
   focus: boolean;
+  placed: boolean;
 };
 
 function caseOf(error: unknown, options: DescribeOptions): ErrorCase | null {

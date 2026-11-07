@@ -14,11 +14,11 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ToastStack, { pushToast, type StackToast } from "./ToastStack";
-import { EmptyAnswerError } from "./errorCases";
+import { EmptyAnswerError, requestKey, settleRequestKey } from "./errorCases";
 
 const answer = (
   status: number,
@@ -68,6 +68,7 @@ function Page({
             pushToast(list, {
               id: "late",
               tone: "error",
+              subject: "Late export",
               error: answer(409, ""),
             }),
           )
@@ -105,7 +106,12 @@ describe("ToastStack: live regions", () => {
     render(
       <ToastStack
         toasts={[
-          { id: "a", tone: "error", error: SERVER_500 },
+          {
+            id: "a",
+            tone: "error",
+            subject: "Brands list refresh",
+            error: SERVER_500,
+          },
           { id: "b", tone: "info", title: "Export ready", text: "brands.csv" },
         ]}
         onDismiss={() => {}}
@@ -128,6 +134,7 @@ describe("ToastStack: live regions", () => {
           {
             id: "slow",
             tone: "error",
+            subject: "Brands list refresh",
             error: answer(429, "", { "retry-after": "5" }),
           },
         ]}
@@ -149,6 +156,7 @@ describe("ToastStack: live regions", () => {
     const toast: StackToast = {
       id: "off",
       tone: "error",
+      subject: "Brands list refresh",
       error: new Error("Couldn't reach the server."),
       onRetry: () => {},
     };
@@ -318,7 +326,14 @@ describe("ToastStack: how long a toast stays", () => {
     const onDismissed = vi.fn();
     render(
       <Page
-        initial={[{ id: "e", tone: "error", error: new EmptyAnswerError() }]}
+        initial={[
+          {
+            id: "e",
+            tone: "error",
+            subject: "Brands list refresh",
+            error: new EmptyAnswerError(),
+          },
+        ]}
         onDismissed={onDismissed}
       />,
     );
@@ -345,6 +360,7 @@ describe("ToastStack: how long a toast stays", () => {
           {
             id: "slow",
             tone: "error",
+            subject: "Brands list refresh",
             error: answer(429, "", { "retry-after": "2" }),
             onRetry,
           },
@@ -370,6 +386,7 @@ describe("ToastStack: how long a toast stays", () => {
           {
             id: "off",
             tone: "error",
+            subject: "Brands list refresh",
             error: new Error("Couldn't reach the server."),
             onRetry,
           },
@@ -393,6 +410,7 @@ describe("ToastStack: how long a toast stays", () => {
           {
             id: "off",
             tone: "error",
+            subject: "Brands list refresh",
             error: new Error("Couldn't reach the server."),
           },
         ]}
@@ -409,7 +427,15 @@ describe("ToastStack: how long a toast stays", () => {
     const onDismissed = vi.fn();
     render(
       <Page
-        initial={[{ id: "e", tone: "error", error: SERVER_500, onRetry }]}
+        initial={[
+          {
+            id: "e",
+            tone: "error",
+            subject: "Brands list refresh",
+            error: SERVER_500,
+            onRetry,
+          },
+        ]}
         onDismissed={onDismissed}
       />,
     );
@@ -425,6 +451,7 @@ describe("ToastStack: how long a toast stays", () => {
           {
             id: "r",
             tone: "error",
+            subject: "Brands list refresh",
             error: answer(403, { message: "Outside your markets." }),
             onRetry: () => {},
           },
@@ -442,11 +469,308 @@ describe("ToastStack: how long a toast stays", () => {
   });
 });
 
+describe("ToastStack: an error toast names what failed (#5710 round 2)", () => {
+  it("two background failures with the same answer > each names its own subject, first, so they read differently", () => {
+    render(
+      <ToastStack
+        toasts={[
+          {
+            id: "a",
+            tone: "error",
+            subject: "Export of October payouts",
+            error: new EmptyAnswerError(),
+          },
+          {
+            id: "b",
+            tone: "error",
+            subject: "Offer sync",
+            error: new EmptyAnswerError(),
+          },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    const boxes = [...alerts().querySelectorAll('[data-toast="error"]')];
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0].textContent).toMatch(
+      /^Export of October payouts\s*No answer came back\. It may have been saved\./,
+    );
+    expect(boxes[1].textContent).toMatch(
+      /^Offer sync\s*No answer came back\. It may have been saved\./,
+    );
+    expect(boxes[0].textContent).not.toBe(boxes[1].textContent);
+  });
+
+  it("a background refresh that failed > names the list, and never says anything about saving", () => {
+    render(
+      <ToastStack
+        toasts={[
+          {
+            id: "r",
+            tone: "error",
+            subject: "Brands list refresh",
+            op: "read",
+            error: answer(502, {
+              statusCode: 502,
+              message: "Involve did not answer the report request.",
+            }),
+          },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(alerts()).toHaveTextContent(
+      "Brands list refresh" +
+        "Could not load. The server had a problem." +
+        "Involve did not answer the report request.",
+    );
+    expect(alerts()).not.toHaveTextContent(/saved/i);
+  });
+
+  it("a wait > its subject sits with its words in the status region", () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    render(
+      <ToastStack
+        toasts={[
+          {
+            id: "off",
+            tone: "error",
+            subject: "Export of October payouts",
+            error: new Error("Couldn't reach the server."),
+          },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(statuses().textContent).toMatch(
+      /^Export of October payouts\s*You are offline\./,
+    );
+    expect(alerts()).not.toHaveTextContent("Export of October payouts");
+  });
+
+  it("the same id again > the subject is drawn anew with the words, so it is read with them", () => {
+    const first: StackToast = {
+      id: "e",
+      tone: "error",
+      subject: "Offer sync",
+      error: SERVER_500,
+    };
+    const { rerender } = render(
+      <ToastStack toasts={[first]} onDismiss={() => {}} />,
+    );
+    const before = screen.getByText("Offer sync");
+    rerender(
+      <ToastStack
+        toasts={[{ ...first, error: SERVER_500 }]}
+        onDismiss={() => {}}
+      />,
+    );
+    const after = screen.getByText("Offer sync");
+    expect(after).not.toBe(before);
+    expect(before.isConnected).toBe(false);
+  });
+});
+
+describe("ToastStack: a page keeps its toast objects (#5710 round 2)", () => {
+  /** A page that keeps its toasts in state and re-renders every second for a clock of its own. */
+  function TickingPage({ initial }: { initial: StackToast[] }) {
+    const [toasts, setToasts] = useState<StackToast[]>(initial);
+    const [, setTick] = useState(0);
+    useEffect(() => {
+      const timer = setInterval(() => setTick((n) => n + 1), 1000);
+      return () => clearInterval(timer);
+    }, []);
+    return (
+      <ToastStack
+        toasts={toasts}
+        onDismiss={(id) => setToasts((list) => list.filter((t) => t.id !== id))}
+      />
+    );
+  }
+
+  it("a parent that re-renders every second with the same kept toasts > info still closes after 5 s, a rate limit still retries, and nothing is read again", () => {
+    const onRetry = vi.fn();
+    render(
+      <TickingPage
+        initial={[
+          { id: "i", tone: "info", title: "Export ready" },
+          {
+            id: "w",
+            tone: "error",
+            subject: "Offer sync",
+            error: answer(
+              429,
+              { message: "Slow down" },
+              { "retry-after": "3" },
+            ),
+            onRetry,
+          },
+        ]}
+      />,
+    );
+    const words = screen.getByText("Export ready");
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    // Re-rendered twice: the same nodes, so nothing is announced again.
+    expect(screen.getByText("Export ready")).toBe(words);
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.queryByText("Export ready")).toBeNull();
+  });
+});
+
+describe("ToastStack: a background write's request key (#5710 round 2)", () => {
+  it("a refusal made before writing after an earlier try got no answer (scope) > 'Not done this time', never 'Nothing was saved'", () => {
+    const scope = "test:toast:give";
+    requestKey(scope);
+    settleRequestKey(scope, new EmptyAnswerError());
+    render(
+      <ToastStack
+        toasts={[
+          {
+            id: "g",
+            tone: "error",
+            subject: "Rewards from the October list",
+            error: SERVER_REFUSED,
+            scope,
+          },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(alerts()).toHaveTextContent(
+      "Not done this time. An earlier try may have been saved.",
+    );
+    expect(alerts()).not.toHaveTextContent(/nothing was saved/i);
+    settleRequestKey(scope);
+  });
+});
+
+describe("ToastStack: a held wait still runs (#5710 round 2)", () => {
+  const err = (id: string): StackToast => ({
+    id,
+    tone: "error",
+    subject: `Save ${id}`,
+    error: SERVER_500,
+  });
+
+  it("a fourth toast that is offline > held off screen, it still retries once the browser is back, and closes", () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const onRetry = vi.fn();
+    const onDismissed = vi.fn();
+    render(
+      <Page
+        initial={[
+          err("a"),
+          err("b"),
+          err("c"),
+          {
+            id: "off",
+            tone: "error",
+            subject: "Brands list refresh",
+            op: "read",
+            error: new Error("Couldn't reach the server."),
+            onRetry,
+          },
+        ]}
+        onDismissed={onDismissed}
+      />,
+    );
+    expect(alerts()).toHaveTextContent("1 more message is waiting.");
+    expect(statuses()).not.toHaveTextContent("You are offline.");
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onDismissed).toHaveBeenCalledWith("off");
+    expect(alerts()).not.toHaveTextContent("more message");
+  });
+
+  it("a fourth toast that is a rate limit > its wait runs off screen and it retries when the wait ends", () => {
+    const onRetry = vi.fn();
+    const onDismissed = vi.fn();
+    render(
+      <Page
+        initial={[
+          err("a"),
+          err("b"),
+          err("c"),
+          {
+            id: "slow",
+            tone: "error",
+            subject: "Offer sync",
+            error: answer(
+              429,
+              { message: "Slow down" },
+              { "retry-after": "3" },
+            ),
+            onRetry,
+          },
+        ]}
+        onDismissed={onDismissed}
+      />,
+    );
+    expect(onRetry).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onDismissed).toHaveBeenCalledWith("slow");
+  });
+
+  it("a held decision error > nothing runs for it: it waits for its place", () => {
+    const onRetry = vi.fn();
+    render(
+      <Page
+        initial={[
+          err("a"),
+          err("b"),
+          err("c"),
+          { ...err("d"), onRetry } as StackToast,
+        ]}
+      />,
+    );
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(alerts()).toHaveTextContent("1 more message is waiting.");
+  });
+});
+
+describe("ToastStack: Close message is 36px (#5710 round 2)", () => {
+  it("every toast's Close message button is the kit's 36px action size", () => {
+    render(
+      <ToastStack
+        toasts={[
+          { id: "i", tone: "info", title: "Export ready" },
+          { id: "e", tone: "error", subject: "Offer sync", error: SERVER_500 },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    const closes = screen.getAllByRole("button", { name: "Close message" });
+    expect(closes).toHaveLength(2);
+    for (const close of closes) {
+      expect(close).toHaveClass("h-9", "w-9");
+      expect(close).not.toHaveClass("h-7");
+    }
+  });
+});
+
 describe("ToastStack: at most 3", () => {
   const info = (id: string): StackToast => ({ id, tone: "info", title: id });
   const err = (id: string): StackToast => ({
     id,
     tone: "error",
+    subject: "Brands list refresh",
     error: SERVER_500,
   });
 
@@ -466,6 +790,7 @@ describe("ToastStack: at most 3", () => {
     const noAnswer = (id: string): StackToast => ({
       id,
       tone: "error",
+      subject: "Brands list refresh",
       error: new EmptyAnswerError(),
     });
     const list = [
@@ -560,7 +885,12 @@ describe("ToastStack: where and how it is drawn", () => {
     render(
       <ToastStack
         toasts={[
-          { id: "e", tone: "error", error: SERVER_500 },
+          {
+            id: "e",
+            tone: "error",
+            subject: "Brands list refresh",
+            error: SERVER_500,
+          },
           { id: "i", tone: "info", title: "Export ready" },
         ]}
         onDismiss={() => {}}
@@ -577,7 +907,12 @@ describe("ToastStack: where and how it is drawn", () => {
   it("an identical toast again > drawn as a new node, so it is announced again", () => {
     function Repeat() {
       const [toasts, setToasts] = useState<StackToast[]>([
-        { id: "e", tone: "error", error: SERVER_REFUSED },
+        {
+          id: "e",
+          tone: "error",
+          subject: "Brands list refresh",
+          error: SERVER_REFUSED,
+        },
       ]);
       return (
         <>
@@ -588,6 +923,7 @@ describe("ToastStack: where and how it is drawn", () => {
                 pushToast(list, {
                   id: "e",
                   tone: "error",
+                  subject: "Brands list refresh",
                   error: SERVER_REFUSED,
                 }),
               )
@@ -613,7 +949,13 @@ describe("ToastStack: where and how it is drawn", () => {
       const onRetry = () => {};
       function Repeat() {
         const [toasts, setToasts] = useState<StackToast[]>([
-          { id: "e", tone: "error", error: SERVER_500, onRetry },
+          {
+            id: "e",
+            tone: "error",
+            subject: "Brands list refresh",
+            error: SERVER_500,
+            onRetry,
+          },
         ]);
         return (
           <>
@@ -624,6 +966,7 @@ describe("ToastStack: where and how it is drawn", () => {
                   pushToast(list, {
                     id: "e",
                     tone: "error",
+                    subject: "Brands list refresh",
                     error: SERVER_500,
                     onRetry,
                   }),

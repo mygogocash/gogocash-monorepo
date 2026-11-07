@@ -43,6 +43,18 @@ const DEFAULT_ADMIN_APP_URL = 'https://admin.gogocash.co';
 const INVITE_IN_PROGRESS_MESSAGE =
   'An invitation is already being sent for this email. Please wait a moment and try again.';
 
+/**
+ * Another send to this email is still running. Coded (FEATURE_ERROR_CODES) so
+ * the admin error kit reads "still running" with these words, not someone
+ * else's change (#5710 round 2).
+ */
+function inviteInProgress(): ConflictException {
+  return new ConflictException({
+    code: 'IN_FLIGHT',
+    message: INVITE_IN_PROGRESS_MESSAGE,
+  });
+}
+
 const isDuplicateKeyError = (error: unknown): boolean =>
   typeof error === 'object' &&
   error !== null &&
@@ -117,7 +129,7 @@ export class AdminInviteService {
         .exec();
 
       if (!state) {
-        throw new ConflictException(INVITE_IN_PROGRESS_MESSAGE);
+        throw inviteInProgress();
       }
 
       return {
@@ -128,7 +140,7 @@ export class AdminInviteService {
       // With the unique email index, a locked existing row cannot match the
       // update filter, so the attempted upsert loses with E11000.
       if (error instanceof ConflictException || isDuplicateKeyError(error)) {
-        throw new ConflictException(INVITE_IN_PROGRESS_MESSAGE);
+        throw inviteInProgress();
       }
       throw error;
     }

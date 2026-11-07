@@ -2,7 +2,12 @@
  * Every shape the error-words rules catch (#5710 E1). Not run by vitest
  * (`lint-fixtures/` is outside `src`); the meta-test drives the gate on it.
  */
-import { GENERIC_ERROR_MESSAGE } from "@/lib/getApiErrorMessage";
+import {
+  GENERIC_ERROR_MESSAGE,
+  friendlyStatusMessage,
+  getApiErrorMessage,
+} from "@/lib/getApiErrorMessage";
+import Line from "@/redesign/ui/ErrorLine";
 
 type Query = { error: Error | null };
 
@@ -68,6 +73,20 @@ export function messageIntoState(
   setNotice: (words: string) => void,
 ) {
   setNotice(err.message);
+}
+
+export function statusFallback(error: unknown, status: number) {
+  // A bare 400, 409 or 422 falls back to the generic line.
+  return getApiErrorMessage(error, friendlyStatusMessage(status));
+}
+
+export function MountedOnlyOnError({ error }: { error: unknown }) {
+  return (
+    <>
+      {error ? <Line error={error} /> : null}
+      {error && <Line error={error} />}
+    </>
+  );
 }
 
 type AxiosError = Error;

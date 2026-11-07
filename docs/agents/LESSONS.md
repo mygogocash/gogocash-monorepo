@@ -29,6 +29,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: The API's envelope is no proof: `policy-media-write.service.ts` answers 500 "Media write committed without an owner result" after its commit, and the error filter writes "Internal server error" for any unhandled throw, one after the commit included. The first cut of the kit drew "Nothing was saved" over that detail, and a 409 "already in progress" dropped the key, so the next Create would have made a second brand (#5720 review round 1, M1 and M2). Add a code to the set only when every path that sends it refuses before writing.
 - Source: #5710 (E1, review round 1 M1 and M2 on #5720)
 
+### 2026-11-07 — Decide whether a new live line takes focus after its update is on the page, then place it
+- Lesson: When a status line (a wait) may either go into a `role="status"` region or take focus in its own slot, do not decide in render with `document.activeElement`. Render nothing for it on arrival unless focus is already on the body, decide in `useLayoutEffect` (focus on the body, or on a control that is now `:disabled`), and only then place it (`placed` in `ErrorLine.tsx`). Pin it with a `MutationObserver` on the region that must record no added nodes when the press sets `disabled={busy}` in the same update.
+- Why: In render, the control the admin pressed is still enabled in the DOM: `disabled={busy}` lands in the same commit as the line. The round 1 fix decided in render, so the line went into the region and moved out in the layout pass, which a final-state assertion never sees (#5720 review round 2, L5).
+- Source: #5710 (E1, review round 2 L5 on #5720)
+
 ### 2026-11-07 — A link built from window.location in a client component reads it through useSyncExternalStore
 - Lesson: When a client component draws an href or text from `window.location`, read it with `useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot)`, never `typeof window === "undefined" ? a : b` in render. Test it by drawing with `renderToString` while `window` is stubbed to undefined, then `hydrateRoot`, and assert the attribute after hydration.
 - Why: React does not patch mismatched attributes on hydration, so the server's bare `/signin` stayed on the link and the dev overlay reported the mismatch; a happy-dom render alone has a window and never shows it.

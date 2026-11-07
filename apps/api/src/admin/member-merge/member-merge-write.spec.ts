@@ -16,6 +16,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_BOTH_PASS_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_DELETION_SCHEDULED_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE,
   ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
   ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
@@ -451,9 +452,18 @@ describe('member merge write frame (#4336 slice B1)', () => {
     ])('rule 5: the same id for %s is 409', async (_label, pair) => {
       await runMemberMerge(s.deps, input());
       const before = state(s);
-      await expect(runMemberMerge(s.deps, input(pair))).rejects.toThrow(
-        new ConflictException(ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE),
+      const refusal = await runMemberMerge(s.deps, input(pair)).then(
+        () => null,
+        (error: unknown) => error,
       );
+      expect(refusal).toBeInstanceOf(ConflictException);
+      // #5710 round 2: coded, so the admin error kit reads the admin's own
+      // earlier try, never "Someone changed it since you opened it".
+      expect((refusal as ConflictException).getResponse()).toMatchObject({
+        code: ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE,
+        message: ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
+      });
+      expect(ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE).toBe('REQUEST_KEY_REUSED');
       expect(state(s)).toEqual(before);
     });
 

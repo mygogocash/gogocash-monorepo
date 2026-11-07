@@ -139,9 +139,13 @@ describe("describeError: one case per row of the table", () => {
       "a 409: the same request is still running",
       clientAnswer(
         409,
-        envelope(409, "This media write is already in progress", {
-          code: "IN_FLIGHT",
-        }),
+        envelope(
+          409,
+          "This media write is still running. Refresh in a moment to see the result.",
+          {
+            code: "IN_FLIGHT",
+          },
+        ),
       ),
       "noAnswer",
     ],
@@ -302,22 +306,124 @@ describe("describeError: the words the admin reads", () => {
     );
   });
 
-  it("a 409 for the same request still running > still being saved, check first, the key kept", () => {
+  it("a 409 for the same request still running > still running, in the server's words, the key kept", () => {
     const c = describeError(
       clientAnswer(
         409,
-        envelope(409, "This media write is already in progress", {
-          code: "IN_FLIGHT",
-        }),
+        envelope(
+          409,
+          "This media write is still running. Refresh in a moment to see the result.",
+          { code: "IN_FLIGHT" },
+        ),
       ),
     );
     expect(c.kind).toBe("noAnswer");
-    expect(c.title).toBe("It is still being saved.");
-    expect(c.detail).toBe("Check whether it was saved before you try again.");
+    expect(c.title).toBe("It is still running.");
+    expect(c.detail).toBe(
+      "This media write is still running. Refresh in a moment to see the result.",
+    );
     expect(c.code).toBe("HTTP 409 · IN_FLIGHT");
     expect(c.keepsRequestKey).toBe(true);
     expect(JSON.stringify(c)).not.toMatch(/someone changed it/i);
   });
+
+  it("a 409 IN_FLIGHT with no words > still running, check first", () => {
+    const c = describeError(clientAnswer(409, { code: "IN_FLIGHT" }));
+    expect(c.title).toBe("It is still running.");
+    expect(c.detail).toBe("Check whether it was saved before you try again.");
+  });
+
+  it.each([
+    [
+      "this request id still running",
+      "This change is still running. Refresh in a moment to see the result.",
+    ],
+    [
+      "another admin's run on the same record",
+      "Another admin is already running this on the same record. Nothing was written. Refresh and check the result.",
+    ],
+  ])(
+    "a money operation's 409 OPERATION_IN_PROGRESS (%s) > still running, its words, the key kept, never someone else's change",
+    (_label, words) => {
+      const c = describeError(
+        clientAnswer(
+          409,
+          envelope(409, words, { code: "OPERATION_IN_PROGRESS" }),
+        ),
+      );
+      expect(c.kind).toBe("noAnswer");
+      expect(c.title).toBe("It is still running.");
+      expect(c.detail).toBe(words);
+      expect(c.code).toBe("HTTP 409 · OPERATION_IN_PROGRESS");
+      expect(c.keepsRequestKey).toBe(true);
+      expect(c.needsDecision).toBe(true);
+      expect(JSON.stringify(c)).not.toMatch(/someone changed it/i);
+    },
+  );
+
+  it("a money operation's 409 OPERATION_FAILED_EARLIER > the admin's own earlier try did not finish, in the server's words; a new key", () => {
+    const words =
+      "This attempt stopped before it finished, so it may have failed earlier or may already have been applied. Check the record, then preview it again.";
+    const c = describeError(
+      clientAnswer(
+        409,
+        envelope(409, words, { code: "OPERATION_FAILED_EARLIER" }),
+      ),
+    );
+    expect(c.kind).toBe("conflict");
+    expect(c.title).toBe("An earlier try of this change did not finish.");
+    expect(c.detail).toBe(words);
+    expect(c.keepsRequestKey).toBe(false);
+    expect(JSON.stringify(c)).not.toMatch(/someone changed it/i);
+    expect(
+      describeError(clientAnswer(409, { code: "OPERATION_FAILED_EARLIER" }))
+        .detail,
+    ).toBe("Check the record, then start again.");
+  });
+
+  it("a 409 REQUEST_ALREADY_SAVED > it was saved, never someone else's change, and the key stays so it is not saved twice", () => {
+    const words =
+      "This media write was already saved, but its record could not be read back. Reload to see it.";
+    const c = describeError(
+      clientAnswer(
+        409,
+        envelope(409, words, { code: "REQUEST_ALREADY_SAVED" }),
+      ),
+    );
+    expect(c.kind).toBe("noAnswer");
+    expect(c.title).toBe("It was already saved.");
+    expect(c.detail).toBe(words);
+    expect(c.keepsRequestKey).toBe(true);
+    expect(JSON.stringify(c)).not.toMatch(/someone changed it/i);
+    expect(
+      describeError(clientAnswer(409, { code: "REQUEST_ALREADY_SAVED" }))
+        .detail,
+    ).toBe("Reload to see it before you send it again.");
+  });
+
+  it.each([
+    [
+      "a member merge's mergeId",
+      "This mergeId is already bound to a different merge.",
+      "REQUEST_KEY_REUSED",
+    ],
+    [
+      "a money operation's request id",
+      "This request id was already used for a different change. Nothing was written.",
+      "IDEMPOTENCY_KEY_REUSED",
+    ],
+  ])(
+    "%s sent before with other details > an earlier try, not someone else's change; a new key",
+    (_label, words, code) => {
+      const c = describeError(
+        clientAnswer(409, envelope(409, words, { code })),
+      );
+      expect(c.kind).toBe("conflict");
+      expect(c.title).toBe("Not done: an earlier try sent other details.");
+      expect(c.code).toBe(`HTTP 409 · ${code}`);
+      expect(c.keepsRequestKey).toBe(false);
+    },
+  );
 
   it("a 409 for a request key sent before with other details > an earlier try, not someone else's change; a new key", () => {
     const c = describeError(
@@ -348,6 +454,50 @@ describe("describeError: the words the admin reads", () => {
     );
     expect(c.title).toBe("Could not load. The server had a problem.");
     expect(c.title).not.toContain("saved");
+  });
+
+  it.each([502, 504])(
+    "a read that hit a %i the server wrote for a partner > it did not load, the server's words, never anything about saving",
+    (status) => {
+      const words = "Involve did not answer the report request.";
+      for (const error of [
+        clientAnswer(status, envelope(status, words)),
+        clientAnswer(
+          status,
+          envelope(status, words, { code: "INVOLVE_UNAVAILABLE" }),
+        ),
+        apiClientError(status, words),
+      ]) {
+        const c = describeError(error, { op: "read" });
+        expect(c.kind).toBe("server");
+        expect(c.title).toBe("Could not load. The server had a problem.");
+        expect(c.detail).toBe(words);
+        expect(`${c.title} ${c.detail}`).not.toMatch(/saved/i);
+      }
+    },
+  );
+
+  it.each([502, 504])(
+    "a write that hit a %i the server wrote > it may have been saved: the partner may have answered after all",
+    (status) => {
+      const c = describeError(
+        clientAnswer(
+          status,
+          envelope(status, "Involve did not answer the report request."),
+        ),
+      );
+      expect(c.kind).toBe("noAnswer");
+      expect(c.title).toBe("The server had a problem. It may have been saved.");
+      expect(c.keepsRequestKey).toBe(true);
+    },
+  );
+
+  it("a read that hit a 504 with no API answer > no answer came back, never anything about saving", () => {
+    const c = describeError(clientAnswer(504, "<html>Gateway Timeout</html>"), {
+      op: "read",
+    });
+    expect(c.kind).toBe("noAnswer");
+    expect(c.title).toBe("Could not load. No answer came back.");
   });
 
   it("no answer on a write > 'It may have been saved.' and the request key is kept", () => {
@@ -691,12 +841,99 @@ describe("requestKey: one key per action until the server's answer settles it", 
       "test:brand-create:in-flight",
       clientAnswer(
         409,
-        envelope(409, "This media write is already in progress", {
-          code: "IN_FLIGHT",
-        }),
+        envelope(
+          409,
+          "This media write is still running. Refresh in a moment to see the result.",
+          {
+            code: "IN_FLIGHT",
+          },
+        ),
       ),
     );
     expect(requestKey("test:brand-create:in-flight")).toBe(first);
+  });
+
+  it("a money operation still running (409 OPERATION_IN_PROGRESS) > the retry reuses the key, so the operation never runs twice", () => {
+    const first = requestKey("test:apply:running");
+    settleRequestKey(
+      "test:apply:running",
+      clientAnswer(
+        409,
+        envelope(
+          409,
+          "This change is still running. Refresh in a moment to see the result.",
+          { code: "OPERATION_IN_PROGRESS" },
+        ),
+      ),
+    );
+    expect(requestKey("test:apply:running")).toBe(first);
+  });
+
+  it("saved but not read back (409 REQUEST_ALREADY_SAVED) > the retry reuses the key, so it is never saved twice", () => {
+    const first = requestKey("test:brand-create:saved");
+    settleRequestKey(
+      "test:brand-create:saved",
+      clientAnswer(409, { code: "REQUEST_ALREADY_SAVED" }),
+    );
+    expect(requestKey("test:brand-create:saved")).toBe(first);
+  });
+
+  it("an earlier try with no answer, then a refusal made before writing > 'Not done this time', never 'Nothing was saved', and check first", () => {
+    const scope = "test:give:refused-after-timeout";
+    const refused = clientAnswer(
+      503,
+      envelope(503, "Giving rewards from a list is switched off.", {
+        code: "REWARD_BATCH_DISABLED",
+      }),
+    );
+    const first = requestKey(scope);
+    // A first try refused before writing: nothing was saved.
+    expect(describeError(refused, { scope }).title).toBe(
+      "Not done. Nothing was saved.",
+    );
+    settleRequestKey(scope, new EmptyAnswerError());
+    const c = describeError(refused, { scope });
+    expect(c.kind).toBe("noAnswer");
+    expect(c.title).toBe(
+      "Not done this time. An earlier try may have been saved.",
+    );
+    expect(c.detail).toBe(
+      "Giving rewards from a list is switched off. Check whether it was saved before you try again.",
+    );
+    expect(c.keepsRequestKey).toBe(true);
+    expect(JSON.stringify(c)).not.toMatch(/nothing was saved/i);
+    // The refusal keeps the key, and the earlier try is still unknown.
+    settleRequestKey(scope, refused);
+    expect(requestKey(scope)).toBe(first);
+    expect(describeError(refused, { scope }).title).toBe(
+      "Not done this time. An earlier try may have been saved.",
+    );
+    // Without the scope, or on a read, the words are the plain ones.
+    expect(describeError(refused).title).toBe("Not done. Nothing was saved.");
+    expect(describeError(refused, { scope, op: "read" }).title).toBe(
+      "Could not load. The server had a problem.",
+    );
+    // A success settles it: the next request starts clean.
+    settleRequestKey(scope);
+    requestKey(scope);
+    expect(describeError(refused, { scope }).title).toBe(
+      "Not done. Nothing was saved.",
+    );
+  });
+
+  it("a rate limit under a kept key > the earlier try is not taken to have saved: the server never acted on it", () => {
+    const scope = "test:give:rate-limited";
+    const refused = clientAnswer(
+      503,
+      envelope(503, "Giving rewards from a list is switched off.", {
+        code: "REWARD_BATCH_DISABLED",
+      }),
+    );
+    requestKey(scope);
+    settleRequestKey(scope, clientAnswer(429, envelope(429, "Slow down")));
+    expect(describeError(refused, { scope }).title).toBe(
+      "Not done. Nothing was saved.",
+    );
   });
 
   it("at most 200 scopes > the oldest is forgotten first, the newest kept", () => {

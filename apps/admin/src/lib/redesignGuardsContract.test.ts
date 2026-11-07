@@ -682,6 +682,18 @@ describe("check-redesign-guards: error words (#5710)", () => {
       "an error's message put into state",
       "RAW-ERROR-MESSAGE  ::  setNotice(err.message",
     ],
+    [
+      "friendlyStatusMessage with a status it may not name",
+      "GENERIC-ERROR-COPY  ::  friendlyStatusMessage(status)",
+    ],
+    [
+      "the kit's ErrorLine mounted only once there is an error, by a ternary",
+      "ERROR-LINE-MOUNTED  ::  ? <Line",
+    ],
+    [
+      "the kit's ErrorLine mounted only once there is an error, by &&",
+      "ERROR-LINE-MOUNTED  ::  && <Line",
+    ],
   ])("given %s > then it exits 1 and names it", (_label, expected) => {
     const result = runGateOnce(fixture("error-offenders.tsx"));
 
@@ -692,9 +704,10 @@ describe("check-redesign-guards: error words (#5710)", () => {
   it("given every offender > then each is one finding, the constant's import included, and it points at the kit", () => {
     const result = runGateOnce(fixture("error-offenders.tsx"));
 
-    // 5 generic (the import, a string, JSX text, the constant, a template)
-    // and 14 raw (3 axios phrases, 11 code shapes).
-    expect(result.stderr).toContain("19 finding(s) in 1 file(s)");
+    // 6 generic (the import, a string, JSX text, the constant, a template,
+    // a status fallback), 14 raw (3 axios phrases, 11 code shapes) and 2
+    // conditional mounts of the kit's ErrorLine.
+    expect(result.stderr).toContain("22 finding(s) in 1 file(s)");
     expect(result.stderr).toContain("errorCases.ts");
   });
 
@@ -726,6 +739,62 @@ describe("check-redesign-guards: error words (#5710)", () => {
       "src/redesign/x/model.tsx",
     );
     expect(scan.findings).toEqual([]);
+  });
+
+  it("given the kit's ErrorLine under any name, mounted by a condition > then error-line-mounted; kept mounted, or another ErrorLine > nothing (#5710 round 2)", () => {
+    const flagged = scanSource(
+      [
+        'import Inline, { type ErrorLineProps } from "../ui/ErrorLine";',
+        "const a = <>{failed || <Inline error={e} />}</>;",
+        "const b = <>{e ? (",
+        "  <Inline error={e} />",
+        ") : null}</>;",
+      ].join("\n"),
+      "src/redesign/x/Page.tsx",
+    );
+    expect(flagged.findings.map((f) => f.rule)).toEqual([
+      "error-line-mounted",
+      "error-line-mounted",
+    ]);
+    const quiet = scanSource(
+      [
+        'import Inline from "../ui/ErrorLine";',
+        'import { ErrorLine } from "../brands/parts";',
+        "const a = <Inline error={e} />;",
+        "const b = e ? <ErrorLine>{e}</ErrorLine> : null;",
+        "const c = e ? <InlineHint /> : null;",
+      ].join("\n"),
+      "src/redesign/x/Page.tsx",
+    );
+    expect(quiet.findings).toEqual([]);
+    const test = scanSource(
+      [
+        'import ErrorLine from "./ErrorLine";',
+        "render(<>{e ? <ErrorLine error={e} /> : null}</>);",
+      ].join("\n"),
+      "src/redesign/ui/x.test.tsx",
+    );
+    expect(test.findings).toEqual([]);
+  });
+
+  it("given friendlyStatusMessage > a status it names, or a comparison, is quiet; any other argument is the generic line (#5710 round 2)", () => {
+    const scan = scanSource(
+      [
+        "const a = friendlyStatusMessage(403);",
+        "const b = friendlyStatusMessage( 429 );",
+        "const c = words === friendlyStatusMessage(answer.status);",
+        "const d = words !== friendlyStatusMessage(status) ? words : null;",
+        "const e = friendlyStatusMessage(status);",
+        "const f = friendlyStatusMessage(500);",
+        "const g = friendlyStatusMessage();",
+      ].join("\n"),
+      "src/redesign/x/model.ts",
+    );
+    expect(scan.findings.map((f) => [f.rule, f.token])).toEqual([
+      ["generic-error-copy", "friendlyStatusMessage(status)"],
+      ["generic-error-copy", "friendlyStatusMessage(500)"],
+      ["generic-error-copy", "friendlyStatusMessage()"],
+    ]);
   });
 
   it("given the generic line only in a comment > then nothing", () => {

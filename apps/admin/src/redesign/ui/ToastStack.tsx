@@ -12,14 +12,24 @@ import { createPortal } from "react-dom";
 
 import { FrameIcon } from "../frame/frameIcons";
 import { IconButton } from "./Button";
-import { ErrorCaseView, type ErrorActions } from "./ErrorLine";
+import {
+  ErrorCaseView,
+  useWaitThenRetry,
+  type ErrorActions,
+} from "./ErrorLine";
 import { describeError, type ErrorCase, type ErrorOp } from "./errorCases";
 
 /**
  * One toast. `info` is a short message about a background event ("Export
  * ready"); `error` is a failure of one, read by the kit into its case
- * (`errorCases.ts`). The page keeps the list and gives each toast an id: the
- * same id again replaces that toast rather than stacking a copy.
+ * (`errorCases.ts`) under a subject that names what failed. The page keeps
+ * the list in state, changes it only with `pushToast`, and gives each toast an
+ * id: the same id again replaces that toast rather than stacking a copy.
+ *
+ * A toast object is one message: a new object is a new message, so its words
+ * are read again and its time or wait starts again. Keep the objects: a list
+ * built in render makes new ones on every render, so an info toast never
+ * closes and a wait never ends.
  */
 export type StackToast =
   | {
@@ -33,10 +43,19 @@ export type StackToast =
   | (ErrorActions & {
       id: string;
       tone: "error";
+      /**
+       * What failed, as a short noun phrase in sentence case: "Export of
+       * October payouts", "Brands list refresh". The admin did not just press
+       * it, so the page around it says nothing: without it, two failures read
+       * the same.
+       */
+      subject: string;
       /** What the background request failed with, as the client rejected it. */
       error: unknown;
       /** Default `write`. A background refresh is a `read`. */
       op?: ErrorOp;
+      /** The request key's scope, when the write sent one (`DescribeOptions.scope`). */
+      scope?: string;
     });
 
 /** The card's cap: at most 3 toasts on screen at once. */
@@ -48,8 +67,9 @@ const INFO_MS = 5000;
 /**
  * Room for at most 3: info toasts make it, the oldest first, the newest one
  * too when the other places are all errors. An error is never dropped: a
- * failure may still need a decision, and a wait still has its retry to run.
- * Errors beyond 3 wait in order behind the three on screen.
+ * failure may still need a decision, and a wait still has its retry to run
+ * (a held wait runs it off screen, `HeldWait`). Errors beyond 3 wait in order
+ * behind the three on screen.
  */
 function trimmed(list: readonly StackToast[]): StackToast[] {
   const out = [...list];
@@ -170,7 +190,7 @@ function InfoToast({
       <IconButton
         label="Close message"
         icon="close"
-        size={28}
+        size={36}
         onClick={onDismiss}
       />
     </div>
@@ -200,6 +220,13 @@ function ErrorToast({
         />
       ) : null}
       <span className="flex min-w-0 flex-1 flex-col gap-1">
+        {/* Drawn anew with the words on each round, so it is read with them. */}
+        <p
+          key={round}
+          className="text-ggc-caption text-ggc-ink-muted m-0 font-medium"
+        >
+          {toast.subject}
+        </p>
         <ErrorCaseView
           round={round}
           shown={shown}
@@ -211,11 +238,33 @@ function ErrorToast({
       <IconButton
         label="Close message"
         icon="close"
-        size={28}
+        size={36}
         onClick={onDismiss}
       />
     </div>
   );
+}
+
+/**
+ * A wait held behind the three on screen: nothing is drawn, but its retry
+ * still runs (the browser back online, or the rate limit's wait over), and it
+ * then closes, as it would on screen. A wait that gets a place first starts
+ * its countdown again there.
+ */
+function HeldWait({
+  toast,
+  shown,
+  onDone,
+}: {
+  toast: Extract<StackToast, { tone: "error" }>;
+  shown: ErrorCase;
+  onDone: () => void;
+}) {
+  useWaitThenRetry(shown, () => {
+    toast.onRetry?.();
+    onDone();
+  });
+  return null;
 }
 
 // Each toast object gets a number when first drawn: a toast replaced by a new
@@ -244,7 +293,7 @@ const casesOf = new WeakMap<object, ErrorCase>();
 function caseOf(toast: Extract<StackToast, { tone: "error" }>): ErrorCase {
   let shown = casesOf.get(toast);
   if (!shown) {
-    shown = describeError(toast.error, { op: toast.op });
+    shown = describeError(toast.error, { op: toast.op, scope: toast.scope });
     casesOf.set(toast, shown);
   }
   return shown;
@@ -265,8 +314,11 @@ function caseOf(toast: Extract<StackToast, { tone: "error" }>): ErrorCase {
  *   and closes the toast.
  * - At most 3 on screen (`pushToast`): info toasts make room, errors are never
  *   dropped, and errors beyond 3 wait behind the three with a line that says
- *   so. Above the phone dock on a phone, top right under the frame's top bar
- *   on a desktop. No motion, in either colour scheme.
+ *   so; a held wait still runs its retry, then closes. Above the phone dock
+ *   on a phone, top right under the frame's top bar on a desktop. No motion,
+ *   in either colour scheme.
+ * - An error toast names what failed (`subject`) above its case's words.
+ * - Keep the toast objects in state: a new object is a new message.
  * - Both regions are `aria-atomic="false"`, so a new toast is read alone, not
  *   with every toast already there.
  */
@@ -293,6 +345,20 @@ export default function ToastStack({
   const list = trimmed(toasts);
   const onScreen = list.slice(0, MAX_TOASTS);
   const waiting = list.length - onScreen.length;
+  const held: ReactNode[] = [];
+  for (const toast of list.slice(MAX_TOASTS)) {
+    if (toast.tone !== "error") continue;
+    const shown = caseOf(toast);
+    if (shown.needsDecision) continue;
+    held.push(
+      <HeldWait
+        key={toast.id}
+        toast={toast}
+        shown={shown}
+        onDone={() => dismissRef.current(toast.id)}
+      />,
+    );
+  }
   for (const toast of onScreen) {
     const round = drawNumber(toast);
     const close = () => dismissRef.current(toast.id);
@@ -335,6 +401,7 @@ export default function ToastStack({
       <div role="status" aria-atomic="false" className="flex flex-col gap-2">
         {calm}
       </div>
+      {held}
     </div>
   );
 
