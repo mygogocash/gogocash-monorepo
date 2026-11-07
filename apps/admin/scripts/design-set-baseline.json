@@ -6718,25 +6718,25 @@
       "file": "src/components/user/UsersTable.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 2
+      "count": 1
     },
     {
       "file": "src/components/user/UsersTable.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 12
+      "count": 4
     },
     {
       "file": "src/components/user/UsersTable.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 3
+      "count": 2
     },
     {
       "file": "src/components/user/UsersTable.tsx",
       "rule": "color",
       "token": "text-green-200",
-      "count": 2
+      "count": 1
     },
     {
       "file": "src/components/user/UsersTable.tsx",
@@ -6778,13 +6778,13 @@
       "file": "src/components/user/UsersTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 7
+      "count": 6
     },
     {
       "file": "src/components/user/UsersTable.tsx",
       "rule": "size",
       "token": "text-xs",
-      "count": 16
+      "count": 7
     },
     {
       "file": "src/components/wallet/CashbackApprovalNotice.tsx",
