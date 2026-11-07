@@ -196,8 +196,24 @@ the first 1.0.13 release build:
   - the EAS build ID, or the Depot run URL for a `--local` build.
 
   The build log's `[expo-sdk-alignment]` lines also prove the hooks ran.
+- On a preview build of the same commit on iOS and one on Android (the Android
+  build above can serve), run the `react-native-screens-4.30.1-device` check,
+  and delete the entry. `react-native-screens` moved 4.28.0 to 4.30.1 inside
+  1.0.13, beside the held `react-native-safe-area-context` 5.9.1 and
+  `react-native-reanimated` 4.7.0, a pairing outside the Expo matrix. On each
+  platform: cold start, switch to every tab, push and pop a stack screen, open
+  and dismiss a modal, and open a deep link and go back. Record these on #5161:
+  - the result per platform;
+  - the commit SHA and the resolved `react-native-screens` version;
+  - both EAS build IDs.
 - Build the first 1.0.13 release binaries from that proven commit, or from a
   descendant whose lockfile diff touches no native package.
+- Before the first staging OTA (`scripts/ota-update-staging.sh`) from a tree
+  with the 7 Nov alignment, run `eas build:list --runtime-version 1.0.13
+  --platform all` and retire from testers any 1.0.13 binary built from a commit
+  before the alignment: the preview profile uses the `staging` channel, and its
+  JS would run on the older native code. On 7 Nov 2026 that list was empty
+  (the newest build of any profile was 1.0.12).
 - On the first 1.0.13 iOS build, check the status-bar style on a device: React
   Native 0.88.1 moved status-bar ownership to the root view controller.
 

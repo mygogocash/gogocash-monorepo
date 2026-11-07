@@ -201,6 +201,52 @@ describe("Expo SDK alignment > apps/app/expo-sdk-alignment.json", () => {
     }
   });
 
+  it("proofs > given the device proofs that hold release builds > then they are the reviewed set, each naming the platforms it covers", () => {
+    // Deleting a proof unblocks release builds on both platforms, so it takes a
+    // reviewed change here too, made with the record on #5161. A move of native
+    // code inside a shipped runtime (react-native-screens 4.28.0 -> 4.30.1 in
+    // 1.0.13) needs its device check listed here, not only in a PR body.
+    const REVIEWED_PROOFS: Record<string, string[]> = {
+      "android-expo-modules-v2-runtime": ["Android"],
+      "react-native-screens-4.30.1-device": ["iOS", "Android"],
+    };
+    const proofs = alignment.proofsBeforeProductionBuild;
+    expect(Object.keys(proofs).sort()).toEqual(
+      Object.keys(REVIEWED_PROOFS).sort(),
+    );
+    for (const [name, platforms] of Object.entries(REVIEWED_PROOFS)) {
+      for (const platform of platforms) {
+        expect(proofs[name], `${name} must name ${platform}`).toContain(
+          platform,
+        );
+      }
+    }
+  });
+
+  it("proofs > given every open proof > then the store release checklist names it", () => {
+    // The checklist is what the founder follows before the first release build;
+    // a proof only the JSON knows about is found when the build is refused.
+    const checklist = fs.readFileSync(
+      path.join(repoRoot, "docs/store-release-checklist.md"),
+      "utf8",
+    );
+    const section =
+      /^## Native build preconditions[^\n]*\n([\s\S]*?)(?=^## )/m.exec(
+        checklist,
+      )?.[1] ?? "";
+    expect(
+      section,
+      "docs/store-release-checklist.md lost its Native build preconditions section",
+    ).not.toBe("");
+    const unnamed = Object.keys(alignment.proofsBeforeProductionBuild).filter(
+      (name) => !section.includes(`\`${name}\``),
+    );
+    expect(
+      unnamed,
+      "an open proof in expo-sdk-alignment.json has no step under Native build preconditions in docs/store-release-checklist.md",
+    ).toEqual([]);
+  });
+
   it("satisfiesMatrixRange > given each range shape > then it follows npm semver", () => {
     expect(satisfiesMatrixRange("58.0.29", "~58.0.29")).toBe(true);
     expect(satisfiesMatrixRange("58.0.30", "~58.0.29")).toBe(true);

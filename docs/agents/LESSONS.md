@@ -453,6 +453,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## app
 
+### 2026-11-07 — Deleting a pending entry that asks for a device check moves the check into `proofsBeforeProductionBuild`
+- Lesson: When an alignment change deletes an entry from `pendingBeforeProductionBuild` in `apps/app/expo-sdk-alignment.json` whose reason asks for a device check (as `react-native-screens` did: "device-check tabs and stacks"), add a `proofsBeforeProductionBuild` entry naming both platforms and a matching step under "Native build preconditions" in `docs/store-release-checklist.md` in the same change. The app suite pins the reviewed proof set and fails on a proof the checklist does not name.
+- Why: #5805 round 1 M-1: screens 4.28.0 -> 4.30.1 deleted its pending entry and the check lived only in the PR body, so once the Android-only smoke was recorded, the gate would have let the first iOS 1.0.13 store binary through with no device evidence for the navigation move, and OTA cannot fix native code.
+- Source: #5805 (card #5161, review round 1 M-1)
+
 ### 2026-11-06 — The iOS tracking status has three values in JS, not four
 - Lesson: Model the ATT answer as `granted`, `denied` or `undetermined`; expo-tracking-transparency reports iOS "restricted" as `denied`, so an analytics enum or a test that expects `restricted` describes a value the app never sees.
 - Why: The plan listed allow, deny, restricted and already decided; a `restricted` bucket would always read zero and hide restricted devices inside `denied` without saying so.
