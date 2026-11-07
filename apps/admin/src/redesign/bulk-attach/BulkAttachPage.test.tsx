@@ -51,6 +51,12 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import {
+  cardHeadings,
+  cardNamed,
+  stubPhoneWidth,
+  unstubPhoneWidth,
+} from "../ui/phoneWidthTestKit";
 import BulkAttachPage from "./BulkAttachPage";
 import {
   FIXTURE_ADDRESS_AND_LIVE_PREVIEW,
@@ -1493,5 +1499,35 @@ describe("BulkAttachPage: who may apply, and the server's words", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(FORBIDDEN)).toBeNull();
+  });
+});
+
+describe("Bulk attach: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each dry-run row is a card headed by the name in the file, with brand found, campaign, rate and what happens, and Create brand stays", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    chooseFile(FIXTURE_CSV);
+    await screen.findByRole("list", { name: "Dry run" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const headings = cardHeadings(container, "Dry run");
+    expect(headings).toHaveLength(7);
+    expect(headings).toContain("Zalora");
+    const zalora = cardNamed(container, "Dry run", "Zalora");
+    expect(within(zalora).getByText("No brand found")).toBeTruthy();
+    expect(within(zalora).getByText("None")).toBeTruthy();
+    expect(
+      within(zalora).getByRole("link", { name: "Create brand Zalora" }),
+    ).toHaveAttribute("href", "/brands/create-brand?name=Zalora");
+    expect(within(zalora).getByText("Impact campaign")).toBeTruthy();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    expect(screen.queryByRole("list", { name: "Dry run" })).toBeNull();
   });
 });

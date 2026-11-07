@@ -54,6 +54,12 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+import {
+  cardHeadings,
+  cardNamed,
+  stubPhoneWidth,
+  unstubPhoneWidth,
+} from "../ui/phoneWidthTestKit";
 import GivenRewards from "./GivenRewards";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -801,5 +807,54 @@ describe("GivenRewards: later payouts by status, and cancel (#4373 slice 2b)", (
     await waitFor(() =>
       expect(api.getRewardHistory.mock.calls.length).toBeGreaterThan(reads),
     );
+  });
+});
+
+describe("GivenRewards: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each reward is a card headed by its member and reference ID, with paid date, member, amount and reason, and Cancel only on the scheduled one, and no table", async () => {
+    stubPhoneWidth(390);
+    api.getRewardHistory.mockResolvedValue(listOf([ROW, PAYOUT]));
+    const { container } = renderList();
+    await screen.findByRole("list", { name: "Given rewards" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Given rewards")).toEqual([
+      "Reward to mina.k, conv_1",
+      `Reward to somchai.k, ${SCHEDULED_ID}`,
+    ]);
+    const given = cardNamed(
+      container,
+      "Given rewards",
+      "Reward to mina.k, conv_1",
+    );
+    expect(within(given).queryByRole("button", { name: /^Cancel/ })).toBeNull();
+    const scheduled = cardNamed(
+      container,
+      "Given rewards",
+      `Reward to somchai.k, ${SCHEDULED_ID}`,
+    );
+    expect(
+      within(scheduled).getByRole("button", {
+        name: "Cancel the payout to somchai.k",
+      }),
+    ).toBeTruthy();
+    expect(within(scheduled).getByText("Reason")).toBeTruthy();
+  });
+
+  it("at 390px > with nothing to cancel the card has no action and the list still draws", async () => {
+    stubPhoneWidth(390);
+    renderList();
+    const list = await screen.findByRole("list", { name: "Given rewards" });
+    expect(within(list).queryByRole("button", { name: /^Cancel/ })).toBeNull();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderList();
+    expect(
+      await screen.findByRole("table", { name: "Given rewards" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Given rewards" })).toBeNull();
   });
 });

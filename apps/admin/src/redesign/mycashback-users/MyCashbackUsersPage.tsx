@@ -14,7 +14,11 @@ import { formatPhoneDisplay } from "@/utils/helper";
 import PageHeader from "../PageHeader";
 import { EMPTY_VALUE } from "../format";
 import Button, { ButtonLink } from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import StateBlock from "../ui/StateBlock";
@@ -61,6 +65,19 @@ const CONTESTED_PATH = "/users/mycashback/contested";
  * Accounts from the old app have no country, so the server shows them to head
  * office only; any other admin is told why instead of an empty list.
  */
+/**
+ * Below 768px an account is a card (#5707 S12): headed by its name and its
+ * MyCashback ID, with its status beside the heading, the email, the phone and
+ * the balance under it, and View as its action. The Member column (name and ID
+ * with Copy) sits under More details.
+ */
+const ACCOUNT_STACKED: DataTableStacked<McbRow> = {
+  title: (row) => `MyCashback account of ${accountName(row)}, ${row._id}`,
+  status: "status",
+  facts: ["email", "phone", "balance"],
+  action: "action",
+};
+
 export default function MyCashbackUsersPage() {
   const searchParams = useSearchParams();
   const { countrySet = "all", apiRole, can } = usePermissions();
@@ -387,6 +404,7 @@ export default function MyCashbackUsersPage() {
         rows={rows}
         rowKey={(row) => row._id}
         selectedKey={opened?._id ?? null}
+        stacked={ACCOUNT_STACKED}
         pager={{
           page,
           pageSize,

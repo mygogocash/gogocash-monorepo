@@ -117,6 +117,11 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import {
+  cardHeadings,
+  stubPhoneWidth,
+  unstubPhoneWidth,
+} from "../ui/phoneWidthTestKit";
 import RefreshFromPartnerPage from "./RefreshFromPartnerPage";
 
 const REASON = "Involve fixed the October approvals (ticket IA-88213).";
@@ -2335,5 +2340,48 @@ describe("RefreshFromPartnerPage: review round 3 (#4207)", () => {
     expect(done.closest('[role="status"]')).toBe(status);
     await waitFor(() => expect(document.activeElement).toBe(status));
     expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe("RefreshFromPartnerPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > the changes are cards headed by the move, each with its conversions and commission, and no table", async () => {
+    stubPhoneWidth(390);
+    const user = userEvent.setup();
+    const { container } = renderPage();
+    await previewOctober(user);
+    await screen.findByRole("list", { name: "Changes" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Changes")).toEqual([
+      "Pending to Approved",
+      "Pending to Rejected",
+      "New to Pending",
+    ]);
+    const list = screen.getByRole("list", { name: "Changes" });
+    expect(within(list).getAllByText("Commission")).toHaveLength(3);
+    expect(within(list).getByText("14,880.40 THB")).toBeTruthy();
+  });
+
+  it("at 390px > each ID read again is a card headed by its conversion ID with its result, and no table", async () => {
+    stubPhoneWidth(390);
+    const user = userEvent.setup();
+    renderPage();
+    await readWithReason(user, await askToRead(user, "670041412 | 671101377"));
+    await within(idsBox().section).findByRole("list", { name: "Read again" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(idsBox().section, "Read again")).toEqual([
+      "Conversion 670041412",
+      "Conversion 671101377",
+    ]);
+  });
+
+  it("at 1280px > the changes are a table, not cards", async () => {
+    stubPhoneWidth(1280);
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    expect(await screen.findByRole("table", { name: "Changes" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Changes" })).toBeNull();
   });
 });

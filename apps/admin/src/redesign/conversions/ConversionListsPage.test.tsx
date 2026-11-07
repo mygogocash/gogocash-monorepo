@@ -116,6 +116,12 @@ vi.mock("./conversionListModel", async (importOriginal) => {
   };
 });
 
+import {
+  cardHeadings,
+  cardNamed,
+  stubPhoneWidth,
+  unstubPhoneWidth,
+} from "../ui/phoneWidthTestKit";
 import ConversionListsPage from "./ConversionListsPage";
 
 const MEMBER_A = "66f1c2a9e4b07d3a1c5e8f20";
@@ -1985,5 +1991,34 @@ describe("permissions", () => {
         all.length,
       );
     }
+  });
+});
+
+describe("Conversion lists: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each conversion is a card headed by its ID, with its status, shop, member, order and commission, and View, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Conversions" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Conversions")).toEqual([
+      "Conversion 600100",
+      "Conversion 600101",
+    ]);
+    const first = cardNamed(container, "Conversions", "Conversion 600100");
+    expect(
+      within(first).getByRole("button", { name: "View conversion 600100" }),
+    ).toBeTruthy();
+    expect(within(first).getByText("Commission")).toBeTruthy();
+    // When is not a card fact, so it sits under More details.
+    expect(within(first).getByText("More details")).toBeTruthy();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await table()).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Conversions" })).toBeNull();
   });
 });

@@ -22,7 +22,11 @@ import { canFetchForCountrySet } from "@/lib/rbac";
 import PageHeader from "../PageHeader";
 import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
@@ -94,6 +98,18 @@ const FRAMES: readonly {
     many: "withdrawals",
   },
 ];
+
+/**
+ * Below 768px a transaction is a card (#5707 S12): headed by what it is and
+ * its ID, with when, the member and the amount, its status beside the heading
+ * and View as its action.
+ */
+const TRANSACTION_STACKED: DataTableStacked<AdminV2TransactionRow> = {
+  title: (row) => `${transactionWhat(row)} ${row._id}`,
+  status: "status",
+  facts: ["when", "member", "amount"],
+  action: "action",
+};
 
 type FlagWrite = {
   row: AdminV2TransactionRow;
@@ -530,6 +546,7 @@ export default function TransactionsPage() {
         rows={rows}
         rowKey={(row) => row._id}
         selectedKey={opened?._id ?? null}
+        stacked={TRANSACTION_STACKED}
         pager={{
           page,
           pageSize,

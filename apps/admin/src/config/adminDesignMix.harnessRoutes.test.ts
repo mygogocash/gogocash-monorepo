@@ -309,4 +309,107 @@ describe("width harness routes", () => {
       expect(r.url).not.toMatch(/\[|\]/);
     }
   });
+
+  it("names, for every stacked entry, a list its page opts into stacked cards for", () => {
+    const stacked = WIDTH_HARNESS_ROUTES.filter((r) => r.stacked);
+    expect(stacked.length).toBeGreaterThanOrEqual(10);
+    const problems: string[] = [];
+    for (const r of stacked) {
+      const sources = r.pieces.flatMap((piece) =>
+        filesUnder(join(REDESIGN_ROOT, piece))
+          .filter((f) => /\.tsx?$/.test(f) && !isTest(f))
+          .map((f) => readFileSync(f, "utf8")),
+      );
+      if (!sources.some((src) => /\bstacked=\{/.test(src))) {
+        problems.push(`${r.url}: no page source passes stacked=`);
+      }
+      if (!sources.some((src) => src.includes(`"${r.stacked}"`))) {
+        problems.push(`${r.url}: no source names the list "${r.stacked}"`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+});
+
+/**
+ * #5707 S12, Money queues: every kit DataTable in these pages opts into the
+ * stacked cards below 768 px, except the two listed with their reason. A new
+ * table added to one of these pages without `stacked` fails here, so a queue
+ * cannot slip back to sideways scroll on a phone.
+ */
+const S12_MONEY_FOLDERS = [
+  "withdraw",
+  "held",
+  "missing",
+  "untagged",
+  "created-conversions",
+  "conversions",
+  "transactions",
+  "refresh",
+  "commission",
+  "rewards",
+  "give-points",
+  "referral-payouts",
+  "mycashback-users",
+  "bulk-attach",
+  "stuck-links",
+] as const;
+
+const NOT_STACKED: Record<string, string> = {
+  "give-points/GivePointsPage.tsx":
+    "The greyed list holds no rows (the API keeps no grant list, #4970), so there is no card to draw.",
+  "referral-payouts/BonusPanel.tsx":
+    "A three-column table inside the side panel, which S10 turns full-screen; not a queue.",
+};
+
+describe("S12 Money queues opt into stacked cards", () => {
+  const found: { file: string; tables: number; stacked: number }[] = [];
+  for (const folder of S12_MONEY_FOLDERS) {
+    for (const file of filesUnder(join(REDESIGN_ROOT, folder))) {
+      if (!file.endsWith(".tsx") || isTest(file)) continue;
+      const source = readFileSync(file, "utf8");
+      const tables = (source.match(/<DataTable\b/g) ?? []).length;
+      if (tables === 0) continue;
+      found.push({
+        file: relative(REDESIGN_ROOT, file).split(sep).join("/"),
+        tables,
+        stacked: (source.match(/\bstacked=\{/g) ?? []).length,
+      });
+    }
+  }
+
+  it("finds every table of the fifteen pages (the scan itself works)", () => {
+    expect(found.map((f) => f.file).sort()).toEqual(
+      [
+        "bulk-attach/BulkAttachPage.tsx",
+        "commission/CommissionPage.tsx",
+        "conversions/ConversionListsPage.tsx",
+        "created-conversions/CreatedConversionsPage.tsx",
+        "give-points/GivePointsPage.tsx",
+        "held/HeldConversionsPage.tsx",
+        "missing/MissingConversionsPage.tsx",
+        "mycashback-users/MyCashbackUsersPage.tsx",
+        "referral-payouts/BonusPanel.tsx",
+        "referral-payouts/ReferralPayoutsPage.tsx",
+        "refresh/RefreshByIds.tsx",
+        "refresh/RefreshPreview.tsx",
+        "rewards/GivenRewards.tsx",
+        "stuck-links/StuckLinksPage.tsx",
+        "transactions/TransactionsPage.tsx",
+        "untagged/UntaggedOrdersPage.tsx",
+        "withdraw/WithdrawPage.tsx",
+      ].sort(),
+    );
+  });
+
+  it("passes stacked to every table, except the two that say why not", () => {
+    const missing = found
+      .filter((f) => !(f.file in NOT_STACKED) && f.stacked !== f.tables)
+      .map((f) => `${f.file}: ${f.stacked} stacked for ${f.tables} tables`);
+    expect(missing).toEqual([]);
+    const stale = found
+      .filter((f) => f.file in NOT_STACKED && f.stacked > 0)
+      .map((f) => f.file);
+    expect(stale).toEqual([]);
+  });
 });

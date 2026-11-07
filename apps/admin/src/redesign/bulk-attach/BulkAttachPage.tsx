@@ -21,7 +21,11 @@ import { EMPTY_VALUE } from "../format";
 import { FrameIcon } from "../frame/frameIcons";
 import PageHeader from "../PageHeader";
 import Button, { ButtonLink } from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import { NumberedSteps, type NumberedStep } from "../ui/ProgressSteps";
@@ -565,6 +569,7 @@ function LinesTable({
         rowKey={(line) => String(line.rowIndex)}
         minWidth={880}
         density="list"
+        stacked={LINE_STACKED}
         pager={
           paged
             ? {
@@ -592,6 +597,17 @@ function LinesTable({
     </div>
   );
 }
+
+/**
+ * Below 768px a dry-run row is a card (#5707 S12): headed by the name in the
+ * file, with whether a brand was found, the campaign, the rate and what
+ * happens (Create brand stays in that cell). Nothing on a row is a button, so
+ * no card action.
+ */
+const LINE_STACKED: DataTableStacked<PreviewLine> = {
+  title: (line) => line.name,
+  facts: ["brand", "campaign", "rate", "what"],
+};
 
 const COLUMNS: DataTableColumn<PreviewLine>[] = [
   {

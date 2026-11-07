@@ -53,6 +53,12 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import {
+  cardHeadings,
+  cardNamed,
+  stubPhoneWidth,
+  unstubPhoneWidth,
+} from "../ui/phoneWidthTestKit";
 import StuckLinksPage from "./StuckLinksPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -242,5 +248,61 @@ describe("StuckLinksPage: permissions", () => {
     expect(
       await within(dialog).findByText(/permission to do that/i),
     ).toBeTruthy();
+  });
+});
+
+describe("StuckLinksPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each stuck link is a card headed by its ID, longest stuck first, with shop, member, whether it can be cleared, and Clear, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Stuck tracking links" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Stuck tracking links")).toEqual([
+      "Stuck link rsv_longest",
+      "Stuck link rsv_review",
+      "Stuck link rsv_clearable_short",
+      "Stuck link rsv_partner_answered",
+    ]);
+    const card = cardNamed(
+      container,
+      "Stuck tracking links",
+      "Stuck link rsv_longest",
+    );
+    expect(within(card).getByText("Stuck for 152 hours")).toBeTruthy();
+    expect(within(card).getByText("Can it be cleared")).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Clear" })).toBeEnabled();
+    const blocked = cardNamed(
+      container,
+      "Stuck tracking links",
+      "Stuck link rsv_review",
+    );
+    expect(
+      within(blocked).getByRole("button", { name: "Clear" }),
+    ).toBeDisabled();
+  });
+
+  it("at 390px > a viewer's cards carry no Clear button", async () => {
+    stubPhoneWidth(390);
+    perms.role = "viewer";
+    perms.denied.add("brands:manage");
+    renderPage();
+    const list = await screen.findByRole("list", {
+      name: "Stuck tracking links",
+    });
+    expect(within(list).queryByRole("button", { name: "Clear" })).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Stuck tracking links" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("list", { name: "Stuck tracking links" }),
+    ).toBeNull();
   });
 });

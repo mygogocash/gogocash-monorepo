@@ -39,6 +39,11 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { formatDateTimeLine } from "../format";
+import {
+  cardHeadings,
+  stubPhoneWidth,
+  unstubPhoneWidth,
+} from "../ui/phoneWidthTestKit";
 import HeldConversionsPage from "./HeldConversionsPage";
 import {
   BOARD_ROWS,
@@ -439,5 +444,37 @@ describe("Held conversions, page 17 (#4202)", () => {
         "Biggest payout first, in each currency. Payout held: 2,364.60 THB · 18.50 USD. Only the 500 oldest held conversions are listed; the reason counts and the payout held cover only those.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Held conversions: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each hold is a card headed by its conversion ID with its reason, payout and action, and no table", async () => {
+    stubPhoneWidth(390);
+    answer({ data: boardList });
+    const { container } = renderPage();
+    const list = await screen.findByRole("list", { name: "Held conversions" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const headings = cardHeadings(container, "Held conversions");
+    expect(headings).toHaveLength(BOARD_ROWS.length);
+    expect(headings[0]).toBe("Held conversion 90401");
+    const first = within(list).getAllByRole("listitem")[0];
+    expect(
+      within(first).getByRole("button", {
+        name: /^(Review|View) held conversion 90401$/,
+      }),
+    ).toBeInTheDocument();
+    expect(within(first).getByText("If released")).toBeInTheDocument();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    answer({ data: boardList });
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Held conversions" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Held conversions" })).toBeNull();
   });
 });

@@ -20,6 +20,11 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+import {
+  cardHeadings,
+  stubPhoneWidth,
+  unstubPhoneWidth,
+} from "../ui/phoneWidthTestKit";
 import CreatedConversionsPage from "./CreatedConversionsPage";
 
 const SAMPLE: ResponseConversion = {
@@ -182,5 +187,33 @@ describe("CreatedConversionsPage boards", () => {
     await waitFor(() =>
       expect(screen.getByText("Banana IT TH - CPS")).toBeTruthy(),
     );
+  });
+});
+
+describe("CreatedConversionsPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each conversion is a card headed by its ID, with its status, when, shop, member and amount, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Created conversions" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Created conversions")).toEqual([
+      "Created conversion 600100",
+      "Created conversion 600101",
+    ]);
+    expect(screen.getAllByText("Amount")).toHaveLength(2);
+    expect(screen.getAllByText("Member")).toHaveLength(2);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Created conversions" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("list", { name: "Created conversions" }),
+    ).toBeNull();
   });
 });

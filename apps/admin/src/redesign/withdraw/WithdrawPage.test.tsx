@@ -61,6 +61,12 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { formatDateTimeLine } from "../format";
+import {
+  cardHeadings,
+  cardNamed,
+  stubPhoneWidth,
+  unstubPhoneWidth,
+} from "../ui/phoneWidthTestKit";
 import WithdrawPage from "./WithdrawPage";
 import {
   approvedBank,
@@ -639,5 +645,41 @@ describe("WithdrawPage: the side panel", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByTestId("detail-panel-dock")).toBeNull();
+  });
+});
+
+describe("WithdrawPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each request is a card with its member, amount, pay-to, status and Review, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "All requests" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "All requests")).toEqual([
+      "Withdrawal request from somchai.p, w-pending",
+      "Withdrawal request from nicha.w, w-awaiting",
+      expect.stringMatching(/^Withdrawal request from .*, w-approved/),
+    ]);
+    const card = cardNamed(
+      container,
+      "All requests",
+      "Withdrawal request from somchai.p, w-pending",
+    );
+    expect(within(card).getByText("Kasikorn Bank")).toBeTruthy();
+    expect(
+      within(card).getByRole("button", {
+        name: "Review request from somchai.p",
+      }),
+    ).toBeTruthy();
+    // Market is not a card fact, so it sits under More details.
+    expect(within(card).getByText("More details")).toBeTruthy();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await screen.findByRole("table")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "All requests" })).toBeNull();
   });
 });

@@ -69,6 +69,12 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 
+import {
+  cardHeadings,
+  cardNamed,
+  stubPhoneWidth,
+  unstubPhoneWidth,
+} from "../ui/phoneWidthTestKit";
 import MyCashbackUsersPage from "./MyCashbackUsersPage";
 
 const SOMSAK: McbRow = {
@@ -1721,5 +1727,40 @@ describe("permissions", () => {
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Sort" })).toBeNull();
     expect(screen.queryByText("Newest first.")).toBeNull();
+  });
+});
+
+describe("MyCashback users: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each account is a card headed by its name and MyCashback ID, with email, phone, balance, status and View, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "MyCashback users" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const headings = cardHeadings(container, "MyCashback users");
+    expect(headings).toContain(
+      `MyCashback account of Somsak Thongdee, ${SOMSAK._id}`,
+    );
+    const card = cardNamed(
+      container,
+      "MyCashback users",
+      `MyCashback account of Somsak Thongdee, ${SOMSAK._id}`,
+    );
+    expect(
+      within(card).getByRole("button", {
+        name: "View MyCashback account of Somsak Thongdee",
+      }),
+    ).toBeTruthy();
+    for (const fact of ["Email", "Phone", "Balance"]) {
+      expect(within(card).getByText(fact)).toBeTruthy();
+    }
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await table()).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "MyCashback users" })).toBeNull();
   });
 });

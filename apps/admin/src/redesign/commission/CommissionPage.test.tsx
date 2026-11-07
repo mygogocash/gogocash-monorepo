@@ -58,6 +58,11 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import {
+  cardHeadings,
+  stubPhoneWidth,
+  unstubPhoneWidth,
+} from "../ui/phoneWidthTestKit";
 import CommissionPage from "./CommissionPage";
 
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
@@ -1518,5 +1523,31 @@ describe("CommissionPage > what members get follows Fee Structure (#5538)", () =
         "No partner rate is a plain percent. Check the partner terms by hand.",
       ),
     ).toBeTruthy();
+  });
+});
+
+describe("CommissionPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each partner network is a card headed by its name, with its connection, programs sent, live count and last sync, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    const list = await screen.findByRole("list", { name: "Partner networks" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const headings = cardHeadings(container, "Partner networks");
+    expect(headings).toContain("Involve Asia");
+    expect(headings).toHaveLength(2);
+    expect(within(list).getAllByText("Programs sent")).toHaveLength(2);
+    expect(within(list).getByText("Connected")).toBeTruthy();
+    expect(within(list).getByText("Keys missing")).toBeTruthy();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Partner networks" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Partner networks" })).toBeNull();
   });
 });

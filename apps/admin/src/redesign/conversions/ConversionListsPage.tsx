@@ -28,7 +28,11 @@ import type { ConversionQuery, ResponseConversion } from "@/types/api";
 import PageHeader from "../PageHeader";
 import { EMPTY_VALUE } from "../format";
 import Button, { ButtonLink } from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
@@ -118,6 +122,18 @@ function frameTypes(counts: AdminV2ConversionListCounts | null): SummaryType[] {
  * (#4361) read the server; Export (#4364) waits on it on a real API until its
  * gate is switched on.
  */
+/**
+ * Below 768px a conversion is a card (#5707 S12): headed by its ID, with the
+ * shop, the member, the order and the commission, its status beside the
+ * heading and View as its action. When sits under More details.
+ */
+const CONVERSION_STACKED: DataTableStacked<ConversionRow> = {
+  title: (row) => `Conversion ${row.conversion_id}`,
+  status: "status",
+  facts: ["shop", "member", "order", "commission"],
+  action: "action",
+};
+
 export default function ConversionListsPage() {
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -579,6 +595,7 @@ export default function ConversionListsPage() {
         rows={rows}
         rowKey={(row) => String(row.conversion_id)}
         selectedKey={shown ? String(shown.conversion_id) : null}
+        stacked={CONVERSION_STACKED}
         pager={{
           page,
           pageSize,

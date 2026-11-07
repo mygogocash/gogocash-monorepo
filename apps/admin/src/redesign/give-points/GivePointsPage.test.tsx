@@ -82,6 +82,7 @@ vi.mock("@/lib/api/adminV2MembersQuestApi", () => ({
 import { lookupMember } from "@/lib/api/adminV2SharedApi";
 
 import { formatDateTimeLine } from "../format";
+import { stubPhoneWidth, unstubPhoneWidth } from "../ui/phoneWidthTestKit";
 import GivePointsPage from "./GivePointsPage";
 
 const lookup = vi.mocked(lookupMember);
@@ -404,6 +405,24 @@ describe("GivePointsPage > board 1A, Give points", () => {
     expect(screen.getAllByText("Waiting on the server").length).toBeGreaterThan(
       0,
     );
+  });
+});
+
+describe("GivePointsPage > the greyed list below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > the greyed list keeps its header shape, with no sample card, because it holds no rows to stack", () => {
+    stubPhoneWidth(390);
+    render(<GivePointsPage />);
+    const waiting = screen
+      .getByText("Made")
+      .closest("[aria-hidden='true']") as HTMLElement;
+    expect(waiting).not.toBeNull();
+    expect(
+      within(waiting).queryAllByRole("listitem", { hidden: true }),
+    ).toHaveLength(0);
+    expect(within(waiting).getByText("Points name")).toBeTruthy();
+    expect(within(waiting).getByText("Given")).toBeTruthy();
   });
 });
 

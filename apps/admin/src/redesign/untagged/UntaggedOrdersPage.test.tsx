@@ -24,6 +24,11 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => api.permissions,
 }));
 
+import {
+  cardHeadings,
+  stubPhoneWidth,
+  unstubPhoneWidth,
+} from "../ui/phoneWidthTestKit";
 import UntaggedOrdersPage from "./UntaggedOrdersPage";
 
 const SAMPLE: UntaggedOrdersReport = {
@@ -221,5 +226,29 @@ describe("UntaggedOrdersPage boards", () => {
     ).toBeTruthy();
     expect(api.getUntaggedOrdersWeekly).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Week")).toBeNull();
+  });
+});
+
+describe("UntaggedOrdersPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each shop is a card headed by its shop and partner, with the count, the week-on-week change and the alert, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Shops" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Shops")).toEqual([
+      "Lazada Talent, Involve Asia",
+      "Shopee TH, Involve Asia",
+    ]);
+    expect(screen.getAllByText("Against the week before")).toHaveLength(2);
+    expect(screen.getAllByText("Untagged orders").length).toBeGreaterThan(0);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Shops" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Shops" })).toBeNull();
   });
 });

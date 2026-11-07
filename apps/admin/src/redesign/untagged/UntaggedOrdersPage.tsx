@@ -13,7 +13,11 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import PageHeader from "../PageHeader";
 import { formatDateTimeLine } from "../format";
 import Button from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
@@ -38,6 +42,16 @@ import {
  * 1E could not load. Read only. HQ only. "Open brand" stays greyed until
  * #4201 adds the brand page id on each row.
  */
+/**
+ * Below 768px a shop is a card (#5707 S12): headed by the shop and its
+ * partner, with the count, the change on the week before and the alert. The
+ * greyed Open brand button sits under More details.
+ */
+const SHOP_STACKED: DataTableStacked<UntaggedShopWeek> = {
+  title: (row) => `${row.shop || "Shop"}, ${row.network || "partner"}`,
+  facts: ["partner", "count", "against", "alert"],
+};
+
 export default function UntaggedOrdersPage() {
   const { isHq } = usePermissions();
   const query = useQuery({
@@ -236,6 +250,7 @@ export default function UntaggedOrdersPage() {
             rows={shopRows}
             rowKey={(row) => `${row.week}:${row.network}:${row.offerId}`}
             density="list"
+            stacked={SHOP_STACKED}
           />
         )}
       </>
