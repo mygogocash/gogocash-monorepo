@@ -4,6 +4,8 @@
  * from the NextAuth JWT cookie and never trusts a client Authorization header.
  */
 
+import { REQUEST_ID_HEADER, normalizeRequestId } from "@gogocash/contracts";
+
 import { normalizeAdminApiUrl } from "@/lib/adminApiMode";
 import {
   resolveAdminUpstream,
@@ -123,6 +125,11 @@ export function buildUpstreamUrl(
 /**
  * Strip hop-by-hop, edge-owned (cf-*), cookie, client Authorization, and
  * admin-forwarder headers. Only this server may set the forwarder pair.
+ *
+ * The correlation id (#5710 E2) goes up only as a UUID, lowercase; anything
+ * else is dropped and the API makes its own. The API's `x-request-id` comes
+ * back on the response with the other upstream headers
+ * (`privateBackendResponseHeaders`), so the id passes through both ways.
  */
 export function filterOutgoingRequestHeaders(incoming: Headers): Headers {
   const outgoing = new Headers();
@@ -134,6 +141,11 @@ export function filterOutgoingRequestHeaders(incoming: Headers): Headers {
     if (lower === "cookie") return;
     if (lower === ADMIN_FORWARDER_HEADER) return;
     if (lower === ADMIN_CLIENT_IP_HEADER) return;
+    if (lower === REQUEST_ID_HEADER) {
+      const id = normalizeRequestId(value);
+      if (id) outgoing.set(REQUEST_ID_HEADER, id);
+      return;
+    }
     outgoing.set(key, value);
   });
   return outgoing;

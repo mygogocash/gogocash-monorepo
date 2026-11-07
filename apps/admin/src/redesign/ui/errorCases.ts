@@ -1,3 +1,5 @@
+import { REQUEST_ID_HEADER, normalizeRequestId } from "@gogocash/contracts";
+
 import { isResourceNotFoundUnauthorized } from "@/lib/axios/sessionRedirect";
 import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
 
@@ -103,6 +105,12 @@ export type ErrorCase = {
   detail: string | null;
   /** For support, drawn under the words: "HTTP 409 · OFFER_CHANGED", "No answer · timed out". */
   code: string;
+  /**
+   * The API's correlation id for the failed request (`x-request-id`, #5710
+   * E2), drawn as "Ref: <id>" under the support code; null when no answer
+   * came or it carried no valid id.
+   */
+  requestId: string | null;
   /** Validation only: the server's name for the field to fix, when the page draws it. */
   field: string | null;
   /** Rate limited only: whole seconds to wait before the retry, 1 to 300. */
@@ -210,7 +218,12 @@ type HttpAnswer = {
   body: unknown;
   headers: unknown;
   /** `apiClient`'s Error: its message and field errors stand in for the body. */
-  thrown: { message?: unknown; errors?: unknown; code?: unknown } | null;
+  thrown: {
+    message?: unknown;
+    errors?: unknown;
+    code?: unknown;
+    requestId?: unknown;
+  } | null;
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -313,6 +326,21 @@ function headerValue(headers: unknown, name: string): string | null {
         )?.[1];
   if (typeof read === "number") return String(read);
   return typeof read === "string" ? read : null;
+}
+
+/**
+ * The API's correlation id for this answer (#5710 E2): its `x-request-id`
+ * header, or the `requestId` `apiClient` kept from it. Only a UUID is drawn
+ * (`normalizeRequestId`), so a header from an edge or a proxy can never put
+ * free text on the screen.
+ */
+function requestIdOf(answer: HttpAnswer | null): string | null {
+  if (!answer) return null;
+  return normalizeRequestId(
+    answer.thrown
+      ? answer.thrown.requestId
+      : headerValue(answer.headers, REQUEST_ID_HEADER),
+  );
 }
 
 function clampWait(seconds: number): number {
@@ -517,7 +545,7 @@ function finish(
     Partial<Pick<ErrorCase, "field" | "retryAfterSeconds">> & {
       offersTryAgain?: false;
     },
-): ErrorCase {
+): Omit<ErrorCase, "requestId"> {
   return {
     kind,
     field: null,
@@ -529,13 +557,28 @@ function finish(
   };
 }
 
-/** Read any failure into one of the nine cases, with its words (see the table above). */
+/**
+ * Read any failure into one of the nine cases, with its words (see the table
+ * above) and the API's correlation id, drawn as "Ref: <id>" under the support
+ * code.
+ */
 export function describeError(
   error: unknown,
   options: DescribeOptions = {},
 ): ErrorCase {
-  const op = options.op ?? "write";
   const answer = httpAnswer(error);
+  return {
+    ...caseOf(error, answer, options),
+    requestId: requestIdOf(answer),
+  };
+}
+
+function caseOf(
+  error: unknown,
+  answer: HttpAnswer | null,
+  options: DescribeOptions,
+): Omit<ErrorCase, "requestId"> {
+  const op = options.op ?? "write";
 
   if (!answer) {
     if (!isOnline(options.online)) {

@@ -36,7 +36,11 @@ import type {
   WithdrawMarket,
   AdminV2BrandProgramOrderRequest,
 } from "@gogocash/contracts";
-import { adminV2BrandProgramOrderPath } from "@gogocash/contracts";
+import {
+  REQUEST_ID_HEADER,
+  adminV2BrandProgramOrderPath,
+  normalizeRequestId,
+} from "@gogocash/contracts";
 import type { AdminGeoScope, AdminRegionRecord } from "@/lib/rbac/geoScope";
 import {
   LoginRequest,
@@ -999,6 +1003,16 @@ function decodeDashboardInsights(value: unknown): DashboardInsightsResponse {
   return value as unknown as DashboardInsightsResponse;
 }
 
+/** One response header by its lowercase name: axios's `AxiosHeaders` (`get`) or a plain object. */
+function responseHeader(headers: unknown, name: string): unknown {
+  if (typeof headers !== "object" || headers === null) return undefined;
+  const get = (headers as { get?: unknown }).get;
+  if (typeof get === "function") return get.call(headers, name);
+  return Object.entries(headers).find(
+    ([key]) => key.toLowerCase() === name,
+  )?.[1];
+}
+
 class ApiClient {
   private getRuntimeApiUrl(): string | undefined {
     const isBrowser = typeof window !== "undefined";
@@ -1203,11 +1217,17 @@ class ApiClient {
           ? rawMessage.filter((part) => typeof part === "string").join(", ") ||
             friendlyStatusMessage(error.response.status)
           : rawMessage || friendlyStatusMessage(error.response.status);
+        // #5710 E2: the API's correlation id, so the error kit can show
+        // "Ref: <id>" once the response's headers are gone.
+        const requestId = normalizeRequestId(
+          responseHeader(error.response.headers, REQUEST_ID_HEADER),
+        );
         throw Object.assign(new Error(message), {
           status: error.response.status,
           errors: data?.errors,
           ...(typeof data?.code === "string" ? { code: data.code } : {}),
           ...(typeof data?.reason === "string" ? { reason: data.reason } : {}),
+          ...(requestId ? { requestId } : {}),
         } satisfies Partial<ApiError>);
       }
 

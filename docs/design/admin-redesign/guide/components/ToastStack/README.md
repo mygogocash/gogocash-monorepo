@@ -25,7 +25,7 @@ Not for:
 - Info: about 5 seconds. It waits while the pointer or focus is inside it and resumes with the time left.
 - A failure that needs a decision (validation, refused, not found, conflict, a 5xx, no answer, session expired): until it is dismissed.
 - A wait the kit ends itself: a rate limit tries again when its countdown ends, offline tries again when the browser is back; then it closes. A wait held behind the three on screen still runs its retry off screen and then closes; one that gets a place first starts its countdown again there.
-- A button in a toast runs the page's handler, then closes the toast.
+- A button in a toast runs the page's handler, then closes the toast. The Ref row's copy button (below) is not an answer to the failure: copying keeps the toast.
 - The same id again keeps the box and its buttons (focus inside stays) and draws the words anew, so they are read again; its wait or its 5 seconds start again.
 
 ## Anatomy and sizes
@@ -33,6 +33,7 @@ Not for:
 - Phone: full width less 16px each side, 16px above the phone dock: `bottom-[calc(var(--admin-dock-height,0px)+1rem)]`, the height the frame publishes on the window's root below 768px (#5707). The stack is drawn at the body, so a variable set only on the frame's own box would not reach it. Desktop (`lg`): 420px wide, 80px from the top under the frame's top bar, 24px from the right; the dock is 0 there and the toasts stack from the top.
 - Each toast is the Toast card's box: `surface`, 1px `line`, `radius-xl`, `shadow-dialog`, padding 14px 10px 14px 16px, and a 36px Close message button (the kit's action and close size, checklist rule 8).
 - Info: the 20px `accent` tick. A wait: the 20px `notice-ink` clock. A failure: its subject in `caption` medium `ink-muted`, then its title in `body` bold `danger`, a refusal's in `ink-muted`.
+- An error toast whose answer carried the API's correlation id shows "Ref: <id>" under the support code, with a copy button, as ErrorLine does (#5710 E2).
 - No motion. Light and dark values both reach 4.5:1.
 
 ## Keyboard and screen readers

@@ -469,6 +469,96 @@ describe("ToastStack: how long a toast stays", () => {
   });
 });
 
+describe("ToastStack: Ref, the correlation id under the support code (#5710 E2)", () => {
+  const ID = "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c";
+  const writeText = vi.fn<(text: string) => Promise<void>>();
+
+  beforeEach(() => {
+    writeText.mockReset();
+    writeText.mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      onLine: true,
+      clipboard: { writeText },
+    });
+  });
+
+  it("an error toast whose answer carries x-request-id > 'Ref: <id>' under the code; copying copies the id and keeps the toast", async () => {
+    const onDismissed = vi.fn();
+    render(
+      <Page
+        initial={[
+          {
+            id: "e",
+            tone: "error",
+            subject: "Brands list refresh",
+            error: answer(
+              500,
+              { statusCode: 500, message: "Internal server error" },
+              { "x-request-id": ID },
+            ),
+            onRetry: () => {},
+          },
+        ]}
+        onDismissed={onDismissed}
+      />,
+    );
+    const toast = within(alerts());
+    const code = toast.getByText("HTTP 500");
+    const row = toast.getByText(`Ref: ${ID}`);
+    expect(
+      code.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(
+        toast.getByRole("button", { name: `Copy reference ${ID}` }),
+      );
+    });
+    expect(writeText).toHaveBeenCalledWith(ID);
+    // Unlike the case's buttons, copying is no answer to it: the toast stays.
+    expect(onDismissed).not.toHaveBeenCalled();
+    expect(toast.getByText(`Ref: ${ID}`)).toBeInTheDocument();
+  });
+
+  it("a wait toast > Ref under the code in the status region", () => {
+    render(
+      <ToastStack
+        toasts={[
+          {
+            id: "w",
+            tone: "error",
+            subject: "Offer sync",
+            error: answer(
+              429,
+              { statusCode: 429, message: "Slow down" },
+              { "retry-after": "5", "x-request-id": ID },
+            ),
+          },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(
+      within(
+        document.body.querySelector('[role="status"]') as HTMLElement,
+      ).getByText(`Ref: ${ID}`),
+    ).toBeInTheDocument();
+  });
+
+  it("an error toast with no id, or an info toast > no Ref", () => {
+    render(
+      <ToastStack
+        toasts={[
+          { id: "i", tone: "info", title: "Export ready" },
+          { id: "e", tone: "error", subject: "Offer sync", error: SERVER_500 },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(document.body.textContent).not.toContain("Ref:");
+  });
+});
+
 describe("ToastStack: an error toast names what failed (#5710 round 2)", () => {
   it("two background failures with the same answer > each names its own subject, first, so they read differently", () => {
     render(

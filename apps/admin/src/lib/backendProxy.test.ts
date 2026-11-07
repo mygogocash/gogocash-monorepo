@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createServer } from "node:http";
 
-import { ADMIN_AGENT_HEADER } from "@gogocash/contracts";
+import { ADMIN_AGENT_HEADER, REQUEST_ID_HEADER } from "@gogocash/contracts";
 
 import {
   MAX_PROXY_BODY_BYTES,
@@ -210,6 +210,38 @@ describe("filterOutgoingRequestHeaders", () => {
 
     expect(outgoing.get(ADMIN_AGENT_HEADER)).toBe("webmcp");
   });
+
+  it("given a UUID x-request-id > then forwards it to the API, lowercase (#5710 E2)", () => {
+    const incoming = new Headers({
+      "X-Request-Id": "3F2B8C1E-9D4A-4E6B-8A7C-1D2E3F4A5B6C",
+    });
+
+    const outgoing = filterOutgoingRequestHeaders(incoming);
+
+    expect(outgoing.get(REQUEST_ID_HEADER)).toBe(
+      "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c",
+    );
+  });
+
+  it.each([
+    ["free text", "hello-world"],
+    ["an email address", "somchai.jaidee@example.com"],
+    ["a forged log line", "x level=error msg=forged"],
+    [
+      "two ids joined",
+      "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c, 3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c",
+    ],
+  ])(
+    "given an x-request-id that is %s > then drops it, so the API makes its own (#5710 E2)",
+    (_label, value) => {
+      const outgoing = filterOutgoingRequestHeaders(
+        new Headers({ "X-Request-Id": value, Accept: "application/json" }),
+      );
+
+      expect(outgoing.get(REQUEST_ID_HEADER)).toBeNull();
+      expect(outgoing.get("Accept")).toBe("application/json");
+    },
+  );
 
   it("given Cloudflare edge headers on the inbound request > then strips them from the upstream request", () => {
     // When the admin domain is Cloudflare-proxied, the inbound request carries
@@ -920,6 +952,34 @@ describe("BFF response privacy", () => {
         "synthetic-upstream-request",
       );
       expect(fetchImpl.mock.calls[0][1].cache).toBe("no-store");
+    },
+  );
+
+  it.each([200, 403, 500, 502])(
+    "passes x-request-id both ways at status %i: the browser's id goes up, the API's comes back (#5710 E2)",
+    async (status) => {
+      const sent = "0a1b2c3d-4e5f-4a6b-9c8d-7e6f5a4b3c2d";
+      const answered = "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c";
+      const fetchImpl = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ message: "synthetic" }), {
+          status,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Request-Id": answered,
+          },
+        }),
+      );
+
+      const response = await proxyToBackend({
+        ...proxyArgs,
+        requestHeaders: new Headers({ "X-Request-Id": sent }),
+        fetchImpl,
+      });
+
+      const upstreamHeaders = fetchImpl.mock.calls[0][1].headers as Headers;
+      expect(upstreamHeaders.get(REQUEST_ID_HEADER)).toBe(sent);
+      expect(response.status).toBe(status);
+      expect(response.headers.get(REQUEST_ID_HEADER)).toBe(answered);
     },
   );
 

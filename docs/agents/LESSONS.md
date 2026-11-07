@@ -301,6 +301,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — One correlation id per request: reuse `x-request-id`, never log a caller's value raw
+- Lesson: The API already sets `x-request-id` on every response (`assignRequestId`, first middleware in main.ts). A log line that needs it reads `requestIdOf(req)` or `currentRequestId()` (`common/request-id.ts`); never add a second correlation middleware, and never log a caller-sent id without `normalizeRequestId` from `@gogocash/contracts` (UUID only). The context opened in that first middleware reaches the guards, the handler and the filter, a JSON body that arrives in parts included, so no second "re-enter after the body parser" middleware is needed (a mutant that removed one survived).
+- Why: A raw header value is free text a client controls: a line break or `level=error` in it forges log lines, and an email or phone number in it puts personal data in the logs. Two middlewares would also give one request two ids.
+- Source: #5710 (E2)
+
 ### 2026-11-07 — An agent's call budget lives in the API's shared rate-limit store, before the route's own limit
 - Lesson: A budget for a browser agent (or any client that can open several tabs) belongs in the API's rate-limit layer, keyed on the admin and the route, in the same store `RateLimitGuard` uses (Mongo across replicas), and runs after the sign-in and role guards but before the route's `RateLimitGuard`. Pin it with concurrent requests from several "tabs" and with two app instances sharing one store.
 - Why: The in-page WebMCP budget lived in one page load of one tab, so three tabs sent 60 calls to `/user` in a minute; and a refusal placed after the route limit would still spend the page's share of it.

@@ -13,6 +13,7 @@ import {
 import { SIGN_IN_PATH, signInHrefFor } from "@/lib/axios/sessionRedirect";
 
 import Button, { ButtonLink, buttonClasses } from "./Button";
+import { CopyButton } from "./IdCopy";
 import KeepFocus from "./KeepFocus";
 import Notice from "./Notice";
 import RefusalLine from "./RefusalLine";
@@ -197,6 +198,36 @@ function CaseWords({
 }
 
 /**
+ * "Ref: <id>" under the support code (#5710 E2): the API's correlation id for
+ * the failed request, which support finds on the server's log lines for it,
+ * and a copy button that copies exactly the id. Drawn only when the answer
+ * carried a valid id (`ErrorCase.requestId`). It sits outside a decision
+ * line's alert, so the alert reads the words and the code, not a button.
+ * Copying answers nothing about the failure: it never closes a toast. The id
+ * wraps anywhere, so a phone never scrolls sideways.
+ */
+function RefLine({
+  shown,
+  place,
+}: {
+  shown: ErrorCase;
+  place: "line" | "toast";
+}) {
+  const id = shown.requestId;
+  if (!id) return null;
+  return (
+    <div className="flex min-w-0 items-center gap-0.5">
+      <p
+        className={`${lookOf(shown, place).code} min-w-0 [overflow-wrap:anywhere]`}
+      >
+        {`Ref: ${id}`}
+      </p>
+      <CopyButton value={id} label={`Copy reference ${id}`} size={24} />
+    </div>
+  );
+}
+
+/**
  * The buttons a case offers. `after` runs after each press (a toast closes
  * itself), so the page's handler stays the page's.
  */
@@ -341,6 +372,7 @@ export function ErrorCaseView({
   return (
     <>
       <CaseWait key={round} {...props} />
+      <RefLine shown={props.shown} place={props.place} />
       <CaseActions
         shown={props.shown}
         actions={props.actions}
@@ -445,19 +477,23 @@ function DecisionLine({
         <p className="text-ggc-caption text-ggc-ink-faint font-ggc-mono m-0">
           {shown.code}
         </p>
+        <RefLine shown={shown} place="line" />
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <div
-        role="alert"
-        tabIndex={-1}
-        ref={messageRef as Ref<HTMLDivElement>}
-        className={`flex flex-col gap-0.5 ${FOCUS_RING}`}
-      >
-        <CaseWords shown={shown} left={null} canRetry={false} place="line" />
+      <div className="flex flex-col gap-0.5">
+        <div
+          role="alert"
+          tabIndex={-1}
+          ref={messageRef as Ref<HTMLDivElement>}
+          className={`flex flex-col gap-0.5 ${FOCUS_RING}`}
+        >
+          <CaseWords shown={shown} left={null} canRetry={false} place="line" />
+        </div>
+        <RefLine shown={shown} place="line" />
       </div>
       <CaseActions shown={shown} actions={actions} />
     </div>

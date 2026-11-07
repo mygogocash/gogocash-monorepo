@@ -11,6 +11,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
@@ -975,5 +976,133 @@ describe("ErrorLine: focus never falls to the body when the line goes (#5710 rou
     });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(document.activeElement).toBe(heading);
+  });
+});
+
+describe("ErrorLine: Ref, the correlation id under the support code (#5710 E2)", () => {
+  const ID = "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c";
+  const writeText = vi.fn<(text: string) => Promise<void>>();
+
+  beforeEach(() => {
+    writeText.mockReset();
+    writeText.mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      onLine: true,
+      clipboard: { writeText },
+    });
+  });
+
+  /** The line's own "Ref: <id>" row, and its place after the support code. */
+  function refRow(code: string) {
+    const row = screen.getByText(`Ref: ${ID}`);
+    const codeLine = screen.getByText(code);
+    expect(
+      codeLine.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    return row;
+  }
+
+  it("a failure with x-request-id > 'Ref: <id>' under the code, and its copy button copies exactly the id", async () => {
+    render(
+      <ErrorLine
+        error={answer(500, envelope(500, "Internal server error"), {
+          "x-request-id": ID,
+        })}
+        onRetry={() => {}}
+      />,
+    );
+    refRow("HTTP 500");
+    const copy = screen.getByRole("button", { name: `Copy reference ${ID}` });
+    await act(async () => {
+      fireEvent.click(copy);
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(ID);
+    expect(screen.getByText("Copied")).toBeInTheDocument();
+    // Copying is not an answer to the failure: the line and Try again stay.
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  it("the alert reads the words and the code, not the copy button", () => {
+    render(
+      <ErrorLine
+        error={answer(409, envelope(409, "Changed"), { "x-request-id": ID })}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("HTTP 409");
+    expect(
+      within(alert).queryByRole("button", { name: `Copy reference ${ID}` }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: `Copy reference ${ID}` }),
+    ).toBeInTheDocument();
+  });
+
+  it("a refusal > Ref under the code, and the copy button is its only button: still no Try again", () => {
+    render(
+      <ErrorLine
+        error={answer(403, envelope(403, "Only Super Admins can pay out."), {
+          "X-Request-Id": ID,
+        })}
+        onRetry={() => {}}
+      />,
+    );
+    refRow("HTTP 403");
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName(`Copy reference ${ID}`);
+  });
+
+  it("a wait (429) > Ref under the code inside the wait line", () => {
+    holdFocus();
+    render(
+      <ErrorLine
+        error={answer(
+          429,
+          envelope(429, "Slow down", { code: "RATE_LIMITED" }),
+          {
+            "retry-after": "3",
+            "x-request-id": ID,
+          },
+        )}
+        onRetry={() => {}}
+      />,
+    );
+    // The line's own status region; the copy button's "Copied" status sits inside it.
+    const [status] = screen.getAllByRole("status");
+    expect(within(status).getByText(`Ref: ${ID}`)).toBeInTheDocument();
+    refRow("HTTP 429 · RATE_LIMITED");
+  });
+
+  it("the id wraps anywhere on a phone, so the line never scrolls sideways", () => {
+    render(
+      <ErrorLine
+        error={answer(500, envelope(500, "x"), { "x-request-id": ID })}
+      />,
+    );
+    const row = screen.getByText(`Ref: ${ID}`);
+    expect(row.className).toContain("[overflow-wrap:anywhere]");
+    expect(row.className).toContain("font-ggc-mono");
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ["no x-request-id", {}],
+    ["an x-request-id that is not a UUID", { "x-request-id": "a@b.co" }],
+  ])("an answer with %s > no Ref and no copy button", (_label, headers) => {
+    const { container } = render(
+      <ErrorLine error={answer(500, envelope(500, "x"), headers)} />,
+    );
+    expect(container.textContent).not.toContain("Ref:");
+    expect(screen.queryByRole("button", { name: /Copy reference/ })).toBeNull();
+  });
+
+  it("no answer at all > no Ref", () => {
+    const { container } = render(<ErrorLine error={new EmptyAnswerError()} />);
+    expect(container.textContent).not.toContain("Ref:");
   });
 });
