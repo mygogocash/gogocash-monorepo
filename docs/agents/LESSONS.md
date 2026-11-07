@@ -24,6 +24,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — A redesign page header shows its board's icon, else its menu line's
+- Lesson: When a redesign page has no board of its own, give its PageHeader the icon of its menu line in `frameNav.ts`; when its board draws a header tile, use that board's icon. `iconSweep.guard.test.ts` reads every PageHeader and fails a mismatch.
+- Why: 17 page headers picked their own icon (Products drew a shop front, Sponsors a trophy, Pop-up status a bell), so the menu and the page it opened showed two pictures for one meaning.
+- Source: #5739
+
+### 2026-11-07 — A source sweep must list what it cannot read, never skip it
+- Lesson: When a parser sweep checks a rule across files, push every element it cannot resolve (a dynamic title, an unknown name) to a list and assert that list is empty or equals a named allowlist. Back a claim about a board ("the board draws X") with a test that reads the board file.
+- Why: `iconSweep.guard.test.ts` skipped headers with dynamic titles, so 2 of the PR's 19 header fixes could be reverted with every test green, and a comment said a board drew `chart` when it drew a variant.
+- Source: #5739 (PR #5744 review round 1)
+
 ### 2026-11-07 — Two page lists drift: derive the second one, and pin an e2e mock gap in CI
 - Lesson: A test that walks every admin redesign page takes its URLs and mock gaps from `WIDTH_HARNESS_ROUTES` (`e2e/width-harness/routes.ts`), as the agent-contract sweep does (`redesign/testing/builtPages.ts`); a vitest pin checks each declared `mockGaps` read still answers 404 from `handleMockApiRequest`, and a gap excuses only that 404.
 - Why: The sweep's own list and the harness's differed on 3 ids within a day, and the sweep's mock fixes left 4 harness gaps stale; the harness runs outside CI, so only its manual run would have failed, 32 times.
@@ -38,6 +48,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Before a browser check measures a page on the mock admin, assert the HTTP status, that the browser stayed on that path, and the page's `h1`. Also fail on any `/api/mock/*` response of 400 or more that the route does not declare (`page.on("response")`), as `apps/admin/e2e/width-harness/width-harness.spec.ts` does.
 - Why: The first width harness passed a 404 typo URL and seven pages that drew "Mock endpoint not found" where their data should be. Searching the page text for that message found 7 pages. The response listener found 11, because a read made by a side panel, or one whose error is never shown, does not print the message.
 - Source: card #5705 (S8), review round 1 of PR #5741
+
+### 2026-11-07 — A responsive mode swap keeps focus only on nodes that keep their slot
+- Lesson: When a component draws two layouts from JS (cards below 768px, a table above), render one root with the same child slots in both branches (`{cards ? <ul/> : <Table/>}{cards && inside ? <Pager/> : null}{below ? <Pager/> : null}`) so a shared part such as the pager keeps its node, and record a focus spot (row, column, control index, or pager control) for every part that changes parent. Test each focusable part across the line in both directions, asserting the same element or the same named control, never only "not body".
+- Why: Two early returns put the pager below at child 2 in one branch and child 1 in the other, so React remounted it and a focused Next dropped to `<body>` on a phone rotation; the focus tests covered only rows, and a cell with Approve and Reject restored to the first control.
+- Source: card #5707 (S11 stacked cards, review round 2 M1 and L1)
+
+### 2026-11-07 — Join conditional class names; never glue them onto a template literal
+- Lesson: Build a class list with a condition as `[base, cond ? "a b" : null].filter(Boolean).join(" ")`, not `` `base py-3${cond ? "" : "a b"}` ``, and pin the element's class tokens as an exact set (`className.split(/\s+/)`), not with `toContain` on the string.
+- Why: A missing leading space turned the kit DataTable's inside pager into `py-3border-ggc-line border-t`, so every Withdraw, Members and Subscription pager lost its padding and line colour at every width, while a `toContain("border-t")` test stayed green.
+- Source: card #5707 (S11 stacked cards, review round 1 M1)
 
 ### 2026-11-07 — `vi.mock` does not reach concurrent `import()` calls from one module: mock a statically imported door
 - Lesson: When code loads a module on demand (`await import("@/lib/mockApiCore")`) and several calls fire together, Vitest 4 hands every call after the first the unmocked file (it tracks the mock on one shared call stack per importer; its own source says it "will not work if user does Promise.all(import(), import())"). Route such loads through one small module that callers import statically (`answerMockApiInProcess` in `lib/inProcessMockApi.ts`), mock that module, and pin with a source scan that nothing else loads the target. A page-render sweep also records every mock answer and fails on a refusal or error, so a page is never judged on its error block.
@@ -395,6 +415,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-06 — A new member refusal on a reward writer needs its row code and its key-refusal code
+- Lesson: When a reward credit gains a refusal (a coded 403 from `commitWalletAdjustment` or the single give), also map its code in `notGivenCodeOf` (list rows and later payouts), in `recordRefusedRow`, and in `rewardKeyRefusalCode`, with the contract codes (`ADMIN_V2_REWARD_NOT_GIVEN_CODES`, `..._SCHEDULE_NOT_GIVEN_CODES`, `..._KEY_REFUSAL_CODES`) and the admin's words in the same PR.
+- Why: An unmapped refusal reads as a commit of unknown result, so a list row answers `failed` (send the same key again, forever) and the single give's refused key is never recorded, so a money approver can never release it.
+- Source: #5376
+
 ### 2026-11-07 — A refusal that comes from a read, not from the row, lives in the stored preview
 - Lesson: When Release depends on something the server read at preview time (the held click proof) and not on a field of the row, put the refusal in the stored preview's summary and make the decide refuse what its preview did not offer (`previewedReleaseRefusal`). Run that read on every preview: never let a client flag such as `include_review` decide whether the gate runs.
 - Why: The decide cannot rebuild a failed read from the row, so without the stored refusal it releases on proof nobody saw; and a gate that runs only when the client asks for the facts is skipped by any caller that leaves the flag out (the classic Held panel).
@@ -578,6 +603,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.
 - Why: `jest.spyOn` on a method that is already a spy returns that spy, so earlier calls count. The real-Mongo release spec read "2 calls" for a release that made none, and only failed because the count was exact.
 - Source: card #5185 (conversion-table Release)
+
+### 2026-11-07 — happy-dom's matchMedia never reports a window that narrows from a desktop
+- Lesson: To test a component that follows `window.matchMedia(...)` across a resize, stub `matchMedia` with a strict fake that keeps its own width, answers only the query the component uses and notifies listeners whose answer changed (`DataTable.stacked.test.tsx`), instead of `window.happyDOM.setViewport`.
+- Why: happy-dom 21's `MediaQueryList` starts each change listener from "no match" whatever the width, so a listener added while wide never hears the window narrow; desktop-to-phone tests fail on code that works in every browser, and phone-to-desktop tests pass by accident.
+- Source: card #5707 (S11, the DataTable's stacked cards)
 
 ### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
 - Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.

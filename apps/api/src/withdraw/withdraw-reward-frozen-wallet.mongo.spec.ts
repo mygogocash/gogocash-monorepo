@@ -29,7 +29,8 @@ import { WithdrawService } from './withdraw.service';
  * #3504 S0 on a REAL replica set: real transactions, the real member lock and
  * the real unique indexes. A freeze or a closing that races Create Reward never
  * ends with a credit after it, on the conversion path (switch off) and on the
- * reward record path (switch on). #5124 left this as a follow-up.
+ * reward record path (switch on). #5124 left this as a follow-up. #5376: nor
+ * does a disable (the account can no longer sign in).
  *
  * Skipped unless QA_LOCAL_MONGO_URI is a loopback replica set URI, for example
  * mongodb://127.0.0.1:27027/?replicaSet=rs0&directConnection=true. Runs in its
@@ -53,7 +54,7 @@ type HookedQuery = {
 };
 
 describeLocalMongo(
-  'Create Reward against a racing freeze or closing (real replica set, #3504 S0)',
+  'Create Reward against a racing freeze, closing or disable (real replica set, #3504 S0, #5376)',
   () => {
     jest.setTimeout(60_000);
     const database = `reward_frozen_race_${process.pid}_${Date.now()}`;
@@ -428,6 +429,124 @@ describeLocalMongo(
         conversions: 0,
         adjustments: 0,
         granted: 0,
+      });
+    });
+
+    // #5376 (founder, 3 Nov 2026): every admin credit refuses a disabled
+    // account. A disable that races the grant has one of two outcomes: the
+    // credit commits before it, or the grant is refused and writes nothing.
+    const DISABLED_REFUSAL = {
+      code: 'MEMBER_ACCOUNT_DISABLED',
+      message:
+        "This member's account is disabled, so they cannot sign in. Nothing was credited.",
+    };
+
+    it.each(['0', '1'])(
+      'a disable that lands after the member lookup (switch %s) > 403 MEMBER_ACCOUNT_DISABLED, nothing written, and the key recorded as account_disabled',
+      async (flag) => {
+        process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = flag;
+        const userId = await member();
+        afterLookup(() => setOutside(userId, { disabled: true }));
+        const key = `disable-lookup-${flag}`;
+
+        const refusal = await refusalOf(
+          service.createConversionReward(grant(userId), key, ACTOR),
+        );
+
+        expect(refusal.getStatus()).toBe(403);
+        expect(refusal.getResponse()).toEqual(DISABLED_REFUSAL);
+        expect(await written(userId)).toEqual({
+          conversions: 0,
+          adjustments: 0,
+          granted: 0,
+        });
+        // #5484: the real schema takes the new refusal code, so a money
+        // approver can release the key later.
+        expect(
+          await connection
+            .collection('reward_key_refusals')
+            .findOne({ idempotency_key: key }),
+        ).toMatchObject({ user_id: userId, code: 'account_disabled' });
+      },
+    );
+
+    it('switch off: a disable that commits inside the grant transaction, before the member lock > 403 MEMBER_ACCOUNT_DISABLED, nothing written', async () => {
+      const userId = await member();
+      atFirstSessionAdjustmentRead(async () => {
+        await setOutside(userId, { disabled: true });
+      });
+
+      const refusal = await refusalOf(
+        service.createConversionReward(
+          grant(userId),
+          'disable-in-tx-off',
+          ACTOR,
+        ),
+      );
+
+      expect(refusal.getResponse()).toEqual(DISABLED_REFUSAL);
+      expect(await written(userId)).toEqual({
+        conversions: 0,
+        adjustments: 0,
+        granted: 0,
+      });
+    });
+
+    it('switch on: a disable sent while the grant holds the member lock > waits for the grant, so the credit commits before the disable, never after', async () => {
+      process.env[REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV] = '1';
+      const userId = await member();
+      let disabling: Promise<unknown> | undefined;
+      let disabledWhileLocked = true;
+      atFirstSessionAdjustmentRead(async () => {
+        const started = setOutside(userId, { disabled: true });
+        disabling = started;
+        disabledWhileLocked = await Promise.race([
+          started.then(() => true),
+          new Promise<boolean>((resolve) =>
+            setTimeout(() => resolve(false), 500),
+          ),
+        ]);
+      });
+
+      const granted = (await service.createConversionReward(
+        grant(userId),
+        'disable-in-tx-on',
+        ACTOR,
+      )) as Record<string, unknown>;
+      await disabling;
+
+      expect(disabledWhileLocked).toBe(false);
+      expect(granted).toMatchObject({ record: 'wallet_adjustment' });
+      expect(await written(userId)).toEqual({
+        conversions: 0,
+        adjustments: 1,
+        granted: 1,
+      });
+      expect(
+        await connection.collection('users').findOne({ _id: userId }),
+      ).toMatchObject({ disabled: true });
+
+      // Never a credit after it: the next grant is refused and writes
+      // nothing, while the paid key still replays its one record.
+      jest.restoreAllMocks();
+      const refusal = await refusalOf(
+        service.createConversionReward(
+          grant(userId),
+          'disable-after-on',
+          ACTOR,
+        ),
+      );
+      expect(refusal.getResponse()).toEqual(DISABLED_REFUSAL);
+      const replayed = (await service.createConversionReward(
+        grant(userId),
+        'disable-in-tx-on',
+        ACTOR,
+      )) as Record<string, unknown>;
+      expect(String(replayed._id)).toBe(String(granted._id));
+      expect(await written(userId)).toEqual({
+        conversions: 0,
+        adjustments: 1,
+        granted: 1,
       });
     });
 

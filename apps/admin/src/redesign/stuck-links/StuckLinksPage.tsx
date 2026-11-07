@@ -224,7 +224,7 @@ export default function StuckLinksPage() {
     <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
       <PageHeader
         title="Stuck tracking links"
-        icon="link"
+        icon="clock"
         tile="warning"
         subtitle="Free members who cannot open a shop because making their tracking link got stuck, without ever giving anyone a second link."
         actions={

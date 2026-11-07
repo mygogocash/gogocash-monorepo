@@ -179,7 +179,7 @@ function MissingConversionsPage() {
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
         title="Missing conversions"
-        icon="search"
+        icon="searchMinus"
         tile="warning"
         subtitle="Members' claims for purchases that never tracked. Send each one to the partner. The member is paid only after the partner pays GoGoCash for the order."
       />

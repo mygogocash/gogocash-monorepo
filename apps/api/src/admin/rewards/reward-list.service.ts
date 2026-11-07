@@ -48,10 +48,13 @@ import {
 } from '../scope/admin-geo-scope';
 import {
   MEMBER_ACCOUNT_CLOSED,
+  MEMBER_ACCOUNT_DISABLED,
   MEMBER_WALLET_FROZEN,
   closedAccountCreditRefusal,
+  disabledAccountCreditRefusal,
   frozenWalletCreditRefusal,
   isAccountClosed,
+  isAccountDisabled,
   isWalletFrozen,
 } from '../wallets/frozen-wallet-refusal';
 import { WalletAdjustment } from '../wallets/schemas/wallet-adjustment.schema';
@@ -130,6 +133,9 @@ export function notGivenCodeOf(
       ? (body as { code?: unknown }).code
       : undefined;
   if (code === MEMBER_ACCOUNT_CLOSED) return 'account_closed';
+  // #5376: without this the writer's disabled refusal would read as an
+  // unknown commit and answer `failed`, which asks for the same key again.
+  if (code === MEMBER_ACCOUNT_DISABLED) return 'account_disabled';
   if (code === MEMBER_WALLET_FROZEN) return 'wallet_frozen';
   if (code === KEY_HELD_BY_CONVERSION) return 'key_conflict';
   // #5484: a key a money approver released names that release, and a key
@@ -312,9 +318,10 @@ export class RewardListService {
 
   /**
    * #5484: after a row's own transaction ended, records a row refused for a
-   * reason that is final for its key (closed, frozen, missing member) so a
-   * money approver can later release the key. Never a key_conflict or a
-   * failed row, and never throws: the row's answer is unchanged.
+   * reason that is final for its key (closed, disabled, frozen, missing
+   * member) so a money approver can later release the key. Never a
+   * key_conflict or a failed row, and never throws: the row's answer is
+   * unchanged.
    */
   private async recordRefusedRow(
     result: AdminV2RewardRowResult,
@@ -324,6 +331,7 @@ export class RewardListService {
     if (
       result.outcome !== 'not_given' ||
       (code !== 'account_closed' &&
+        code !== 'account_disabled' &&
         code !== 'wallet_frozen' &&
         code !== 'member_not_found')
     ) {
@@ -483,6 +491,8 @@ export class RewardListService {
           idempotencyKey: plan.key,
           adjustmentId: recordId,
           refuseClosedAccount: true,
+          // #5376: a disabled account is the row's account_disabled.
+          refuseDisabledAccount: true,
           beforeWrite: async (session) => {
             // S2a review INFO-1: a later payout another list kept under this
             // key for another effect since the plan read is key_conflict, as
@@ -573,9 +583,9 @@ export class RewardListService {
    * #3504 S2: keeps a later payout in its own transaction, as the reward
    * record writer orders its checks: the member lock, the key read again
    * under it, then #5124's member checks on the locked row (closed, then
-   * frozen), then the payout and its `reward.scheduled` row. No reward
-   * record, no balance change: ScheduledRewardPayoutService pays it at its
-   * time.
+   * disabled (#5376), then frozen), then the payout and its
+   * `reward.scheduled` row. No reward record, no balance change:
+   * ScheduledRewardPayoutService pays it at its time.
    */
   private async scheduleRow(
     plan: NewRowPlan,
@@ -726,8 +736,10 @@ export class RewardListService {
       memberId,
       session,
     );
-    // #5124's order on the locked row: closed, then frozen.
+    // #5124's order on the locked row: closed, then disabled (#5376:
+    // anonymizing also sets `disabled`), then frozen.
     if (isAccountClosed(member)) throw closedAccountCreditRefusal();
+    if (isAccountDisabled(member)) throw disabledAccountCreditRefusal();
     if (isWalletFrozen(member)) throw frozenWalletCreditRefusal();
     const { effect } = plan;
     await this.scheduledRewardModel.create(

@@ -174,7 +174,7 @@ export default function AlertRoutingPage() {
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
       <PageHeader
         title="Alert routing"
-        icon="bell"
+        icon="bellAlert"
         subtitle="Which team alerts go out by email, and which admins get a copy. Changes are made on the server."
       />
       {body}
