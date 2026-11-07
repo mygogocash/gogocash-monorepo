@@ -22,6 +22,10 @@ export const SECURITY_BIN = "/usr/bin/security";
 export const REQUIRED_ROLE = "viewer";
 /** gh accepts at most 50 attachments per comment. */
 export const MAX_SHOTS = 50;
+export const MIN_WIDTH = 320;
+export const MAX_WIDTH = 2560;
+export const DEFAULT_WIDTH = 1280;
+export const MOBILE_WIDTH = 390;
 export const MANIFEST_SCHEMA = "gogocash.env-manifest/1";
 /** The API hosts a preview admin build may call. Anything else is refused before sign-in. */
 const PREVIEW_API_HOSTS = new Set(["api-preview.gogocash.co", "api-staging.gogocash.co"]);
@@ -151,7 +155,7 @@ export function makeAdminApi(api, base, accessHeaders = null) {
   };
 }
 
-/** Preview data is real: open side panels and the member header are masked whole. Mock data is fake. */
+/** Preview data is real: open side panels, the member header, stacked card headings and a member page's breadcrumb and back link are masked whole. Mock data is fake. */
 export function maskPanelsFor(base) {
   return base?.kind !== "local";
 }
@@ -443,13 +447,18 @@ const USAGE = `Usage: node .claude/skills/gogocash-preview-check/scripts/preview
 
 Capture (signs in, takes masked screenshots, writes a run folder, never posts):
   --page <route> [--page <route> ...] [--states "<name>=<kind>:<arg>;..."]
-  [--card <n>] [--base <url>] [--mobile] [--out <dir>] [--keychain-service <name>]
+  [--card <n>] [--base <url>] [--mobile] [--widths <list>] [--dark] [--out <dir>]
+  [--keychain-service <name>]
 
   --page        admin route, repeatable or comma-separated (/conversion,/quest/rank-prizes)
   --states      named views, ";" between them: query:<k=v>, click:<tab or link>, row:<n>
   --card        the card number, used in the folder name and the printed post command
   --base        admin origin (default ${DEFAULT_BASE}); production is refused
-  --mobile      also capture at 390 wide
+  --mobile      also capture at 390 wide (an alias for adding 390 to the widths)
+  --widths      comma-separated widths to capture, each ${MIN_WIDTH} to ${MAX_WIDTH} (390,768,1024,1280);
+                replaces the default 1280, so list 1280 to keep it
+  --dark        capture every page, state and width again with the dark theme
+                (the admin's own saved choice, set in the browser only; no request is sent)
   --out         run folder (default .verify-evidence/preview-check/<stamp>)
   --keychain-service  required for a local base, and only there: a service ending in ${LOCALTEST_SUFFIX}
 
@@ -498,6 +507,8 @@ export function parseCli(argv) {
         card: { type: "string" },
         base: { type: "string" },
         mobile: { type: "boolean" },
+        widths: { type: "string", multiple: true },
+        dark: { type: "boolean" },
         verdict: { type: "string" },
         note: { type: "string" },
         out: { type: "string" },
@@ -519,7 +530,7 @@ export function parseCli(argv) {
   }
 
   if (v.post !== undefined) {
-    for (const flag of ["page", "states", "base", "mobile", "out", "keychain-service"]) {
+    for (const flag of ["page", "states", "base", "mobile", "widths", "dark", "out", "keychain-service"]) {
       if (v[flag] !== undefined) throw new UsageError(`--post takes only --card, --verdict and --note, not --${flag}.`);
     }
     const card = parseCard(v.card);
@@ -562,9 +573,10 @@ export function parseCli(argv) {
     throw new RefusalError(`REFUSED: --keychain-service is for a local admin only.`);
   }
 
-  const viewports = [{ width: 1280, height: 800 }];
-  if (v.mobile) viewports.push({ width: 390, height: 844 });
-  const shotCount = pages.length * (1 + states.length) * viewports.length;
+  const widths = parseWidths(v.widths, v.mobile === true);
+  const viewports = widths.map(viewportFor);
+  const themes = v.dark ? ["light", "dark"] : ["light"];
+  const shotCount = pages.length * (1 + states.length) * viewports.length * themes.length;
   if (shotCount > MAX_SHOTS) {
     throw new UsageError(
       `${shotCount} screenshots is more than one comment can carry (${MAX_SHOTS}); split the run.`,
@@ -581,7 +593,54 @@ export function parseCli(argv) {
     out: v.out ?? null,
     keychainService,
     viewports,
+    themes,
   };
+}
+
+/** Phone widths get a phone-shaped window; the page is captured full height either way. */
+export function viewportFor(width) {
+  return { width, height: width < 768 ? 844 : 800 };
+}
+
+/**
+ * The browser context of one width and theme. The color scheme is the second
+ * theme signal: with no saved choice, the admin's theme script follows it.
+ * No storage state: Chrome holds no cookie.
+ */
+export function contextOptions(viewport, theme) {
+  return {
+    viewport,
+    deviceScaleFactor: 1,
+    serviceWorkers: "block",
+    colorScheme: theme === "dark" ? "dark" : "light",
+  };
+}
+
+/**
+ * The widths a capture runs at, in the order given, with no repeats.
+ * --widths replaces the default 1280. --mobile adds 390 (the old behavior with
+ * no --widths is 1280 then 390). Each width is a whole number from 320 to 2560.
+ */
+export function parseWidths(raw, mobile) {
+  let widths;
+  if (raw === undefined) {
+    widths = [DEFAULT_WIDTH];
+  } else {
+    const parts = raw.flatMap((r) => String(r).split(",")).map((p) => p.trim());
+    if (parts.length === 0 || parts.some((p) => p === "")) {
+      throw new UsageError("--widths is a comma-separated list of widths, such as 390,768,1024,1280.");
+    }
+    widths = parts.map((p) => {
+      if (!/^[0-9]{1,5}$/.test(p)) throw new UsageError(`--widths: "${p.slice(0, 20)}" is not a whole number.`);
+      const n = Number(p);
+      if (n < MIN_WIDTH || n > MAX_WIDTH) {
+        throw new UsageError(`--widths: ${n} is outside ${MIN_WIDTH} to ${MAX_WIDTH}.`);
+      }
+      return n;
+    });
+  }
+  if (mobile) widths.push(MOBILE_WIDTH);
+  return [...new Set(widths)];
 }
 
 export function isEmail(value) {
@@ -645,10 +704,12 @@ export function routeSlug(route) {
   return slug || "home";
 }
 
-export function shotFileName(index, route, stateName, width) {
+/** NN-route[--state]-width.png for light, NN-route[--state]-width-dark.png for dark. */
+export function shotFileName(index, route, stateName, width, theme = "light") {
   const n = String(index).padStart(2, "0");
   const state = stateName && stateName !== "default" ? `--${stateName.toLowerCase()}` : "";
-  return `${n}-${routeSlug(route)}${state}-${width}.png`;
+  const suffix = theme === "dark" ? "-dark" : "";
+  return `${n}-${routeSlug(route)}${state}-${width}${suffix}.png`;
 }
 
 /** The URL a capture opens: the route, plus the query of a query: state. */
@@ -675,6 +736,13 @@ export function captureProblems(result) {
     problems.push(`${result.failedCalls.length} failed call(s)`);
   }
   if (result.stateError) problems.push(`state not reached: ${result.stateError}`);
+  // drawnTheme is what the page drew; a report from before this check has none.
+  const asked = result.theme === "dark" ? "dark" : "light";
+  if (result.drawnTheme === "dark" || result.drawnTheme === "light") {
+    if (result.drawnTheme !== asked) problems.push(`asked for ${asked}, page drew ${result.drawnTheme}`);
+  } else if (result.drawnTheme !== undefined && asked === "dark") {
+    problems.push("asked for dark, the page's theme could not be read");
+  }
   if (result.maskFailed || !(Number(result.masked) >= 0) || !result.file) {
     problems.push("personal-data mask failed: no screenshot taken");
   }
@@ -709,7 +777,7 @@ export function postDecision({ blockedProduction = [], blockedWrites = [], block
 
 export const REPORT_TOOL = "gogocash-preview-check";
 export const REPORT_SCHEMA = 3;
-const SHOT_FILE = /^\d{2}-[a-z0-9-]{1,80}-\d{3,4}\.png$/;
+const SHOT_FILE = /^\d{2}-[a-z0-9-]{1,80}-\d{3,4}(?:-dark)?\.png$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 
 /**
@@ -810,12 +878,12 @@ export function buildComment({
     lines.push(`**Note:** ${cell(note)}`);
     lines.push("");
   }
-  lines.push("| # | Page | State | Width | Landed | Kit | Console errors | Failed calls | Flags |");
-  lines.push("|---|---|---|---|---|---|---|---|---|");
+  lines.push("| # | Page | State | Width | Theme | Landed | Kit | Console errors | Failed calls | Flags |");
+  lines.push("|---|---|---|---|---|---|---|---|---|---|");
   results.forEach((r, i) => {
     const problems = captureProblems(r);
     lines.push(
-      `| ${i + 1} | ${cell(r.route)} | ${cell(r.state)} | ${r.width} | ${cell(r.landedPath)} ${r.status ?? "-"} | ${r.redesignKit ? "yes" : "no"} | ${r.consoleErrors.length} | ${r.failedCalls.length} | ${problems.length ? cell(problems.join("; ")) : "none"} |`,
+      `| ${i + 1} | ${cell(r.route)} | ${cell(r.state)} | ${r.width} | ${r.theme === "dark" ? "dark" : "light"} | ${cell(r.landedPath)} ${r.status ?? "-"} | ${r.redesignKit ? "yes" : "no"} | ${r.consoleErrors.length} | ${r.failedCalls.length} | ${problems.length ? cell(problems.join("; ")) : "none"} |`,
     );
   });
   lines.push("");
@@ -835,11 +903,11 @@ export function buildComment({
   }
   lines.push("");
   results.forEach((r, i) => {
-    lines.push(`#### ${i + 1}. ${cell(r.route)} · ${cell(r.state)} · ${r.width}px`);
+    lines.push(`#### ${i + 1}. ${cell(r.route)} · ${cell(r.state)} · ${r.width}px · ${r.theme === "dark" ? "dark" : "light"}`);
     lines.push("");
     lines.push(
       r.file
-        ? `![${cell(r.route)} ${cell(r.state)} ${r.width}px](./${r.file})`
+        ? `![${cell(r.route)} ${cell(r.state)} ${r.width}px ${r.theme === "dark" ? "dark" : "light"}](./${r.file})`
         : "No screenshot: the personal-data mask failed.",
     );
     lines.push("");
