@@ -435,6 +435,113 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
     }
   });
 
+  it("rows > the value span takes the free width (flex-1) and Copy comes right after it, 28px like the spacer, in a flex row with a 12px gap (#5797 review r2, L1)", () => {
+    renderHub({ ...ready, withdrawals: [pending] });
+    const ddOf = (card: string, label: string) =>
+      within(cardOf(card))
+        .getByText(label)
+        .closest("div")
+        ?.querySelector("dd") as HTMLElement;
+    const rowLayout = (dd: HTMLElement, where: string) => {
+      const classes = classesOf(dd);
+      expect(classes, where).toEqual(expect.arrayContaining(["flex", "gap-3"]));
+      expect(classes, where).not.toContain("flex-col");
+      const value = dd.firstElementChild;
+      expect(value?.tagName, where).toBe("SPAN");
+      expect(classesOf(value), where).toContain("flex-1");
+      return value as HTMLElement;
+    };
+    // Copy rows in both cards that copy: the value, then Copy, then Copy's
+    // status line, and nothing else.
+    for (const [card, label] of [
+      ["Profile details", "Email"],
+      ["Profile details", "User ID"],
+      ["Referrals", "Invite link"],
+    ] as const) {
+      const where = `${card} / ${label}`;
+      const dd = ddOf(card, label);
+      const value = rowLayout(dd, where);
+      const copy = value.nextElementSibling;
+      expect(copy?.tagName, where).toBe("BUTTON");
+      expect(copy?.getAttribute("aria-label"), where).toMatch(/^Copy/);
+      expect(classesOf(copy), where).toEqual(
+        expect.arrayContaining(["h-7", "w-7"]),
+      );
+      expect(copy?.nextElementSibling?.getAttribute("role"), where).toBe(
+        "status",
+      );
+      expect(dd.children.length, where).toBe(3);
+    }
+    // A row with no copy in a card that copies: the value, then the spacer,
+    // the same 28px as Copy.
+    for (const [card, label] of [
+      ["Profile details", "MyCashback"],
+      ["Referrals", "Friends joined"],
+    ] as const) {
+      const where = `${card} / ${label}`;
+      const dd = ddOf(card, label);
+      const value = rowLayout(dd, where);
+      const spacer = value.nextElementSibling;
+      expect(spacer?.getAttribute("aria-hidden"), where).toBe("true");
+      expect(classesOf(spacer), where).toEqual(
+        expect.arrayContaining(["h-7", "w-7"]),
+      );
+      expect(dd.children.length, where).toBe(2);
+    }
+  });
+
+  it("rows > every value, aside and sub line wraps anywhere, so a 39-character IPv6 sign-in address or a long buyer ID stays inside its card (#5797 review r2, M1)", () => {
+    const v6 = "2405:9800:b520:1a2b:3c4d:5e6f:7a8b:9c0d";
+    const v6Unverified = "2001:fb1:12a:3456:789a:bcde:f012:3456";
+    expect(v6).toHaveLength(39);
+    const signIn = {
+      at: new Date(2026, 9, 28, 12, 5).toISOString(),
+      action: "sign_in" as const,
+      authMethod: "line" as const,
+      platform: null,
+      appVersion: null,
+    };
+    const buyer = "MCB-BUYER-0001234567890123456789";
+    renderHub({
+      ...ready,
+      user: { ...ready.user, hasLinkedMyCashback: true, buyerId: buyer },
+      withdrawals: [pending],
+      signIns: {
+        state: "ready",
+        rows: [
+          { ...signIn, ip: v6, ipTrusted: true },
+          { ...signIn, ip: v6Unverified, ipTrusted: false },
+        ],
+      },
+    });
+    const login = cardOf("Login and tracking history");
+    for (const ip of [v6, v6Unverified]) {
+      expect(classesOf(within(login).getByText(ip)), ip).toContain(
+        "[overflow-wrap:anywhere]",
+      );
+    }
+    expect(
+      classesOf(within(cardOf("Profile details")).getByText(buyer)),
+    ).toContain("[overflow-wrap:anywhere]");
+    // Every text leaf in a row's value cell wraps, in every card: the value,
+    // the aside and the sub line (pills and Copy's status line aside).
+    const leaves = Array.from(
+      document.querySelectorAll("dl > div > dd span"),
+    ).filter(
+      (span) =>
+        span.children.length === 0 &&
+        (span.textContent ?? "").trim() !== "" &&
+        span.getAttribute("role") !== "status" &&
+        !classesOf(span).includes("rounded-ggc-pill"),
+    );
+    expect(leaves.length).toBeGreaterThan(10);
+    for (const span of leaves) {
+      expect(classesOf(span), span.textContent ?? "").toContain(
+        "[overflow-wrap:anywhere]",
+      );
+    }
+  });
+
   it("activity > a dated timeline with a dot per event and the line between them", () => {
     renderHub();
     const card = cardOf("Activity");
@@ -448,6 +555,64 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
         .getByRole("link", { name: "View all Activity" })
         .getAttribute("href"),
     ).toContain("section=activity");
+  });
+
+  it("activity > an event's title and its detail line wrap anywhere, so a long offer name or reason stays inside the card (#5797 review r2, M1)", () => {
+    const detail =
+      "https://shopee.co.th/product/1234567890/9876543210?ref=gogocash";
+    renderHub({
+      ...ready,
+      activity: {
+        state: "ready",
+        events: [
+          ...(ready.activity?.state === "ready" ? ready.activity.events : []),
+          {
+            id: "e3",
+            type: "cashback_approved",
+            title: "Cashback approved",
+            amount: 12,
+            currency: "THB",
+            status: "approved",
+            related_type: "conversion",
+            related_id: "c3",
+            detail,
+            occurred_at: new Date(2026, 9, 8, 12, 0).toISOString(),
+          },
+        ],
+      },
+    });
+    const card = cardOf("Activity");
+    const items = within(card).getAllByRole("listitem");
+    expect(items.length).toBe(3);
+    for (const item of items) {
+      const text = item.lastElementChild as HTMLElement;
+      const [title, sub] = Array.from(text.children);
+      expect(classesOf(title), item.textContent ?? "").toContain(
+        "[overflow-wrap:anywhere]",
+      );
+      expect(classesOf(sub), item.textContent ?? "").toContain(
+        "[overflow-wrap:anywhere]",
+      );
+    }
+    expect(within(card).getByText(detail)).toBeTruthy();
+  });
+
+  it("header > the name and the username and email line wrap anywhere, so a long email stays inside the header at 320 (#5797 review r2, M1 sibling)", () => {
+    renderHub({
+      ...ready,
+      user: {
+        username: "somchai.jaidee.official.account",
+        email: "somchai.jaidee.official.account.2026@example-company.co.th",
+      },
+    });
+    const name = screen.getByRole("heading", { level: 1 });
+    expect(name.textContent).toBe("somchai.jaidee.official.account");
+    expect(classesOf(name)).toContain("[overflow-wrap:anywhere]");
+    const subtitle = screen.getByText(
+      "somchai.jaidee.official.account · somchai.jaidee.official.account.2026@example-company.co.th",
+    );
+    expect(subtitle.tagName).toBe("P");
+    expect(classesOf(subtitle)).toContain("[overflow-wrap:anywhere]");
   });
 
   it("login and tracking > the brands the member opened, the partner on the right", () => {

@@ -124,9 +124,11 @@ function Rows({
                     {row.value}
                   </span>
                   {row.pill ? <MemberPillView pill={row.pill} /> : null}
+                  {/* #5797 review r2, M1: the aside wraps like the value, or
+                      an IPv6 sign-in IP runs past the card's border. */}
                   {row.aside ? (
                     <span
-                      className={`text-ggc-caption text-ggc-ink-faint ml-auto ${
+                      className={`text-ggc-caption text-ggc-ink-faint ml-auto [overflow-wrap:anywhere] ${
                         row.asideMono ? "font-ggc-mono" : ""
                       }`}
                     >
@@ -552,7 +554,7 @@ export default function MemberHub({
           </span>
           <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold">
+              <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold [overflow-wrap:anywhere]">
                 {model.heading}
               </h1>
               {sample ? (
@@ -562,7 +564,7 @@ export default function MemberHub({
               ) : null}
             </div>
             {model.subtitle ? (
-              <p className="text-ggc-body text-ggc-ink-muted m-0">
+              <p className="text-ggc-body text-ggc-ink-muted m-0 [overflow-wrap:anywhere]">
                 {model.subtitle}
               </p>
             ) : null}
