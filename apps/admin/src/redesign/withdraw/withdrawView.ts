@@ -61,6 +61,26 @@ export function parseWithdrawFilters(params: URLSearchParams): WithdrawFilters {
   };
 }
 
+/**
+ * The filters a view uses: Status on the overview only, Payout method on
+ * every view but Transferred (its tabs are the method), Market everywhere.
+ * A hand-typed `?view=pending&status=pending` filters nothing (#5812 review L3).
+ */
+export function viewFilters(
+  view: WithdrawView,
+  filters: WithdrawFilters,
+): WithdrawFilters {
+  return {
+    ...(view.view === "overview" && filters.status
+      ? { status: filters.status }
+      : {}),
+    ...(view.view !== "transferred" && filters.method
+      ? { method: filters.method }
+      : {}),
+    ...(filters.market ? { market: filters.market } : {}),
+  };
+}
+
 /** The address for a view and its filters; a filter a view does not use is dropped. */
 export function withdrawHref(
   view: WithdrawView,
@@ -71,13 +91,10 @@ export function withdrawHref(
     params.set("view", view.view);
     params.set("tab", view.tab);
   }
-  if (view.view === "overview" && filters.status) {
-    params.set("status", filters.status);
-  }
-  if (view.view !== "transferred" && filters.method) {
-    params.set("method", filters.method);
-  }
-  if (filters.market) params.set("market", filters.market);
+  const kept = viewFilters(view, filters);
+  if (kept.status) params.set("status", kept.status);
+  if (kept.method) params.set("method", kept.method);
+  if (kept.market) params.set("market", kept.market);
   const query = params.toString();
   return query ? `/withdraw?${query}` : "/withdraw";
 }

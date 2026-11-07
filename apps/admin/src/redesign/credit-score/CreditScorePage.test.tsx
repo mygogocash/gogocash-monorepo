@@ -72,6 +72,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { chooseShow, pagerNav } from "@/redesign/testing/pagerControls";
 import { stackedCard } from "@/redesign/testing/stackedCard";
 
 import CreditScorePage from "./CreditScorePage";
@@ -860,6 +861,16 @@ describe("Credit score (#4211)", () => {
     for (const [query] of h.getCreditScorePage.mock.calls) {
       expect(query).not.toHaveProperty("maxScore");
     }
+  });
+
+  it("Show on page 1 reads page 1 again at the size picked (#5707)", async () => {
+    renderPage();
+    await membersTable();
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
+    chooseShow(pagerNav("Members by score pages"), 10);
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 10 }),
+    );
   });
 
   it("1E Loading: grey blocks for the frames, the set-up and the list", async () => {

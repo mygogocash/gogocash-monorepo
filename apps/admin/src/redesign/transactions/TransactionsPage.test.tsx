@@ -168,7 +168,7 @@ function answer(
 ): AdminV2TransactionsResponse {
   return {
     data: rows,
-    meta: { total, page: 1, limit: 10, totalPages: Math.ceil(total / 10) },
+    meta: { total, page: 1, limit: 25, totalPages: Math.ceil(total / 25) },
   };
 }
 
@@ -569,10 +569,21 @@ describe("1A Transactions", () => {
     expect(within(cleared).queryByText(/Flagged/)).toBeNull();
   });
 
-  it("reads page 1, 10 rows, with no filter", async () => {
+  it("reads page 1, 25 rows, with no filter", async () => {
     renderPage();
     await table();
-    expect(lastListQuery()).toEqual({ page: 1, limit: 10 });
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
+  });
+
+  it("Show on page 1, where the list opens, reads page 1 again at the size picked (#5707)", async () => {
+    renderPage();
+    await table();
+    fireEvent.change(screen.getByRole("combobox", { name: /^Show/ }), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 10 }),
+    );
   });
 
   it("marks the row open in the side panel, and no other", async () => {
@@ -761,9 +772,9 @@ describe("the pager", () => {
       "the page size",
       () =>
         fireEvent.change(screen.getByRole("combobox", { name: /^Show/ }), {
-          target: { value: "25" },
+          target: { value: "50" },
         }),
-      { limit: 25 },
+      { limit: 50 },
     ],
   ] as const)(
     "given page 2 > when %s changes > then it reads page 1",
@@ -777,12 +788,12 @@ describe("the pager", () => {
   );
 
   it("given a re-read leaves the page past the end > then it steps back to the last page", async () => {
-    // Pages 1 and 2 hold 25 matches; by page 3 the list has shrunk to 5.
+    // Pages 1 to 3 hold 60 matches; by page 3 the list has shrunk to 5.
     api.getTransactionList.mockImplementation(
       async (query: AdminV2TransactionsQuery) =>
         query.limit === 1
           ? answer([], COUNTS[query.type ?? "conversion"])
-          : answer(ROWS, (query.page ?? 1) >= 3 ? 5 : 25),
+          : answer(ROWS, (query.page ?? 1) >= 3 ? 5 : 60),
     );
     renderPage();
     await table();
@@ -851,7 +862,7 @@ describe("filters", () => {
     await waitFor(() => expect(lastListQuery()?.flagged).toBe("true"));
     expect(lastListQuery()).toEqual({
       page: 1,
-      limit: 10,
+      limit: 25,
       range: "7d",
       type: "withdrawal",
       flagged: "true",
@@ -2305,7 +2316,7 @@ describe("1E No match", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "No such shop",
         range: "90d",
         flagged: "true",

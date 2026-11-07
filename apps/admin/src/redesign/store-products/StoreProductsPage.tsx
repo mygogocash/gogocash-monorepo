@@ -99,7 +99,7 @@ export default function StoreProductsPage() {
   );
   const paged = useMemo(
     () => paginateProducts(filtered, page, pageSize),
-    [filtered, page],
+    [filtered, page, pageSize],
   );
   const filtersActive = Boolean(search.trim() || status || shop);
 

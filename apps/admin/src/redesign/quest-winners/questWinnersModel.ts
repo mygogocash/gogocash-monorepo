@@ -28,8 +28,6 @@ import {
   formatMoney,
 } from "../format";
 
-/** The section of the leaderboard a page of the table shows, 10 rows first. */
-
 type GateQuest = Pick<
   ResponseQuestDate,
   | "start_date"

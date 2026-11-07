@@ -200,6 +200,43 @@ describe("MemberWithdrawalsPage as board 5A draws it (owner, 25 Oct 2026)", () =
     expect(within(table).queryByRole("button", { name: "View" })).toBeNull();
     expect(within(table).getByRole("button", { name: "Update" })).toBeTruthy();
   });
+
+  it("requests > Clear filters puts Status, Wallet, Method and the search back and draws every request again (#5812 review M3)", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Withdrawal requests" });
+    const filters = screen.getByRole("search", {
+      name: "Search withdrawal requests",
+    });
+    const firstOption = (label: string) =>
+      [
+        ...(within(filters).getByLabelText(label) as HTMLSelectElement).options,
+      ].find((option) => option.value)?.value;
+    fireEvent.change(within(filters).getByLabelText("Status"), {
+      target: { value: firstOption("Status") },
+    });
+    fireEvent.change(within(filters).getByLabelText("Wallet"), {
+      target: { value: "MCB" },
+    });
+    fireEvent.change(within(filters).getByLabelText("Method"), {
+      target: { value: firstOption("Method") },
+    });
+    const search = within(filters).getByRole("searchbox", {
+      name: "Search withdrawal requests",
+    });
+    fireEvent.change(search, { target: { value: "no such bank" } });
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(screen.getByText("No requests match these filters.")).toBeTruthy();
+    clear.focus();
+    fireEvent.click(clear);
+    for (const label of ["Status", "Wallet", "Method"]) {
+      expect(within(filters).getByLabelText(label)).toHaveValue("");
+    }
+    expect(search).toHaveValue("");
+    const table = screen.getByRole("table", { name: "Withdrawal requests" });
+    expect(within(table).getByRole("button", { name: "Update" })).toBeTruthy();
+    expect(within(table).getByRole("button", { name: "View" })).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+  });
 });
 
 describe("MemberWithdrawalsPage below 768px (#5707 S12)", () => {

@@ -47,7 +47,14 @@ export default function TrackingLinksPage() {
   }, [search]);
 
   const listQ = useQuery({
-    queryKey: ["admin", "tracking-links", "redesign", page, debounced],
+    queryKey: [
+      "admin",
+      "tracking-links",
+      "redesign",
+      page,
+      pageSize,
+      debounced,
+    ],
     queryFn: () =>
       getTrackingLinks({ page, limit: pageSize, search: debounced }),
     retry: false,

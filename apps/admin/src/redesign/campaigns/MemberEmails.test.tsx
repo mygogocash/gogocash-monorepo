@@ -277,6 +277,29 @@ describe("Member emails: the cache, the classic tab and the pager (#5265)", () =
     expect(h.members).not.toHaveBeenCalled();
   });
 
+  it("Show on page 1 reads page 1 again at the size picked, and from page 2 goes back to page 1 (#5812 review M2)", async () => {
+    const user = userEvent.setup();
+    h.members.mockResolvedValue(MANY);
+    renderPage();
+    const section = await openMemberEmails(user);
+    await within(section).findByRole("table", { name: "Member emails" });
+    expect(h.members).toHaveBeenLastCalledWith("TH", 1, 25);
+    await user.selectOptions(within(section).getByLabelText("Show"), "50");
+    await waitFor(() =>
+      expect(h.members).toHaveBeenLastCalledWith("TH", 1, 50),
+    );
+    await within(section).findByRole("table", { name: "Member emails" });
+    await user.click(within(section).getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(h.members).toHaveBeenLastCalledWith("TH", 2, 50),
+    );
+    await within(section).findByRole("table", { name: "Member emails" });
+    await user.selectOptions(within(section).getByLabelText("Show"), "10");
+    await waitFor(() =>
+      expect(h.members).toHaveBeenLastCalledWith("TH", 1, 10),
+    );
+  });
+
   it("a page change moves focus to the board's heading, as the pager leaves with the table", async () => {
     const user = userEvent.setup();
     h.members.mockResolvedValue(MANY);

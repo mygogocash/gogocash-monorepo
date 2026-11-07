@@ -121,7 +121,17 @@ export default function PlatformActivityPage() {
       to: to || undefined,
       include_reads: activeTab === "personal" ? true : undefined,
     }),
-    [page, debouncedSearch, action, actorId, entityId, from, to, activeTab],
+    [
+      page,
+      pageSize,
+      debouncedSearch,
+      action,
+      actorId,
+      entityId,
+      from,
+      to,
+      activeTab,
+    ],
   );
 
   const listQ = useQuery<AdminV2ActivityListResponse>({
@@ -143,6 +153,10 @@ export default function PlatformActivityPage() {
     events.find((row) => row._id === selectedId) ??
     listData?.data.find((row) => row._id === selectedId) ??
     null;
+
+  const filtersActive = Boolean(
+    search.trim() || action || actorId || entityId || from || to,
+  );
 
   const clearFilters = () => {
     setSearch("");
@@ -338,12 +352,17 @@ export default function PlatformActivityPage() {
         ) : null}
 
         {!listQ.isLoading && !listQ.isError && events.length === 0 ? (
-          <StateBlock
-            variant="empty"
-            title="No changes for these filters"
-            text="Try another date, person or action, or clear the filters."
-            onClearFilters={clearFilters}
-          />
+          filtersActive ? (
+            <StateBlock
+              variant="empty"
+              title="No changes for these filters"
+              text="Try another date, person or action, or clear the filters."
+              onClearFilters={clearFilters}
+            />
+          ) : (
+            // Nothing filtered: Clear filters would change nothing (#5812 review M4).
+            <StateBlock variant="empty" title="Nothing recorded yet" />
+          )
         ) : null}
 
         {groups.map((group) => (

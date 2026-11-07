@@ -77,7 +77,10 @@ export default function AlertRoutingPage() {
   const mailboxConfigured =
     routingQuery.data?.shared_mailbox_configured ?? false;
 
-  const rows = useMemo(() => pageSlice(events, page, pageSize), [events, page]);
+  const rows = useMemo(
+    () => pageSlice(events, page, pageSize),
+    [events, page, pageSize],
+  );
 
   let body;
   if (routingQuery.isPending) {

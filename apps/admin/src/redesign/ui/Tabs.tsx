@@ -66,6 +66,7 @@ export default function Tabs({
   countUnit,
   trailing,
   className,
+  as = "nav",
 }: {
   /** The nav's name, read out with "navigation": "Withdraw views". */
   label: string;
@@ -73,9 +74,17 @@ export default function Tabs({
   countUnit?: TabCountUnit;
   trailing?: ReactNode;
   className?: string;
+  /**
+   * `group` for a choice inside a tool rather than a set of views (Group
+   * links' country): a labelled group whose button tabs are pressed or not,
+   * never a navigation landmark or a "current page" (#5812 review L5).
+   */
+  as?: "nav" | "group";
 }) {
+  const Row = as === "group" ? "div" : "nav";
   return (
-    <nav
+    <Row
+      role={as === "group" ? "group" : undefined}
       aria-label={label}
       className={`border-ggc-line flex flex-wrap items-end gap-x-6 border-b ${className ?? ""}`.trim()}
     >
@@ -103,7 +112,8 @@ export default function Tabs({
           <button
             key={item.key}
             type="button"
-            aria-current={current ? "page" : undefined}
+            aria-current={as === "nav" && current ? "page" : undefined}
+            aria-pressed={as === "group" ? current : undefined}
             onClick={item.onSelect}
             className={tabClass(current)}
           >
@@ -112,6 +122,6 @@ export default function Tabs({
         );
       })}
       {trailing}
-    </nav>
+    </Row>
   );
 }

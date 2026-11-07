@@ -376,7 +376,6 @@ export default function MarketplaceShopsPage() {
     );
   } else {
     const total = listQ.data?.total ?? filtered.length;
-    const totalPages = listQ.data?.totalPages ?? 1;
     body = (
       <div className="flex flex-col gap-5">
         <SummaryFrames
@@ -453,7 +452,9 @@ export default function MarketplaceShopsPage() {
               headingLevel: 2,
             }}
             pager={
-              totalPages > 1
+              // Kept after a bigger size makes one page, so a smaller one can
+              // still be picked (#5812 review L1).
+              total > Math.min(pageSize, DEFAULT_PAGE_SIZE)
                 ? {
                     page,
                     pageSize: pageSize,

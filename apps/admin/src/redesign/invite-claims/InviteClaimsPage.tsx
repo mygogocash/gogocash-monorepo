@@ -187,19 +187,14 @@ function focusLeavesWithPanel(rows: readonly ReferralClaim[]): boolean {
  * /admin/referral-claims/:id/decide (Admin and Super admin); the API stays
  * the enforcement. Nothing here pays anyone.
  */
-export default function InviteClaimsPage({
-  initialPageSize = DEFAULT_PAGE_SIZE,
-}: {
-  /** Rows per page to start with; the kit's 25 unless a test wants fewer. */
-  initialPageSize?: number;
-} = {}) {
+export default function InviteClaimsPage() {
   const { apiRole } = usePermissions();
   const canDecide = canDecideClaims(apiRole);
   const queryClient = useQueryClient();
   const [clock, setClock] = useState(() => Date.now());
   const [tab, setTab] = useState<ClaimTab>("pending");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(initialPageSize);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<ReferralClaim | null>(null);
   // The open panel's claim, for an answer that lands after its panel closed
   // or another claim's panel opened.

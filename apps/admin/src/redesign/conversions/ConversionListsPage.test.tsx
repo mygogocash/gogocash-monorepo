@@ -189,7 +189,7 @@ function listOf(
     // `ResponseConversion` says every row has both dates; the real route sends
     // neither (see `asTheApiSendsIt`), so the rows go in as the page reads them.
     data: rows as ResponseConversion["data"],
-    pagination: { page: 1, limit: 10, total, totalPages: 1 },
+    pagination: { page: 1, limit: 25, total, totalPages: 1 },
   };
 }
 
@@ -345,7 +345,7 @@ describe("1A Conversion lists", () => {
     expect(b.getByText("Vietnam")).toBeTruthy();
 
     expect(screen.getByText("Showing 1 to 2 of 2 results")).toBeTruthy();
-    expect(lastListQuery()).toEqual({ page: 1, limit: 10 });
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
   });
 
   it("a member is the username over the ID; with none, the ID alone with Copy user ID, as the kit cell does (D3)", async () => {
@@ -389,7 +389,7 @@ describe("1A Conversion lists", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "pending",
       }),
     );
@@ -403,7 +403,7 @@ describe("1A Conversion lists", () => {
 
     await user.click(pending);
     await waitFor(() =>
-      expect(lastListQuery()).toEqual({ page: 1, limit: 10 }),
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25 }),
     );
     expect(pending.getAttribute("aria-pressed")).toBe("false");
   });
@@ -423,7 +423,7 @@ describe("1A Conversion lists", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600100",
         key: "conversion_id",
       }),
@@ -435,7 +435,7 @@ describe("1A Conversion lists", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600100",
         key: "conversion_id",
         market: "VN",
@@ -454,7 +454,7 @@ describe("1A Conversion lists", () => {
     await table();
     expect(lastListQuery()).toEqual({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "600100",
       key: "conversion_id",
     });
@@ -1250,7 +1250,7 @@ describe("1C No match", () => {
     ).toBeTruthy();
     expect(lastListQuery()).toEqual({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "nobody",
       key: "aff_sub1",
       status: "pending",
@@ -1261,7 +1261,7 @@ describe("1C No match", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     // Every filter goes: the search, the Status and the Country.
     await waitFor(() =>
-      expect(lastListQuery()).toEqual({ page: 1, limit: 10 }),
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25 }),
     );
     expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
     const box = screen.getByRole("searchbox", {
@@ -1318,7 +1318,7 @@ describe("1C No match", () => {
 describe("paging", () => {
   it("a frame press or a Country change starts again at page 1", async () => {
     const user = userEvent.setup();
-    api.getConversion.mockResolvedValue(listOf([ROW_A, ROW_B], 25));
+    api.getConversion.mockResolvedValue(listOf([ROW_A, ROW_B], 60));
     renderPage();
     await table();
 
@@ -1330,7 +1330,7 @@ describe("paging", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "rejected",
       }),
     );
@@ -1343,7 +1343,7 @@ describe("paging", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "rejected",
         market: "VN",
       }),
@@ -1365,7 +1365,7 @@ describe("paging", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600100",
         key: "aff_sub1",
       }),
@@ -1379,7 +1379,7 @@ describe("paging", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600100",
         key: "conversion_id",
       }),
@@ -1388,12 +1388,12 @@ describe("paging", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(lastListQuery().page).toBe(2));
     fireEvent.change(screen.getByRole("combobox", { name: /^Show/ }), {
-      target: { value: "25" },
+      target: { value: "50" },
     });
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 25,
+        limit: 50,
         search: "600100",
         key: "conversion_id",
       }),
@@ -1402,7 +1402,7 @@ describe("paging", () => {
 
   it("a re-read that empties the last page steps back to the last page with rows, pager and all", async () => {
     const user = userEvent.setup();
-    const pageOne = Array.from({ length: 10 }, (_, index): ConversionRow => ({
+    const pageOne = Array.from({ length: 25 }, (_, index): ConversionRow => ({
       ...ROW_B,
       conversion_id: 600200 + index,
     }));
@@ -1413,9 +1413,9 @@ describe("paging", () => {
           return listOf([{ ...ROW_B, conversion_status: "approved" }]);
         }
         if (query.page === 2) {
-          return reread ? listOf([], 10) : listOf([ROW_B], 11);
+          return reread ? listOf([], 25) : listOf([ROW_B], 26);
         }
-        return listOf(pageOne, reread ? 10 : 11);
+        return listOf(pageOne, reread ? 25 : 26);
       },
     );
     http.patch.mockImplementation(async () => {
@@ -1449,12 +1449,12 @@ describe("paging", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "pending",
       }),
     );
     expect(
-      await screen.findByText("Showing 1 to 10 of 10 results"),
+      await screen.findByText("Showing 1 to 25 of 25 results"),
     ).toBeTruthy();
     expect(screen.queryByText("No conversions match these filters")).toBeNull();
   });
@@ -1489,7 +1489,7 @@ describe("the address follows the filters", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600101",
         key: "conversion_id",
         status: "yet to consume",
@@ -1518,7 +1518,7 @@ describe("the address follows the filters", () => {
 
     expect(lastListQuery()).toEqual({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "600100",
       key: "conversion_id",
       status: "pending",
@@ -1562,7 +1562,7 @@ describe("the address follows the filters", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600100",
         key: "aff_sub1",
         status: "pending",
@@ -1572,7 +1572,7 @@ describe("the address follows the filters", () => {
 
   it("a link while open takes its Country and Status too, from page 1", async () => {
     const user = userEvent.setup();
-    api.getConversion.mockResolvedValue(listOf([ROW_A, ROW_B], 25));
+    api.getConversion.mockResolvedValue(listOf([ROW_A, ROW_B], 60));
     const page = renderPage();
     await table();
     await user.click(screen.getByRole("button", { name: "Next" }));
@@ -1584,7 +1584,7 @@ describe("the address follows the filters", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "pending",
         market: "VN",
       }),
@@ -1602,7 +1602,7 @@ describe("the address follows the filters", () => {
   it("a link to this page while it is open (the global search) takes its filters", async () => {
     const page = renderPage();
     await table();
-    expect(lastListQuery()).toEqual({ page: 1, limit: 10 });
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
 
     url.params = { key: "conversion_id", search: "600101" };
     page.navigate();
@@ -1610,7 +1610,7 @@ describe("the address follows the filters", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600101",
         key: "conversion_id",
       }),
@@ -1641,7 +1641,7 @@ describe("the address follows the filters", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600101",
         key: "conversion_id",
       }),
@@ -1744,7 +1744,7 @@ describe("on a real API (#4361 counts on, #4364 Export waits)", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "pending",
       }),
     );

@@ -661,6 +661,33 @@ describe("GoGoPassPage: search, status and pager (AC 6)", () => {
     });
   });
 
+  it("Show on page 1 reads page 1 again at the size picked, and from page 2 goes back to page 1 (#5812 review M2)", async () => {
+    api.getGoGoPassMembers.mockResolvedValue(
+      membersPage(undefined, { total: 120 }),
+    );
+    renderPage();
+    await membersTable();
+    expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 25 });
+    fireEvent.change(screen.getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() => {
+      expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 50 });
+    });
+    await membersTable();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => {
+      expect(lastMembersQuery()).toStrictEqual({ page: 2, limit: 50 });
+    });
+    await membersTable();
+    fireEvent.change(screen.getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() => {
+      expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 10 });
+    });
+  });
+
   it("the pager sends page and limit 25; a new search goes back to page 1", async () => {
     api.getGoGoPassMembers.mockResolvedValue(
       membersPage(undefined, { total: 45 }),

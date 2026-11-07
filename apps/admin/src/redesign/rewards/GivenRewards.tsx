@@ -33,6 +33,7 @@ import {
 import { cancelScheduledReward } from "@/lib/api/adminV2RewardCancelApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
+import { useDebouncedState } from "../member/useDebounced";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
@@ -91,15 +92,6 @@ type Props = {
   highlightId?: string | null;
 };
 
-function useDebounced(value: string, delayMs: number): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-}
-
 /** A later payout's state under its amount (`Rewards.dc.html:1720` draws Scheduled). */
 function statusPill(tag: RewardStatusTag): ReactNode {
   if (tag === "Scheduled") return <StatusPill status="Scheduled" />;
@@ -138,7 +130,10 @@ export default function GivenRewards({
   const [status, setStatus] = useState<AdminV2RewardHistoryStatus>("given");
   const [moreOpen, setMoreOpen] = useState(false);
   const [searchInput, setSearchInput] = useState("");
-  const searchDebounced = useDebounced(searchInput, SEARCH_DEBOUNCE_MS);
+  const [searchDebounced, settleSearch] = useDebouncedState(
+    searchInput,
+    SEARCH_DEBOUNCE_MS,
+  );
   const q = normalizeRewardSearch(searchDebounced);
   const [target, setTarget] = useState<RewardHistoryRow | null>(null);
   const [cancelOwner, setCancelOwner] = useState("");
@@ -232,6 +227,8 @@ export default function GivenRewards({
     setDateFilter("");
     setStatus("given");
     setSearchInput("");
+    // No read goes out with the old search a typing pause later.
+    settleSearch("");
     setPage(1);
   };
 

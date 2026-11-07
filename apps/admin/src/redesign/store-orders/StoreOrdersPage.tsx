@@ -86,7 +86,7 @@ export default function StoreOrdersPage() {
   const safePage = Math.min(page, pages);
   const pageRows = useMemo(
     () => pageSlice(filtered, safePage, pageSize),
-    [filtered, safePage],
+    [filtered, safePage, pageSize],
   );
 
   const selected = orders.find((row) => row._id === selectedId) ?? null;

@@ -185,6 +185,41 @@ describe("CreatedConversionsPage boards", () => {
       expect(screen.getByText("Banana IT TH - CPS")).toBeTruthy(),
     );
   });
+
+  it("1A Show on page 1 reads page 1 again at the size picked, and from page 2 goes back to page 1 (#5812 review M2)", async () => {
+    api.getCreatedConversions.mockResolvedValue({
+      ...SAMPLE,
+      pagination: { page: 1, limit: 25, total: 120, totalPages: 5 },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Banana IT TH - CPS");
+    expect(api.getCreatedConversions).toHaveBeenLastCalledWith({
+      page: 1,
+      limit: 25,
+    });
+    await user.selectOptions(screen.getByLabelText("Show"), "50");
+    await waitFor(() =>
+      expect(api.getCreatedConversions).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 50,
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.getCreatedConversions).toHaveBeenLastCalledWith({
+        page: 2,
+        limit: 50,
+      }),
+    );
+    await user.selectOptions(screen.getByLabelText("Show"), "10");
+    await waitFor(() =>
+      expect(api.getCreatedConversions).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 10,
+      }),
+    );
+  });
 });
 
 describe("CreatedConversionsPage: stacked cards below 768px (#5707 S12)", () => {

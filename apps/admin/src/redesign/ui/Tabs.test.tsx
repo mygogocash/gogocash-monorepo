@@ -57,6 +57,30 @@ describe("kit Tabs", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
+  it('as="group" > a choice inside a tool: a named group of pressed buttons, no navigation landmark and no current page (#5812 review L5)', () => {
+    const onSelect = vi.fn();
+    render(
+      <Tabs
+        label="Country"
+        as="group"
+        items={[
+          { key: "TH", label: "Thailand", current: true, onSelect },
+          { key: "MY", label: "Malaysia", onSelect },
+        ]}
+      />,
+    );
+    expect(screen.queryByRole("navigation")).toBeNull();
+    const group = screen.getByRole("group", { name: "Country" });
+    const thailand = within(group).getByRole("button", { name: "Thailand" });
+    expect(thailand).toHaveAttribute("aria-pressed", "true");
+    expect(thailand).not.toHaveAttribute("aria-current");
+    expect(
+      within(group).getByRole("button", { name: "Malaysia" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(within(group).getByRole("button", { name: "Malaysia" }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
   it("reads a count with its unit for screen readers", () => {
     render(
       <Tabs

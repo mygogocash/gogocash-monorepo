@@ -97,7 +97,7 @@ export default function TrackingLivenessPage() {
   const announcedRuns = useRef(new Set<string>());
 
   const listQuery = useQuery({
-    queryKey: [...QUERY_KEY, hopClass, search, page],
+    queryKey: [...QUERY_KEY, hopClass, search, page, pageSize],
     queryFn: () =>
       getTrackingLivenessList({
         page,
@@ -299,7 +299,7 @@ export default function TrackingLivenessPage() {
             setSearch(value);
           }}
         />
-        {rows.length === 0 ? (
+        {rows.length === 0 && (hopClass || search) ? (
           <StateBlock
             variant="empty"
             title="No brands match"
@@ -310,6 +310,9 @@ export default function TrackingLivenessPage() {
               setSearch("");
             }}
           />
+        ) : rows.length === 0 ? (
+          // Nothing filtered: Clear filters would change nothing (#5812 review M4).
+          <StateBlock variant="empty" title="No brands yet" />
         ) : (
           <DataTable
             title="Tracking liveness"

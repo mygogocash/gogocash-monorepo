@@ -36,6 +36,7 @@ import DataTable, {
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
@@ -163,7 +164,7 @@ export default function ConversionListsPage() {
   const [status, setStatus] = useState<StatusFilter>(fromUrl.status);
   const [market, setMarket] = useState(fromUrl.market);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [opened, setOpened] = useState<ConversionRow | null>(null);
   // Each conversion's last re-read that worked, by conversion ID.
   const [rereads, setRereads] = useState<ReadonlyMap<number, Reread>>(

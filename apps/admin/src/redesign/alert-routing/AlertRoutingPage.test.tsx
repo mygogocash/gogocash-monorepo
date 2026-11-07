@@ -38,6 +38,11 @@ import {
 } from "@/redesign/testing/narrowViewport";
 import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
 import { moreDetailsColumns } from "@/redesign/testing/stackedViewport";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 
 const SAMPLE = {
   shared_mailbox_configured: true,
@@ -240,5 +245,30 @@ describe("AlertRoutingPage below 768px (#5707 S12)", () => {
     renderPage();
     expect(await screen.findByRole("table", { name: "Alerts" })).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Alerts" })).toBeNull();
+  });
+});
+
+describe("AlertRoutingPage: Show on page 1 (#5707)", () => {
+  it("draws the rows the chosen size says, without pressing Next first", async () => {
+    api.fetchAdminOpsRouting.mockResolvedValue({
+      ...SAMPLE,
+      events: Array.from({ length: 60 }, (_, i) => ({
+        key: `ops.sample.event_${String(i).padStart(2, "0")}`,
+        roles: ["superadmin"],
+      })),
+    });
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Alerts" });
+    await waitFor(() =>
+      expect(within(table).getAllByRole("row").length - 1).toBe(25),
+    );
+    const bodyRows = () => within(table).getAllByRole("row").length - 1;
+    const nav = pagerNav();
+    chooseShow(nav, 10);
+    expect(pagerRange(nav)).toBe("Showing 1 to 10 of 60 results");
+    expect(bodyRows()).toBe(10);
+    chooseShow(nav, 50);
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 60 results");
+    expect(bodyRows()).toBe(50);
   });
 });

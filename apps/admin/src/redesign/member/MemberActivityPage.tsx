@@ -16,10 +16,17 @@ import MemberFilters from "./MemberFilters";
 import type { MemberLinks } from "./memberLinks";
 import { activityTimeline, type MemberChip } from "./memberModel";
 import MemberTimeline from "./MemberTimeline";
-import { useDebounced } from "./useDebounced";
+import { useDebouncedState } from "./useDebounced";
 import StateBlock from "../ui/StateBlock";
 
 const TYPE_OPTIONS = ACTIVITY_TYPES.map((group) => group.label);
+
+/** The filter the page opens with: every kind, the last 30 days, no search. */
+const START_FILTER: ActivityFilter = {
+  type: "",
+  period: "Last 30 days",
+  search: "",
+};
 
 const Note = ({ children }: { children: string }) => (
   <p className="text-ggc-body text-ggc-ink-muted m-0">{children}</p>
@@ -40,12 +47,8 @@ export default function MemberActivityPage({
   chip: MemberChip;
   links: MemberLinks;
 }) {
-  const [filter, setFilter] = useState<ActivityFilter>({
-    type: "",
-    period: "Last 30 days",
-    search: "",
-  });
-  const search = useDebounced(filter.search);
+  const [filter, setFilter] = useState<ActivityFilter>(START_FILTER);
+  const [search, settleSearch] = useDebouncedState(filter.search);
   const query = activityQuery({ ...filter, search }, new Date());
   const activityQ = useQuery({
     queryKey: ["admin", "member-activity", userId, query],
@@ -53,6 +56,12 @@ export default function MemberActivityPage({
   });
   const set = (key: keyof ActivityFilter) => (value: string) =>
     setFilter((was) => ({ ...was, [key]: value }));
+
+  // Clear filters is offered only when it changes something (#5812 review M4).
+  const filtered =
+    filter.type !== START_FILTER.type ||
+    filter.period !== START_FILTER.period ||
+    filter.search !== START_FILTER.search;
 
   const events = activityQ.data?.data ?? [];
   const total = activityQ.data?.meta.total ?? 0;
@@ -68,13 +77,21 @@ export default function MemberActivityPage({
       />
     );
   } else if (events.length === 0) {
-    body = (
+    body = filtered ? (
       <StateBlock
         variant="empty"
         title="No activity matches these filters."
-        onClearFilters={() =>
-          setFilter({ type: "", period: "Last 30 days", search: "" })
-        }
+        onClearFilters={() => {
+          setFilter(START_FILTER);
+          // No read goes out with the old search a typing pause later.
+          settleSearch(START_FILTER.search);
+        }}
+      />
+    ) : (
+      <StateBlock
+        variant="empty"
+        title="No activity in the last 30 days."
+        text="Pick a longer period under Date to see older activity."
       />
     );
   } else {

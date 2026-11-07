@@ -36,7 +36,7 @@ import {
 import MemberReferralReceipt from "./MemberReferralReceipt";
 import MemberRepairInviter from "./MemberRepairInviter";
 import MemberStat from "./MemberStat";
-import { useDebounced } from "./useDebounced";
+import { useDebouncedState } from "./useDebounced";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import StateBlock from "../ui/StateBlock";
 
@@ -172,7 +172,7 @@ export default function MemberReferralsPage({
   const [joined, setJoined] = useState("");
   const [openFriend, setOpenFriend] = useState<string | null>(null);
   const friendsTitleRef = useRef<HTMLHeadingElement>(null);
-  const search = useDebounced(searchInput.trim());
+  const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const params = friendsQuery(
     { search, conversions, joined },
     { page, limit: pageSize },
@@ -223,6 +223,8 @@ export default function MemberReferralsPage({
         title="No friends match the search or filters."
         onClearFilters={() => {
           setSearchInput("");
+          // No read goes out with the old search a typing pause later.
+          settleSearch("");
           setConversions("");
           setJoined("");
           setPage(1);

@@ -73,6 +73,11 @@ import {
 } from "./livenessFixtures";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  chooseShow,
+  findPagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -445,5 +450,95 @@ describe("TrackingLivenessPage below 768px (#5707 S12)", () => {
     expect(within(cards[1]).getByRole("heading").textContent).toBe(
       "Trip.com, offer 4999",
     );
+  });
+});
+
+describe("TrackingLivenessPage: an empty list and Clear filters (#5812 review M3, M4)", () => {
+  it("empty with no hop filter or search > says there are no brands yet, with no Clear filters that would change nothing", async () => {
+    api.getTrackingLivenessList.mockResolvedValue({
+      ...FIXTURE_LIST,
+      data: [],
+      total: 0,
+      totalPages: 0,
+    });
+    renderPage();
+    expect(await screen.findByText("No brands yet")).toBeTruthy();
+    expect(screen.queryByText("No brands match")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("Clear filters > lets go of the hop frame, empties the search, reads every brand again and keeps focus off the page body", async () => {
+    api.getTrackingLivenessList.mockImplementation(
+      async (query: { hop_class?: string; search?: string }) =>
+        query.hop_class || query.search
+          ? { ...FIXTURE_LIST, data: [], total: 0, totalPages: 0 }
+          : FIXTURE_LIST,
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Tracking liveness" });
+    await user.click(
+      screen.getByRole("button", { name: /Lands on the shop/i }),
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: /Lands on the shop/i,
+        pressed: true,
+      }),
+    ).toBeTruthy();
+    await user.clear(screen.getByRole("searchbox", { name: "Search brands" }));
+    await user.paste("zz");
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hop_class: "merchant", search: "zz" }),
+    );
+    const readsBefore = api.getTrackingLivenessList.mock.calls.length;
+    await user.click(clear);
+    expect(
+      await screen.findByRole("table", { name: "Tracking liveness" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("searchbox", { name: "Search brands" }),
+    ).toHaveValue("");
+    expect(
+      screen.getByRole("button", { name: /Lands on the shop/i }),
+    ).toHaveAttribute("aria-pressed", "false");
+    for (const [query] of api.getTrackingLivenessList.mock.calls.slice(
+      readsBefore,
+    )) {
+      expect(query).toEqual({
+        page: 1,
+        limit: 25,
+        hop_class: undefined,
+        search: undefined,
+      });
+    }
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe("TrackingLivenessPage: Show on page 1 (#5707)", () => {
+  it("reads again at the size picked, without pressing Next first", async () => {
+    api.getTrackingLivenessList.mockResolvedValue({
+      ...FIXTURE_LIST,
+      total: 80,
+      totalPages: 4,
+    });
+    renderPage();
+    const nav = await findPagerNav("Tracking liveness pages");
+    await waitFor(() =>
+      expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 25 }),
+      ),
+    );
+    chooseShow(nav, 50);
+    await waitFor(() =>
+      expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    // A new size is a new read, so the pager is drawn again once it lands.
+    const after = await findPagerNav("Tracking liveness pages");
+    expect(pagerRange(after)).toBe("Showing 1 to 50 of 80 results");
   });
 });

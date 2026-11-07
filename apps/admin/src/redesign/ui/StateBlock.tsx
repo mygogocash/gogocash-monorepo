@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { FrameIcon } from "../frame/frameIcons";
 import Button from "./Button";
+import { focusFilterRow } from "./focusFilterRow";
 
 /** `rows` for a table or list, `frames` for summary frames, `lines` for a text block or a panel section. */
 export type StateBlockShape = "rows" | "frames" | "lines";
@@ -160,7 +161,18 @@ export default function StateBlock(props: StateBlockProps) {
         {onClearFilters || action ? (
           <div className="mt-2 flex flex-wrap justify-center gap-2">
             {onClearFilters ? (
-              <Button variant="secondary" onClick={onClearFilters}>
+              <Button
+                variant="secondary"
+                onClick={(event) => {
+                  const button = event.currentTarget;
+                  const before = document.activeElement;
+                  onClearFilters();
+                  // A page that moved focus itself (Fee coupons) keeps it.
+                  if (document.activeElement === before) {
+                    focusFilterRow(button);
+                  }
+                }}
+              >
                 Clear filters
               </Button>
             ) : null}

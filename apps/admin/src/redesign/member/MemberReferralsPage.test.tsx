@@ -341,6 +341,60 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     ).toBeNull();
   });
 
+  it("friends > Clear filters puts the search, Conversions and Joined back, and no read after it carries a filter (#5812 review M3)", async () => {
+    h.getUserReferralSummary.mockImplementation(
+      async (
+        _id: string,
+        params?: {
+          search?: string;
+          conversions?: string;
+          joined_from?: string;
+        },
+      ) =>
+        params?.search || params?.conversions || params?.joined_from
+          ? { ...SUMMARY, data: [], total: 0 }
+          : SUMMARY,
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "Invited friends" });
+    const unfiltered = h.getUserReferralSummary.mock.calls.at(-1);
+    const filters = screen.getByRole("search", {
+      name: "Search invited friends",
+    });
+    const search = within(filters).getByRole("searchbox");
+    fireEvent.change(within(filters).getByLabelText("Conversions"), {
+      target: { value: "No conversions" },
+    });
+    fireEvent.change(within(filters).getByLabelText("Joined"), {
+      target: { value: "Last 30 days" },
+    });
+    fireEvent.change(search, { target: { value: "nobody" } });
+    await waitFor(() =>
+      expect(h.getUserReferralSummary).toHaveBeenLastCalledWith(
+        "u1",
+        expect.objectContaining({
+          search: "nobody",
+          conversions: "none",
+        }),
+      ),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    const readsBefore = h.getUserReferralSummary.mock.calls.length;
+    clear.focus();
+    fireEvent.click(clear);
+    expect(search).toHaveValue("");
+    expect(within(filters).getByLabelText("Conversions")).toHaveValue("");
+    expect(within(filters).getByLabelText("Joined")).toHaveValue("");
+    const table = await screen.findByRole("table", { name: "Invited friends" });
+    expect(within(table).getByText("Nicha Wongsa")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    for (const call of h.getUserReferralSummary.mock.calls.slice(readsBefore)) {
+      expect(call).toEqual(unfiltered);
+    }
+    expect(unfiltered).toEqual(["u1", { page: 1, limit: 25 }]);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it("repair > preview first, then a reason, then Apply", async () => {
     renderPage();
     const apply = screen.getByRole("button", { name: "Apply repair" });

@@ -174,13 +174,30 @@ describe("PlatformActivityPage: drawn states", () => {
     expect(screen.getByText("Loading platform activity")).toBeTruthy();
   });
 
-  it("1D No changes for these filters", async () => {
+  it("1D No changes for these filters, and Clear filters reads every change again", async () => {
+    api.getPlatformActivity.mockImplementation(
+      async (query: { q?: string; search?: string }) =>
+        query.q || query.search ? reply([]) : reply(FIXTURE_LIST),
+    );
+    renderPage();
+    await screen.findByText("Changed the withdrawal fee");
+    const box = screen.getByRole("searchbox", { name: "Search activity" });
+    fireEvent.change(box, { target: { value: "nothing like this" } });
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(screen.getByText("No changes for these filters")).toBeTruthy();
+    clear.focus();
+    fireEvent.click(clear);
+    expect(box).toHaveValue("");
+    expect(await screen.findByText("Changed the withdrawal fee")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("1D with nothing filtered > says nothing is recorded yet, with no Clear filters that would change nothing (#5812 review M4)", async () => {
     api.getPlatformActivity.mockResolvedValue(reply([]));
     renderPage();
-    await waitFor(() => {
-      expect(screen.getByText("No changes for these filters")).toBeTruthy();
-    });
-    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+    expect(await screen.findByText("Nothing recorded yet")).toBeTruthy();
+    expect(screen.queryByText("No changes for these filters")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 
   it("1E Could not load", async () => {
@@ -451,6 +468,37 @@ describe("PlatformActivityPage: the kit pager (#5707)", () => {
     await waitFor(() =>
       expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
         expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+  });
+
+  it("re-reads at the size picked on page 1, where the list opens (#5812 review, H1)", async () => {
+    api.getPlatformActivity.mockResolvedValue({
+      ...reply(FIXTURE_LIST),
+      total: 80,
+    });
+    renderPage();
+    await loaded();
+    expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, limit: 25 }),
+    );
+    const nav = screen.getByRole("navigation", {
+      name: "Platform activity pages",
+    });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 10 }),
       ),
     );
   });

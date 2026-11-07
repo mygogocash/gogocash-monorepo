@@ -116,7 +116,7 @@ function listOf(rows: McbRow[], total = rows.length) {
   return {
     status: "success",
     data: rows,
-    pagination: { page: 1, limit: 10, total, totalPages: 1 },
+    pagination: { page: 1, limit: 25, total, totalPages: 1 },
   };
 }
 
@@ -329,7 +329,7 @@ describe("1A MyCashback users", () => {
     // The list asked for page 1, newest first, no filter.
     expect(lastListQuery()).toEqual({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "",
       sort: "newest",
     });
@@ -697,7 +697,7 @@ describe("1A MyCashback users", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "aom",
         sort: "newest",
       }),
@@ -1405,10 +1405,22 @@ describe("a new filter starts at page 1", () => {
 
     await toPage2(user);
     fireEvent.change(screen.getByRole("combobox", { name: "Show" }), {
-      target: { value: "25" },
+      target: { value: "50" },
     });
     await waitFor(() =>
-      expect(lastListQuery()).toMatchObject({ limit: 25, page: 1 }),
+      expect(lastListQuery()).toMatchObject({ limit: 50, page: 1 }),
+    );
+  });
+
+  it("Show on page 1, where the list opens, reads page 1 again at the size picked (#5707)", async () => {
+    renderPage();
+    await table();
+    expect(lastListQuery()).toMatchObject({ limit: 25, page: 1 });
+    fireEvent.change(screen.getByRole("combobox", { name: "Show" }), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ limit: 10, page: 1 }),
     );
   });
 
@@ -1534,7 +1546,7 @@ describe("1C No match", () => {
     expect(within(list).getByText("Jirapa Kaewmanee")).toBeTruthy();
     expect(lastListQuery()).toEqual({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "gmail",
       sort: "newest",
     });
@@ -1569,7 +1581,7 @@ describe("1C No match", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "gmail",
         sort: "newest",
       }),

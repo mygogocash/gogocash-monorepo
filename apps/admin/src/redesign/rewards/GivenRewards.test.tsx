@@ -59,6 +59,7 @@ import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import GivenRewards from "./GivenRewards";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { chooseShow, pagerNav } from "@/redesign/testing/pagerControls";
 
 const ADMIN_A = "aa".repeat(12);
 const ADMIN_B = "bb".repeat(12);
@@ -184,6 +185,81 @@ describe("GivenRewards filters (#4178)", () => {
     });
     renderList();
     expect(await screen.findByText("Nothing yet")).toBeTruthy();
+  });
+
+  it("Show on page 1 reads page 1 again at the size picked (#5707)", async () => {
+    api.getRewardHistory.mockResolvedValue({
+      data: [ROW],
+      meta: { total: 80, page: 1, limit: 25, totalPages: 4 },
+    });
+    renderList();
+    await screen.findByText("mina.k");
+    expect(api.getRewardHistory.mock.calls.at(-1)?.[0]).toEqual({
+      page: 1,
+      limit: 25,
+    });
+    chooseShow(pagerNav("Given rewards pages"), 50);
+    await waitFor(() =>
+      expect(api.getRewardHistory.mock.calls.at(-1)?.[0]).toEqual({
+        page: 1,
+        limit: 50,
+      }),
+    );
+  });
+
+  it("Clear filters puts every filter back, the Status under More filters too, and reads the unfiltered list (#5707)", async () => {
+    renderList();
+    await screen.findByText("mina.k");
+    const unfiltered = api.getRewardHistory.mock.calls.at(-1)?.[0];
+    api.getRewardHistory.mockResolvedValue({
+      data: [],
+      meta: { total: 0, page: 1, limit: 25, totalPages: 0 },
+    });
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText("Type"), "prize");
+    await user.selectOptions(screen.getByLabelText("Given by"), ADMIN_A);
+    await user.selectOptions(screen.getByLabelText("Date"), "7d");
+    await user.click(screen.getByRole("button", { name: /More filters/ }));
+    await user.selectOptions(screen.getByLabelText("Status"), "scheduled");
+    await user.type(
+      screen.getByPlaceholderText("Member, member ID, reason or reference"),
+      "TICKET-42",
+    );
+    expect(
+      await screen.findByText("No rewards match these filters"),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(api.getRewardHistory.mock.calls.at(-1)?.[0]).toMatchObject({
+        q: "TICKET-42",
+      }),
+    );
+
+    api.getRewardHistory.mockResolvedValue({
+      data: [ROW],
+      meta: { total: 1, page: 1, limit: 25, totalPages: 1 },
+    });
+    const readsBefore = api.getRewardHistory.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByText("mina.k")).toBeTruthy();
+    // No read after the click carries a filter, not even for a typing pause.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    for (const [query] of api.getRewardHistory.mock.calls.slice(readsBefore)) {
+      expect(query).toEqual({ page: 1, limit: 25 });
+    }
+    expect(screen.getByLabelText("Type")).toHaveValue("");
+    expect(screen.getByLabelText("Given by")).toHaveValue("");
+    expect(screen.getByLabelText("Date")).toHaveValue("");
+    expect(
+      screen.getByPlaceholderText("Member, member ID, reason or reference"),
+    ).toHaveValue("");
+    expect(screen.getByLabelText("Status")).toHaveValue("given");
+    // Back on the unfiltered list's own key: its first answer, with no filter.
+    await waitFor(() =>
+      expect(screen.queryByText("No rewards match these filters")).toBeNull(),
+    );
+    expect(screen.getByText("mina.k")).toBeTruthy();
+    expect(unfiltered).toEqual({ page: 1, limit: 25 });
+    expect(document.activeElement).not.toBe(document.body);
   });
 });
 

@@ -52,6 +52,7 @@ import {
   listQueryFor,
   parseWithdrawFilters,
   parseWithdrawView,
+  viewFilters,
   withdrawHref,
   type WithdrawFilters,
   type WithdrawView,
@@ -227,9 +228,11 @@ export default function WithdrawPage() {
     });
 
   // Clear filters: Status, Payout method and Market in the address, and the
-  // search box, so the list is the view's own again.
+  // search box, so the list is the view's own again. Only the filters this
+  // view uses count (#5812 review L3).
+  const kept = viewFilters(view, filters);
   const isFiltered = Boolean(
-    appliedSearch || filters.status || filters.method || filters.market,
+    appliedSearch || kept.status || kept.method || kept.market,
   );
   const clearFilters = () => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
@@ -384,7 +387,8 @@ export default function WithdrawPage() {
   let header: ReactNode;
   let tableTitle = "All requests";
   let tableNote: string | null = null;
-  let emptyText = "No requests match these filters.";
+  // The words for a list that is empty with nothing filtered (#5812 review L3).
+  let emptyText = "No withdrawal requests yet.";
 
   if (view.view === "overview") {
     const pending = data?.pending;
@@ -517,7 +521,7 @@ export default function WithdrawPage() {
     tableTitle =
       view.tab === "all" ? "All transferred" : METHOD_LABELS[view.tab];
     tableNote = "Newest first";
-    emptyText = "No transferred request matches these filters.";
+    emptyText = "No transferred requests yet.";
     const tabs = (["all", "bank", "promptpay", "crypto"] as const).map(
       (tab) => ({
         label: tab === "all" ? "All methods" : METHOD_LABELS[tab],

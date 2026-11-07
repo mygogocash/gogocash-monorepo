@@ -129,7 +129,7 @@ export default function FeeCouponsPage() {
   const pageRows = useMemo(() => {
     const start = (pageSafe - 1) * pageSize;
     return filtered.slice(start, start + pageSize);
-  }, [filtered, pageSafe]);
+  }, [filtered, pageSafe, pageSize]);
 
   const liveCount = summary?.counts.live ?? 0;
   const usedCount = summary?.counts.used_this_month ?? 0;

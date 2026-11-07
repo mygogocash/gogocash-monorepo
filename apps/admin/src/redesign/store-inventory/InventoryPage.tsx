@@ -155,7 +155,7 @@ export default function InventoryPage() {
 
   const paged = useMemo(
     () => paginateStockRows(filtered, page, pageSize),
-    [filtered, page],
+    [filtered, page, pageSize],
   );
 
   const changes = countStockChanges(baselineRows, activeDraft);

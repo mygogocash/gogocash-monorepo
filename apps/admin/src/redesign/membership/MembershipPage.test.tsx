@@ -458,6 +458,30 @@ describe("1A Membership", () => {
     expect(callsTo("/admin/membership/stats")).toHaveLength(0);
   });
 
+  it("Show on page 1 reads page 1 again at the size picked, and from page 2 goes back to page 1 (#5812 review M2)", async () => {
+    routes.members = ok(membersPage([apiMember(), PLOY_ROW], 60));
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    const lastRead = () =>
+      paramsOf(callsTo("/admin/membership/users").at(-1)?.[1]);
+    expect(lastRead()).toMatchObject({ page: "1", limit: "25" });
+    await user.selectOptions(screen.getByLabelText("Show"), "50");
+    await waitFor(() =>
+      expect(lastRead()).toMatchObject({ page: "1", limit: "50" }),
+    );
+    await membersTable();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(lastRead()).toMatchObject({ page: "2", limit: "50" }),
+    );
+    await membersTable();
+    await user.selectOptions(screen.getByLabelText("Show"), "10");
+    await waitFor(() =>
+      expect(lastRead()).toMatchObject({ page: "1", limit: "10" }),
+    );
+  });
+
   it("goes back to page 1 when the status changes", async () => {
     routes.members = ok(membersPage([apiMember(), PLOY_ROW], 60));
     const user = userEvent.setup();

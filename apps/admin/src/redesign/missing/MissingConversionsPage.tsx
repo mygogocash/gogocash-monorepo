@@ -3,7 +3,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -34,6 +34,7 @@ import SummaryFrames, {
   type SummaryTotal,
   type SummaryType,
 } from "../ui/SummaryFrames";
+import { useDebouncedState } from "../member/useDebounced";
 import ClaimPanel, { CLAIM_QUERY_ROOT } from "./ClaimPanel";
 import {
   PARTNER_FILTER_OPTIONS,
@@ -65,15 +66,6 @@ const CLAIM_ID = /^[0-9a-f]{24}$/i;
 
 function claims(count: number) {
   return count === 1 ? "claim" : "claims";
-}
-
-function useDebounced(value: string, ms: number): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, ms]);
-  return debounced;
 }
 
 /** The route's redesigned page; `useSearchParams` needs the boundary. */
@@ -116,7 +108,10 @@ function MissingConversionsPage() {
   const [searchInput, setSearchInput] = useState(
     () => searchParams?.get("search")?.trim() ?? "",
   );
-  const search = useDebounced(searchInput.trim(), SEARCH_DEBOUNCE_MS);
+  const [search, settleSearch] = useDebouncedState(
+    searchInput.trim(),
+    SEARCH_DEBOUNCE_MS,
+  );
   const [stage, setStage] = useState<StageFilter>("");
   const [partner, setPartner] = useState<PartnerFilter>("");
   const [range, setRange] = useState<FiledRange>("All");
@@ -282,6 +277,8 @@ function MissingConversionsPage() {
               title="No claims match these filters."
               onClearFilters={() => {
                 setSearchInput("");
+                // No read goes out with the old search a typing pause later.
+                settleSearch("");
                 setStage("");
                 setPartner("");
                 setRange("All");

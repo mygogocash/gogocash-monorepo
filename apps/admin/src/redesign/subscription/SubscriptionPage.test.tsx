@@ -107,6 +107,11 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 import { stackedCard } from "@/redesign/testing/stackedCard";
 
 import SubscriptionPage from "./SubscriptionPage";
@@ -777,6 +782,44 @@ describe("SubscriptionPage: drawn states", () => {
 });
 
 describe("SubscriptionPage: filters", () => {
+  it("Show reads page 1 at the size picked, on page 1 and from page 2 (#5707)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await tableRows();
+    chooseShow(pagerNav("Subscriptions pages"), 50);
+    await waitFor(() =>
+      expect(api.getSubscriptions).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 50,
+      }),
+    );
+    chooseShow(pagerNav("Subscriptions pages"), 10);
+    await waitFor(() =>
+      expect(api.getSubscriptions).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 10,
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.getSubscriptions).toHaveBeenLastCalledWith({
+        page: 2,
+        limit: 10,
+      }),
+    );
+    // Back to 25 from page 2: page 1 again, served from its first read.
+    chooseShow(pagerNav("Subscriptions pages"), 25);
+    await waitFor(() =>
+      expect(pagerRange(pagerNav("Subscriptions pages"))).toMatch(
+        /^Showing 1 to 25 of /,
+      ),
+    );
+    expect(api.getSubscriptions).not.toHaveBeenLastCalledWith({
+      page: 2,
+      limit: 25,
+    });
+  });
+
   it("reads the list by status, plan and search, from page 1", async () => {
     const user = userEvent.setup();
     renderPage();

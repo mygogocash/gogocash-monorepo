@@ -84,6 +84,11 @@ import {
 import { emptyFeeCouponForm } from "./feeCouponsModel";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -1044,5 +1049,34 @@ describe("FeeCouponsPage below 768px (#5707 S12)", () => {
       "Made by the system, SYS002",
     );
     expectCardParts(cards[1], { action: "Switch off" });
+  });
+});
+
+describe("FeeCouponsPage: Show on page 1 (#5707)", () => {
+  it("draws the rows the chosen size says, without pressing Next first", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({
+      ...FIXTURE_FEE_COUPONS[0],
+      _id: `wfc${String(i).padStart(4, "0")}`,
+      code: `FEE${String(i).padStart(2, "0")}`,
+      name: `Fee coupon ${String(i).padStart(2, "0")}`,
+    }));
+    api.listFeeCoupons.mockResolvedValue({
+      data: many,
+      total: many.length,
+      page: 1,
+      limit: 100,
+    });
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Fee coupons" });
+    await within(table).findByText("Fee coupon 00");
+    const bodyRows = () => within(table).getAllByRole("row").length - 1;
+    const nav = pagerNav();
+    expect(bodyRows()).toBe(25);
+    chooseShow(nav, 10);
+    expect(pagerRange(nav)).toBe("Showing 1 to 10 of 60 results");
+    expect(bodyRows()).toBe(10);
+    chooseShow(nav, 50);
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 60 results");
+    expect(bodyRows()).toBe(50);
   });
 });

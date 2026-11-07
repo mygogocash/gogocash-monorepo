@@ -751,10 +751,16 @@ describe("Missing conversions: the claims list", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
       target: { value: "impact" },
     });
+    await waitFor(() =>
+      expect(api.getMissingOrders.mock.calls.at(-1)?.[0]).toMatchObject({
+        search: "nothing",
+      }),
+    );
     const clear = await screen.findByRole("button", { name: "Clear filters" });
     api.getMissingOrders.mockResolvedValue(
       page([NEW, NONE, SENT, REJECTED], 41),
     );
+    const readsBefore = api.getMissingOrders.mock.calls.length;
     fireEvent.click(clear);
     expect(
       (
@@ -768,6 +774,12 @@ describe("Missing conversions: the claims list", () => {
         .value,
     ).toBe("");
     expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    // No read after the click carries the old search, not even for a typing
+    // pause (#5812 review M3).
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    for (const [query] of api.getMissingOrders.mock.calls.slice(readsBefore)) {
+      expect((query as { search?: string }).search).toBeUndefined();
+    }
   });
 });
 

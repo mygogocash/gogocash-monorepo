@@ -123,7 +123,15 @@ const HEAD_LINK =
 
 const unique = (values: readonly string[]) => [...new Set(values)];
 
-/** Board 4A's All conversions: filters, ten rows a page, the reward link. */
+/** The filter the list opens with: every type and status, the last 6 months. */
+const START_FILTER = {
+  type: "",
+  status: "",
+  period: "Last 6 months",
+  search: "",
+};
+
+/** Board 4A's All conversions: filters, the kit's pager, the reward link. */
 export default function MemberConversions({
   lines,
   loading,
@@ -131,12 +139,12 @@ export default function MemberConversions({
   lines: readonly ConversionLine[];
   loading: boolean;
 }) {
-  const [filter, setFilter] = useState({
-    type: "",
-    status: "",
-    period: "Last 6 months",
-    search: "",
-  });
+  const [filter, setFilter] = useState(START_FILTER);
+  const filtered =
+    filter.type !== START_FILTER.type ||
+    filter.status !== START_FILTER.status ||
+    filter.period !== START_FILTER.period ||
+    filter.search !== START_FILTER.search;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const shown = filterConversions(lines, filter, new Date());
@@ -194,19 +202,22 @@ export default function MemberConversions({
           <p className="text-ggc-body text-ggc-ink-muted m-0">
             No conversions yet.
           </p>
-        ) : (
+        ) : filtered ? (
           <StateBlock
             variant="empty"
             title="No conversions match these filters."
             onClearFilters={() => {
-              setFilter({
-                type: "",
-                status: "",
-                period: "Last 6 months",
-                search: "",
-              });
+              setFilter(START_FILTER);
               setPage(1);
             }}
+          />
+        ) : (
+          // Every conversion is older than the window the list opens with:
+          // Clear filters would change nothing here (#5812 review M4).
+          <StateBlock
+            variant="empty"
+            title="No conversions in the last 6 months."
+            text="Pick a longer period under Date to see older ones."
           />
         )
       ) : (

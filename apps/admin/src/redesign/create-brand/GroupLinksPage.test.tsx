@@ -636,7 +636,10 @@ describe("GroupLinksPage: parity with BrandGroupingClient", () => {
     mocks.permissions.countrySet = ["TH", "MY"];
     renderPage();
 
-    const tabs = screen.getByRole("navigation", { name: "Country" });
+    // The tool's country is a choice on this page, not a navigation landmark
+    // (#5812 review L5).
+    expect(screen.queryByRole("navigation", { name: "Country" })).toBeNull();
+    const tabs = screen.getByRole("group", { name: "Country" });
     expect(
       within(tabs)
         .getAllByRole("button")
@@ -644,14 +647,17 @@ describe("GroupLinksPage: parity with BrandGroupingClient", () => {
     ).toEqual(["Thailand", "Malaysia"]);
     expect(
       within(tabs).getByRole("button", { name: "Thailand" }),
-    ).toHaveAttribute("aria-current", "page");
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(tabs).getByRole("button", { name: "Thailand" }),
+    ).not.toHaveAttribute("aria-current");
     await screen.findByRole("checkbox", { name: /Shopee TH - CPS/ });
   });
 
   it("given an admin with every market > then six country tabs and still no Worldwide", async () => {
     renderPage();
 
-    const tabs = screen.getByRole("navigation", { name: "Country" });
+    const tabs = screen.getByRole("group", { name: "Country" });
     expect(
       within(tabs)
         .getAllByRole("button")

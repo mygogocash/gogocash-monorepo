@@ -573,6 +573,42 @@ describe("GoGoPass billing history (#4069)", () => {
     expect(within(table).queryByText("4900")).toBeNull();
   });
 
+  it("Clear filters puts Benefit, Status, Payment method and the search back and draws every row again (#5812 review M3)", async () => {
+    http.get.mockResolvedValue(
+      billingBody([
+        ledgerRow({ id: "bought", price_minor: 4900 }),
+        ledgerRow({ id: "refund", price_minor: -4900 }),
+      ]),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "Billing history" });
+    const filters = screen.getByRole("search", {
+      name: "Search billing history",
+    });
+    for (const label of ["Benefit", "Status", "Payment method"]) {
+      const select = within(filters).getByLabelText(label) as HTMLSelectElement;
+      const first = [...select.options].find((option) => option.value)?.value;
+      expect(first).toBeTruthy();
+      fireEvent.change(select, { target: { value: first } });
+    }
+    const search = within(filters).getByRole("searchbox", {
+      name: "Search billing history",
+    });
+    fireEvent.change(search, { target: { value: "no such benefit" } });
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(screen.getByText("No rows match these filters.")).toBeTruthy();
+    clear.focus();
+    fireEvent.click(clear);
+    for (const label of ["Benefit", "Status", "Payment method"]) {
+      expect(within(filters).getByLabelText(label)).toHaveValue("");
+    }
+    expect(search).toHaveValue("");
+    const table = screen.getByRole("table", { name: "Billing history" });
+    expect(within(table).getByText("49.00 THB")).toBeTruthy();
+    expect(within(table).getByText("-49.00 THB")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it("trial unknown never reads not used, including a status that already says so", async () => {
     http.get.mockResolvedValue(
       billingBody([], {

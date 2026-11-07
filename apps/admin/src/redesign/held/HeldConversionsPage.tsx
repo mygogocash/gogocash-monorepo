@@ -20,6 +20,7 @@ import DataTable, {
 } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
@@ -70,7 +71,7 @@ export default function HeldConversionsPage() {
   const [reason, setReason] = useState<HeldReason | null>(null);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /** The last decision's outcome, kept on the page so it outlives the panel (#5218). */
   const [outcome, setOutcome] = useState<{

@@ -20,6 +20,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { chooseShow, findPagerNav } from "@/redesign/testing/pagerControls";
 import { stackedCard } from "@/redesign/testing/stackedCard";
 import type { DataAdminUsers, RoleDef } from "@/types/api";
 import {
@@ -2224,5 +2225,21 @@ describe("AdminUsersPage below 768px (#5707 S12)", () => {
       await screen.findByRole("table", { name: "Admin users" }),
     ).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Admin users" })).toBeNull();
+  });
+});
+
+describe("AdminUsersPage: Show on page 1 (#5707)", () => {
+  it("reads page 1 again at the size picked", async () => {
+    renderPage();
+    const nav = await findPagerNav("Admin users pages");
+    expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, limit: 25 }),
+    );
+    chooseShow(nav, 50);
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
   });
 });

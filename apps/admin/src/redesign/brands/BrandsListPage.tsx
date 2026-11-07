@@ -43,6 +43,7 @@ import {
 } from "./brandsDisplay";
 import CountryPicker from "./CountryPicker";
 import StateBox from "./StateBox";
+import { focusFilterRow } from "../ui/focusFilterRow";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /** The program states with a frame of their own (S7 from #3112, #3971). */
@@ -771,11 +772,13 @@ function CountryBrands({
               filtered ? (
                 <Button
                   variant="secondary"
-                  onClick={() => {
+                  onClick={(event) => {
                     setSearch("");
                     setStatus("");
                     setMulti(false);
                     resetPage();
+                    // The button goes with the empty box (#5812 review L2).
+                    focusFilterRow(event.currentTarget);
                   }}
                 >
                   Clear filters

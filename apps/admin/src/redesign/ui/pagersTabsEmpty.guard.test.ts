@@ -91,6 +91,31 @@ describe("tabs, pagers and empty states (#5707 item 22)", () => {
     expect(strays).toEqual([]);
   });
 
+  /**
+   * #5812 review round 1, M1: eight lists kept `useState(10)` for their page
+   * size, which the constant check above cannot see. Any page-size state
+   * (`pageSize`, `resultsPageSize`, ...) starts at DEFAULT_PAGE_SIZE, and a
+   * pager is never handed a literal size.
+   */
+  it("starts every page-size state at DEFAULT_PAGE_SIZE, never a number", () => {
+    const strays = FILES.filter((file) => !file.name.startsWith("ui/")).flatMap(
+      (file) => {
+        const states = [
+          ...file.text.matchAll(
+            /\[\s*(\w*[pP]ageSize)\s*,\s*set\w*\s*\]\s*=\s*useState(?:<[^>]+>)?\(\s*([^)]*)\)/g,
+          ),
+        ]
+          .filter((match) => match[2].trim() !== "DEFAULT_PAGE_SIZE")
+          .map((match) => `${file.name}: ${match[1]} = ${match[2].trim()}`);
+        const literals = [
+          ...file.text.matchAll(/\bpageSize(?::|=\{)\s*\d+/g),
+        ].map((match) => `${file.name}: ${match[0]}`);
+        return [...states, ...literals];
+      },
+    );
+    expect(strays).toEqual([]);
+  });
+
   it("offers Clear filters in every filtered empty list", () => {
     const missing = FILTERED_EMPTY_PAGES.filter((name) => {
       const file = FILES.find((candidate) => candidate.name === name);

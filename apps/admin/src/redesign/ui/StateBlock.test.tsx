@@ -4,6 +4,7 @@
  * empty list offers Clear filters.
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FRAME_ICON_PATHS } from "../frame/frameIcons";
@@ -68,6 +69,91 @@ describe("StateBlock", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(onClearFilters).toHaveBeenCalledTimes(1);
+  });
+
+  describe("empty, filtered > focus after Clear filters (#5812 review L2)", () => {
+    function FilteredList({ ownFocus }: { ownFocus?: boolean }) {
+      const [cleared, setCleared] = useState(false);
+      const other = useRef<HTMLButtonElement>(null);
+      return (
+        <main>
+          <div role="search" aria-label="Search the other list">
+            <input type="search" aria-label="Other search" />
+          </div>
+          <section>
+            <button type="button" ref={other}>
+              Elsewhere
+            </button>
+            <div role="search" aria-label="Search brands">
+              <input type="search" aria-label="Search brands" disabled />
+              <select aria-label="Status">
+                <option value="">All</option>
+              </select>
+            </div>
+            {cleared ? (
+              <p>Every brand</p>
+            ) : (
+              <StateBlock
+                variant="empty"
+                title="No brands match these filters"
+                onClearFilters={() => {
+                  setCleared(true);
+                  if (ownFocus) other.current?.focus();
+                }}
+              />
+            )}
+          </section>
+        </main>
+      );
+    }
+
+    it("moves focus to the nearest filter row's first enabled control, never <body>", () => {
+      render(<FilteredList />);
+      const clear = screen.getByRole("button", { name: "Clear filters" });
+      clear.focus();
+      fireEvent.click(clear);
+      expect(screen.getByText("Every brand")).toBeTruthy();
+      expect(document.activeElement).toBe(
+        screen.getByRole("combobox", { name: "Status" }),
+      );
+    });
+
+    it("a list filtered by frames alone > moves focus to the nearest frame toggle", () => {
+      function FramedList() {
+        const [cleared, setCleared] = useState(false);
+        return (
+          <main>
+            <button type="button" aria-pressed={!cleared}>
+              Live now
+            </button>
+            {cleared ? (
+              <p>Every sale</p>
+            ) : (
+              <StateBlock
+                variant="empty"
+                title="No flash sales match"
+                onClearFilters={() => setCleared(true)}
+              />
+            )}
+          </main>
+        );
+      }
+      render(<FramedList />);
+      const clear = screen.getByRole("button", { name: "Clear filters" });
+      clear.focus();
+      fireEvent.click(clear);
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Live now" }),
+      );
+    });
+
+    it("keeps the focus a page's own handler moved", () => {
+      render(<FilteredList ownFocus />);
+      fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Elsewhere" }),
+      );
+    });
   });
 
   it("could not load > an alert with the API's reason as it came, and Try again", () => {

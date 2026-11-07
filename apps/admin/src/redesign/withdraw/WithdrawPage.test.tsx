@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -323,9 +324,7 @@ describe("WithdrawPage: overview", () => {
   it("empty > an empty line, never an empty table", async () => {
     h.getWithdraws.mockResolvedValue(page([]));
     renderPage();
-    expect(
-      await screen.findByText("No requests match these filters."),
-    ).toBeTruthy();
+    expect(await screen.findByText("No withdrawal requests yet.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
@@ -351,10 +350,37 @@ describe("WithdrawPage: overview", () => {
     expect(box.value).toBe("");
   });
 
-  it("empty with no filter > keeps its own words and offers no Clear filters", async () => {
+  it("empty with no filter > keeps its own words, not the filter's, and offers no Clear filters (#5812 review L3)", async () => {
     h.getWithdraws.mockResolvedValue(page([]));
     renderPage();
-    await screen.findByText("No requests match these filters.");
+    await screen.findByText("No withdrawal requests yet.");
+    expect(screen.queryByText("No requests match these filters.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("empty on Pending > a Status typed into the address is not a filter there: its own words, no Clear filters (#5812 review L3)", async () => {
+    h.search = "view=pending&tab=review&status=pending";
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    expect(
+      await screen.findByText(
+        "Nothing to review. Every pending request has been handled.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("No requests match these filters.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("empty on Transferred > a Payout method typed into the address is not a filter there: its own words, no Clear filters (#5812 review L3)", async () => {
+    h.search = "view=transferred&tab=all&method=crypto";
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    expect(
+      await screen.findByText("No transferred requests yet."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("No transferred request matches these filters."),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 
@@ -363,7 +389,7 @@ describe("WithdrawPage: overview", () => {
     renderPage();
     expect(h.getWithdraws).not.toHaveBeenCalled();
     expect(h.getWithdrawSummary).not.toHaveBeenCalled();
-    expect(screen.getByText("No requests match these filters.")).toBeTruthy();
+    expect(screen.getByText("No withdrawal requests yet.")).toBeTruthy();
   });
 });
 
@@ -551,6 +577,43 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
       "25",
       "50",
     ]);
+  });
+
+  it("pager > Show on page 1 reads page 1 again at the size picked, and from page 2 goes back to page 1 (#5707)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All requests" });
+    const frame = table.parentElement?.parentElement as HTMLElement;
+    const listReads = () =>
+      h.getWithdraws.mock.calls
+        .map(([query]) => query as { page?: number; limit?: number })
+        .filter((query) => query.limit !== 1);
+    expect(listReads().at(-1)).toMatchObject({ page: 1, limit: 25 });
+    fireEvent.change(within(frame).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({ page: 1, limit: 50 }),
+    );
+    expect(
+      await within(frame).findByText("Showing 1 to 38 of 38 results"),
+    ).toBeTruthy();
+
+    fireEvent.change(within(frame).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({ page: 1, limit: 10 }),
+    );
+    fireEvent.click(await within(frame).findByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({ page: 2, limit: 10 }),
+    );
+    fireEvent.change(within(frame).getByLabelText("Show"), {
+      target: { value: "25" },
+    });
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({ page: 1, limit: 25 }),
+    );
   });
 });
 

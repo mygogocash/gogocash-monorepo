@@ -95,7 +95,7 @@ export default function CouponsPage() {
     return filtered
       .slice(start, start + pageSize)
       .map((row) => buildCouponListRow(row));
-  }, [filtered, pageSafe]);
+  }, [filtered, pageSafe, pageSize]);
 
   const couponById = useCallback(
     (id: string) => coupons.find((row) => row._id === id) ?? null,

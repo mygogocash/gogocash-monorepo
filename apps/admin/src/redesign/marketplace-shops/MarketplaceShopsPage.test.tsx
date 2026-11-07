@@ -59,10 +59,16 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+// The address the page opens on, and the replaces it asks for.
+const nav = vi.hoisted(() => ({
+  params: new URLSearchParams(),
+  replace: vi.fn(),
+}));
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: nav.replace }),
   usePathname: () => "/shops",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => nav.params,
 }));
 
 vi.mock("next-auth/react", () => ({
@@ -102,6 +108,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  nav.params = new URLSearchParams();
   perms.apiRole = "superadmin";
   perms.countrySet = "all";
   api.getShopLinks.mockResolvedValue(listOf(FIXTURE_SHOPS_1A));
@@ -223,6 +230,69 @@ describe("MarketplaceShopsPage: drawn states", () => {
     renderPage();
     expect(await screen.findByText("No shops")).toBeTruthy();
     expect(screen.getByText(/Import shops from Commissions Xtra/)).toBeTruthy();
+  });
+
+  it("1E No shops match > Clear filters takes the marketplace and country out of the address in one replace, empties the search and reads without it (#5812 review M3)", async () => {
+    nav.params = new URLSearchParams("marketplace=shopee&country=TH&tab=x");
+    api.getShopLinks.mockImplementation(async (query: { search?: string }) =>
+      query.search ? listOf([]) : listOf(FIXTURE_SHOPS_1A),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Marketplace shops" });
+    expect(api.getShopLinks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ marketplace: "shopee", country: "TH" }),
+    );
+    const box = screen.getByRole("searchbox", { name: "Find a shop" });
+    await user.type(box, "q");
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(screen.getByText("No shops match")).toBeTruthy();
+    nav.replace.mockClear();
+    const readsBefore = api.getShopLinks.mock.calls.length;
+    await user.click(clear);
+    expect(nav.replace).toHaveBeenCalledTimes(1);
+    expect(nav.replace).toHaveBeenCalledWith("/shops?tab=x", {
+      scroll: false,
+    });
+    expect(box).toHaveValue("");
+    expect(
+      await screen.findByRole("table", { name: "Marketplace shops" }),
+    ).toBeTruthy();
+    for (const [query] of api.getShopLinks.mock.calls.slice(readsBefore)) {
+      expect((query as { search?: string }).search).toBeUndefined();
+    }
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("Show 50 that leaves one page keeps the pager, so 10 or 25 can be picked again (#5812 review L1)", async () => {
+    api.getShopLinks.mockImplementation(async (query: { limit: number }) =>
+      listOf(FIXTURE_SHOPS_1A, {
+        total: 30,
+        limit: query.limit,
+        totalPages: Math.ceil(30 / query.limit),
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const nav25 = await screen.findByRole("navigation", {
+      name: "Marketplace shops pages",
+    });
+    await user.selectOptions(within(nav25).getByLabelText("Show"), "50");
+    await waitFor(() =>
+      expect(api.getShopLinks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    const nav50 = await screen.findByRole("navigation", {
+      name: "Marketplace shops pages",
+    });
+    expect(within(nav50).getByLabelText("Show")).toHaveValue("50");
+    await user.selectOptions(within(nav50).getByLabelText("Show"), "10");
+    await waitFor(() =>
+      expect(api.getShopLinks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 10 }),
+      ),
+    );
   });
 
   it("1F Loading", () => {

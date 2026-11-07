@@ -337,6 +337,7 @@ function GroupLinksTool({
 
       <Tabs
         label="Country"
+        as="group"
         items={tabs.map((tab) => ({
           key: tab.code,
           label: tab.name,

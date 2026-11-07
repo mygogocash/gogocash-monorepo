@@ -77,6 +77,11 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
 
 function renderPage() {
@@ -367,5 +372,31 @@ describe("StoreProductsPage below 768px (#5707 S12)", () => {
     renderPage();
     expect(await screen.findByRole("table", { name: "Products" })).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Products" })).toBeNull();
+  });
+});
+
+describe("StoreProductsPage: Show on page 1 (#5707)", () => {
+  it("draws the rows the chosen size says, without pressing Next first", async () => {
+    api.listStoreProducts.mockResolvedValue(
+      Array.from({ length: 60 }, (_, i) => ({
+        ...FIXTURE_PRODUCTS_1A[0],
+        _id: `p${String(i).padStart(4, "0")}`,
+        title: `Product item ${String(i).padStart(2, "0")}`,
+        slug: `product-item-${i}`,
+        sku: `SKU-${i}`,
+      })),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Products" });
+    await screen.findByText("Product item 00");
+    const bodyRows = () => within(table).getAllByRole("row").length - 1;
+    const nav = pagerNav();
+    expect(bodyRows()).toBe(25);
+    chooseShow(nav, 10);
+    expect(pagerRange(nav)).toBe("Showing 1 to 10 of 60 results");
+    expect(bodyRows()).toBe(10);
+    chooseShow(nav, 50);
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 60 results");
+    expect(bodyRows()).toBe(50);
   });
 });

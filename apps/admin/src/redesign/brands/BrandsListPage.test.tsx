@@ -1275,9 +1275,9 @@ describe("redesign Brands list", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
       target: { value: "inactive" },
     });
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Clear filters" }),
-    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    clear.focus();
+    fireEvent.click(clear);
     expect(
       screen.getByRole("searchbox", { name: "Search brands" }),
     ).toHaveValue("");
@@ -1285,6 +1285,12 @@ describe("redesign Brands list", () => {
     expect(
       await screen.findByText("No brands in Thailand yet"),
     ).toBeInTheDocument();
+    // The button left with the empty box; focus went to the filter row
+    // (#5812 review L2).
+    expect(document.activeElement).not.toBe(document.body);
+    expect(
+      screen.getByRole("search", { name: "Search brands" }),
+    ).toContainElement(document.activeElement as HTMLElement);
   });
 
   it("keeps the search row when a search finds nothing", async () => {

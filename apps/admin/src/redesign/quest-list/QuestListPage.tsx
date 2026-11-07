@@ -79,7 +79,7 @@ export default function QuestListPage() {
 
   const paged = useMemo(
     () => paginateQuestList(filtered, page, pageSize),
-    [filtered, page],
+    [filtered, page, pageSize],
   );
 
   const filtersActive = Boolean(search.trim() || status || kind);
