@@ -497,22 +497,28 @@ function measureSideways(el: HTMLElement): Sideways {
  * The frame's sideways state (#5705 S9), read after every render (new rows,
  * columns or a new minimum width), on every scroll, and whenever the frame
  * or the table is resized. The server and the first paint draw a table that
- * fits, so hydration matches; the browser measures straight after.
+ * fits, so hydration matches; the browser measures straight after. State is
+ * set only when a value changes: even a same-value updater can schedule a
+ * render that bails out, and this runs after every render of every table.
  */
 function useSideways() {
   const ref = useRef<HTMLDivElement | null>(null);
   const [state, setState] = useState<Sideways>(FITS);
+  const lastRef = useRef<Sideways>(FITS);
   const measure = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     const next = measureSideways(el);
-    setState((prev) =>
-      prev.scrolls === next.scrolls &&
-      prev.cutStart === next.cutStart &&
-      prev.cutEnd === next.cutEnd
-        ? prev
-        : next,
-    );
+    const last = lastRef.current;
+    if (
+      last.scrolls === next.scrolls &&
+      last.cutStart === next.cutStart &&
+      last.cutEnd === next.cutEnd
+    ) {
+      return;
+    }
+    lastRef.current = next;
+    setState(next);
   }, []);
   useLayoutEffect(() => {
     measure();

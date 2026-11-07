@@ -232,6 +232,25 @@ describe("redesign DataTable scroll region (#5705 S9)", () => {
     ).toBeTruthy();
   });
 
+  it.each([
+    ["a table that scrolls", 600],
+    ["a table that fits", 1200],
+  ])(
+    "given %s > when the page draws it again with nothing changed > then each row's cells are drawn once: the measure adds no second pass",
+    (_what, width) => {
+      frameWidth.current = width;
+      const cell = vi.fn((row: Claim) => <TextCell>{row.brand}</TextCell>);
+      const columns: DataTableColumn<Claim>[] = [
+        { key: "brand", header: "Brand", width: "minmax(0, 1fr)", cell },
+      ];
+      const element = () => tableElement({ columns });
+      const { rerender } = render(element());
+      cell.mockClear();
+      rerender(element());
+      expect(cell).toHaveBeenCalledTimes(claims.length);
+    },
+  );
+
   it("given the server draws the page > then it sends no region and no tab stop: the frame is measured in the browser", () => {
     const html = renderToString(tableElement());
     expect(html).not.toContain('role="region"');
