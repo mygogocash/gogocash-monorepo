@@ -40,6 +40,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { maskComments } from "./comment-mask.mjs";
 import { controlSystemViolations } from "./control-system.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -78,17 +79,6 @@ function walk(dir, files = []) {
     }
   }
   return files;
-}
-
-/**
- * Blanks out comment bodies while preserving every byte offset and newline, so
- * line numbers stay exact. Without this, a JSDoc block that documents class
- * strings in prose is reported as real code.
- */
-function maskComments(text) {
-  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (match) =>
-    match.replace(/[^\n]/g, " "),
-  );
 }
 
 /**

@@ -363,6 +363,7 @@ export default function MemberScoring({ userId }: { userId: string }) {
                     {/* design-ok: #EEF1EF and #00AA80 are the board's bar track and fill; in dark the track is the subtle ground, as on Withdraw's Expired pill (#5705). */}
                     <div className="rounded-ggc-pill dark:bg-ggc-subtle h-2 overflow-hidden bg-[#EEF1EF]">
                       <div
+                        // dark-ok: #00AA80 reads 4.9:1 on the dark track (ggc subtle), above the 3:1 a bar needs.
                         className="rounded-ggc-pill h-full bg-[#00AA80]"
                         style={{ width: factor.pct }}
                       />
@@ -456,6 +457,15 @@ export default function MemberScoring({ userId }: { userId: string }) {
             rows={audit}
             rowKey={(row) => row.id}
             minWidth={640}
+            stacked={{
+              // The change and when: two overrides in one minute still read
+              // apart (#5707 S12).
+              title: (row) =>
+                [`Override ${row.change},`, row.date, row.time]
+                  .filter(Boolean)
+                  .join(" "),
+              facts: ["date", "change", "reason", "by"],
+            }}
           />
         )}
       </DrillBlock>

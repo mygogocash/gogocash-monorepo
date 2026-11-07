@@ -127,6 +127,15 @@ export default function MembersTable({
       rowKey={(row) => row.userId || `no-account-${rows.indexOf(row)}`}
       selectedKey={selectedId}
       minWidth={900}
+      stacked={{
+        title: (row) =>
+          row.userId
+            ? `Membership of ${memberName(row) ?? row.userId}`
+            : `Membership ${rows.indexOf(row) + 1} (account removed)`,
+        status: "status",
+        facts: ["tier", "started", "renewal"],
+        action: "view",
+      }}
       pager={pager}
       pagerPlacement="inside"
     />

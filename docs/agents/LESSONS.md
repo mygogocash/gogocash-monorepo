@@ -24,10 +24,10 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
-### 2026-11-07 — Read a stacked card by its slots, never by text anywhere in the card
-- Lesson: In a page test of the kit DataTable's stacked cards, read each part from its slot with `cardParts(card)` (`redesign/testing/stackedCards.ts`): the heading and its level, the status beside it, the facts in order, More details, and the action inside the "Actions for" group. Never `within(card).getByRole("button")` or `getByText("<label>")` for a part the card names.
-- Why: The kit draws every column the card does not name under the closed More details with the same header and the same cell, so on #5762 30 of 34 mutants survived (Review moved behind More details, a status pill or a named fact dropped) with all 2412 tests green.
-- Source: card #5707 (S12, PR #5762 review round 1 M1)
+### 2026-11-07 — Test a stacked card's parts by where they sit, not by their text
+- Lesson: In a page test below 768px, read each card part through `stackedCard()` (`redesign/testing/stackedCard.ts`): the whole heading, `status()` in the head, `actions()` in the "Actions for" group and `fact()` on the face; `cardParts()` in the same file also gives the facts in order, More details and the heading level. Never `card.textContent`, `getByText` or `within(card).getByRole("button")` for a part the card names.
+- Why: Under happy-dom a closed `<details>` hides nothing, and the kit draws every column the card does not name there with the same header, so a pill or a button moved under More details still matches text and `fireEvent.click`; 17 of 17 page-config mutants on PR #5758 and 30 of 34 on PR #5762 stayed green that way.
+- Source: card #5707 (S12, PR #5758 and PR #5762 review round 1 M1)
 
 ### 2026-11-07 — A redesign page header shows its board's icon, else its menu line's
 - Lesson: When a redesign page has no board of its own, give its PageHeader the icon of its menu line in `frameNav.ts`; when its board draws a header tile, use that board's icon. `iconSweep.guard.test.ts` reads every PageHeader and fails a mismatch.
@@ -108,6 +108,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Put a suppression comment on or directly above the line it covers, never after it; when you add lines above a raw-hex constant, run `npm run lint:ci` before pushing.
 - Why: `PANEL_TEXTAREA`'s `#757575` passed only because the `#F3C2AE` comment above `PANEL_RETURNED` sat within five lines; one added comment line pushed it out and `lint:design-set` failed.
 - Source: card #5705 (S2)
+
+### 2026-11-07 — A gate must not accept the comment another gate demands on every hit
+- Lesson: When a new lint rule takes a reason comment, accept only its own marker (`dark-ok:` for `check-dark-pairs`), never one that another gate already requires on the same code (`design-ok:`, which the token ratchet asks for on every new raw hex), and make the reason name the value it excuses. Prove it by replaying the gate on the code as it was before the bug was fixed (`git archive <sha>^ <dir>`), reason comments included.
+- Why: The first redesign raw-colour rule took `design-ok:`, so it passed 18 of the 22 raw colours it was built to catch, the 1.7:1 Member hub tile included; its planted fixture had dropped the comment the real tile carried, so the test stayed green.
+- Source: card #5705 (PR #5753 review round 1, M1)
+
+### 2026-11-07 — A reason comment speaks only in its own words: read it from the marker to the end of its comment
+- Lesson: When a gate asks a reason comment to name the value it excuses, read the value only from that comment (after the marker, to the end of the block or `//` run, stopping at any other `*-ok:` marker), never from every comment between the marker and the code, and compare whole values (`#fff` written out is `#ffffff`, not a prefix of `#fff8e1`). Pin it with a fixture that adds a new value under an existing reason with its own `design-ok:` comment naming it.
+- Why: Round 1's dark gate joined every comment from a `dark-ok:` line down to the class, so a new swatch's `design-ok: #EAF0FB` comment, written under the existing `MemberTimeline` reason, excused the 1.7:1 tile; and a substring match let a reason for `#FFF8E1` excuse `text-[#fff]`.
+- Source: card #5705 (PR #5753 review round 2, M1 and L1)
 
 ### 2026-11-07 — Clearing and setting the same error in one press is no change: flush the clear
 - Lesson: When a check run at the press (not a server answer) can find the same problem twice, `setError(null)` then `setError(words)` in one handler batch into no change, so the alert stays the same node and is not read out again. Draw the clear first with `flushSync(() => setError(null))` from `react-dom`, then set the words, and pin it with "the second alert is a new node".
@@ -633,6 +643,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — A spy on `Storage.prototype` does nothing under happy-dom
+- Lesson: To test code with browser storage blocked under happy-dom, replace the global with `Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new DOMException("…", "SecurityError"); } })` (or a `value` whose methods throw) and put the saved descriptor back in `afterEach`; never `vi.spyOn(Storage.prototype, "getItem")`.
+- Why: happy-dom's `localStorage` is a Proxy that binds each method onto the instance, so the prototype spy never runs and the "storage throws" test passed with the unguarded read still in place. Chrome also throws on reading `localStorage` itself, which a method spy cannot reproduce.
+- Source: card #5705 (S5)
 
 ### 2026-11-07 — Query by role one role string at a time in happy-dom
 - Lesson: Give Testing Library's `queryAllByRole` a role string, never a function (`(role) => set.has(role)`); loop over the roles you need. Pin any "finds nothing" accessibility check with a planted breach it must find.

@@ -42,6 +42,16 @@ export function OffSystemFixture() {
       <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:bg-gray-900/40">
         Partial-opacity grey surface
       </div>
+
+      <input type="file" accept="image/*" />
+
+      <button
+        type="button"
+        className="bg-brand-500 hover:bg-brand-600 inline-flex h-12 items-center justify-center rounded-lg px-4 text-sm text-white"
+      >
+        Off-ladder height after an upload box
+      </button>
+      {/* A slash-star in a string opens no comment, so the button above is read. */}
     </div>
   );
 }

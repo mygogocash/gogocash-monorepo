@@ -54,6 +54,34 @@ describe("performAdminSignOut", () => {
     expect(deps.redirectToSignIn).not.toHaveBeenCalled();
   });
 
+  describe("given site data blocked, so clearing the mock marker throws", () => {
+    const blocked = () => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    };
+
+    it("still redirects after the direct session is revoked", async () => {
+      const deps = dependencies(true);
+      deps.clearMockSession.mockImplementation(blocked);
+
+      await expect(performAdminSignOut(deps)).resolves.toBeUndefined();
+
+      expect(deps.revokeDirectSession).toHaveBeenCalledTimes(1);
+      expect(deps.clearMockSession).toHaveBeenCalledTimes(1);
+      expect(deps.redirectToSignIn).toHaveBeenCalledTimes(1);
+    });
+
+    it("still clears the NextAuth session after the BFF bearer is revoked", async () => {
+      const deps = dependencies(false);
+      deps.clearMockSession.mockImplementation(blocked);
+
+      await expect(performAdminSignOut(deps)).resolves.toBeUndefined();
+
+      expect(deps.revokeBffSession).toHaveBeenCalledTimes(1);
+      expect(deps.clearMockSession).toHaveBeenCalledTimes(1);
+      expect(deps.nextAuthSignOut).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("preserves browser state when BFF revocation is uncertain", async () => {
     const deps = dependencies(false);
     deps.revokeBffSession.mockRejectedValue(new Error("offline"));

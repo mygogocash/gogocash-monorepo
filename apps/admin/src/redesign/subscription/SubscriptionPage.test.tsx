@@ -103,6 +103,12 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
+
 import SubscriptionPage from "./SubscriptionPage";
 
 function renderPage() {
@@ -1852,5 +1858,56 @@ describe("SubscriptionPage: a row whose member account is gone (#5286)", () => {
     expect(
       within(row).queryByRole("button", { name: /Copy user ID/ }),
     ).toBeNull();
+  });
+});
+
+describe("SubscriptionPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per subscription with the status in its head, the plan, date and member ID, and View in its action group", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "Subscriptions" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(
+      FIXTURE_SUBSCRIPTIONS.length,
+    );
+
+    const card = stackedCard(list, "Subscription of nattaya.s");
+    expect(card.status().textContent).toBe("Active");
+    expect(card.fact("plan").textContent).toBe("Yearly plan");
+    expect(card.fact("started").textContent).toContain("02/03/2026");
+    const nattaya = FIXTURE_SUBSCRIPTIONS.find(
+      (row) => row.userName === "nattaya.s",
+    );
+    expect(card.fact("member").textContent).toContain(nattaya?.userId ?? "?");
+    // Renewal ("Not available" on every row) is under More details only.
+    expect(() => card.fact("renewal")).toThrow();
+    expect(
+      within(card.actions()).getByRole("button", { name: "View nattaya.s" }),
+    ).toBeTruthy();
+  });
+
+  it("opens the subscriber's panel from the card's View", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Subscriptions" });
+    await user.click(
+      within(
+        stackedCard(list, "Subscription of nattaya.s").actions(),
+      ).getByRole("button", { name: "View nattaya.s" }),
+    );
+    expect(screen.getByRole("dialog", { name: "nattaya.s" })).toBeTruthy();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect((await tableRows()).length).toBe(FIXTURE_SUBSCRIPTIONS.length);
+    expect(screen.queryByRole("list", { name: "Subscriptions" })).toBeNull();
   });
 });
