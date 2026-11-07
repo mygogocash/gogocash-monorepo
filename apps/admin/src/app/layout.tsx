@@ -5,6 +5,7 @@ import "./globals.css";
 import ClientProviders from "@/components/providers/ClientProviders";
 import InternalMockBanner from "@/components/InternalMockBanner";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import { THEME_INIT_SCRIPT } from "@/lib/themeInitScript";
 
 const outfit = Outfit({
   subsets: ["latin"],
@@ -45,8 +46,6 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-const themeInitScript = `(function(){var r=document.documentElement;var t=localStorage.getItem('theme');var d=t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme:dark)').matches);if(d){r.classList.add('dark');r.style.colorScheme='dark';}else{r.classList.remove('dark');r.style.colorScheme='light';}})();`;
-
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -74,7 +73,7 @@ export default function RootLayout({
         suppressHydrationWarning
       >
         <Script id="gogocash-theme-init" strategy="beforeInteractive">
-          {themeInitScript}
+          {THEME_INIT_SCRIPT}
         </Script>
         <InternalMockBanner />
         <ClientProviders>{children}</ClientProviders>

@@ -3,23 +3,27 @@
 import { useState } from "react";
 
 import { useTheme } from "@/context/ThemeContext";
+import { readSavedTheme } from "@/lib/themeStorage";
 
 type Appearance = "light" | "dark";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
 
-function readStoredAppearance(): Appearance {
+/**
+ * The saved choice, or the page's theme when none could be read: with site
+ * data blocked a switch still counts as a choice but cannot be saved (#5705).
+ */
+function readStoredAppearance(theme: Appearance): Appearance {
   if (typeof window === "undefined") return "light";
-  const saved = window.localStorage.getItem("theme");
-  return saved === "dark" ? "dark" : "light";
+  return readSavedTheme() ?? theme;
 }
 
 function resolvePreferred(
   hasExplicitPreference: boolean,
   theme: Appearance,
 ): Appearance {
-  if (hasExplicitPreference) return readStoredAppearance();
+  if (hasExplicitPreference) return readStoredAppearance(theme);
   // No saved choice yet: mirror the page, which follows the computer's setting.
   return theme === "dark" ? "dark" : "light";
 }

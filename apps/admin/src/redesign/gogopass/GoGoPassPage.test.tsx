@@ -125,6 +125,12 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
+
 import GoGoPassPage from "./GoGoPassPage";
 
 const SWITCH_ON: FeatureRow = {
@@ -895,5 +901,70 @@ describe("GoGoPassPage: permissions and accessibility", () => {
     renderPage();
     await membersTable();
     expect(screen.queryByText("Sample data")).toBeNull();
+  });
+});
+
+describe("GoGoPassPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per member with the status in its head, the dates and store, and View in its action group", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "Members" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(
+      FIXTURE_GOGOPASS_MEMBERS.length,
+    );
+
+    const card = stackedCard(list, "GoGoPass member mali_srisuk_7");
+    const joined = formatDateTimeParts(FIXTURE_GOGOPASS_MEMBERS[0]!.joinedAt);
+    expect(card.status().textContent).toContain("Grace period");
+    expect(card.fact("store").textContent).toContain("Google Play");
+    expect(card.fact("joined").textContent).toContain(joined.date);
+    expect(
+      within(card.actions()).getByRole("button", {
+        name: "View mali_srisuk_7",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the member's panel from the card's View", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const user = userEvent.setup();
+    const list = await screen.findByRole("list", { name: "Members" });
+    await user.click(
+      within(
+        stackedCard(list, "GoGoPass member mali_srisuk_7").actions(),
+      ).getByRole("button", { name: "View mali_srisuk_7" }),
+    );
+    await waitFor(() => expect(api.getGoGoPassMember).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps the greyed Waiting on the server table at 390, so its column heads still show what will appear", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    api.getGoGoPassMembers.mockRejectedValue(
+      apiFailure(404, "Cannot GET /admin/gogopass/members"),
+    );
+    renderPage();
+    expect(await screen.findByText("Waiting on the server")).toBeVisible();
+    const greyed = screen.getByRole("table", { name: "Members", hidden: true });
+    expect(greyed.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(
+      within(greyed).getAllByRole("columnheader", { hidden: true }).length,
+    ).toBeGreaterThan(2);
+    expect(
+      screen.queryByRole("list", { name: "Members", hidden: true }),
+    ).toBeNull();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await membersTable()).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Members" })).toBeNull();
   });
 });

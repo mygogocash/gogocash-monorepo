@@ -188,6 +188,13 @@ export default function TiersTable({
           rows={tiers}
           rowKey={(tier) => tier.id}
           minWidth={920}
+          stacked={{
+            title: (tier) => `Tier ${tier.name}`,
+            // The tier cell carries the On or Off pill, so it is a fact the
+            // card shows, not one under More details (#5707 S12).
+            facts: ["tier", "month", "cashback", "members"],
+            action: canChange ? "actions" : undefined,
+          }}
         />
       )}
     </section>
