@@ -125,13 +125,12 @@ export class OtpService {
 
       return saved;
     } catch (error) {
-      console.error(
-        `[OtpService] ❌ Failed to upsert OTP for ${data.email}:`,
-        error,
-      );
-      throw new Error(
-        `Database upsert failed: ${(error as Error)?.message || 'Unknown error'}`,
-      );
+      // The error's name only (#5722 slice 1.3): the address must not reach a
+      // log line, and a duplicate-key error repeats it in its own message,
+      // which the rethrown error would carry on to the request's error log.
+      const name = error instanceof Error ? error.name : 'Unknown error';
+      console.error(`[OtpService] Failed to upsert an OTP: ${name}`);
+      throw new Error(`Database upsert failed: ${name}`);
     }
   }
 

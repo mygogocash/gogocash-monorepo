@@ -186,6 +186,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — Derive a provider idempotency key from the ledger key and the payload, and retry on the SDK's error result
+- Lesson: When a ledger `idempotency_key` backs a provider's `Idempotency-Key` (Resend), send a hash of that key together with the whole request (a random seed when there is no ledger row), not the key itself; and decide retries from the SDK's error result, since the Resend SDK never throws on a network failure: it returns `error: { statusCode: null, name: 'application_error' }`.
+- Why: Day-keyed occurrence ids (`ops-daily-report:<day>`) repeat in every environment on the same Resend team, and Resend answers a reused key with another payload with 409 `invalid_idempotent_request`, which drops the second email; a raw key can also hold an address or pass Resend's 256-character limit.
+- Source: #5722 (slice 1.3)
+
 ### 2026-11-07 — A new index on a schema that builds its own indexes goes in the consumer's ready fence
 - Lesson: When a new reader needs an index on a collection whose schema has autoIndex on (`notificationdeliveries`, `opsalertdeliveries`), do not add `.index()` to that schema; export the key and options, build them with `collection.createIndex` in the new reader's once-per-process fence, answer 503 until it succeeds, and pin the plan with `explain` in a `*.mongo.spec.ts`.
 - Why: A schema `.index()` there is built by every deploy of every module that registers the model, which is what the repo rule "a deploy never builds an index" forbids; the fence builds it only when the feature is switched on.

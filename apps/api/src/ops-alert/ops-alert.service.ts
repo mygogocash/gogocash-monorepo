@@ -6,6 +6,7 @@ import { Model } from 'mongoose';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 import { EmailService } from 'src/email/email.service';
+import { emailFailureKind } from 'src/email/email-delivery-error';
 import {
   OPS_ALERT_EVENT_CATALOG,
   renderOpsAlertEvent,
@@ -182,6 +183,9 @@ export class OpsAlertService {
         html,
         text: rendered.text,
         tags: { event: input.event, category: 'ops' },
+        // #5722 slice 1.3: the transport's retries carry one Resend
+        // idempotency key, derived from this occurrence's claim.
+        idempotencyKey,
       });
       await this.deliveryModel.updateOne(
         { idempotency_key: idempotencyKey },
@@ -194,14 +198,18 @@ export class OpsAlertService {
         },
       );
       return { status: 'sent' };
-    } catch {
+    } catch (error) {
       // The claim stays. Re-alerting on a money event is worse than losing one
-      // alert; `failed` rows are the operational signal for a manual replay.
+      // alert; `failed` rows are the operational signal for a manual replay,
+      // with the kind of failure beside them (#5722 slice 1.3).
+      const kind = emailFailureKind(error);
       await this.deliveryModel.updateOne(
         { idempotency_key: idempotencyKey },
-        { $set: { status: 'failed' } },
+        { $set: { status: 'failed', provider_error_kind: kind } },
       );
-      this.logger.error(`Ops alert transport rejected event ${input.event}.`);
+      this.logger.error(
+        `Ops alert transport rejected event ${input.event} (${kind}).`,
+      );
       return { status: 'failed' };
     }
   }

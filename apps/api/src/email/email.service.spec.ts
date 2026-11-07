@@ -1,7 +1,8 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { EmailService } from './email.service';
+import { emailFailureKind } from './email-delivery-error';
 import { RESEND_CLIENT } from './resend.provider';
 import { BrandedEmailRenderer } from './branded-email.renderer';
 
@@ -124,6 +125,8 @@ describe('EmailService (Resend)', () => {
         subject: 'Hi',
         html: '<p>x</p>',
       }),
+      // #5722 slice 1.3: every send carries a Resend idempotency key.
+      { idempotencyKey: expect.any(String) },
     );
   });
 
@@ -142,6 +145,7 @@ describe('EmailService (Resend)', () => {
         to: 'a@b.co',
         attachments: [{ filename: 'gogocash-data-export.zip', content }],
       }),
+      { idempotencyKey: expect.any(String) },
     );
   });
 
@@ -170,17 +174,23 @@ describe('EmailService (Resend)', () => {
   });
 
   it('sendEmail > when the SDK throws before acknowledgement > returns the same retryable 503', async () => {
-    send.mockRejectedValueOnce(
+    // Every attempt throws: #5722 slice 1.3 retries a network failure inside
+    // the one send, so a single throw would now be followed by a success.
+    send.mockRejectedValue(
       new Error('network failed for private-recipient@example.com'),
     );
 
-    const error = await service
+    jest.useFakeTimers();
+    const pending = service
       .sendEmail({
         to: 'private-recipient@example.com',
         subject: 'Hi',
         tags: TEST_TAGS,
       })
       .catch((caught: unknown) => caught);
+    await jest.runAllTimersAsync();
+    const error = await pending;
+    jest.useRealTimers();
 
     expect(error).toBeInstanceOf(ServiceUnavailableException);
     expect((error as ServiceUnavailableException).getStatus()).toBe(503);
@@ -267,4 +277,455 @@ describe('EmailService (Resend)', () => {
       ]);
     },
   );
+});
+
+/**
+ * #5722 slice 1.3: a safe transport. One send retries what Resend says is
+ * temporary (429 rate limit, 5xx, no answer at all) a few times with a capped,
+ * jittered wait, and never retries a refusal (400 and the other 4xx). Every
+ * attempt of one send carries the same Resend idempotency key, so a retry
+ * after a lost answer cannot email twice. A failure says what kind it was, for
+ * the delivery ledgers, and no log line names the recipient.
+ */
+describe('EmailService transport (Resend retries and idempotency)', () => {
+  const RECIPIENT = 'private-recipient@example.com';
+  const TAGS = { event: 'withdrawal.paid', category: 'money' };
+  const LEDGER_KEY = 'withdrawal.paid:email:withdraw-1';
+
+  type FakeAnswer = {
+    data: { id: string } | null;
+    error: { message: string; statusCode: number | null; name: string } | null;
+    headers: Record<string, string> | null;
+  };
+  const accepted = (id = 'email_ok'): FakeAnswer => ({
+    data: { id },
+    error: null,
+    headers: {},
+  });
+  const refused = (
+    statusCode: number | null,
+    name: string,
+    headers: Record<string, string> = {},
+    message = `Resend refused the email to ${RECIPIENT}`,
+  ): FakeAnswer => ({
+    data: null,
+    error: { statusCode, name, message },
+    headers,
+  });
+
+  let service: EmailService;
+  let send: jest.Mock;
+
+  beforeEach(async () => {
+    send = jest.fn().mockResolvedValue(accepted());
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        EmailService,
+        { provide: RESEND_CLIENT, useValue: { emails: { send } } },
+        { provide: ConfigService, useValue: { get: () => undefined } },
+        {
+          provide: BrandedEmailRenderer,
+          useValue: new BrandedEmailRenderer({
+            get: () => 'https://logo.test/gogocash-logo.png',
+          } as never),
+        },
+      ],
+    }).compile();
+    service = moduleRef.get(EmailService);
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  /** Run a send to the end, waits included, and return what it settled to. */
+  async function settle(
+    promise: Promise<unknown>,
+  ): Promise<{ value?: unknown; error?: unknown }> {
+    const outcome = promise.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    await jest.runAllTimersAsync();
+    return outcome;
+  }
+
+  const sendOne = (
+    overrides: Partial<Parameters<EmailService['sendEmail']>[0]> = {},
+  ) =>
+    service.sendEmail({
+      to: RECIPIENT,
+      subject: 'Your withdrawal was paid',
+      html: '<p>paid</p>',
+      text: 'paid',
+      tags: TAGS,
+      idempotencyKey: LEDGER_KEY,
+      ...overrides,
+    });
+
+  const keyOf = (call: number): string =>
+    (send.mock.calls[call][1] as { idempotencyKey: string }).idempotencyKey;
+
+  describe('idempotency key', () => {
+    it('given a ledger key > then every attempt sends the same Resend idempotency key, within Resend limits', async () => {
+      send
+        .mockResolvedValueOnce(refused(429, 'rate_limit_exceeded'))
+        .mockResolvedValueOnce(accepted());
+
+      await settle(sendOne());
+
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(keyOf(0)).toBe(keyOf(1));
+      // Resend accepts 1 to 256 characters.
+      expect(keyOf(0).length).toBeGreaterThan(0);
+      expect(keyOf(0).length).toBeLessThanOrEqual(256);
+    });
+
+    it('given the same ledger key and the same email > then the key is the same on every call', async () => {
+      await settle(sendOne());
+      await settle(sendOne());
+
+      expect(keyOf(0)).toBe(keyOf(1));
+    });
+
+    it('given two occurrences with the same words > then their keys differ, so the second is still sent', async () => {
+      await settle(sendOne({ idempotencyKey: 'withdrawal.paid:email:w-1' }));
+      await settle(sendOne({ idempotencyKey: 'withdrawal.paid:email:w-2' }));
+
+      expect(keyOf(0)).not.toBe(keyOf(1));
+    });
+
+    it('given the same ledger key with a different email body > then the key differs, so another environment on the same Resend team cannot collide with it', async () => {
+      // Day-keyed ops alerts (`ops-daily-report:2026-11-07`) carry the same
+      // ledger key in preview and production. Resend answers 409 to a reused
+      // key with a different payload, which would drop the second email.
+      await settle(sendOne({ html: '<p>production report</p>' }));
+      await settle(sendOne({ html: '<p>preview report</p>' }));
+
+      expect(keyOf(0)).not.toBe(keyOf(1));
+    });
+
+    it('given a ledger key that holds an address and runs past 256 characters > then the Resend key holds neither', async () => {
+      const longKey = `account.email_changed:email:email:u1:${RECIPIENT}:${'x'.repeat(300)}`;
+
+      await settle(sendOne({ idempotencyKey: longKey }));
+
+      expect(keyOf(0)).not.toContain(RECIPIENT);
+      expect(keyOf(0)).not.toContain('@');
+      expect(keyOf(0).length).toBeLessThanOrEqual(256);
+    });
+
+    it('given no ledger key (OTP, invite, export) > then each send gets its own key, kept across its retries', async () => {
+      send
+        .mockResolvedValueOnce(refused(503, 'service_unavailable'))
+        .mockResolvedValueOnce(accepted())
+        .mockResolvedValueOnce(accepted());
+
+      await settle(sendOne({ idempotencyKey: undefined }));
+      await settle(sendOne({ idempotencyKey: undefined }));
+
+      expect(send).toHaveBeenCalledTimes(3);
+      expect(keyOf(0)).toBe(keyOf(1));
+      expect(keyOf(2)).not.toBe(keyOf(0));
+    });
+  });
+
+  describe('retries', () => {
+    it('given a 429 then a 200 > then it sends once and returns the message id', async () => {
+      send
+        .mockResolvedValueOnce(refused(429, 'rate_limit_exceeded'))
+        .mockResolvedValueOnce(accepted('email_after_429'));
+
+      const outcome = await settle(sendOne());
+
+      expect(outcome).toEqual({
+        value: { providerMessageId: 'email_after_429' },
+      });
+      expect(send).toHaveBeenCalledTimes(2);
+      // The same email both times: a retry never changes what is sent.
+      expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
+    });
+
+    it.each([
+      ['500', refused(500, 'application_error')],
+      ['502', refused(502, 'application_error')],
+      ['503', refused(503, 'service_unavailable')],
+      [
+        'no answer (the SDK reports it as a null status)',
+        refused(null, 'application_error'),
+      ],
+      [
+        'a request with the same key still in progress (409)',
+        refused(409, 'concurrent_idempotent_requests'),
+      ],
+    ])(
+      'given %s then a 200 > then it retries and succeeds',
+      async (_label, first) => {
+        send.mockResolvedValueOnce(first).mockResolvedValueOnce(accepted());
+
+        const outcome = await settle(sendOne());
+
+        expect(outcome).toEqual({ value: { providerMessageId: 'email_ok' } });
+        expect(send).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('given the client throws then answers 200 > then it retries and succeeds', async () => {
+      send
+        .mockRejectedValueOnce(new Error(`socket hang up for ${RECIPIENT}`))
+        .mockResolvedValueOnce(accepted());
+
+      const outcome = await settle(sendOne());
+
+      expect(outcome).toEqual({ value: { providerMessageId: 'email_ok' } });
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['400 validation_error', 'rejected', refused(400, 'validation_error')],
+      [
+        '401 missing_api_key',
+        'not_configured',
+        refused(401, 'missing_api_key'),
+      ],
+      ['403 validation_error', 'rejected', refused(403, 'validation_error')],
+      [
+        '422 missing_required_field',
+        'rejected',
+        refused(422, 'missing_required_field'),
+      ],
+      [
+        '409 invalid_idempotent_request',
+        'rejected',
+        refused(409, 'invalid_idempotent_request'),
+      ],
+      [
+        '429 daily_quota_exceeded',
+        'quota_exceeded',
+        refused(429, 'daily_quota_exceeded'),
+      ],
+      [
+        '429 monthly_quota_exceeded',
+        'quota_exceeded',
+        refused(429, 'monthly_quota_exceeded'),
+      ],
+      [
+        'the unconfigured client (no RESEND_API_KEY)',
+        'not_configured',
+        refused(null, 'missing_api_key'),
+      ],
+      [
+        'an error with no status and no name',
+        'rejected',
+        {
+          data: null,
+          error: { message: 'domain not verified' },
+          headers: null,
+        } as unknown as FakeAnswer,
+      ],
+      [
+        'a 200 with no message id',
+        'no_message_id',
+        { data: null, error: null, headers: {} } as FakeAnswer,
+      ],
+    ])(
+      'given %s > then it is not retried, and fails with kind %s',
+      async (_label, kind, answer) => {
+        send.mockResolvedValue(answer);
+
+        const outcome = await settle(sendOne());
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(outcome.error).toBeInstanceOf(ServiceUnavailableException);
+        expect((outcome.error as ServiceUnavailableException).getStatus()).toBe(
+          503,
+        );
+        expect(emailFailureKind(outcome.error)).toBe(kind);
+      },
+    );
+
+    it.each([
+      [
+        'rate limited every time',
+        'rate_limited',
+        refused(429, 'rate_limit_exceeded'),
+      ],
+      ['5xx every time', 'provider_error', refused(503, 'service_unavailable')],
+      ['no answer every time', 'network', refused(null, 'application_error')],
+    ])(
+      'given %s > then it stops after 3 attempts and fails with kind %s',
+      async (_label, kind, answer) => {
+        send.mockResolvedValue(answer);
+
+        const outcome = await settle(sendOne());
+
+        expect(send).toHaveBeenCalledTimes(3);
+        expect(outcome.error).toBeInstanceOf(ServiceUnavailableException);
+        expect(emailFailureKind(outcome.error)).toBe(kind);
+      },
+    );
+
+    it('given the client throws every time > then it stops after 3 attempts with kind network', async () => {
+      send.mockRejectedValue(new Error('ECONNRESET'));
+
+      const outcome = await settle(sendOne());
+
+      expect(send).toHaveBeenCalledTimes(3);
+      expect(emailFailureKind(outcome.error)).toBe('network');
+    });
+
+    it('given a failure the send did not classify > then the kind is internal', () => {
+      expect(emailFailureKind(new Error('render broke'))).toBe('internal');
+      expect(emailFailureKind('a string')).toBe('internal');
+    });
+  });
+
+  describe('waits', () => {
+    /** Fake-clock gaps between the attempts of one send. */
+    async function gapsFor(answers: FakeAnswer[]): Promise<number[]> {
+      const at: number[] = [];
+      let call = 0;
+      send.mockImplementation(async () => {
+        at.push(Date.now());
+        const answer = answers[Math.min(call, answers.length - 1)];
+        call += 1;
+        return answer;
+      });
+      await settle(sendOne());
+      return at.slice(1).map((time, index) => time - at[index]);
+    }
+
+    it('waits 250 to 500 ms before the 2nd attempt and 500 to 1000 ms before the 3rd, jittered', async () => {
+      const seen: number[][] = [];
+      // The wait is random within its band, so one send proves little; 25 do.
+      for (let run = 0; run < 25; run += 1) {
+        seen.push(await gapsFor([refused(503, 'service_unavailable')]));
+      }
+
+      for (const gaps of seen) {
+        expect(gaps).toHaveLength(2);
+        expect(gaps[0]).toBeGreaterThanOrEqual(250);
+        expect(gaps[0]).toBeLessThanOrEqual(500);
+        expect(gaps[1]).toBeGreaterThanOrEqual(500);
+        expect(gaps[1]).toBeLessThanOrEqual(1000);
+      }
+      // Jittered: not every send waits the same.
+      expect(new Set(seen.map((gaps) => gaps[0])).size).toBeGreaterThan(1);
+    });
+
+    it('given a retry-after of 1 second > then it waits at least that long', async () => {
+      const gaps = await gapsFor([
+        refused(429, 'rate_limit_exceeded', { 'retry-after': '1' }),
+        accepted(),
+      ]);
+
+      expect(gaps).toHaveLength(1);
+      expect(gaps[0]).toBeGreaterThanOrEqual(1000);
+      expect(gaps[0]).toBeLessThanOrEqual(2000);
+    });
+
+    it('given a retry-after longer than the cap > then it waits no more than 2 seconds', async () => {
+      const gaps = await gapsFor([
+        refused(429, 'rate_limit_exceeded', { 'retry-after': '3600' }),
+        accepted(),
+      ]);
+
+      expect(gaps).toEqual([2000]);
+    });
+
+    it('given a retry-after that is not a number of seconds > then it keeps its own wait', async () => {
+      const gaps = await gapsFor([
+        refused(429, 'rate_limit_exceeded', {
+          'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT',
+        }),
+        accepted(),
+      ]);
+
+      expect(gaps[0]).toBeGreaterThanOrEqual(250);
+      expect(gaps[0]).toBeLessThanOrEqual(500);
+    });
+  });
+
+  describe('no recipient in any log line', () => {
+    function captureLogs(): () => string {
+      const spies = [
+        ...(['error', 'warn', 'log', 'debug', 'verbose', 'fatal'] as const).map(
+          (level) =>
+            jest
+              .spyOn(Logger.prototype, level)
+              .mockImplementation(() => undefined),
+        ),
+        ...(['error', 'warn', 'log', 'info', 'debug'] as const).map((level) =>
+          jest.spyOn(console, level).mockImplementation(() => undefined),
+        ),
+      ];
+      return () =>
+        spies
+          .flatMap((spy) => spy.mock.calls.flat() as unknown[])
+          .map((arg) =>
+            typeof arg === 'string'
+              ? arg
+              : arg instanceof Error
+                ? `${arg.name} ${arg.message}`
+                : JSON.stringify(arg),
+          )
+          .join('\n');
+    }
+
+    it.each([
+      [
+        'a 400 that echoes the address',
+        () => send.mockResolvedValue(refused(400, 'validation_error')),
+      ],
+      [
+        '429 on every attempt',
+        () => send.mockResolvedValue(refused(429, 'rate_limit_exceeded')),
+      ],
+      [
+        '5xx on every attempt',
+        () => send.mockResolvedValue(refused(503, 'service_unavailable')),
+      ],
+      [
+        'a thrown error that names the address',
+        () =>
+          send.mockRejectedValue(new Error(`connect failed for ${RECIPIENT}`)),
+      ],
+      [
+        'a 200 with no message id',
+        () => send.mockResolvedValue({ data: null, error: null, headers: {} }),
+      ],
+      [
+        'a 429 then a 200',
+        () =>
+          send
+            .mockResolvedValueOnce(refused(429, 'rate_limit_exceeded'))
+            .mockResolvedValueOnce(accepted()),
+      ],
+    ])(
+      'given %s > then no log line names the recipient',
+      async (_label, arrange) => {
+        const logs = captureLogs();
+        arrange();
+
+        await settle(sendOne());
+
+        expect(logs()).not.toContain(RECIPIENT);
+        expect(logs()).not.toContain('private-recipient');
+      },
+    );
+
+    it('given a retry > then the log names the event and the kind, so the ledger row can be found without the address', async () => {
+      const logs = captureLogs();
+      send
+        .mockResolvedValueOnce(refused(429, 'rate_limit_exceeded'))
+        .mockResolvedValueOnce(accepted());
+
+      await settle(sendOne());
+
+      expect(logs()).toContain('withdrawal-paid');
+      expect(logs()).toContain('rate_limited');
+    });
+  });
 });

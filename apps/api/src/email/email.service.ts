@@ -1,17 +1,132 @@
-import {
-  Inject,
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { RESEND_CLIENT, ResendLike } from './resend.provider';
 import { BrandedEmailRenderer } from './branded-email.renderer';
+import { EmailDeliveryError } from './email-delivery-error';
 import type { EmailLocale } from './theme';
 
 const DEFAULT_FROM = 'GoGoCash <noreply@gogocash.co>';
-const DELIVERY_UNAVAILABLE_MESSAGE =
-  'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.';
+
+/**
+ * #5722 slice 1.3: attempts per send, and the wait between them. Exponential
+ * with equal jitter (half the step, plus up to half again): 250 to 500 ms
+ * before the 2nd attempt, 500 to 1000 ms before the 3rd. A `retry-after` from
+ * Resend lengthens the wait, never past the cap, so one send waits 4 seconds
+ * at most. Resend's default limit is 10 requests a second per team.
+ */
+const EMAIL_SEND_ATTEMPTS = 3;
+const EMAIL_RETRY_BASE_MS = 500;
+const EMAIL_RETRY_MAX_MS = 2_000;
+
+type ResendPayload = Parameters<ResendLike['emails']['send']>[0];
+type ResendError = NonNullable<
+  Awaited<ReturnType<ResendLike['emails']['send']>>['error']
+>;
+
+/** Why one attempt did not send, and whether to try again. */
+type AttemptFailure = {
+  kind: EmailDeliveryError['kind'];
+  retryable: boolean;
+  retryAfterMs?: number;
+};
+
+/** One attempt's result: the message id, or why not. */
+type AttemptOutcome = { sent: string } | { failed: AttemptFailure };
+
+/**
+ * What Resend's error means for this send. Retried: a rate limit (429
+ * `rate_limit_exceeded`), a 5xx, no answer at all (the SDK reports it with a
+ * null status and `application_error`), and a request with the same key still
+ * in progress (409 `concurrent_idempotent_requests`). Not retried: a used-up
+ * quota, a missing key, and every other refusal, including an error with no
+ * status and no name, since only what is known to be temporary is retried.
+ */
+function classifyResendError(
+  error: ResendError,
+): Omit<AttemptFailure, 'retryAfterMs'> {
+  const status = typeof error.statusCode === 'number' ? error.statusCode : null;
+  const name = typeof error.name === 'string' ? error.name : '';
+  if (name === 'missing_api_key') {
+    return { kind: 'not_configured', retryable: false };
+  }
+  if (name === 'daily_quota_exceeded' || name === 'monthly_quota_exceeded') {
+    return { kind: 'quota_exceeded', retryable: false };
+  }
+  if (status === 429 || name === 'rate_limit_exceeded') {
+    return { kind: 'rate_limited', retryable: true };
+  }
+  if (name === 'concurrent_idempotent_requests') {
+    return { kind: 'provider_error', retryable: true };
+  }
+  if (status !== null && status >= 500) {
+    return { kind: 'provider_error', retryable: true };
+  }
+  if (status === null && name === 'application_error') {
+    return { kind: 'network', retryable: true };
+  }
+  return { kind: 'rejected', retryable: false };
+}
+
+/** Resend's `retry-after`, in ms, when it is a number of seconds. */
+function retryAfterMs(
+  headers: Record<string, string> | null | undefined,
+): number | undefined {
+  const raw = headers?.['retry-after']?.trim();
+  if (!raw || !/^\d+(?:\.\d+)?$/.test(raw)) return undefined;
+  return Number(raw) * 1_000;
+}
+
+/**
+ * The `Idempotency-Key` Resend gets for one send: a hash of the delivery
+ * ledger's `idempotency_key` (or, for a send with no ledger row, a fresh
+ * random id) together with everything the request carries.
+ *
+ * Not the ledger key verbatim, for three reasons. Resend accepts 1 to 256
+ * characters and an occurrence id is free-form. A ledger key can hold an
+ * address (the contact-change occurrence does). And a day-keyed ops alert
+ * (`ops-daily-report:<day>`) carries the same ledger key in every environment
+ * that sends through the same Resend team: Resend refuses a reused key with a
+ * different payload (409 `invalid_idempotent_request`), which would drop the
+ * second environment's email. With the payload in the hash, one key always
+ * means one request: the same occurrence and the same email.
+ */
+function resendIdempotencyKey(seed: string, payload: ResendPayload): string {
+  const hash = createHash('sha256');
+  hash.update(seed);
+  hash.update('\0');
+  hash.update(
+    JSON.stringify({
+      from: payload.from,
+      to: payload.to,
+      subject: payload.subject,
+      html: payload.html ?? null,
+      text: payload.text ?? null,
+      tags: payload.tags ?? null,
+      attachments: (payload.attachments ?? []).map((attachment) => ({
+        filename: attachment.filename,
+        contentType: attachment.contentType ?? null,
+      })),
+    }),
+  );
+  for (const attachment of payload.attachments ?? []) {
+    hash.update('\0');
+    hash.update(attachment.content);
+  }
+  return `gogocash-email/${hash.digest('hex')}`;
+}
+
+/** Exponential backoff with equal jitter, stretched to `retry-after`, capped. */
+function retryDelayMs(attempt: number, retryAfter?: number): number {
+  const step = Math.min(
+    EMAIL_RETRY_MAX_MS,
+    EMAIL_RETRY_BASE_MS * 2 ** (attempt - 1),
+  );
+  // randomInt, not Math.random: the API source sweep allows no Math.random.
+  const half = Math.floor(step / 2);
+  const jittered = half + randomInt(0, half + 1);
+  return Math.min(EMAIL_RETRY_MAX_MS, Math.max(jittered, retryAfter ?? 0));
+}
 
 /** Localized subject line for the closed-beta invite. */
 const BETA_INVITE_SUBJECT: Record<EmailLocale, string> = {
@@ -67,8 +182,13 @@ export class EmailService {
   /**
    * Send an email through Resend.
    * A send is successful only when Resend returns a provider message id. SDK
-   * errors and missing acknowledgement are mapped to one safe, retryable 503;
-   * provider details never enter the HTTP response.
+   * errors and missing acknowledgement are mapped to one safe, retryable 503
+   * (an `EmailDeliveryError` that says what kind of failure it was); provider
+   * details never enter the HTTP response or a log line.
+   *
+   * #5722 slice 1.3: a rate limit, a 5xx or no answer is tried again, up to 3
+   * attempts with a capped, jittered wait; a refusal is not. Every attempt
+   * carries one Resend idempotency key, so a retry cannot email twice.
    */
   async sendEmail(opts: {
     /**
@@ -87,44 +207,83 @@ export class EmailService {
     }>;
     /** Required, so no send goes out untagged. */
     tags: EmailTags;
+    /**
+     * #5722 slice 1.3: the delivery ledger's `idempotency_key` for this send,
+     * when it has a ledger row. Resend's key is derived from it (see
+     * `resendIdempotencyKey`); without one, each call gets its own.
+     */
+    idempotencyKey?: string;
   }): Promise<{ providerMessageId: string }> {
+    const payload: ResendPayload = {
+      from: this.from,
+      to: typeof opts.to === 'string' ? opts.to : [...opts.to],
+      subject: opts.subject,
+      html: opts.html,
+      text: opts.text,
+      attachments: opts.attachments,
+      tags: [
+        { name: 'event', value: resendTagValue(opts.tags?.event) },
+        { name: 'category', value: resendTagValue(opts.tags?.category) },
+      ],
+    };
+    const idempotencyKey = resendIdempotencyKey(
+      opts.idempotencyKey?.trim() || randomUUID(),
+      payload,
+    );
+    // The tag value, never the recipient or subject: logs name the event only.
+    const event = payload.tags?.[0]?.value ?? 'unknown';
+
+    for (let attempt = 1; ; attempt += 1) {
+      const outcome = await this.attemptSend(payload, idempotencyKey);
+      if ('sent' in outcome) {
+        return { providerMessageId: outcome.sent };
+      }
+      const { kind, retryable, retryAfterMs: retryAfter } = outcome.failed;
+      if (!retryable || attempt >= EMAIL_SEND_ATTEMPTS) {
+        this.logger.error(
+          `Email provider send failed for event ${event}: ${kind} after ${attempt} attempt(s).`,
+        );
+        throw new EmailDeliveryError(kind);
+      }
+      const delay = retryDelayMs(attempt, retryAfter);
+      this.logger.warn(
+        `Email provider answered ${kind} for event ${event}, attempt ${attempt} of ${EMAIL_SEND_ATTEMPTS}; retrying in ${delay} ms.`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+
+  /** One request to Resend, read into an outcome. Never throws. */
+  private async attemptSend(
+    payload: ResendPayload,
+    idempotencyKey: string,
+  ): Promise<AttemptOutcome> {
     let result: Awaited<ReturnType<ResendLike['emails']['send']>>;
     try {
-      result = await this.resend.emails.send({
-        from: this.from,
-        to: typeof opts.to === 'string' ? opts.to : [...opts.to],
-        subject: opts.subject,
-        html: opts.html,
-        text: opts.text,
-        attachments: opts.attachments,
-        tags: [
-          { name: 'event', value: resendTagValue(opts.tags?.event) },
-          { name: 'category', value: resendTagValue(opts.tags?.category) },
-        ],
-      });
+      result = await this.resend.emails.send(payload, { idempotencyKey });
     } catch {
-      // Do not log the thrown SDK object: provider errors may echo recipient
-      // data. The public exception is intentionally stable and actionable.
-      this.logger.error(
-        'Email provider request failed before acknowledgement.',
-      );
-      throw new ServiceUnavailableException(DELIVERY_UNAVAILABLE_MESSAGE);
+      // The real SDK reports a failed request as an error result; a throw is
+      // treated as no answer. The thrown object is not logged: provider errors
+      // may echo recipient data.
+      return { failed: { kind: 'network', retryable: true } };
     }
 
     if (result.error) {
-      this.logger.error('Email provider rejected an outbound message.');
-      throw new ServiceUnavailableException(DELIVERY_UNAVAILABLE_MESSAGE);
+      return {
+        failed: {
+          ...classifyResendError(result.error),
+          retryAfterMs: retryAfterMs(result.headers),
+        },
+      };
     }
 
     const providerMessageId = result.data?.id?.trim();
     if (!providerMessageId) {
-      this.logger.error(
-        'Email provider returned without an acknowledgement message id.',
-      );
-      throw new ServiceUnavailableException(DELIVERY_UNAVAILABLE_MESSAGE);
+      // Resend took the request; asking again with the same key would only
+      // replay this same answer.
+      return { failed: { kind: 'no_message_id', retryable: false } };
     }
-
-    return { providerMessageId };
+    return { sent: providerMessageId };
   }
 
   /**
