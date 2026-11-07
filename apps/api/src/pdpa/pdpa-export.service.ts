@@ -11,6 +11,7 @@ import { Model, Types } from 'mongoose';
 import { PassThrough } from 'stream';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { EmailService } from 'src/email/email.service';
+import { emailMayHaveBeenDelivered } from 'src/email/email-delivery-error';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { R2ObjectStorageService } from 'src/media/r2-object-storage.service';
 import {
@@ -129,6 +130,8 @@ export class PdpaExportService {
         requestedAt: new Date(),
         status: 'failed',
         sizeBytes,
+        // #5722 (#5765 review L2): counted by `assertRateLimit` when true.
+        mayHaveBeenDelivered: emailMayHaveBeenDelivered(error),
       });
       throw error;
     }
@@ -165,13 +168,18 @@ export class PdpaExportService {
     };
   }
 
+  /**
+   * One export a day. A failed send whose email may still have been delivered
+   * counts too (#5722, #5765 review L2): the member most likely holds that
+   * full copy of their data, so asking again must not mail a second one.
+   */
   private async assertRateLimit(userId: string): Promise<void> {
     const since = new Date(Date.now() - RATE_LIMIT_MS);
     const recent = await this.requestModel
       .findOne({
         userId: new Types.ObjectId(userId),
         requestedAt: { $gte: since },
-        status: 'sent',
+        $or: [{ status: 'sent' }, { mayHaveBeenDelivered: true }],
       })
       .sort({ requestedAt: -1 })
       .lean();

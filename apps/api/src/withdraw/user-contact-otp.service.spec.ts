@@ -12,6 +12,8 @@ import {
   settleOnFakeClock,
 } from 'src/email/testing/fake-resend';
 import type { EmailService } from 'src/email/email.service';
+import { EmailDeliveryError } from 'src/email/email-delivery-error';
+import { heldSends, otpRowStore } from 'src/test-support/otp-row-store';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE } from 'src/admin/two-person-approval';
@@ -190,16 +192,86 @@ describe('UserContactOtpService (#424)', () => {
           sender.sendOtp({ userId, channel: 'email', target: 'a@b.co' }),
         );
 
+        // #5722 (#5765 review L3): only the code this request wrote.
+        const storedHash = (
+          otpModel.findOneAndUpdate.mock.calls[0][1] as {
+            $set: { otpHash: string };
+          }
+        ).$set.otpHash;
         expect(otpModel.deleteOne).toHaveBeenCalledWith({
           userId: expect.anything(),
           channel: 'email',
           target: 'a@b.co',
+          otpHash: storedHash,
         });
         expect((outcome.error as Error).message).toBe(
           'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.',
         );
       },
     );
+  });
+
+  /**
+   * #5722 (#5765 review L3): a double submit. The first request's send is
+   * still waiting on Resend when the second request replaces the code and
+   * its email goes out. The first send then fails for certain, and its clean
+   * up must not delete the newer code the member is holding.
+   */
+  it('sendOtp > given a double submit whose first send certainly failed after the second code was sent > then only the first code is given up, and the second code still works', async () => {
+    const store = otpRowStore();
+    const sends = heldSends();
+    const sender = new UserContactOtpService(
+      store as never,
+      userModel as never,
+      {
+        sendOtp: jest.fn((_to: string, code: string) => sends.hold(code)),
+      } as never,
+      notifications as never,
+      identityModel as never,
+      userService as never,
+    );
+    const request = () =>
+      sender.sendOtp({ userId, channel: 'email', target: 'a@b.co' });
+
+    const first = request();
+    await sends.waitFor(1);
+    const second = request();
+    await sends.waitFor(2);
+    sends.held[1].deliver();
+    await expect(second).resolves.toEqual({
+      success: true,
+      message: 'OTP sent',
+    });
+    sends.held[0].fail(new EmailDeliveryError('rejected'));
+    await expect(first).rejects.toBeInstanceOf(EmailDeliveryError);
+
+    expect(store.rows).toHaveLength(1);
+    expect(store.rows[0].otpHash).toBe(store.writes[1].otpHash);
+    await expect(
+      verifyOtpHash(sends.held[1].code, store.rows[0].otpHash as string),
+    ).resolves.toBe(true);
+  });
+
+  it('sendOtp > given a single request whose send certainly failed > then its code is deleted', async () => {
+    const store = otpRowStore();
+    const sends = heldSends();
+    const sender = new UserContactOtpService(
+      store as never,
+      userModel as never,
+      {
+        sendOtp: jest.fn((_to: string, code: string) => sends.hold(code)),
+      } as never,
+      notifications as never,
+      identityModel as never,
+      userService as never,
+    );
+
+    const only = sender.sendOtp({ userId, channel: 'email', target: 'a@b.co' });
+    await sends.waitFor(1);
+    sends.held[0].fail(new EmailDeliveryError('rejected'));
+    await expect(only).rejects.toBeInstanceOf(EmailDeliveryError);
+
+    expect(store.rows).toHaveLength(0);
   });
 
   it('sendOtp > given mobile channel > then returns a clear unavailable error (route exists)', async () => {

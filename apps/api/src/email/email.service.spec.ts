@@ -467,6 +467,104 @@ describe('EmailService transport (Resend retries and idempotency)', () => {
       expect(keyOf(0)).not.toBe(keyOf(1));
     });
 
+    /**
+     * #5722 (#5747 review L2): every field of the request is in the hash, so
+     * one key always means one email. A field left out would let two
+     * different emails with one ledger key share a key: Resend would answer
+     * the second with the first one's result (or a 409) and never send it.
+     */
+    const ZIP = {
+      filename: 'gogocash-data-export.zip',
+      content: Buffer.from('zip-bytes-1'),
+      contentType: 'application/zip',
+    };
+    it.each([
+      ['the recipient', { to: 'someone-else@example.com' }],
+      [
+        'the recipients of a role alert',
+        { to: [RECIPIENT, 'ops@example.com'] },
+      ],
+      ['the subject', { subject: 'Your withdrawal was refunded' }],
+      ['the plain text', { text: 'refunded' }],
+      [
+        'the event tag',
+        { tags: { event: 'withdrawal.refunded', category: 'money' } },
+      ],
+      [
+        'the category tag',
+        { tags: { event: 'withdrawal.paid', category: 'security' } },
+      ],
+      [
+        'the attachment bytes',
+        { attachments: [{ ...ZIP, content: Buffer.from('zip-bytes-2') }] },
+      ],
+      [
+        'the attachment file name',
+        { attachments: [{ ...ZIP, filename: 'export.zip' }] },
+      ],
+      [
+        'the attachment type',
+        { attachments: [{ ...ZIP, contentType: 'application/octet-stream' }] },
+      ],
+    ] as const)(
+      'given the same ledger key with a different %s > then the key differs',
+      async (_label, change) => {
+        await settle(sendOne({ attachments: [ZIP] }));
+        await settle(
+          sendOne({
+            attachments: [ZIP],
+            ...(change as Partial<Parameters<EmailService['sendEmail']>[0]>),
+          }),
+        );
+
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(keyOf(0)).not.toBe(keyOf(1));
+      },
+    );
+
+    it('given the same ledger key from a different sending address > then the key differs', async () => {
+      const otherSender = new EmailService(
+        { emails: { send } },
+        {
+          get: (key: string) =>
+            key === 'env.MAIL_FROM'
+              ? 'GoGoCash Alerts <alerts@gogocash.co>'
+              : undefined,
+        } as never,
+        new BrandedEmailRenderer({
+          get: () => 'https://logo.test/gogocash-logo.png',
+        } as never),
+      );
+
+      await settle(sendOne());
+      await settle(
+        otherSender.sendEmail({
+          to: RECIPIENT,
+          subject: 'Your withdrawal was paid',
+          html: '<p>paid</p>',
+          text: 'paid',
+          tags: TAGS,
+          idempotencyKey: LEDGER_KEY,
+        }),
+      );
+
+      expect(send.mock.calls[1][0]).toMatchObject({
+        from: 'GoGoCash Alerts <alerts@gogocash.co>',
+      });
+      expect(keyOf(0)).not.toBe(keyOf(1));
+    });
+
+    it('given the same ledger key and the same attachment > then the key is the same', async () => {
+      await settle(sendOne({ attachments: [ZIP] }));
+      await settle(
+        sendOne({
+          attachments: [{ ...ZIP, content: Buffer.from('zip-bytes-1') }],
+        }),
+      );
+
+      expect(keyOf(0)).toBe(keyOf(1));
+    });
+
     it('given a ledger key that holds an address and runs past 256 characters > then the Resend key holds neither', async () => {
       const longKey = `account.email_changed:email:email:u1:${RECIPIENT}:${'x'.repeat(300)}`;
 
@@ -531,6 +629,9 @@ describe('EmailService transport (Resend retries and idempotency)', () => {
         namedOnly('internal_server_error'),
       ],
       ['500 application_error with no status', namedOnly('application_error')],
+      // #5722 (#5747 review L2): any other 5xx, whatever its name, is retried.
+      ['502 with a name the send does not know', refused(502, 'bad_gateway')],
+      ['500 with no name', refused(500, '')],
     ])(
       'given %s then a 200 > then it retries and succeeds',
       async (_label, first) => {
@@ -642,6 +743,18 @@ describe('EmailService transport (Resend retries and idempotency)', () => {
         'service_unavailable with no status every time',
         'provider_error',
         namedOnly('service_unavailable'),
+      ],
+      // #5722 (#5747 review L2): a 5xx the SDK labels application_error is a
+      // provider error (Resend answered), not a lost answer.
+      [
+        '502 application_error every time',
+        'provider_error',
+        refused(502, 'application_error'),
+      ],
+      [
+        '502 with a name the send does not know every time',
+        'provider_error',
+        refused(502, 'bad_gateway'),
       ],
     ])(
       'given %s > then it stops after 3 attempts and fails with kind %s',
@@ -848,6 +961,51 @@ describe('EmailService transport (Resend retries and idempotency)', () => {
       expect(send).toHaveBeenCalledTimes(2);
       expect(emailFailureKind(outcome.error)).toBe('provider_error');
       expect(outcome.tookMs).toBeLessThanOrEqual(10_000);
+    });
+
+    /**
+     * #5722 (#5747 review L1): a retry starts only when at least 1 second of
+     * the send's 10 is left after its wait. A `retry-after` of 2 makes each
+     * wait exactly 2 s, so the fake clock lands on the boundary: the 1st 429
+     * comes at 4 s, the wait ends at 6 s, and the 2nd 429 comes after 1 s
+     * (3 s left, minus a 2 s wait, leaves exactly 1 s) or after 1.001 s.
+     */
+    const rateLimitedFor2s = refused(429, 'rate_limit_exceeded', {
+      'retry-after': '2',
+    });
+
+    it('given exactly 1 second left after the wait > then the 3rd attempt starts, with that second as its limit', async () => {
+      send
+        .mockImplementationOnce(answersAfter(4_000, rateLimitedFor2s))
+        .mockImplementationOnce(answersAfter(1_000, rateLimitedFor2s))
+        .mockImplementationOnce(answersAfter(900, accepted('email_last')));
+
+      const outcome = await timed(sendOne());
+
+      expect(send).toHaveBeenCalledTimes(3);
+      expect(outcome.value).toEqual({ providerMessageId: 'email_last' });
+      expect(outcome.tookMs).toBe(9_900);
+    });
+
+    it('given 1 ms less than 1 second left after the wait > then no 3rd attempt starts, and the send fails out of time', async () => {
+      const lines: string[] = [];
+      jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation((message: unknown) => {
+          lines.push(String(message));
+        });
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      send
+        .mockImplementationOnce(answersAfter(4_000, rateLimitedFor2s))
+        .mockImplementationOnce(answersAfter(1_001, rateLimitedFor2s))
+        .mockImplementationOnce(answersAfter(0, accepted('email_last')));
+
+      const outcome = await timed(sendOne());
+
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(emailFailureKind(outcome.error)).toBe('rate_limited');
+      expect(outcome.tookMs).toBe(7_001);
+      expect(lines.join('\n')).toContain('out of time');
     });
 
     it('given a slow 200 inside the attempt limit > then it is used, with no retry', async () => {

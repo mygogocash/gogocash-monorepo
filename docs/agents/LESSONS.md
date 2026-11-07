@@ -306,6 +306,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — A clean up after a failed send deletes only the row this request wrote
+- Lesson: When a request upserts a code or token by contact and then gives it up because its email failed, match the delete on what this request wrote (its `otpHash`, which bcrypt salts per request, or its id), never on the contact key alone; pin it with a double-submit race through `otpRowStore()` and `heldSends()` from `src/test-support/otp-row-store.ts`.
+- Why: The second request of a double submit replaces the code and emails it; when the first request's send then fails, a delete by `{ userId, channel, target }` removes the newer code the member is holding.
+- Source: #5722 (#5765 review L3)
+
 ### 2026-11-07 — An agent's call budget lives in the API's shared rate-limit store, before the route's own limit
 - Lesson: A budget for a browser agent (or any client that can open several tabs) belongs in the API's rate-limit layer, keyed on the admin and the route, in the same store `RateLimitGuard` uses (Mongo across replicas), and runs after the sign-in and role guards but before the route's `RateLimitGuard`. Pin it with concurrent requests from several "tabs" and with two app instances sharing one store.
 - Why: The in-page WebMCP budget lived in one page load of one tab, so three tabs sent 60 calls to `/user` in a minute; and a refusal placed after the route limit would still spend the page's share of it.
