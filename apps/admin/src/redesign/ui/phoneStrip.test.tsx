@@ -9,6 +9,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  focusedByKeyboard,
   revealInStrip,
   STRIP_FADE_PX,
   stripEdges,
@@ -91,6 +92,26 @@ describe("revealInStrip", () => {
     expect(control.getBoundingClientRect().left).toBe(STRIP_FADE_PX);
   });
 
+  it("scrolls a control that ends inside the end fade, though still on the strip, until it clears the fade", () => {
+    // It shows whole from 70 to 95, but its last 15px sit under the fade
+    // that runs from 80 to the edge at 100 (review round 2, L1).
+    const host = strip(300, 0);
+    const control = item(host, 70, 25);
+    revealInStrip(host, control);
+    expect(host.scrollLeft).toBe(15);
+    expect(control.getBoundingClientRect().right).toBe(100 - STRIP_FADE_PX);
+  });
+
+  it("scrolls a control that starts inside the start fade, though still on the strip, until it clears the fade", () => {
+    // Scrolled 50: it shows whole from 5 to 30, its first 15px under the
+    // fade that runs from the edge at 0 to 20.
+    const host = strip(300, 50);
+    const control = item(host, 55, 25);
+    revealInStrip(host, control);
+    expect(host.scrollLeft).toBe(35);
+    expect(control.getBoundingClientRect().left).toBe(STRIP_FADE_PX);
+  });
+
   it("leaves a control already clear of both fades where it is", () => {
     // It shows from 30 to 70, between the fades at 20 and 80.
     const host = strip(300, 50);
@@ -111,6 +132,39 @@ describe("revealInStrip", () => {
     const host = strip(100, 0);
     revealInStrip(host, item(host, 90, 40));
     expect(host.scrollLeft).toBe(0);
+  });
+});
+
+describe("focusedByKeyboard", () => {
+  function control(matches: (selector: string) => boolean): Element {
+    const el = document.createElement("button");
+    Object.defineProperty(el, "matches", { value: matches });
+    return el;
+  }
+
+  it("is yes only when the control matches :focus-visible, as keyboard focus does", () => {
+    const asked: string[] = [];
+    expect(
+      focusedByKeyboard(
+        control((selector) => {
+          asked.push(selector);
+          return true;
+        }),
+      ),
+    ).toBe(true);
+    expect(asked).toEqual([":focus-visible"]);
+    // A press focuses without :focus-visible.
+    expect(focusedByKeyboard(control(() => false))).toBe(false);
+  });
+
+  it("is no in a browser that cannot read :focus-visible, so a press never scrolls", () => {
+    expect(
+      focusedByKeyboard(
+        control(() => {
+          throw new SyntaxError("unknown pseudo-class");
+        }),
+      ),
+    ).toBe(false);
   });
 });
 

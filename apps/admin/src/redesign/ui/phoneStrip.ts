@@ -73,6 +73,23 @@ export function revealInStrip(strip: HTMLElement, item: HTMLElement): void {
 }
 
 /**
+ * Whether `item` took focus from the keyboard (or from a script after a key),
+ * not from a press. A browser focuses a pressed button on mousedown, before
+ * mouseup: a strip scrolled by that focus moves the button from under the
+ * finger, mouseup lands on its neighbour, and the click picks nothing (PR
+ * #5808 review round 2, M1). So a reveal on focus runs only when this says
+ * yes. A browser that cannot read `:focus-visible` says no: nothing scrolls,
+ * and the press still lands.
+ */
+export function focusedByKeyboard(item: Element): boolean {
+  try {
+    return item.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The strip's edges, read after every render (new options, a new pick), on
  * every scroll (`measure`, for `onScroll`), and whenever the strip or one of
  * its controls is resized. The server and the first paint draw `none`, so

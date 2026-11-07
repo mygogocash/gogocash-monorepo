@@ -13,6 +13,7 @@ import {
 import Button from "./Button";
 import FormField from "./FormField";
 import {
+  focusedByKeyboard,
   revealInStrip,
   STRIP_ITEM_FOCUS,
   STRIP_SCROLL,
@@ -203,8 +204,10 @@ const PREVIOUS_KEYS = new Set(["ArrowLeft", "ArrowUp"]);
  * high on a phone (#5707, ux-audit item 23). There the track sits in a box
  * whose least width is 0, so it never holds its column wider than the
  * column's own place, wherever a page puts it; a fade shows only on an end
- * that hides more options; the checked option scrolls into view on mount,
- * on a new value and on focus; and a focus ring sits inside its option,
+ * that hides more options; the checked option scrolls into view on mount
+ * and on a new value, and an option scrolls into view on keyboard focus
+ * (never on a press's focus, which would move it from under the finger
+ * before the click); and a focus ring sits inside its option,
  * since the scroll box clips the ring's top and bottom (`phoneStrip.ts`).
  *
  * With `custom`, a 36px Custom range button follows the track and opens From
@@ -288,8 +291,14 @@ export default function RangeToggle<T extends string>({
               tabIndex={index === tabStop ? 0 : -1}
               onClick={() => pick(index)}
               onFocus={(event) => {
+                // Keyboard focus only (review round 2, M1): a press focuses
+                // on mousedown, and a scroll before mouseup loses its click.
+                // A picked option scrolls clear once its value is set.
                 const box = trackRef.current;
-                if (box) revealInStrip(box, event.currentTarget);
+                const option = event.currentTarget;
+                if (box && focusedByKeyboard(option)) {
+                  revealInStrip(box, option);
+                }
               }}
               // control-ok: our guide's segmented control, 30px options in a
               // 2px track with a 1px border, 36px overall (22 Oct 2026). A

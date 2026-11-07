@@ -18,7 +18,11 @@ import { WIDTH_HARNESS_ROUTES } from "./routes";
  *    strip draws its focus ring inside itself (round 1, M2);
  * 4. below 768px Withdraw's request list heading sits above the bottom dock;
  * 5. below 768px a header's title sits beside its tile and the subtitle
- *    starts at the tile's left edge (round 1, M3).
+ *    starts at the tile's left edge (round 1, M3);
+ * 6. a tap or a click on a toggle option that shows only in a fade picks it
+ *    on the first press, at 360 and 320 (round 2, M1: a reveal on focus
+ *    scrolled the option from under the finger between mousedown and
+ *    mouseup).
  *
  * The three widths are set inside the test, so only the 390 projects run it
  * (one per theme); the theme is the project's. The baseline reporter leaves
@@ -272,3 +276,206 @@ for (const target of PAGES) {
     });
   }
 }
+
+/** Where to press an option that shows only in a fade. */
+type FadePress = {
+  name: string;
+  /** The option checked before the press. */
+  checked: string | null;
+  x: number;
+  y: number;
+  scrollLeft: number;
+  /** The px the track can still scroll toward the option. */
+  room: number;
+  /** The option is what the press point hits before the press. */
+  hits: boolean;
+};
+
+/**
+ * Swipes the toggle named `label` to the first place where an unchecked
+ * option shows inside the `side` fade with room left to scroll toward it
+ * (the place a person taps to reach a hidden option), and says where to
+ * press. A reveal run by the press's focus would scroll the option out from
+ * under that point before mouseup, so the click would land on the track and
+ * pick nothing (PR #5808 review round 2, M1). The end fade is swiped to from
+ * the track's start, the start fade from its end. Null: no such place.
+ */
+async function swipeToFade(
+  page: Page,
+  label: string,
+  side: "start" | "end",
+): Promise<FadePress | null> {
+  const found = await page.evaluate(
+    ({ label, side }) => {
+      const FADE = 20;
+      const track = Array.from(
+        document.querySelectorAll<HTMLElement>('[role="radiogroup"]'),
+      ).find((el) => el.getAttribute("aria-label") === label);
+      if (!track) throw new Error(`no toggle named ${label}`);
+      // On screen, where a finger can reach it and a point can hit it.
+      track.scrollIntoView({ block: "center", inline: "nearest" });
+      const radios = Array.from(
+        track.querySelectorAll<HTMLElement>('[role="radio"]'),
+      );
+      const checked =
+        radios
+          .find((radio) => radio.getAttribute("aria-checked") === "true")
+          ?.textContent?.trim() ?? null;
+      const max = track.scrollWidth - track.clientWidth;
+      const box = track.getBoundingClientRect();
+      const places: number[] = [];
+      for (let left = 0; left <= max; left += 2) places.push(left);
+      if (side === "start") places.reverse();
+      for (const left of places) {
+        track.scrollLeft = left;
+        const now = track.scrollLeft;
+        for (const [index, option] of radios.entries()) {
+          if (option.getAttribute("aria-checked") === "true") continue;
+          // An option at the track's own end has no room past it.
+          if (side === "end" ? index === radios.length - 1 : index === 0) {
+            continue;
+          }
+          const at = option.getBoundingClientRect();
+          const from =
+            side === "end"
+              ? Math.max(at.left, box.right - FADE)
+              : Math.max(at.left, box.left + 1);
+          const to =
+            side === "end"
+              ? Math.min(at.right, box.right - 1)
+              : Math.min(at.right, box.left + FADE);
+          if (to - from < 6) continue;
+          const x = (from + to) / 2;
+          // How far a reveal would scroll, and whether that moves the
+          // option out from under x.
+          const room = side === "end" ? max - now : now;
+          const shift =
+            side === "end"
+              ? Math.min(room, at.right - (box.right - FADE))
+              : Math.min(room, box.left + FADE - at.left);
+          const lost =
+            side === "end" ? at.right - shift <= x : at.left + shift >= x;
+          if (!lost) continue;
+          const y = at.top + at.height / 2;
+          const hit = document.elementFromPoint(x, y);
+          return {
+            name: (option.textContent ?? "").trim(),
+            checked,
+            x,
+            y,
+            scrollLeft: now,
+            room,
+            hits: !!hit && option.contains(hit),
+          };
+        }
+      }
+      return null;
+    },
+    { label, side },
+  );
+  // Let the scroll's own measure (the fade) settle before the press.
+  await page.waitForTimeout(200);
+  return found;
+}
+
+/**
+ * Item 6: where a swipe leaves an option showing in a fade with room to
+ * scroll past it, a tap and a click on that sliver each pick the option on
+ * the first press: its question opens (Product access asks before some
+ * changes) or it is checked. Product access at 360, swiped back from its
+ * end, is the review's case. Executive's periods leave a non-last option in
+ * the end fade only on a 320px screen. The tap and the click use different
+ * Product access toggles, and each puts the mock's mode back, so runs that
+ * share a server do not change each other's start.
+ */
+test.describe("a press on a toggle option in a fade", () => {
+  test.use({ hasTouch: true });
+
+  const CASES = [
+    {
+      url: "/product-access",
+      width: 360,
+      side: "start",
+      labels: {
+        tap: "Who can use GoGoSpend",
+        click: "Who can use GoGoCompare",
+      },
+      saves: true,
+    },
+    {
+      url: "/executive",
+      width: 320,
+      side: "end",
+      labels: { tap: "Period", click: "Period" },
+      saves: false,
+    },
+    {
+      url: "/executive",
+      width: 320,
+      side: "start",
+      labels: { tap: "Period", click: "Period" },
+      saves: false,
+    },
+  ] as const;
+
+  for (const target of CASES) {
+    for (const how of ["tap", "click"] as const) {
+      test(`${target.url} at ${target.width}: a ${how} in the ${target.side} fade picks the option first time`, async ({
+        page,
+      }, testInfo) => {
+        test.skip(
+          testInfo.project.name !== "390-light",
+          "sets its own width; the theme does not change a press",
+        );
+        const label = target.labels[how];
+        await page.setViewportSize({ width: target.width, height: HEIGHT });
+        await open(page, target.url, headingOf(target.url));
+
+        const at = await swipeToFade(page, label, target.side);
+        expect(
+          at,
+          `${label}: an option shows in the ${target.side} fade with room to scroll`,
+        ).not.toBeNull();
+        if (!at) return;
+        expect(at.hits, `${at.name} is under the press`).toBe(true);
+        expect(at.room, "room to scroll past it").toBeGreaterThan(0);
+
+        if (how === "tap") await page.touchscreen.tap(at.x, at.y);
+        else await page.mouse.click(at.x, at.y);
+
+        const toggle = page.getByRole("radiogroup", { name: label });
+        const dialog = page.getByRole("dialog");
+        const pressed = toggle.getByRole("radio", {
+          name: at.name,
+          exact: true,
+          checked: true,
+        });
+        await expect(dialog.or(pressed), `${at.name} picked`).toBeVisible();
+
+        if (!target.saves || !at.checked) return;
+        // Put the mock's mode back.
+        if (await dialog.isVisible()) {
+          await page.keyboard.press("Escape");
+          await expect(dialog).toBeHidden();
+          return;
+        }
+        await toggle
+          .getByRole("radio", { name: at.checked, exact: true })
+          .click();
+        const before = toggle.getByRole("radio", {
+          name: at.checked,
+          exact: true,
+          checked: true,
+        });
+        await expect(dialog.or(before)).toBeVisible();
+        // Only a way back to Everyone asks first.
+        if (await dialog.isVisible()) {
+          await dialog
+            .getByRole("button", { name: "Open to everyone" })
+            .click();
+        }
+        await expect(before).toBeVisible();
+      });
+    }
+  }
+});

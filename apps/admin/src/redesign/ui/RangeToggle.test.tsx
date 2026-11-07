@@ -1127,12 +1127,14 @@ function tokens(element: HTMLElement): string[] {
 
 function Windows({
   options,
+  initial = options[0],
   onChange,
 }: {
   options: readonly string[];
+  initial?: string;
   onChange?: (value: string) => void;
 }) {
-  const [value, setValue] = useState(options[0]);
+  const [value, setValue] = useState(initial);
   return (
     <RangeToggle
       options={options}
@@ -1287,12 +1289,111 @@ describe("RangeToggle below 768px: one row that keeps the checked window in view
     ).toBe(130);
   });
 
-  it("scrolls a window that takes focus clear of the fade", () => {
+  /** The window under `x`, or the track where no window is. */
+  function under(x: number): HTMLElement {
+    return (
+      screen.getAllByRole("radio").find((option) => {
+        const box = option.getBoundingClientRect();
+        return x >= box.left && x < box.right;
+      }) ?? track()
+    );
+  }
+
+  /**
+   * A tap or a click at `x` as a browser runs it (review round 2, M1):
+   * mousedown on the window under `x` focuses it, then mouseup lands on
+   * whatever is under `x` once that focus has run, and the click goes to the
+   * nearest box that holds both. A press never matches `:focus-visible`;
+   * happy-dom reads it as `:focus`, so the press says so while it focuses.
+   */
+  function press(x: number) {
+    const down = under(x);
+    fireEvent.pointerDown(down);
+    fireEvent.mouseDown(down);
+    const matches = Element.prototype.matches;
+    const pointer = vi
+      .spyOn(Element.prototype, "matches")
+      .mockImplementation(function (this: Element, selector: string) {
+        return selector === ":focus-visible"
+          ? false
+          : matches.call(this, selector);
+      });
+    try {
+      down.focus();
+    } finally {
+      pointer.mockRestore();
+    }
+    const up = under(x);
+    fireEvent.pointerUp(up);
+    fireEvent.mouseUp(up);
+    fireEvent.click(up === down ? down : track());
+  }
+
+  it("picks a window that shows only in the end fade on the first tap or click, then scrolls it clear", () => {
     undo = layOutTracks(150);
-    render(<Windows options={PAGE_10_PERIODS} />);
-    fireEvent.focus(screen.getByRole("radio", { name: "This month" }));
-    // This month spans 251 to 311.
-    expect(track().scrollLeft).toBe(311 - 130);
+    const onChange = vi.fn();
+    render(<Windows options={PAGE_10_PERIODS} onChange={onChange} />);
+    // 90D spans 127 to 187; the end fade runs from 130 to the edge at 150.
+    expect(under(140)).toBe(screen.getByRole("radio", { name: "90D" }));
+    press(140);
+    expect(onChange.mock.calls).toEqual([["90D"]]);
+    expect(screen.getByRole("radio", { name: "90D" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    // The new value, not the press, scrolls it clear: it ends at 130.
+    expect(track().scrollLeft).toBe(187 - 130);
+  });
+
+  it("picks a window that shows only in the start fade on the first tap or click, then scrolls it clear", () => {
+    undo = layOutTracks(150);
+    const onChange = vi.fn();
+    render(
+      <Windows
+        options={PAGE_10_PERIODS}
+        initial="Last month"
+        onChange={onChange}
+      />,
+    );
+    // Scrolled to its end (226): All spans -37 to 23, the start fade 0 to 20.
+    expect(track().scrollLeft).toBe(376 - 150);
+    expect(under(10)).toBe(screen.getByRole("radio", { name: "All" }));
+    press(10);
+    expect(onChange.mock.calls).toEqual([["All"]]);
+    expect(screen.getByRole("radio", { name: "All" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    // It now starts 20px (the fade) after the track's start.
+    expect(track().scrollLeft).toBe(189 - 20);
+  });
+
+  it("scrolls a window that takes keyboard focus clear of the fade, even while the page keeps its value", async () => {
+    undo = layOutTracks(150);
+    const onChange = vi.fn();
+    // Product access asks first and keeps its value until the answer, so
+    // the value effect does not move the track: the keyboard focus does.
+    render(
+      <RangeToggle
+        options={PAGE_10_PERIODS}
+        value="7D"
+        onChange={onChange}
+        label="Period"
+      />,
+    );
+    const user = userEvent.setup();
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", { name: "7D" }),
+    );
+    expect(track().scrollLeft).toBe(0);
+    await user.keyboard("{End}");
+    expect(onChange.mock.calls).toEqual([["Last month"]]);
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", { name: "Last month" }),
+    );
+    // Last month spans 313 to 373: the track scrolls to its end (226).
+    expect(track().scrollLeft).toBe(376 - 150);
   });
 
   it("says which ends hide more options: the end, both, the start, then none once they fit", () => {
