@@ -209,7 +209,7 @@ export default function CategoryPage() {
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
         title="Category"
-        icon="tag"
+        icon="grid"
         tile="accent"
         subtitle={subtitle}
         sample

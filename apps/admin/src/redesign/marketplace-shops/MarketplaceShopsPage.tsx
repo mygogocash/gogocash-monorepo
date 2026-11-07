@@ -447,7 +447,7 @@ export default function MarketplaceShopsPage() {
     <div className="relative mx-auto flex w-full max-w-[1100px] flex-col gap-6">
       <PageHeader
         title="Marketplace shops"
-        icon="store"
+        icon="cart"
         tile="accent"
         subtitle="Run the shops inside Shopee and Lazada: their link, cashback rate and extra-rate dates from Commissions Xtra."
         sample

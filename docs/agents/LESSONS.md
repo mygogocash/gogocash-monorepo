@@ -34,6 +34,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: In review round 1 of PR #5748 a reopened DetailPanel was named by the leaving panel's title (both had the same id), the leaving panel's unmount cleared the ref of the new one so a record switch stopped moving focus, and without `propagate` a ConfirmDialog with its own presence inside a closing panel stays live and keeps Tab and Escape.
 - Source: #5709 (M2), review round 1 of PR #5748 (M1, L3)
 
+### 2026-11-07 — A redesign page header shows its board's icon, else its menu line's
+- Lesson: When a redesign page has no board of its own, give its PageHeader the icon of its menu line in `frameNav.ts`; when its board draws a header tile, use that board's icon. `iconSweep.guard.test.ts` reads every PageHeader and fails a mismatch.
+- Why: 17 page headers picked their own icon (Products drew a shop front, Sponsors a trophy, Pop-up status a bell), so the menu and the page it opened showed two pictures for one meaning.
+- Source: #5739
+
+### 2026-11-07 — A source sweep must list what it cannot read, never skip it
+- Lesson: When a parser sweep checks a rule across files, push every element it cannot resolve (a dynamic title, an unknown name) to a list and assert that list is empty or equals a named allowlist. Back a claim about a board ("the board draws X") with a test that reads the board file.
+- Why: `iconSweep.guard.test.ts` skipped headers with dynamic titles, so 2 of the PR's 19 header fixes could be reverted with every test green, and a comment said a board drew `chart` when it drew a variant.
+- Source: #5739 (PR #5744 review round 1)
+
 ### 2026-11-07 — A framed redesign page never scrolls sideways: check its controls too
 - Lesson: A width check of an admin redesign page must also test that every visible control sits inside the viewport (one in a sideways scroller counts when the scroller does), as `apps/admin/e2e/width-harness/measure.ts` does, and measure only after animations end.
 - Why: The frame's `main` is `overflow-clip`, so a block wider than the column is cut off while `scrollWidth - innerWidth` stays 0; and the DetailPanel slides in, so a panel measured mid-slide reads 300px off-screen at 1280.
@@ -43,6 +53,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Before a browser check measures a page on the mock admin, assert the HTTP status, that the browser stayed on that path, and the page's `h1`. Also fail on any `/api/mock/*` response of 400 or more that the route does not declare (`page.on("response")`), as `apps/admin/e2e/width-harness/width-harness.spec.ts` does.
 - Why: The first width harness passed a 404 typo URL and seven pages that drew "Mock endpoint not found" where their data should be. Searching the page text for that message found 7 pages. The response listener found 11, because a read made by a side panel, or one whose error is never shown, does not print the message.
 - Source: card #5705 (S8), review round 1 of PR #5741
+
+### 2026-11-07 — A responsive mode swap keeps focus only on nodes that keep their slot
+- Lesson: When a component draws two layouts from JS (cards below 768px, a table above), render one root with the same child slots in both branches (`{cards ? <ul/> : <Table/>}{cards && inside ? <Pager/> : null}{below ? <Pager/> : null}`) so a shared part such as the pager keeps its node, and record a focus spot (row, column, control index, or pager control) for every part that changes parent. Test each focusable part across the line in both directions, asserting the same element or the same named control, never only "not body".
+- Why: Two early returns put the pager below at child 2 in one branch and child 1 in the other, so React remounted it and a focused Next dropped to `<body>` on a phone rotation; the focus tests covered only rows, and a cell with Approve and Reject restored to the first control.
+- Source: card #5707 (S11 stacked cards, review round 2 M1 and L1)
+
+### 2026-11-07 — Join conditional class names; never glue them onto a template literal
+- Lesson: Build a class list with a condition as `[base, cond ? "a b" : null].filter(Boolean).join(" ")`, not `` `base py-3${cond ? "" : "a b"}` ``, and pin the element's class tokens as an exact set (`className.split(/\s+/)`), not with `toContain` on the string.
+- Why: A missing leading space turned the kit DataTable's inside pager into `py-3border-ggc-line border-t`, so every Withdraw, Members and Subscription pager lost its padding and line colour at every width, while a `toContain("border-t")` test stayed green.
+- Source: card #5707 (S11 stacked cards, review round 1 M1)
 
 ### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
 - Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
@@ -578,6 +598,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: `apps/admin/vitest.setup.ts` removes happy-dom's `Element.animate`, so `motion` animates frame by frame on rAF; drive a first frame with `fireEvent.click` on a focused opener and read inline styles before any frame runs. Do not rely on `blur()` to move focus off a control the page turned off: happy-dom ignores it.
 - Why: happy-dom rejects a cancelled animation's `finished` promise unhandled (vitest fails the run) and never finishes a transform; `fireEvent.click` does not focus the button, so a test of "focus back on the opener" fails for the wrong reason without `focus()` first.
 - Source: #5709 (M2)
+
+### 2026-11-07 — happy-dom's matchMedia never reports a window that narrows from a desktop
+- Lesson: To test a component that follows `window.matchMedia(...)` across a resize, stub `matchMedia` with a strict fake that keeps its own width, answers only the query the component uses and notifies listeners whose answer changed (`DataTable.stacked.test.tsx`), instead of `window.happyDOM.setViewport`.
+- Why: happy-dom 21's `MediaQueryList` starts each change listener from "no match" whatever the width, so a listener added while wide never hears the window narrow; desktop-to-phone tests fail on code that works in every browser, and phone-to-desktop tests pass by accident.
+- Source: card #5707 (S11, the DataTable's stacked cards)
 
 ### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
 - Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.

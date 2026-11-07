@@ -88,6 +88,14 @@ export const FRAME_ICON_PATHS = {
   world:
     "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z",
   bellAlert: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20h4",
+  // Icon audit (#5739): pictures a board already draws outside this set.
+  // `searchMinus` is the Missing conversions header (Missing.dc.html, tab 5),
+  // the same drawing as DashboardIcon `search`. `eye` and `eyeOff` are the
+  // sign-in page's show and hide password eyes, drawn there on a 20px grid
+  // and scaled by 1.2 onto this set's 24px grid.
+  searchMinus: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4M8.5 11h5",
+  eye: "M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM12 14.7a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4z",
+  eyeOff: "M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM4.8 4.8l14.4 14.4",
 } as const;
 
 export type FrameIconName = keyof typeof FRAME_ICON_PATHS;
