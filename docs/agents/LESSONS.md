@@ -24,6 +24,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
+- Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
+- Why: Comparing `on === pathname` only hides it; Back and then Forward to that page brought the frame's Money sheet back uninvited and the Dialog pulled focus to its first link. A test that changes the path once passes on the bug.
+- Source: card #5707 (Dock slice, review round 2 M1)
+
+### 2026-11-07 — A link's onClick that closes a menu must skip Cmd, Ctrl, Shift, Alt and the middle button
+- Lesson: Close a menu or sheet from a `Link` only on a plain main-button press (`isPlainClick` in `redesign/frame/plainClick.ts`, the same test Next's Link makes before it navigates).
+- Why: A modified press opens a new tab and leaves this page as it is, so closing the sheet and moving focus to `main` left the admin on an unchanged page with the menu gone.
+- Source: card #5707 (Dock slice, review round 2 L2)
+
+### 2026-11-07 — A fixed phone dock covers every sticky-bottom bar unless they read its height
+- Lesson: Anything fixed to the window's bottom in the redesign frame publishes its height as a CSS variable (`--admin-dock-height`) on the frame and on `<html>`, and every `sticky bottom-*` bar, `fixed bottom-*` toast and viewport-tall panel adds it (`bottom-[calc(var(--admin-dock-height,0px)+1rem)]`). Keep the variable while the dock hides for the keyboard. Pin the class strings with a source guard over both `sticky` and `fixed` (`frame/dockClearance.guard.test.ts`), since happy-dom computes no layout.
+- Why: `sticky bottom-4` is measured from the viewport, not the page column, so a frame-level bottom padding does not move it; UnsavedBar, Create brand's bar and the Sign-in options bar would sit under a 64px dock with Save hidden. A toast portalled to the body sits outside the frame and cannot read a variable set only on the frame (review L1), and dropping the frame's bottom space while typing shrinks the page under the caret (review L4).
+- Source: card #5707 (Dock slice, review round 1 L1, L4)
+
 ### 2026-11-07 — A refusal of a resent key settles the earlier send only if it answers after the key lookup
 - Lesson: When a keyed write is sent again after a send that got no answer, free the key and its "sent with no answer" mark only on a refusal the server answers after it looked the key up (here a 404, a 409 or a coded 403). Keep both on any refusal that can answer before the lookup (the switch, the role, the body, its size), and say the first send may still have gone through, inside the `role="alert"` box that takes focus (a sibling `Notice` has no role and is never read out). A coded "it went through, result withheld" answer is drawn like the success page, with the members' cached reads dropped.
 - Why: After #5694 the merge page read the switch-off 403 on Try again as "nothing moved" and dropped the mark, though the first send may have merged; and the coded replay 403 left the pre-merge "After the merge" box, Merge accounts and stale wallet reads on screen.
@@ -53,6 +68,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Gate every write control on `busy || loading` (the list read again), not `busy` alone, so a second press cannot repeat a write that may have landed. When the list read again holds exactly what the press sent (same content and send time) in a newer version, re-open it as a confirmed save does and say what the list shows; only edits typed or another record opened since the press stay on screen.
 - Why: The classic composer turned Save back on while it re-read the list after an unclear save (a second press created a duplicate draft), and a save that had landed raised "a newer version was saved" beside "may have been saved".
 - Source: #5265 (#5683 review L1, L2)
+
+### 2026-11-07 — A utility with its own reduced-motion rule keeps its token out of Tailwind's namespaces
+- Lesson: When a custom `@utility` (such as `duration-ggc-*` or `ease-ggc-*`) carries a nested `@media (prefers-reduced-motion: reduce)` block, name its token outside Tailwind's theme namespaces (`--duration-ggc-*`, `--easing-ggc-*`, not `--transition-duration-*` or `--ease-*`), and pin the compiled CSS: one base rule per class, one reduced rule after it.
+- Why: A token under `--ease-*` makes Tailwind generate a second `ease-ggc-*` rule with no reduced-motion block, which can land after the kit's media rule and win, so the page keeps moving for an admin who asked it not to (the M3 mutant in #5709).
+- Source: #5709
+
+### 2026-11-07 — A reduced-motion duration does not stop movement; the property list does
+- Lesson: Under `prefers-reduced-motion`, a duration or curve utility can only shorten or straighten motion. Movement stops only when the transition-property list drops transform (`transition-ggc`'s reduced rule) or the element has `motion-reduce:transition-none`. Say so in the docs, and probe the compiled CSS with Tailwind's own `transition-transform` beside the kit's duration before you claim "every utility" handles it.
+- Why: The Motion card said every kit utility swaps movement for a fade, but `transition-transform duration-ggc-medium` still slid for 120 ms in Chromium, and two switch thumbs already moved that way.
+- Source: #5709 (#5716 review round 1, L1)
+
+### 2026-11-07 — Re-read the card's comments before each fix push: a founder decision rewrites the guide
+- Lesson: Before every push on a card's PR, list the card's comments posted since the PR opened. When one answers a "Founder decision" the card left open, update every persisted place that states the old default (the guide card, both tokens.json copies, the guide README, the PR body) in that push, and pin it with a small doc test.
+- Why: The founder chose an expressive feel and the `motion` library 12 minutes before the round 1 push, but the Motion card still said "subtle and fast" and told M2 to build panels and dialogs in CSS, so the next slice would have undone the decision.
+- Source: #5709 (#5716 review round 2, M1)
 
 ### 2026-11-06 — A failed re-read with cached data says so; key focus on what is drawn, not on the data object
 - Lesson: When a query has cached data and its re-read fails (`isError` with `data` still set), draw a line that says the numbers could not be refreshed and when the server counted them (`asOf`), with Try again; on a 403 drop the cached data and show the refusal. Give a count query that must match a list read again on a tab switch `staleTime: 0`, not only `refetchOnMount: "always"` (a key change is not a mount). Run "focus after Try again" effects on a boolean of what is drawn (`counts !== undefined && stale === null`), never on `[data.counts]`.

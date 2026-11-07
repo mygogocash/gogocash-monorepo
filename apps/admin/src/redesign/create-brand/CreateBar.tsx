@@ -26,7 +26,7 @@ export default function CreateBar({
   return (
     <section
       aria-label="Next step"
-      className="rounded-ggc-xl bg-ggc-ink font-ggc sticky bottom-4 z-30 flex flex-wrap items-center gap-3 px-4 py-3"
+      className="rounded-ggc-xl bg-ggc-ink font-ggc sticky bottom-[calc(var(--admin-dock-height,0px)+1rem)] z-30 flex flex-wrap items-center gap-3 px-4 py-3"
     >
       <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5">
         {/* Review L9: only the state is announced; the line repeats what the
