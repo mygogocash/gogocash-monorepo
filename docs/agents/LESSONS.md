@@ -29,6 +29,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: The frame's `main` is `overflow-clip`, so a block wider than the column is cut off while `scrollWidth - innerWidth` stays 0; and the DetailPanel slides in, so a panel measured mid-slide reads 300px off-screen at 1280.
 - Source: card #5705 (S8)
 
+### 2026-11-07 — A page-level e2e check must prove the page drew before it measures
+- Lesson: Before a browser check measures a page on the mock admin, assert the HTTP status, that the browser stayed on that path, and the page's `h1`. Also fail on any `/api/mock/*` response of 400 or more that the route does not declare (`page.on("response")`), as `apps/admin/e2e/width-harness/width-harness.spec.ts` does.
+- Why: The first width harness passed a 404 typo URL and seven pages that drew "Mock endpoint not found" where their data should be. Searching the page text for that message found 7 pages. The response listener found 11, because a read made by a side panel, or one whose error is never shown, does not print the message.
+- Source: card #5705 (S8), review round 1 of PR #5741
+
 ### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
 - Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
 - Why: Comparing `on === pathname` only hides it; Back and then Forward to that page brought the frame's Money sheet back uninvited and the Dialog pulled focus to its first link. A test that changes the path once passes on the bug.

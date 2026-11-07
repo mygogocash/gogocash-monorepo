@@ -3,18 +3,35 @@ import type { AdminDesignMixPiece } from "../../src/config/adminDesignMix";
 /**
  * The button that opens a page's side panel: the first button in the page area
  * whose accessible name matches, inside a table when `inTable` is set.
+ * `folder` is the `src/redesign` folder that draws the panel, so
+ * `adminDesignMix.harnessRoutes.test.ts` can tell a panel no URL opens.
  */
-export type PanelOpener = { name: RegExp; inTable?: true };
+export type PanelOpener = { name: RegExp; folder: string; inTable?: true };
 
 export type HarnessRoute = {
   /** The page's route in `src/app`, route groups dropped. */
   route: string;
   /** The URL the harness opens: the route with mock ids, and its tab. */
   url: string;
+  /**
+   * The page's `h1` once it has drawn, so a typo, a redirect or an error
+   * boundary is never measured under this page's name. Null only when the mock
+   * draws nothing but an error (see `mockGaps`).
+   */
+  heading: string | null;
   /** The design-mix pieces this URL draws. */
   pieces: readonly AdminDesignMixPiece[];
   /** Opens the page's DetailPanel on the mock data, when the page has one. */
   panel?: PanelOpener;
+  /**
+   * Reads the mock has no endpoint for (`GET /brand`), so that part of the
+   * page draws an error in place of its data. The harness fails on any other
+   * failed mock read, and on a gap listed here that the mock now answers; the
+   * baseline lists these pages as partly measured, never as passing.
+   */
+  mockGaps?: readonly string[];
+  /** The HTTP status the page answers when it is not 2xx (the 404 page). */
+  expectStatus?: 404;
   /** Drawn for a signed-out visitor (the sign-in pages). */
   signedOut?: true;
   /** Drawn outside the admin frame (sign-in and full-width error pages). */
@@ -22,456 +39,668 @@ export type HarnessRoute = {
 };
 
 /**
+ * Redesign folders whose side panel no URL here opens, and why. The routes pin
+ * fails when a folder starts drawing a DetailPanel without an opener or an
+ * entry here.
+ */
+export const UNTESTED_PANELS: readonly { folder: string; why: string }[] = [
+  {
+    folder: "brands",
+    why: "Add a program sits on a brand page, and the mock has no endpoint for brand pages.",
+  },
+  {
+    folder: "gogopass",
+    why: "No button in the mock data opens a panel.",
+  },
+  {
+    folder: "no-offer-brands",
+    why: "Link a program is open on load on /brands/parent/[id], so it is measured with the page.",
+  },
+  {
+    folder: "quest-winners",
+    why: "No button in the mock data opens a panel.",
+  },
+  {
+    folder: "rank-prizes",
+    why: "The mock quest has ended, so no edit is offered.",
+  },
+];
+
+/** `/withdraw/[id]?section=…`: each member section page and its heading. */
+const MEMBER_SECTIONS: readonly (readonly [string, string])[] = [
+  ["profile", "Profile details"],
+  ["profile-edit", "Edit profile details"],
+  ["benefits", "Benefits and scoring"],
+  ["wallet", "Wallet and conversions"],
+  ["withdrawals", "Withdrawals"],
+  ["activity", "Activity"],
+  ["login", "Login and tracking history"],
+  ["referrals", "Referrals"],
+  ["delete", "Delete personal data"],
+  ["merge", "Merge two accounts"],
+];
+
+/**
  * Every built admin redesign route, in menu order (redesign/frame/frameNav.ts),
  * then the pages the menu does not list. Ids are the mock's (src/app/api/mock).
  * `adminDesignMix.harnessRoutes.test.ts` fails when a page starts or stops
- * switching on the design mix without a matching change here.
- *
- * A few pages draw a side panel in code but list no opener: their mock data
- * offers no way in (Rank prizes and Winners on an ended quest, GoGoPass), the
- * mock has no endpoint for the page (a brand page draws its error state), or
- * the panel is open on load (Link a program on `/brands/parent/[id]`, measured
- * with the page).
+ * switching on the design mix without a matching change here, when a URL
+ * opens another route than the one it names, and when a redesign panel has
+ * neither an opener nor an `UNTESTED_PANELS` entry.
  */
 export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
   // Home
-  { route: "/dashboard", url: "/dashboard", pieces: ["dashboard"] },
+  {
+    route: "/dashboard",
+    url: "/dashboard",
+    heading: "Platform dashboard",
+    pieces: ["dashboard"],
+  },
   {
     route: "/executive",
     url: "/executive",
+    heading: "Executive overview",
     pieces: ["executive-overview"],
   },
   {
     route: "/activity",
     url: "/activity",
+    heading: "Platform activity",
     pieces: ["platform-activity"],
-    panel: { name: /^Open / },
+    panel: { name: /^Open /, folder: "platform-activity" },
   },
   // Inbox
   {
     route: "/customer-inbox",
     url: "/customer-inbox",
+    heading: "Customer inbox",
     pieces: ["customer-inbox"],
   },
   // Money
   {
     route: "/withdraw",
     url: "/withdraw",
+    heading: "Withdrawal requests",
     pieces: ["withdraw"],
-    panel: { name: /^Review request from / },
+    panel: { name: /^Review request from /, folder: "withdraw" },
   },
   {
     route: "/referral-payouts",
     url: "/referral-payouts",
+    heading: "Referral payouts",
     pieces: ["referral-payouts"],
-    panel: { name: /^View bonus for conversion / },
+    panel: { name: /^View bonus for conversion /, folder: "referral-payouts" },
+    mockGaps: ["GET /point/referral-programme"],
   },
-  { route: "/reward", url: "/reward", pieces: ["rewards"] },
+  {
+    route: "/reward",
+    url: "/reward",
+    heading: "Rewards and compensation",
+    pieces: ["rewards"],
+  },
   {
     route: "/users/mycashback/contested",
     url: "/users/mycashback/contested",
+    heading: "MyCashback contested",
     pieces: ["contested"],
   },
   {
     route: "/transactions",
     url: "/transactions",
+    heading: "Transactions",
     pieces: ["transactions"],
-    panel: { name: /^View transaction / },
+    panel: { name: /^View transaction /, folder: "transactions" },
+    // The panel's detail read.
+    mockGaps: ["GET /admin/transactions/665f0c0ffee0000000000c01"],
   },
-  { route: "/fee", url: "/fee", pieces: ["fee"] },
+  { route: "/fee", url: "/fee", heading: "Fee structure", pieces: ["fee"] },
   // Conversions
   {
     route: "/conversion/held",
     url: "/conversion/held",
+    heading: "Held conversions",
     pieces: ["held"],
-    panel: { name: /^Review held conversion / },
+    panel: { name: /^Review held conversion /, folder: "held" },
   },
   {
     route: "/missing-orders",
     url: "/missing-orders",
+    heading: "Missing conversions",
     pieces: ["missing"],
-    panel: { name: /^Review claim for order / },
+    panel: { name: /^Review claim for order /, folder: "missing" },
   },
   {
     route: "/conversion/untagged",
     url: "/conversion/untagged",
+    heading: "Untagged orders",
     pieces: ["untagged"],
+    mockGaps: ["GET /admin/untagged-orders/weekly"],
   },
   {
     route: "/conversion/rejection-notes",
     url: "/conversion/rejection-notes",
+    heading: "Rejection notes",
     pieces: ["rejection-notes"],
   },
   {
     route: "/conversion",
     url: "/conversion",
+    heading: "Conversion lists",
     pieces: ["conversions"],
-    panel: { name: /^View conversion / },
+    panel: { name: /^View conversion /, folder: "conversions" },
   },
   {
     route: "/conversion",
     url: "/conversion?tab=created",
+    heading: "Created conversions",
     pieces: ["created-conversions"],
   },
   {
     route: "/conversion/refresh",
     url: "/conversion/refresh",
+    heading: "Refresh from partner",
     pieces: ["refresh"],
   },
-  { route: "/ops-search", url: "/ops-search", pieces: ["linked-records"] },
+  {
+    route: "/ops-search",
+    url: "/ops-search",
+    heading: "Find linked records",
+    pieces: ["linked-records"],
+  },
   // Members
   {
     route: "/users/mycashback",
     url: "/users/mycashback",
+    heading: "MyCashback users",
     pieces: ["mycashback-users"],
-    panel: { name: /^View MyCashback account of / },
+    panel: { name: /^View MyCashback account of /, folder: "mycashback-users" },
   },
   {
     route: "/credit-score",
     url: "/credit-score",
+    heading: "Credit score",
     pieces: ["credit-score"],
-    panel: { name: /^View /, inTable: true },
+    panel: { name: /^View /, folder: "credit-score", inTable: true },
   },
   {
     route: "/membership",
     url: "/membership",
+    heading: "Membership",
     pieces: ["membership"],
-    panel: { name: /^View /, inTable: true },
+    panel: { name: /^View /, folder: "membership", inTable: true },
   },
   {
     route: "/subscription",
     url: "/subscription",
+    heading: "Subscription",
     pieces: ["subscription"],
-    panel: { name: /^View /, inTable: true },
+    panel: { name: /^View /, folder: "subscription", inTable: true },
   },
-  { route: "/gogopass", url: "/gogopass", pieces: ["gogopass"] },
+  {
+    route: "/gogopass",
+    url: "/gogopass",
+    heading: "GoGoPass",
+    pieces: ["gogopass"],
+  },
   {
     route: "/product-access",
     url: "/product-access",
+    heading: "Product access",
     pieces: ["product-access"],
   },
   // Brands
-  { route: "/brands", url: "/brands", pieces: ["brands"] },
+  { route: "/brands", url: "/brands", heading: "Brands", pieces: ["brands"] },
   {
     route: "/brands/create-brand",
     url: "/brands/create-brand",
+    heading: "Create brand",
     pieces: ["create-brand"],
   },
   {
     route: "/brands/grouping",
     url: "/brands/grouping",
+    heading: "Group links into a brand",
     pieces: ["create-brand"],
+    mockGaps: ["GET /admin/brand-grouping", "GET /brand"],
   },
   {
     route: "/brands/parents",
     url: "/brands/parents",
+    heading: "No-offer brands",
     pieces: ["no-offer-brands"],
+    mockGaps: ["GET /brand"],
   },
   {
     route: "/brands",
     url: "/brands?tab=top-brands",
+    heading: "Top brands",
     pieces: ["top-brands"],
-    panel: { name: /^Add a brand$/ },
+    panel: { name: /^Add a brand$/, folder: "top-brands" },
   },
   {
     route: "/brands",
     url: "/brands?tab=landing-rails",
+    heading: "Landing rails",
     pieces: ["landing-rails"],
-    panel: { name: /^Add a rail$/ },
+    panel: { name: /^Add a rail$/, folder: "landing-rails" },
   },
   {
     route: "/category",
     url: "/category",
+    heading: "Category",
     pieces: ["category"],
-    panel: { name: /^Add a category$/ },
+    panel: { name: /^Add a category$/, folder: "category" },
   },
   {
     route: "/search-config",
     url: "/search-config",
+    heading: "Search",
     pieces: ["search-rules"],
-    panel: { name: /^Add a rule$/ },
+    panel: { name: /^Add a rule$/, folder: "search-rules" },
   },
   // Partners
   {
     route: "/brands",
     url: "/brands?tab=commission",
+    heading: "Commission",
     pieces: ["commission"],
   },
   {
     route: "/brands/programme-rules",
     url: "/brands/programme-rules",
+    heading: "Program rules",
     pieces: ["program-rules"],
   },
-  { route: "/brands", url: "/brands?tab=policy", pieces: ["terms"] },
+  {
+    route: "/brands",
+    url: "/brands?tab=policy",
+    heading: "Terms by category",
+    pieces: ["terms"],
+  },
   {
     route: "/shops",
     url: "/shops",
+    heading: "Marketplace shops",
     pieces: ["marketplace-shops"],
-    panel: { name: /^Edit /, inTable: true },
+    panel: { name: /^Edit /, folder: "marketplace-shops", inTable: true },
   },
   {
     route: "/brands",
     url: "/brands?tab=deeplink",
+    heading: "User tracking links",
     pieces: ["tracking-links"],
-    panel: { name: /^View$/, inTable: true },
+    panel: { name: /^View$/, folder: "tracking-links", inTable: true },
   },
   {
     route: "/stuck-reservations",
     url: "/stuck-reservations",
+    heading: "Stuck tracking links",
     pieces: ["stuck-links"],
   },
   {
     route: "/brands/tracking-liveness",
     url: "/brands/tracking-liveness",
+    heading: "Tracking liveness",
     pieces: ["tracking-liveness"],
+    mockGaps: ["GET /admin/partner-lists"],
   },
   {
     route: "/brands/bulk-attach-tracking",
     url: "/brands/bulk-attach-tracking",
+    heading: "Bulk attach Impact links",
     pieces: ["bulk-attach"],
   },
   // Marketing
   {
     route: "/referral",
     url: "/referral",
+    heading: "Referral program",
     pieces: ["referral-program"],
-    panel: { name: /^View referral of / },
+    panel: { name: /^View referral of /, folder: "referral-program" },
   },
   {
     route: "/referral-programme",
     url: "/referral-programme",
+    heading: "Referral offer",
     pieces: ["referral-offer"],
   },
   {
     route: "/invite-funnel",
     url: "/invite-funnel",
+    heading: "Invite funnel",
     pieces: ["invite-funnel"],
-    panel: { name: /^Search an invite code$/ },
+    panel: { name: /^Search an invite code$/, folder: "invite-funnel" },
   },
   {
     route: "/invite-claims",
     url: "/invite-claims",
+    heading: "Invite claims",
     pieces: ["invite-claims"],
-    panel: { name: /^Review claim from / },
+    panel: { name: /^Review claim from /, folder: "invite-claims" },
   },
   {
     route: "/coupon",
     url: "/coupon",
+    heading: "Coupons",
     pieces: ["coupons"],
-    panel: { name: /^View /, inTable: true },
+    panel: { name: /^View /, folder: "coupons", inTable: true },
   },
   {
     route: "/coupon/withdraw-fee",
     url: "/coupon/withdraw-fee",
+    heading: "Withdraw fee coupons",
     pieces: ["fee-coupons"],
-    panel: { name: /^Edit$/, inTable: true },
+    panel: { name: /^Edit$/, folder: "fee-coupons", inTable: true },
   },
   {
     route: "/notifications",
     url: "/notifications",
+    heading: "Campaigns and email",
     pieces: ["campaigns"],
-    panel: { name: /^New campaign$/ },
+    panel: { name: /^New campaign$/, folder: "campaigns" },
   },
   {
     route: "/banner/flash-sale",
     url: "/banner/flash-sale",
+    heading: "Flash sale",
     pieces: ["flash-sale"],
-    panel: { name: /^New flash sale$/ },
+    panel: { name: /^New flash sale$/, folder: "flash-sale" },
   },
   {
     route: "/banner",
     url: "/banner",
+    heading: "Home page banner",
     pieces: ["home-banner"],
-    panel: { name: /^Edit Top carousel slide / },
+    panel: { name: /^Edit Top carousel slide /, folder: "home-banner" },
   },
   {
     route: "/banner/all-brand-page",
     url: "/banner/all-brand-page",
+    heading: "Page banners",
     pieces: ["page-banners"],
-    panel: { name: /^Edit$/, inTable: true },
+    panel: { name: /^Edit$/, folder: "page-banners", inTable: true },
   },
   {
     route: "/banner/modal-popups",
     url: "/banner/modal-popups",
+    heading: "Modal pop-ups",
     pieces: ["popups"],
-    panel: { name: /^Add a pop-up$/ },
+    panel: { name: /^Add a pop-up$/, folder: "popups" },
   },
   {
     route: "/banner/popup-history",
     url: "/banner/popup-history",
+    heading: "Pop-up status",
     pieces: ["popup-status"],
   },
   {
     route: "/banner/floating-widget",
     url: "/banner/floating-widget",
+    heading: "Floating widget",
     pieces: ["floating-widget"],
-    panel: { name: /^Add a bubble$/ },
+    panel: { name: /^Add a bubble$/, folder: "floating-widget" },
   },
   // Quest
-  { route: "/quest/home", url: "/quest/home", pieces: ["quest-home"] },
-  { route: "/quest", url: "/quest", pieces: ["quest-list"] },
-  { route: "/quest/create", url: "/quest/create", pieces: ["create-quest"] },
+  {
+    route: "/quest/home",
+    url: "/quest/home",
+    heading: "Quest home",
+    pieces: ["quest-home"],
+  },
+  {
+    route: "/quest",
+    url: "/quest",
+    heading: "Quest list",
+    pieces: ["quest-list"],
+  },
+  {
+    route: "/quest/create",
+    url: "/quest/create",
+    heading: "Create quest",
+    pieces: ["create-quest"],
+  },
   {
     route: "/quest/tasks",
     url: "/quest/tasks",
+    heading: "Quest tasks",
     pieces: ["quest-tasks"],
-    panel: { name: /\d+ points/ },
+    panel: { name: /\d+ points/, folder: "quest-tasks" },
+    // The task editor's insights read.
+    mockGaps: ["GET /point/quest-tasks/q_open_2026_06/insights"],
   },
   {
     route: "/quest/winners",
     url: "/quest/winners",
+    heading: "Winners",
     pieces: ["quest-winners"],
   },
   {
     route: "/quest/rank-prizes",
     url: "/quest/rank-prizes",
+    heading: "Rank prizes",
     pieces: ["rank-prizes"],
   },
-  { route: "/points", url: "/points", pieces: ["give-points"] },
+  {
+    route: "/points",
+    url: "/points",
+    heading: "Give points",
+    pieces: ["give-points"],
+  },
   {
     route: "/sponsors",
     url: "/sponsors",
+    heading: "Sponsors",
     pieces: ["sponsors"],
-    panel: { name: /^Add a campaign$/ },
+    panel: { name: /^Add a campaign$/, folder: "sponsors" },
   },
   // Store
-  { route: "/catalog", url: "/catalog", pieces: ["store-overview"] },
+  {
+    route: "/catalog",
+    url: "/catalog",
+    heading: "Store overview",
+    pieces: ["store-overview"],
+  },
   {
     route: "/catalog/banners",
     url: "/catalog/banners",
+    heading: "Store banners",
     pieces: ["store-banners"],
-    panel: { name: /^Edit /, inTable: true },
+    panel: { name: /^Edit /, folder: "store-banners", inTable: true },
   },
   {
     route: "/catalog/shops",
     url: "/catalog/shops",
+    heading: "Shops",
     pieces: ["store-shops"],
-    panel: { name: /^Edit /, inTable: true },
+    panel: { name: /^Edit /, folder: "store-shops", inTable: true },
+    // The shop editor's brand list.
+    mockGaps: ["GET /admin/catalog/brands"],
   },
   {
     route: "/catalog/products",
     url: "/catalog/products",
+    heading: "Products",
     pieces: ["store-products"],
   },
   {
     route: "/catalog/inventory",
     url: "/catalog/inventory",
+    heading: "Inventory",
     pieces: ["store-inventory"],
   },
   {
     route: "/catalog/orders",
     url: "/catalog/orders",
+    heading: "Store orders",
     pieces: ["store-orders"],
-    panel: { name: /^Open /, inTable: true },
+    panel: { name: /^Open /, folder: "store-orders", inTable: true },
   },
   // Settings
   {
     route: "/markets",
     url: "/markets",
+    heading: "Markets",
     pieces: ["markets"],
-    panel: { name: /^Add a country$/ },
+    panel: { name: /^Add a country$/, folder: "markets" },
   },
   {
     route: "/auth-providers",
     url: "/auth-providers",
+    heading: "Sign-in options",
     pieces: ["sign-in-options"],
   },
   {
     route: "/legal",
     url: "/legal",
+    heading: "Legal",
     pieces: ["legal"],
-    panel: { name: /^Open$/, inTable: true },
+    panel: { name: /^Open$/, folder: "legal", inTable: true },
   },
   {
     route: "/feature-status",
     url: "/feature-status",
+    heading: "Feature status",
     pieces: ["feature-status"],
   },
-  { route: "/partners", url: "/partners", pieces: ["partner-apps"] },
+  {
+    route: "/partners",
+    url: "/partners",
+    heading: "Partner apps",
+    pieces: ["partner-apps"],
+  },
   {
     route: "/admin-users",
     url: "/admin-users",
+    heading: "Admin users",
     pieces: ["admin-users"],
-    panel: { name: /^Invite an admin$/ },
+    panel: { name: /^Invite an admin$/, folder: "admin-users" },
   },
   {
     route: "/roles",
     url: "/roles",
+    heading: "Roles",
     pieces: ["roles"],
-    panel: { name: /^Editor$/, inTable: true },
+    panel: { name: /^Editor$/, folder: "roles", inTable: true },
   },
   {
     route: "/notifications",
     url: "/notifications?tab=ops",
+    heading: "Alert routing",
     pieces: ["alert-routing"],
   },
   {
     route: "/notifications",
     url: "/notifications?tab=catalog",
+    heading: "Transactional emails",
     pieces: ["transactional-emails"],
-    panel: { name: /^Payout details needed/ },
+    panel: { name: /^Payout details needed/, folder: "transactional-emails" },
   },
   {
     route: "/support",
     url: "/support",
+    heading: "Admin guide",
     pieces: ["admin-guide"],
-    panel: { name: /^Review a held conversion/ },
+    panel: { name: /^Review a held conversion/, folder: "admin-guide" },
   },
   // Pages the menu does not list: records opened from a list, the account
   // pages, and the error pages.
   {
     route: "/withdraw/[id]",
     url: "/withdraw/u1",
-    pieces: ["member", "merge"],
+    heading: "Alice Smith",
+    pieces: ["member"],
   },
+  // The member's section pages: each is its own page, opened from a hub card.
+  ...MEMBER_SECTIONS.map(([section, heading]): HarnessRoute => ({
+    route: "/withdraw/[id]",
+    url: `/withdraw/u1?section=${section}`,
+    heading,
+    // `merge` is its own design-mix piece, drawn only at this section.
+    pieces: section === "merge" ? ["merge"] : ["member"],
+    ...(section === "withdrawals"
+      ? {
+          panel: {
+            name: /^(Update|View)$/,
+            folder: "member",
+            inTable: true,
+          },
+        }
+      : {}),
+  })),
   {
     route: "/brands/[id]",
     url: "/brands/o1",
+    heading: "Banana IT (TH)",
     pieces: ["brands"],
+    mockGaps: ["GET /admin/programme-rules/offer/o1"],
   },
   {
     route: "/brands/brand/[brandId]/[country]",
     url: "/brands/brand/665f0c0ffee00000000b1003/TH",
+    heading: null,
     pieces: ["brands"],
+    mockGaps: [
+      "GET /admin/brand-pages/665f0c0ffee00000000b1003/TH",
+      "GET /brand/665f0c0ffee00000000b1003",
+    ],
   },
   {
     route: "/brands/parent/[id]",
     url: "/brands/parent/665f0c0ffee00000000b1003",
+    heading: "No-offer brands",
     pieces: ["no-offer-brands"],
+    mockGaps: ["GET /brand"],
   },
   {
     route: "/brands/pending/[id]",
     url: "/brands/pending/o38",
+    heading: "AirAsia Travel - CPS #38",
     pieces: ["create-brand"],
   },
-  { route: "/markets/[iso2]", url: "/markets/TH", pieces: ["markets"] },
+  {
+    route: "/markets/[iso2]",
+    url: "/markets/TH",
+    heading: "🇹🇭 Thailand",
+    pieces: ["markets"],
+  },
   {
     route: "/partners/[key]",
     url: "/partners/minipay",
+    heading: "MiniPay",
     pieces: ["partner-apps"],
   },
   {
     route: "/account-settings",
     url: "/account-settings",
+    heading: "Account settings",
     pieces: ["account"],
   },
-  { route: "/profile", url: "/profile", pieces: ["account"] },
-  { route: "/403", url: "/403", pieces: ["errors"] },
+  {
+    route: "/profile",
+    url: "/profile",
+    heading: "Profile",
+    pieces: ["account"],
+  },
+  { route: "/403", url: "/403", heading: "Access denied", pieces: ["errors"] },
   {
     route: "/error-404",
     url: "/error-404",
+    heading: "Page not found",
     pieces: ["errors"],
     outsideFrame: true,
   },
   {
     route: "(not-found)",
     url: "/no-such-admin-page",
+    heading: "Page not found",
     pieces: ["errors"],
+    expectStatus: 404,
   },
   // Signed out
   {
     route: "/signin",
     url: "/signin",
+    heading: "Sign in",
     pieces: ["auth"],
     signedOut: true,
     outsideFrame: true,
@@ -479,6 +708,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
   {
     route: "/forgot-password",
     url: "/forgot-password",
+    heading: "Forgot password",
     pieces: ["auth"],
     signedOut: true,
     outsideFrame: true,
@@ -486,6 +716,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
   {
     route: "/reset-password",
     url: "/reset-password",
+    heading: "Reset password",
     pieces: ["auth"],
     signedOut: true,
     outsideFrame: true,
@@ -493,6 +724,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
   {
     route: "/accept-invite",
     url: "/accept-invite",
+    heading: "Accept invite",
     pieces: ["auth"],
     signedOut: true,
     outsideFrame: true,

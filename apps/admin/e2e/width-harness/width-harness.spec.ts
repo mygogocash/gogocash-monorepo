@@ -1,16 +1,22 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import {
-  FINDING_ATTACHMENT,
-  test,
-  type HarnessFinding,
-  type HarnessTheme,
-} from "./fixtures";
+  compareMockGaps,
+  mockCallOf,
+  mockCallsInText,
+  statusProblem,
+} from "./drawn";
+import { test } from "./fixtures";
 import {
   controlsOutsideViewport,
   measurePageWidth,
   type WidthProblem,
 } from "./measure";
+import {
+  FINDING_ATTACHMENT,
+  type HarnessFinding,
+  type HarnessTheme,
+} from "./model";
 import {
   WIDTH_HARNESS_ROUTES,
   type HarnessRoute,
@@ -21,8 +27,13 @@ import {
  * The admin redesign width harness (#5705 S8). Every built redesign route, on
  * the MOCK admin with NEXT_PUBLIC_ADMIN_DESIGN_MIX=all, at 390, 768, 1024 and
  * 1280 px in light and dark (one Playwright project per width and theme, see
- * playwright.width.config.ts). Each test checks:
+ * playwright.width.config.ts). Each test first checks that the page drew what
+ * it claims, and stops when it did not: the HTTP status, no redirect, the
+ * route's heading, the theme and the frame. Then:
  *
+ * 0. every mock read the page made was answered, except the route's declared
+ *    `mockGaps` (and each of those still fails), and the page threw no
+ *    uncaught error;
  * 1. the page does not scroll sideways: scrollWidth - innerWidth <= 1;
  * 2. every visible control sits inside the viewport (a control in a box that
  *    scrolls sideways counts when that box is inside it);
@@ -103,7 +114,9 @@ async function checkPanel(
   await expect.soft(panel, "the side panel opens").toBeVisible();
   result.opened = await panel.isVisible();
   if (!result.opened) return result;
-  await animationsDone(page);
+  // Let the panel's own reads land, so it is measured with its data and a
+  // read the mock cannot answer is seen on every run, not only on slow ones.
+  await settle(page);
 
   await expect.soft
     .poll(() => holdsFocus(panel), {
@@ -166,6 +179,7 @@ async function checkRoute(
   page: Page,
   route: HarnessRoute,
   theme: HarnessTheme,
+  origin: string,
 ): Promise<HarnessFinding> {
   // The saved choice wins over the computer's setting (app/layout.tsx), so
   // store the theme under test before the page's first script runs.
@@ -176,10 +190,41 @@ async function checkRoute(
       // Storage blocked: the project's colorScheme still applies.
     }
   }, theme);
-  await page.goto(route.url);
+  // Every mock read that fails while the page is open, panel included.
+  const failedMockCalls = new Set<string>();
+  page.on("response", (response) => {
+    if (response.status() < 400) return;
+    const call = mockCallOf(
+      response.url(),
+      response.request().method(),
+      origin,
+    );
+    if (call) failedMockCalls.add(call);
+  });
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => {
+    pageErrors.push(error.message.split("\n")[0].slice(0, 200));
+  });
+  const response = await page.goto(route.url);
   await settle(page);
 
-  // A run that is not drawing what it claims proves nothing.
+  // A run that is not drawing what it claims proves nothing: a typo's 404,
+  // a redirect to the sign-in or Access denied page, or an error boundary
+  // would otherwise be measured, and pass, under this page's name.
+  // Each message is the report's "did not finish" reason, so it names the
+  // problem.
+  const status = statusProblem(response?.status() ?? null, route.expectStatus);
+  expect(status, status ?? "").toBeNull();
+  const landed = new URL(page.url()).pathname;
+  expect(landed, `the page sent the browser to ${landed}`).toBe(
+    new URL(route.url, origin).pathname,
+  );
+  if (route.heading !== null) {
+    await expect(
+      page.locator(route.outsideFrame ? "h1" : "main h1").first(),
+      `the page did not draw its heading "${route.heading}"`,
+    ).toHaveText(route.heading);
+  }
   expect(
     await page.evaluate(() =>
       document.documentElement.classList.contains("dark"),
@@ -202,6 +247,9 @@ async function checkRoute(
     culprits: words(width.culprits),
     controlsOutside: words(await page.evaluate(controlsOutsideViewport, null)),
     panel: null,
+    mockErrors: [],
+    mockGaps: [...(route.mockGaps ?? [])],
+    pageErrors,
   };
   expect
     .soft(
@@ -217,12 +265,39 @@ async function checkRoute(
     .toEqual([]);
 
   if (route.panel) finding.panel = await checkPanel(page, route.panel);
+
+  // A read made on the server never reaches the browser as a request, but
+  // its error does reach the page.
+  for (const call of mockCallsInText(await page.locator("body").innerText())) {
+    failedMockCalls.add(call);
+  }
+  finding.mockErrors = [...failedMockCalls].sort();
+  const gaps = compareMockGaps(finding.mockGaps, failedMockCalls);
+  expect
+    .soft(
+      gaps.undeclared,
+      "every mock read the page made was answered (declare a real gap in routes.ts mockGaps)",
+    )
+    .toEqual([]);
+  expect
+    .soft(
+      gaps.answered,
+      "each declared mock gap still fails (drop the ones the mock now answers)",
+    )
+    .toEqual([]);
+  expect.soft(pageErrors, "the page threw no uncaught error").toEqual([]);
   return finding;
 }
 
 function defineRouteTest(route: HarnessRoute): void {
-  test(route.url, async ({ page, theme }, testInfo) => {
-    const finding = await checkRoute(page, route, theme);
+  test(route.url, async ({ page, theme, baseURL }, testInfo) => {
+    if (!baseURL) throw new Error("The width harness needs a baseURL.");
+    const finding = await checkRoute(
+      page,
+      route,
+      theme,
+      new URL(baseURL).origin,
+    );
     await testInfo.attach(FINDING_ATTACHMENT, {
       body: JSON.stringify(finding),
       contentType: "application/json",
