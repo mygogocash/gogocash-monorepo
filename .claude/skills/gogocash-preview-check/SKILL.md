@@ -14,7 +14,8 @@ The script works in two steps:
 - **capture:** sign in to `https://admin-preview.gogocash.co` as the
   dedicated Viewer test admin, open each page and named state, wait for the
   network to settle, mask personal data, and save full-page screenshots
-  (1280x800, and 390 wide with `--mobile`) to a run folder. A capture never
+  (1280x800 by default; any widths with `--widths`; the dark theme as well
+  with `--dark`) to a run folder. A capture never
   posts.
 - **post:** after you have checked that folder, post it as it is to the card.
 
@@ -186,7 +187,8 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
    ```bash
    node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs \
      --card 4205 --page /conversion \
-     --states "approved=query:status=approved;panel=row:1" --mobile
+     --states "approved=query:status=approved;panel=row:1" \
+     --widths 390,768,1024,1280 --dark
    ```
 
    - `--page` takes one or more routes, repeated or comma-separated.
@@ -198,6 +200,34 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
        button;
      - `row:<n>` presses the **View or Open** button of data row n, to open
        its side panel. A row without one is reported, and nothing is pressed.
+       Below 768px the kit DataTable draws stacked cards in place of rows, and
+       row n is then card n: its View or Open in the card's "Actions for ..."
+       group. So `panel=row:1` captures the side panel at 390 too.
+   - `--widths <list>` takes comma-separated widths (repeatable), each from
+     320 to 2560, such as `--widths 390,768,1024,1280`. The list replaces the
+     default 1280, so name 1280 if you want it. Each width is captured in the
+     order given, with no repeats. A width outside the range is refused.
+   - `--mobile` is kept as an alias: it adds 390. Alone it gives 1280 and 390
+     as before; beside `--widths` it adds 390 to that list unless it is there.
+   - `--dark` captures every page, state and width a second time with the dark
+     theme, after the light capture of that width. The theme is set the way the
+     admin itself keeps it: the browser's saved `theme` choice (`dark`) on the
+     admin origin, which its inline theme script reads before the first paint,
+     with the browser's dark color scheme as well. It is a browser-side
+     setting only. No request is sent, no write goes out, and the Light / Dark
+     toggle is never pressed.
+   - Each result also records `drawnTheme`, the theme the page really drew
+     (the admin puts `dark` on `<html>`). A shot whose page drew another theme
+     than the one asked for is flagged, for example "asked for dark, page drew
+     light", so a dark shot is never labelled by the request alone.
+   - File names are `NN-<route>[--<state>]-<width>.png` for light and
+     `NN-<route>[--<state>]-<width>-dark.png` for dark (for example
+     `02-conversion-768-dark.png`). `report.json` gives each result a `width`
+     and a `theme`, and `comment.md` has a Theme column and the theme in each
+     heading and image text.
+   - All of these count toward the 50-screenshot cap of one comment: pages x
+     (1 + states) x widths x themes. Four widths in both themes is 8 shots for
+     each page and state, so split a larger run.
    - Screenshots, `report.json` and `comment.md` go to
      `.verify-evidence/preview-check/<stamp>-card<n>/` (gitignored), or to
      `--out <dir>`. The folder must be new or empty: a capture never writes
@@ -206,20 +236,56 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
      folder.
 3. **Judge every screenshot in that folder.** Open each PNG.
    - **Personal data first.** The mask draws magenta boxes over:
-     - emails, and phone, account, member and id numbers;
-     - person columns, in English or Thai headers, row headers included;
+     - emails, IP addresses (IPv4, and IPv6 in full or shortened with `::`),
+       and phone, account, member and id numbers;
+     - person columns, in English or Thai headers, row headers included, and
+       a column or fact headed exactly By, Who, Admin or Friend, or one or two
+       words then "by" ("Given by", "Sent by"; not "Sort by", "Search by" or
+       "Matched by");
      - the value next to a person label (Name, Account name, Holder, Created
-       by, Owner, Member, Email, Phone and others), as in the Withdraw "Pay
-       to" list;
+       by, Owner, Member, Email, Phone, IP and others), as in the Withdraw
+       "Pay to" list;
      - selects and inputs holding personal data, avatars, and labelled text
        such as `LINE: @id`;
-     - name chips next to an initials avatar, such as the member drill-down
-       chip "Full Name · username", and any element marked `data-pii`.
+     - name chips next to an initials avatar (letters with their Thai marks,
+       digits, `_`, `.`, `-`, or `?`), such as the member drill-down chip
+       "Full Name · username", member cells with a "Copy user ID" button
+       (also "Copy friend user ID" and the like), and any element marked
+       `data-pii`.
 
-     On preview, two things are masked whole: every open side panel or dialog,
-     titles included, because a panel title often holds a member's name; and
-     the member hub header (`section[aria-label="Member"]`: full name,
-     initials, username), on member pages and on `/withdraw/[id]`.
+     On preview, these are masked whole:
+     - every open side panel or dialog, titles included, because a panel title
+       often holds a member's name;
+     - on a member page, the four places that draw the member's name, or their
+       user ID when they have no name, at every width. Each is found by the
+       structure that draws it, never by its text:
+       - the member hub header (`section[aria-label="Member"]`: full name,
+         initials, username), on the hub;
+       - the `DrillHeader` chip beside a section page's title: the element
+         next to the `h1` that holds an `aria-hidden` initials circle drawn
+         as text, then "<name> · <username>". It is masked whatever the
+         circle holds: a user ID ("66"), a Thai LINE name ("น้"), a username
+         starting with a digit or `_`, "MiniPay 0x…", or an emoji;
+       - the whole breadcrumb (`nav[aria-label="Breadcrumb"]`), which ends
+         with the member's name ("Users › GoGoCash users › Somchai Jaidee ›
+         Login history");
+       - every link back to the member's hub (same origin and path, no
+         `section`), which is how a section page's back link "← Somchai
+         Jaidee" is drawn.
+
+       A member page is one whose address has `/withdraw/<id>` anywhere in
+       its path (under a base path, behind a trailing slash, or deeper), or
+       one that draws the hub header or a `DrillHeader` chip. When unsure, it
+       is treated as a member page, so the mask fails closed;
+     - below 768px, the heading of every stacked card the kit DataTable draws
+       in place of a row (`li[data-row-key] [data-row-anchor]`). It is the
+       row's title, such as "Membership of <name>", "Admin <name>" or "Score
+       of <member>", so a name masked in its column at 1280 stays masked at
+       390.
+
+     The classic member page (`/withdraw/[id]?classic=1`) is not a redesign
+     page: its heading can show the member's name from `?name=`. Do not
+     capture it.
 
      Free text that names a person outside those places is **not** detected.
      Check every shot for anything left unmasked. If you find any, do not post
@@ -235,6 +301,7 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
      - uncaught page errors;
      - failed calls;
      - a state that could not be reached;
+     - a page that drew another theme than the one asked for;
      - a failed mask.
 4. **Post the folder you checked.** Never capture again to post:
 
@@ -393,8 +460,9 @@ output, a transcript, a comment or a commit, treat both as compromised:
 Prove changes against a LOCAL mock admin, never preview.
 - The mock signs `viewer@...` in as a Viewer.
 - A local base must use a keychain service whose name ends in `-localtest`.
-- On a local base, side panels are not masked whole, because mock data is
-  fake. The other masking rules still apply.
+- On a local base, side panels, the member hub header, stacked card headings
+  and a member page's chip, breadcrumb and back link are not masked whole,
+  because mock data is fake. The other masking rules still apply.
 - Use a **production build**, as preview does. Under `next dev` the page stays
   on "Loading…". The dev client's HMR WebSocket cannot connect, because Chrome
   can neither resolve the admin host nor, from a page served by Node, open a
