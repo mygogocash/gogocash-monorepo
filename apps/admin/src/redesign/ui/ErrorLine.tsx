@@ -13,6 +13,7 @@ import {
 import { SIGN_IN_PATH, signInHrefFor } from "@/lib/axios/sessionRedirect";
 
 import Button, { ButtonLink, buttonClasses } from "./Button";
+import KeepFocus from "./KeepFocus";
 import Notice from "./Notice";
 import RefusalLine from "./RefusalLine";
 import {
@@ -24,10 +25,11 @@ import {
 /**
  * What a page offers after a failure. The kit shows only what fits the case:
  * a refusal never gets Try again, a conflict gets Reload and not Try again, a
- * missing record gets Back to the list.
+ * missing record gets Back to the list, a write the server says is already
+ * saved gets Check and not Try again (`ErrorCase.offersTryAgain`).
  */
 export type ErrorActions = {
-  /** Try again (a 5xx, no answer, signed out), and the automatic retry after a rate limit or going offline. */
+  /** Try again (a 5xx, no answer, still running, signed out), and the automatic retry after a rate limit or going offline. */
   onRetry?: () => void;
   /** No answer: re-read to see whether it was saved before trying again. */
   onCheck?: () => void;
@@ -213,6 +215,18 @@ function CaseActions({
     after?.();
   };
   const parts: ReactNode[] = [];
+  // Last in the row, where the case allows it (`offersTryAgain`).
+  const tryAgain =
+    shown.offersTryAgain && actions.onRetry ? (
+      <Button
+        key="retry"
+        variant="secondary"
+        size="sm"
+        onClick={press(actions.onRetry)}
+      >
+        Try again
+      </Button>
+    ) : null;
   switch (shown.kind) {
     case "notFound":
       if (actions.listHref) {
@@ -255,32 +269,10 @@ function CaseActions({
           </Button>,
         );
       }
-      if (actions.onRetry) {
-        parts.push(
-          <Button
-            key="retry"
-            variant="secondary"
-            size="sm"
-            onClick={press(actions.onRetry)}
-          >
-            Try again
-          </Button>,
-        );
-      }
+      if (tryAgain) parts.push(tryAgain);
       break;
     case "server":
-      if (actions.onRetry) {
-        parts.push(
-          <Button
-            key="retry"
-            variant="secondary"
-            size="sm"
-            onClick={press(actions.onRetry)}
-          >
-            Try again
-          </Button>,
-        );
-      }
+      if (tryAgain) parts.push(tryAgain);
       break;
     case "sessionExpired":
       parts.push(
@@ -294,18 +286,7 @@ function CaseActions({
           Sign in<span className="sr-only"> (opens a new tab)</span>
         </a>,
       );
-      if (actions.onRetry) {
-        parts.push(
-          <Button
-            key="retry"
-            variant="secondary"
-            size="sm"
-            onClick={press(actions.onRetry)}
-          >
-            Try again
-          </Button>,
-        );
-      }
+      if (tryAgain) parts.push(tryAgain);
       break;
     // validation: fixed with the page's own button. refused: nothing changes
     // a refusal. rateLimited and offline: the kit retries on its own.
@@ -370,15 +351,26 @@ export function ErrorCaseView({
 }
 
 /**
- * Focus has left the page's controls: it is on the page body, or on a
- * control that just turned off (Chromium moves focus off a control that turns
- * off only at its next rendering update).
+ * Focus has left the page's controls: it is on the page body; on a control
+ * that just turned off (Chromium moves focus off a control that turns off
+ * only at its next rendering update); or, given the line's own element
+ * (`within`), waiting on the page's main panel or the dialog box that holds
+ * the line, where `KeepFocus` puts it when the button that had it went away
+ * (a line that cleared while its Try again ran, say). A dialog's box that
+ * does not hold the line keeps its focus: a line behind it never takes it.
  */
-function focusIsLost(): boolean {
+function focusIsLost(within?: Element | null): boolean {
   if (typeof document === "undefined") return false;
   const active = document.activeElement;
   if (active === null || active === document.body) return true;
-  return active instanceof HTMLElement && active.matches(":disabled");
+  if (!(active instanceof HTMLElement)) return false;
+  if (active.matches(":disabled")) return true;
+  return (
+    within instanceof Element &&
+    active !== within &&
+    active.contains(within) &&
+    active.matches('main, [role="dialog"]')
+  );
 }
 
 /**
@@ -440,7 +432,7 @@ function DecisionLine({
     }
     // Otherwise focus moves to the line only when the pressed control is
     // gone or turned off: no focus is taken from a control.
-    if (focusIsLost()) messageRef.current?.focus();
+    if (focusIsLost(messageRef.current)) messageRef.current?.focus();
   }, [shown]);
 
   if (shown.kind === "refused") {
@@ -500,7 +492,11 @@ export type ErrorLineProps = ErrorActions & {
  *
  * Focus: a validation answer focuses the field it names (`onFixField`).
  * Anything else takes focus only when the pressed control is gone or turned
- * off; it never takes focus from a control.
+ * off; it never takes focus from a control. When the line goes while focus is
+ * on it or its buttons (the page clears the error as its Try again runs, or a
+ * focused wait retried on its own), focus moves to the dialog the line sits
+ * in, else the page's main panel, never the body (`KeepFocus`, #5710 round
+ * 3); the next line that arrives takes it from there.
  *
  * A wait's status region is on the page from the first render
  * (screen-reader-only while empty, never hidden), and the wait line goes
@@ -550,10 +546,13 @@ export default function ErrorLine({
   // on: the page hides Save, or turns it off (`disabled={busy}`), while it
   // waits. That is known only once the update is on the page, so a wait whose
   // focus was not already lost is placed here, before paint: in its focus
-  // slot when focus is lost now, else in the status region.
+  // slot when focus is lost now, else in the status region. Focus parked on
+  // the box that holds the line counts as lost too, which only the line's own
+  // element (its status region) can tell.
+  const regionRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!waits || placed) return;
-    const lost = focusIsLost();
+    const lost = focusIsLost(regionRef.current);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- focus is only known lost once the update is on the page
     setSeen((now) =>
       now.key === key ? { ...now, focus: lost, placed: true } : now,
@@ -564,12 +563,18 @@ export default function ErrorLine({
     waits && placed && shown ? (
       <WaitLine key={key} shown={shown} actions={actions} takesFocus={focus} />
     ) : null;
+  // `contents`: the box adds no layout of its own, so the parts sit in the
+  // page's own column (and its gap) as before.
   return (
-    <>
+    <KeepFocus className="contents">
       <div className={waitLine && focus ? undefined : "sr-only"}>
         {focus ? waitLine : null}
       </div>
-      <div role="status" className={waitLine && !focus ? undefined : "sr-only"}>
+      <div
+        ref={regionRef}
+        role="status"
+        className={waitLine && !focus ? undefined : "sr-only"}
+      >
         {focus ? null : waitLine}
       </div>
       {shown && !waits ? (
@@ -581,7 +586,7 @@ export default function ErrorLine({
           onFixField={onFixField}
         />
       ) : null}
-    </>
+    </KeepFocus>
   );
 }
 

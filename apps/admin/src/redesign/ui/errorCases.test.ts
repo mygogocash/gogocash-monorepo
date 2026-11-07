@@ -394,6 +394,8 @@ describe("describeError: the words the admin reads", () => {
     expect(c.title).toBe("It was already saved.");
     expect(c.detail).toBe(words);
     expect(c.keepsRequestKey).toBe(true);
+    // The same key only meets the same answer until the record reads back.
+    expect(c.offersTryAgain).toBe(false);
     expect(JSON.stringify(c)).not.toMatch(/someone changed it/i);
     expect(
       describeError(clientAnswer(409, { code: "REQUEST_ALREADY_SAVED" }))
@@ -411,6 +413,11 @@ describe("describeError: the words the admin reads", () => {
       "a money operation's request id",
       "This request id was already used for a different change. Nothing was written.",
       "IDEMPOTENCY_KEY_REUSED",
+    ],
+    [
+      "a brand join's request id (#5710 round 3)",
+      "This request id was already used for a different join, so nothing was joined.",
+      "BRAND_JOIN_REQUEST_REUSED",
     ],
   ])(
     "%s sent before with other details > an earlier try, not someone else's change; a new key",
@@ -514,6 +521,39 @@ describe("describeError: the words the admin reads", () => {
     expect(c.title).toBe("Could not load. No answer came back.");
     expect(c.code).toBe("No answer · timed out");
   });
+
+  it.each([
+    [
+      "IN_FLIGHT",
+      "This media write is still running. Refresh in a moment to see the result.",
+    ],
+    [
+      "OPERATION_IN_PROGRESS",
+      "Another admin is already running this on the same record. Nothing was written. Refresh and check the result.",
+    ],
+    [
+      "REQUEST_ALREADY_SAVED",
+      "This media write was already saved, but its record could not be read back. Reload to see it.",
+    ],
+  ])(
+    "a read that hit a 409 %s > it could not load yet, and never mentions saving, even in the server's words (#5710 round 3)",
+    (code, words) => {
+      const c = describeError(
+        clientAnswer(409, envelope(409, words, { code })),
+        {
+          op: "read",
+        },
+      );
+      expect(c.kind).toBe("noAnswer");
+      expect(c.title).toBe(
+        "Could not load yet. The server is still working on it.",
+      );
+      expect(c.detail).toBeNull();
+      expect(c.code).toBe(`HTTP 409 · ${code}`);
+      expect(JSON.stringify([c.title, c.detail])).not.toMatch(/saved|saving/i);
+      expect(JSON.stringify([c.title, c.detail])).not.toMatch(/still running/i);
+    },
+  );
 
   it("a timeout from raw axios > timed out, by its code", () => {
     const timeout = Object.assign(new Error("ignored"), {
@@ -809,6 +849,41 @@ describe("what needs a decision and what keeps the request key", () => {
     expect(c.needsDecision).toBe(needsDecision);
     expect(c.keepsRequestKey).toBe(keepsRequestKey);
   });
+
+  const saved = (code: string) =>
+    clientAnswer(409, envelope(409, "x", { code }));
+  it.each<["write" | "read", string, boolean, unknown]>([
+    ["write", "a validation", false, clientAnswer(400, "")],
+    ["write", "a refusal", false, clientAnswer(403, "")],
+    ["write", "a missing record", false, clientAnswer(404, "")],
+    ["write", "a conflict", false, clientAnswer(409, "")],
+    ["write", "a rate limit (it retries itself)", false, clientAnswer(429, "")],
+    [
+      "write",
+      "a 5xx refused before writing",
+      true,
+      clientAnswer(
+        503,
+        envelope(503, "Off", { code: "REWARD_BATCH_DISABLED" }),
+      ),
+    ],
+    [
+      "write",
+      "a 5xx that may have saved",
+      true,
+      clientAnswer(500, envelope(500, "Internal server error")),
+    ],
+    ["write", "no answer", true, new EmptyAnswerError()],
+    ["write", "still running", true, saved("IN_FLIGHT")],
+    ["write", "already saved", false, saved("REQUEST_ALREADY_SAVED")],
+    ["read", "already saved", true, saved("REQUEST_ALREADY_SAVED")],
+    ["write", "signed out", true, clientAnswer(401, "")],
+  ])(
+    "a %s that met %s > Try again offered: %s (#5710 round 3)",
+    (op, _label, offersTryAgain, error) => {
+      expect(describeError(error, { op }).offersTryAgain).toBe(offersTryAgain);
+    },
+  );
 });
 
 describe("requestKey: one key per action until the server's answer settles it", () => {
@@ -919,6 +994,70 @@ describe("requestKey: one key per action until the server's answer settles it", 
     expect(describeError(refused, { scope }).title).toBe(
       "Not done. Nothing was saved.",
     );
+  });
+
+  it.each([
+    [
+      "a plain 409 (a name the earlier try took)",
+      clientAnswer(409, envelope(409, "A brand with this name already exists")),
+      "conflict",
+      "A brand with this name already exists. Check whether it was saved before you try again.",
+    ],
+    [
+      "a 409 with no words",
+      clientAnswer(409, ""),
+      "conflict",
+      "Check whether it was saved before you try again.",
+    ],
+    [
+      "a 404 (the earlier try removed it)",
+      clientAnswer(404, envelope(404, "Offer not found")),
+      "notFound",
+      "Offer not found. Check whether it was saved before you try again.",
+    ],
+  ])(
+    "an earlier try with no answer, then %s > the admin's own earlier try may have done it: never someone else's change (#5710 round 3)",
+    (_label, error, kind, detail) => {
+      const scope = `test:brand:${kind}:${String(detail).length}`;
+      requestKey(scope);
+      // A first try under the key: the plain words.
+      const plain = describeError(error, { scope });
+      expect(plain.title).not.toMatch(/earlier try/);
+      settleRequestKey(scope, new Error("Request timed out."));
+      const c = describeError(error, { scope });
+      expect(c.kind).toBe(kind);
+      expect(c.title).toBe(
+        "Not done this time. An earlier try may have been saved.",
+      );
+      expect(c.detail).toBe(detail);
+      expect(JSON.stringify(c)).not.toMatch(/someone changed it/i);
+      expect(JSON.stringify(c)).not.toMatch(/moved or removed/i);
+      // Without the scope, or on a read, the words are the plain ones.
+      expect(describeError(error).title).toBe(plain.title);
+      expect(describeError(error, { scope, op: "read" }).title).not.toMatch(
+        /earlier try/,
+      );
+    },
+  );
+
+  it("an earlier try with no answer, then a 409 that names the key reused > its own words stay (they already name the earlier try)", () => {
+    const scope = "test:brand:key-reused";
+    requestKey(scope);
+    settleRequestKey(scope, new Error("Request timed out."));
+    const c = describeError(
+      clientAnswer(
+        409,
+        envelope(
+          409,
+          "request_key was already used for another media payload",
+          {
+            code: "REQUEST_KEY_REUSED",
+          },
+        ),
+      ),
+      { scope },
+    );
+    expect(c.title).toBe("Not done: an earlier try sent other details.");
   });
 
   it("a rate limit under a kept key > the earlier try is not taken to have saved: the server never acted on it", () => {

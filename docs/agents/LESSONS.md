@@ -39,6 +39,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: React does not patch mismatched attributes on hydration, so the server's bare `/signin` stayed on the link and the dev overlay reported the mismatch; a happy-dom render alone has a window and never shows it.
 - Source: #5710 (E1, found on the local mock-mode screenshot run)
 
+### 2026-11-07 — A part the page removes while focus is on its button drops focus to the body: move it after the commit
+- Lesson: When a kit part closes itself through the page (a toast's Try again or Close message, a line cleared as its Try again runs, a wait that retried on its own), wrap it in `KeepFocus` (`src/redesign/ui/KeepFocus.tsx`). Its `getSnapshotBeforeUpdate` notes what held focus before React changes the page; after the commit, if that element is gone and focus is on the body, it moves focus to the same item's target, the next item's, the dialog around it, or the frame's `main` (`focusablePage`). Pin each button kind with `expect(document.activeElement).not.toBe(document.body)`, plus a replace from the page's own code.
+- Why: The browser drops focus to the body when the focused element leaves the page; a press handler cannot fix it, since the page removes the part later, may replace it (a toast that moves region remounts), or may remove it from its own code. Every button in the error kit's toasts and the Toast card's Close message did this (#5720 review round 3, M1).
+- Source: #5710 (E1, review round 3 M1 on #5720)
+
 ### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
 - Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
 - Why: Comparing `on === pathname` only hides it; Back and then Forward to that page brought the frame's Money sheet back uninvited and the Dialog pulled focus to its first link. A test that changes the path once passes on the bug.

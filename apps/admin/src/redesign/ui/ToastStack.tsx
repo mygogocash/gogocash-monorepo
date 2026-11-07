@@ -18,6 +18,7 @@ import {
   type ErrorActions,
 } from "./ErrorLine";
 import { describeError, type ErrorCase, type ErrorOp } from "./errorCases";
+import KeepFocus, { KEEP_FOCUS_TARGET, keepFocusItem } from "./KeepFocus";
 
 /**
  * One toast. `info` is a short message about a background event ("Export
@@ -170,7 +171,12 @@ function InfoToast({
 }) {
   const hold = useHeldTimer(INFO_MS, round, onDismiss);
   return (
-    <div data-toast="info" className={BOX} {...hold}>
+    <div
+      data-toast="info"
+      className={BOX}
+      {...keepFocusItem(toast.id)}
+      {...hold}
+    >
       <FrameIcon
         name="tickCircle"
         size={20}
@@ -192,6 +198,7 @@ function InfoToast({
         icon="close"
         size={36}
         onClick={onDismiss}
+        {...KEEP_FOCUS_TARGET}
       />
     </div>
   );
@@ -210,7 +217,11 @@ function ErrorToast({
 }) {
   const waits = !shown.needsDecision;
   return (
-    <div data-toast={waits ? "wait" : "error"} className={BOX}>
+    <div
+      data-toast={waits ? "wait" : "error"}
+      className={BOX}
+      {...keepFocusItem(toast.id)}
+    >
       {waits ? (
         <FrameIcon
           name="clock"
@@ -240,6 +251,7 @@ function ErrorToast({
         icon="close"
         size={36}
         onClick={onDismiss}
+        {...KEEP_FOCUS_TARGET}
       />
     </div>
   );
@@ -312,6 +324,11 @@ function caseOf(toast: Extract<StackToast, { tone: "error" }>): ErrorCase {
  *   then close.
  * - No toast ever takes focus. A button in a toast runs the page's handler
  *   and closes the toast.
+ * - Focus never falls to the body (#5710 round 3, `KeepFocus`): when a toast
+ *   closes or is replaced while focus is inside it (a button pressed, a wait
+ *   that retried on its own, the page's own change), focus moves to the same
+ *   toast's Close message if it is still there, else the next toast's, else
+ *   the page's main panel. Focus the page's handler moved itself stays put.
  * - At most 3 on screen (`pushToast`): info toasts make room, errors are never
  *   dropped, and errors beyond 3 wait behind the three with a line that says
  *   so; a held wait still runs its retry, then closes. Above the phone dock
@@ -391,7 +408,7 @@ export default function ToastStack({
   // dock is 0 there, so the box spans down to 1rem above the bottom, lets
   // the pointer through, and the toasts stack from the top.
   const stack = (
-    <div className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--admin-dock-height,0px)+1rem)] z-50 flex flex-col gap-2 lg:inset-x-auto lg:top-20 lg:right-6 lg:w-[420px]">
+    <KeepFocus className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--admin-dock-height,0px)+1rem)] z-50 flex flex-col gap-2 lg:inset-x-auto lg:top-20 lg:right-6 lg:w-[420px]">
       <div role="alert" aria-atomic="false" className="flex flex-col gap-2">
         {urgent}
         {waiting > 0 ? (
@@ -404,7 +421,7 @@ export default function ToastStack({
         {calm}
       </div>
       {held}
-    </div>
+    </KeepFocus>
   );
 
   return mounted ? createPortal(stack, document.body) : null;

@@ -142,21 +142,34 @@ const USE = {
  *
  * MOUNTED ERROR LINE (#5710 round 2, non-test files). `error-line-mounted`:
  * the kit's `ErrorLine` (the default import of a module path ending in
- * `/ErrorLine`, under whatever name) drawn only once there is an error
- * (`{error ? <ErrorLine ... /> : null}`, `{error && <ErrorLine ... />}`). Its
- * status region then arrives together with a wait's words, which is often
- * not read (docs/agents/LESSONS.md, #5226): keep it mounted and pass
- * `error={null}`. Another component that is also named `ErrorLine` (the
- * brands' alert line) is not the kit's and is not caught.
+ * `/ErrorLine`, under whatever name, `import { default as Line }` included)
+ * drawn only once there is an error: after `?`, `:`, `&&` or `||`
+ * (`{error ? <ErrorLine ... /> : null}`, `{error == null ? null : <ErrorLine
+ * ... />}`, `{error && <ErrorLine ... />}`). Its status region then arrives
+ * together with a wait's words, which is often not read
+ * (docs/agents/LESSONS.md, #5226): keep it mounted and pass `error={null}`.
+ * Another component that is also named `ErrorLine` (the brands' alert line)
+ * is not the kit's and is not caught.
+ *
+ * Accepted false negatives (#5710 round 3), which review catches instead:
+ * the line wrapped in another element inside the condition (`{error ? (<div>
+ * <ErrorLine ... /></div>) : null}`), an early return (`if (!error) return
+ * null;` before `return <ErrorLine ... />`), and the line re-exported or
+ * passed on as a value. An object property (`{ line: <ErrorLine ... /> }`)
+ * reads as a ternary's else branch: put the line in JSX, or use the hatch.
  */
 const GENERIC_COPY = /something went wrong/gi;
 const GENERIC_CONSTANT = /\bGENERIC_ERROR_MESSAGE\b/g;
 /** Not compared, and not given a status it names: it may fall back to the generic line. */
 const STATUS_FALLBACK =
   /(?<![!=]==?\s*)\bfriendlyStatusMessage\s*\((?!\s*(?:401|403|404|408|429)\s*\))/g;
-/** The kit's ErrorLine, by its default import: `import Line from "../ui/ErrorLine"`. */
+/**
+ * The kit's ErrorLine, by its default import: `import Line from
+ * "../ui/ErrorLine"` (group 1) or `import { default as Line } from
+ * "../ui/ErrorLine"` (group 2).
+ */
 const KIT_ERROR_LINE_IMPORT =
-  /\bimport\s+([A-Za-z_$][\w$]*)\s*(?:,\s*\{[^}]*\}\s*)?from\s*["'][^"']*\/ErrorLine["']/g;
+  /\bimport\s+(?:([A-Za-z_$][\w$]*)\s*(?:,\s*\{[^}]*\}\s*)?|\{[^}]*?\bdefault\s+as\s+([A-Za-z_$][\w$]*)[^}]*\}\s*)from\s*["'][^"']*\/ErrorLine["']/g;
 const AXIOS_ENGLISH =
   /Request failed with status code|\bNetwork Error\b|\btimeout of \d+ms exceeded/g;
 const ERROR_NAME = "(?:e|err|error)";
@@ -777,9 +790,10 @@ export function scanSource(source, relFile) {
       );
     }
     for (const imported of code.matchAll(KIT_ERROR_LINE_IMPORT)) {
-      const name = imported[1].replace(/\$/g, "\\$");
+      const name = (imported[1] ?? imported[2]).replace(/\$/g, "\\$");
+      // `:` is a ternary's else branch: `{error == null ? null : <Line />}`.
       const mounted = new RegExp(
-        String.raw`(?:&&|\|\||\?)\s*\(?\s*<${name}(?![\w$])`,
+        String.raw`(?:&&|\|\||\?|:)\s*\(?\s*<${name}(?![\w$])`,
         "g",
       );
       for (const m of code.matchAll(mounted)) {

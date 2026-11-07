@@ -14,7 +14,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ToastStack, { pushToast, type StackToast } from "./ToastStack";
@@ -1003,4 +1003,498 @@ describe("ToastStack: where and how it is drawn", () => {
       expect(screen.getByText(title)).not.toBe(words);
     },
   );
+});
+
+describe("ToastStack: focus never falls to the body when a toast closes (#5710 round 3)", () => {
+  /** Another toast that stays on screen while the first one closes. */
+  const OTHER: StackToast = {
+    id: "other",
+    tone: "error",
+    subject: "Brands list refresh",
+    op: "read",
+    error: answer(404, { statusCode: 404, message: "Not found" }),
+  };
+
+  type Control = {
+    set?: (next: (list: StackToast[]) => StackToast[]) => void;
+  };
+
+  /**
+   * A page in the frame's main panel, holding its toasts as a page does:
+   * dismiss removes by id. `control` lets a test change the list from the
+   * page's own code (a background retry that failed again), not a press.
+   */
+  function FramedPage({
+    initial,
+    control,
+  }: {
+    initial: StackToast[];
+    control?: Control;
+  }) {
+    const [toasts, setToasts] = useState<StackToast[]>(initial);
+    useEffect(() => {
+      if (control) control.set = setToasts;
+    }, [control]);
+    return (
+      <main>
+        <h1 tabIndex={-1}>Brands</h1>
+        <ToastStack
+          toasts={toasts}
+          onDismiss={(id) =>
+            setToasts((list) => list.filter((t) => t.id !== id))
+          }
+        />
+      </main>
+    );
+  }
+
+  const boxOf = (subjectOrTitle: string) =>
+    screen.getByText(subjectOrTitle).closest<HTMLElement>("[data-toast]")!;
+  const closeOf = (subjectOrTitle: string) =>
+    within(boxOf(subjectOrTitle)).getByRole("button", {
+      name: "Close message",
+    });
+  const focusOn = (element: HTMLElement) => {
+    act(() => {
+      element.focus();
+    });
+  };
+
+  /** Each kind of button that closes a toast, on a toast that draws it, and the text that finds the toast. */
+  const PRESSES: Array<[string, StackToast, string]> = [
+    [
+      "Try again",
+      {
+        id: "a",
+        tone: "error",
+        subject: "Export of October payouts",
+        error: SERVER_REFUSED,
+        onRetry: () => {},
+      },
+      "Export of October payouts",
+    ],
+    [
+      "Check if it was saved",
+      {
+        id: "a",
+        tone: "error",
+        subject: "Export of October payouts",
+        error: SERVER_500,
+        onCheck: () => {},
+        onRetry: () => {},
+      },
+      "Export of October payouts",
+    ],
+    [
+      "Reload",
+      {
+        id: "a",
+        tone: "error",
+        subject: "Offer refresh",
+        error: answer(409, { statusCode: 409, message: "The offer changed." }),
+        onReload: () => {},
+      },
+      "Offer refresh",
+    ],
+    [
+      "Close message",
+      {
+        id: "a",
+        tone: "error",
+        subject: "Export of October payouts",
+        error: SERVER_500,
+      },
+      "Export of October payouts",
+    ],
+    [
+      "Close message",
+      { id: "a", tone: "info", title: "Export ready" },
+      "Export ready",
+    ],
+  ];
+
+  it.each(PRESSES)(
+    "%s in a toast while another toast is on screen > focus moves to that toast's Close message, never the body",
+    (name, toast, label) => {
+      render(<FramedPage initial={[toast, OTHER]} />);
+      const box = boxOf(label);
+      const button = within(box).getByRole("button", { name });
+      focusOn(button);
+      fireEvent.click(button);
+      expect(box).not.toBeInTheDocument();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(closeOf("Brands list refresh"));
+    },
+  );
+
+  it.each(PRESSES)(
+    "%s in the only toast > focus moves to the page's main panel, never the body",
+    (name, toast, label) => {
+      render(<FramedPage initial={[toast]} />);
+      const box = boxOf(label);
+      const button = within(box).getByRole("button", { name });
+      focusOn(button);
+      fireEvent.click(button);
+      expect(box).not.toBeInTheDocument();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(screen.getByRole("main"));
+    },
+  );
+
+  it("the main panel takes focus for that one move only: it is not left in the Tab order", () => {
+    render(
+      <FramedPage
+        initial={[{ id: "a", tone: "info", title: "Export ready" }]}
+      />,
+    );
+    const main = screen.getByRole("main");
+    focusOn(closeOf("Export ready"));
+    fireEvent.click(closeOf("Export ready"));
+    expect(document.activeElement).toBe(main);
+    // A browser focuses `main` only with a tabindex.
+    expect(main.getAttribute("tabindex")).toBe("-1");
+    focusOn(screen.getByRole("heading", { name: "Brands" }));
+    expect(main.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("the next toast is an info message > focus moves to its Close message, and it waits while focus is there", () => {
+    render(
+      <FramedPage
+        initial={[
+          {
+            id: "a",
+            tone: "error",
+            subject: "Export of October payouts",
+            error: SERVER_500,
+          },
+          { id: "i", tone: "info", title: "Export ready" },
+        ]}
+      />,
+    );
+    const close = closeOf("Export of October payouts");
+    focusOn(close);
+    fireEvent.click(close);
+    expect(document.activeElement).toBe(closeOf("Export ready"));
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByText("Export ready")).toBeInTheDocument();
+  });
+
+  it("the page moves focus in the same update (a layout effect) > the kit leaves it there", () => {
+    /** "All caught up", which takes focus once the page has no toasts left. */
+    function CaughtUp({ empty }: { empty: boolean }) {
+      const ref = useRef<HTMLParagraphElement>(null);
+      useLayoutEffect(() => {
+        if (empty) ref.current?.focus();
+      }, [empty]);
+      return (
+        <p ref={ref} tabIndex={-1}>
+          All caught up
+        </p>
+      );
+    }
+    function Page() {
+      const [toasts, setToasts] = useState<StackToast[]>([
+        {
+          id: "a",
+          tone: "error",
+          subject: "Export of October payouts",
+          error: SERVER_500,
+        },
+      ]);
+      return (
+        <main>
+          <CaughtUp empty={toasts.length === 0} />
+          <ToastStack
+            toasts={toasts}
+            onDismiss={(id) =>
+              setToasts((list) => list.filter((t) => t.id !== id))
+            }
+          />
+        </main>
+      );
+    }
+    render(<Page />);
+    const close = closeOf("Export of October payouts");
+    focusOn(close);
+    fireEvent.click(close);
+    expect(document.activeElement).toBe(screen.getByText("All caught up"));
+  });
+
+  it("the last toast closes while another is before it > focus moves to the one before", () => {
+    render(
+      <FramedPage
+        initial={[
+          OTHER,
+          {
+            id: "a",
+            tone: "error",
+            subject: "Export of October payouts",
+            error: SERVER_500,
+          },
+        ]}
+      />,
+    );
+    const close = closeOf("Export of October payouts");
+    focusOn(close);
+    fireEvent.click(close);
+    expect(document.activeElement).toBe(closeOf("Brands list refresh"));
+  });
+
+  it("three toasts, the last one closes > focus moves to the nearest one before it, not the first", () => {
+    render(
+      <FramedPage
+        initial={[
+          OTHER,
+          {
+            id: "middle",
+            tone: "error",
+            subject: "Offer refresh",
+            op: "read",
+            error: SERVER_500,
+          },
+          {
+            id: "a",
+            tone: "error",
+            subject: "Export of October payouts",
+            error: SERVER_500,
+          },
+        ]}
+      />,
+    );
+    const close = closeOf("Export of October payouts");
+    focusOn(close);
+    fireEvent.click(close);
+    expect(document.activeElement).toBe(closeOf("Offer refresh"));
+  });
+
+  it("three toasts, the middle one closes > focus moves to the one after it, not the one before", () => {
+    render(
+      <FramedPage
+        initial={[
+          OTHER,
+          {
+            id: "a",
+            tone: "error",
+            subject: "Export of October payouts",
+            error: SERVER_500,
+          },
+          {
+            id: "after",
+            tone: "error",
+            subject: "Offer refresh",
+            op: "read",
+            error: SERVER_500,
+          },
+        ]}
+      />,
+    );
+    const close = closeOf("Export of October payouts");
+    focusOn(close);
+    fireEvent.click(close);
+    expect(document.activeElement).toBe(closeOf("Offer refresh"));
+  });
+
+  it.each([
+    [
+      "a rate limit",
+      () => answer(429, "", { "retry-after": "2" }),
+      () => {
+        act(() => {
+          vi.advanceTimersByTime(2000);
+        });
+      },
+    ],
+    [
+      "being offline",
+      () => {
+        vi.stubGlobal("navigator", { ...navigator, onLine: false });
+        return new Error("Couldn't reach the server.");
+      },
+      () => {
+        act(() => {
+          window.dispatchEvent(new Event("online"));
+        });
+      },
+    ],
+  ])(
+    "a focused wait toast for %s that retries on its own and closes > focus moves on, never to the body",
+    (_label, make, endWait) => {
+      const onRetry = vi.fn();
+      render(
+        <FramedPage
+          initial={[
+            {
+              id: "wait",
+              tone: "error",
+              subject: "Brands list refresh",
+              op: "read",
+              error: make(),
+              onRetry,
+            },
+          ]}
+        />,
+      );
+      const box = boxOf("Brands list refresh");
+      focusOn(closeOf("Brands list refresh"));
+      endWait();
+      expect(onRetry).toHaveBeenCalledTimes(1);
+      expect(box).not.toBeInTheDocument();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(screen.getByRole("main"));
+    },
+  );
+
+  it("the page's handler moves focus itself > the kit leaves it there", () => {
+    render(
+      <FramedPage
+        initial={[
+          {
+            id: "a",
+            tone: "error",
+            subject: "Export of October payouts",
+            error: SERVER_500,
+            onCheck: () => {
+              screen.getByRole("heading", { name: "Brands" }).focus();
+            },
+          },
+          OTHER,
+        ]}
+      />,
+    );
+    const check = screen.getByRole("button", { name: "Check if it was saved" });
+    focusOn(check);
+    fireEvent.click(check);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Brands" }),
+    );
+  });
+
+  /** A toast after the replaced one: focus must stay with the replaced toast, not move on. */
+  const AFTER: StackToast = {
+    id: "after",
+    tone: "error",
+    subject: "Offer refresh",
+    op: "read",
+    error: answer(404, { statusCode: 404, message: "Not found" }),
+  };
+
+  it("replaced under its id by a case without the focused button > focus moves to its own Close message, not the next toast's", () => {
+    const control: Control = {};
+    render(
+      <FramedPage
+        control={control}
+        initial={[
+          {
+            id: "a",
+            tone: "error",
+            subject: "Export of October payouts",
+            error: SERVER_500,
+            onRetry: () => {},
+            onReload: () => {},
+          },
+          AFTER,
+        ]}
+      />,
+    );
+    focusOn(screen.getByRole("button", { name: "Try again" }));
+    act(() => {
+      control.set?.((list) =>
+        pushToast(list, {
+          id: "a",
+          tone: "error",
+          subject: "Export of October payouts",
+          error: answer(409, {
+            statusCode: 409,
+            message: "The offer changed.",
+          }),
+          onRetry: () => {},
+          onReload: () => {},
+        }),
+      );
+    });
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(closeOf("Export of October payouts"));
+  });
+
+  it("replaced under its id by a wait, so it moves to the status region > focus moves to its Close message there, not the next toast's", () => {
+    const control: Control = {};
+    render(
+      <FramedPage
+        control={control}
+        initial={[
+          {
+            id: "a",
+            tone: "error",
+            subject: "Brands list refresh",
+            op: "read",
+            error: SERVER_500,
+            onRetry: () => {},
+          },
+          AFTER,
+        ]}
+      />,
+    );
+    focusOn(closeOf("Brands list refresh"));
+    act(() => {
+      control.set?.((list) =>
+        pushToast(list, {
+          id: "a",
+          tone: "error",
+          subject: "Brands list refresh",
+          op: "read",
+          error: answer(429, "", { "retry-after": "30" }),
+          onRetry: () => {},
+        }),
+      );
+    });
+    expect(statuses()).toHaveTextContent("Too many requests right now.");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(closeOf("Brands list refresh"));
+    expect(statuses().contains(document.activeElement)).toBe(true);
+  });
+
+  it("the page clears every toast from its own code while one has focus > focus moves to the main panel", () => {
+    const control: Control = {};
+    render(
+      <FramedPage
+        control={control}
+        initial={[
+          {
+            id: "a",
+            tone: "error",
+            subject: "Export of October payouts",
+            error: SERVER_500,
+          },
+          OTHER,
+        ]}
+      />,
+    );
+    focusOn(closeOf("Export of October payouts"));
+    act(() => {
+      control.set?.(() => []);
+    });
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
+  it("a toast closes while focus is elsewhere on the page > focus stays where it is", () => {
+    render(
+      <FramedPage
+        initial={[
+          {
+            id: "a",
+            tone: "error",
+            subject: "Export of October payouts",
+            error: SERVER_500,
+          },
+        ]}
+      />,
+    );
+    const heading = screen.getByRole("heading", { name: "Brands" });
+    focusOn(heading);
+    fireEvent.click(closeOf("Export of October payouts"));
+    expect(document.activeElement).toBe(heading);
+  });
 });

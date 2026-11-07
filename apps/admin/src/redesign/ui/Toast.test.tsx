@@ -269,3 +269,38 @@ describe("Toast", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Toast: focus never falls to the body when it closes (#5710 round 3)", () => {
+  /** A page in the frame's main panel; Close message sets the message to null. */
+  function FramedPage() {
+    const [message, setMessage] = useState<ToastMessage | null>(SAVED);
+    return (
+      <main>
+        <h1 tabIndex={-1}>Brands</h1>
+        <Toast message={message} onClose={() => setMessage(null)} />
+      </main>
+    );
+  }
+
+  it("Close message with focus on it > focus moves to the page's main panel, never the body", () => {
+    render(<FramedPage />);
+    const close = screen.getByRole("button", { name: "Close message" });
+    act(() => {
+      close.focus();
+    });
+    fireEvent.click(close);
+    expect(screen.getByRole("status").textContent).toBe("");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
+  it("closed while focus is elsewhere > focus stays where it is", () => {
+    render(<FramedPage />);
+    const heading = screen.getByRole("heading", { name: "Brands" });
+    act(() => {
+      heading.focus();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Close message" }));
+    expect(document.activeElement).toBe(heading);
+  });
+});

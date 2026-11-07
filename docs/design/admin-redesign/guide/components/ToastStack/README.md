@@ -39,6 +39,7 @@ Not for:
 
 - Two live regions are always in the page, drawn at the body: an alert for failures that need a decision, and a polite status for info toasts and waits. Both are `aria-atomic="false"`, so a new toast is read alone, not with every toast already there.
 - No toast ever takes focus.
+- Focus never falls to the body (#5710 round 3): when a toast closes or is replaced while focus is inside it (a button pressed, a wait that retried on its own, the page's own change), focus moves to the same toast's Close message if it is still there, else the next toast's (the one before when it was the last), else the page's main panel, focusable for that one move. Focus the page's handler moved itself stays put.
 
 ## Source
 

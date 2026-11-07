@@ -18,6 +18,7 @@ import { publishAdminSidebarRight } from "@/lib/adminResponsive";
 
 import { DetailPanelLayer } from "../ui/DetailPanelDock";
 import FrameDock, { type FrameSheetKey } from "./FrameDock";
+import { focusablePage } from "./focusablePage";
 import {
   dockSections,
   frameBreadcrumbTrail,
@@ -44,21 +45,6 @@ import { useOnScreenKeyboard } from "./useOnScreenKeyboard";
  */
 const DOCK_SPACE =
   "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]";
-
-/**
- * The page takes focus when a link in a sheet is followed (review L2): `main`
- * holds every page, so focus stays put while the next page draws. It is
- * focusable for that one move only, so a later press on the page never lands
- * on the whole panel.
- */
-function focusablePage(main: HTMLElement | null): HTMLElement | null {
-  if (!main) return null;
-  main.tabIndex = -1;
-  main.addEventListener("blur", () => main.removeAttribute("tabindex"), {
-    once: true,
-  });
-  return main;
-}
 
 /**
  * The October 2026 admin frame (redesign Page 1, #3508; board `Main.dc.html`,

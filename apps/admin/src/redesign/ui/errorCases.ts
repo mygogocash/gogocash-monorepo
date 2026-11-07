@@ -30,12 +30,16 @@ import { isRefusal, refusalWords } from "./refusal";
  * that says the request is still running (`IN_FLIGHT`,
  * `OPERATION_IN_PROGRESS`) and a 409 that says its write was saved but not
  * read back (`REQUEST_ALREADY_SAVED`) read as no answer: check first, and the
- * retry keeps the request key. A refusal made before writing says "Not done
- * this time" instead of "Nothing was saved" when an earlier try under the same
- * key got no clear answer (`DescribeOptions.scope`). A 409 that says the key
- * went out before with other details (`REQUEST_KEY_REUSED`,
- * `IDEMPOTENCY_KEY_REUSED`), or that its earlier run under the same id did not
- * finish (`OPERATION_FAILED_EARLIER`), is a conflict with the admin's own
+ * retry keeps the request key; already saved offers no Try again, which would
+ * only meet the same answer. When an earlier try under the same key got no
+ * clear answer (`DescribeOptions.scope`), a refusal made before writing, a
+ * plain conflict and a missing record say "Not done this time. An earlier try
+ * may have been saved." instead of "Nothing was saved", "Someone changed it"
+ * or "moved or removed": a path that does not replay its key answers the
+ * retry with what its own earlier try did. A 409 that says the key went out
+ * before with other details (`REQUEST_KEY_REUSED`, `IDEMPOTENCY_KEY_REUSED`,
+ * `BRAND_JOIN_REQUEST_REUSED`), or that its earlier run under the same id did
+ * not finish (`OPERATION_FAILED_EARLIER`), is a conflict with the admin's own
  * earlier try, not someone else's change.
  *
  * A read never mentions saving: a 5xx the server wrote on a read, a 502 or a
@@ -83,8 +87,10 @@ export type DescribeOptions = {
   online?: boolean;
   /**
    * The request key's scope, when the write sent `requestKey(scope)`. A
-   * refusal made before writing then says "Not done this time" when an earlier
-   * try under the same key got no clear answer, instead of "Nothing was saved".
+   * refusal made before writing, a plain conflict or a missing record then
+   * says "Not done this time" when an earlier try under the same key got no
+   * clear answer, instead of "Nothing was saved", "Someone changed it" or
+   * "moved or removed".
    */
   scope?: string;
 };
@@ -113,6 +119,14 @@ export type ErrorCase = {
    * out). False when the admin changes what is sent before sending again.
    */
   keepsRequestKey: boolean;
+  /**
+   * Try again is drawn when the page gives `onRetry`: a 5xx, no answer, the
+   * request still running, and signed out. False for every other case, and
+   * for a write the server says is already saved
+   * (`REQUEST_ALREADY_SAVED`), which the same key only meets again until its
+   * record reads back.
+   */
+  offersTryAgain: boolean;
 };
 
 /**
@@ -172,11 +186,13 @@ const ALREADY_SAVED = "REQUEST_ALREADY_SAVED";
 /**
  * 409 codes that say this request key went out before with other details: a
  * durable media write or a member merge (`REQUEST_KEY_REUSED`), a money
- * operation or a Customer Inbox send (`IDEMPOTENCY_KEY_REUSED`).
+ * operation or a Customer Inbox send (`IDEMPOTENCY_KEY_REUSED`), a brand
+ * join (`BRAND_JOIN_REQUEST_REUSED`, `brand-join.service.ts`).
  */
 const KEY_REUSED: ReadonlySet<string> = new Set([
   "REQUEST_KEY_REUSED",
   "IDEMPOTENCY_KEY_REUSED",
+  "BRAND_JOIN_REQUEST_REUSED",
 ]);
 
 /**
@@ -392,7 +408,11 @@ function unsettledWords(
   op: ErrorOp,
   words: string | null,
   code: string,
-): Pick<ErrorCase, "title" | "detail" | "code"> | null {
+):
+  | (Pick<ErrorCase, "title" | "detail" | "code"> & {
+      offersTryAgain?: false;
+    })
+  | null {
   if (answer.status === 409 || answer.status === 412) {
     if (op === "read") {
       return {
@@ -403,6 +423,8 @@ function unsettledWords(
     }
     // The server's words say what is running and when to look again: this
     // request, or another admin's run on the same record.
+    // Already saved: Try again would send the same key and meet the same
+    // answer, so the admin checks it instead.
     return serverCode(answer) === ALREADY_SAVED
       ? {
           title: "It was already saved.",
@@ -410,6 +432,7 @@ function unsettledWords(
             ? sentence(words)
             : "Reload to see it before you send it again.",
           code,
+          offersTryAgain: false,
         }
       : {
           title: "It is still running.",
@@ -423,6 +446,22 @@ function unsettledWords(
   return {
     title: "The server had a problem. It may have been saved.",
     detail: described ? `${sentence(described)} ${CHECK_FIRST}` : CHECK_FIRST,
+    code,
+  };
+}
+
+/**
+ * This try did not do it, but an earlier try under the same key got no clear
+ * answer and may have (`DescribeOptions.scope`): the server's words, then
+ * check first.
+ */
+function earlierTryWords(
+  words: string | null,
+  code: string,
+): Pick<ErrorCase, "title" | "detail" | "code"> {
+  return {
+    title: "Not done this time. An earlier try may have been saved.",
+    detail: words ? `${sentence(words)} ${CHECK_FIRST}` : CHECK_FIRST,
     code,
   };
 }
@@ -465,10 +504,19 @@ const KEEPS_KEY: ReadonlySet<ErrorCaseKind> = new Set([
 
 const WAITS: ReadonlySet<ErrorCaseKind> = new Set(["rateLimited", "offline"]);
 
+/** The cases a Try again can change. A refusal, a conflict or a missing record never changes by sending again. */
+const TRY_AGAIN: ReadonlySet<ErrorCaseKind> = new Set([
+  "server",
+  "noAnswer",
+  "sessionExpired",
+]);
+
 function finish(
   kind: ErrorCaseKind,
   words: Pick<ErrorCase, "title" | "detail" | "code"> &
-    Partial<Pick<ErrorCase, "field" | "retryAfterSeconds">>,
+    Partial<Pick<ErrorCase, "field" | "retryAfterSeconds">> & {
+      offersTryAgain?: false;
+    },
 ): ErrorCase {
   return {
     kind,
@@ -477,6 +525,7 @@ function finish(
     ...words,
     needsDecision: !WAITS.has(kind),
     keepsRequestKey: KEEPS_KEY.has(kind),
+    offersTryAgain: words.offersTryAgain ?? TRY_AGAIN.has(kind),
   };
 }
 
@@ -516,6 +565,10 @@ export function describeError(
         code,
       });
     case "notFound":
+      if (op === "write" && earlierTryMayHaveSaved(options.scope)) {
+        // The earlier try with no clear answer may have removed it.
+        return finish(kind, earlierTryWords(words, code));
+      }
       return finish(kind, {
         title: "It was moved or removed.",
         detail: words,
@@ -539,6 +592,12 @@ export function describeError(
           code,
         });
       }
+      if (op === "write" && earlierTryMayHaveSaved(options.scope)) {
+        // A path that does not replay its key answers the retry with the
+        // conflict its own earlier try made ("A brand with this name already
+        // exists"): that try may have saved, so never someone else.
+        return finish(kind, earlierTryWords(words, code));
+      }
       return finish(kind, {
         title: "Someone changed it since you opened it.",
         detail: words ?? "Reload to see the change, then decide.",
@@ -557,13 +616,7 @@ export function describeError(
       if (op === "write" && earlierTryMayHaveSaved(options.scope)) {
         // This try was refused before writing, but the try before it got no
         // clear answer, so "Nothing was saved" would be true of this try only.
-        return finish("noAnswer", {
-          title: "Not done this time. An earlier try may have been saved.",
-          detail: described
-            ? `${sentence(described)} ${CHECK_FIRST}`
-            : CHECK_FIRST,
-          code,
-        });
+        return finish("noAnswer", earlierTryWords(described, code));
       }
       return finish(kind, {
         title:

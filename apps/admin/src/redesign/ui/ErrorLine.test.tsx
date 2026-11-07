@@ -151,6 +151,50 @@ describe("ErrorLine: one line per case", () => {
     },
   );
 
+  it("a 409 REQUEST_ALREADY_SAVED > 'It was already saved.', Check only: Try again would only meet the same answer (#5710 round 3)", () => {
+    const words =
+      "This media write was already saved, but its record could not be read back. Reload to see it.";
+    const onCheck = vi.fn();
+    render(
+      <ErrorLine
+        error={answer(
+          409,
+          envelope(409, words, { code: "REQUEST_ALREADY_SAVED" }),
+        )}
+        onCheck={onCheck}
+        onRetry={() => {}}
+        onReload={() => {}}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `It was already saved.${words}HTTP 409 · REQUEST_ALREADY_SAVED`,
+    );
+    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(buttons).toEqual(["Check if it was saved"]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check if it was saved" }),
+    );
+    expect(onCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("a read that hit a 409 REQUEST_ALREADY_SAVED > could not load yet, and Try again reads again", () => {
+    render(
+      <ErrorLine
+        op="read"
+        error={answer(
+          409,
+          envelope(409, "Saved.", { code: "REQUEST_ALREADY_SAVED" }),
+        )}
+        onRetry={() => {}}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not load yet. The server is still working on it.",
+    );
+    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(buttons).toEqual(["Try again"]);
+  });
+
   it("a refusal made before writing after an earlier try got no answer (scope) > 'Not done this time', Check and Try again", () => {
     const scope = "test:line:give";
     requestKey(scope);
@@ -772,5 +816,164 @@ describe("ErrorLine: a second error", () => {
       vi.advanceTimersByTime(5000);
     });
     expect(onRetry).not.toHaveBeenCalled();
+  });
+});
+
+describe("ErrorLine: focus never falls to the body when the line goes (#5710 round 3)", () => {
+  const SERVER_500 = () => answer(500, envelope(500, "Internal server error"));
+  const CONFLICT = () => answer(409, envelope(409, "The offer changed."));
+
+  /**
+   * A page in the frame's main panel (or a dialog, with `inDialog`) whose
+   * buttons on the line clear the error while the page acts, as a mutation's
+   * error does when it runs again; `next` is the error the action then meets.
+   */
+  function FramedPage({
+    first,
+    next = null,
+    inDialog = false,
+  }: {
+    first: () => unknown;
+    next?: (() => unknown) | null;
+    inDialog?: boolean;
+  }) {
+    const [error, setError] = useState<unknown>(first);
+    const settle = () => setError(next ? next() : null);
+    const line = (
+      <ErrorLine
+        error={error}
+        onRetry={settle}
+        onCheck={settle}
+        onReload={settle}
+      />
+    );
+    return (
+      <main>
+        <h1 tabIndex={-1}>Brand</h1>
+        {inDialog ? (
+          <div role="dialog" aria-label="Edit brand" tabIndex={-1}>
+            {line}
+          </div>
+        ) : (
+          line
+        )}
+      </main>
+    );
+  }
+
+  it.each([
+    ["Try again", SERVER_500],
+    ["Check if it was saved", SERVER_500],
+    ["Reload", CONFLICT],
+  ])(
+    "%s on the line, and the page clears the error while it acts > focus moves to the main panel, never the body",
+    (name, first) => {
+      render(<FramedPage first={first} />);
+      const button = screen.getByRole("button", { name });
+      act(() => {
+        button.focus();
+      });
+      fireEvent.click(button);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(screen.getByRole("main"));
+    },
+  );
+
+  it("Try again, and the retry fails again > the new line takes focus from the main panel", () => {
+    render(<FramedPage first={SERVER_500} next={CONFLICT} />);
+    const retry = screen.getByRole("button", { name: "Try again" });
+    act(() => {
+      retry.focus();
+    });
+    fireEvent.click(retry);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Someone changed it since you opened it.");
+    expect(document.activeElement).toBe(alert);
+  });
+
+  it("Try again, and the retry meets a rate limit > the wait line takes focus in its slot, outside the status region", () => {
+    render(
+      <FramedPage
+        first={SERVER_500}
+        next={() => answer(429, "", { "retry-after": "5" })}
+      />,
+    );
+    const retry = screen.getByRole("button", { name: "Try again" });
+    act(() => {
+      retry.focus();
+    });
+    fireEvent.click(retry);
+    const line = screen.getByText("Too many requests right now.");
+    expect(screen.getByRole("status").contains(line)).toBe(false);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.contains(line)).toBe(true);
+  });
+
+  it("a focused wait line that retries on its own, and the page clears the error > focus moves to the main panel", () => {
+    render(
+      <FramedPage first={() => answer(429, "", { "retry-after": "2" })} />,
+    );
+    const line = screen.getByText("Too many requests right now.");
+    expect(document.activeElement?.contains(line)).toBe(true);
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.queryByText("Too many requests right now.")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
+  it("the line in a dialog > focus stays in the dialog, on its box, never the main panel behind it", () => {
+    render(<FramedPage first={SERVER_500} inDialog />);
+    const retry = screen.getByRole("button", { name: "Try again" });
+    act(() => {
+      retry.focus();
+    });
+    fireEvent.click(retry);
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+  });
+
+  it.each([
+    ["a failure", () => answer(500, envelope(500, "Internal server error"))],
+    ["a wait", () => answer(429, "", { "retry-after": "5" })],
+  ])(
+    "%s on a line outside a dialog whose box has focus > the line leaves focus in the dialog",
+    (_label, make) => {
+      function Page() {
+        const [error, setError] = useState<unknown>(null);
+        return (
+          <main>
+            <div role="dialog" aria-label="Edit brand" tabIndex={-1}>
+              <button type="button" onClick={() => setError(make())}>
+                Fail behind
+              </button>
+            </div>
+            <ErrorLine error={error} onRetry={() => {}} />
+          </main>
+        );
+      }
+      render(<Page />);
+      const dialog = screen.getByRole("dialog");
+      act(() => {
+        dialog.focus();
+      });
+      act(() => {
+        screen
+          .getByRole("button", { name: "Fail behind" })
+          .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(document.activeElement).toBe(dialog);
+    },
+  );
+
+  it("the error clears while focus is elsewhere > focus stays where it is", () => {
+    render(<FramedPage first={SERVER_500} />);
+    const heading = screen.getByRole("heading", { name: "Brand" });
+    act(() => {
+      heading.focus();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(document.activeElement).toBe(heading);
   });
 });

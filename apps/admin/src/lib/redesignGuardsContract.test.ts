@@ -984,6 +984,38 @@ describe("check-redesign-guards: error words (#5710)", () => {
     expect(test.findings).toEqual([]);
   });
 
+  it("given the kit's ErrorLine in a ternary's else branch, or imported as `default as` > then error-line-mounted (#5710 round 3)", () => {
+    const flagged = scanSource(
+      [
+        'import Inline from "../ui/ErrorLine";',
+        'import { default as Named } from "@/redesign/ui/ErrorLine";',
+        "const a = <>{error == null ? null : <Inline error={error} />}</>;",
+        "const b = <>{error == null ? null : (",
+        "  <Inline error={error} />",
+        ")}</>;",
+        "const c = <>{error ? <Named error={error} /> : null}</>;",
+      ].join("\n"),
+      "src/redesign/x/Page.tsx",
+    );
+    expect(flagged.findings.map((f) => [f.rule, f.line])).toEqual([
+      ["error-line-mounted", 3],
+      ["error-line-mounted", 4],
+      ["error-line-mounted", 7],
+    ]);
+    // Kept mounted, or a ternary that picks which kit line is drawn: quiet
+    // only when no branch draws the kit's line.
+    const quiet = scanSource(
+      [
+        'import { default as Named } from "../ui/ErrorLine";',
+        "const a = <Named error={error} />;",
+        "const b = { label: 'x' };",
+        "const c = open ? <Panel /> : <Other />;",
+      ].join("\n"),
+      "src/redesign/x/Page.tsx",
+    );
+    expect(quiet.findings).toEqual([]);
+  });
+
   it("given friendlyStatusMessage > a status it names, or a comparison, is quiet; any other argument is the generic line (#5710 round 2)", () => {
     const scan = scanSource(
       [
