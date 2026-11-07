@@ -4,9 +4,9 @@
  *
  * Capture: signs in to the PREVIEW admin as the dedicated Viewer test admin,
  * opens each page (and each named state), waits for the network to settle,
- * masks personal data, takes full-page screenshots at 1280x800 (and 390 wide
- * with --mobile), and writes them with report.json and comment.md to a run
- * folder. A capture never posts.
+ * masks personal data, takes full-page screenshots at 1280x800 (or the
+ * --widths list, and 390 wide with --mobile; again in the dark theme with
+ * --dark), and writes them with report.json and comment.md to a run folder. A capture never posts.
  *
  * Post: `--post <run folder> --card <n>` posts the folder the agent checked,
  * exactly as captured, to mygogocash/gogocash-monorepo. No browser, no sign-in.
@@ -66,6 +66,7 @@ import {
 } from "./preview-check-lib.mjs";
 import {
   SetupError,
+  applyTheme,
   capture,
   guardContext,
   launchBrowser,
@@ -236,36 +237,45 @@ async function runCapture(opts) {
     browser = await launchBrowser(chromium, { adminHost: base.host });
     let index = 0;
     for (const viewport of opts.viewports) {
-      // No storage state: Chrome holds no cookie. Admin-host requests are
-      // served from `api`, which holds the session.
-      const context = await browser.newContext({ viewport, deviceScaleFactor: 1, serviceWorkers: "block" });
-      await guardContext(context, { base, api, stats });
-      for (const route of opts.pages) {
-        for (const state of [null, ...opts.states]) {
-          index += 1;
-          const file = shotFileName(index, route, state?.name, viewport.width);
-          const result = await capture({
-            context,
-            base,
-            url: targetUrl(base.origin, route, state),
-            routeLabel: route,
-            state,
-            viewport,
-            path: path.join(runDir, file),
-            secrets: SECRETS,
-          });
-          result.file = result.written ? file : null;
-          // The hash ties the checked screenshot to the one --post may attach.
-          result.sha256 = result.written ? sha256File(path.join(runDir, file)) : null;
-          delete result.written;
-          results.push(result);
-          const problems = captureProblems(result);
-          out(
-            `${String(index).padStart(2, "0")} ${route} [${result.state}] ${viewport.width}px -> ${result.landedPath} ${result.status ?? "-"} kit=${result.redesignKit ? "yes" : "no"} masked=${result.masked}${problems.length ? ` FLAGS: ${problems.join("; ")}` : ""}`,
-          );
+      for (const theme of opts.themes) {
+        // No storage state: Chrome holds no cookie. Admin-host requests are
+        // served from `api`, which holds the session.
+        const context = await browser.newContext({
+          viewport,
+          deviceScaleFactor: 1,
+          serviceWorkers: "block",
+          colorScheme: theme,
+        });
+        await guardContext(context, { base, api, stats });
+        await applyTheme(context, base, theme);
+        for (const route of opts.pages) {
+          for (const state of [null, ...opts.states]) {
+            index += 1;
+            const file = shotFileName(index, route, state?.name, viewport.width, theme);
+            const result = await capture({
+              context,
+              base,
+              url: targetUrl(base.origin, route, state),
+              routeLabel: route,
+              state,
+              viewport,
+              theme,
+              path: path.join(runDir, file),
+              secrets: SECRETS,
+            });
+            result.file = result.written ? file : null;
+            // The hash ties the checked screenshot to the one --post may attach.
+            result.sha256 = result.written ? sha256File(path.join(runDir, file)) : null;
+            delete result.written;
+            results.push(result);
+            const problems = captureProblems(result);
+            out(
+              `${String(index).padStart(2, "0")} ${route} [${result.state}] ${viewport.width}px ${theme} -> ${result.landedPath} ${result.status ?? "-"} kit=${result.redesignKit ? "yes" : "no"} masked=${result.masked}${problems.length ? ` FLAGS: ${problems.join("; ")}` : ""}`,
+            );
+          }
         }
+        await context.close();
       }
-      await context.close();
     }
   } finally {
     if (browser) await browser.close().catch(() => {});

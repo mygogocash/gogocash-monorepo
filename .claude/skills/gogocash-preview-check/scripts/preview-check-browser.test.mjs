@@ -557,6 +557,22 @@ describe("CLI end to end with Chrome", { skip }, () => {
            </script>`,
         );
       }
+      if (req.url.startsWith("/report-theme")) {
+        res.statusCode = 204;
+        return res.end();
+      }
+      if (req.url.startsWith("/themed")) {
+        // Mirrors the admin's inline theme script: the saved choice decides.
+        return html(
+          res,
+          `<script>(function(){var t=null;try{t=localStorage.getItem('theme');}catch(e){}
+             var d=t==='dark'||(!t&&matchMedia('(prefers-color-scheme:dark)').matches);
+             if(d)document.documentElement.classList.add('dark');
+             fetch('/report-theme?w='+innerWidth+'&saved='+encodeURIComponent(t||'none')+'&dark='+d);})();</script>
+           <style>html{background:#fff}html.dark{background:#121614}</style>
+           <main class="ggc-page"><h1>Themed</h1></main>`,
+        );
+      }
       if (req.url.startsWith("/writes")) {
         return html(res, `<main class="ggc-page">w</main><script>fetch("/api/backend/admin/update-offer/1", { method: "PUT", body: "{}" });</script>`);
       }
@@ -571,11 +587,11 @@ describe("CLI end to end with Chrome", { skip }, () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  const run = (page, out, nodeArgs = []) =>
+  const run = (page, out, nodeArgs = [], cliArgs = []) =>
     new Promise((resolve) => {
       const child = spawn(
         process.execPath,
-        [...nodeArgs, SCRIPT, "--base", `http://127.0.0.1:${admin.port}`, "--page", page, "--card", "4205", "--keychain-service", "gogocash-preview-check-localtest", "--out", out],
+        [...nodeArgs, SCRIPT, "--base", `http://127.0.0.1:${admin.port}`, "--page", page, "--card", "4205", "--keychain-service", "gogocash-preview-check-localtest", "--out", out, ...cliArgs],
         {
           env: {
             ...process.env,
@@ -635,6 +651,44 @@ describe("CLI end to end with Chrome", { skip }, () => {
     assert.equal(new URL(cookieReport.url, "http://x").searchParams.get("c"), "", `Chrome holds cookies: ${cookieReport.url}`);
     assert.ok(urls.includes("POST /api/backend/admin/session/bff/logout"), urls.join());
     assert.ok(urls.includes("POST /api/auth/signout"), urls.join());
+  });
+
+  it("--widths and --dark capture each width in both themes, with names, report and comment that say so, and send no write", async () => {
+    admin.seen.length = 0;
+    const out = path.join(tmp, "themed");
+    const r = await run("/themed", out, [], ["--widths", "390,768", "--dark"]);
+    assert.equal(r.code, 0, r.all);
+    const names = ["01-themed-390.png", "02-themed-390-dark.png", "03-themed-768.png", "04-themed-768-dark.png"];
+    for (const name of names) assert.ok(fs.existsSync(path.join(out, name)), `missing ${name}: ${fs.readdirSync(out)}`);
+    assert.equal(fs.readdirSync(out).filter((f) => f.endsWith(".png")).length, 4);
+    const report = JSON.parse(fs.readFileSync(path.join(out, "report.json"), "utf8"));
+    assert.deepEqual(report.results.map((x) => [x.file, x.width, x.theme]), [
+      [names[0], 390, "light"],
+      [names[1], 390, "dark"],
+      [names[2], 768, "light"],
+      [names[3], 768, "dark"],
+    ]);
+    const comment = fs.readFileSync(path.join(out, "comment.md"), "utf8");
+    for (const name of names) assert.ok(comment.includes(`(./${name})`), `comment.md lacks ${name}`);
+    assert.match(comment, /\| Theme \|/);
+    assert.match(comment, /768px · dark/);
+    // The page drew the saved dark choice only in the dark captures.
+    const reports = admin.seen.filter((x) => x.url.startsWith("/report-theme")).map((x) => new URL(x.url, "http://x").searchParams);
+    assert.deepEqual(reports.map((q) => [q.get("w"), q.get("saved"), q.get("dark")]), [
+      ["390", "none", "false"],
+      ["390", "dark", "true"],
+      ["768", "none", "false"],
+      ["768", "dark", "true"],
+    ]);
+    assert.notEqual(report.results[0].sha256, report.results[1].sha256, "dark looks the same as light");
+    // No write: the only non-read requests are the sign-in and sign-out of the run itself.
+    const writes = admin.seen.filter((x) => !["GET", "HEAD", "OPTIONS"].includes(x.method)).map((x) => `${x.method} ${x.url}`);
+    assert.deepEqual(
+      writes.sort(),
+      ["POST /api/auth/callback/credentials", "POST /api/auth/signout", "POST /api/backend/admin/session/bff/logout"].sort(),
+    );
+    assert.deepEqual(report.blockedWrites, []);
+    assert.equal(fs.existsSync(ghLog), false, "a capture run called gh");
   });
 
   it("fails when the page tries to write, and marks the folder FAIL", async () => {

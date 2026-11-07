@@ -14,7 +14,8 @@ The script works in two steps:
 - **capture:** sign in to `https://admin-preview.gogocash.co` as the
   dedicated Viewer test admin, open each page and named state, wait for the
   network to settle, mask personal data, and save full-page screenshots
-  (1280x800, and 390 wide with `--mobile`) to a run folder. A capture never
+  (1280x800 by default; any widths with `--widths`; the dark theme as well
+  with `--dark`) to a run folder. A capture never
   posts.
 - **post:** after you have checked that folder, post it as it is to the card.
 
@@ -186,7 +187,8 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
    ```bash
    node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs \
      --card 4205 --page /conversion \
-     --states "approved=query:status=approved;panel=row:1" --mobile
+     --states "approved=query:status=approved;panel=row:1" \
+     --widths 390,768,1024,1280 --dark
    ```
 
    - `--page` takes one or more routes, repeated or comma-separated.
@@ -198,6 +200,27 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
        button;
      - `row:<n>` presses the **View or Open** button of data row n, to open
        its side panel. A row without one is reported, and nothing is pressed.
+   - `--widths <list>` takes comma-separated widths (repeatable), each from
+     320 to 2560, such as `--widths 390,768,1024,1280`. The list replaces the
+     default 1280, so name 1280 if you want it. Each width is captured in the
+     order given, with no repeats. A width outside the range is refused.
+   - `--mobile` is kept as an alias: it adds 390. Alone it gives 1280 and 390
+     as before; beside `--widths` it adds 390 to that list unless it is there.
+   - `--dark` captures every page, state and width a second time with the dark
+     theme, after the light capture of that width. The theme is set the way the
+     admin itself keeps it: the browser's saved `theme` choice (`dark`) on the
+     admin origin, which its inline theme script reads before the first paint,
+     with the browser's dark color scheme as well. It is a browser-side
+     setting only. No request is sent, no write goes out, and the Light / Dark
+     toggle is never pressed.
+   - File names are `NN-<route>[--<state>]-<width>.png` for light and
+     `NN-<route>[--<state>]-<width>-dark.png` for dark (for example
+     `02-conversion-768-dark.png`). `report.json` gives each result a `width`
+     and a `theme`, and `comment.md` has a Theme column and the theme in each
+     heading and image text.
+   - All of these count toward the 50-screenshot cap of one comment: pages x
+     (1 + states) x widths x themes. Four widths in both themes is 8 shots for
+     each page and state, so split a larger run.
    - Screenshots, `report.json` and `comment.md` go to
      `.verify-evidence/preview-check/<stamp>-card<n>/` (gitignored), or to
      `--out <dir>`. The folder must be new or empty: a capture never writes

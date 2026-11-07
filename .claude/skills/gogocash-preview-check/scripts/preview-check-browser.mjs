@@ -523,10 +523,29 @@ export async function settle(page) {
 }
 
 /**
+ * Makes every page in this context start with the admin's own saved theme
+ * (localStorage "theme" = "dark", what its Light / Dark toggle stores and what
+ * its inline theme script reads before the first paint), and the browser's
+ * dark color scheme as a second signal. It runs in the page's own browser
+ * profile before any script: it is a browser-side setting, not a request, and
+ * the admin never sees a write. Only the admin origin is touched.
+ */
+export async function applyTheme(context, base, theme) {
+  if (theme !== "dark") return;
+  await context.addInitScript((origin) => {
+    try {
+      if (location.origin === origin) localStorage.setItem("theme", "dark");
+    } catch {
+      // blocked storage: the color scheme below still asks for dark
+    }
+  }, base.origin);
+}
+
+/**
  * Opens one page and state, masks personal data, and takes a full-page
  * screenshot. If the mask cannot be applied, no screenshot is written.
  */
-export async function capture({ context, base, url, routeLabel, state, viewport, path, secrets }) {
+export async function capture({ context, base, url, routeLabel, state, viewport, theme = "light", path, secrets }) {
   // Decided here from the base, not by the caller: preview data is real, so
   // open side panels and the member header are masked whole there.
   const maskPanels = maskPanelsFor(base);
@@ -598,6 +617,7 @@ export async function capture({ context, base, url, routeLabel, state, viewport,
     route: routeLabel,
     state: state?.name ?? "default",
     width: viewport.width,
+    theme,
     status,
     landedPath: landed.pathname,
     landedHostIsAccess: normalizeHost(landed.hostname).endsWith(".cloudflareaccess.com"),

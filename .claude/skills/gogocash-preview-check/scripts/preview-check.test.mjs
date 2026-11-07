@@ -420,6 +420,43 @@ describe("parseCli", () => {
     assert.throws(() => parseCli(["--page", many, "--mobile"]), UsageError);
   });
 
+  it("--widths takes any list from 320 to 2560, in order, replacing the default 1280", () => {
+    const opts = parseCli(["--page", "/a", "--widths", "390,768,1024,1280"]);
+    assert.deepEqual(opts.viewports.map((v) => v.width), [390, 768, 1024, 1280]);
+    assert.deepEqual(opts.themes, ["light"]);
+    assert.deepEqual(parseCli(["--page", "/a", "--widths", "320, 2560"]).viewports.map((v) => v.width), [320, 2560]);
+    assert.deepEqual(parseCli(["--page", "/a", "--widths", "500", "--widths", "600,500"]).viewports.map((v) => v.width), [500, 600]);
+    assert.deepEqual(parseCli(["--page", "/a", "--widths", "1024"]).viewports, [{ width: 1024, height: 800 }]);
+    assert.deepEqual(parseCli(["--page", "/a", "--widths", "390"]).viewports, [{ width: 390, height: 844 }]);
+  });
+
+  for (const bad of ["319", "2561", "0", "-390", "390.5", "abc", "", "390,,768", "390,", "1e3", "0x200", "99999999"]) {
+    it(`--widths refuses "${bad}"`, () => {
+      assert.throws(() => parseCli(["--page", "/a", "--widths", bad]), UsageError);
+    });
+  }
+
+  it("--mobile stays an alias for 390, alone or beside --widths, without repeats", () => {
+    assert.deepEqual(parseCli(["--page", "/a", "--mobile"]).viewports.map((v) => v.width), [1280, 390]);
+    assert.deepEqual(parseCli(["--page", "/a", "--widths", "768", "--mobile"]).viewports.map((v) => v.width), [768, 390]);
+    assert.deepEqual(parseCli(["--page", "/a", "--widths", "390,1280", "--mobile"]).viewports.map((v) => v.width), [390, 1280]);
+  });
+
+  it("--dark captures each width in light then dark, and counts both toward the shot cap", () => {
+    assert.deepEqual(parseCli(["--page", "/a"]).themes, ["light"]);
+    assert.deepEqual(parseCli(["--page", "/a", "--dark"]).themes, ["light", "dark"]);
+    // 4 widths x 2 themes = 8 shots a page and state: 6 pages is 48, 7 is 56.
+    const six = Array.from({ length: 6 }, (_, i) => `/p${i}`).join(",");
+    parseCli(["--page", six, "--widths", "390,768,1024,1280", "--dark"]);
+    assert.throws(() => parseCli(["--page", `${six},/p6`, "--widths", "390,768,1024,1280", "--dark"]), UsageError);
+    assert.throws(() => parseCli(["--page", six, "--widths", "390,768,1024,1280,1440", "--dark"]), UsageError);
+  });
+
+  it("--post takes neither --widths nor --dark", () => {
+    assert.throws(() => parseCli(["--post", "/tmp/run", "--card", "1", "--widths", "390"]), UsageError);
+    assert.throws(() => parseCli(["--post", "/tmp/run", "--card", "1", "--dark"]), UsageError);
+  });
+
   it("refuses production before anything else", () => {
     assert.throws(() => parseCli(["--base", "https://admin.gogocash.co", "--page", "/a"]), RefusalError);
   });
@@ -493,6 +530,30 @@ describe("comment and files", () => {
   it("names files by order, route, state and width", () => {
     assert.equal(shotFileName(1, "/quest/rank-prizes", null, 1280), "01-quest-rank-prizes-1280.png");
     assert.equal(shotFileName(12, "/conversion?tab=x", "approved", 390), "12-conversion-tab-x--approved-390.png");
+  });
+
+  it("names a dark shot with -dark after the width, and a light one as before", () => {
+    assert.equal(shotFileName(2, "/conversion", null, 768, "dark"), "02-conversion-768-dark.png");
+    assert.equal(shotFileName(3, "/conversion", "approved", 2560, "dark"), "03-conversion--approved-2560-dark.png");
+    assert.equal(shotFileName(2, "/conversion", null, 768, "light"), "02-conversion-768.png");
+  });
+
+  it("lists the theme in the table, headings and image references of comment.md", () => {
+    const md = buildComment({
+      base: { origin: "https://admin-preview.gogocash.co", kind: "preview" },
+      manifest: null,
+      role: "viewer",
+      startedAt: "t",
+      results: [result, { ...result, theme: "dark", width: 768, file: "02-conversion-768-dark.png" }],
+      verdict: null,
+      note: null,
+      ...empty,
+    });
+    assert.match(md, /\| # \| Page \| State \| Width \| Theme \|/);
+    assert.match(md, /\| 1 \| \/conversion \| default \| 1280 \| light \|/);
+    assert.match(md, /\| 2 \| \/conversion \| default \| 768 \| dark \|/);
+    assert.match(md, /#### 2\. \/conversion · default · 768px · dark/);
+    assert.match(md, /\(\.\/02-conversion-768-dark\.png\)/);
   });
 
   it("builds the target URL with a query state", () => {
@@ -792,7 +853,7 @@ describe("CLI post (L6, M2)", () => {
   function runFolder(name, overrides = {}) {
     const dir = path.join(tmp, name);
     fs.mkdirSync(dir, { recursive: true });
-    const files = ["01-conversion-1280.png", "02-conversion-390.png"];
+    const files = ["01-conversion-1280.png", "02-conversion-390.png", "03-conversion-390-dark.png"];
     for (const f of files) fs.writeFileSync(path.join(dir, f), PNG);
     const report = {
       tool: "gogocash-preview-check",
@@ -837,7 +898,7 @@ describe("CLI post (L6, M2)", () => {
     assert.equal(r.code, 0, r.all);
     assert.deepEqual(ghCalls(), [
       `repo view ${REPO} --json visibility --jq .visibility`,
-      `issue comment 4205 --repo ${REPO} --body-file comment.md --attach ./01-conversion-1280.png --attach ./02-conversion-390.png`,
+      `issue comment 4205 --repo ${REPO} --body-file comment.md --attach ./01-conversion-1280.png --attach ./02-conversion-390.png --attach ./03-conversion-390-dark.png`,
     ]);
     const md = fs.readFileSync(path.join(dir, "comment.md"), "utf8");
     assert.match(md, /Preview check: Pass/);
