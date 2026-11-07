@@ -244,6 +244,11 @@ describe('BrandedEmailRenderer', () => {
           ...(locale ? { locale } : {}),
         });
         expect(/<html\b[^>]*\blang="([^"]*)"/.exec(html)?.[1]).toBe(lang);
+        // #5722 review round 1 (L4): the borrowed English footer of a
+        // Vietnamese email carries its own mark; no other email gets one.
+        expect(
+          [...html.matchAll(/\blang="([^"]*)"/g)].map((match) => match[1]),
+        ).toEqual(lang === 'vi' ? ['vi', 'en'] : [lang]);
       },
     );
   });
@@ -273,11 +278,23 @@ describe('BrandedEmailRenderer', () => {
       const html = await makeRenderer().renderMyCashbackLinkOtp(
         '824159',
         '…9011',
+        10,
       );
       expect(html).toContain('824159');
       expect(html).toContain('…9011');
-      expect(html).toContain('10 minutes');
+      expect(html).toContain('It is valid for 10 minutes.');
       expect(html).not.toContain('not even GoGoCash staff');
+    });
+
+    // #5722 review round 1 (L3): the minutes are the sender's, not a literal.
+    it('states the minutes the MyCashback link sender says the code lives', async () => {
+      const html = await makeRenderer().renderMyCashbackLinkOtp(
+        '824159',
+        '…9011',
+        7,
+      );
+      expect(html).toContain('It is valid for 7 minutes.');
+      expect(html).not.toContain('10 minutes');
     });
   });
 });

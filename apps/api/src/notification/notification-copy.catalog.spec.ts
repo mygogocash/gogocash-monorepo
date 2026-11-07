@@ -939,3 +939,134 @@ describe('notification copy catalog > security times on the Bangkok clock (#5722
     }
   });
 });
+
+/**
+ * #5722 review round 1 (H1): the time and the day a member reads must not
+ * follow the runtime's ICU data. Node 26.5.1 (CI and the API image) prints the
+ * Thai time as "06:30 GMT+7" and Node 26.13 (ICU 79) as "06:30 น. GMT+7", so
+ * copy built with `toLocaleString` changed with a Node patch bump and turned CI
+ * red. The catalog now builds both lines from the Bangkok clock (UTC+7, no
+ * DST) and fixed month names, and these are the strings members get.
+ */
+describe('notification copy catalog > Bangkok times and days without the runtime locale data (#5722)', () => {
+  const fakeRuntimeLocaleData = () => [
+    jest.spyOn(Date.prototype, 'toLocaleString').mockReturnValue('ICU'),
+    jest.spyOn(Date.prototype, 'toLocaleDateString').mockReturnValue('ICU'),
+    jest.spyOn(Date.prototype, 'toLocaleTimeString').mockReturnValue('ICU'),
+    jest.spyOn(Intl, 'DateTimeFormat').mockImplementation(() => {
+      throw new Error('the copy read the runtime locale data');
+    }),
+  ];
+
+  it('given a runtime whose locale data prints something else > then the When line and the deadline day are unchanged', () => {
+    const spies = fakeRuntimeLocaleData();
+    try {
+      const when = (locale: 'en' | 'th' | 'vi') =>
+        renderNotificationCopy(
+          'security.new_sign_in',
+          { occurredAt: '2026-11-06T23:30:00.000Z' },
+          locale,
+        ).lines;
+      expect(when('en')).toContain('When: 7 Nov 2026, 06:30 GMT+7');
+      expect(when('th')).toContain('เมื่อ: 7 พ.ย. 2569 06:30 น. GMT+7');
+      expect(when('vi')).toContain('Thời điểm: 06:30 GMT+7 7 thg 11, 2026');
+
+      const due = (locale: 'en' | 'th' | 'vi') =>
+        renderNotificationCopy(
+          'withdrawal.payout_details_requested',
+          {
+            amount: '1.00',
+            currency: 'THB',
+            dueAt: '2026-11-09T03:10:00.000Z',
+          },
+          locale,
+        ).subject;
+      expect(due('en')).toContain('9 Nov 2026');
+      expect(due('th')).toContain('9 พ.ย. 2569');
+      expect(due('vi')).toContain('9 thg 11, 2026');
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  // 20:05 UTC on the 14th is 03:05 on the 15th in Bangkok, in every month.
+  const EACH_MONTH = Array.from({ length: 12 }, (_, month) =>
+    new Date(Date.UTC(2026, month, 14, 20, 5)).toISOString(),
+  );
+
+  it.each([
+    [
+      'en',
+      [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sept',
+        'Oct',
+        'Nov',
+        'Dec',
+      ],
+      (month: string) => `When: 15 ${month} 2026, 03:05 GMT+7`,
+    ],
+    [
+      'th',
+      [
+        'ม.ค.',
+        'ก.พ.',
+        'มี.ค.',
+        'เม.ย.',
+        'พ.ค.',
+        'มิ.ย.',
+        'ก.ค.',
+        'ส.ค.',
+        'ก.ย.',
+        'ต.ค.',
+        'พ.ย.',
+        'ธ.ค.',
+      ],
+      (month: string) => `เมื่อ: 15 ${month} 2569 03:05 น. GMT+7`,
+    ],
+    [
+      'vi',
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'],
+      (month: string) => `Thời điểm: 03:05 GMT+7 15 thg ${month}, 2026`,
+    ],
+  ] as const)(
+    'given an instant in each month in %s > then the month reads as the member date format names it',
+    (locale, months, line) => {
+      EACH_MONTH.forEach((occurredAt, index) => {
+        const rendered = renderNotificationCopy(
+          'security.new_sign_in',
+          { occurredAt },
+          locale,
+        );
+        expect({ index, lines: rendered.lines }).toEqual({
+          index,
+          lines: expect.arrayContaining([line(months[index])]),
+        });
+      });
+    },
+  );
+
+  it('given New Year on the Bangkok clock > then the day, the year and midnight read on that clock', () => {
+    // 17:00 UTC on 31 Dec 2026 is 00:00 on 1 Jan 2027 in Bangkok (BE 2570).
+    const when = (locale: 'en' | 'th' | 'vi', occurredAt: string) =>
+      renderNotificationCopy('security.email_changed', { occurredAt }, locale)
+        .lines;
+    const newYear = '2026-12-31T17:00:00.000Z';
+    expect(when('en', newYear)).toContain('When: 1 Jan 2027, 00:00 GMT+7');
+    expect(when('th', newYear)).toContain('เมื่อ: 1 ม.ค. 2570 00:00 น. GMT+7');
+    expect(when('vi', newYear)).toContain(
+      'Thời điểm: 00:00 GMT+7 1 thg 1, 2027',
+    );
+    // A minute earlier is still the old year.
+    expect(when('th', '2026-12-31T16:59:00.000Z')).toContain(
+      'เมื่อ: 31 ธ.ค. 2569 23:59 น. GMT+7',
+    );
+  });
+});

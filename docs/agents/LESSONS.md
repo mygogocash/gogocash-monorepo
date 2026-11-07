@@ -152,8 +152,8 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 ## api
 
 ### 2026-11-07 — Send a member notification's time as an ISO instant; the copy catalog formats it
-- Lesson: Put times in `NotificationEventVars` (`dueAt`, `occurredAt`) as one ISO-8601 instant and let each locale in `notification-copy.catalog.ts` show it on the Bangkok clock (`timeZone: 'Asia/Bangkok'`, `hourCycle: 'h23'`); never write a time text or a "UTC" label in the sender. Pass an OTP email the flow's own lifetime from the constant that sets the stored expiry.
-- Why: Senders wrote "2026-11-06 23:30 UTC" in every language, so a Bangkok or Vietnam member read a 06:30 sign-in on the 7th as the night of the 6th; one fixed "5 minutes" told members their 10-minute codes had died.
+- Lesson: Put times in `NotificationEventVars` (`dueAt`, `occurredAt`) as one ISO-8601 instant and let each locale in `notification-copy.catalog.ts` show it on the Bangkok clock; never write a time text or a "UTC" label in the sender. Build member date and time text from `BANGKOK_UTC_OFFSET_MS` and written-out month names, not `toLocaleString` with a time pattern or `timeZoneName`: ICU output differs between Node releases. Pass an OTP email the flow's own lifetime from the constant that sets the stored expiry.
+- Why: Senders wrote "2026-11-06 23:30 UTC" in every language, so a Bangkok or Vietnam member read a 06:30 sign-in on the 7th as the night of the 6th; one fixed "5 minutes" told members their 10-minute codes had died. The first fix used `toLocaleString`: Node 26.13 (ICU 79) printed "06:30 น. GMT+7" in Thai, while Node 26.5.1 (CI and the API image) printed "06:30 GMT+7", so CI went red and the proofs showed text production would not send.
 - Source: #5722 slice 1.1
 
 ### 2026-11-07 — A per-row catch on a list also needs one catch per shared read and one log line per call

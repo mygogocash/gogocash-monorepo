@@ -44,6 +44,7 @@ describe('EmailService (Resend)', () => {
       to: 'owner@example.com',
       otp: '123456',
       userHint: '…9011',
+      validForMinutes: 10,
     });
 
     expect(send).toHaveBeenCalledTimes(1);
@@ -81,6 +82,30 @@ describe('EmailService (Resend)', () => {
       const payload = send.mock.calls[0][0];
       const other = minutes === 5 ? 10 : 5;
       expect(payload.html).toContain(`expires in ${minutes} minutes`);
+      expect(payload.text).toContain(`expires in ${minutes} minutes`);
+      expect(payload.html).not.toContain(`${other} minutes`);
+      expect(payload.text).not.toContain(`${other} minutes`);
+    },
+  );
+
+  /**
+   * #5722 review round 1 (L3): the operator's MyCashback link code states the
+   * minutes its sender stores as the expiry, not a literal "10 minutes" that
+   * would stay behind if the expiry changed.
+   */
+  it.each([10, 7])(
+    'sendMyCashbackLinkOtp > given a code that lives %i minutes > then the HTML and the text both say so',
+    async (minutes) => {
+      await service.sendMyCashbackLinkOtp({
+        to: 'owner@example.com',
+        otp: '123456',
+        userHint: '…9011',
+        validForMinutes: minutes,
+      });
+
+      const payload = send.mock.calls[0][0];
+      const other = minutes === 10 ? 7 : 10;
+      expect(payload.html).toContain(`valid for ${minutes} minutes`);
       expect(payload.text).toContain(`expires in ${minutes} minutes`);
       expect(payload.html).not.toContain(`${other} minutes`);
       expect(payload.text).not.toContain(`${other} minutes`);

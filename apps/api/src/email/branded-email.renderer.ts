@@ -130,13 +130,18 @@ export class BrandedEmailRenderer {
     );
   }
 
-  /** Admin MyCashback balance-link OTP (English). */
-  renderMyCashbackLinkOtp(otp: string, userHint: string): Promise<string> {
+  /** Admin MyCashback balance-link OTP (English), stating the code lifetime. */
+  renderMyCashbackLinkOtp(
+    otp: string,
+    userHint: string,
+    validForMinutes: number,
+  ): Promise<string> {
     return renderEmailHtml(
       createElement(MyCashbackLinkOtpEmail, {
         logoUrl: this.logoUrl,
         otp,
         userHint,
+        validForMinutes,
       }),
     );
   }
