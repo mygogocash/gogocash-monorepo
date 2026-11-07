@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -22,10 +23,37 @@ export type DataTableColumn<Row> = {
   header: string;
   /** Keep the header for screen readers only, as the action column does. */
   hideHeader?: boolean;
-  /** A CSS grid track: "96px", "204px", "minmax(0, 1.4fr)". */
+  /**
+   * A CSS grid track: "96px", "204px", "minmax(120px, 1.4fr)". Its px least
+   * size is the column's minimum width: a column that can wrap says how
+   * narrow it may get ("minmax(120px, 1fr)"), so a long name breaks between
+   * words instead of mid-word (#5707 P2-9). When every column gives one, the
+   * table's least width is theirs (see `minWidth`).
+   */
   width: string;
   /** `end`: header and cell sit at the right, as the Withdraw board's Action. */
   align?: "end";
+  /**
+   * `money`: an amount (#5707 P2-9). Header and cell sit at the right in
+   * tabular digits, so amounts line up by their last digit. Every amount
+   * column uses it. Below 768px a card draws it as any other fact.
+   */
+  type?: "money";
+  /**
+   * Kept in view while the table scrolls sideways (#5707 P1-1): `start` on
+   * the column that names the row (the member, the conversion ID), `end` on
+   * its action, so the name and the action are always on screen together.
+   * A pinned cell draws a divider shadow while columns scroll under it. One
+   * column per side. Below 768px a card ignores it.
+   */
+  pin?: "start" | "end";
+  /**
+   * `low`: hidden below 1440px, where the frame is too narrow for every
+   * column (#5707 P1-1), for a column that adds little there, such as a
+   * Market that mostly shows a dash. Never on a pinned column. Below 768px a
+   * card still holds it under More details.
+   */
+  priority?: "low";
   cell: (row: Row) => ReactNode;
 };
 
@@ -92,7 +120,13 @@ type Props<Row> = {
   selectedKey?: string | null;
   /** Rows tinted without a panel, such as the rewards just given. */
   isHighlighted?: (row: Row) => boolean;
-  /** The table scrolls sideways inside its frame below this. Page 5: 1000. */
+  /**
+   * A forced least width: the table scrolls sideways inside its frame below
+   * it. Leave it out when every column's `width` gives a px least size: the
+   * table's least width is then its columns' own (sides, gaps and least
+   * sizes), so it wraps to fit instead of scrolling (#5707 P1-1). Otherwise
+   * 1000.
+   */
   minWidth?: number;
   pager?: DataTablePagerProps;
   /**
@@ -132,6 +166,125 @@ const ROW_DENSITY = {
 
 const CELL = "flex min-w-0 flex-col items-start gap-0.5";
 const CELL_END = "flex min-w-0 items-start justify-end gap-1";
+/**
+ * A money cell (#5707 P2-9): at the right in tabular digits, the amount's own
+ * lines (a TextCell's amount, caption and note) at the right as well.
+ */
+const CELL_MONEY =
+  "flex min-w-0 flex-col items-end gap-0.5 text-right tabular-nums [&>*]:items-end";
+
+/** A row's `px-4` sides and `gap-3` between columns, in px. */
+const ROW_SIDES = 32;
+const COLUMN_GAP = 12;
+/** The least width a table keeps when its columns do not give theirs. */
+const LEGACY_MIN_WIDTH = 1000;
+
+/**
+ * A column's least size in px, from its track: "96px" or "minmax(120px,
+ * 1fr)". Null when the track gives none, or lets the column shrink to
+ * nothing ("minmax(0, 1fr)", "1fr").
+ */
+function leastSize(width: string): number | null {
+  const match =
+    /^(\d+(?:\.\d+)?)px$/.exec(width.trim()) ??
+    /^minmax\(\s*(\d+(?:\.\d+)?)px\s*,/.exec(width.trim());
+  const size = match ? Number(match[1]) : 0;
+  return size > 0 ? size : null;
+}
+
+/** The columns' own least width: sides, gaps and least sizes; else null. */
+function columnsLeast<Row>(
+  columns: readonly DataTableColumn<Row>[],
+): number | null {
+  let total = ROW_SIDES + COLUMN_GAP * Math.max(0, columns.length - 1);
+  for (const column of columns) {
+    const size = leastSize(column.width);
+    if (size === null) return null;
+    total += size;
+  }
+  return total;
+}
+
+/**
+ * The table's layout below 1440px (low-priority columns hidden) and from
+ * 1440px (every column): the grid tracks and the least width of each. A pin
+ * on both of one side, or a pinned low-priority column, is a page bug: say
+ * which.
+ */
+function tableLayout<Row>(
+  columns: readonly DataTableColumn<Row>[],
+  minWidth: number | undefined,
+) {
+  const pinned: Partial<Record<"start" | "end", string>> = {};
+  for (const column of columns) {
+    if (!column.pin) continue;
+    if (column.priority === "low") {
+      throw new Error(
+        `DataTable: column "${column.key}" is pinned, so it cannot hide below 1440px`,
+      );
+    }
+    const other = pinned[column.pin];
+    if (other !== undefined) {
+      throw new Error(
+        `DataTable: columns "${other}" and "${column.key}" are both pinned ${column.pin}`,
+      );
+    }
+    pinned[column.pin] = column.key;
+  }
+  const narrow = columns.filter((column) => column.priority !== "low");
+  const tracks = (list: readonly DataTableColumn<Row>[]) =>
+    list.map((column) => column.width).join(" ");
+  const least = (list: readonly DataTableColumn<Row>[]) =>
+    minWidth ?? columnsLeast(list) ?? LEGACY_MIN_WIDTH;
+  const split = narrow.length < columns.length;
+  return {
+    tracks: tracks(narrow),
+    min: least(narrow),
+    /** Set only when a low-priority column changes the layout from 1440px. */
+    wide: split ? { tracks: tracks(columns), min: least(columns) } : null,
+  };
+}
+
+/** From 1440px the rows take every column's track (#5707 P1-1). */
+const WIDE_TRACKS =
+  "min-[1440px]:[grid-template-columns:var(--ggc-tracks-wide)]!";
+/** …and the table every column's least width. */
+const WIDE_MIN = "min-[1440px]:min-w-(--ggc-table-min-wide)!";
+/** A low-priority column's header and cells, hidden below 1440px. */
+const LOW_PRIORITY = "max-[1440px]:hidden";
+
+/**
+ * A pinned header or cell (#5707 P1-1): sticky on its side, above the cells
+ * that scroll under it, on its row's own ground. It reaches over the row's
+ * 16px side when it is the row's first or last column, and over the 12px gap
+ * otherwise, so nothing peeks between it and the frame's edge.
+ */
+function pinClasses(
+  pin: "start" | "end",
+  index: number,
+  count: number,
+  ground: string,
+  cut: boolean,
+): string[] {
+  const outer = pin === "start" ? index === 0 : index === count - 1;
+  const reach =
+    pin === "start"
+      ? [outer ? "-ml-4 pl-4" : "-ml-3 pl-3", "-mr-3 pr-3"]
+      : [outer ? "-mr-4 pr-4" : "-mr-3 pr-3", "-ml-3 pl-3"];
+  return [
+    "sticky",
+    pin === "start" ? "left-0" : "right-0",
+    "z-1",
+    ...reach,
+    ground,
+    // The divider, only while columns scroll under this side.
+    cut
+      ? pin === "start"
+        ? "shadow-ggc-pin-start"
+        : "shadow-ggc-pin-end"
+      : null,
+  ].filter((token): token is string => token !== null);
+}
 
 const FOCUS_RING =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
@@ -400,6 +553,12 @@ function cardNames<Row>(
  * named "<title>, scrolls sideways" that the arrow keys, Home and End scroll,
  * with a fade on each side that is cut off (#5705 S9).
  *
+ * From the UX/UI review (#5707 P1-1, P2-9): a column can be pinned to either
+ * side while the table scrolls sideways (`pin`), hide below 1440px
+ * (`priority`) or be an amount (`type: "money"`); the header sticks inside
+ * the scroll region; and the table's least width comes from its columns
+ * when each gives one, so it wraps to fit before it scrolls.
+ *
  * With `stacked`, below 768px the rows are drawn as cards instead (#5707 S11):
  * one mode at a time, never both in the page.
  */
@@ -410,7 +569,7 @@ export default function DataTable<Row>({
   rowKey,
   selectedKey = null,
   isHighlighted,
-  minWidth = 1000,
+  minWidth,
   pager,
   density = "list",
   fill = false,
@@ -423,6 +582,8 @@ export default function DataTable<Row>({
   // Checked at every width, so a page test on a desktop already catches a
   // card part that names no column.
   const parts = stacked ? stackedColumns(columns, stacked) : null;
+  // Checked at every width too: a page test catches a pin on both of one side.
+  const layout = tableLayout(columns, minWidth);
   const tableMode = useTableMode(stacked !== undefined, rootRef, spotRef);
   const cards = !tableMode && stacked !== undefined && parts !== null;
   const names = cards ? cardNames(rows, stacked) : [];
@@ -492,7 +653,7 @@ export default function DataTable<Row>({
           rowKey={rowKey}
           selectedKey={selectedKey}
           isHighlighted={isHighlighted}
-          minWidth={minWidth}
+          layout={layout}
           density={density}
           fill={fill}
           radius={radius}
@@ -517,7 +678,7 @@ type TableFrameProps<Row> = Pick<
   "title" | "columns" | "rows" | "rowKey" | "isHighlighted"
 > & {
   selectedKey: string | null;
-  minWidth: number;
+  layout: ReturnType<typeof tableLayout<Row>>;
   density: NonNullable<Props<Row>["density"]>;
   fill: boolean;
   radius: NonNullable<Props<Row>["radius"]>;
@@ -532,22 +693,52 @@ type TableFrameProps<Row> = Pick<
  * 1px of slack each way: a zoomed window can stop half a pixel short of an
  * end, and a rounding gap is no reason to scroll.
  */
-type Sideways = { scrolls: boolean; cutStart: boolean; cutEnd: boolean };
+type Sideways = {
+  scrolls: boolean;
+  cutStart: boolean;
+  cutEnd: boolean;
+  /** Rows taller than the region, which the sticky header stays above. */
+  scrollsDown: boolean;
+};
 
-const FITS: Sideways = { scrolls: false, cutStart: false, cutEnd: false };
+const FITS: Sideways = {
+  scrolls: false,
+  cutStart: false,
+  cutEnd: false,
+  scrollsDown: false,
+};
 
 function measureSideways(el: HTMLElement): Sideways {
   const max = el.scrollWidth - el.clientWidth;
-  if (max <= 1) return FITS;
+  const scrollsDown = el.scrollHeight - el.clientHeight > 1;
+  if (max <= 1) return scrollsDown ? { ...FITS, scrollsDown } : FITS;
   return {
     scrolls: true,
     cutStart: el.scrollLeft >= 1,
     cutEnd: el.scrollLeft <= max - 1,
+    scrollsDown,
   };
 }
 
 /**
- * The frame's sideways state (#5705 S9), read after every render (new rows,
+ * Scroll padding the width of each pinned column (#5707 P1-1), so a control
+ * the keyboard reaches scrolls clear of the pinned cells instead of under
+ * them. Read on every measure: a wider window widens a flexible pinned track.
+ */
+function padForPins(el: HTMLElement) {
+  const width = (pin: "start" | "end") => {
+    const head = el.querySelector<HTMLElement>(
+      `[role="columnheader"][data-pin="${pin}"]`,
+    );
+    return head ? `${head.offsetWidth}px` : "";
+  };
+  el.style.scrollPaddingLeft = width("start");
+  el.style.scrollPaddingRight = width("end");
+}
+
+/**
+ * The frame's sideways state (#5705 S9), and whether its rows scroll under
+ * the sticky header (#5707 P2-9), read after every render (new rows,
  * columns or a new minimum width), on every scroll, and whenever the frame
  * or the table is resized. The server and the first paint draw a table that
  * fits, so hydration matches; the browser measures straight after. State is
@@ -561,12 +752,14 @@ function useSideways() {
   const measure = useCallback(() => {
     const el = ref.current;
     if (!el) return;
+    padForPins(el);
     const next = measureSideways(el);
     const last = lastRef.current;
     if (
       last.scrolls === next.scrolls &&
       last.cutStart === next.cutStart &&
-      last.cutEnd === next.cutEnd
+      last.cutEnd === next.cutEnd &&
+      last.scrollsDown === next.scrollsDown
     ) {
       return;
     }
@@ -635,13 +828,22 @@ function scrollByKey(event: KeyboardEvent<HTMLDivElement>) {
  * A cut-off side's fade: 32px of the frame's own `surface` running out to
  * transparent, so it matches the frame in light and dark. It shares the
  * table's grid cell and sticks to its edge of the visible frame while the
- * table scrolls under it. Hidden from screen readers; clicks pass through.
+ * table scrolls under it, above the sticky header (#5707). Hidden from screen
+ * readers; clicks pass through. A side with a pinned column draws that
+ * column's divider shadow instead.
  */
 const FADE =
-  "pointer-events-none sticky col-start-1 row-start-1 w-8 from-ggc-surface to-transparent";
+  "pointer-events-none sticky z-3 col-start-1 row-start-1 w-8 from-ggc-surface to-transparent";
 
-/** The scroller: one grid cell for the table and its fades, top-aligned. */
-const SCROLLER = "grid content-start overflow-x-auto";
+/**
+ * The scroller: one grid cell for the table and its fades, top-aligned. It
+ * is never taller than the window under the frame's top bar (and above the
+ * phone dock), so on a long list the rows scroll under the sticky header
+ * inside it (#5707 P2-9). A sideways scroller always scrolls up and down as
+ * well, so the header can only stick inside it.
+ */
+const SCROLLER =
+  "grid content-start overflow-x-auto max-h-[calc(100dvh-var(--admin-header-bottom,0px)-var(--admin-dock-height,0px)-1rem)]";
 
 /** The board's card draws the ring for the region inside it (its child). */
 const CARD_RING =
@@ -655,15 +857,42 @@ function TableFrame<Row>({
   rowKey,
   selectedKey,
   isHighlighted,
-  minWidth,
+  layout,
   density,
   fill,
   radius,
   inside,
   insidePager,
 }: TableFrameProps<Row>) {
-  const tracks = columns.map((column) => column.width).join(" ");
   const { scrollerRef, measure, sideways } = useSideways();
+  // A forced or legacy least width is the same at every width.
+  const wideMin =
+    layout.wide && layout.wide.min !== layout.min ? layout.wide.min : null;
+  // Below 1440px the rows skip low-priority tracks; from 1440px a `!`
+  // utility reads every track from the row's own variable (#5707 P1-1).
+  const rowLayout = {
+    className: layout.wide ? WIDE_TRACKS : null,
+    style: {
+      gridTemplateColumns: layout.tracks,
+      ...(layout.wide ? { "--ggc-tracks-wide": layout.wide.tracks } : {}),
+    } as CSSProperties,
+  };
+  const pinned = (
+    column: DataTableColumn<Row>,
+    index: number,
+    ground: string,
+  ) =>
+    column.pin
+      ? pinClasses(
+          column.pin,
+          index,
+          columns.length,
+          ground,
+          column.pin === "start" ? sideways.cutStart : sideways.cutEnd,
+        )
+      : [];
+  const hasPin = (pin: "start" | "end") => columns.some((c) => c.pin === pin);
+  const region = sideways.scrolls || sideways.scrollsDown;
   // The region holds focus: if the table comes to fit (a wider window), it
   // stays focusable until focus leaves, so focus never drops to the page.
   const [held, setHeld] = useState(false);
@@ -677,23 +906,49 @@ function TableFrame<Row>({
     <table
       role="table"
       aria-label={title}
-      className="font-ggc text-ggc-body text-ggc-ink col-start-1 row-start-1 block w-full border-collapse"
-      style={{ minWidth }}
+      className={[
+        "font-ggc text-ggc-body text-ggc-ink col-start-1 row-start-1 block w-full border-collapse",
+        wideMin === null ? null : WIDE_MIN,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={
+        {
+          minWidth: layout.min,
+          ...(wideMin === null
+            ? {}
+            : { "--ggc-table-min-wide": `${wideMin}px` }),
+        } as CSSProperties
+      }
     >
-      <thead role="rowgroup" className="block">
+      {/* Sticks to the top of the scroll region, above the pinned cells. */}
+      <thead role="rowgroup" className="sticky top-0 z-2 block">
         <tr
           role="row"
-          className="bg-ggc-subtle text-ggc-caption text-ggc-ink-faint grid gap-3 px-4 py-2.5 font-medium"
-          style={{ gridTemplateColumns: tracks }}
+          className={[
+            "bg-ggc-subtle text-ggc-caption text-ggc-ink-faint grid gap-3 px-4 py-2.5 font-medium",
+            rowLayout.className,
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          style={rowLayout.style}
         >
-          {columns.map((column) => (
+          {columns.map((column, index) => (
             <th
               key={column.key}
               role="columnheader"
               scope="col"
-              className={`min-w-0 font-medium ${
-                column.align === "end" ? "text-right" : "text-left"
-              }`}
+              data-pin={column.pin}
+              className={[
+                "min-w-0 font-medium",
+                column.align === "end" || column.type === "money"
+                  ? "text-right"
+                  : "text-left",
+                column.priority === "low" ? LOW_PRIORITY : null,
+                ...pinned(column, index, "bg-ggc-subtle"),
+              ]
+                .filter(Boolean)
+                .join(" ")}
             >
               {column.hideHeader ? (
                 <span className="sr-only">{column.header}</span>
@@ -709,23 +964,40 @@ function TableFrame<Row>({
           const key = rowKey(row);
           const selected = selectedKey !== null && key === selectedKey;
           const tinted = selected || (isHighlighted?.(row) ?? false);
+          const ground = tinted ? "bg-ggc-accent-tint" : "bg-ggc-surface";
           return (
             <tr
               key={key}
               role="row"
               data-row-key={key}
               aria-current={selected ? "true" : undefined}
-              className={`border-ggc-line grid gap-3 border-t px-4 ${ROW_RING} ${ROW_DENSITY[density]} ${
-                tinted ? "bg-ggc-accent-tint" : "bg-transparent"
-              }`}
-              style={{ gridTemplateColumns: tracks }}
+              className={[
+                `border-ggc-line grid gap-3 border-t px-4 ${ROW_RING} ${ROW_DENSITY[density]} ${
+                  tinted ? "bg-ggc-accent-tint" : "bg-transparent"
+                }`,
+                rowLayout.className,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              style={rowLayout.style}
             >
-              {columns.map((column) => (
+              {columns.map((column, index) => (
                 <td
                   key={column.key}
                   role="cell"
                   data-column-key={column.key}
-                  className={column.align === "end" ? CELL_END : CELL}
+                  data-pin={column.pin}
+                  className={[
+                    column.type === "money"
+                      ? CELL_MONEY
+                      : column.align === "end"
+                        ? CELL_END
+                        : CELL,
+                    column.priority === "low" ? LOW_PRIORITY : null,
+                    ...pinned(column, index, ground),
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
                 >
                   {column.cell(row)}
                 </td>
@@ -738,14 +1010,22 @@ function TableFrame<Row>({
   );
   const card = [FRAME, RADIUS[radius], fill ? "flex-auto" : null];
   // While the table is wider than its frame, the frame is a tab stop, a
-  // region named for the table, that the keys scroll (#5705 S9).
+  // region named for the table, that the keys scroll (#5705 S9). Rows taller
+  // than the frame make it one as well, so a keyboard can scroll them under
+  // the sticky header (#5707 P2-9).
   const scroller = (
     <div
       ref={scrollerRef}
       data-list-frame=""
-      role={sideways.scrolls ? "region" : undefined}
-      aria-label={sideways.scrolls ? `${title}, scrolls sideways` : undefined}
-      tabIndex={sideways.scrolls ? 0 : held ? -1 : undefined}
+      role={region ? "region" : undefined}
+      aria-label={
+        sideways.scrolls
+          ? `${title}, scrolls sideways`
+          : sideways.scrollsDown
+            ? `${title}, scrolls up and down`
+            : undefined
+      }
+      tabIndex={region ? 0 : held ? -1 : undefined}
       onScroll={measure}
       onKeyDown={scrollByKey}
       onFocus={onFocus}
@@ -760,14 +1040,14 @@ function TableFrame<Row>({
         .join(" ")}
     >
       {table}
-      {sideways.cutStart ? (
+      {sideways.cutStart && !hasPin("start") ? (
         <div
           aria-hidden="true"
           data-edge-fade="start"
           className={`${FADE} left-0 justify-self-start bg-linear-to-r`}
         />
       ) : null}
-      {sideways.cutEnd ? (
+      {sideways.cutEnd && !hasPin("end") ? (
         <div
           aria-hidden="true"
           data-edge-fade="end"
@@ -971,17 +1251,22 @@ type TextCellProps = {
   foot?: ReactNode;
 };
 
-/** A text cell: the line, an optional caption, ID and tracking note under it. */
+/**
+ * A text cell: the line, an optional caption, ID and tracking note under it.
+ * Words break between words, and inside a word only when that word alone is
+ * wider than its column (#5707 P2-9): give the column a least size that fits
+ * its usual words, never `[overflow-wrap:anywhere]`.
+ */
 export function TextCell({ children, strong, sub, id, foot }: TextCellProps) {
   return (
     <span className={CELL}>
       <span
-        className={`text-ggc-body text-ggc-ink [overflow-wrap:anywhere] tabular-nums ${strong ? "font-bold" : ""}`}
+        className={`text-ggc-body text-ggc-ink break-words tabular-nums ${strong ? "font-bold" : ""}`}
       >
         {children}
       </span>
       {sub ? (
-        <span className="text-ggc-caption text-ggc-ink-faint [overflow-wrap:anywhere]">
+        <span className="text-ggc-caption text-ggc-ink-faint break-words">
           {sub}
         </span>
       ) : null}

@@ -161,6 +161,7 @@ export default function StoreOverviewPage() {
       key: "amount",
       header: "Amount",
       width: "minmax(110px, 0.7fr)",
+      type: "money",
       cell: (row) => (
         <TextCell strong>
           {formatCatalogMoney(row.total_amount, row.currency)}

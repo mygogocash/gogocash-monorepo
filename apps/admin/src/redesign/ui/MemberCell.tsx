@@ -23,7 +23,7 @@ export default function MemberCell({ name, id }: Props) {
   }
   return (
     <span className="flex min-w-0 flex-col items-start gap-0.5">
-      <span className="text-ggc-body text-ggc-ink font-bold [overflow-wrap:anywhere]">
+      <span className="text-ggc-body text-ggc-ink font-bold break-words">
         {display}
       </span>
       <IdCopy id={id} copyLabel={`Copy user ID of ${display}`} />

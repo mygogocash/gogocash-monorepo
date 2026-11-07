@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — A header cannot stick to the page from inside a sideways scroller
+- Lesson: A box with `overflow-x: auto` is a scroll container both ways (its `overflow-y` computes to `auto`), so `position: sticky; top: 0` on a header inside it sticks to that box, never to the page. To keep the kit DataTable's header in view, bound the scroll region's height (`max-h-[calc(100dvh-var(--admin-header-bottom,0px)-var(--admin-dock-height,0px)-1rem)]`) and let rows scroll under the header inside it; make the region a tab stop whenever it scrolls either way.
+- Why: A sticky `thead` with no bounded scroller does nothing, and every test still passes in happy-dom, which lays nothing out. The width harness at 1280 and 1440 is the only proof the header, the pinned columns and the 1440px priority split work in a real browser.
+- Source: #5707 (UX review P1-1 and P2-9)
+
 ### 2026-11-07 — A 5xx says "nothing was saved" only when its code says the server refused before writing
 - Lesson: Read a failed write with the error kit (`describeError` in `src/redesign/ui/errorCases.ts`). It says "Not done. Nothing was saved." only for a 5xx whose code is in `REFUSED_BEFORE_WRITE` (sent only before the first write: the admin proxy's `ADMIN_UPSTREAM_*`, Give rewards' `REWARD_BATCH_DISABLED`). Every other 5xx on a write, the API's own envelope included, may have saved: "It may have been saved.", check first, and keep the request key (`requestKey` / `settleRequestKey`). A 409 `IN_FLIGHT` (the same request still running) is read the same way, never as someone else's change.
 - Why: The API's envelope is no proof: `policy-media-write.service.ts` answers 500 "Media write committed without an owner result" after its commit, and the error filter writes "Internal server error" for any unhandled throw, one after the commit included. The first cut of the kit drew "Nothing was saved" over that detail, and a 409 "already in progress" dropped the key, so the next Create would have made a second brand (#5720 review round 1, M1 and M2). Add a code to the set only when every path that sends it refuses before writing.

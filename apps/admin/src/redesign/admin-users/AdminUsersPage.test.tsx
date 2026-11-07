@@ -80,6 +80,7 @@ vi.mock("next/link", () => ({
 }));
 
 import AdminUsersPage from "./AdminUsersPage";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 const ROLES: RoleDef[] = [
   {
@@ -2224,5 +2225,16 @@ describe("AdminUsersPage below 768px (#5707 S12)", () => {
       await screen.findByRole("table", { name: "Admin users" }),
     ).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Admin users" })).toBeNull();
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Admin and More, and at 1280 it fits with no forced 920px", async () => {
+    renderPage();
+    expectTableFit(await screen.findByRole("table", { name: "Admin users" }), {
+      pinStart: "Admin",
+      pinEnd: "More",
+      fitsAt1280: true,
+    });
   });
 });

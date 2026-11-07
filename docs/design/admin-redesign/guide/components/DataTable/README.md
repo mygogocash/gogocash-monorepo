@@ -58,6 +58,17 @@ Every table gets this from the kit; a page passes nothing.
 - **Focus is never lost.** If the table comes to fit while the frame holds focus (a wider window), the frame stays focusable until focus leaves it, then stops being a tab stop. With stacked cards, focus on the region moves to the cards' list when the window crosses below 768px, and back to the region when it crosses back.
 - **Stacked cards** below 768px have no region and no fade; they do not scroll sideways.
 
+## Fit at 1280: pins, least width, priority, money and the sticky header (#5707 UX review)
+
+From the UX/UI review of 7 Nov 2026 (P1-1 and P2-9). At 1280, the most common laptop width, the frame is 908px wide, and tables wider than that cut off their row actions. Each column states how it behaves; the kit does the rest. Stacked cards below 768px ignore all of this.
+
+- **Pin the name and the action** with `pin: "start"` on the column that names the row (the member, the conversion ID, the program) and `pin: "end"` on its action column. While the table scrolls sideways, those two cells stay on their edge of the frame, header and every row, so the name and the action are always on screen together. One column per side; two on one side throw. A pinned cell sits on its row's own ground (`subtle` in the header, `surface`, or `accent-tint` on the selected row), reaches over the row's 16px side or the 12px gap so nothing peeks past it, and draws a divider shadow (`shadow-pin-start`, `shadow-pin-end`, light and dark tokens) only while columns scroll under it. A pinned side draws no edge fade; the shadow marks it. The frame's scroll padding is the pinned widths, so a control reached by Tab scrolls clear of them instead of under them.
+- **Least width from the columns.** Give each column a px least size in its track: `"96px"`, or `"minmax(120px, 1fr)"` for a column that can wrap. When every column has one and the page passes no `minWidth`, the table's least width is the row's 32px of sides, the 12px gaps and those least sizes, so it wraps to fit its frame before it scrolls. A track that may shrink to nothing (`minmax(0, 1fr)`) keeps the old 1000px. A page's own `minWidth` still wins. An ID with its copy button never wraps, so its column's least size is the ID's width (204px for a member).
+- **Low-priority columns** with `priority: "low"` hide below 1440px, header, cells and track, and count again from 1440px. Use it for a column that adds little at 1280, such as Market when it mostly shows a dash. Never on a pinned column. A card below 768px still holds it under More details.
+- **Money** with `type: "money"` on every amount column: the header and the cell sit at the right in tabular digits, the amount's caption and note too. A guard test (`moneyColumns.guard.test.ts`) fails on an amount header that is not money; a rate, a share or an editor's input box is exempt.
+- **Sticky header.** The header row sticks to the top of the scroll region. A frame that scrolls sideways always scrolls up and down as well, so the region is never taller than the window under the top bar (and above the phone dock), and a long list scrolls under its header inside it. Rows taller than the region make it a tab stop too, named "<title>, scrolls up and down" when it does not also scroll sideways.
+- **Word breaking.** Text cells (`TextCell`, `MemberCell`) break between words, and inside a word only when that word alone is wider than its column. Never `[overflow-wrap:anywhere]`, which broke "Shopee" and "Thailand" mid-word; give the column a least size that fits its usual words instead.
+
 ## Stacked cards below 768px (#5707)
 
 Preview: `preview-stacked.html`, the Claims list at 390px.
@@ -89,7 +100,7 @@ Preview: `preview-stacked.html`, the Claims list at 390px.
 - Do put the date over the time in the first column, and the member cell (MemberCell) in the second.
 - Do give every status a pill that states its state in words, using the pairs in status-language.md.
 - Do write headers in sentence case: "Brand and order", "Sale amount".
-- Don't squeeze the columns below the 1000px width or hide columns to fit. Let the frame scroll sideways, or, on a list or queue page, opt in to stacked cards below 768px.
+- Don't squeeze a column below its least size or drop a column to fit. Give it a least size, pin the name and the action, mark a low-value column `priority: "low"`, and let the frame scroll sideways; on a list or queue page, opt in to stacked cards below 768px.
 - Don't wrap a DataTable in a scroller of your own, or add your own tab stop, label or fade to its frame. The kit's frame is the scroll region.
 - Don't leave a column off a stacked card to hide it. A column the card does not name stays under More details.
 - Don't add a notice that repeats the status, date or amount a row already shows.

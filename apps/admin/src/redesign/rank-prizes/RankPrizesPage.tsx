@@ -678,6 +678,7 @@ export default function RankPrizesPage() {
       key: "prize",
       header: "Prize",
       width: "minmax(0, 1fr)",
+      type: "money",
       cell: (row) => (
         <TextCell>{prizeWords(Number(row.reward), row.currency)}</TextCell>
       ),

@@ -69,6 +69,7 @@ import {
   stubViewport,
 } from "@/redesign/testing/stackedViewport";
 import { formatDateTimeLine } from "@/redesign/format";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -199,5 +200,16 @@ describe("QuestListPage: on a phone, below 768px (#5707)", () => {
     expect(
       await screen.findByRole("table", { name: "Quests" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Quest and its links, and at 1280 it fits with no forced 960px", async () => {
+    renderPage();
+    expectTableFit(await screen.findByRole("table", { name: "Quests" }), {
+      pinStart: "Quest",
+      pinEnd: "Actions",
+      fitsAt1280: true,
+    });
   });
 });
