@@ -364,6 +364,21 @@ describe("redesign KeyShownOnce motion (#5709 M2)", () => {
     },
   );
 
+  it("given a key opened in a loaded motion root, its own KitPresence mounting with it > then the scrim fades in from nothing and the dialog grows from 98% (review round 3 of PR #5748, L3)", async () => {
+    const { dialog, scrim } = await openInMotion(
+      <KeepingPage onDone={vi.fn()} />,
+    );
+    expect(scrim.style.opacity).toBe("0");
+    expect(dialog.style.transform).toBe("scale(0.98)");
+    await waitFor(
+      () => {
+        expect(scrim.style.opacity).toBe("1");
+        expect(dialog.style.transform).toBe("none");
+      },
+      { timeout: 5000 },
+    );
+  });
+
   it("given Done with no motion root (a page outside the frame) > then the dialog and the key leave the page in the same render, as before", () => {
     const onDone = vi.fn();
     render(<KeepingPage onDone={onDone} />);

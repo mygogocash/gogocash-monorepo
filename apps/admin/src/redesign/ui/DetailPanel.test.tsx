@@ -442,6 +442,48 @@ describe("DetailPanel motion (#5709 M2)", () => {
     expect(panel).toHaveFocus();
   });
 
+  it("given a page that mounts the panel already open (a row's own panel), its KitPresence mounting with it > then it still slides and fades in from its right edge (review round 3 of PR #5748, L3)", async () => {
+    function MountsOpen() {
+      const [row, setRow] = useState<string | null>(null);
+      return (
+        <>
+          <button type="button" onClick={() => setRow("a")}>
+            Review Shopee
+          </button>
+          {row ? (
+            <DetailPanel
+              open
+              title="Shopee TH · 1,290.00 THB"
+              closeLabel="Close claim"
+              onClose={() => setRow(null)}
+            >
+              <p>Steps</p>
+            </DetailPanel>
+          ) : null}
+        </>
+      );
+    }
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <MountsOpen />
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    press(screen.getByRole("button", { name: "Review Shopee" }));
+    const panel = screen.getByRole("dialog");
+    expect(panel).toHaveFocus();
+    expect(panel.style.transform).toBe("translateX(100%)");
+    expect(panel.style.opacity).toBe("0");
+    await waitFor(
+      () => {
+        expect(panel.style.transform).toBe("none");
+        expect(panel.style.opacity).toBe("1");
+      },
+      { timeout: 5000 },
+    );
+  });
+
   it("given the panel closed > then focus is back on the opener at once, and the leaving panel is inert, hidden from assistive tech, deaf to Escape, and gone once it has slid out", async () => {
     const onClose = vi.fn();
     render(

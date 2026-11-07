@@ -92,3 +92,36 @@ const testWindow = (
 if (testWindow?.Element && "animate" in testWindow.Element.prototype) {
   delete (testWindow.Element.prototype as { animate?: unknown }).animate;
 }
+
+// blur() as a browser runs it: it lets go of the focused element even when
+// that element is a disabled control (a decision's button while its request
+// runs). happy-dom refuses, so focus stayed inside a closed kit part that
+// slides out (#5709 M2, review round 3 of PR #5748). The control is enabled
+// only for the call, so happy-dom's own blur sends blur and focusout. Contract
+// pinned by src/redesign/ui/MotionRoot.test.tsx.
+type BlurTarget = {
+  blur: () => void;
+  disabled?: unknown;
+  ownerDocument: unknown;
+};
+const htmlElement = (
+  globalThis as {
+    window?: { HTMLElement?: { prototype: BlurTarget } };
+  }
+).window?.HTMLElement?.prototype;
+if (htmlElement) {
+  const nativeBlur = htmlElement.blur;
+  htmlElement.blur = function blur(this: BlurTarget) {
+    const owner = this.ownerDocument as { activeElement?: unknown } | null;
+    if (this.disabled !== true || owner?.activeElement !== this) {
+      nativeBlur.call(this);
+      return;
+    }
+    this.disabled = false;
+    try {
+      nativeBlur.call(this);
+    } finally {
+      this.disabled = true;
+    }
+  };
+}

@@ -29,6 +29,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Held conversions' "re-read drops the row" test went red: its decision's answer line took focus inside the leaving panel and the page never caught focus on the body; a frame sheet reopened mid-exit re-entered the old instance with a stale "link followed" ref.
 - Source: #5709 (M2)
 
+### 2026-11-07 — Once a kit part plays an exit, "unmounted" no longer means "closed": read useKitPartOpen and test in a loaded MotionRoot
+- Lesson: When a kit part's body stays mounted for its exit, code in the body that marks itself closed in an unmount cleanup (a `mounted` ref, a query dropped by `gcTime: 0`) reads `useKitPartOpen()` from `src/redesign/ui/MotionRoot.tsx` instead, and a read it owns stops and is dropped at the close (`enabled: open` plus `removeQueries({ type: "inactive" })`). Run the page's outcome tests twice, once inside a loaded `MotionRoot` (`describe.each` with `MotionReadyProbe` and `waitForMotion`).
+- Why: Held conversions filed a "may have been saved" answer that landed within the 200 ms slide out as said in the panel, so it showed nowhere once the row was opened again, and a reopen within the exit reused the closing panel's preview; every page test ran without motion, so the green suite never saw it.
+- Source: #5709 (M2), review round 3 of PR #5748 (M1)
+
 ### 2026-11-07 — A part keyed per opening overlaps its leaving copy: give each opening its own ids and refs, and let nested presences follow
 - Lesson: When a kit part leaves through `KitPresence` and is keyed per opening, derive its `aria-labelledby` ids from the opening (`${useId()}-${opening}`), hold any ref shared across openings through a callback ref that clears only its own node, and keep `propagate` on `KitPresence` so a dialog inside a leaving panel is let go with it.
 - Why: In review round 1 of PR #5748 a reopened DetailPanel was named by the leaving panel's title (both had the same id), the leaving panel's unmount cleared the ref of the new one so a record switch stopped moving focus, and without `propagate` a ConfirmDialog with its own presence inside a closing panel stays live and keeps Tab and Escape.
@@ -759,10 +764,10 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: `jest.spyOn` on a method that is already a spy returns that spy, so earlier calls count. The real-Mongo release spec read "2 calls" for a release that made none, and only failed because the count was exact.
 - Source: card #5185 (conversion-table Release)
 
-### 2026-11-07 — happy-dom's Web Animations break `motion`; its blur() refuses a disabled control
-- Lesson: `apps/admin/vitest.setup.ts` removes happy-dom's `Element.animate`, so `motion` animates frame by frame on rAF; drive a first frame with `fireEvent.click` on a focused opener and read inline styles before any frame runs. Do not rely on `blur()` to move focus off a control the page turned off: happy-dom ignores it.
+### 2026-11-07 — happy-dom's Web Animations break `motion`; its blur() refused a disabled control
+- Lesson: `apps/admin/vitest.setup.ts` removes happy-dom's `Element.animate`, so `motion` animates frame by frame on rAF; drive a first frame with `fireEvent.click` on a focused opener and read inline styles before any frame runs. happy-dom's own `blur()` ignores a focused control the page turned off, where a browser lets go of it; the setup now wraps `blur()` to behave like a browser (pinned in `MotionRoot.test.tsx`, review round 3 of PR #5748), so do not work around it in a test.
 - Why: happy-dom rejects a cancelled animation's `finished` promise unhandled (vitest fails the run) and never finishes a transform; `fireEvent.click` does not focus the button, so a test of "focus back on the opener" fails for the wrong reason without `focus()` first.
-- Source: #5709 (M2)
+- Source: #5709 (M2), review round 3 of PR #5748 (the blur wrapper)
 
 ### 2026-11-07 — happy-dom's matchMedia never reports a window that narrows from a desktop
 - Lesson: To test a component that follows `window.matchMedia(...)` across a resize, stub `matchMedia` with a strict fake that keeps its own width, answers only the query the component uses and notifies listeners whose answer changed (`DataTable.stacked.test.tsx`), instead of `window.happyDOM.setViewport`.

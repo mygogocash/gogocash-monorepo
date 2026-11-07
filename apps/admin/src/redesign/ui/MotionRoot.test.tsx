@@ -270,4 +270,41 @@ describe("the test realm", () => {
   it("given happy-dom > then elements have no Web Animations, so motion animates frame by frame", () => {
     expect("animate" in window.Element.prototype).toBe(false);
   });
+
+  /**
+   * A browser's blur() lets go of a focused control that has turned disabled
+   * (a decision's button while its request runs); happy-dom's refused, so the
+   * kit's close never moved focus out of a leaving part in tests (review
+   * round 3 of PR #5748). vitest.setup.ts makes it blur like a browser.
+   */
+  it("given a focused button that turns disabled > then blur() lets go of it, with its blur and focusout, as a browser's does", () => {
+    const button = document.createElement("button");
+    button.textContent = "Keep on hold";
+    document.body.append(button);
+    const events: string[] = [];
+    button.addEventListener("blur", () => events.push("blur"));
+    button.addEventListener("focusout", () => events.push("focusout"));
+    button.focus();
+    expect(button).toHaveFocus();
+    button.disabled = true;
+    button.blur();
+    expect(document.activeElement).toBe(document.body);
+    expect(events).toEqual(["blur", "focusout"]);
+    expect(button.disabled).toBe(true);
+    expect(button.hasAttribute("disabled")).toBe(true);
+    button.remove();
+  });
+
+  it("given a disabled button that does not hold focus > then blur() leaves focus where it is", () => {
+    const field = document.createElement("input");
+    const button = document.createElement("button");
+    button.disabled = true;
+    document.body.append(field, button);
+    field.focus();
+    button.blur();
+    expect(field).toHaveFocus();
+    expect(button.disabled).toBe(true);
+    field.remove();
+    button.remove();
+  });
 });

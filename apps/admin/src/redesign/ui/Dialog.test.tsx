@@ -27,6 +27,16 @@ import { MotionReadyProbe, stubMedia, waitForMotion } from "../testing/motion";
 import DetailPanel from "./DetailPanel";
 import Dialog, { type DialogProps } from "./Dialog";
 import MotionRoot from "./MotionRoot";
+import { surfaceMotionProps } from "./motionTokens";
+
+// The real motion props, with the calls recorded: a scrim fades the same way
+// with and without reduced motion, so only its timing tells them apart, and
+// motionTokens.test.ts pins the timing each call returns (review round 3 of
+// PR #5748, L2).
+vi.mock("./motionTokens", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./motionTokens")>();
+  return { ...actual, surfaceMotionProps: vi.fn(actual.surfaceMotionProps) };
+});
 
 afterEach(() => {
   cleanup();
@@ -1471,7 +1481,17 @@ describe("motion (#5709 M2)", () => {
   }
 
   it("given a dialog opening > then the scrim fades in from nothing and the dialog grows from 98%, with focus on its first field from the first frame", async () => {
+    vi.mocked(surfaceMotionProps).mockClear();
     const { dialog, scrim } = await openInMotion();
+    // The full fade for the scrim, never the reduced one.
+    expect(vi.mocked(surfaceMotionProps).mock.calls).toContainEqual([
+      "scrim",
+      false,
+    ]);
+    expect(vi.mocked(surfaceMotionProps).mock.calls).not.toContainEqual([
+      "scrim",
+      true,
+    ]);
     expect(tierName()).toHaveFocus();
     expect(scrim.style.opacity).toBe("0");
     expect(dialog.style.transform).toBe("scale(0.98)");
@@ -1487,7 +1507,18 @@ describe("motion (#5709 M2)", () => {
 
   it("given reduced motion > then a fade only: the scrim fades and the dialog never scales", async () => {
     stubMedia({ reduced: true });
+    vi.mocked(surfaceMotionProps).mockClear();
     const { dialog, scrim } = await openInMotion();
+    // The scrim takes the reduced fade (duration-micro, linear), never the
+    // full 280 ms ease-enter one (mutant R5).
+    expect(vi.mocked(surfaceMotionProps).mock.calls).toContainEqual([
+      "scrim",
+      true,
+    ]);
+    expect(vi.mocked(surfaceMotionProps).mock.calls).not.toContainEqual([
+      "scrim",
+      false,
+    ]);
     expect(scrim.style.opacity).toBe("0");
     expect(dialog.style.transform).toBe("");
     await waitFor(() => expect(scrim.style.opacity).toBe("1"), {

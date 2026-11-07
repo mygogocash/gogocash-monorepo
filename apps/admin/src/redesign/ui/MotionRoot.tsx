@@ -4,6 +4,7 @@ import {
   AnimatePresence,
   LazyMotion,
   MotionConfig,
+  useIsPresent,
   useReducedMotionConfig,
   type FeatureBundle,
 } from "motion/react";
@@ -96,4 +97,16 @@ export function KitPresence({ children }: { children: ReactNode }) {
   return ready || children ? (
     <AnimatePresence propagate>{children}</AnimatePresence>
   ) : null;
+}
+
+/**
+ * Whether the kit part this is drawn in (a DetailPanel, a ConfirmDialog, a
+ * Dialog in KitPresence) is still open: false from its close while it plays
+ * its exit, true outside any part that leaves with motion. A closed part's
+ * body stays mounted for its exit (#5709 M2), so logic that took "unmounted"
+ * to mean "closed" reads this instead (review round 3 of PR #5748, M1: Held
+ * conversions' decision filed a late answer as said in a panel already shut).
+ */
+export function useKitPartOpen(): boolean {
+  return useIsPresent();
 }
