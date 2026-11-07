@@ -233,6 +233,17 @@ jobs:
             ADMIN_CHANGED=false
             APP_CHANGED=true
             BACKUP_CHANGED=false
+          else
+            # Fail closed. On a push the filter answers true or false for each
+            # service; no answer means its step did not run or an output was
+            # renamed, and reading that as "nothing redeployed" would pass this
+            # gate with nothing verified.
+            for answer in "${API_CHANGED:-}" "${ADMIN_CHANGED:-}" "${APP_CHANGED:-}" "${BACKUP_CHANGED:-}"; do
+              if [ "$answer" != "true" ] && [ "$answer" != "false" ]; then
+                echo "::error::The path filter gave no answer for this push (api='${API_CHANGED:-}', admin='${ADMIN_CHANGED:-}', app='${APP_CHANGED:-}', backup='${BACKUP_CHANGED:-}'), so nothing was verified. Check the step 'Detect services this push redeploys'."
+                exit 1
+              fi
+            done
           fi
 
           contracts=()
