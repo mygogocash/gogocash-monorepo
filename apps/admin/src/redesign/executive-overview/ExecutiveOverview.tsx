@@ -287,7 +287,6 @@ export default function ExecutiveOverview() {
           <TopBrands
             brands={loaded.brands}
             sentence={loaded.brandsSentence}
-            hasBefore={period !== "All"}
             viewAllHref={mayOpen(VIEW_ALL_HREF) ? VIEW_ALL_HREF : undefined}
           />
           <Risks risks={loaded.risks} lastUpdated={data.lastUpdated} />

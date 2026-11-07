@@ -177,6 +177,34 @@ describe("SignInForm", () => {
       "Something went wrong during sign in. Please try again.",
     );
     expect(message).toBeTruthy();
+    // Announced as it arrives (#5807 review round 1, L1).
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Something went wrong during sign in. Please try again.",
+    );
+  });
+
+  // #5807 review round 1, L3: the classic form draws the redesigned page's
+  // parts, so it reads the same (sentence-case title, 36px kit field) and
+  // its show and hide button is the kit's 32px target, not the 20px icon.
+  it("given the sign-in page > then show password is a 32px target and the form uses the redesigned page's parts", async () => {
+    render(<SignInForm />);
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Sign in" }),
+    ).toBeInTheDocument();
+    const password = screen.getByLabelText("Password");
+    expect(password).toHaveAttribute("type", "password");
+    expect(password.className).toMatch(/(^|\s)h-9(\s|$)/);
+    expect(screen.getByLabelText("Email").className).toMatch(/(^|\s)h-9(\s|$)/);
+    const eye = screen.getByRole("button", { name: "Show password" });
+    expect(eye.className).toMatch(/(^|\s)h-8(\s|$)/);
+    expect(eye.className).toMatch(/(^|\s)w-8(\s|$)/);
+
+    await userEvent.click(eye);
+    expect(password).toHaveAttribute("type", "text");
+    expect(
+      screen.getByRole("button", { name: "Hide password" }),
+    ).toBeInTheDocument();
   });
 
   it('given "Keep me logged in" is checked > then signIn receives rememberMe "true"', async () => {

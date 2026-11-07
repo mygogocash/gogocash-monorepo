@@ -10,7 +10,6 @@ import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
-  ALL_TIME,
   CARD_LABELS,
   NOT_YET,
   WAITING,
@@ -586,23 +585,15 @@ function Lines({ lines }: { lines: readonly string[] }) {
 }
 
 /**
- * The brand's change against the period before, which the server does not
- * send yet: greyed "Waiting on the server", never a 0. All has no period
- * before, so it says "All time" there, as the cards do.
- */
-function BrandChange({ hasBefore }: { hasBefore: boolean }) {
-  return hasBefore ? (
-    <span className="text-ggc-caption text-ggc-ink-faint">{WAITING}</span>
-  ) : (
-    <Note text={ALL_TIME} />
-  );
-}
-
-/**
  * Each row is its own grid, so every track is a fixed share: a content-sized
  * track would put each row's columns in a different place.
+ *
+ * Board 1A draws a Change column, but the server sends no brand change yet,
+ * so the column is left out until it does, as the cards' change lines are:
+ * no "Waiting on the server" in every row (#5705, ux-audit P3-21; #5807
+ * review round 1, F1).
  */
-const brandColumns = (hasBefore: boolean): DataTableColumn<BrandRow>[] => [
+const BRAND_COLUMNS: DataTableColumn<BrandRow>[] = [
   {
     key: "brand",
     header: "Brand",
@@ -623,12 +614,6 @@ const brandColumns = (hasBefore: boolean): DataTableColumn<BrandRow>[] => [
     cell: (row) => (
       <Lines lines={row.sales.map((line) => `${line.value} ${line.unit}`)} />
     ),
-  },
-  {
-    key: "change",
-    header: "Change",
-    width: "minmax(0, 0.8fr)",
-    cell: () => <BrandChange hasBefore={hasBefore} />,
   },
   {
     key: "share",
@@ -657,14 +642,11 @@ const brandColumns = (hasBefore: boolean): DataTableColumn<BrandRow>[] => [
 export function TopBrands({
   brands,
   sentence,
-  hasBefore,
   viewAllHref,
 }: {
   brands: readonly BrandRow[];
   /** Which brands are listed: the server picks them by conversions. */
   sentence: string;
-  /** The period has one before it (every period but All). */
-  hasBefore: boolean;
   viewAllHref?: string;
 }) {
   const title = "Top brands by sales";
@@ -699,7 +681,7 @@ export function TopBrands({
       {brands.length > 0 ? (
         <DataTable
           title={title}
-          columns={brandColumns(hasBefore)}
+          columns={BRAND_COLUMNS}
           rows={brands}
           rowKey={(row) => row.key}
           minWidth={760}
@@ -710,7 +692,8 @@ export function TopBrands({
             tieBreak: (row) => row.tieBreak,
             // The Brand cell is the title and a decorative logo.
             titleColumn: "brand",
-            // The change is not sent yet, so it waits under More details.
+            // Every other column is a fact, so nothing waits under More
+            // details.
             facts: ["sales", "share", "commission", "conversions"],
           }}
         />

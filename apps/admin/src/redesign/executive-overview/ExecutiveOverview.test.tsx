@@ -863,13 +863,9 @@ describe("ExecutiveOverview", () => {
         .getAllByRole("cell")
         .slice(1)
         .map((cell) => cell.textContent),
-    ).toEqual([
-      "806,104.00 THB",
-      "Waiting on the server",
-      "32.5% of THB sales",
-      "30,580.00 THB",
-      "412",
-    ]);
+      // No Change cell: the server sends no brand change (#5807 review round
+      // 1, F1).
+    ).toEqual(["806,104.00 THB", "32.5% of THB sales", "30,580.00 THB", "412"]);
   });
 
   it("D22 with no sale: each currency keeps its line, and the card still says No sales", async () => {
@@ -1222,9 +1218,10 @@ describe("ExecutiveOverview", () => {
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
     );
     const [, csv] = api.downloadCsv.mock.calls[0] as [string, string];
-    expect(csv.split("\r\n")).toContain(
-      "Scorecard,Members,18240,,Right now; Change · Waiting on the server",
-    );
+    // The file says what the page says: no change the server cannot give
+    // (#5807 review round 1, L5).
+    expect(csv.split("\r\n")).toContain("Scorecard,Members,18240,,Right now");
+    expect(csv).not.toContain("Change · Waiting on the server");
   });
 
   it("reads again for a new set of countries", async () => {
@@ -1376,9 +1373,12 @@ describe("ExecutiveOverview", () => {
       csv.startsWith("\uFEFFSection,Item,Value,Unit,Change or note\r\n"),
     ).toBe(true);
     expect(csv.indexOf("\uFEFF", 1)).toBe(-1);
-    expect(csv).toContain(
-      "Scorecard,Approved by partners,62.4%,,Change · Waiting on the server",
+    // No "Change · Waiting on the server": the page draws no such line, so
+    // the file has none either (#5807 review round 1, L5).
+    expect(csv.split("\r\n")).toContain(
+      "Scorecard,Approved by partners,62.4%,,",
     );
+    expect(csv).not.toContain("Change · Waiting on the server");
     expect(csv).toContain("Scorecard,Sales through GoGoCash,1520.40,USD,");
     // The file holds the scorecard, By partner and Top brands, from the
     // page's own read.
@@ -1431,16 +1431,13 @@ describe("ExecutiveOverview", () => {
     ).toBeTruthy();
   });
 
-  it("on All the brand table's Change column says All time, as the cards do: there is no period before to wait on", async () => {
-    const changes = () => {
-      const brands = screen.getByRole("region", {
-        name: "Top brands by sales",
-      });
-      return within(brands)
-        .getAllByRole("row")
-        .slice(1)
-        .map((row) => within(row).getAllByRole("cell")[2]);
-    };
+  it("the brand table draws no Change column, on a window with one before it or on All: the server sends no brand change yet (#5807 review round 1, F1)", async () => {
+    const brandsRegion = () =>
+      screen.getByRole("region", { name: "Top brands by sales" });
+    const headers = () =>
+      within(brandsRegion())
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent);
     api.getDashboardInsights.mockImplementation(
       async (query: { range?: string }) => {
         if (isMonthsRead(query.range)) return monthsAnswer();
@@ -1451,22 +1448,21 @@ describe("ExecutiveOverview", () => {
     );
     renderPage();
     await screen.findByRole("region", { name: "Top brands by sales" });
-    // A window with one before it: the brand's change waits on the server,
-    // greyed.
-    expect(changes()).toHaveLength(5);
-    for (const cell of changes()) {
-      expect(cell.textContent).toBe("Waiting on the server");
-      expect(cell.firstElementChild).toHaveClass("text-ggc-ink-faint");
-    }
+    const columns = [
+      "Brand",
+      "Sales",
+      "Share of sales",
+      "Commission",
+      "Conversions",
+    ];
+    expect(within(brandsRegion()).getAllByRole("row")).toHaveLength(6);
+    expect(headers()).toEqual(columns);
+    expect(brandsRegion().textContent).not.toContain("Waiting on the server");
     fireEvent.click(screen.getByRole("radio", { name: "All" }));
     await screen.findByText(/^All time, to /);
-    expect(changes()).toHaveLength(5);
-    for (const cell of changes()) expect(cell.textContent).toBe("All time");
-    expect(
-      within(
-        screen.getByRole("region", { name: "Top brands by sales" }),
-      ).queryByText("Waiting on the server"),
-    ).toBeNull();
+    expect(headers()).toEqual(columns);
+    expect(brandsRegion().textContent).not.toContain("Waiting on the server");
+    expect(brandsRegion().textContent).not.toContain("All time");
   });
 
   it("the brand table's columns line up: no row sizes a column by its own content", async () => {
@@ -1688,7 +1684,7 @@ describe("ExecutiveOverview below 768px (#5707 S12)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("draws Top brands as one card per brand under the section's h2, change kept under More details", async () => {
+  it("draws Top brands as one card per brand under the section's h2, every column a fact and no More details (#5807 review round 1, F1)", async () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
     const region = await screen.findByRole("region", {
@@ -1704,12 +1700,15 @@ describe("ExecutiveOverview below 768px (#5707 S12)", () => {
     expect(shopee.fact("share").textContent).toMatch(/%/);
     expect(shopee.fact("commission").textContent).toMatch(/THB/);
     expect(shopee.fact("conversions").textContent).toMatch(/^\d/);
-    // Four facts at most: the change (not sent yet) waits under More details.
+    // The server sends no brand change, so there is no column to fold away:
+    // no More details control that would open a placeholder alone.
     expect(() => shopee.fact("change")).toThrow();
-    expect(shopee.card.textContent).toContain("Waiting on the server");
+    expect(shopee.card.textContent).not.toContain("Waiting on the server");
+    expect(shopee.card.textContent).not.toContain("More details");
+    expect(moreDetailsColumns(shopee.card)).toEqual([]);
   });
 
-  it("tells two offers with one shop name apart, and keeps only Change under More details (review round 1, L1 and L3)", async () => {
+  it("tells two offers with one shop name apart, with nothing under More details (review round 1, L1 and L3; #5807 review round 1, F1)", async () => {
     stubViewportWidth(PHONE_WIDTH);
     const base = executiveAnswer();
     const [shopee] = base.topOffers;
@@ -1735,9 +1734,9 @@ describe("ExecutiveOverview below 768px (#5707 S12)", () => {
       "Brand Shopee TH, involve offer 9",
     ]);
     // The Brand column holds only the name (and its logo), so the card leaves
-    // it off: More details holds the change alone.
+    // it off, and every other column is a fact: nothing is folded away.
     for (const card of cards) {
-      expect(moreDetailsColumns(card)).toEqual(["change"]);
+      expect(moreDetailsColumns(card)).toEqual([]);
     }
   });
 

@@ -306,31 +306,6 @@
       "token": "dark:border-gray-700"
     },
     {
-      "file": "src/components/auth/AcceptInviteForm.tsx",
-      "rule": "off-role-fill",
-      "token": "bg-blue-600"
-    },
-    {
-      "file": "src/components/auth/AcceptInviteForm.tsx",
-      "rule": "off-role-fill",
-      "token": "bg-blue-600"
-    },
-    {
-      "file": "src/components/auth/ForgotPasswordForm.tsx",
-      "rule": "off-role-fill",
-      "token": "bg-blue-600"
-    },
-    {
-      "file": "src/components/auth/ResetPasswordForm.tsx",
-      "rule": "off-role-fill",
-      "token": "bg-blue-600"
-    },
-    {
-      "file": "src/components/auth/ResetPasswordForm.tsx",
-      "rule": "off-role-fill",
-      "token": "bg-blue-600"
-    },
-    {
       "file": "src/components/brand/BrandFirstCreateForm.tsx",
       "rule": "off-system-surface",
       "token": "dark:border-gray-700"
