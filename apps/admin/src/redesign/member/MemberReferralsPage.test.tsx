@@ -16,11 +16,18 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { formatDateTimeParts } from "../format";
+
 import MemberReferralsPage from "./MemberReferralsPage";
 import { memberLinks } from "./memberLinks";
 
 import { GENERIC_ERROR_MESSAGE } from "@/lib/getApiErrorMessage";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCard";
 import type { ReferralReceipt } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({
@@ -1130,4 +1137,155 @@ describe("MemberReferralsPage: the receipt's own errors are in the server's word
       expect(h.getReferralReceipt).toHaveBeenCalledTimes(2);
     },
   );
+});
+
+describe("MemberReferralsPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** "Repair <change>, <date> <time>" in the viewer's zone, as the kit shows it. */
+  const repairTitle = (change: string, at: string) => {
+    const when = formatDateTimeParts(at);
+    return `Repair ${change}, ${when.date} ${when.time}`;
+  };
+
+  const LIVE_REPAIR = {
+    id: "r1",
+    seq: 1,
+    action: "set",
+    friend_id: "u1",
+    from_inviter: null,
+    to_inviter: "66e9a0b1c2d3e4f5a6b7c8d9",
+    to_inviter_name: "Suda Rattana",
+    actor_label: "nok.s",
+    reason: "Ticket 4410 · wrong code given by support",
+    occurred_at: "2026-09-20T09:40:00.000Z",
+    reverts: null,
+    hash_ok: true,
+    undone: false,
+  };
+
+  it("friends > a card per friend; View in its action group opens the receipt, as on the table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Invited friends" });
+    expect(screen.queryByRole("table", { name: "Invited friends" })).toBeNull();
+    const card = stackedCard(list, "Friend Nicha Wongsa");
+    expect(card.fact("conversions").textContent).toContain("of 5");
+    fireEvent.click(
+      within(card.actions()).getByRole("button", { name: "View" }),
+    );
+    expect(h.getReferralReceipt).toHaveBeenCalledWith(
+      "670a8b13c2d94e5f6a7b8c90",
+    );
+  });
+
+  it("repair history > a card headed by the change and when, with Undone in its head and no Undo", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Repair history" });
+    expect(screen.queryByRole("table", { name: "Repair history" })).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    const card = stackedCard(
+      list,
+      repairTitle(
+        "Nobody → 66e9a0b1c2d3e4f5a6b7c8d9",
+        "2026-09-20T09:40:00.000Z",
+      ),
+    );
+    expect(card.status().textContent).toContain("Undone");
+    expect(within(list).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("repair history > Undo sits in the card's action group; its reason field takes focus, and Cancel puts focus back on Undo", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    h.getAttributionRepairs.mockResolvedValue([LIVE_REPAIR]);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Repair history" });
+    const card = stackedCard(
+      list,
+      repairTitle("Nobody → Suda Rattana", LIVE_REPAIR.occurred_at),
+    );
+    expect(card.status().textContent).toContain("In place");
+    const undo = within(card.actions()).getByRole("button", { name: "Undo" });
+    undo.focus();
+    fireEvent.click(undo);
+    expect(document.activeElement).toBe(
+      screen.getByLabelText("Undo reason (required)"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Undo reason (required)")).toBeNull();
+    expect(document.activeElement).toBe(undo);
+  });
+
+  it("repair history > once an undo lands, focus is on the history's heading, never the page", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    h.getAttributionRepairs.mockResolvedValue([LIVE_REPAIR]);
+    h.undoAttributionRepair.mockResolvedValue({ status: "undone" });
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Repair history" });
+    fireEvent.click(
+      within(
+        stackedCard(
+          list,
+          repairTitle("Nobody → Suda Rattana", LIVE_REPAIR.occurred_at),
+        ).actions(),
+      ).getByRole("button", { name: "Undo" }),
+    );
+    fireEvent.change(screen.getByLabelText("Undo reason (required)"), {
+      target: { value: "Code belonged to another member" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Undo repair" }));
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Undo reason (required)")).toBeNull(),
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Repair history" }),
+    );
+  });
+
+  it("the receipt > a card per conversion, an h4 under the receipt's h3, with its state in the head and a copy button", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    const user = userEvent.setup();
+    renderPage();
+    const friends = await screen.findByRole("list", {
+      name: "Invited friends",
+    });
+    await user.click(
+      within(stackedCard(friends, "Friend Nicha Wongsa").actions()).getByRole(
+        "button",
+        { name: "View" },
+      ),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await receiptShown(dialog);
+    const list = within(dialog).getByRole("list", {
+      name: "Conversions behind this referral",
+    });
+    expect(
+      within(dialog).queryByRole("table", {
+        name: "Conversions behind this referral",
+      }),
+    ).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    for (const id of ["4419023", "4417292"]) {
+      const card = stackedCard(list, `Conversion ${id}`);
+      expect(card.heading.tagName).toBe("H4");
+      expect(card.status().textContent).toContain("Paid");
+    }
+    expect(
+      within(list).getAllByRole("button", { name: "Copy conversion ID" }),
+    ).toHaveLength(2);
+  });
+
+  it("keeps the friends table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Invited friends" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Invited friends" })).toBeNull();
+  });
 });

@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Test a stacked card's parts by where they sit, not by their text
+- Lesson: In a page test below 768px, read each card part through `stackedCard()` (`redesign/testing/stackedCard.ts`): the whole heading, `status()` in the head, `actions()` in the "Actions for" group and `fact()` on the face. Never `card.textContent` or `getByText`.
+- Why: Under happy-dom a closed `<details>` hides nothing, so a pill or a button moved under More details still matches text and `fireEvent.click`; 17 of 17 page-config mutants on PR #5758 stayed green that way.
+- Source: card #5707 (S12 Members, PR #5758 review round 1 M1)
+
 ### 2026-11-07 — happy-dom finds what a closed `<details>` holds: pin a stacked card's parts by place
 - Lesson: In a page test, `getByRole` and `getByText` still find a button or a pill folded under a card's closed "More details", so `within(card).getByRole("button", …)` passes whether the action is on the card or folded. Pin each card's status, facts, folded parts and action with `expectCardParts` (`redesign/testing/stackedCards.ts`), and keep card names unique (`expectCards` fails on a repeat).
 - Why: 21 of 23 card-part mutants (status pill or primary action folded, a fact swapped, `stacked` removed) survived the page tests of the first Brands and partners S12 PR.
@@ -108,6 +113,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Put a suppression comment on or directly above the line it covers, never after it; when you add lines above a raw-hex constant, run `npm run lint:ci` before pushing.
 - Why: `PANEL_TEXTAREA`'s `#757575` passed only because the `#F3C2AE` comment above `PANEL_RETURNED` sat within five lines; one added comment line pushed it out and `lint:design-set` failed.
 - Source: card #5705 (S2)
+
+### 2026-11-07 — A gate must not accept the comment another gate demands on every hit
+- Lesson: When a new lint rule takes a reason comment, accept only its own marker (`dark-ok:` for `check-dark-pairs`), never one that another gate already requires on the same code (`design-ok:`, which the token ratchet asks for on every new raw hex), and make the reason name the value it excuses. Prove it by replaying the gate on the code as it was before the bug was fixed (`git archive <sha>^ <dir>`), reason comments included.
+- Why: The first redesign raw-colour rule took `design-ok:`, so it passed 18 of the 22 raw colours it was built to catch, the 1.7:1 Member hub tile included; its planted fixture had dropped the comment the real tile carried, so the test stayed green.
+- Source: card #5705 (PR #5753 review round 1, M1)
+
+### 2026-11-07 — A reason comment speaks only in its own words: read it from the marker to the end of its comment
+- Lesson: When a gate asks a reason comment to name the value it excuses, read the value only from that comment (after the marker, to the end of the block or `//` run, stopping at any other `*-ok:` marker), never from every comment between the marker and the code, and compare whole values (`#fff` written out is `#ffffff`, not a prefix of `#fff8e1`). Pin it with a fixture that adds a new value under an existing reason with its own `design-ok:` comment naming it.
+- Why: Round 1's dark gate joined every comment from a `dark-ok:` line down to the class, so a new swatch's `design-ok: #EAF0FB` comment, written under the existing `MemberTimeline` reason, excused the 1.7:1 tile; and a substring match let a reason for `#FFF8E1` excuse `text-[#fff]`.
+- Source: card #5705 (PR #5753 review round 2, M1 and L1)
 
 ### 2026-11-07 — Clearing and setting the same error in one press is no change: flush the clear
 - Lesson: When a check run at the press (not a server answer) can find the same problem twice, `setError(null)` then `setError(words)` in one handler batch into no change, so the alert stays the same node and is not read out again. Draw the clear first with `flushSync(() => setError(null))` from `react-dom`, then set the words, and pin it with "the second alert is a new node".
@@ -240,6 +255,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #938; see [mock-mode](../../knowledge/admin/mock-mode.md)
 
 ## api
+
+### 2026-11-07 — Keep a code or link valid when its email may have been delivered
+- Lesson: After a failed send, give up the emailed code or token only when `emailMayHaveBeenDelivered(error)` is false; otherwise keep it, answer `emailUnconfirmedError(...)`, and pin it with `emailServiceWithFakeResend('accepts-then-times-out')` from `src/email/testing/fake-resend.ts`.
+- Why: A send cut off at its time limit (or a 5xx, or a 200 without an id) is often delivered, and deleting the code left the member or admin holding one that no longer worked.
+- Source: #5722 (slice 1.3b, #5747 review L3)
 
 ### 2026-11-07 — Derive a provider idempotency key from the ledger key and the payload, and retry on the SDK's error result
 - Lesson: When a ledger `idempotency_key` backs a provider's `Idempotency-Key` (Resend), send a hash of that key together with the whole request (a random seed when there is no ledger row), not the key itself; and decide retries from the SDK's error result, since the Resend SDK never throws on a network failure: it returns `error: { statusCode: null, name: 'application_error' }`.
@@ -633,6 +653,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — Jest stalls at 0% CPU when watchman is overloaded; pass `--no-watchman`
+- Lesson: On a busy machine, run targeted API specs as `npm test -- --no-watchman <specs>`; with fake timers, keep `nextTick` and `queueMicrotask` real (`doNotFake`) when a loop steps the clock with `advanceTimersToNextTimerAsync`.
+- Why: A 6-spec run sat for 7 minutes waiting on watchman and took 9 s without it; a faked `queueMicrotask` job counts in `getTimerCount()` but is never run while no timer is due, so the stepping loop spun until the 5 s test timeout.
+- Source: #5722 (slice 1.3b)
+
+### 2026-11-07 — A spy on `Storage.prototype` does nothing under happy-dom
+- Lesson: To test code with browser storage blocked under happy-dom, replace the global with `Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new DOMException("…", "SecurityError"); } })` (or a `value` whose methods throw) and put the saved descriptor back in `afterEach`; never `vi.spyOn(Storage.prototype, "getItem")`.
+- Why: happy-dom's `localStorage` is a Proxy that binds each method onto the instance, so the prototype spy never runs and the "storage throws" test passed with the unguarded read still in place. Chrome also throws on reading `localStorage` itself, which a method spy cannot reproduce.
+- Source: card #5705 (S5)
 
 ### 2026-11-07 — Query by role one role string at a time in happy-dom
 - Lesson: Give Testing Library's `queryAllByRole` a role string, never a function (`(role) => set.has(role)`); loop over the roles you need. Pin any "finds nothing" accessibility check with a planted breach it must find.

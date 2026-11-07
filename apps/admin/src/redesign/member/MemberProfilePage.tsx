@@ -321,6 +321,10 @@ function MyCashbackBlocks({
             rows={block.balances}
             rowKey={(row) => row.id}
             minWidth={560}
+            stacked={{
+              title: (row) => `Balance ${row.currency} ${row.country}`,
+              facts: ["amount", "currency", "country", "updated"],
+            }}
           />
         )}
       </DrillBlock>

@@ -8,6 +8,7 @@ import type { PayoutKind } from "./withdrawModel";
  * ink, PromptPay in info blue, crypto in the brand green.
  */
 // design-ok: #00AA80 is the board's crypto swatch; no token carries it.
+// dark-ok: #00AA80 reads 5.6:1 on the dark surface, above the 3:1 a swatch needs.
 const METHOD_FILL: Record<PayoutKind, string> = {
   bank: "bg-ggc-ink",
   promptpay: "bg-ggc-info",

@@ -62,6 +62,10 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { EmailService } from '../email/email.service';
+import {
+  emailMayHaveBeenDelivered,
+  emailUnconfirmedError,
+} from '../email/email-delivery-error';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
 import { NotificationService } from 'src/notification/notification.service';
@@ -1147,7 +1151,22 @@ export class AuthController {
   async requestOtp(@Body(otpBodyValidation) body: RequestOtpDto) {
     // Generate and send OTP via email
     const otp = await this.otpService.createOtp(body.email);
-    await this.emailService.sendOtp(body.email, otp, EMAIL_OTP_TTL_MINUTES);
+    try {
+      await this.emailService.sendOtp(body.email, otp, EMAIL_OTP_TTL_MINUTES);
+    } catch (error) {
+      // #5722 slice 1.3b: the code stays either way (nothing here deletes
+      // it). When the email may have been delivered, the member is told to
+      // look in the inbox first: asking again replaces the code they hold.
+      if (emailMayHaveBeenDelivered(error)) {
+        throw emailUnconfirmedError({
+          carried: 'code',
+          check: 'Check your inbox',
+          validFor: `${EMAIL_OTP_TTL_MINUTES} minutes`,
+          retry: 'try again',
+        });
+      }
+      throw error;
+    }
 
     // SECURITY: Don't leak whether email exists in database
     return {

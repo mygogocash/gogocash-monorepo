@@ -284,7 +284,12 @@ export default function RolesPage() {
       width: "minmax(220px, 2fr)",
       cell: (role) => (
         <div className="flex min-w-0 flex-col items-start gap-0.5">
-          <Button variant="textStrong" onClick={() => openView(role.id)}>
+          {/* control-ok: the card's way into the role is 44px on a phone (#5707 S12). */}
+          <Button
+            variant="textStrong"
+            className="max-md:min-h-11"
+            onClick={() => openView(role.id)}
+          >
             {role.label}
           </Button>
           {role.description ? (
@@ -385,6 +390,13 @@ export default function RolesPage() {
         selectedKey={viewId}
         density="list"
         minWidth={720}
+        stacked={{
+          title: (role) => `Role ${role.label}`,
+          // The page has no h2: the cards sit straight under its h1.
+          headingLevel: 2,
+          facts: ["role", "actions", "admins"],
+          action: "kind",
+        }}
       />
     );
   }
