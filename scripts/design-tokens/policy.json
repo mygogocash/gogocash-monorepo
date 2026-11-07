@@ -1,5 +1,9 @@
 {
-  "version": 2,
+  "version": 4,
+  "ceilings": {
+    "admin": 150,
+    "app": 5323
+  },
   "tokenFiles": [
     "apps/app/src/theme/tokens.ts",
     "apps/app/src/theme/colorPalettes.ts",
@@ -132,8 +136,9 @@
     },
     {
       "id": "admin-chart-colours-until-3356",
-      "reason": "ApexCharts and Recharts take literal colours in their options. Temporary: #3356 keeps one chart library and maps it to the ggc chart tokens, then this rule is deleted.",
+      "reason": "ApexCharts and Recharts take literal colours in their options. Plain values only: the same colours written in Tailwind classes (the summary cards beside the charts) still count. Temporary: #3356 keeps one chart library and maps it to the ggc chart tokens, then this rule is deleted.",
       "categories": ["color"],
+      "classNames": false,
       "paths": [
         "apps/admin/src/components/ecommerce/StatisticsChart.tsx",
         "apps/admin/src/components/executive/ExecutiveBarChart.tsx",
@@ -163,8 +168,9 @@
     },
     {
       "id": "admin-chart-text-sizes-until-3356",
-      "reason": "Axis and label sizes in the same chart options. Temporary, as above.",
+      "reason": "Axis and label sizes in the same chart options, plain values only. Temporary, as above.",
       "categories": ["fontSize"],
+      "classNames": false,
       "paths": [
         "apps/admin/src/components/ecommerce/StatisticsChart.tsx",
         "apps/admin/src/components/executive/ExecutiveBarChart.tsx",
@@ -175,8 +181,9 @@
     },
     {
       "id": "admin-chart-radius-until-3356",
-      "reason": "Bar and tooltip corners in the same chart options. Temporary, as above.",
+      "reason": "Bar and tooltip corners in the same chart options, plain values only. Temporary, as above.",
       "categories": ["radius"],
+      "classNames": false,
       "paths": [
         "apps/admin/src/components/ecommerce/StatisticsChart.tsx",
         "apps/admin/src/components/executive/ExecutiveBarChart.tsx",

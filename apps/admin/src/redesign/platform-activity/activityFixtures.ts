@@ -74,6 +74,26 @@ export const FIXTURE_READ: AdminV2ActivityEvent = {
   changes: [],
 };
 
+/**
+ * #5706 S17: the same kind of read, made by the admin's in-page browser agent
+ * (its WebMCP `search_users` tool), as the API stores it: `via: "webmcp"`.
+ */
+export const FIXTURE_AGENT_READ: AdminV2ActivityEvent = {
+  _id: "act_read_agent",
+  occurred_at: DAY_B,
+  actor_type: "admin",
+  actor_id: "a1",
+  actor_label: "admin@gogocash.co",
+  action: "user.list_viewed",
+  entity_type: "user",
+  summary: "Viewed customer list",
+  metadata: { result_count: 3, query_kind: "text", query_len: 6 },
+  access_kind: "read",
+  via: "webmcp",
+  expire_at: "2027-10-27T09:30:00.000Z",
+  changes: [],
+};
+
 export const FIXTURE_TOP_BRANDS: AdminV2ActivityEvent = {
   _id: "act_top_brands",
   occurred_at: DAY_A,

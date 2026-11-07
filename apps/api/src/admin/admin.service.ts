@@ -264,6 +264,12 @@ import {
 } from 'src/common/mongo-query';
 import { resolveAdminOfferLinkFields } from './admin-offer-link-fields';
 import {
+  heldMemberId,
+  heldShopTarget,
+  logErrorText,
+  readHeldShop,
+} from './money-operations/held-click-proof-shop';
+import {
   presentAdminGeo,
   requireInviteAdminGeoScope,
   resolveAccessFromUser,
@@ -6849,6 +6855,14 @@ export class AdminService {
    * lifecycle transaction, so a release that cannot be attributed to a named
    * reviewer does not commit at all. Money moving on operator judgement
    * without a name attached is the failure this prevents.
+   *
+   * CLICK PROOF (#5185, founder decision 7 Nov 2026). Before it releases, it
+   * reads the row's click-proof shop the way the held preview does
+   * (`clickProofReadable`). When that read fails for a row that names a
+   * member, it refuses as `click_proof_unread`, writes the refusal to
+   * Platform activity and releases nothing. The held decide, whose preview
+   * already read the proof (and refuses on its own when it could not), says
+   * so with `clickProofReadByPreview` and is not read twice.
    */
   async releaseQuarantinedConversion(
     input: { conversion_id: string; note?: string },
@@ -6860,6 +6874,7 @@ export class AdminService {
      * release itself is unchanged.
      */
     auditExtra?: Record<string, unknown>,
+    options: { clickProofReadByPreview?: boolean } = {},
   ) {
     requireAdminGeoAccess(access);
     const conversionId = String(input.conversion_id ?? '').trim();
@@ -6905,6 +6920,9 @@ export class AdminService {
         note,
         afterApplyInTransaction: (session) =>
           this.adminActivity.appendRequired(activity, session),
+        ...(options.clickProofReadByPreview === true
+          ? {}
+          : { clickProofReadable: (row) => this.clickProofReadable(row) }),
       },
     );
 
@@ -6924,6 +6942,26 @@ export class AdminService {
     if (result.reason === 'not_found') {
       throw new NotFoundException('That conversion does not exist.');
     }
+    // #5185: the refusal is in Platform activity, as the held decide's is
+    // (`conversion.quarantine_release_refused`). Nothing else was written.
+    if (result.reason === 'click_proof_unread') {
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'conversion.quarantine_release_refused',
+        entity_type: 'conversion',
+        entity_id: conversionId,
+        summary: `Release refused for held conversion ${conversionId}: click_proof_unread`,
+        metadata: {
+          ...(auditExtra ?? {}),
+          conversion_id: conversionId,
+          flag_reason: heldFor,
+          refusal: 'click_proof_unread',
+          ...(note ? { note } : {}),
+        },
+      });
+    }
     return {
       released: false,
       reason: result.reason,
@@ -6931,6 +6969,31 @@ export class AdminService {
         ? { original_status: result.restored_status }
         : {}),
     };
+  }
+
+  /**
+   * #5185 (founder decision, 7 Nov 2026): whether the click proof of the row
+   * about to be released can be read, read as the held preview reads it: the
+   * member the row names (`heldMemberId`) and its shop (`heldShopTarget`,
+   * `readHeldShop`). A row that names no member, or no offer, has no proof
+   * to read. A failed read logs the preview's line, by conversion id only
+   * (the member stays out of the log).
+   */
+  private async clickProofReadable(
+    row: Record<string, unknown>,
+  ): Promise<boolean> {
+    const memberId = heldMemberId(row);
+    const target = memberId === null ? null : heldShopTarget(row, memberId);
+    if (target === null) return true;
+    try {
+      await readHeldShop(this.conversionIngest, target);
+      return true;
+    } catch (error) {
+      this.logger.warn(
+        `held_click_proof_read_failed conversion_id=${String(row.conversion_id ?? '')} rows=1 error=${logErrorText(error)}`,
+      );
+      return false;
+    }
   }
 
   /**

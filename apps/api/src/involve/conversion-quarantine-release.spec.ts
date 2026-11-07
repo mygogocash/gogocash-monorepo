@@ -518,6 +518,101 @@ describe('releaseQuarantinedAttribution', () => {
     );
   });
 
+  /*
+   * #5185 (founder decision, 7 Nov 2026): the conversion table's reviewed
+   * release waits until the click proof can be read. The caller reads it
+   * (`clickProofReadable`); this path asks after every refusal of its own and
+   * before the write.
+   */
+  describe('click proof (#5185)', () => {
+    it('refuses as click_proof_unread when the caller could not read the click proof: no lifecycle write and nothing recorded on the row', async () => {
+      const { service, conversionModel, lifecycle } = build(QUARANTINED_ROW);
+      const clickProofReadable = jest.fn().mockResolvedValue(false);
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', {
+          reviewedBy: 'ops',
+          clickProofReadable,
+        }),
+      ).resolves.toEqual({ released: false, reason: 'click_proof_unread' });
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+      // Not stamped as a refusal: a re-read that works releases it.
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('asks about the row it is about to release, and releases when the proof was read', async () => {
+      const { service, lifecycle } = build(QUARANTINED_ROW);
+      const clickProofReadable = jest.fn().mockResolvedValue(true);
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', {
+          reviewedBy: 'ops',
+          clickProofReadable,
+        }),
+      ).resolves.toMatchObject({ released: true, restored_status: 'pending' });
+      expect(clickProofReadable).toHaveBeenCalledTimes(1);
+      expect(clickProofReadable).toHaveBeenCalledWith(QUARANTINED_ROW);
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [
+        'already_released',
+        {
+          ...QUARANTINED_ROW,
+          conversion_status: 'pending',
+          hold_release: {
+            at: new Date('2026-08-17T00:00:00.000Z'),
+            by: 'ops',
+            reason: 'unmatched_attribution',
+          },
+        },
+      ],
+      [
+        'not_quarantined',
+        { ...QUARANTINED_ROW, conversion_status: 'approved' },
+      ],
+      ['fx_pending', { ...QUARANTINED_ROW, ingest_fx_pending: true }],
+      [
+        'wrong_flag_reason',
+        { ...QUARANTINED_ROW, flag_reason: 'amount_out_of_range' },
+      ],
+      ['original_status_missing', { ...QUARANTINED_ROW, raw: {} }],
+      [
+        'original_status_not_releasable',
+        { ...QUARANTINED_ROW, raw: { original_conversion_status: 'rejected' } },
+      ],
+      [
+        'integrity_hold',
+        { ...QUARANTINED_ROW, offer_name: 'referral_bonus_conversion' },
+      ],
+    ])(
+      'a refusal of the row itself answers first (%s), and the click proof is not asked about',
+      async (reason, row) => {
+        const { service, lifecycle } = build(row);
+        const clickProofReadable = jest.fn().mockResolvedValue(false);
+
+        await expect(
+          service.releaseQuarantinedAttribution('4242', {
+            reviewedBy: 'ops',
+            clickProofReadable,
+          }),
+        ).resolves.toMatchObject({ released: false, reason });
+        expect(clickProofReadable).not.toHaveBeenCalled();
+        expect(lifecycle.ingest).not.toHaveBeenCalled();
+      },
+    );
+
+    it('without a click-proof check (the held decide, whose preview read it) the release is unchanged', async () => {
+      const { service, lifecycle } = build(QUARANTINED_ROW);
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+      ).resolves.toMatchObject({ released: true });
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('approval time (#3107 D3)', () => {
     const RELEASE_AT = new Date('2026-11-12T03:00:00.000Z');
     const EARLIER = new Date('2026-09-01T00:00:00.000Z');

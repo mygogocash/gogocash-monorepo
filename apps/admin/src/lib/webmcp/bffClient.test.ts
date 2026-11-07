@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { AdminMcpApiError } from "@gogocash/admin-mcp/browser";
+import { ADMIN_AGENT_HEADER } from "@gogocash/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { createBffAdminMcpClient } from "./bffClient";
@@ -62,6 +63,31 @@ describe("createBffAdminMcpClient", () => {
       await expect(client.request(path)).rejects.toThrow(/path/);
     }
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  // #5706 S17: the API writes `via: webmcp` on the read entry from this
+  // header, and Platform activity shows "via browser agent".
+  it("names itself as the browser agent on every request, whatever the caller sent", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({}));
+    const client = createBffAdminMcpClient({
+      baseUrl: "/api/backend",
+      fetchImpl,
+    });
+
+    await client.request("/admin/profile");
+    await client.request("/admin/withdraw-all?page=1", {
+      headers: { [ADMIN_AGENT_HEADER]: "page" },
+    });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    for (const call of fetchImpl.mock.calls as unknown as [
+      string,
+      RequestInit,
+    ][]) {
+      expect(new Headers(call[1].headers).get(ADMIN_AGENT_HEADER)).toBe(
+        "webmcp",
+      );
+    }
   });
 
   it("passes the caller's abort signal to fetch", async () => {
