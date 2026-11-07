@@ -69,6 +69,7 @@ vi.mock("@/lib/adminResponsive", () => ({
 }));
 
 import AdminFrame from "../frame/AdminFrame";
+import { FRAME_ICON_PATHS } from "../frame/frameIcons";
 import NotFoundPage from "./NotFoundPage";
 
 /** An address no route answers, under a menu item's path. */
@@ -94,6 +95,20 @@ describe("2A · Page not found (page 82, #4334)", () => {
     expect(
       screen.getByRole("link", { name: "Back to dashboard" }),
     ).toHaveAttribute("href", "/dashboard");
+  });
+
+  it("given the page > then its tile draws the magnifier, the picture board 2A draws (#5739 I2)", () => {
+    render(<NotFoundPage />);
+    const heading = screen.getByRole("heading", {
+      level: 1,
+      name: "Page not found",
+    });
+    const tile = heading.parentElement?.querySelector(
+      'span[aria-hidden="true"]',
+    );
+    const paths = tile?.querySelectorAll("svg path") ?? [];
+    expect(paths).toHaveLength(1);
+    expect(paths[0].getAttribute("d")).toBe(FRAME_ICON_PATHS.search);
   });
 
   it("given the template's words > then none of them are left", () => {
