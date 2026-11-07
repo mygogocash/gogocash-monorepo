@@ -150,7 +150,7 @@ export default function PartnerAppPage({ partnerKey }: { partnerKey: string }) {
       </div>
       <PageHeader
         title={partner.display_name}
-        icon="key"
+        icon="link"
         pills={
           status.status ? (
             <StatusPill status={status.status} />

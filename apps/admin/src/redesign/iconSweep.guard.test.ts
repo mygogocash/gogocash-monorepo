@@ -1,0 +1,406 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+
+import { parse } from "@typescript-eslint/parser";
+import { describe, expect, it } from "vitest";
+
+import { FRAME_ICON_PATHS } from "./frame/frameIcons";
+import { FRAME_SECTIONS } from "./frame/frameNav";
+
+/**
+ * #5739 I1: a sweep of every redesign source file for the icon rules a render
+ * test cannot see page by page.
+ *
+ * - An icon-only button or link (its only children are icons) has an
+ *   accessible name. Decorative icons are `aria-hidden` (FrameIcon and
+ *   DashboardIcon always are; frameIcons.test.tsx pins it), so the name must
+ *   come from the control.
+ * - Icons come from FrameIcon or DashboardIcon, one 24px viewBox and
+ *   `currentColor`. A raw `<svg>` is a chart, in the few files listed, and is
+ *   either hidden or a named image.
+ * - A page header shows the icon its own approved board draws in the header
+ *   tile; a page with no board of its own shows its menu line's icon (canvas
+ *   tab 9), so the menu and the page it opens show one picture.
+ * - The More actions button draws the dots, as the Button card says.
+ * - Every admin name in docs/design/icon-names.md is a real icon name.
+ */
+const REDESIGN = resolve(process.cwd(), "src/redesign");
+const ICON_NAMES_DOC = resolve(
+  process.cwd(),
+  "../../docs/design/icon-names.md",
+);
+
+/** The files that may draw a raw `<svg>`: the two icon sets and the charts. */
+const RAW_SVG_FILES = new Set([
+  "frame/frameIcons.tsx",
+  "dashboard/dashboardIcons.tsx",
+  "dashboard/ConversionsChart.tsx",
+  "executive-overview/ExecutiveSections.tsx",
+  "member/MemberScoring.tsx",
+]);
+
+/**
+ * Headers an approved board in docs/design/admin-redesign/canvas/project draws,
+ * by H1: the board's header icon wins over the menu line.
+ */
+const BOARD_HEADER_ICONS: Readonly<Record<string, string>> = {
+  // Missing.dc.html (tab 5): the magnifier with a minus on a warning tile.
+  "Missing conversions": "searchMinus",
+  // Fee.dc.html (tab 8): the receipt; the menu line draws a tag.
+  "Fee structure": "receipt",
+  // Rewards.dc.html (tab 4): the gift on a plus tile; the menu line ("Give
+  // rewards") draws coins.
+  "Rewards and compensation": "gift",
+  // Dashboard.dc.html (tab 7): the bar chart.
+  "Platform dashboard": "chart",
+  // Brands.dc.html (tab 6): the shop front, and the plus on Create brand.
+  Brands: "store",
+  "Create brand": "plus",
+};
+
+/** H1s that name their menu line in other words. */
+const MENU_LINE_FOR_TITLE: Readonly<Record<string, string>> = {
+  "Store orders": "Orders",
+};
+
+type Node = {
+  type: string;
+  [key: string]: unknown;
+};
+type Attr = { name: string; value: Node | null };
+type Found = { file: string; line: number; text: string };
+
+function sourceFiles(dir = REDESIGN): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(path);
+    return entry.name.endsWith(".tsx") && !entry.name.endsWith(".test.tsx")
+      ? [path]
+      : [];
+  });
+}
+
+function walk(node: unknown, visit: (n: Node) => void) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const child of node) walk(child, visit);
+    return;
+  }
+  const n = node as Node;
+  if (typeof n.type === "string") visit(n);
+  for (const [key, value] of Object.entries(n)) {
+    if (key === "parent" || key === "loc" || key === "range") continue;
+    walk(value, visit);
+  }
+}
+
+function jsxName(node: Node | undefined): string {
+  if (!node) return "";
+  if (node.type === "JSXIdentifier") return node.name as string;
+  if (node.type === "JSXMemberExpression") {
+    return `${jsxName(node.object as Node)}.${jsxName(node.property as Node)}`;
+  }
+  return "";
+}
+
+/** An element's tag: `button`, `FrameIcon`, `Icons.Close`. */
+function tagOf(element: Node): string {
+  return jsxName((element.openingElement as Node).name as Node);
+}
+
+function attributes(element: Node): { attrs: Attr[]; spread: boolean } {
+  const opening = element.openingElement as Node;
+  const list = (opening.attributes as Node[]) ?? [];
+  return {
+    attrs: list
+      .filter((a) => a.type === "JSXAttribute")
+      .map((a) => ({
+        name: jsxName(a.name as Node),
+        value: (a.value as Node | null) ?? null,
+      })),
+    spread: list.some((a) => a.type === "JSXSpreadAttribute"),
+  };
+}
+
+/** A string an attribute holds: `"x"`, `{"x"}` or `{X}` with `const X = "x"`. */
+function stringValue(
+  value: Node | null,
+  constants: ReadonlyMap<string, string>,
+): string | null {
+  if (!value) return null;
+  if (value.type === "Literal" && typeof value.value === "string") {
+    return value.value;
+  }
+  if (value.type === "JSXExpressionContainer") {
+    const inner = value.expression as Node;
+    if (inner.type === "Literal" && typeof inner.value === "string") {
+      return inner.value;
+    }
+    if (inner.type === "Identifier") {
+      return constants.get(inner.name as string) ?? null;
+    }
+    if (inner.type === "TemplateLiteral") {
+      const quasis = inner.quasis as Node[];
+      return ((quasis[0]?.value as { cooked: string })?.cooked ?? "") + "…";
+    }
+  }
+  return null;
+}
+
+/** String constants a file declares, or imports from a sibling module. */
+function fileConstants(ast: Node, file: string): Map<string, string> {
+  const constants = new Map<string, string>();
+  walk(ast, (n) => {
+    if (n.type !== "VariableDeclarator") return;
+    const id = n.id as Node;
+    const init = n.init as Node | null;
+    if (id.type === "Identifier" && init?.type === "Literal") {
+      if (typeof init.value === "string") {
+        constants.set(id.name as string, init.value);
+      }
+    }
+  });
+  for (const statement of (ast.body as Node[]) ?? []) {
+    if (statement.type !== "ImportDeclaration") continue;
+    const from = (statement.source as Node).value as string;
+    if (!from.startsWith(".")) continue;
+    const base = resolve(dirname(file), from);
+    const target = [`${base}.ts`, `${base}.tsx`].find((p) => existsSync(p));
+    if (!target) continue;
+    const text = readFileSync(target, "utf8");
+    for (const spec of (statement.specifiers as Node[]) ?? []) {
+      if (spec.type !== "ImportSpecifier") continue;
+      const imported = (spec.imported as Node).name as string;
+      const found = new RegExp(
+        `export const ${imported}\\s*=\\s*"([^"]+)"`,
+      ).exec(text);
+      if (found) constants.set((spec.local as Node).name as string, found[1]);
+    }
+  }
+  return constants;
+}
+
+const ICON_ELEMENT = /(^|\.)(FrameIcon|DashboardIcon|svg|\w+Icon)$/;
+
+/** True when a JSX child is an icon, or a condition that picks between icons. */
+function isIconChild(child: Node): boolean {
+  if (child.type === "JSXElement") {
+    return ICON_ELEMENT.test(tagOf(child));
+  }
+  if (child.type === "JSXExpressionContainer") {
+    const inner = child.expression as Node;
+    if (inner.type === "ConditionalExpression") {
+      return [inner.consequent, inner.alternate].every((b) =>
+        isIconChild({ type: "JSXExpressionContainer", expression: b }),
+      );
+    }
+    if (inner.type === "LogicalExpression") {
+      return isIconChild({
+        type: "JSXExpressionContainer",
+        expression: inner.right,
+      });
+    }
+    if (inner.type === "JSXElement") return isIconChild(inner);
+  }
+  return false;
+}
+
+function isBlank(child: Node): boolean {
+  if (child.type === "JSXText") return !(child.value as string).trim();
+  return (
+    child.type === "JSXExpressionContainer" &&
+    (child.expression as Node).type === "JSXEmptyExpression"
+  );
+}
+
+type Scanned = { file: string; ast: Node; constants: Map<string, string> };
+
+const SCANNED: Scanned[] = sourceFiles().map((path) => {
+  const source = readFileSync(path, "utf8");
+  const ast = parse(source, {
+    jsx: true,
+    loc: true,
+    range: true,
+    sourceType: "module",
+    ecmaVersion: "latest",
+  }) as unknown as Node;
+  return {
+    file: relative(REDESIGN, path),
+    ast,
+    constants: fileConstants(ast, path),
+  };
+});
+
+const lineOf = (n: Node) =>
+  (n.loc as { start: { line: number } } | undefined)?.start.line ?? 0;
+
+function elements(
+  name: (tag: string) => boolean,
+): Array<Scanned & { el: Node }> {
+  const out: Array<Scanned & { el: Node }> = [];
+  for (const scanned of SCANNED) {
+    walk(scanned.ast, (n) => {
+      if (n.type === "JSXElement" && name(tagOf(n))) {
+        out.push({ ...scanned, el: n });
+      }
+    });
+  }
+  return out;
+}
+
+const MENU_ICONS = new Map(
+  FRAME_SECTIONS.flatMap((section) =>
+    section.groups.flatMap((group) =>
+      group.items.map((item) => [item.label, item.icon] as const),
+    ),
+  ),
+);
+
+/** The icon-only buttons and links in one parsed file that have no accessible name. */
+function unnamedIconOnly(ast: Node): Array<{ line: number; text: string }> {
+  const found: Array<{ line: number; text: string }> = [];
+  walk(ast, (n) => {
+    if (n.type !== "JSXElement") return;
+    const tag = tagOf(n);
+    if (!["button", "a", "Link"].includes(tag)) return;
+    const children = ((n.children as Node[]) ?? []).filter((c) => !isBlank(c));
+    if (children.length === 0 || !children.every(isIconChild)) return;
+    const { attrs, spread } = attributes(n);
+    const named = attrs.some(
+      (a) => a.name === "aria-label" || a.name === "aria-labelledby",
+    );
+    if (!named) {
+      found.push({
+        line: lineOf(n),
+        text: `<${tag}>${spread ? " (spread props)" : ""}`,
+      });
+    }
+  });
+  return found;
+}
+
+describe("icon sweep of src/redesign (#5739 I1)", () => {
+  it("given every source file > then the sweep parsed them all", () => {
+    expect(SCANNED.length).toBeGreaterThan(300);
+  });
+
+  it("given an icon-only button or link > then it has an accessible name", () => {
+    const found = SCANNED.flatMap(({ file, ast }) =>
+      unnamedIconOnly(ast).map((hit) => `${file}:${hit.line} ${hit.text}`),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it("given the sweep's own reading > then it finds an icon-only button with no name, and passes one with a name", () => {
+    const check = (code: string) =>
+      unnamedIconOnly(
+        parse(code, { jsx: true, loc: true, range: true }) as unknown as Node,
+      ).map((hit) => hit.text);
+    expect(
+      check(`<button onClick={f}><FrameIcon name="close" /></button>`),
+    ).toEqual(["<button>"]);
+    expect(
+      check(
+        `<Link href="/">{open ? <FrameIcon name="eye" /> : <EyeIcon />}</Link>`,
+      ),
+    ).toEqual(["<Link>"]);
+    expect(
+      check(`<button aria-label="Close"><FrameIcon name="close" /></button>`),
+    ).toEqual([]);
+    expect(
+      check(`<button><FrameIcon name="plus" /> Add brand</button>`),
+    ).toEqual([]);
+  });
+
+  it("given a raw <svg> > then it sits only in the icon sets and the charts, hidden or named", () => {
+    const offenders: Found[] = [];
+    for (const { file, el } of elements((tag) => tag === "svg")) {
+      const { attrs } = attributes(el);
+      const value = (name: string) =>
+        stringValue(
+          attrs.find((a) => a.name === name)?.value ?? null,
+          new Map(),
+        );
+      const hidden = value("aria-hidden") === "true";
+      const named =
+        value("role") === "img" && attrs.some((a) => a.name === "aria-label");
+      if (!RAW_SVG_FILES.has(file) || !(hidden || named)) {
+        offenders.push({ file, line: lineOf(el), text: "<svg>" });
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("given a page header > then it shows its own board's header icon, else its menu line's icon", () => {
+    const wrong: string[] = [];
+    let checked = 0;
+    for (const { file, el, constants } of elements(
+      (tag) => tag === "PageHeader",
+    )) {
+      const { attrs } = attributes(el);
+      const title = stringValue(
+        attrs.find((a) => a.name === "title")?.value ?? null,
+        constants,
+      );
+      const icon = stringValue(
+        attrs.find((a) => a.name === "icon")?.value ?? null,
+        new Map(),
+      );
+      if (!title || !icon) continue;
+      const expected =
+        BOARD_HEADER_ICONS[title] ??
+        MENU_ICONS.get(MENU_LINE_FOR_TITLE[title] ?? title);
+      if (!expected) continue;
+      checked += 1;
+      if (icon !== expected) {
+        wrong.push(
+          `${file}:${lineOf(el)} "${title}" draws ${icon}, wants ${expected}`,
+        );
+      }
+    }
+    expect(wrong).toEqual([]);
+    // Most of the 80 pages: a sweep that matched nothing would pass too.
+    expect(checked).toBeGreaterThan(70);
+  });
+
+  it("given the board and menu icons the header rule reads > then each is a real icon name", () => {
+    for (const icon of [
+      ...Object.values(BOARD_HEADER_ICONS),
+      ...MENU_ICONS.values(),
+    ]) {
+      expect(Object.keys(FRAME_ICON_PATHS)).toContain(icon);
+    }
+  });
+
+  it("given a More actions button > then it draws the dots, never the menu lines", () => {
+    const wrong: string[] = [];
+    for (const { file, el } of elements((tag) => tag === "IconButton")) {
+      const { attrs } = attributes(el);
+      const label = attrs.find((a) => a.name === "label")?.value ?? null;
+      const icon = stringValue(
+        attrs.find((a) => a.name === "icon")?.value ?? null,
+        new Map(),
+      );
+      const text = stringValue(label, new Map()) ?? "";
+      if (/^More\b/.test(text) && icon !== "more") {
+        wrong.push(`${file}:${lineOf(el)} "${text}" draws ${icon}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("given docs/design/icon-names.md > then every admin name it lists is a FrameIcon name", () => {
+    const rows = readFileSync(ICON_NAMES_DOC, "utf8")
+      .split("\n")
+      .filter(
+        (line) => /^\| [A-Z]/.test(line) && !line.startsWith("| Concept"),
+      );
+    expect(rows.length).toBeGreaterThan(5);
+    for (const row of rows) {
+      const admin = row.split("|")[4] ?? "";
+      for (const [, name] of admin.matchAll(/`(\w+)`/g)) {
+        expect(Object.keys(FRAME_ICON_PATHS), row).toContain(name);
+      }
+    }
+  });
+});

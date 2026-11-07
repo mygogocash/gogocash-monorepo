@@ -282,7 +282,7 @@ export default function QuestListPage() {
     <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
       <PageHeader
         title="Quest list"
-        icon="trophy"
+        icon="grid"
         tile="gold"
         subtitle="Find any quest, see if it is running, and open it."
         sample

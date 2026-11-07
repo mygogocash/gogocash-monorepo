@@ -80,7 +80,7 @@ export default function PartnerAppsPage() {
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
       <PageHeader
         title="Partner apps"
-        icon="key"
+        icon="link"
         subtitle="Look after the apps that send actions to GoGoCash through the partner API, and their keys."
       />
       {body}
