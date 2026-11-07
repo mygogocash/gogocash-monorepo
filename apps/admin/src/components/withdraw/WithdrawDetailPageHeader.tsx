@@ -26,12 +26,12 @@ function WithdrawDetailPageHeaderInner() {
   }
 
   // Origin-aware breadcrumb: the middle crumb links back to where the user
-  // came from (Users / MyCashBack Users), so the flow is reversible.
+  // came from (Users / MyCashback users), so the flow is reversible.
   const origin: BreadcrumbItem | null =
     from === "users"
-      ? { label: "GoGoCash Users", href: "/users" }
+      ? { label: "GoGoCash users", href: "/users" }
       : from === "mycashback"
-        ? { label: "MyCashBack Users", href: "/users/mycashback" }
+        ? { label: "MyCashback users", href: "/users/mycashback" }
         : null;
 
   if (origin) {

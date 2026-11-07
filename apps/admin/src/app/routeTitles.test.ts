@@ -3,9 +3,6 @@ import { join, relative, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { FRAME_SECTIONS } from "@/redesign/frame/frameNav";
-import { HEADING_OVERRIDES } from "@/redesign/testing/pageTitles";
-
 /**
  * #5705 P1-8: the title the server sends before the page draws. The redesigned
  * pages replace it with '<heading> | GoGoCash Admin' (frame/documentTitle.ts);
@@ -47,6 +44,21 @@ describe("route metadata titles", () => {
     );
   });
 
+  // #5705 review round 1, L7: the 404 pages still signed off "© - TailAdmin".
+  it("no route draws the template's name anywhere on the page", () => {
+    const drawn = sourceFiles(APP_DIR).flatMap((file) =>
+      readFileSync(file, "utf8")
+        .split("\n")
+        .map((line, i) => ({ line, at: `${relative(APP_DIR, file)}:${i + 1}` }))
+        .filter(
+          ({ line }) =>
+            /TailAdmin/.test(line) && !/^\s*(\/\/|\*|\/\*)/.test(line),
+        )
+        .map(({ at }) => at),
+    );
+    expect(drawn).toEqual([]);
+  });
+
   it("every one ends with ' | GoGoCash Admin' (one casing)", () => {
     expect(
       TITLES.filter(
@@ -58,7 +70,13 @@ describe("route metadata titles", () => {
   });
 
   it("every title's heading is sentence case (#5705 P2-12)", () => {
-    const proper = new Set(["GoGoCash", "MyCashback", "GoGoPass", "Admin"]);
+    const proper = new Set([
+      "GoGoCash",
+      "MyCashback",
+      "GoGoPass",
+      "GoGoQuest",
+      "Admin",
+    ]);
     const bad = TITLES.filter(({ title }) => {
       const heading = title.replace(/ \| GoGoCash Admin$/, "");
       return heading
@@ -69,30 +87,42 @@ describe("route metadata titles", () => {
     expect(bad).toEqual([]);
   });
 
-  it("a route a menu item opens is titled with the menu's label (#5705 P2-12)", () => {
-    const labelByPath = new Map(
-      FRAME_SECTIONS.flatMap((section) =>
-        section.groups.flatMap((group) =>
-          group.items
-            .filter((item) => !item.path.includes("?"))
-            .map((item): [string, string] => [item.path, item.label]),
-        ),
-      ),
-    );
+  /**
+   * #5705 review round 1, M4: production runs the classic pages (every design
+   * piece off), so a route's metadata title is the classic page's own heading,
+   * only sentence-cased; the redesigned page titles itself from its H1
+   * (`useDocumentTitle`), and the agent-contract sweep holds that H1 to the
+   * menu's label. Judged where the route file draws the classic heading
+   * itself (`<PageBreadcrumb pageTitle="…">`).
+   */
+  it("a classic page's title is the heading it draws, never the redesign's word (#5705 review round 1, M4)", () => {
+    const judged: string[] = [];
     const mismatched = TITLES.filter(({ file }) =>
       file.endsWith("page.tsx"),
     ).flatMap(({ file, title }) => {
-      const route = `/${file
-        .split("/")
-        .slice(0, -1)
-        .filter((segment) => !/^\(.*\)$/.test(segment))
-        .join("/")}`;
-      const label = HEADING_OVERRIDES[route] ?? labelByPath.get(route);
+      const drawn = /\bpageTitle="([^"]+)"/.exec(
+        readFileSync(join(APP_DIR, file), "utf8"),
+      )?.[1];
+      if (drawn === undefined) return [];
+      judged.push(file);
       const heading = title.replace(/ \| GoGoCash Admin$/, "");
-      return label !== undefined && label !== heading
-        ? [`${route}: "${heading}" should be "${label}"`]
-        : [];
+      return heading.toLowerCase() === drawn.toLowerCase()
+        ? []
+        : [`${file}: "${heading}" should be "${drawn}", sentence-cased`];
     });
+    expect(judged.length).toBeGreaterThan(50);
     expect(mismatched).toEqual([]);
+  });
+
+  it.each([
+    ["(admin)/(others-pages)/coupon/page.tsx", "Coupon history"],
+    ["(admin)/(others-pages)/auth-providers/page.tsx", "Social login"],
+    ["(admin)/(others-pages)/support/page.tsx", "Support"],
+    ["(admin)/(others-pages)/notifications/page.tsx", "Notifications"],
+    ["(admin)/(others-pages)/withdraw/page.tsx", "Withdraw"],
+  ])("%s is titled %j, as its classic page reads", (file, heading) => {
+    expect(TITLES.find((t) => t.file === file)?.title).toBe(
+      `${heading} | GoGoCash Admin`,
+    );
   });
 });

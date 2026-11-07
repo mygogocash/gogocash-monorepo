@@ -9,7 +9,7 @@ import {
 import ReferralOfferPage from "@/redesign/referral-offer/ReferralOfferPage";
 
 export const metadata: Metadata = {
-  title: "Referral offer | GoGoCash Admin",
+  title: "Referral programme | GoGoCash Admin",
 };
 
 export default async function ReferralProgrammePage(

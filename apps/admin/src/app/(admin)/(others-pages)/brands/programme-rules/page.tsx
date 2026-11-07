@@ -9,7 +9,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Program rules | GoGoCash Admin",
+  title: "Programme rules | GoGoCash Admin",
 };
 
 /** #3130 slice D: live programmes and their promotion rules, read only. */

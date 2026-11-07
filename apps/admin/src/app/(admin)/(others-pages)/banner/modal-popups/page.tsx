@@ -12,7 +12,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Modal pop-ups | GoGoCash Admin",
+  title: "Modal popups | GoGoCash Admin",
   description: "Configure app-open modal popups and redirect links.",
 };
 

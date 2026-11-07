@@ -14,7 +14,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Brands | GoGoCash Admin",
+  title: "Brands management | GoGoCash Admin",
 };
 
 function OffersManagementFallback() {

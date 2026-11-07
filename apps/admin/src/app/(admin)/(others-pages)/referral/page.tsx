@@ -11,7 +11,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Referral program | GoGoCash Admin",
+  title: "Referral | GoGoCash Admin",
 };
 
 export default async function ReferralPage(props: DefaultAppPageProps) {

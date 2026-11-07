@@ -116,6 +116,7 @@ describe("WithdrawPage: overview", () => {
     h.getWithdrawSummary.mockReturnValue(new Promise(() => {}));
     renderPage();
     expect(screen.getByRole("heading", { name: "Withdraw requests" }));
+    expect(document.title).toBe("Withdraw requests | GoGoCash Admin");
     expect(screen.getByRole("status").textContent).toBe("Loading requests…");
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
   });
@@ -554,6 +555,8 @@ describe("WithdrawPage: sub-pages", () => {
       screen.getByRole("link", { name: "Back to Withdraw requests" }),
     ).toHaveAttribute("href", "/withdraw");
     expect(screen.queryByLabelText("Status")).toBeNull();
+    // #5705 review round 1, L1: the tab says which money page this is.
+    expect(document.title).toBe("Pending · Withdraw requests | GoGoCash Admin");
   });
 
   it("Transferred › Crypto excludes the unsettled states and filters crypto", async () => {
@@ -579,6 +582,9 @@ describe("WithdrawPage: sub-pages", () => {
       expect.arrayContaining(["h-11", "w-11", "bg-ggc-accent-soft"]),
     );
     expect(screen.queryByLabelText("Payout method")).toBeNull();
+    expect(document.title).toBe(
+      "Transferred · Withdraw requests | GoGoCash Admin",
+    );
   });
 });
 

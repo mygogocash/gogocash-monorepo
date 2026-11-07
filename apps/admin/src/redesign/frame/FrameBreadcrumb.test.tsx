@@ -44,6 +44,34 @@ describe("FrameBreadcrumb truncation", () => {
     expect(screen.getByText("Acme Coffee").className).not.toContain("truncate");
   });
 
+  // #5705 review round 1, M2: a `shrink-0` last crumb kept its one-line width,
+  // so a long record name ran under the search box at 768px and off the bar
+  // at 390px. It may shrink, and its words wrap inside the bar.
+  it("given a long current page name > then its crumb shrinks and wraps, while the section stays whole", () => {
+    const long =
+      "Shopee Thailand official flagship store and partner programme";
+    render(<FrameBreadcrumb trail={["Brands", long]} />);
+    const text = screen.getByText(long);
+    const crumb = text.parentElement;
+    const classes = (el: Element | null) =>
+      (el?.getAttribute("class") ?? "").split(/\s+/);
+    expect(classes(crumb)).toContain("min-w-0");
+    expect(classes(crumb)).not.toContain("shrink-0");
+    expect(classes(text)).toContain("min-w-0");
+    expect(classes(text)).toContain("[overflow-wrap:anywhere]");
+    expect(classes(text)).not.toContain("truncate");
+    expect(classes(screen.getByText("Brands").parentElement)).toContain(
+      "shrink-0",
+    );
+  });
+
+  it("given one crumb > then it is the current page, and it wraps too", () => {
+    render(<FrameBreadcrumb trail={["Brands"]} />);
+    const text = screen.getByText("Brands");
+    expect(text.getAttribute("aria-current")).toBe("page");
+    expect(text.parentElement?.getAttribute("class")).toContain("min-w-0");
+  });
+
   it("the last crumb is the current page", () => {
     render(<FrameBreadcrumb trail={trail} />);
     expect(screen.getByText("Charlie Lee").getAttribute("aria-current")).toBe(

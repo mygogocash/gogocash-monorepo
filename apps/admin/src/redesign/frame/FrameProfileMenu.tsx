@@ -130,22 +130,32 @@ export default function FrameProfileMenu({
             </span>
           </div>
           <ul className="border-ggc-line flex flex-col gap-0.5 border-t pt-1">
-            {ENTRIES.map((entry) => (
-              <li key={entry.href}>
-                <Link
-                  href={entry.href}
-                  aria-current={pathname === entry.href ? "page" : undefined}
-                  // A new tab or window leaves this page, and the menu, as
-                  // they are (#5707 review round 2 L2).
-                  onClick={(event) => {
-                    if (isPlainClick(event)) setOpen(false);
-                  }}
-                  className="rounded-ggc-md text-ggc-body focus-visible:outline-ggc-accent text-ggc-ink hover:bg-ggc-line flex items-center gap-2.5 px-2 py-[7px] focus-visible:outline-2 focus-visible:outline-offset-2"
-                >
-                  {entry.label}
-                </Link>
-              </li>
-            ))}
+            {ENTRIES.map((entry) => {
+              const current = pathname === entry.href;
+              return (
+                <li key={entry.href}>
+                  <Link
+                    href={entry.href}
+                    aria-current={current ? "page" : undefined}
+                    // A new tab or window leaves this page, and the menu, as
+                    // they are (#5707 review round 2 L2).
+                    onClick={(event) => {
+                      if (isPlainClick(event)) setOpen(false);
+                    }}
+                    // The current page is drawn as the section menu draws its
+                    // current item, not for screen readers alone (#5705
+                    // review round 1, L5).
+                    className={`rounded-ggc-md text-ggc-body focus-visible:outline-ggc-accent flex items-center gap-2.5 px-2 py-[7px] focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                      current
+                        ? "bg-ggc-accent-soft text-ggc-accent-strong font-bold"
+                        : "text-ggc-ink hover:bg-ggc-line"
+                    }`}
+                  >
+                    {entry.label}
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
           {phoneThemeSwitch ? (
             <div className="border-ggc-line border-t pt-1 md:hidden">

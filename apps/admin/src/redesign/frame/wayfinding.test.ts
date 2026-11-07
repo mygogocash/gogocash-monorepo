@@ -123,20 +123,43 @@ describe("one spelling for the names the headings, menu and breadcrumb share (#5
     return found;
   }
 
-  /** Drifted spellings, each with the one spelling it should have. */
+  /**
+   * Drifted spellings, each with the one spelling it should have. Matched as
+   * whole words on any line of code, so JSX text, template literals and
+   * single quotes count as well as double-quoted strings (#5705 review round
+   * 1, L6), while an identifier such as `isMyCashBackUser` does not.
+   */
   const DRIFT: readonly [RegExp, string][] = [
-    [/"[^"\n]*MyCashBack[^"\n]*"/, "MyCashback"],
-    [/"[^"\n]*\bGoGoCash Users\b[^"\n]*"/, "GoGoCash users"],
-    [/"[^"\n]*\bSuper admin\b[^"\n]*"/, "Super Admin"],
+    [/\bMyCashBack\b/, "MyCashback"],
+    [/\bGoGoCash Users\b/, "GoGoCash users"],
+    [/\bSuper admin\b/, "Super Admin"],
   ];
 
-  it("no string literal in the admin uses a drifted spelling", () => {
+  it("given JSX text, a template literal or a quoted string > then the scan sees the drift", () => {
+    const drifted = [
+      "        <strong>MyCashBack Users</strong> — Directory",
+      "            GoGoCash Users",
+      "  effect={`Links this MyCashBack account`}",
+      "  { label: 'Super admin' },",
+    ];
+    expect(
+      drifted.filter((line) => DRIFT.some(([pattern]) => pattern.test(line))),
+    ).toEqual(drifted);
+    expect(
+      DRIFT.some(([pattern]) => pattern.test("const isMyCashBackUser = 1;")),
+    ).toBe(false);
+  });
+
+  it("no text in the admin uses a drifted spelling", () => {
     const found: string[] = [];
     for (const file of [
       ...sources(join(SRC, "redesign")),
       ...sources(join(SRC, "app")),
       ...sources(join(SRC, "layout")),
       ...sources(join(SRC, "lib/rbac")),
+      // The classic pages the PR relabelled draw these (users, withdraw,
+      // money-operations), so their words follow the same spelling.
+      ...sources(join(SRC, "components")),
     ]) {
       const lines = readFileSync(file, "utf8").split("\n");
       lines.forEach((line, i) => {

@@ -40,19 +40,30 @@ function withQuery(
 }
 
 /**
- * The list the member was opened from (`?from=`), for the back link only, in
- * the menu's own words. Where the member lives is the breadcrumb's job
- * (`memberHome`), not this.
+ * The lists that open a member with `?from=`, each by its menu path. A Map,
+ * so an address such as `?from=constructor` finds nothing.
  */
-function memberOrigin(from: string | null): MemberOrigin {
-  if (from === "users") return { href: "/users", label: frameLabel("/users") };
-  if (from === "mycashback") {
-    return {
-      href: "/users/mycashback",
-      label: frameLabel("/users/mycashback"),
-    };
-  }
-  return { href: "/withdraw", label: frameLabel("/withdraw") };
+const ORIGIN_PATHS: ReadonlyMap<string, string> = new Map([
+  ["withdraw", "/withdraw"],
+  ["users", "/users"],
+  ["mycashback", "/users/mycashback"],
+]);
+
+/**
+ * Where the hub's back link goes, in the menu's own words: the list the
+ * member was opened from (`?from=`). A panel, Membership or the search opens
+ * the member with no list to return to; the link then names where the member
+ * lives, as the breadcrumb does (`memberHome`), and never claims a list the
+ * admin did not come from (#5705 review round 1, M1).
+ */
+function memberOrigin(
+  from: string | null,
+  myCashbackOnly: boolean | null,
+): MemberOrigin {
+  const href =
+    (from !== null ? ORIGIN_PATHS.get(from) : undefined) ??
+    memberHome(from, myCashbackOnly);
+  return { href, label: frameLabel(href) };
 }
 
 /**
@@ -72,10 +83,12 @@ export function memberLinks(
   userId: string,
   from: string | null,
   benefitsEnabled: boolean,
+  /** The loaded record's, for the back link of a member opened from no list. */
+  myCashbackOnly: boolean | null = null,
 ): MemberLinks {
   const kept = { from };
   return {
-    origin: memberOrigin(from),
+    origin: memberOrigin(from, myCashbackOnly),
     hub: withQuery(userId, kept),
     edit: withQuery(userId, { ...kept, section: "profile-edit" }),
     profile: withQuery(userId, { ...kept, section: "profile" }),

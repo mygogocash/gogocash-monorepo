@@ -273,7 +273,7 @@ export default function UsersTable() {
       <div className="flex flex-col gap-3 px-4 py-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
         <div className="shrink-0">
           <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
-            GoGoCash Users
+            GoGoCash users
           </h3>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             Total: {pagination.total} users

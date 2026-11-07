@@ -95,6 +95,27 @@ describe("FrameProfileMenu, page 80 · 1D (owner, 28 Oct 2026; #4354)", () => {
     },
   );
 
+  // #5705 review round 1, L5: a sighted admin sees it too, drawn as the
+  // section menu draws its current item.
+  it("given /profile > then Profile is drawn as the current item and the others are not", () => {
+    h.pathname = "/profile";
+    render(<FrameProfileMenu />);
+    fireEvent.click(opener());
+    const look = (name: string) =>
+      (screen.getByRole("link", { name }).getAttribute("class") ?? "").split(
+        /\s+/,
+      );
+    expect(look("Profile")).toEqual(
+      expect.arrayContaining([
+        "bg-ggc-accent-soft",
+        "text-ggc-accent-strong",
+        "font-bold",
+      ]),
+    );
+    expect(look("Account settings")).not.toContain("bg-ggc-accent-soft");
+    expect(look("Account settings")).not.toContain("font-bold");
+  });
+
   it("given a page that is none of its entries > then none is current", () => {
     h.pathname = "/withdraw";
     render(<FrameProfileMenu />);

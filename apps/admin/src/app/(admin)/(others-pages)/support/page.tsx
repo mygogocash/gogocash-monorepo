@@ -9,7 +9,7 @@ import {
 import AdminGuidePage from "@/redesign/admin-guide/AdminGuidePage";
 
 export const metadata: Metadata = {
-  title: "Admin guide | GoGoCash Admin",
+  title: "Support | GoGoCash Admin",
   description:
     "How to use the GoGoCash admin panel. Guide for new administrators.",
 };
@@ -92,8 +92,8 @@ export default async function SupportPage(props: DefaultAppPageProps) {
                 conversion or quest view).
               </li>
               <li>
-                <strong>MyCashBack Users</strong> — Directory of users enrolled
-                in the MyCashBack program (separate from core GoGoCash users).
+                <strong>MyCashback users</strong> — Directory of users enrolled
+                in the MyCashback program (separate from core GoGoCash users).
                 Search, paginate, and open <strong>View cashback</strong> for
                 balances and buyer details. Linked from Users Management in the
                 sidebar.

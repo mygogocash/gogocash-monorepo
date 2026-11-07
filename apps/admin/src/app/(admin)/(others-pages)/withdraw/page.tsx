@@ -10,7 +10,7 @@ import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import RedesignedWithdrawPage from "@/redesign/withdraw/WithdrawPage";
 
 export const metadata: Metadata = {
-  title: "Withdraw requests | GoGoCash Admin",
+  title: "Withdraw | GoGoCash Admin",
 };
 
 export default async function WithdrawPage(props: DefaultAppPageProps) {

@@ -11,7 +11,7 @@ import {
 import ContestedRedesignPage from "@/redesign/contested/ContestedPage";
 
 export const metadata: Metadata = {
-  title: "MyCashback contested | GoGoCash Admin",
+  title: "Contested MyCashback accounts | GoGoCash Admin",
 };
 
 export default async function ContestedMyCashbackPage(

@@ -57,7 +57,7 @@ export default async function Error404(props: DefaultAppPageProps) {
       </div>
       {/* <!-- Footer --> */}
       <p className="absolute bottom-6 left-1/2 -translate-x-1/2 text-center text-sm text-gray-500 dark:text-gray-400">
-        &copy; {new Date().getFullYear()} - TailAdmin
+        &copy; {new Date().getFullYear()} GoGoCash
       </p>
     </main>
   );

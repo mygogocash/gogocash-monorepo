@@ -92,7 +92,9 @@ export function WithdrawSubHeader({
   total,
   tabs,
 }: SubProps) {
-  useDocumentTitle(title);
+  // "Pending · Withdraw requests": the tab names the money page it belongs to
+  // (#5705 review round 1, L1).
+  useDocumentTitle(title, frameLabel("/withdraw"));
   const colours = SUB_LOOK[look];
   return (
     <>

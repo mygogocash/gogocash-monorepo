@@ -11,7 +11,7 @@ import {
 import ConversionPageClient from "./ConversionPageClient";
 
 export const metadata: Metadata = {
-  title: "Conversion lists | GoGoCash Admin",
+  title: "Conversion | GoGoCash Admin",
 };
 
 function ClassicConversionPage() {
