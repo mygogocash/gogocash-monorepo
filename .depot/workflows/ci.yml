@@ -168,6 +168,12 @@ jobs:
               - 'scripts/ops/tiktok-shop-1525*'
               # The card-delivery skill's scripts: tests/run-all.sh runs in the delivery job.
               - '.claude/skills/gogocash-card-delivery/**'
+              # scripts/perf-budgets.test.mjs reads these (#3359): the budget
+              # file, the #3346 table its baselines are traced to, and the
+              # Brotli settings production serves.
+              - 'perf-budgets.json'
+              - 'docs/frontend/perf-baseline.md'
+              - 'apps/app/scripts/precompress-web-assets.mjs'
             workflows:
               - 'package.json'
               - '.githooks/pre-push'
@@ -177,6 +183,10 @@ jobs:
               - 'scripts/ci-workflows.test.mjs'
               # Shared path-area manifest + detector (scripts/ci/areas.json).
               - 'scripts/ci/**'
+              # The Perf budgets build flags are pinned to production's (#3359).
+              - 'docker-bake.hcl'
+              - 'apps/app/Dockerfile.web.depot'
+              - 'apps/app/Dockerfile.web.railway'
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.
