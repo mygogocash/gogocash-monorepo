@@ -1,6 +1,8 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import {
+  ADMIN_AGENT_HEADER,
   ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION,
   ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
   ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
@@ -13,8 +15,10 @@ import {
   classifyAdminSearch,
   isAdminReadAction,
   readExpireAt,
+  recordAdminRead,
   sanitizeReadMetadata,
   subjectIdsFrom,
+  type AppendReadInput,
 } from './admin-activity-read';
 
 describe('admin-activity-read', () => {
@@ -345,5 +349,100 @@ describe('admin-activity-read', () => {
     expect(expire.getTime() - now.getTime()).toBe(
       ADMIN_READ_EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000,
     );
+  });
+
+  describe('recordAdminRead > via (#5706 S17)', () => {
+    const signedIn = (headers: Record<string, unknown> = {}) => ({
+      user: { sub: 'admin-1', username: 'Support One' },
+      headers,
+    });
+    const read = {
+      action: 'missing_order.list_viewed',
+      entity_type: 'missing_order',
+      summary: 'Viewed missing order claims',
+    } as const;
+    const sink = () => {
+      const rows: AppendReadInput[] = [];
+      return {
+        rows,
+        appendRead: jest.fn(async (input: AppendReadInput) => {
+          rows.push(input);
+        }),
+      };
+    };
+
+    it('given the WebMCP header > then the entry says via webmcp', async () => {
+      const activity = sink();
+
+      await recordAdminRead(
+        activity,
+        signedIn({ [ADMIN_AGENT_HEADER]: 'webmcp' }),
+        read,
+      );
+
+      expect(activity.rows).toHaveLength(1);
+      expect(activity.rows[0]).toMatchObject({
+        actor_id: 'admin-1',
+        action: 'missing_order.list_viewed',
+        via: 'webmcp',
+      });
+    });
+
+    it('given a page read with no header > then the entry carries no via', async () => {
+      const activity = sink();
+
+      await recordAdminRead(activity, signedIn(), read);
+
+      expect(activity.rows).toHaveLength(1);
+      expect(activity.rows[0]).not.toHaveProperty('via');
+    });
+
+    it.each([
+      ['another agent name', 'claude'],
+      ['different case', 'WebMCP'],
+      ['padding', ' webmcp '],
+      ['a repeated header', 'webmcp, webmcp'],
+      ['a header list', ['webmcp']],
+      ['an empty value', ''],
+    ])(
+      'given %s > then the entry carries no via (only the exact value counts)',
+      async (_label, value) => {
+        const activity = sink();
+
+        await recordAdminRead(
+          activity,
+          signedIn({ [ADMIN_AGENT_HEADER]: value }),
+          read,
+        );
+
+        expect(activity.rows[0]).not.toHaveProperty('via');
+      },
+    );
+
+    it('given the header but no admin identity > then it still refuses and writes nothing', async () => {
+      const activity = sink();
+
+      await expect(
+        recordAdminRead(
+          activity,
+          { user: {}, headers: { [ADMIN_AGENT_HEADER]: 'webmcp' } },
+          read,
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(activity.appendRead).not.toHaveBeenCalled();
+    });
+
+    it('keeps the metadata allowlist: via is never a metadata key', async () => {
+      const activity = sink();
+
+      await recordAdminRead(
+        activity,
+        signedIn({ [ADMIN_AGENT_HEADER]: 'webmcp' }),
+        { ...read, search: 'ops@example.com', result: { data: [] } },
+      );
+
+      expect(activity.rows[0].metadata).not.toHaveProperty('via');
+      expect(JSON.stringify(activity.rows[0])).not.toContain('ops@example.com');
+    });
   });
 });

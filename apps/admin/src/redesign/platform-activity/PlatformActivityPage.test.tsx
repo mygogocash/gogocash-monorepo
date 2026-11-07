@@ -81,6 +81,7 @@ import PlatformActivityPage, {
   PERSONAL_DATA_TAB_PERMISSION,
 } from "./PlatformActivityPage";
 import {
+  FIXTURE_AGENT_READ,
   FIXTURE_BRAND_GROUP,
   FIXTURE_LIST,
   FIXTURE_PARTNER_REFRESH,
@@ -219,6 +220,47 @@ describe("PlatformActivityPage: drawn states", () => {
     expect(api.getPlatformActivity).toHaveBeenCalledWith(
       expect.objectContaining({ include_reads: true }),
     );
+  });
+
+  it("1F a read the browser agent made says via browser agent; a page's read does not (#5706 S17)", async () => {
+    const user = userEvent.setup();
+    api.getPlatformActivity.mockResolvedValue(
+      reply([FIXTURE_AGENT_READ, FIXTURE_READ]),
+    );
+    renderPage();
+    await loaded();
+    await user.click(
+      screen.getByRole("button", { name: "Views of personal data" }),
+    );
+
+    // The row's accessible name carries "via browser agent" too, so a screen
+    // reader hears it, not only a sighted operator (#5706 review r1 L5).
+    const agentRow = await screen.findByRole("button", {
+      name: "Open Viewed the member list, via browser agent",
+    });
+    const pageRow = screen.getByRole("button", {
+      name: "Open Viewed a member's activity",
+    });
+    expect(within(agentRow).getByText("via browser agent")).toBeTruthy();
+    expect(within(pageRow).queryByText(/browser agent/i)).toBeNull();
+
+    await user.click(agentRow);
+    const agentPanel = await screen.findByRole("dialog", {
+      name: "Viewed the member list",
+    });
+    expect(
+      within(agentPanel).getByText("By admin@gogocash.co · via browser agent"),
+    ).toBeTruthy();
+    await user.click(
+      within(agentPanel).getByRole("button", { name: "Close change" }),
+    );
+
+    await user.click(pageRow);
+    const pagePanel = await screen.findByRole("dialog", {
+      name: "Viewed a member's activity",
+    });
+    expect(within(pagePanel).getByText("By admin@gogocash.co")).toBeTruthy();
+    expect(within(pagePanel).queryByText(/browser agent/i)).toBeNull();
   });
 
   it.each([

@@ -4,6 +4,8 @@ import type {
 } from '@gogocash/contracts';
 import { csvCell } from 'src/common/csv-cell';
 
+import { isAdminReadVia } from './admin-activity-read';
+
 /**
  * The most rows one Platform activity export returns (#3960). This is the same
  * ceiling as the transactions export. More matches are refused, never cut, so
@@ -16,7 +18,7 @@ const MAX_CELL_TEXT = 32_000;
 const TRUNCATION_MARK = ' [truncated]';
 
 const HEADER =
-  'id,occurred_at,actor_type,actor_id,actor_label,action,access_kind,entity_type,entity_id,market,summary,changes,metadata';
+  'id,occurred_at,actor_type,actor_id,actor_label,action,access_kind,entity_type,entity_id,market,summary,changes,metadata,via';
 
 /** One row as the service reads it, with `metadata` already redacted. */
 export type ActivityExportRow = {
@@ -27,6 +29,8 @@ export type ActivityExportRow = {
   actor_label?: unknown;
   action?: unknown;
   access_kind?: unknown;
+  /** #5706 S17: `webmcp` on a read the admin's in-page browser agent made. */
+  via?: unknown;
   entity_type?: unknown;
   entity_id?: unknown;
   summary?: unknown;
@@ -96,6 +100,10 @@ function activityLine(row: ActivityExportRow): string {
     row.summary,
     capped(changesText(metadata)),
     capped(metadataText(metadata)),
+    // #5706 review r1 L6: the exported access log tells the browser agent's
+    // reads from the page's. Only a stored value the API knows is written.
+    // Last, so every earlier column keeps its place for a reader that counts.
+    isAdminReadVia(row.via) ? row.via : '',
   ]
     .map((value) => csvCell(value))
     .join(',');

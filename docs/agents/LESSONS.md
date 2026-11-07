@@ -24,6 +24,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — A framed redesign page never scrolls sideways: check its controls too
+- Lesson: A width check of an admin redesign page must also test that every visible control sits inside the viewport (one in a sideways scroller counts when the scroller does), as `apps/admin/e2e/width-harness/measure.ts` does, and measure only after animations end.
+- Why: The frame's `main` is `overflow-clip`, so a block wider than the column is cut off while `scrollWidth - innerWidth` stays 0; and the DetailPanel slides in, so a panel measured mid-slide reads 300px off-screen at 1280.
+- Source: card #5705 (S8)
+
+### 2026-11-07 — A page-level e2e check must prove the page drew before it measures
+- Lesson: Before a browser check measures a page on the mock admin, assert the HTTP status, that the browser stayed on that path, and the page's `h1`. Also fail on any `/api/mock/*` response of 400 or more that the route does not declare (`page.on("response")`), as `apps/admin/e2e/width-harness/width-harness.spec.ts` does.
+- Why: The first width harness passed a 404 typo URL and seven pages that drew "Mock endpoint not found" where their data should be. Searching the page text for that message found 7 pages. The response listener found 11, because a read made by a side panel, or one whose error is never shown, does not print the message.
+- Source: card #5705 (S8), review round 1 of PR #5741
+
 ### 2026-11-07 — `vi.mock` does not reach concurrent `import()` calls from one module: mock a statically imported door
 - Lesson: When code loads a module on demand (`await import("@/lib/mockApiCore")`) and several calls fire together, Vitest 4 hands every call after the first the unmocked file (it tracks the mock on one shared call stack per importer; its own source says it "will not work if user does Promise.all(import(), import())"). Route such loads through one small module that callers import statically (`answerMockApiInProcess` in `lib/inProcessMockApi.ts`), mock that module, and pin with a source scan that nothing else loads the target. A page-render sweep also records every mock answer and fails on a refusal or error, so a page is never judged on its error block.
 - Why: The agent-contract sweep stubbed the session role on `mockApiCore`; page 17's three reads fired together, went out with no role, and the page was swept on "You don't have permission"; 10 other addresses were swept on mock 404s with no one noticing.
@@ -73,6 +83,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: When a check run at the press (not a server answer) can find the same problem twice, `setError(null)` then `setError(words)` in one handler batch into no change, so the alert stays the same node and is not read out again. Draw the clear first with `flushSync(() => setError(null))` from `react-dom`, then set the words, and pin it with "the second alert is a new node".
 - Why: Page 50's question kept "Pick a send time after now." as one node on a second Confirm; the clear-on-start fix of #5683 only works when the words come back in a later render (a server answer).
 - Source: #5265 (#5683 review L4)
+
+### 2026-11-07 — A rate budget in front of a queue charges at send time, and counts the waiting calls
+- Lesson: When a client-side call budget sits in front of a concurrency queue, charge each call when it gets its slot and goes out, and count the calls still waiting against the same budget, so a backed-up queue cannot release several minutes of calls at once. Pin it with a fake-timer test that backs the queue up and asserts the most sends in any window, not with a test that only fires calls one by one.
+- Why: The WebMCP budget charged at enqueue, so a parallel burst sent 60 `search_users` calls to `/user` inside one minute, which is the whole route limit the operator's page shares.
+- Source: #5706 (#5731 review r1 M1)
 
 ### 2026-11-07 — After a write with no clear answer, keep writes off until the list answers, and re-open what landed
 - Lesson: Gate every write control on `busy || loading` (the list read again), not `busy` alone, so a second press cannot repeat a write that may have landed. When the list read again holds exactly what the press sent (same content and send time) in a newer version, re-open it as a confirmed save does and say what the list shows; only edits typed or another record opened since the press stay on screen.
@@ -195,6 +210,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #938; see [mock-mode](../../knowledge/admin/mock-mode.md)
 
 ## api
+
+### 2026-11-07 — Send a member notification's time as an ISO instant; the copy catalog formats it
+- Lesson: Put times in `NotificationEventVars` (`dueAt`, `occurredAt`) as one ISO-8601 instant and let each locale in `notification-copy.catalog.ts` show it on the Bangkok clock; never write a time text or a "UTC" label in the sender. Build member date and time text from `BANGKOK_UTC_OFFSET_MS` and written-out month names, not `toLocaleString` with a time pattern or `timeZoneName`: ICU output differs between Node releases. Pass an OTP email the flow's own lifetime from the constant that sets the stored expiry.
+- Why: Senders wrote "2026-11-06 23:30 UTC" in every language, so a Bangkok or Vietnam member read a 06:30 sign-in on the 7th as the night of the 6th; one fixed "5 minutes" told members their 10-minute codes had died. The first fix used `toLocaleString`: Node 26.13 (ICU 79) printed "06:30 น. GMT+7" in Thai, while Node 26.5.1 (CI and the API image) printed "06:30 GMT+7", so CI went red and the proofs showed text production would not send.
+- Source: #5722 slice 1.1
 
 ### 2026-11-07 — A new index on a schema that builds its own indexes goes in the consumer's ready fence
 - Lesson: When a new reader needs an index on a collection whose schema has autoIndex on (`notificationdeliveries`, `opsalertdeliveries`), do not add `.index()` to that schema; export the key and options, build them with `collection.createIndex` in the new reader's once-per-process fence, answer 503 until it succeeds, and pin the plan with `explain` in a `*.mongo.spec.ts`.
