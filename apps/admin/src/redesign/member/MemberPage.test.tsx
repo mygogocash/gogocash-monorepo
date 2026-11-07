@@ -285,10 +285,14 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
     ]) {
       // #5707: a floor, never a fixed height with overflow cut off, so a
       // longer row pushes the card down instead of printing over the next.
+      // No cap and no scroll either (#5797 review r1, L1): a max-h with
+      // overflow-y-auto caps the card again. Variants (md:, max-md:) count.
       const classes = classesOf(cardOf(title));
       expect(classes).toContain("min-h-[340px]");
-      expect(classes).not.toContain("h-[340px]");
-      expect(classes).not.toContain("overflow-hidden");
+      const capped = classes.filter((token) =>
+        /^(h-|max-h-|overflow-)/.test(token.split(":").pop() ?? ""),
+      );
+      expect(capped).toEqual([]);
     }
   });
 
@@ -362,6 +366,73 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
       .getByText("Cashback earned")
       .closest("div") as HTMLElement;
     expect(earned.style.gridTemplateColumns).toBe("150px minmax(0, 1fr)");
+  });
+
+  it("rows > a one-line row centres its value cell, so the value sits level with its label beside the 28px copy button; a row with a sub line starts at the top (#5797 review r1, M1)", () => {
+    renderHub({
+      ...ready,
+      withdrawals: [pending],
+      wallet: {
+        state: "frozen",
+        reason: "Chargeback check",
+        reasonError: false,
+      },
+    });
+    const ddOf = (card: string, label: string) =>
+      within(cardOf(card)).getByText(label).closest("div")?.querySelector("dd");
+    // One-line rows, with a copy button and with the spacer, in both cards
+    // that copy: the row grid centres dt, so the dd centres its value too.
+    for (const [card, label] of [
+      ["Profile details", "Email"],
+      ["Profile details", "User ID"],
+      ["Profile details", "MyCashback"],
+      ["Referrals", "Friends joined"],
+      ["Referrals", "Invite link"],
+    ] as const) {
+      const classes = classesOf(ddOf(card, label));
+      expect(classes, `${card} / ${label}`).toContain("items-center");
+      expect(classes, `${card} / ${label}`).not.toContain("items-start");
+    }
+    // Rows with a sub line (a withdrawal, a frozen wallet) start at the top,
+    // as their row does (items-start py-[5px]).
+    const withdrawal = cardOf("Withdrawals").querySelector("dl > div > dd");
+    const frozen = ddOf("Wallet and conversions", "Wallet");
+    for (const dd of [withdrawal, frozen]) {
+      expect(classesOf(dd)).toContain("items-start");
+      expect(classesOf(dd)).not.toContain("items-center");
+    }
+  });
+
+  it("rows > in a card that copies, a row with no copy ends its value cell with a 28px aria-hidden spacer; a card with no copy draws none (#5797 review r1, L1)", () => {
+    renderHub({ ...ready, withdrawals: [pending] });
+    const linked = within(cardOf("Profile details"))
+      .getByText("MyCashback")
+      .closest("div")
+      ?.querySelector("dd");
+    const spacer = linked?.lastElementChild;
+    expect(spacer?.tagName).toBe("SPAN");
+    expect(spacer?.getAttribute("aria-hidden")).toBe("true");
+    expect(spacer?.textContent).toBe("");
+    expect(classesOf(spacer)).toEqual(
+      expect.arrayContaining(["w-7", "h-7", "shrink-0"]),
+    );
+    const friends = within(cardOf("Referrals"))
+      .getByText("Friends joined")
+      .closest("div")
+      ?.querySelector("dd")?.lastElementChild;
+    expect(friends?.getAttribute("aria-hidden")).toBe("true");
+    expect(classesOf(friends)).toContain("w-7");
+    // Withdrawals and Login copy nothing, so their values keep the full width.
+    for (const title of ["Withdrawals", "Login and tracking history"]) {
+      const cells = cardOf(title).querySelectorAll("dl > div > dd");
+      expect(cells.length, title).toBeGreaterThan(0);
+      for (const dd of cells) {
+        const hidden = Array.from(dd.children).filter(
+          (child) => child.getAttribute("aria-hidden") === "true",
+        );
+        expect(hidden, title).toEqual([]);
+      }
+    }
   });
 
   it("activity > a dated timeline with a dot per event and the line between them", () => {

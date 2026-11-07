@@ -82,8 +82,12 @@ function Stat({ stat }: { stat: HeaderStat }) {
 }
 
 /**
- * The board's card rows: a label column of the card's own width, the value,
- * and a 28px copy column when any row copies.
+ * The board's card rows: a label column of the card's own width and the
+ * value cell. A copy button sits at the end of the value cell, inside the dd
+ * (#5707, axe definition-list). When any row in the card copies, a row with no
+ * copy ends its value cell with a 28px spacer instead, so the values line up.
+ * A one-line value cell centres its contents, so the value stays level with
+ * its label beside the 28px button (#5797 review r1, M1).
  */
 function Rows({
   rows,
@@ -105,7 +109,9 @@ function Rows({
             style={{ gridTemplateColumns: columns }}
           >
             <dt className="text-ggc-body text-ggc-ink-muted">{row.label}</dt>
-            <dd className="m-0 flex min-w-0 items-start gap-3">
+            <dd
+              className={`m-0 flex min-w-0 gap-3 ${tall ? "items-start" : "items-center"}`}
+            >
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <span
@@ -135,7 +141,8 @@ function Rows({
                 ) : null}
               </span>
               {/* #5707: the copy button lives in the dd, never loose in the
-                  dl. A row with none keeps its 28px so values stay aligned. */}
+                  dl. In a card that copies, a row with none keeps a 28px
+                  spacer so values stay aligned. */}
               {row.copy ? (
                 <CopyButton
                   value={row.copy.text}
