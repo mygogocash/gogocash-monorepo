@@ -4,6 +4,8 @@ import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import { useTheme } from "@/context/ThemeContext";
 import { useEffect } from "react";
 
+import { useIsFrameDrawn } from "./frameDrawn";
+
 /**
  * PWA / mobile browser UI chrome; updates when user toggles light/dark. It
  * takes the colour of the page behind it.
@@ -21,9 +23,12 @@ const GGC_PAGE = { light: "#f4f6f5", dark: "#121614" } as const;
 
 export default function ThemeColorMeta() {
   const { theme } = useTheme();
-  // The classic frame keeps its own white and gray-900 until the frame piece
-  // is on (fail closed, like the frame itself in `(admin)/layout.tsx`).
-  const framed = isAdminDesignMixOn("frame");
+  // The ggc colour only while the redesigned frame is on screen: the piece
+  // must be on (fail closed, like `(admin)/layout.tsx`) and the frame drawn.
+  // Sign-in, the password pages and a bare 404 keep the classic body, and so
+  // the classic white and gray-900, with the piece on (round 1 L3).
+  const frameDrawn = useIsFrameDrawn();
+  const framed = isAdminDesignMixOn("frame") && frameDrawn;
 
   useEffect(() => {
     const content = framed

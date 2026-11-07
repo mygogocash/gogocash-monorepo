@@ -52,7 +52,7 @@ describe("Admin dark-mode pairing contract", () => {
   });
 
   describe("raw colours in src/redesign (#5705)", () => {
-    it("rejects the planted bg-[#EAF0FB] text-ggc-info and every other raw colour with no dark twin or reason", () => {
+    it("rejects the pre-#5729 Member hub tiles with their design-ok reason, and every other raw colour with no dark twin or named dark-ok reason", () => {
       const result = runChecker("src/redesign/raw-hex-unpaired.tsx");
 
       expect(result.error).toBeUndefined();
@@ -61,12 +61,15 @@ describe("Admin dark-mode pairing contract", () => {
 
       // Every shape is named as written, so none of them passes by accident.
       for (const token of [
+        // The 1.7:1 info tile and the danger tile, design-ok comment and all
+        // (round 1 M1: the ratchet asks for that comment on every raw hex).
         "MISSING[bg-[#EAF0FB]]",
+        "MISSING[bg-[#FDEDE6]]",
         "border-[#C9D8F5]",
         "text-[#1F2421]",
         "border-t-[#EEF1E0]",
         "ring-[#C9D8F1]",
-        "MISSING[bg-[#FDEDE6]]",
+        "MISSING[bg-[#FDEDE5]]",
         "MISSING[sm:bg-[#FFFBF9]]",
         "MISSING[placeholder:text-[#757575]]",
         "MISSING[bg-[#fff]/50]",
@@ -75,18 +78,34 @@ describe("Admin dark-mode pairing contract", () => {
         "MISSING[bg-[#00AA81]]",
         "MISSING[border-[#C9D8F2]]",
         "MISSING[text-[#1F2420]]",
-        // `design-ok:` excuses raw colours only, never a ramp surface.
+        // A `color:` hint, a colon in an arbitrary variant, and a shadow
+        // token that is no colour twin (round 1 L2).
+        "MISSING[bg-[color:#EAF0FA]]",
+        "MISSING[supports-[display:grid]:bg-[#FFFFFE]]",
+        "MISSING[shadow-[#000]]",
+        // `design-ok:` excuses nothing here, a ramp surface included.
         "MISSING[bg-sky-50]",
+        // A dark-ok reason naming #F3C2AD does not spill onto the next line.
+        "MISSING[placeholder:text-[#767676]]",
+        // After a URL, after `accept="image/*"`, and after a regex literal
+        // with a quote in it: the comment mask steps over strings.
+        "MISSING[bg-[#F3FAF2]]",
+        "MISSING[bg-[#F3FAF1]]",
+        "MISSING[bg-[#F3FAF4]]",
       ]) {
         expect(result.stderr).toContain(token);
       }
       // The planted tile's token class is not itself a finding.
       expect(result.stderr).not.toContain("MISSING[text-ggc-info]");
-      // The way out names both reason markers.
-      expect(result.stderr).toContain("design-ok:");
+      // A class quoted in a comment is prose.
+      expect(result.stderr).not.toContain("bg-[#F3FAF3]");
+      // The colour the dark-ok reason names is excused.
+      expect(result.stderr).not.toContain("border-[#F3C2AD]");
+      // The way out asks for a dark-ok reason that names the colour.
+      expect(result.stderr).toContain("names the colour");
     });
 
-    it("accepts raw colours with a dark twin for the same property and variants, or a design-ok or dark-ok reason", () => {
+    it("accepts raw colours with a dark twin for the same property and variants, or a dark-ok reason that names them", () => {
       const result = runChecker("src/redesign/raw-hex-paired.tsx");
 
       expect(result.error).toBeUndefined();

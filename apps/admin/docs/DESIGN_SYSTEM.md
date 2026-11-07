@@ -44,11 +44,17 @@ cards shipped white-on-dark: `DashboardActionCenter.tsx` and
   needs a `dark:` twin for the same property and variants (any `ggc` token, ramp
   or arbitrary colour, such as `dark:bg-ggc-info-soft`), whatever its shade and
   whatever its variant (`placeholder:` and `hover:` included). A deliberate
-  board swatch carries the reason instead: a `dark-ok:` comment, or the
-  `design-ok:` comment the design-token ratchet already reads. The rule is
+  board swatch carries the reason instead: a `dark-ok:` comment that **names
+  the colour** and says why it reads in dark
+  (`// dark-ok: #00AA80 reads 5.6:1 on the dark surface…`), so a reason for one
+  swatch never excuses the next one added below it. The `design-ok:` comment
+  does not count here: the design-token ratchet asks for it on every new raw
+  hex, so accepting it would excuse every raw colour that passes the ratchet.
+  A new board swatch therefore carries both comments. The rule is
   `unpairedRawColourTokens` in `scripts/dark-pairing.mjs`; the fixtures under
-  `lint-fixtures/dark-mode/src/redesign/` pin it. The planted
-  `bg-[#EAF0FB] text-ggc-info` (the Member hub tile before #5729) fails.
+  `lint-fixtures/dark-mode/src/redesign/` pin it. The Member hub tiles as they
+  shipped before #5729 (`bg-[#EAF0FB] text-ggc-info`, design-ok comment and
+  all) fail.
 
 Outside `src/redesign/` it cannot see arbitrary values (`bg-[#fff]`); the
 design-token ratchet (`scripts/design-tokens/audit.mjs`, #3357) counts those.

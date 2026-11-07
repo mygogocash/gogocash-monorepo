@@ -31,10 +31,14 @@
  * base-layer border rule is the systemic backstop for borders.
  *
  * Suppress a finding with a `dark-ok:` comment on the same line or within the
- * five lines above, and say WHY. A raw colour also accepts the design gate's
- * `design-ok:` reason, read through that gate's own `isSuppressed`, so the one
- * comment that tells the design-token ratchet a board swatch is deliberate
- * tells this gate too. Deliberately not a path allowlist: allowlisting
+ * five lines above, and say WHY. A raw colour needs more: the `dark-ok:`
+ * comment must name its value (`dark-ok: #00AA80 reads 5.6:1 on the dark
+ * surface`), so a reason written for one swatch cannot excuse the next one
+ * added below it. The design-token ratchet's `design-ok:` never counts: the
+ * ratchet asks for it on every new raw hex (`scripts/design-tokens/audit.mjs`),
+ * so accepting it made this rule pass every raw colour that passed the ratchet,
+ * the 1.7:1 Member hub tile included (#5705, review round 1).
+ * Deliberately not a path allowlist: allowlisting
  * a file blinds this check to the next real bug in that file. Five rather than
  * two or three because a prettier-wrapped ternary plus a two-line JSX comment
  * already spans four lines, so a tighter window forces one marker per branch.
@@ -46,10 +50,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  maskComments,
+  rawColourValue,
   unpairedLightTokens,
   unpairedRawColourTokens,
 } from "./dark-pairing.mjs";
-import { isSuppressed as hasDesignReason } from "./design-set.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const adminRoot = path.join(__dirname, "..");
@@ -98,17 +103,6 @@ function walk(dir, files = []) {
 }
 
 /**
- * Blanks out comment bodies while preserving every byte offset and newline, so
- * line numbers stay exact. Without this, a JSDoc block that documents class
- * strings in prose (e.g. `ui/StatusTag.tsx`) is reported as real code.
- */
-function maskComments(text) {
-  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (match) =>
-    match.replace(/[^\n]/g, " "),
-  );
-}
-
-/**
  * Candidate class chunks with their offsets. Quoted strings are taken whole;
  * template literals are split on `${...}` so an interpolation cannot glue two
  * unrelated class groups into one chunk.
@@ -148,10 +142,47 @@ function isSuppressed(lines, lineNumber) {
   return false;
 }
 
+/** Lower case, spaces and underscores dropped: `rgb(234, 240, 251)` = `rgb(234_240_251)`. */
+const squash = (s) => s.toLowerCase().replace(/[\s_]/g, "");
+
+/**
+ * The comment text of one line: the characters `maskComments` blanked. Code on
+ * the line, the class string included, is left out, so a token can never name
+ * its own value.
+ */
+function commentText(rawLine = "", maskedLine = "") {
+  let out = "";
+  for (let i = 0; i < rawLine.length; i += 1) {
+    if (maskedLine[i] === " " && rawLine[i] !== " ") out += rawLine[i];
+  }
+  return out;
+}
+
+/**
+ * Whether a raw colour has a `dark-ok:` reason that names it: a line in the
+ * window carries the marker, and the comments from that line down to the class
+ * name the value (`#00AA80`, any case).
+ */
+function hasDarkReasonFor(lines, maskedLines, lineNumber, token) {
+  const value = rawColourValue(token);
+  if (!value) return false;
+  const first = Math.max(0, lineNumber - SUPPRESS_LOOKBEHIND);
+  for (let i = lineNumber - 1; i >= first; i -= 1) {
+    if (!lines[i]?.includes("dark-ok:")) continue;
+    let comments = "";
+    for (let j = i; j < lineNumber; j += 1) {
+      comments += commentText(lines[j], maskedLines[j]);
+    }
+    if (squash(comments).includes(squash(value))) return true;
+  }
+  return false;
+}
+
 function findingsFor(file) {
   const raw = fs.readFileSync(file, "utf8");
   const text = maskComments(raw);
   const lines = raw.split("\n");
+  const maskedLines = text.split("\n");
   const relative = path.relative(adminRoot, file);
   const inRedesign = `/${relative.split(path.sep).join("/")}`.includes(
     REDESIGN_DIR,
@@ -164,11 +195,13 @@ function findingsFor(file) {
     if (light.length === 0 && rawColours.length === 0) continue;
 
     const line = lineOf(text, chunk.index);
-    if (isSuppressed(lines, line)) continue;
-    // `design-ok:` speaks for raw colours only; a ramp still needs `dark-ok:`.
-    const missing = hasDesignReason(lines, line)
-      ? light
-      : [...light, ...rawColours];
+    // Any `dark-ok:` excuses a ramp surface; a raw colour's must name it.
+    const missing = [
+      ...(isSuppressed(lines, line) ? [] : light),
+      ...rawColours.filter(
+        (token) => !hasDarkReasonFor(lines, maskedLines, line, token),
+      ),
+    ];
     if (missing.length === 0) continue;
     findings.push({
       file: relative,
@@ -206,7 +239,8 @@ if (findings.length > 0) {
     console.error(
       "A raw colour in src/redesign/ keeps its light value in dark: use a ggc token,\n" +
         "add a dark: twin for the same property and variants, or give the reason in a\n" +
-        "`design-ok:` or `dark-ok:` comment on/above the line.\n",
+        "`dark-ok:` comment on/above the line that names the colour (`dark-ok: #00AA80 …`).\n" +
+        "A `design-ok:` comment answers the design-token ratchet only; it excuses no raw colour here.\n",
     );
   }
   process.exit(1);

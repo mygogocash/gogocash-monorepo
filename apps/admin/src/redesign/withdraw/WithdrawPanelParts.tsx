@@ -457,7 +457,7 @@ export function TxHashStep({
           aria-describedby={txError ? `${id}-error` : undefined}
           onChange={(event) => onTxHash(event.target.value)}
           // control-ok: the board's 36px input.
-          className="font-ggc-mono text-ggc-id-body text-ggc-ink rounded-ggc-md border-ggc-line-strong bg-ggc-field focus-visible:outline-ggc-focus h-9 border px-3 focus-visible:outline-2 focus-visible:outline-offset-1"
+          className="font-ggc-mono text-ggc-id-body text-ggc-ink placeholder:text-ggc-ink-faint rounded-ggc-md border-ggc-line-strong bg-ggc-field focus-visible:outline-ggc-focus h-9 border px-3 focus-visible:outline-2 focus-visible:outline-offset-1"
         />
         {txError ? (
           <span id={`${id}-error`} className="text-ggc-caption text-ggc-danger">

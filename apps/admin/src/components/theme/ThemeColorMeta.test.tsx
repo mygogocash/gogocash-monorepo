@@ -5,6 +5,9 @@
  * S5); the classic frame keeps its own white and gray-900 until the frame
  * piece is on. The expected values come from tokens.json, so a token change
  * that is not carried into the meta fails here.
+ *
+ * The ggc colour needs the frame on screen too (round 1 L3): sign-in, the
+ * password pages and a bare 404 sit on the classic body with the piece on.
  */
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +29,23 @@ vi.mock("@/config/adminDesignMix", () => ({
 }));
 
 import ThemeColorMeta from "./ThemeColorMeta";
+import { useMarkFrameDrawn } from "./frameDrawn";
+
+/** Stands in for `AdminFrame`, which marks itself drawn the same way. */
+function Frame() {
+  useMarkFrameDrawn();
+  return null;
+}
+
+/** The meta on a page inside the frame, or on one outside it. */
+function Page({ inFrame }: { inFrame: boolean }) {
+  return (
+    <>
+      <ThemeColorMeta />
+      {inFrame ? <Frame /> : null}
+    </>
+  );
+}
 
 const metas = () =>
   Array.from(document.head.querySelectorAll('meta[name="theme-color"]'));
@@ -44,7 +64,7 @@ afterEach(() => {
 describe("ThemeColorMeta", () => {
   it("given the frame on and light > then the bar is the ggc page colour", () => {
     designMix.frame = true;
-    render(<ThemeColorMeta />);
+    render(<Page inFrame />);
 
     expect(barColour()).toBe(ggcColour("page", "light"));
   });
@@ -52,27 +72,50 @@ describe("ThemeColorMeta", () => {
   it("given the frame on and dark > then the bar is the dark ggc page colour", () => {
     designMix.frame = true;
     theme.theme = "dark";
-    render(<ThemeColorMeta />);
+    render(<Page inFrame />);
 
     expect(barColour()).toBe(ggcColour("page", "dark"));
   });
 
   it("given the frame on > then a theme switch updates the one meta tag", () => {
     designMix.frame = true;
-    const { rerender } = render(<ThemeColorMeta />);
+    const { rerender } = render(<Page inFrame />);
     theme.theme = "dark";
-    rerender(<ThemeColorMeta />);
+    rerender(<Page inFrame />);
 
     expect(metas()).toHaveLength(1);
     expect(barColour()).toBe(ggcColour("page", "dark"));
   });
 
   it("given the frame off > then the classic white and gray-900 stay", () => {
-    const { rerender } = render(<ThemeColorMeta />);
+    const { rerender } = render(<Page inFrame />);
     expect(barColour()).toBe("#ffffff");
 
     theme.theme = "dark";
-    rerender(<ThemeColorMeta />);
+    rerender(<Page inFrame />);
     expect(barColour()).toBe("#111827");
+  });
+
+  it("given the frame piece on and a page outside the frame (sign-in, a bare 404) > then the bar keeps the classic colours", () => {
+    designMix.frame = true;
+    const { rerender } = render(<Page inFrame={false} />);
+    expect(barColour()).toBe("#ffffff");
+
+    theme.theme = "dark";
+    rerender(<Page inFrame={false} />);
+    expect(barColour()).toBe("#111827");
+  });
+
+  it("given the frame piece on > then signing out from the frame to sign-in turns the bar back to classic, and signing in turns it ggc again", () => {
+    designMix.frame = true;
+    theme.theme = "dark";
+    const { rerender } = render(<Page inFrame />);
+    expect(barColour()).toBe(ggcColour("page", "dark"));
+
+    rerender(<Page inFrame={false} />);
+    expect(barColour()).toBe("#111827");
+
+    rerender(<Page inFrame />);
+    expect(barColour()).toBe(ggcColour("page", "dark"));
   });
 });

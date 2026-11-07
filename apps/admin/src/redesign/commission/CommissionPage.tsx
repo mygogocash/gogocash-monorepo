@@ -609,7 +609,7 @@ export default function CommissionPage() {
               disabled={!selected || !canManage || saveLink.isPending}
               onChange={(event) => editLink(event.target.value)}
               placeholder="https://…"
-              className="border-ggc-line bg-ggc-surface-raised text-ggc-body text-ggc-ink font-ggc-mono focus-visible:outline-ggc-focus rounded-ggc-md h-9 border px-3 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+              className="border-ggc-line bg-ggc-surface-raised text-ggc-body text-ggc-ink placeholder:text-ggc-ink-faint font-ggc-mono focus-visible:outline-ggc-focus rounded-ggc-md h-9 border px-3 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
             />
           </label>
           {canManage ? (
