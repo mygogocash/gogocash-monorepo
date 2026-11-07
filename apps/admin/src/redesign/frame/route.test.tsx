@@ -81,4 +81,18 @@ describe("(admin) layout: the design-mix switch", () => {
     expect(screen.queryByTestId("redesign-frame")).toBeNull();
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
+
+  // The classic frame is what every lane serves while `frame` is off: its
+  // page area is the page's one main landmark, outside the header and the
+  // sidebar (#5728 review round 2, L3).
+  it("given the piece off > then the page sits in the old frame's one main landmark", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "withdraw");
+    await renderLayout();
+    await screen.findByTestId("legacy-header");
+    const [main, ...more] = screen.getAllByRole("main");
+    expect(more).toEqual([]);
+    expect(within(main).getByText("page body")).toBeInTheDocument();
+    expect(within(main).queryByTestId("legacy-header")).toBeNull();
+    expect(within(main).queryByTestId("legacy-sidebar")).toBeNull();
+  });
 });

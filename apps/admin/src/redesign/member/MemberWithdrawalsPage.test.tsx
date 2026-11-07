@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FRAME_ICON_PATHS } from "../frame/frameIcons";
 import MemberWithdrawalsPage from "./MemberWithdrawalsPage";
 import { memberLinks } from "./memberLinks";
 
@@ -134,7 +135,12 @@ describe("MemberWithdrawalsPage as board 5A draws it (owner, 25 Oct 2026)", () =
     const table = await screen.findByRole("table", { name: "Payout methods" });
     expect(within(table).getByText("Kasikorn Bank")).toBeTruthy();
     expect(within(table).getByText("สมชาย ใจดี")).toBeTruthy();
-    expect(within(table).getByText("✓ Default")).toBeTruthy();
+    // The pill's tick is the check icon, not a typed mark (#5739 I2).
+    const pill = within(table).getByText("Default", { selector: "span" });
+    expect(pill.textContent).toBe("Default");
+    expect(pill.querySelector("svg path")?.getAttribute("d")).toBe(
+      FRAME_ICON_PATHS.check,
+    );
     expect(screen.getByText("1 saved")).toBeTruthy();
     // The member's payout form asks for no address (owner, 25 Oct 2026).
     expect(

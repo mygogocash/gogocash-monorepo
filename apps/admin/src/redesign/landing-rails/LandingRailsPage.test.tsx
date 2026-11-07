@@ -132,6 +132,11 @@ describe("LandingRailsPage: drawn states", () => {
     expect(screen.getByText("💄 Beauty")).toBeTruthy();
     expect(screen.getByText("See all → /brand")).toBeTruthy();
     expect(screen.getByText("6 brands")).toBeTruthy();
+    // The count is read from its text. A name on the logo row's div (no
+    // role) is never read out (axe aria-prohibited-attr, #5728 review L2).
+    expect(
+      document.querySelectorAll("div[aria-label]:not([role])").length,
+    ).toBe(0);
     expect(screen.getAllByText("On").length).toBeGreaterThan(0);
     expect(screen.getByText("Off")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add a rail" })).toBeTruthy();

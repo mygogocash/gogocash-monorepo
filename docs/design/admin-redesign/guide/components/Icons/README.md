@@ -32,15 +32,7 @@ Every icon in the admin redesign is a line icon from one of two sets, drawn path
 
 ## Text marks
 
-A few marks are typed characters, not icons, because their own card or board draws them that way. They render in a fallback font (DM Sans has no dingbats), so they sit off the icon grid. No other arrow, tick or cross is typed as text: a back link draws `arrowLeft`, a done mark draws `check` or `checkCircle`.
-
-| Mark | Where | Drawn by |
-|---|---|---|
-| ✓ | ProgressSteps and NumberedSteps: a done step's dot | the ProgressSteps card, the Missing board's steps |
-| ✕ | ProgressSteps: a failed step's dot | the ProgressSteps card, the Missing board's steps |
-| ✓ | Member withdrawals: the default bank account's "✓ Default" pill | MemberC.dc.html |
-
-Moving them onto `FrameIcon` (`check`, `close`) is a design question for the founder.
+No arrow, tick or cross is typed as text. A back link draws `arrowLeft`, a forward link ends in `chevronRight` (no board draws a longer forward arrow), a done step and the "Default" pill draw `check`, a failed step draws `close`, a done state draws `checkCircle`. The sweep fails on a typed `← ↑ ↓ ✓ ✔ ✕ ✖ ✗ ✘`, and on a `→` that ends a label or stands alone. A `→` inside a sentence ("Before → after") reads as the word "to" and stays.
 
 ## How to add an icon
 
@@ -51,7 +43,7 @@ Moving them onto `FrameIcon` (`check`, `close`) is a design question for the fou
 ## How it is pinned
 
 - `apps/admin/src/redesign/frame/frameIcons.test.tsx`: every name of both sets renders a non-empty path inside the viewBox, in `currentColor`, `aria-hidden`, with no id; unknown names are type errors; this card shows every icon at 16, 20 and 24px in light and dark.
-- `apps/admin/src/redesign/iconSweep.guard.test.ts`: a sweep of every redesign source file. Icon-only buttons and links have an accessible name; a raw `<svg>` sits only in the icon sets and the charts; every page header shows its board's or its menu line's icon (a header whose title is a record's name maps by file, and a header the rule cannot read fails instead of passing); each board icon it names is read from that board's own tile; More actions draws the dots; no arrow, tick or cross is typed as text outside the marks above; every admin name in `icon-names.md` exists.
+- `apps/admin/src/redesign/iconSweep.guard.test.ts`: a sweep of every redesign source file. Icon-only buttons and links have an accessible name; a raw `<svg>` sits only in the icon sets and the charts; every page header shows its board's or its menu line's icon (a header whose title is a record's name maps by file, and a header the rule cannot read fails instead of passing); each board icon it names is read from that board's own tile; More actions draws the dots; no arrow, tick or cross is typed as text, and no forward arrow ends a label; every admin name in `icon-names.md` exists.
 - `apps/admin/src/redesign/iconPageHeads.test.tsx`: the Withdraw heads, drawn outside PageHeader, show the Withdraw board's wallet, clock and tick in a circle.
 - `apps/admin/src/redesign/auth/AuthPasswordField.test.tsx`: the sign-in eye is crossed out while the password is hidden and open while it shows.
 - `apps/admin/src/redesign/iconContrast.test.tsx`: standalone icons meet 3:1 in both themes, the rail and the sign-in eye included.
@@ -63,13 +55,13 @@ Moving them onto `FrameIcon` (`check`, `close`) is a design question for the fou
 - Don't colour an icon with a fill or a stroke of its own; set the text colour of its parent.
 - Don't draw a raw `<svg>` icon in a page. Charts are the only raw SVG.
 
-## Open design questions
+## Founder decisions (7 Nov 2026, #5739 I2)
 
-- Cashback rate has no admin icon yet (`icon-names.md`).
-- Fee structure: the menu line draws a tag (tab 9), the Fee board's header draws a receipt (tab 8). The header follows its board today.
-- Platform dashboard: the Dashboard board (tab 7) draws its header chart with centred bars (5, 12, 19); the menu's `chart` (tabs 1 and 9) has bars at 5, 11 and 17. The header uses the menu's drawing today.
-- Could not load: the StateBlock card draws `warning`; the Brands states board draws `crossCircle` for a list that failed. Both stay as their cards draw them.
-- The dashboard's `flat` change arrow (a level line) is not on the Dashboard board, which draws only up and down.
+- Cashback rate has no admin icon until a board draws one (`icon-names.md`).
+- Fee structure draws the receipt on its menu line and its page header.
+- The Platform dashboard chart has centred bars (5, 12, 19) everywhere, the menu line included.
+- Could not load draws `warning` everywhere: the StateBlock card and the Brands pages.
+- The dashboard's `flat` change arrow (a level line) stays.
 
 ## Source
 
