@@ -76,14 +76,15 @@ function LegacyAdminLayout({ children, params }: AdminLayoutProps) {
         >
           {/* Header: must stay outside overflow-x-hidden so sticky positioning works */}
           <AppHeader />
-          {/* Page Content — clip horizontal overflow here only */}
-          <div
+          {/* Page Content — clip horizontal overflow here only. The page's one
+              main landmark, as the redesign frame's is (#5728 review round 2, L3). */}
+          <main
             className={`mx-auto w-full max-w-screen-2xl min-w-0 overflow-x-hidden px-3 pt-4 sm:px-4 md:px-6 md:pt-6 ${ADMIN_DOCK_CONTENT_PAD_CLASS}`}
           >
             <RoutePermissionGuard>
               <PageTransition>{children}</PageTransition>
             </RoutePermissionGuard>
-          </div>
+          </main>
         </div>
         <AdminDockNav />
       </div>

@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Two page lists drift: derive the second one, and pin an e2e mock gap in CI
+- Lesson: A test that walks every admin redesign page takes its URLs and mock gaps from `WIDTH_HARNESS_ROUTES` (`e2e/width-harness/routes.ts`), as the agent-contract sweep does (`redesign/testing/builtPages.ts`); a vitest pin checks each declared `mockGaps` read still answers 404 from `handleMockApiRequest`, and a gap excuses only that 404.
+- Why: The sweep's own list and the harness's differed on 3 ids within a day, and the sweep's mock fixes left 4 harness gaps stale; the harness runs outside CI, so only its manual run would have failed, 32 times.
+- Source: #5728 (card #5708, review round 2 M1, L1, L4)
+
 ### 2026-11-07 — A framed redesign page never scrolls sideways: check its controls too
 - Lesson: A width check of an admin redesign page must also test that every visible control sits inside the viewport (one in a sideways scroller counts when the scroller does), as `apps/admin/e2e/width-harness/measure.ts` does, and measure only after animations end.
 - Why: The frame's `main` is `overflow-clip`, so a block wider than the column is cut off while `scrollWidth - innerWidth` stays 0; and the DetailPanel slides in, so a panel measured mid-slide reads 300px off-screen at 1280.

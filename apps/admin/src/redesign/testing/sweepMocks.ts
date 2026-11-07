@@ -84,7 +84,10 @@ type MockApiResult = Awaited<
 
 /** One answer the in-process mock API gave while a swept page drew. */
 export type SweepMockAnswer = {
-  /** The method and path with no query, as `GET admin/partner-lists`. */
+  /**
+   * The method and path with no query, as `GET /admin/partner-lists`: the
+   * width harness's form, so it compares with a route's `mockGaps`.
+   */
   request: string;
   status: number;
   /** The role the mock answered as. */
@@ -140,7 +143,7 @@ export async function inProcessMockApiAsSession(
         sweepMockOverride.answer?.(asAdmin) ??
         (await actual.answerMockApiInProcess(asAdmin));
       sweepMockAnswers.push({
-        request: `${asAdmin.method.toUpperCase()} ${asAdmin.path.join("/")}`,
+        request: `${asAdmin.method.toUpperCase()} /${asAdmin.path.join("/")}`,
         status: result.status,
         role: asAdmin.role,
         message: messageOf(result.body),

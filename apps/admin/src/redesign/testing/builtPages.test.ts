@@ -1,57 +1,47 @@
 /**
- * The sweep's page list stays whole (#5708, S19): every route file that
- * switches to a redesigned page with `isAdminDesignMixOn(...)` is in
- * `BUILT_PAGE_ADDRESSES`, so a new page joins the agent-contract sweep the
- * day its switch line lands, and a deleted route leaves it.
+ * The sweep's page list is the width harness's (#5708, S19; #5728 review
+ * round 2, L4): every URL `WIDTH_HARNESS_ROUTES` opens, rendered at the route
+ * file that draws it, with that entry's mock gaps. Whether the list is whole
+ * (every page that switches on the design mix has an entry) is pinned once,
+ * in `adminDesignMix.harnessRoutes.test.ts`.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { BUILT_PAGE_ADDRESSES, BUILT_PAGES, routeParams } from "./builtPages";
+import { WIDTH_HARNESS_ROUTES } from "../../../e2e/width-harness/routes";
+import { BUILT_PAGES, routeOf, routeParams } from "./builtPages";
 
 const APP_DIR = join(__dirname, "../../app");
 
-function routeFiles(dir: string, found: string[] = []): string[] {
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name);
-    if (statSync(full).isDirectory()) routeFiles(full, found);
-    else if (name === "page.tsx" || name === "not-found.tsx") found.push(full);
-  }
-  return found;
-}
-
-/** Route files that draw a redesigned page when its piece is on. */
-function switchingRouteFiles(): string[] {
-  return routeFiles(APP_DIR)
-    .filter((file) =>
-      readFileSync(file, "utf8").includes("isAdminDesignMixOn("),
-    )
-    .map((file) => relative(APP_DIR, file).split("\\").join("/"))
-    .sort();
-}
-
-describe("BUILT_PAGE_ADDRESSES", () => {
-  it("lists exactly the route files that switch to a redesigned page", () => {
-    expect(Object.keys(BUILT_PAGE_ADDRESSES).sort()).toEqual(
-      switchingRouteFiles(),
+describe("BUILT_PAGES", () => {
+  it("renders exactly the URLs the width harness opens, in its order", () => {
+    expect(BUILT_PAGES.map((page) => page.address)).toEqual(
+      WIDTH_HARNESS_ROUTES.map((route) => route.url),
     );
   });
 
-  it("gives every route file at least one address, each one once", () => {
-    for (const addresses of Object.values(BUILT_PAGE_ADDRESSES)) {
-      expect(addresses.length).toBeGreaterThan(0);
-    }
-    const all = BUILT_PAGES.map((page) => page.address);
-    expect(new Set(all).size).toBe(all.length);
+  it("renders each URL at the route file that draws the harness entry's route", () => {
+    const wrong = BUILT_PAGES.flatMap((page, index) => {
+      const { route } = WIDTH_HARNESS_ROUTES[index];
+      if (!existsSync(join(APP_DIR, page.file))) {
+        return [`${page.address}: ${page.file} does not exist`];
+      }
+      return routeOf(page.file) === route
+        ? []
+        : [`${page.address}: ${page.file} draws ${routeOf(page.file)}`];
+    });
+    expect(wrong).toEqual([]);
   });
 
-  it("names files that exist", () => {
-    const missing = Object.keys(BUILT_PAGE_ADDRESSES).filter(
-      (file) => !existsSync(join(APP_DIR, file)),
-    );
-    expect(missing).toEqual([]);
+  it("carries each entry's mock gaps, and whether the harness opens a panel there", () => {
+    BUILT_PAGES.forEach((page, index) => {
+      const route = WIDTH_HARNESS_ROUTES[index];
+      expect(page.mockGaps).toEqual(route.mockGaps ?? []);
+      expect(page.opensPanel).toBe(route.panel !== undefined);
+    });
+    expect(BUILT_PAGES.some((page) => page.mockGaps.length > 0)).toBe(true);
   });
 
   it("fills every dynamic segment from the address", () => {
@@ -61,6 +51,19 @@ describe("BUILT_PAGE_ADDRESSES", () => {
       expect(Object.keys(params)).toHaveLength(dynamic.length);
       for (const value of Object.values(params)) expect(value).not.toBe("");
     }
+  });
+});
+
+describe("routeOf", () => {
+  it("drops route groups, and names the root not-found page as the harness does", () => {
+    expect(routeOf("(admin)/(others-pages)/brands/[id]/page.tsx")).toBe(
+      "/brands/[id]",
+    );
+    expect(routeOf("(admin)/403/page.tsx")).toBe("/403");
+    expect(routeOf("(full-width-pages)/(auth)/signin/page.tsx")).toBe(
+      "/signin",
+    );
+    expect(routeOf("not-found.tsx")).toBe("(not-found)");
   });
 });
 

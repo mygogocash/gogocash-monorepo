@@ -38,26 +38,51 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+/** `src/lib/mockApiCore` with no extension: what each specifier is compared with. */
+const MOCK_CORE = join(SRC, "lib", "mockApiCore");
+
 /**
- * Run-time loads of `mockApiCore` in `code`: a static import or export that
- * is not type-only, and a dynamic `import()` that is not a `typeof import()`.
+ * Whether `specifier`, written in `file` (a path under `src`), names
+ * `lib/mockApiCore`: `@/` is `src`, and a relative path of any depth is read
+ * from the file's folder, so `../../lib/mockApiCore` in `lib/axios/client.ts`
+ * counts (#5728 review round 2, L2). A package name never does.
  */
-function runtimeLoadsOfMockCore(code: string): string[] {
+function namesMockCore(specifier: string, file: string): boolean {
+  const bare = specifier.replace(/\.(?:ts|tsx|js|mjs)$/, "");
+  if (bare.startsWith("@/")) return join(SRC, bare.slice(2)) === MOCK_CORE;
+  if (bare.startsWith(".")) {
+    return resolve(SRC, dirname(file), bare) === MOCK_CORE;
+  }
+  return false;
+}
+
+/**
+ * Run-time loads of `mockApiCore` in `code` from `file` (a path under `src`):
+ * a static import or export that is not type-only, a bare side-effect import,
+ * and a dynamic `import()` that is not a `typeof import()`.
+ */
+function runtimeLoadsOfMockCore(code: string, file: string): string[] {
   const loads: string[] = [];
-  const target = String.raw`["'](?:@/lib/|\./|\.\./)(?:lib/)?mockApiCore["']`;
+  const specifier = String.raw`["']([^"'\n]+)["']`;
   const staticForm = new RegExp(
-    String.raw`\b(import|export)\s+(type\s+)?[^;]*?\bfrom\s*${target}`,
+    String.raw`\b(import|export)\s+(type\s+)?[^;]*?\bfrom\s*${specifier}`,
     "g",
   );
   for (const match of code.matchAll(staticForm)) {
-    if (!match[2]) loads.push(match[0].replace(/\s+/g, " "));
+    if (!match[2] && namesMockCore(match[3], file)) {
+      loads.push(match[0].replace(/\s+/g, " "));
+    }
+  }
+  const sideEffectForm = new RegExp(String.raw`\bimport\s*${specifier}`, "g");
+  for (const match of code.matchAll(sideEffectForm)) {
+    if (namesMockCore(match[1], file)) loads.push(match[0]);
   }
   const dynamicForm = new RegExp(
-    String.raw`(\btypeof\s+)?\bimport\s*\(\s*${target}\s*\)`,
+    String.raw`(\btypeof\s+)?\bimport\s*\(\s*${specifier}\s*\)`,
     "g",
   );
   for (const match of code.matchAll(dynamicForm)) {
-    if (!match[1]) loads.push(match[0]);
+    if (!match[1] && namesMockCore(match[2], file)) loads.push(match[0]);
   }
   return loads;
 }
@@ -68,7 +93,7 @@ describe("the in-process mock API has one door", () => {
       .map((file) => relative(SRC, file).split("\\").join("/"))
       .filter((file) => !DOORS.has(file) && file !== "lib/mockApiCore.ts")
       .flatMap((file) =>
-        runtimeLoadsOfMockCore(readFileSync(join(SRC, file), "utf8")).map(
+        runtimeLoadsOfMockCore(readFileSync(join(SRC, file), "utf8"), file).map(
           (load) => `${file}: ${load}`,
         ),
       );
@@ -84,12 +109,36 @@ describe("the in-process mock API has one door", () => {
           'export { handleMockApiRequest } from "./mockApiCore";',
           'import type { MockApiInput } from "@/lib/mockApiCore";',
           'type Core = typeof import("@/lib/mockApiCore");',
+          'import "./mockApiCore";',
         ].join("\n"),
+        "lib/api.ts",
       ),
     ).toEqual([
       'import { handleMockApiRequest } from "@/lib/mockApiCore"',
       'export { handleMockApiRequest } from "./mockApiCore"',
+      'import "./mockApiCore"',
       'import("@/lib/mockApiCore")',
+    ]);
+  });
+
+  // #5728 review round 2, L2: a relative path of any depth reaches it too.
+  it("the scan resolves relative paths of any depth from the importing file", () => {
+    expect(
+      runtimeLoadsOfMockCore(
+        [
+          'const { handleMockApiRequest } = await import("../../lib/mockApiCore");',
+          'import { handleMockApiRequest } from "../mockApiCore.ts";',
+          'export * from "../../lib/mockApiCore.js";',
+          // Same name, another module: not a door.
+          'import { x } from "../api/mockApiCore";',
+          'import { y } from "@/lib/mockApiCoreHelpers";',
+        ].join("\n"),
+        "lib/axios/client.ts",
+      ),
+    ).toEqual([
+      'import { handleMockApiRequest } from "../mockApiCore.ts"',
+      'export * from "../../lib/mockApiCore.js"',
+      'import("../../lib/mockApiCore")',
     ]);
   });
 

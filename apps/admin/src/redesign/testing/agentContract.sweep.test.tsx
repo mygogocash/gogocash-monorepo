@@ -6,8 +6,9 @@
  * positive tabindex) and passes axe-core.
  *
  * A page is judged on its loaded state: every read answers as the signed-in
- * Super Admin, and a read the mock refuses or fails fails the page unless it
- * is listed in `KNOWN_UNSERVED` with its cause.
+ * Super Admin, and a read the mock refuses or fails fails the page unless the
+ * page's width-harness entry declares it in `mockGaps` (a read the mock has
+ * no endpoint for) and the mock answers it 404.
  *
  * axe runs its default rules on every page, less the few a test DOM cannot
  * judge (`AXE_NOT_JUDGED`). A contract rule (`AXE_CONTRACT_RULES`) has no
@@ -47,74 +48,21 @@ import {
 } from "./sweepMocks";
 
 /**
- * A read the admin mock does not serve yet, so its page draws an error block
- * where the loaded part belongs. The sweep cannot judge that part until the
- * mock serves the read; a new failed read fails, and one the mock now serves
- * fails until its line is removed, so the list only shrinks.
+ * The status the mock answers a read it has no endpoint for. A declared mock
+ * gap (`mockGaps` in e2e/width-harness/routes.ts) excuses only that answer: a
+ * listed read that turns into a 403 or a 500 fails, since its reason no
+ * longer holds (#5728 review round 2, L1).
  */
-type KnownUnserved = {
-  address: string;
-  /** The method and path with no query, as `GET admin/partner-lists`. */
-  request: string;
-  status: number;
-  why: string;
-};
+const MOCK_GAP_STATUS = 404;
 
-const BRAND_LIST_WHY =
-  'the mock serves no canonical brand list (`GET /brand`, BrandController.list), so the page draws "Could not load" where its brands belong';
-
-const KNOWN_UNSERVED: readonly KnownUnserved[] = [
-  {
-    address: "/brands/o1",
-    request: "GET admin/programme-rules/offer/o1",
-    status: 404,
-    why: "the mock answers only the programme-rules report, not one programme's rules (mockProgrammeRules.ts pins that), so the Rules section draws its error",
-  },
-  {
-    address: "/brands/brand/665f0c0ffee00000000b1001/TH",
-    request: "GET brand/665f0c0ffee00000000b1001",
-    status: 404,
-    why: 'the mock serves no canonical brand read (`GET /brand/:id`), so "Could not check whether Shopee is switched off" shows in place of the switch',
-  },
-  {
-    address: "/brands/grouping",
-    request: "GET brand",
-    status: 404,
-    why: BRAND_LIST_WHY,
-  },
-  {
-    address: "/brands/grouping",
-    request: "GET admin/brand-grouping",
-    status: 404,
-    why: "the mock serves no recent groupings (`GET /admin/brand-grouping`), so that list draws its error",
-  },
-  {
-    address: "/brands/parents",
-    request: "GET brand",
-    status: 404,
-    why: BRAND_LIST_WHY,
-  },
-  {
-    address: "/brands/parent/2001",
-    request: "GET brand",
-    status: 404,
-    why: `${BRAND_LIST_WHY}; the parent link step for brand 2001 is never drawn`,
-  },
-  {
-    address: "/conversion/untagged",
-    request: "GET admin/untagged-orders/weekly",
-    status: 404,
-    why: "the mock serves no weekly untagged-order report (`GET /admin/untagged-orders/weekly`), whose weeks follow the Bangkok calendar from today",
-  },
-];
-
-const unservedSeen = new Set<KnownUnserved>();
+/** `address request` for each declared gap the sweep saw fail as declared. */
+const gapsSeenFailing = new Set<string>();
 
 /**
  * The page did not reach its loaded state: a read the mock refused or failed
- * that no known gap explains, or an answer given for any role but the
- * signed-in Super Admin's (a viewer's answer draws "You don't have
- * permission" in place of the page).
+ * that the page's declared mock gaps do not explain, or an answer given for
+ * any role but the signed-in Super Admin's (a viewer's answer draws "You
+ * don't have permission" in place of the page).
  */
 function unservedReads(page: BuiltPage): string[] {
   const lines: string[] = [];
@@ -123,14 +71,12 @@ function unservedReads(page: BuiltPage): string[] {
       lines.push(`mock answered ${answer.request} as ${String(answer.role)}`);
     }
     if (answer.status < 400) continue;
-    const known = KNOWN_UNSERVED.find(
-      (gap) =>
-        gap.address === page.address &&
-        gap.request === answer.request &&
-        gap.status === answer.status,
-    );
-    if (known) unservedSeen.add(known);
-    else {
+    if (
+      answer.status === MOCK_GAP_STATUS &&
+      page.mockGaps.includes(answer.request)
+    ) {
+      gapsSeenFailing.add(`${page.address} ${answer.request}`);
+    } else {
       lines.push(
         `mock ${answer.status}: ${answer.request}${
           answer.message ? ` (${answer.message})` : ""
@@ -266,16 +212,19 @@ describe("every built redesign page keeps the agent contract", () => {
     expect(KNOWN_GAPS.filter((gap) => !gapsSeen.has(gap))).toEqual([]);
   });
 
-  it("every known unserved read still fails (delete one the mock now serves)", (ctx) => {
+  // Whether the mock still refuses each gap is pinned in CI for every entry
+  // (adminDesignMix.harnessRoutes.test.ts). This adds that the page still
+  // makes the read on load. A page where the harness opens a side panel may
+  // declare that panel's read, which the sweep never opens.
+  it("every declared mock gap still fails on its page (drop the ones the page no longer reads)", (ctx) => {
     if (pagesSwept !== BUILT_PAGES.length) ctx.skip();
-    expect(KNOWN_UNSERVED.filter((gap) => !unservedSeen.has(gap))).toEqual([]);
-  });
-
-  it("every known unserved read names a swept address", () => {
-    const addresses = new Set(BUILT_PAGES.map((page) => page.address));
-    expect(KNOWN_UNSERVED.filter((gap) => !addresses.has(gap.address))).toEqual(
-      [],
+    const stale = BUILT_PAGES.filter((page) => !page.opensPanel).flatMap(
+      (page) =>
+        page.mockGaps
+          .filter((gap) => !gapsSeenFailing.has(`${page.address} ${gap}`))
+          .map((gap) => `${page.address}: ${gap}`),
     );
+    expect(stale).toEqual([]);
   });
 });
 
@@ -283,6 +232,8 @@ describe("the sweep catches a breach on a real page", () => {
   const reward: BuiltPage = {
     file: "(admin)/(others-pages)/reward/page.tsx",
     address: "/reward",
+    mockGaps: [],
+    opensPanel: false,
   };
 
   it("a planted unnamed button fails the contract and axe", async () => {
@@ -327,17 +278,19 @@ describe("the sweep catches a breach on a real page", () => {
     await renderBuiltPage({
       file: "(admin)/(others-pages)/membership/page.tsx",
       address: "/membership",
+      mockGaps: [],
+      opensPanel: false,
     });
     // The tiers, members and summary go through the axios adapter, the counts
     // through ApiClient; without one door they answered as a viewer.
     const requests = sweepMockAnswers.map((answer) => answer.request);
     expect(requests).toEqual(
       expect.arrayContaining([
-        "GET admin/membership/tiers",
-        "GET admin/membership/users",
-        "GET admin/membership/users/summary",
-        "GET admin/membership/stats",
-        "GET admin/roles",
+        "GET /admin/membership/tiers",
+        "GET /admin/membership/users",
+        "GET /admin/membership/users/summary",
+        "GET /admin/membership/stats",
+        "GET /admin/roles",
       ]),
     );
     expect(
@@ -356,7 +309,50 @@ describe("the sweep catches a breach on a real page", () => {
     await renderBuiltPage(reward);
 
     expect(unservedReads(reward)).toEqual([
-      "mock 404: GET admin/rewards/summary (Planted: not served)",
+      "mock 404: GET /admin/rewards/summary (Planted: not served)",
+    ]);
+  });
+
+  // A declared gap excuses only the mock's 404 for it (#5728 review round 2,
+  // L1): the same read answered 500 is a failure the gap does not explain.
+  it("a declared mock gap that answers 500 fails the page", async () => {
+    const untagged = BUILT_PAGES.find(
+      (page) => page.address === "/conversion/untagged",
+    );
+    if (!untagged) throw new Error("/conversion/untagged is not swept");
+    expect(untagged.mockGaps).toContain("GET /admin/untagged-orders/weekly");
+
+    await renderBuiltPage(untagged);
+    expect(unservedReads(untagged)).toEqual([]);
+
+    sweepMockOverride.answer = (input) =>
+      input.path.join("/") === "admin/untagged-orders/weekly"
+        ? { status: 500, body: { message: "Planted: broken" } }
+        : undefined;
+    await renderBuiltPage(untagged);
+    expect(unservedReads(untagged)).toEqual([
+      "mock 500: GET /admin/untagged-orders/weekly (Planted: broken)",
+    ]);
+  });
+
+  // A gap is declared for one URL: the same 404 on a page that does not
+  // declare it still fails.
+  it("a read another page declares as a mock gap fails a page that does not declare it", async () => {
+    const declared = BUILT_PAGES.flatMap((page) => page.mockGaps)[0];
+    expect(declared).toBeDefined();
+    expect(reward.mockGaps).toEqual([]);
+    await renderBuiltPage(reward);
+    // /reward never makes that read; make it as the page would.
+    const [method, path] = declared.split(" ");
+    const { answerMockApiInProcess } = await import("@/lib/inProcessMockApi");
+    await answerMockApiInProcess({
+      method,
+      path: path.split("/").filter(Boolean),
+      searchParams: new URLSearchParams(),
+      body: undefined,
+    });
+    expect(unservedReads(reward)).toEqual([
+      expect.stringMatching(new RegExp(`^mock 404: ${declared}( |$)`)),
     ]);
   });
 
