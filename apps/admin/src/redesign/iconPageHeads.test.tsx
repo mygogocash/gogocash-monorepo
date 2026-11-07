@@ -3,8 +3,11 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { ComponentProps, ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { boardHeaderPath } from "../testing/boardIcons";
-import { WithdrawLeadHeader, WithdrawSubHeader } from "./WithdrawHeader";
+import { boardHeaderPath } from "./testing/boardIcons";
+import {
+  WithdrawLeadHeader,
+  WithdrawSubHeader,
+} from "./withdraw/WithdrawHeader";
 
 vi.mock("next/link", () => ({
   default: ({
@@ -23,10 +26,12 @@ afterEach(() => {
 });
 
 /**
- * #5739 I1 review round 1: the Withdraw pages draw their own page head, not
- * PageHeader, so the sweep's header rule cannot see them. Each head's tile
- * shows the picture the Withdraw board (Option2.dc.html) draws for it, read
- * from the board file. The titles and looks are the ones WithdrawPage passes.
+ * #5739 I1 review round 1: page heads drawn outside PageHeader, which the
+ * sweep's header rule cannot see. Today that is the Withdraw pages' own head.
+ * Each head's tile shows the picture the Withdraw board (Option2.dc.html)
+ * draws for it, read from the board file. The titles and looks are the ones
+ * WithdrawPage passes. (This file sits beside iconSweep.guard.test.ts, not in
+ * withdraw/, so an icon test does not touch the founder-locked money path.)
  */
 function tilePath(ui: ReactElement, title: string) {
   render(ui);

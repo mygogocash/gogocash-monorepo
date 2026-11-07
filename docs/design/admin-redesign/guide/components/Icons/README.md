@@ -52,7 +52,7 @@ Moving them onto `FrameIcon` (`check`, `close`) is a design question for the fou
 
 - `apps/admin/src/redesign/frame/frameIcons.test.tsx`: every name of both sets renders a non-empty path inside the viewBox, in `currentColor`, `aria-hidden`, with no id; unknown names are type errors; this card shows every icon at 16, 20 and 24px in light and dark.
 - `apps/admin/src/redesign/iconSweep.guard.test.ts`: a sweep of every redesign source file. Icon-only buttons and links have an accessible name; a raw `<svg>` sits only in the icon sets and the charts; every page header shows its board's or its menu line's icon (a header whose title is a record's name maps by file, and a header the rule cannot read fails instead of passing); each board icon it names is read from that board's own tile; More actions draws the dots; no arrow, tick or cross is typed as text outside the marks above; every admin name in `icon-names.md` exists.
-- `apps/admin/src/redesign/withdraw/WithdrawHeader.test.tsx`: the Withdraw heads, drawn outside PageHeader, show the Withdraw board's wallet, clock and tick in a circle.
+- `apps/admin/src/redesign/iconPageHeads.test.tsx`: the Withdraw heads, drawn outside PageHeader, show the Withdraw board's wallet, clock and tick in a circle.
 - `apps/admin/src/redesign/auth/AuthPasswordField.test.tsx`: the sign-in eye is crossed out while the password is hidden and open while it shows.
 - `apps/admin/src/redesign/iconContrast.test.tsx`: standalone icons meet 3:1 in both themes, the rail and the sign-in eye included.
 
