@@ -20,6 +20,12 @@ import {
   onlineManager,
 } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  expectCardParts,
+  expectCards,
+  expectShown,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -3518,5 +3524,35 @@ describe("MarketsPage follow-up cases (option A, review round 6 Lows)", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("MarketsPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each country as a card with its switches, fee rule and Open link, from the same data as the table", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Countries" });
+    const cards = expectCards("Countries", "Thailand (TH)");
+    expect(cards).toHaveLength(4);
+    expectCardParts(cards[0], {
+      facts: ["New sign-ups", "Withdrawals", "Fee rule", "Legal"],
+      folded: ["Country", "App menu"],
+      action: "Open Thailand",
+    });
+    expect(
+      within(cards[0])
+        .getByRole("link", { name: "Open Thailand" })
+        .getAttribute("href"),
+    ).toBe("/markets/TH");
+    expect(within(cards[0]).getByText("Uses the global rule")).toBeTruthy();
+    expectShown(
+      within(cards[1]).getByRole("switch", {
+        name: "New sign-ups in Vietnam",
+      }),
+    );
+    expect(
+      within(cards[1]).getByRole("heading", { name: "Vietnam (VN)" }),
+    ).toBeTruthy();
   });
 });

@@ -51,6 +51,8 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import BulkAttachPage from "./BulkAttachPage";
 import {
   FIXTURE_ADDRESS_AND_LIVE_PREVIEW,
@@ -1493,5 +1495,72 @@ describe("BulkAttachPage: who may apply, and the server's words", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(FORBIDDEN)).toBeNull();
+  });
+});
+
+describe("Bulk attach: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each dry-run row is a card headed by the name in the file, with brand found, campaign, rate and what happens as its facts, and Create brand stays in What happens", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    chooseFile(FIXTURE_CSV);
+    await screen.findByRole("list", { name: "Dry run" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Dry run")).toEqual([
+      "Nike TH",
+      "Adidas TH",
+      "Sephora TH",
+      "Uniqlo",
+      "Zalora",
+      "Puma TH",
+      "Bad Link",
+    ]);
+    const zalora = cardParts(cardNamed(container, "Dry run", "Zalora"));
+    // Under the step's h2 title.
+    expect(zalora.level).toBe(3);
+    expect(zalora.status).toBeNull();
+    expect(zalora.facts).toEqual([
+      "Brand found",
+      "Impact campaign",
+      "Rate",
+      "What happens",
+    ]);
+    expect(zalora.fact("Brand found").textContent).toBe("None");
+    expect(zalora.fact("Impact campaign").textContent).toContain("5005");
+    expect(zalora.fact("What happens").textContent).toContain("No brand found");
+    expect(
+      within(zalora.fact("What happens")).getByRole("link", {
+        name: "Create brand Zalora",
+      }),
+    ).toHaveAttribute("href", "/brands/create-brand?name=Zalora");
+    expect(zalora.more).toEqual(["Name in the file"]);
+    // Nothing on a row is a button, so no card has an action group.
+    expect(zalora.actions).toBeNull();
+  });
+
+  it("at 390px > a name the file has on two rows gives two different headings, each with the row's place in the file", async () => {
+    stubPhoneWidth(390);
+    const twice = structuredClone(FIXTURE_PREVIEW);
+    twice.commission_update[0]!.brand_name = "Nike TH";
+    serve(twice);
+    const { container } = renderPage();
+    chooseFile(FIXTURE_CSV.replace("Adidas TH,", "Nike TH,"));
+    await screen.findByRole("list", { name: "Dry run" });
+    const headings = cardHeadings(container, "Dry run");
+    expect(headings.slice(0, 3)).toEqual([
+      "Nike TH, entry 1 in the file",
+      "Nike TH, entry 2 in the file",
+      "Sephora TH",
+    ]);
+    expect(new Set(headings).size).toBe(headings.length);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    expect(screen.queryByRole("list", { name: "Dry run" })).toBeNull();
   });
 });

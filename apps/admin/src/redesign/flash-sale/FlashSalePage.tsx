@@ -45,6 +45,7 @@ import {
   flashSaleMarketClock,
   flashSaleStatusPill,
   flashSaleStatusWord,
+  flashSaleCardTitle,
   formatFlashSaleWhen,
   sortFlashSaleCampaigns,
   type FlashSaleAdminCampaign,
@@ -324,6 +325,14 @@ export default function FlashSalePage() {
             rows={filtered}
             rowKey={(row) => row.id}
             minWidth={900}
+            stacked={{
+              title: (row) => flashSaleCardTitle(row, clock),
+              // Only the page's h1 is above this list.
+              headingLevel: 2,
+              status: "status",
+              facts: ["starts", "ends", "coupons"],
+              action: "actions",
+            }}
           />
         )}
       </div>

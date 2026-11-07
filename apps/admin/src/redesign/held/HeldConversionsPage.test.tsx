@@ -39,6 +39,8 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { formatDateTimeLine } from "../format";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
 import HeldConversionsPage from "./HeldConversionsPage";
 import {
   BOARD_ROWS,
@@ -439,5 +441,42 @@ describe("Held conversions, page 17 (#4202)", () => {
         "Biggest payout first, in each currency. Payout held: 2,364.60 THB · 18.50 USD. Only the 500 oldest held conversions are listed; the reason counts and the payout held cover only those.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Held conversions: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each hold is a card headed by its conversion ID, with shop, reason, payout and what a release does as its facts, and Review or View in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    answer({ data: boardList });
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Held conversions" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const headings = cardHeadings(container, "Held conversions");
+    expect(headings).toHaveLength(BOARD_ROWS.length);
+    expect(headings[0]).toBe("Held conversion 90401");
+    const first = cardParts(
+      cardNamed(container, "Held conversions", "Held conversion 90401"),
+    );
+    // Under the list's h2 title.
+    expect(first.level).toBe(3);
+    expect(first.status).toBeNull();
+    expect(first.facts).toEqual(["Shop", "Why held", "Payout", "If released"]);
+    // The ID column sits under More details.
+    expect(first.more).toEqual(["Conversion ID"]);
+    expect(
+      first.action(/^(Review|View) held conversion 90401$/),
+    ).toBeInTheDocument();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    answer({ data: boardList });
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Held conversions" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Held conversions" })).toBeNull();
   });
 });

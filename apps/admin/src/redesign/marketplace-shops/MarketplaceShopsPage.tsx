@@ -427,6 +427,16 @@ export default function MarketplaceShopsPage() {
             rows={filtered}
             rowKey={(row) => row.id}
             minWidth={980}
+            stacked={{
+              title: (row) => row.shop_name,
+              // One shop name on Shopee and Lazada: the marketplace and country.
+              tieBreak: (row) => marketplaceCountryLabel(row),
+              status: "status",
+              facts: ["marketplace", "programme", "rate", "xtra"],
+              action: "actions",
+              // The page's h1 is the only heading above the list.
+              headingLevel: 2,
+            }}
             pager={
               totalPages > 1
                 ? {

@@ -544,6 +544,12 @@ export default function GivenRewards({
           rowKey={(row) => `${row.source}:${row.source_id}`}
           isHighlighted={(row) => row.source_id === highlightId}
           minWidth={1000}
+          stacked={{
+            title: (row) =>
+              `Reward to ${rewardMemberName(row)}, ${row.source_id}`,
+            facts: ["paid", "member", "amount", "reason"],
+            action: columns.includes(actionColumn) ? "action" : undefined,
+          }}
           pager={{
             page,
             pageSize: GIVEN_REWARDS_PAGE_SIZE,

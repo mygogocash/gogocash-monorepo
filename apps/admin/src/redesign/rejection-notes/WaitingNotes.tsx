@@ -148,7 +148,9 @@ export default function WaitingNotes({
         // One save at a time: the other rows' Save is grey until it is answered.
         const waitingOnOther = savingKey !== null && !saving;
         return (
-          <span className="flex w-full min-w-0 items-start gap-2">
+          // Below 768px the box has its label above it: Save or Change lines
+          // up with the box, not the label.
+          <span className="flex w-full min-w-0 items-end gap-2 md:items-start">
             <ReasonTypeSelect
               label={`Reason type for ${note}`}
               value={choice}
@@ -211,6 +213,13 @@ export default function WaitingNotes({
           rows={visible}
           rowKey={(row) => row.note_key}
           minWidth={canMap ? 960 : 640}
+          stacked={{
+            title: (row) => `Note ${quotedNote(row.sample_note)}`,
+            // Only the page's h1 is above this list.
+            headingLevel: 2,
+            facts: ["note", "examples"],
+            action: canMap ? "type" : undefined,
+          }}
           density="list"
         />
       )}

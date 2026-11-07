@@ -17,7 +17,11 @@ import type { DataWithdrawsList, WithdrawSummary } from "@/types/api";
 
 import { formatDateTimeLine, formatMoney } from "../format";
 import Button from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar, {
@@ -65,6 +69,18 @@ const SEARCH_DEBOUNCE_MS = 300;
  * scrolls whole, its edges and the Action column intact.
  */
 const TABLE_MIN_WIDTH = 32 + 6 * 12 + 904;
+
+/**
+ * Below 768px a request is a card (#5707 S12): who asked, what is sent, where
+ * it goes and when, with the status beside the heading and Review or View as
+ * its action. Market sits under More details.
+ */
+const STACKED: DataTableStacked<DataWithdrawsList> = {
+  title: (row) => `Withdrawal request from ${memberWords(row)}, ${row._id}`,
+  status: "status",
+  facts: ["member", "transfer", "payTo", "created"],
+  action: "action",
+};
 
 const METHOD_LABELS: Record<PayoutKind, string> = {
   bank: "Bank transfer",
@@ -577,6 +593,7 @@ export default function WithdrawPage() {
             density="comfortable"
             radius="lg"
             minWidth={TABLE_MIN_WIDTH}
+            stacked={STACKED}
             pagerPlacement="inside"
             pager={{
               page,

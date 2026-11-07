@@ -24,10 +24,30 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — Two PRs add one test helper: keep the merged side's API, then run its callers
+- Lesson: When an add/add conflict hits a shared test helper (`redesign/testing/*.ts`), never resolve it by "keep my version, it is a superset" from reading. Merge `origin/main`, keep every export and every return shape main's version has, and run main's callers of it (`git grep` the import) before you push or write the note.
+- Why: #5760's note said its `narrowViewport.ts` was a superset of #5758's, but its `stubViewportWidth` returned nothing while main's `MemberWalletPage.test.tsx` used the returned `resize`, so keeping it turned main's test red with a TypeError.
+- Source: #5760 (review round 2, H1)
+
+### 2026-11-07 — An auto-fit grid track wider than a phone card is clamped to 100%
+- Lesson: Write a redesign grid's `repeat(auto-fit,minmax(<n>px,1fr))` as `minmax(min(<n>px,100%),1fr)` whenever n is wider than a bordered card's body on a 360px phone (276px); `apps/admin/src/redesign/ui/autoFitGridTracks.test.ts` fails an unclamped one. Check a phone layout by each card's right edge too, not only by its controls.
+- Why: The invite funnel's 380px track sat in a 340px column at 390, so the frame's `overflow-clip` cut 24px off every card while the page never scrolled, and once the tables became cards their copy buttons sat on the left, inside the viewport.
+- Source: #5707 (PR #5761 review round 1, M2)
+
+### 2026-11-07 — Tab order in a mock-admin browser check: drop `next dev`'s portal first
+- Lesson: Before asserting the first Tab stop in Playwright against `next dev`, remove `<nextjs-portal>` (the dev tools button) from the page; and give a `sr-only` skip link its `border` only under `focus:`.
+- Why: The dev portal takes the first Tab stop (a built admin has none), so a skip-link check reads "nextjs-portal"; a plain `border` beats `sr-only`'s `border-width: 0` and makes the hidden link 2px, which the width harness counts as a visible control.
+- Source: card #5705 (S6 frame accessibility)
+
 ### 2026-11-07 — Test a stacked card's parts by where they sit, not by their text
-- Lesson: In a page test below 768px, read each card part through `stackedCard()` (`redesign/testing/stackedCard.ts`): the whole heading, `status()` in the head, `actions()` in the "Actions for" group and `fact()` on the face. Never `card.textContent` or `getByText`.
-- Why: Under happy-dom a closed `<details>` hides nothing, so a pill or a button moved under More details still matches text and `fireEvent.click`; 17 of 17 page-config mutants on PR #5758 stayed green that way.
-- Source: card #5707 (S12 Members, PR #5758 review round 1 M1)
+- Lesson: In a page test below 768px, read each card part through `stackedCard()` (`redesign/testing/stackedCard.ts`): the whole heading, `status()` in the head, `actions()` in the "Actions for" group and `fact()` on the face; `cardParts()` in the same file also gives the facts in order, More details and the heading level. Never `card.textContent`, `getByText` or `within(card).getByRole("button")` for a part the card names.
+- Why: Under happy-dom a closed `<details>` hides nothing, and the kit draws every column the card does not name there with the same header, so a pill or a button moved under More details still matches text and `fireEvent.click`; 17 of 17 page-config mutants on PR #5758 and 30 of 34 on PR #5762 stayed green that way.
+- Source: card #5707 (S12, PR #5758 and PR #5762 review round 1 M1)
+
+### 2026-11-07 — happy-dom finds what a closed `<details>` holds: pin a stacked card's parts by place
+- Lesson: In a page test, `getByRole` and `getByText` still find a button or a pill folded under a card's closed "More details", so `within(card).getByRole("button", …)` passes whether the action is on the card or folded. Pin each card's status, facts, folded parts and action with `expectCardParts` (`redesign/testing/stackedCards.ts`), and keep card names unique (`expectCards` fails on a repeat).
+- Why: 21 of 23 card-part mutants (status pill or primary action folded, a fact swapped, `stacked` removed) survived the page tests of the first Brands and partners S12 PR.
+- Source: #5760
 
 ### 2026-11-07 — A redesign page header shows its board's icon, else its menu line's
 - Lesson: When a redesign page has no board of its own, give its PageHeader the icon of its menu line in `frameNav.ts`; when its board draws a header tile, use that board's icon. `iconSweep.guard.test.ts` reads every PageHeader and fails a mismatch.
@@ -250,6 +270,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #938; see [mock-mode](../../knowledge/admin/mock-mode.md)
 
 ## api
+
+### 2026-11-07 — Keep a code or link valid when its email may have been delivered
+- Lesson: After a failed send, give up the emailed code or token only when `emailMayHaveBeenDelivered(error)` is false; otherwise keep it, answer `emailUnconfirmedError(...)`, and pin it with `emailServiceWithFakeResend('accepts-then-times-out')` from `src/email/testing/fake-resend.ts`.
+- Why: A send cut off at its time limit (or a 5xx, or a 200 without an id) is often delivered, and deleting the code left the member or admin holding one that no longer worked.
+- Source: #5722 (slice 1.3b, #5747 review L3)
 
 ### 2026-11-07 — Derive a provider idempotency key from the ledger key and the payload, and retry on the SDK's error result
 - Lesson: When a ledger `idempotency_key` backs a provider's `Idempotency-Key` (Resend), send a hash of that key together with the whole request (a random seed when there is no ledger row), not the key itself; and decide retries from the SDK's error result, since the Resend SDK never throws on a network failure: it returns `error: { statusCode: null, name: 'application_error' }`.
@@ -643,6 +668,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — Jest stalls at 0% CPU when watchman is overloaded; pass `--no-watchman`
+- Lesson: On a busy machine, run targeted API specs as `npm test -- --no-watchman <specs>`; with fake timers, keep `nextTick` and `queueMicrotask` real (`doNotFake`) when a loop steps the clock with `advanceTimersToNextTimerAsync`.
+- Why: A 6-spec run sat for 7 minutes waiting on watchman and took 9 s without it; a faked `queueMicrotask` job counts in `getTimerCount()` but is never run while no timer is due, so the stepping loop spun until the 5 s test timeout.
+- Source: #5722 (slice 1.3b)
 
 ### 2026-11-07 — A spy on `Storage.prototype` does nothing under happy-dom
 - Lesson: To test code with browser storage blocked under happy-dom, replace the global with `Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new DOMException("…", "SecurityError"); } })` (or a `value` whose methods throw) and put the saved descriptor back in `afterEach`; never `vi.spyOn(Storage.prototype, "getItem")`.

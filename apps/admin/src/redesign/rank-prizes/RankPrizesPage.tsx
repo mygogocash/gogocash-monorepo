@@ -842,6 +842,11 @@ export default function RankPrizesPage() {
                 panel?.kind === "edit" ? String(panel.rank) : undefined
               }
               minWidth={TABLE_MIN_WIDTH}
+              stacked={{
+                title: (row) => `Rank ${row.rank} prize`,
+                facts: ["rank", "prize"],
+                action: "action",
+              }}
             />
           )}
           <KeyValueList

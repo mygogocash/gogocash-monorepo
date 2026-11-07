@@ -14,6 +14,12 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
+import { formatDateTimeLine } from "@/redesign/format";
 
 const api = vi.hoisted(() => ({
   getTrackingLinks: vi.fn(),
@@ -193,5 +199,52 @@ describe("TrackingLinksPage: permissions", () => {
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+});
+
+describe("TrackingLinksPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each link as an h2 card named for its shop and member, with its partner and View button", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "User tracking links" });
+    const cards = expectCards(
+      "User tracking links",
+      "Banana IT TH - CPS link by 68bf99fed9667685c1637608",
+      2,
+    );
+    // The shop column says only what the name says: no More details.
+    expectCardParts(cards[0], {
+      facts: ["Member", "Partner", "Clicks", "Made"],
+      folded: [],
+      action: "View",
+    });
+    expect(within(cards[0]).getByText("Involve")).toBeTruthy();
+  });
+
+  it("given one member made two links to one shop > then each card adds when it was made", async () => {
+    const first = FIXTURE_TRACKING_LINKS[0];
+    const again = {
+      ...first,
+      id: "tl-1b",
+      createDate: "2026-10-03T05:00:00.000Z",
+    };
+    api.getTrackingLinks.mockResolvedValue({
+      data: [first, again],
+      total: 2,
+      page: 1,
+      limit: 20,
+    });
+    renderPage();
+    await screen.findByRole("list", { name: "User tracking links" });
+    const title = `${first.offerName} link by ${first.userId}`;
+    const cards = expectCards(
+      "User tracking links",
+      `${title}, made ${formatDateTimeLine(first.createDate)}`,
+      2,
+    );
+    expect(within(cards[1]).getByRole("heading").textContent).toBe(
+      `${title}, made ${formatDateTimeLine(again.createDate)}`,
+    );
   });
 });

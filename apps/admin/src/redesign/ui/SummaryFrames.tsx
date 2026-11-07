@@ -150,7 +150,7 @@ export default function SummaryFrames({
 }: Props) {
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] items-stretch gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] items-stretch gap-4">
         {totals.map((total) => {
           const frame = `${FRAME} border-ggc-line text-ggc-ink flex flex-col gap-1.5 px-6 py-5`;
           const body = (

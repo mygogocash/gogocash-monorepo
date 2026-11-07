@@ -8,6 +8,7 @@ import {
   answerStatus,
   canDecideClaims,
   claimAge,
+  claimCardTitle,
   claimFrames,
   decidedByWords,
   decisionBody,
@@ -153,6 +154,24 @@ describe("inviteClaimsModel (#4236)", () => {
     );
     expect(inviterWord(claim({ inviterName: "  ", inviterId: " " }))).toBe(
       "the member",
+    );
+  });
+
+  it("titles a claim's phone card by the inviter and the friend, so two claims by one inviter read apart (#5707 review round 1, L4)", () => {
+    const found = { claimantId: "66f1c2a9e4b07d3a1c5e8f21" };
+    expect(claimCardTitle(claim({ ...found, claimantName: "mali.t" }))).toBe(
+      "Claim from somchai.j for mali.t",
+    );
+    // No username: the friend's user ID, as the friend column shows it.
+    expect(claimCardTitle(claim(found))).toBe(
+      "Claim from somchai.j for 66f1c2a9e4b07d3a1c5e8f21",
+    );
+    // No account found: the detail the inviter gave names the friend.
+    expect(claimCardTitle(claim({ masked: " noknok••• " }))).toBe(
+      "Claim from somchai.j for noknok•••, no account found",
+    );
+    expect(claimCardTitle(claim({ masked: "" }))).toBe(
+      "Claim from somchai.j, no account found",
     );
   });
 
