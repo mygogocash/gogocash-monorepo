@@ -26,6 +26,7 @@ import {
   enabledTaskCount,
   filterQuestListRows,
   paginateQuestList,
+  questCardTitle,
   questKindLabel,
   questListName,
   questListStatusWord,
@@ -266,6 +267,14 @@ export default function QuestListPage() {
             rows={paged.rows}
             rowKey={(row) => row._id}
             minWidth={960}
+            stacked={{
+              title: questCardTitle,
+              // Only the page's h1 is above this list.
+              headingLevel: 2,
+              status: "status",
+              facts: ["runs", "tasks", "winners"],
+              action: "actions",
+            }}
             pager={{
               page: paged.page,
               pageSize: PAGE_SIZE,

@@ -141,6 +141,22 @@ export function bangkokLine(iso: string | null | undefined): string {
   return parts ? `${parts.date} · ${parts.time}` : EMPTY_VALUE;
 }
 
+/**
+ * A campaign's card heading below 768px (#5707): its name and when it was
+ * made, in Bangkok, so two campaigns with one name read apart. A legacy row
+ * with no creation time is told apart by its ID. It also names the card's
+ * action group and More details.
+ */
+export function campaignCardTitle(
+  campaign: Pick<NotificationCampaign, "id" | "name" | "created_at">,
+): string {
+  const name = campaign.name.trim() || "with no name";
+  const created = bangkokParts(campaign.created_at);
+  return created
+    ? `Campaign ${name}, created ${created.date} · ${created.time}`
+    : `Campaign ${name}, ID ${campaign.id}`;
+}
+
 function sameBangkokMonth(
   iso: string | null | undefined,
   nowMs: number,

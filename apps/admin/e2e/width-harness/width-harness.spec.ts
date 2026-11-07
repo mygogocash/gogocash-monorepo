@@ -127,7 +127,11 @@ async function checkPanel(
     focusReturned: false,
   };
   const area = page.locator(PAGE_AREA).locator("xpath=..");
-  const scope = opener.inTable ? area.getByRole("table") : area;
+  // A table below 768 px is a list of cards (#5707 S12), so `inTable` looks
+  // in whichever of the two the page draws.
+  const scope = opener.inTable
+    ? area.getByRole("table").or(area.getByRole("list"))
+    : area;
   const button = scope.getByRole("button", { name: opener.name }).first();
   try {
     await button.click({ timeout: 15_000 });

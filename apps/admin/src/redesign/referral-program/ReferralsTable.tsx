@@ -202,6 +202,12 @@ export default function ReferralsTable({ selectedId, onOpen }: Props) {
         rowKey={(row) => row.id}
         selectedKey={selectedId}
         minWidth={900}
+        stacked={{
+          title: (row) =>
+            `Referral of ${memberWords(row.friendName, row.friendId)}`,
+          facts: ["inviter", "friend", "joined", "earned"],
+          action: "action",
+        }}
         pager={{
           page,
           pageSize,
