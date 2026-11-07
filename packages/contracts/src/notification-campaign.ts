@@ -478,12 +478,49 @@ export type AdminEmailCatalogEvent = {
   category: string;
   channels: string[];
   always_send: boolean;
-  /** #4262: sample English and Thai words from `renderNotificationCopy` (never member data). */
-  words: { en: AdminEmailCatalogWords; th: AdminEmailCatalogWords };
+  /**
+   * #5723: true when code in the API sends this event today. False means the
+   * event and its words exist but nothing fires it yet (`cashback.confirmed`),
+   * so the admin reads "Not sent yet".
+   */
+  sent_by_code: boolean;
+  /**
+   * #4262: sample words from `renderNotificationCopy` (never member data).
+   * #5723 added Vietnamese.
+   */
+  words: {
+    en: AdminEmailCatalogWords;
+    th: AdminEmailCatalogWords;
+    vi: AdminEmailCatalogWords;
+  };
+};
+
+/** #5723: who receives an email that is not a member notification event. */
+export type AdminEmailSystemAudience = "member" | "admin";
+
+/**
+ * #5723: one email the API sends outside the member notification events and
+ * the ops alerts: verification and claim codes, campaign email, the personal data
+ * export, the closed-beta invite, and the admin invite and password reset.
+ */
+export type AdminEmailSystemEmail = {
+  key: string;
+  label: string;
+  audience: AdminEmailSystemAudience;
+  /** One sentence: what makes the API send it. */
+  when: string;
+  /** The languages the sending code can write it in today. */
+  languages: UserLocale[];
+  /** True when code in the API sends it today. */
+  sent_by_code: boolean;
 };
 
 export type AdminEmailCatalogResponse = {
   events: AdminEmailCatalogEvent[];
+  /** #5723: every other email the API sends, in a fixed order. */
+  system_emails: AdminEmailSystemEmail[];
+  /** #5723: how many kinds of ops alert email exist; Alert routing lists them. */
+  ops_alert_count: number;
 };
 
 export type AdminOpsRoutingEvent = {

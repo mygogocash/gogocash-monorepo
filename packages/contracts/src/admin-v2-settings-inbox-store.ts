@@ -601,8 +601,8 @@ export type AdminV2EmailCategory = (typeof ADMIN_V2_EMAIL_CATEGORIES)[number];
 export const ADMIN_V2_EMAIL_CHANNELS = ["email", "push", "line"] as const;
 export type AdminV2EmailChannel = (typeof ADMIN_V2_EMAIL_CHANNELS)[number];
 
-/** The languages page 79 shows. */
-export const ADMIN_V2_EMAIL_WORD_LOCALES = ["en", "th"] as const;
+/** The languages page 79 shows. #5723 added Vietnamese. */
+export const ADMIN_V2_EMAIL_WORD_LOCALES = ["en", "th", "vi"] as const;
 export type AdminV2EmailWordLocale =
   (typeof ADMIN_V2_EMAIL_WORD_LOCALES)[number];
 
@@ -634,12 +634,44 @@ export interface AdminV2EmailCatalogEvent {
   channels: AdminV2EmailChannel[];
   /** Sent even when the member switched notifications off. */
   always_send: boolean;
+  /**
+   * #5723: true when code in the API sends this message today. False means
+   * the message and its words exist but nothing sends it yet: "Not sent yet".
+   */
+  sent_by_code: boolean;
   words: Record<AdminV2EmailWordLocale, AdminV2EmailWords>;
+}
+
+/** #5723: who receives a system email. */
+export const ADMIN_V2_EMAIL_SYSTEM_AUDIENCES = ["member", "admin"] as const;
+export type AdminV2EmailSystemAudience =
+  (typeof ADMIN_V2_EMAIL_SYSTEM_AUDIENCES)[number];
+
+/**
+ * #5723: one email the API sends outside the messages above and the ops
+ * alerts: verification and claim codes, campaign email, the personal data export,
+ * the closed-beta invite, and the admin invite and password reset. Read only;
+ * the API's `system-email.catalog.ts` is the list.
+ */
+export interface AdminV2EmailSystemEmail {
+  key: string;
+  label: string;
+  audience: AdminV2EmailSystemAudience;
+  /** One sentence: what makes the API send it. */
+  when: string;
+  /** The languages the sending code can write it in today. */
+  languages: UserLocale[];
+  /** True when code in the API sends it today. */
+  sent_by_code: boolean;
 }
 
 /** `GET /admin/emails/catalog`: every message, in the API catalog's order. */
 export interface AdminV2EmailCatalogResponse {
   events: AdminV2EmailCatalogEvent[];
+  /** #5723: every other email the API sends, in the API's order. */
+  system_emails: AdminV2EmailSystemEmail[];
+  /** #5723: how many kinds of ops alert email exist; Alert routing lists them. */
+  ops_alert_count: number;
 }
 
 /* ---------- BE-08 (#4273): Customer inbox (page 12) ---------- */

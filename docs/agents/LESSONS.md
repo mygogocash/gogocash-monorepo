@@ -34,6 +34,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Next 16 applies `pushState`, `replaceState` and Back in `startTransition`; a check run on every render (or a stale-id effect) dropped the row or the newly opened `open=` in the app while every test, whose mock applied writes at once, stayed green.
 - Source: #5782 review round 1 (M1, L1)
 
+### 2026-11-07 — Merge main before you deliver a follow-up card: the files its checklist names may be newer than your branch
+- Lesson: Before asking for review on a PR that delivers a follow-up card, merge `origin/main` and `git grep` every file, field and section the card's checklist names (here `s12-stacked-pages.md` and `HarnessRoute.stacked`). Pin the update with a test that reads that file by section, not only by folder name.
+- Why: #5780 branched before #5762 brought the S12 page list and the harness `stacked` field, so it delivered #5767 without touching either. The merge was clean and CI green, and main's page list would have kept calling its ten pages unowned and dense.
+- Source: #5780 (review round 1, M1)
+
 ### 2026-11-07 — Two PRs add one test helper: keep the merged side's API, then run its callers
 - Lesson: When an add/add conflict hits a shared test helper (`redesign/testing/*.ts`), never resolve it by "keep my version, it is a superset" from reading. Merge `origin/main`, keep every export and every return shape main's version has, and run main's callers of it (`git grep` the import) before you push or write the note.
 - Why: #5760's note said its `narrowViewport.ts` was a superset of #5758's, but its `stubViewportWidth` returned nothing while main's `MemberWalletPage.test.tsx` used the returned `resize`, so keeping it turned main's test red with a TypeError.
@@ -607,6 +612,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-07 — An exact Alpine `pkg=x.y.z-rN` pin breaks cold builds once Alpine supersedes it
+- Lesson: Before you add or change an exact apk pin in a Dockerfile, check the live branch index (`https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/APKINDEX.tar.gz`) for every pinned package on that line, run `docker build --no-cache` of that stage, and wait for a green `Docker cache (Depot) / Bake Railway images on Depot` on the PR head; `CI / CI gate` does not build images.
+- Why: A branch's APKINDEX keeps only the newest revision. Alpine replaced zlib 1.3.2-r1 with 1.4-r0, so `zlib=1.3.2-r1` failed every cold build with `breaks: world[zlib=1.3.2-r1]` (apk exit 3). A warm cache hid it on main, and the PR that edited the line went build red while its gate stayed green.
+- Source: #5784 review round 1 (H1, card #5783)
+
 ### 2026-11-06 — Count a granular web route from Metro's async-import lists
 - Lesson: With Expo granular chunking, a route's first load is the `index.html` scripts plus every chunk in the `"paths":{"<module id>":[...]}` list that loads the route and each layout above it (the list names the module's own chunk first); stop with an error when a granular route or layout chunk has no list.
 - Why: Counting only the chunks whose source map names the route or a layout missed the 130 to 150 `__shared` chunks each route loads, so Home read 318 KB instead of about 1,570 KB and five web budgets had about 1.4 MB of headroom.
@@ -688,6 +698,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — A "who sends this" source scan must parse, and must prove removing the sender goes red
+- Lesson: Scan the API's source with `apps/api/src/test-support/source-scan.ts` (swc, already a devDependency): `valueStrings` skips types, property names, `case` labels and comparisons, and `emailSendSites` ties each send to its method. Add a test that edits the real source in memory to remove the only sender and expects the scan to come back empty.
+- Why: A text regex counted the `withdrawal.*` type union as a sender and checked files, not sends, so removing the only `withdrawal.approved` sender or the admin password reset send left the catalog specs green while the admin page said "Sent".
+- Source: #5723 (review round 1, M1 and L5)
 
 ### 2026-11-07 — Run a rate-limit guard's spec on an async store too
 - Lesson: A guard that calls `rateLimitStoreFor(...).tryConsume` must also be tested with a store that answers a tick later (`laterTickMemoryStore`), and with the production `MongoRateLimitHitStore` over a fake collection (`fakeMongoRateLimitStore`). Both are in `src/test-support/async-rate-limit-stores.ts`.
