@@ -247,23 +247,36 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
        "Pay to" list;
      - selects and inputs holding personal data, avatars, and labelled text
        such as `LINE: @id`;
-     - name chips next to an initials avatar, such as the member drill-down
-       chip "Full Name · username", member cells with a "Copy user ID" button
+     - name chips next to an initials avatar (letters with their Thai marks,
+       digits, `_`, `.`, `-`, or `?`), such as the member drill-down chip
+       "Full Name · username", member cells with a "Copy user ID" button
        (also "Copy friend user ID" and the like), and any element marked
        `data-pii`.
 
      On preview, these are masked whole:
      - every open side panel or dialog, titles included, because a panel title
        often holds a member's name;
-     - the member hub header (`section[aria-label="Member"]`: full name,
-       initials, username);
-     - on a member page (the hub and every `?section=` page on
-       `/withdraw/[id]`, or any page with the hub header), at every width:
+     - on a member page, the four places that draw the member's name, or their
+       user ID when they have no name, at every width. Each is found by the
+       structure that draws it, never by its text:
+       - the member hub header (`section[aria-label="Member"]`: full name,
+         initials, username), on the hub;
+       - the `DrillHeader` chip beside a section page's title: the element
+         next to the `h1` that holds an `aria-hidden` initials circle drawn
+         as text, then "<name> · <username>". It is masked whatever the
+         circle holds: a user ID ("66"), a Thai LINE name ("น้"), a username
+         starting with a digit or `_`, "MiniPay 0x…", or an emoji;
        - the whole breadcrumb (`nav[aria-label="Breadcrumb"]`), which ends
-         with the member's name, or their user ID when they have no name
-         ("Users › GoGoCash users › Somchai Jaidee › Login history");
-       - every link back to the member's hub (same address, no `section`),
-         which is how a section page's back link "← Somchai Jaidee" is drawn;
+         with the member's name ("Users › GoGoCash users › Somchai Jaidee ›
+         Login history");
+       - every link back to the member's hub (same origin and path, no
+         `section`), which is how a section page's back link "← Somchai
+         Jaidee" is drawn.
+
+       A member page is one whose address has `/withdraw/<id>` anywhere in
+       its path (under a base path, behind a trailing slash, or deeper), or
+       one that draws the hub header or a `DrillHeader` chip. When unsure, it
+       is treated as a member page, so the mask fails closed;
      - below 768px, the heading of every stacked card the kit DataTable draws
        in place of a row (`li[data-row-key] [data-row-anchor]`). It is the
        row's title, such as "Membership of <name>", "Admin <name>" or "Score
@@ -448,8 +461,8 @@ Prove changes against a LOCAL mock admin, never preview.
 - The mock signs `viewer@...` in as a Viewer.
 - A local base must use a keychain service whose name ends in `-localtest`.
 - On a local base, side panels, the member hub header, stacked card headings
-  and a member page's breadcrumb and back link are not masked whole, because
-  mock data is fake. The other masking rules still apply.
+  and a member page's chip, breadcrumb and back link are not masked whole,
+  because mock data is fake. The other masking rules still apply.
 - Use a **production build**, as preview does. Under `next dev` the page stays
   on "Loading…". The dev client's HMR WebSocket cannot connect, because Chrome
   can neither resolve the admin host nor, from a page served by Node, open a

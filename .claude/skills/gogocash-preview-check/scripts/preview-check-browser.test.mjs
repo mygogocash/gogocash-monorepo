@@ -551,37 +551,49 @@ describe("browser guards", { skip }, () => {
   it("masks person columns and facts headed Friend, By, Who, Admin, '<verb> by' or IP, IP addresses, and a qualified copy-user-ID cell (round 1 M1 and round 2 L1 siblings)", async () => {
     const page = await browser.newPage();
     await page.setContent(`
-      <table><thead><tr><th>Friend</th><th>By</th><th>Who</th><th>Admin</th><th>Winners</th><th>Status</th><th>Given by</th><th>IP</th></tr></thead>
+      <table><thead><tr><th>Friend</th><th>By</th><th>Who</th><th>Admin</th><th>Winners</th><th>Status</th><th>Given by</th><th>IP</th><th>Friends</th></tr></thead>
         <tbody><tr><td id="friend">Kanya Dee</td><td id="by">Napat Wong</td><td id="who">Anan Sukjai</td><td id="admincol">Somchai Jaidee</td>
-        <td id="winners">12 winners</td><td id="status2">Active</td><td id="givenby">Napat Wong</td><td id="ipcol">Not recorded</td></tr></tbody></table>
+        <td id="winners">12 winners</td><td id="status2">Active</td><td id="givenby">Napat Wong</td><td id="ipcol">Not recorded</td><td id="friends">Kanya Dee</td></tr></tbody></table>
       <dl><div><dt>Friend</dt><dd id="factfriend">Kanya Dee</dd></div><div><dt>Sort by</dt><dd id="sortby">Newest</dd></div>
         <div><dt>IP address</dt><dd id="factip">Not recorded</dd></div><div><dt>Sent by</dt><dd id="sentby">Anan Sukjai</dd></div>
-        <div><dt>Search by</dt><dd id="searchby">Order ID</dd></div><div><dt>Matched by</dt><dd id="matchedby">Email</dd></div></dl>
+        <div><dt>Search by</dt><dd id="searchby">Order ID</dd></div><div><dt>Matched by</dt><dd id="matchedby">Email</dd></div>
+        <div><dt>Marked paid by</dt><dd id="markedpaidby">Napat Wong</dd></div>
+        <div><dt>Order by</dt><dd id="orderby">Date</dd></div><div><dt>Ordered by</dt><dd id="orderedby">Date</dd></div>
+        <div><dt>Sorted by</dt><dd id="sortedby">Date</dd></div><div><dt>Group by</dt><dd id="groupby">Shop</dd></div>
+        <div><dt>Grouped by</dt><dd id="groupedby">Shop</dd></div><div><dt>Filter by</dt><dd id="filterby">Status</dd></div>
+        <div><dt>Filtered by</dt><dd id="filteredby">Status</dd></div><div><dt>Find by</dt><dd id="findby">Order ID</dd></div>
+        <div><dt>Match by</dt><dd id="matchby">Email</dd></div></dl>
       <p><span><span id="friendid">665f1c2e9b1e8a00a1b2c3d4</span><button aria-label="Copy friend user ID">copy</button></span></p>
       <p id="ipv4">Signed in from 203.0.113.45</p>
       <p id="ipv6">Signed in from 2001:db8::8a2e:370:7334</p>
       <p id="ipv6full">Signed in from 2001:0db8:85a3:0000:0000:8a2e:0370:7334</p>
       <p id="clock">Signed in at 10:30:45</p>
       <p id="version">Build 2.4.1 of 26.10.2026, 999.1.1.1</p>
+      <p id="v4long">Code 1.2.3.4567</p>
+      <p id="v6group">Ratio 12345:ab::1</p>
+      <p id="v6triple">Ratio ff:::1</p>
     `);
     await page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels: false });
     const marked = await markedIds(page);
     await page.close();
     // Round 2 L1: "Given by" names an admin, and IP is a member's sign-in address.
-    for (const id of ["friend", "by", "who", "admincol", "factfriend", "friendid", "givenby", "ipcol", "factip", "sentby", "ipv4", "ipv6", "ipv6full"]) {
+    // Round 3 L1: "Friends" and "Marked paid by" (two words before "by") name people too.
+    for (const id of ["friend", "by", "who", "admincol", "factfriend", "friendid", "givenby", "ipcol", "factip", "sentby", "ipv4", "ipv6", "ipv6full", "friends", "markedpaidby"]) {
       assert.ok(marked.includes(id), `${id} not masked: ${marked}`);
     }
-    for (const id of ["winners", "status2", "sortby", "searchby", "matchedby", "clock", "version"]) {
+    // Round 3 L1: every "how a list is ordered" label, and text that only looks like an address.
+    for (const id of ["winners", "status2", "sortby", "searchby", "matchedby", "clock", "version", "orderby", "orderedby", "sortedby", "groupby", "groupedby", "filterby", "filteredby", "findby", "matchby", "v4long", "v6group", "v6triple"]) {
       assert.ok(!marked.includes(id), `${id} masked: ${marked}`);
     }
   });
 
   /**
    * The member pages (MemberRoute on /withdraw/[id]): the hub, and one page
-   * per ?section=. The frame's breadcrumb (FrameBreadcrumb in FrameTopBar.tsx)
-   * ends with the member's name, or their user ID when they have no name, and
-   * a section page's back link to the hub is the name too (DrillHeader). A
-   * section page has no hub header.
+   * per ?section=. The member's name, or their user ID when they have no
+   * name, is in four places: the hub header (hub only), the frame's breadcrumb
+   * (FrameBreadcrumb in FrameTopBar.tsx), and on a section page the back link
+   * to the hub and the member chip "<name> · <username>" beside the title
+   * (DrillHeader in MemberDrill.tsx). A section page has no hub header.
    */
   const MEMBER_ID = "66f1c2a9e4b07d3a1c5e8f20";
   const breadcrumb = (trail) =>
@@ -594,6 +606,37 @@ describe("browser guards", { skip }, () => {
       .join("")}</nav></div></header>`;
   const backLink = (href, label) =>
     `<a id="back" href="${href}"><svg aria-hidden="true" width="16" height="16"><path d="M1 1h2"/></svg>${label}</a>`;
+  /**
+   * DrillHeader as the kit draws it: the back link, then one row of the title
+   * (h1), the member chip (an aria-hidden initials circle, then the chip's
+   * text), a spacer and the page's action, whose icon is aria-hidden too.
+   */
+  const drillHeader = ({ hub, label, title, initials, text }) =>
+    `${backLink(hub, label)}
+      <div class="row"><h1 id="title">${title}</h1>
+        <span id="chip"><span aria-hidden="true" id="chipinitials">${initials}</span>${text}</span>
+        <span class="flex-auto"></span>
+        <a id="action" href="${hub}${hub.includes("?") ? "&" : "?"}section=profile-edit"><svg aria-hidden="true" width="16" height="16"><path d="M1 1h2"/></svg>Edit</a></div>`;
+  /**
+   * What memberChip (memberModel.ts) draws: initials are the first two
+   * characters of a one-word heading, upper-cased, and the heading is the full
+   * name, else the username, else the user ID. The LINE display name is stored
+   * as the username (apps/app/src/auth/lineLogin.ts).
+   */
+  const CHIPS = {
+    named: { heading: "Somchai Jaidee", initials: "SJ", text: "Somchai Jaidee · somchai.p" },
+    nousername: { heading: MEMBER_ID, initials: "66", text: MEMBER_ID },
+    thaivowel: { heading: "น้ำ", initials: "น้", text: "น้ำ" },
+    thaitone: { heading: "ปุ๊ก", initials: "ปุ", text: "ปุ๊ก" },
+    digit: { heading: "9somchai", initials: "9S", text: "9somchai" },
+    underscore: { heading: "_tom.k", initials: "_T", text: "_tom.k" },
+    minipay: { heading: "MiniPay 0x1a2b3c4d", initials: "M0", text: "MiniPay 0x1a2b3c4d" },
+    emoji: { heading: "😀nok", initials: "😀", text: "😀nok" },
+  };
+  const sectionPage = (path, { heading, initials, text }, extra = "") =>
+    breadcrumb(["Users", "GoGoCash users", heading, "Login and tracking history"]) +
+    `<main class="ggc-x">${drillHeader({ hub: path, label: heading, title: "Login and tracking history", initials, text })}
+      <a id="sectionlink" href="${path}?section=wallet">Wallet</a>${extra}</main>`;
   const MEMBER_PAGES = {
     [`/withdraw/${MEMBER_ID}?from=users`]:
       breadcrumb(["Users", "GoGoCash users", "Somchai Jaidee"]) +
@@ -602,16 +645,38 @@ describe("browser guards", { skip }, () => {
         <a id="sectionlink" href="/withdraw/${MEMBER_ID}?from=users&section=login">Login history</a></main>`,
     [`/withdraw/${MEMBER_ID}?from=users&section=login`]:
       breadcrumb(["Users", "GoGoCash users", "Somchai Jaidee", "Login history"]) +
-      `<main class="ggc-x">${backLink(`/withdraw/${MEMBER_ID}?from=users`, "Somchai Jaidee")}
-        <div><h1 id="title">Login and tracking history</h1><span><span aria-hidden="true">SJ</span>Somchai Jaidee · somchai_j</span></div>
-        <a id="sectionlink" href="/withdraw/${MEMBER_ID}?from=users&section=wallet">Wallet</a></main>`,
+      `<main class="ggc-x">${drillHeader({ hub: `/withdraw/${MEMBER_ID}?from=users`, label: "Somchai Jaidee", title: "Login and tracking history", initials: "SJ", text: "Somchai Jaidee · somchai_j" })}
+        <a id="sectionlink" href="/withdraw/${MEMBER_ID}?from=users&section=wallet">Wallet</a>
+        <a id="elsewhere" href="https://example.com/withdraw/${MEMBER_ID}">Elsewhere</a></main>`,
+    // A member with no name: their user ID in the breadcrumb, back link and chip.
     [`/withdraw/${MEMBER_ID}?section=wallet`]:
       breadcrumb(["Users", "GoGoCash users", MEMBER_ID, "Wallet"]) +
-      `<main class="ggc-x">${backLink(`/withdraw/${MEMBER_ID}`, MEMBER_ID)}<h1 id="title">Wallet</h1></main>`,
+      `<main class="ggc-x">${drillHeader({ hub: `/withdraw/${MEMBER_ID}`, label: MEMBER_ID, title: "Wallet", initials: "66", text: MEMBER_ID })}</main>`,
     "/withdraw?view=pending":
       breadcrumb(["Money", "Payouts", "Withdraw", "Pending"]) +
       `<main class="ggc-x">${backLink("/dashboard", "Dashboard")}<h1 id="title">Withdraw requests</h1></main>`,
+    "/coupon/withdraw-fee":
+      breadcrumb(["Money", "Coupons", "Withdraw fee"]) +
+      `<main class="ggc-x">${backLink("/coupon/withdraw-fee", "Coupons")}<h1 id="title">Withdraw fee</h1></main>`,
   };
+  for (const [key, chip] of Object.entries(CHIPS)) {
+    MEMBER_PAGES[`/withdraw/${MEMBER_ID}?section=login&chip=${key}`] = sectionPage(`/withdraw/${MEMBER_ID}`, chip);
+  }
+  // A section page whose header is not drawn as DrillHeader (no chip): found
+  // by its address alone, under a base path, behind a trailing slash, or one
+  // level deeper.
+  const bareSection = (hub, here) =>
+    breadcrumb(["Users", "GoGoCash users", MEMBER_ID, "Wallet"]) +
+    `<main class="ggc-x">${backLink(hub, MEMBER_ID)}<h1 id="title">Wallet</h1>
+      <a id="sectionlink" href="${here}?section=activity">Activity</a></main>`;
+  MEMBER_PAGES[`/withdraw/${MEMBER_ID}?section=bare`] = bareSection(`/withdraw/${MEMBER_ID}`, `/withdraw/${MEMBER_ID}`);
+  MEMBER_PAGES[`/admin/withdraw/${MEMBER_ID}?section=wallet`] = bareSection(`/admin/withdraw/${MEMBER_ID}`, `/admin/withdraw/${MEMBER_ID}`);
+  MEMBER_PAGES[`/withdraw/${MEMBER_ID}/?section=wallet`] = bareSection(`/withdraw/${MEMBER_ID}/`, `/withdraw/${MEMBER_ID}`);
+  MEMBER_PAGES[`/withdraw/${MEMBER_ID}/receipt`] = bareSection(`/withdraw/${MEMBER_ID}`, `/withdraw/${MEMBER_ID}`);
+  // The member route moved: no /withdraw/ in the address, but the page draws
+  // DrillHeader, so it is still a member page.
+  MEMBER_PAGES[`/members/${MEMBER_ID}?section=login`] = sectionPage(`/members/${MEMBER_ID}`, CHIPS.thaivowel);
+  MEMBER_PAGES[`/members/${MEMBER_ID}/?section=login`] = sectionPage(`/members/${MEMBER_ID}`, CHIPS.emoji);
   const tagMemberPage = async (address, width, maskPanels) => {
     // Chrome resolves nothing here, so each page is answered by the route itself.
     const base = localBase(9);
@@ -637,21 +702,84 @@ describe("browser guards", { skip }, () => {
       for (const id of ["back", "sectionlink"]) assert.ok(!hub.includes(id), `hub ${id} masked at ${width}: ${hub}`);
 
       const section = await tagMemberPage(`/withdraw/${MEMBER_ID}?from=users&section=login`, width, true);
-      for (const id of ["crumb2", "crumb3", "back"]) assert.ok(section.includes(id), `login ${id} not masked at ${width}: ${section}`);
-      for (const id of ["title", "sectionlink"]) assert.ok(!section.includes(id), `login ${id} masked at ${width}: ${section}`);
+      for (const id of ["crumb2", "crumb3", "back", "chip"]) assert.ok(section.includes(id), `login ${id} not masked at ${width}: ${section}`);
+      // Round 3 L1: a link to the same path on another origin is not the hub.
+      for (const id of ["title", "sectionlink", "action", "elsewhere"]) assert.ok(!section.includes(id), `login ${id} masked at ${width}: ${section}`);
 
-      // A member with no name shows their user ID in both places.
+      // A member with no name shows their user ID in the breadcrumb, the back link and the chip.
       const noName = await tagMemberPage(`/withdraw/${MEMBER_ID}?section=wallet`, width, true);
-      for (const id of ["crumb2", "back"]) assert.ok(noName.includes(id), `wallet ${id} not masked at ${width}: ${noName}`);
+      for (const id of ["crumb2", "back", "chip"]) assert.ok(noName.includes(id), `wallet ${id} not masked at ${width}: ${noName}`);
       assert.ok(!noName.includes("title"), `wallet title masked at ${width}: ${noName}`);
 
       // Any other page keeps its breadcrumb and back link visible.
-      const other = await tagMemberPage("/withdraw?view=pending", width, true);
-      for (const id of ["crumb0", "crumb3", "back", "title"]) assert.ok(!other.includes(id), `withdraw ${id} masked at ${width}: ${other}`);
+      for (const address of ["/withdraw?view=pending", "/coupon/withdraw-fee"]) {
+        const other = await tagMemberPage(address, width, true);
+        for (const id of ["crumb0", "crumb2", "back", "title"]) assert.ok(!other.includes(id), `${address} ${id} masked at ${width}: ${other}`);
+      }
     }
     // Mock data is fake: a local base leaves the breadcrumb and back link visible.
     const local = await tagMemberPage(`/withdraw/${MEMBER_ID}?from=users&section=login`, 390, false);
     for (const id of ["crumb2", "back"]) assert.ok(!local.includes(id), `local ${id} masked: ${local}`);
+  });
+
+  it("masks the DrillHeader member chip whole on preview whatever its initials: no username, Thai, digit, underscore, MiniPay, emoji (round 3 M1)", async () => {
+    for (const width of [390, 1280]) {
+      for (const key of Object.keys(CHIPS)) {
+        const marked = await tagMemberPage(`/withdraw/${MEMBER_ID}?section=login&chip=${key}`, width, true);
+        // All four places that draw the member: breadcrumb, back link, chip (the hub header is pinned above).
+        for (const id of ["crumb2", "crumb3", "back", "chip", "chipinitials"]) {
+          assert.ok(marked.includes(id), `${key}: ${id} not masked at ${width}: ${marked}`);
+        }
+        for (const id of ["title", "action", "sectionlink"]) {
+          assert.ok(!marked.includes(id), `${key}: ${id} masked at ${width}: ${marked}`);
+        }
+      }
+    }
+  });
+
+  it("finds a member page under a base path, behind a trailing slash, one level deeper, or by its DrillHeader on a moved route, failing closed (round 3 L3)", async () => {
+    for (const width of [390, 1280]) {
+      for (const address of [
+        `/withdraw/${MEMBER_ID}?section=bare`,
+        `/admin/withdraw/${MEMBER_ID}?section=wallet`,
+        `/withdraw/${MEMBER_ID}/?section=wallet`,
+        `/withdraw/${MEMBER_ID}/receipt`,
+      ]) {
+        const marked = await tagMemberPage(address, width, true);
+        for (const id of ["crumb0", "crumb2", "back"]) assert.ok(marked.includes(id), `${address}: ${id} not masked at ${width}: ${marked}`);
+        for (const id of ["title", "sectionlink"]) assert.ok(!marked.includes(id), `${address}: ${id} masked at ${width}: ${marked}`);
+      }
+      for (const address of [`/members/${MEMBER_ID}?section=login`, `/members/${MEMBER_ID}/?section=login`]) {
+        const moved = await tagMemberPage(address, width, true);
+        for (const id of ["crumb2", "back", "chip"]) assert.ok(moved.includes(id), `${address}: ${id} not masked at ${width}: ${moved}`);
+        for (const id of ["title", "action", "sectionlink"]) assert.ok(!moved.includes(id), `${address}: ${id} masked at ${width}: ${moved}`);
+      }
+    }
+  });
+
+  it("masks a name chip on every base whatever initials the admin can draw: digits, Thai marks, _, ., -, ? (round 3 M1)", async () => {
+    const page = await browser.newPage();
+    const chip = (id, initials, text) => `<p><span id="${id}"><span aria-hidden="true">${initials}</span>${text}</span></p>`;
+    await page.setContent(`
+      ${chip("cdigits", "66", MEMBER_ID)}
+      ${chip("cthai", "น้", "น้ำ")}
+      ${chip("crepeat", "ๆ", "ๆๆ")}
+      ${chip("cunder", "_T", "_tom.k")}
+      ${chip("cdot", ".T", ".tom")}
+      ${chip("cdash", "-A", "-anan")}
+      ${chip("cnone", "?", "the member")}
+      <a id="next" href="#"><span aria-hidden="true">→</span>Next page</a>
+      <span id="flag"><span aria-hidden="true">🇹🇭</span>Thailand</span>
+      <span id="sorted"><span aria-hidden="true">▲</span>Newest first</span>
+      <span id="noowntext"><span aria-hidden="true">AB</span><span>Label</span></span>
+    `);
+    await page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels: false });
+    const marked = await markedIds(page);
+    await page.close();
+    for (const id of ["cdigits", "cthai", "crepeat", "cunder", "cdot", "cdash", "cnone"]) {
+      assert.ok(marked.includes(id), `${id} not masked: ${marked}`);
+    }
+    for (const id of ["next", "flag", "sorted", "noowntext"]) assert.ok(!marked.includes(id), `${id} masked: ${marked}`);
   });
 
   it("row:<n> presses the View of stacked card n below 768px, and of table row n from 768px (round 1 M2)", async () => {
