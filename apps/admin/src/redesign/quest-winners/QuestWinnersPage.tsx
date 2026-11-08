@@ -404,6 +404,7 @@ export default function QuestWinnersPage() {
       key: "prize",
       header: "Prize",
       width: "128px",
+      type: "money",
       cell: (row) => (
         <TextCell strong={row.reward > 0}>
           {row.reward > 0 ? prizeWords(row) : EMPTY_VALUE}

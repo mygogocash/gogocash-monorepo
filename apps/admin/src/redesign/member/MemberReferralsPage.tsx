@@ -86,6 +86,7 @@ function friendColumns(
       key: "earn",
       header: "Earn",
       width: "120px",
+      type: "money",
       cell: (row) => (
         <span className="flex min-w-0 flex-col items-start gap-0.5">
           <span

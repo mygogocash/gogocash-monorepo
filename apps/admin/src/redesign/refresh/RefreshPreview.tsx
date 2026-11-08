@@ -50,6 +50,7 @@ const COLUMNS: readonly DataTableColumn<ChangeRow>[] = [
     key: "money",
     header: "Commission",
     width: "minmax(0, 1fr)",
+    type: "money",
     cell: (row) =>
       row.money === null ? (
         // A server before #5211 PR 3 sends no commission for new rows:

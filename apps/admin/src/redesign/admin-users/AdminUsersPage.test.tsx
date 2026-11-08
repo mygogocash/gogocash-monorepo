@@ -83,6 +83,7 @@ vi.mock("next/link", () => ({
 }));
 
 import AdminUsersPage from "./AdminUsersPage";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 const ROLES: RoleDef[] = [
   {
@@ -3178,6 +3179,49 @@ describe("AdminUsersPage below 768px (#5707 S12)", () => {
       await screen.findByRole("table", { name: "Admin users" }),
     ).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Admin users" })).toBeNull();
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("opens More's menu inside the pinned More cell, which rises above the next rows' pinned cells while it is open (review round 1, M1)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Admin users" });
+    await user.click(
+      within(table).getByRole("button", { name: "More for mali.t" }),
+    );
+    const menu = screen.getByRole("menu", { name: "Actions for mali.t" });
+    const cell = menu.closest<HTMLElement>('[role="cell"]');
+    expect(cell?.dataset.pin).toBe("end");
+    expect(cell?.className.split(/\s+/)).toContain(
+      "has-[[aria-expanded=true]]:z-2",
+    );
+    expect(
+      within(cell as HTMLElement)
+        .getByRole("button", { name: "More for mali.t" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+  });
+
+  it("breaks a long admin name inside its cell, and the email truncates there (review round 1, M2)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Admin users" });
+    const name = within(table).getAllByText("mali.t")[0];
+    expect(name.className.split(/\s+/)).toContain("break-words");
+    // The name and email's block is capped at the cell, so the email's
+    // truncate has a width to cut at.
+    const cell = name.closest<HTMLElement>('[role="cell"]') as HTMLElement;
+    expect(cell.className.split(/\s+/)).toContain("[&>*]:max-w-full");
+    expect(name.parentElement?.parentElement).toBe(cell);
+  });
+
+  it("pins Admin and More, and at 1280 it fits with no forced 920px", async () => {
+    renderPage();
+    expectTableFit(await screen.findByRole("table", { name: "Admin users" }), {
+      pinStart: "Admin",
+      pinEnd: "More",
+      fitsAt1280: true,
+    });
   });
 });
 

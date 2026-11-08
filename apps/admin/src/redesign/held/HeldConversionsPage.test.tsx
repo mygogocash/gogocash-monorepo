@@ -49,6 +49,7 @@ import {
   heldPreview,
   heldRow,
 } from "./heldFixtures";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 type HookAnswer = {
   data?: HeldConversionList;
@@ -486,5 +487,21 @@ describe("Held conversions: stacked cards below 768px (#5707 S12)", () => {
       await screen.findByRole("table", { name: "Held conversions" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Held conversions" })).toBeNull();
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Conversion ID and the action while it scrolls, Payout is money, and at 1280 it fits with no forced 960px", async () => {
+    answer({ data: boardList });
+    renderPage();
+    expectTableFit(
+      await screen.findByRole("table", { name: "Held conversions" }),
+      {
+        pinStart: "Conversion ID",
+        pinEnd: "Action",
+        money: ["Payout"],
+        fitsAt1280: true,
+      },
+    );
   });
 });

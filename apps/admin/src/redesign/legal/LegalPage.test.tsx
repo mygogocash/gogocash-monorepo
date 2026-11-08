@@ -186,6 +186,12 @@ afterEach(() => {
 });
 
 describe("LegalPage boards", () => {
+  it("keeps the 1000px least width it had, until the page gets its own fit pass (#5707 review round 1, L2)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Legal documents" });
+    expect(table.style.minWidth).toBe("1000px");
+  });
+
   it("1A Legal > list with country All countries, status words, Add greyed", async () => {
     renderPage();
     expect(await screen.findByRole("heading", { name: "Legal" })).toBeTruthy();

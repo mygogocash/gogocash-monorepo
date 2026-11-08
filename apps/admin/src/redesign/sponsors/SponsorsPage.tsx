@@ -1005,6 +1005,7 @@ function SponsorsInvoicesTable({ rows }: { rows: SponsorInvoiceRow[] }) {
       key: "amount",
       header: "Amount",
       width: "140px",
+      type: "money",
       cell: (row) => (
         <TextCell strong>
           {typeof row.amount_satang === "number"

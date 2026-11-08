@@ -62,7 +62,7 @@ const COLUMNS: readonly DataTableColumn<ReferralReceiptLine>[] = [
     key: "received",
     header: "Friend received",
     width: "minmax(0, 1fr)",
-    align: "end",
+    type: "money",
     cell: (line) => <Money value={line.friend_received} />,
   },
   {
@@ -80,7 +80,7 @@ const COLUMNS: readonly DataTableColumn<ReferralReceiptLine>[] = [
     key: "bonus",
     header: "Bonus",
     width: "minmax(0, 1fr)",
-    align: "end",
+    type: "money",
     cell: (line) => <Money value={line.bonus} />,
   },
   {
