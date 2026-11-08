@@ -12,7 +12,8 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { gridRowsAt } from "@/redesign/testing/gridColumns";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
@@ -145,10 +146,70 @@ describe("MemberProfilePage as the MemberC board draws it (2A, owner, 25 Oct 202
       .closest("section") as HTMLElement;
     const address = within(general).getByText("Address")
       .parentElement as HTMLElement;
-    expect(address.style.gridTemplateColumns).toBe("120px minmax(0, 1fr) 28px");
+    expect(classesOf(address)).toContain(
+      "grid-cols-[120px_minmax(0,1fr)_28px]",
+    );
     expect(within(address).getByText(/99\/1 Sukhumvit Rd/).textContent).toBe(
       "99/1 Sukhumvit Rd\nBangkok 10110\nThailand",
     );
+  });
+
+  it.each([
+    ["four cards", {}, 4],
+    [
+      "three cards (no Benefits and scoring)",
+      { creditScoreEnabled: false, gogoPassEnabled: false },
+      3,
+    ],
+  ] as const)(
+    "general information > %s sit in even rows at every width of the wide page, never 3 + 1 (#5707 review round 1)",
+    (_name, patch, count) => {
+      renderPage(patch);
+      const general = screen
+        .getByRole("heading", { name: "General information" })
+        .closest("section") as HTMLElement;
+      const card = within(general)
+        .getByText("Address")
+        .closest("[data-info-card]") as HTMLElement;
+      const grid = card.parentElement as HTMLElement;
+      expect(grid.children).toHaveLength(count);
+      for (const room of [320, 700, 960, 1069, 1309, 1549, 1840, 2400]) {
+        const rows = gridRowsAt(grid.className, room, count);
+        const label = `${room}px of room: ${rows.join(" + ")}`;
+        // Every row holds the same number of cards; three cards may sit
+        // 2 + 1 until the three fit side by side.
+        expect(
+          rows.every((n) => n === rows[0]) ||
+            (count === 3 && rows.join() === "2,1"),
+          label,
+        ).toBe(true);
+      }
+      // All of them in one row once they fit, on a 1440px and a 1920px window.
+      expect(gridRowsAt(grid.className, 1069, count)).toEqual(
+        count === 3 ? [3] : [2, 2],
+      );
+      expect(gridRowsAt(grid.className, 1549, count)).toEqual([count]);
+    },
+  );
+
+  it("general information > below 768px the copy column is 44px, the copy button's phone size, so it stays inside its card (#5789 review r1, L1)", () => {
+    renderPage();
+    const general = screen
+      .getByRole("heading", { name: "General information" })
+      .closest("section") as HTMLElement;
+    const copies = within(general).getAllByRole("button", { name: /^Copy / });
+    expect(copies.length).toBeGreaterThan(0);
+    for (const copy of copies) {
+      const row = copy.parentElement as HTMLElement;
+      // An inline grid template cannot change at a breakpoint.
+      expect(row.style.gridTemplateColumns).toBe("");
+      expect(classesOf(row)).toEqual(
+        expect.arrayContaining([
+          "grid-cols-[120px_minmax(0,1fr)_28px]",
+          "max-md:grid-cols-[120px_minmax(0,1fr)_44px]",
+        ]),
+      );
+    }
   });
 
   it("mycashback profile > a section of three columns with its own heading, then the balances table", () => {
@@ -162,7 +223,16 @@ describe("MemberProfilePage as the MemberC board draws it (2A, owner, 25 Oct 202
     const buyer = screen
       .getAllByText("Buyer ID")
       .map((el) => el.parentElement as HTMLElement)
-      .find((el) => el.style.gridTemplateColumns.startsWith("170px"));
+      .find((el) => el.className.includes("170px"));
+    // The 170px label stacks over the value below 400px, as KeyValueList
+    // does (#5789 review r1, L1).
+    expect(buyer?.style.gridTemplateColumns).toBe("");
+    expect(classesOf(buyer)).toEqual(
+      expect.arrayContaining([
+        "grid-cols-1",
+        "min-[400px]:grid-cols-[170px_minmax(0,1fr)_28px]",
+      ]),
+    );
     expect(buyer?.parentElement?.className).toContain(
       "grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))]",
     );

@@ -51,11 +51,11 @@ import {
   questPrizeKey,
   questPrizeRequest,
   staleListLine,
-  WINNERS_PAGE_SIZES,
   winnerEmails,
   winnersGate,
   winnersOrderFixedAt,
 } from "./questWinnersModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const TITLE = "Winners";
 const SUBTITLE =
@@ -167,7 +167,7 @@ export default function QuestWinnersPage() {
   const [paging, setPaging] = useState<Paging>({
     questId: "",
     page: 1,
-    pageSize: WINNERS_PAGE_SIZES[0],
+    pageSize: DEFAULT_PAGE_SIZE,
   });
   const page = paging.questId === questId ? paging.page : 1;
   const pageSize = paging.pageSize;
@@ -404,6 +404,7 @@ export default function QuestWinnersPage() {
       key: "prize",
       header: "Prize",
       width: "128px",
+      type: "money",
       cell: (row) => (
         <TextCell strong={row.reward > 0}>
           {row.reward > 0 ? prizeWords(row) : EMPTY_VALUE}
@@ -560,7 +561,6 @@ export default function QuestWinnersPage() {
               page: currentPage,
               pageSize,
               total: rows.length,
-              pageSizeOptions: WINNERS_PAGE_SIZES,
               onPageChange: (next) =>
                 setPaging({ questId, page: next, pageSize }),
               onPageSizeChange: (size) =>

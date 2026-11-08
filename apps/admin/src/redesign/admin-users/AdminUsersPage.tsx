@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -20,6 +25,7 @@ import {
 } from "@/lib/rbac/roles";
 import type { DataAdminUsers, RoleDef } from "@/types/api";
 
+import { focusablePage } from "../frame/focusablePage";
 import PageHeader from "../PageHeader";
 import Button, { IconButton } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
@@ -68,6 +74,7 @@ import {
 import ChangeRoleDialog, { type RoleCatalogState } from "./ChangeRoleDialog";
 import CountriesPanel, { type CountriesDraft } from "./CountriesPanel";
 import InviteAdminPanel, { type InviteDraft } from "./InviteAdminPanel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const USERS_KEY = ["admin", "admin-users"] as const;
 const ROLES_KEY = ["admin", "roles"] as const;
@@ -77,6 +84,20 @@ const ROSTER_WRITE_KEY = ["admin", "admin-users", "roster-write"] as const;
 
 type MoreTarget = { id: string; name: string; email: string };
 type ConfirmKind = "own-countries" | "reset" | "remove" | null;
+/**
+ * Where focus goes when a confirm closes and its opener cannot take it
+ * (#5710, WCAG 2.4.3):
+ * - `row`: Reset password and Remove open from the row's More menu, whose
+ *   item has gone by then. Focus goes to that row's More button, or the
+ *   page's main panel once Remove went through (`removed`) or the row has
+ *   left the page. Change role has its own dialog, which hands focus back to
+ *   the same More button (`ChangeRoleDialog`'s `returnFocus`).
+ * - `countries`: the own-countries confirm opens from Save countries, which
+ *   is off while the save runs. Focus goes back into the Change countries
+ *   panel, still open.
+ */
+type ConfirmFocus =
+  { kind: "row"; rowId: string; removed: boolean } | { kind: "countries" };
 /** The open Change role dialog: the row it opened on and the role picked. */
 type RoleDialogState = { row: AdminUserListRow; pick: string };
 type RoleChange = {
@@ -228,6 +249,7 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState("");
   const [searchDebounced, setSearchDebounced] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -261,6 +283,20 @@ export default function AdminUsersPage() {
 
   const [moreFor, setMoreFor] = useState<MoreTarget | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
+  // Each row's More button, so a dialog opened from its menu hands focus back
+  // to it: the menu item that opened the dialog is gone (#5710, WCAG 2.4.3).
+  const moreButtons = useRef(new Map<string, HTMLElement>());
+  const pageRef = useRef<HTMLDivElement>(null);
+  // Where focus goes when the confirm closes and its opener cannot take it.
+  // Set each time a confirm opens, so one never hands focus to the row an
+  // earlier confirm was about (#5710 review M2).
+  const confirmFocus = useRef<ConfirmFocus | null>(null);
+  // The Change countries panel: its opener, the menu item, is gone too.
+  const countriesRowId = useRef<string | null>(null);
+  const countriesBoxRef = useRef<HTMLDivElement>(null);
+  /** The frame's main panel, focusable for one move: where focus goes when nothing nearer can take it. */
+  const pageMain = () =>
+    focusablePage(pageRef.current?.closest("main") ?? null);
 
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [confirmUser, setConfirmUser] = useState<DataAdminUsers | null>(null);
@@ -316,15 +352,18 @@ export default function AdminUsersPage() {
   // row) and the no-op check are built from these rows, and another admin
   // may have changed a role since this list was cached (checklist item 2).
   const usersQuery = useQuery({
-    queryKey: [...USERS_KEY, searchDebounced, page],
+    queryKey: [...USERS_KEY, searchDebounced, page, pageSize],
     queryFn: () =>
       listAdminUsers({
-        limit: 12,
+        limit: pageSize,
         page,
         search: searchDebounced || undefined,
       }),
     refetchOnMount: "always",
     staleTime: 0,
+    // A new page, size or search keeps the table and its pager drawn while it
+    // loads, so focus stays on Show or Next (#5812 review r2 L2).
+    placeholderData: keepPreviousData,
   });
 
   const roles: RoleDef[] = rolesQuery.data?.data ?? [];
@@ -621,6 +660,11 @@ export default function AdminUsersPage() {
   const removeMutation = useMutation({
     mutationFn: async (user: DataAdminUsers) => deleteAdminUser(user._id),
     onSuccess: async () => {
+      // The removed admin's row is going: focus goes to the page instead.
+      const target = confirmFocus.current;
+      if (target?.kind === "row") {
+        confirmFocus.current = { ...target, removed: true };
+      }
       setConfirmKind(null);
       setConfirmUser(null);
       setConfirmError(null);
@@ -761,6 +805,7 @@ export default function AdminUsersPage() {
       isOwnAdminRow(viewer, countriesUser) &&
       countriesDraft.scopeKind !== "hq"
     ) {
+      confirmFocus.current = { kind: "countries" };
       setConfirmUser(countriesUser);
       setRoleAsk(
         ownCountriesAsk(
@@ -783,6 +828,7 @@ export default function AdminUsersPage() {
 
   const openCountries = (user: DataAdminUsers) => {
     setMoreFor(null);
+    countriesRowId.current = user._id;
     if (inviteOpen) setInviteKept(true);
     setInviteOpen(false);
     const kept = keptCountries?.userId === user._id ? keptCountries : null;
@@ -794,6 +840,7 @@ export default function AdminUsersPage() {
 
   const openReset = (user: DataAdminUsers) => {
     setMoreFor(null);
+    confirmFocus.current = { kind: "row", rowId: user._id, removed: false };
     setConfirmUser(user);
     setConfirmError(null);
     setConfirmKind("reset");
@@ -801,6 +848,7 @@ export default function AdminUsersPage() {
 
   const openRemove = (user: DataAdminUsers) => {
     setMoreFor(null);
+    confirmFocus.current = { kind: "row", rowId: user._id, removed: false };
     setConfirmUser(user);
     setConfirmError(null);
     setConfirmKind("remove");
@@ -832,9 +880,12 @@ export default function AdminUsersPage() {
       key: "admin",
       header: "Admin",
       width: "minmax(180px, 1.4fr)",
+      pin: "start",
       cell: (row) => (
+        // The cell caps this block at its width: a long name breaks and the
+        // email truncates inside the pinned cell (#5707 review round 1, M2).
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-ggc-body text-ggc-ink font-medium">
+          <span className="text-ggc-body text-ggc-ink font-medium break-words">
             {row.name}
           </span>
           <span className="text-ggc-caption text-ggc-ink-muted truncate">
@@ -875,6 +926,7 @@ export default function AdminUsersPage() {
       hideHeader: true,
       width: "48px",
       align: "end",
+      pin: "end",
       cell: (row) => {
         const actions = adminRowActions(viewer, row.raw);
         if (
@@ -888,6 +940,10 @@ export default function AdminUsersPage() {
         return (
           <div className="relative">
             <IconButton
+              ref={(node) => {
+                if (node) moreButtons.current.set(row.id, node);
+                else moreButtons.current.delete(row.id);
+              }}
               label={`More for ${row.name}`}
               icon="more"
               size={32}
@@ -909,7 +965,12 @@ export default function AdminUsersPage() {
                 ref={moreRef}
                 role="menu"
                 aria-label={`Actions for ${row.name}`}
-                className="border-ggc-line bg-ggc-surface-raised rounded-ggc-md shadow-ggc-panel absolute top-9 right-0 z-20 flex min-w-[200px] flex-col border py-1"
+                // Below 768px the row is a card whose action group does not
+                // stretch this wrapper (#5707), so the wrapper is the 44px
+                // button at the card's left edge: the menu opens rightward
+                // from it, under the button. From 768px it hangs from the
+                // table button's right edge as before (#5789 review r1, M1).
+                className="border-ggc-line bg-ggc-surface-raised rounded-ggc-md shadow-ggc-panel absolute top-9 right-0 z-20 flex min-w-[200px] flex-col border py-1 max-md:top-full max-md:right-auto max-md:left-0 max-md:mt-1"
               >
                 {actions.changeRole ? (
                   <button
@@ -1013,6 +1074,16 @@ export default function AdminUsersPage() {
         onRetry={() => void usersQuery.refetch()}
       />
     );
+  } else if (rows.length === 0 && usersQuery.isPlaceholderData) {
+    // The last answer had no admins; it is not this read's answer.
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={5}
+        label="Loading admin users"
+      />
+    );
   } else if (rows.length === 0) {
     body = (
       <StateBlock
@@ -1054,7 +1125,6 @@ export default function AdminUsersPage() {
         rows={rows}
         rowKey={(row) => row.id}
         density="list"
-        minWidth={920}
         stacked={{
           title: (row) => `Admin ${row.name}`,
           // The page has no h2: the cards sit straight under its h1.
@@ -1066,10 +1136,16 @@ export default function AdminUsersPage() {
         pager={
           pagination
             ? {
-                page: pagination.page,
-                pageSize: pagination.limit,
+                // The admin's own choice, not the last answer's, while the
+                // read for it is out (#5812 review r3, L3).
+                page,
+                pageSize,
                 total: pagination.total,
                 onPageChange: setPage,
+                onPageSizeChange: (size: number) => {
+                  setPageSize(size);
+                  setPage(1);
+                },
               }
             : undefined
         }
@@ -1078,7 +1154,10 @@ export default function AdminUsersPage() {
   }
 
   return (
-    <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
+    <div
+      ref={pageRef}
+      className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5"
+    >
       <PageHeader
         title="Admin users"
         icon="user"
@@ -1137,30 +1216,39 @@ export default function AdminUsersPage() {
           }}
           onSubmit={() => inviteMutation.mutate()}
         />
-        <CountriesPanel
-          open={countriesUser !== null && countriesDraft !== null}
-          adminName={adminNameOf(countriesUser)}
-          draft={
-            countriesDraft ?? {
-              scopeKind: "hq",
-              regionIds: [SEA_ADMIN_REGION.slug],
-              countryCodes: ["TH"],
+        {/* `contents`: a handle on the panel for the own-countries confirm,
+            with no box of its own. */}
+        <div ref={countriesBoxRef} className="contents">
+          <CountriesPanel
+            open={countriesUser !== null && countriesDraft !== null}
+            adminName={adminNameOf(countriesUser)}
+            draft={
+              countriesDraft ?? {
+                scopeKind: "hq",
+                regionIds: [SEA_ADMIN_REGION.slug],
+                countryCodes: ["TH"],
+              }
             }
-          }
-          regions={regions}
-          allowedKinds={inviteAllowedKinds}
-          allowedCountryCodes={inviteAllowedCountryCodes}
-          busy={roleOrCountriesBusy}
-          error={countriesError}
-          onChange={(draft) => setCountriesDraft(draft)}
-          onClose={() => {
-            if (!countriesMutation.isPending) {
-              setCountriesUser(null);
-              setCountriesDraft(null);
+            regions={regions}
+            allowedKinds={inviteAllowedKinds}
+            allowedCountryCodes={inviteAllowedCountryCodes}
+            busy={roleOrCountriesBusy}
+            error={countriesError}
+            onChange={(draft) => setCountriesDraft(draft)}
+            onClose={() => {
+              if (!countriesMutation.isPending) {
+                setCountriesUser(null);
+                setCountriesDraft(null);
+              }
+            }}
+            onSubmit={submitCountries}
+            // Opened from the row's More menu, whose item is gone by close.
+            returnFocus={() =>
+              moreButtons.current.get(countriesRowId.current ?? "") ??
+              pageMain()
             }
-          }}
-          onSubmit={submitCountries}
-        />
+          />
+        </div>
       </DetailPanelDock>
 
       <ConfirmDialog
@@ -1171,6 +1259,21 @@ export default function AdminUsersPage() {
         tone={confirmKind === "remove" ? "danger" : "primary"}
         busy={confirmBusy}
         error={confirmError}
+        returnFocus={() => {
+          // The target this confirm named when it opened (`ConfirmFocus`);
+          // when that cannot take focus, the page's main panel.
+          const target = confirmFocus.current;
+          let to: HTMLElement | null | undefined = null;
+          if (target?.kind === "countries") {
+            to =
+              countriesBoxRef.current?.querySelector<HTMLElement>(
+                '[role="dialog"]',
+              );
+          } else if (target?.kind === "row" && !target.removed) {
+            to = moreButtons.current.get(target.rowId);
+          }
+          return to ?? pageMain();
+        }}
         onCancel={() => {
           if (confirmBusy) return;
           setConfirmKind(null);
@@ -1231,7 +1334,9 @@ export default function AdminUsersPage() {
           }
           onSave={saveRole}
           onCancel={closeRoleDialog}
-          returnFocus={() => moreButtonFor(dialogRow.id)}
+          // Opened from the row's More menu, whose item is gone by close; the
+          // page's main panel once the row has left the page (#5710).
+          returnFocus={() => moreButtonFor(dialogRow.id) ?? pageMain()}
         />
       ) : null}
 

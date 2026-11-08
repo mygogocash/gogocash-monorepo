@@ -25,7 +25,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import UntaggedOrdersPage from "./UntaggedOrdersPage";
 
 const SAMPLE: UntaggedOrdersReport = {
@@ -146,7 +146,16 @@ describe("UntaggedOrdersPage boards", () => {
 
     expect(screen.getByLabelText("Week")).toBeTruthy();
     expect(screen.getAllByText("Waiting on the server").length).toBe(2);
-    expect(screen.getAllByText("Open brand").length).toBe(2);
+    expect(
+      screen.getAllByText("Open brand", { selector: "button" }).length,
+    ).toBe(2);
+    // #5705 review round 1, L3: the column is named for screen readers, so
+    // no header cell is empty; the name is not drawn.
+    const header = screen.getByRole("columnheader", { name: "Open brand" });
+    expect(header.querySelector(".sr-only")?.textContent).toBe("Open brand");
+    for (const cell of screen.getAllByRole("columnheader")) {
+      expect(cell.textContent?.trim()).not.toBe("");
+    }
   });
 
   it("1B An older week > first frame names the week, shops update", async () => {
@@ -255,8 +264,9 @@ describe("UntaggedOrdersPage: stacked cards below 768px (#5707 S12)", () => {
       "Up 5 on the week before",
     );
     expect(lazada.fact("Alert").textContent).toBe("Over the alert level");
-    // The greyed Open brand waits on the server, under More details.
-    expect(lazada.more).toEqual(["Shop", ""]);
+    // The greyed Open brand waits on the server, under More details, named
+    // by its column (#5705 review round 1, L3).
+    expect(lazada.more).toEqual(["Shop", "Open brand"]);
     expect(lazada.actions).toBeNull();
   });
 
@@ -286,5 +296,12 @@ describe("UntaggedOrdersPage: stacked cards below 768px (#5707 S12)", () => {
     renderPage();
     expect(await screen.findByRole("table", { name: "Shops" })).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Shops" })).toBeNull();
+  });
+
+  it("keeps the 1000px least width it had, until the page gets its own fit pass (#5707 review round 1, L2)", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Shops" });
+    expect(table.style.minWidth).toBe("1000px");
   });
 });

@@ -83,7 +83,7 @@ import { renderWithAppQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   expectOnCardFace,
   stubViewport,
-} from "@/redesign/testing/stackedViewport";
+} from "@/redesign/testing/stackedCards";
 
 import ReferralProgramPage from "./ReferralProgramPage";
 import { periodBoundaryLine } from "./referralProgramModel";
@@ -194,7 +194,7 @@ function listOf(rows: Referral[]): ReferralPage {
   return {
     data: rows,
     page: 1,
-    limit: 10,
+    limit: 25,
     total: rows.length,
     totalPages: 1,
     maxConversions: 10,
@@ -406,9 +406,81 @@ describe("Referral program (#4233)", () => {
     ).toBeInTheDocument();
     expect(h.getReferrals).toHaveBeenCalledWith({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "",
     });
+  });
+
+  it("1A: Show on page 1 reads page 1 again at the size picked (#5812 review r2, L4)", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Referrals" });
+    const nav = screen.getByRole("navigation", { name: "Referrals pages" });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(h.getReferrals).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 50,
+        search: "",
+      }),
+    );
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(h.getReferrals).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 10,
+        search: "",
+      }),
+    );
+  });
+
+  // The list keeps the last answer while the next loads. Once the app's cache
+  // has let the unfiltered list go (30 minutes on, or another size), the last
+  // answer after Clear filters is the search's empty one: not this list's
+  // (#5812 review r3, M1).
+  it("1A: Clear filters when the unfiltered list is no longer cached > the loading rows while it reads, never No referrals yet (#5812 review r3, M1)", async () => {
+    let held = false;
+    let unfiltered: (value: ReferralPage) => void = () => {};
+    h.getReferrals.mockImplementation((query: { search: string }) =>
+      query.search
+        ? Promise.resolve(listOf([]))
+        : held
+          ? new Promise<ReferralPage>((resolve) => {
+              unfiltered = resolve;
+            })
+          : Promise.resolve(listOf([MALI, NO_USERNAME])),
+    );
+    const { client } = renderWithAppQueryClient(<ReferralProgramPage />);
+    await screen.findByRole("table", { name: "Referrals" });
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search referrals" }),
+      { target: { value: "zzz" } },
+    );
+    await screen.findByText('No friend matches "zzz"');
+    client.removeQueries({
+      predicate: (query) =>
+        query.queryKey.includes("list") && query.queryKey.at(-1) === "",
+    });
+    held = true;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(h.getReferrals).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 25,
+        search: "",
+      }),
+    );
+    expect(screen.queryByText("No referrals yet")).toBeNull();
+    expect(screen.queryByText('No friend matches "zzz"')).toBeNull();
+    expect(screen.getByText("Loading referrals")).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => unfiltered(listOf([MALI, NO_USERNAME])));
+    expect(
+      await screen.findByRole("table", { name: "Referrals" }),
+    ).toBeInTheDocument();
   });
 
   it("1A: the search box and the time range reach the server", async () => {
@@ -422,7 +494,7 @@ describe("Referral program (#4233)", () => {
     await waitFor(() =>
       expect(h.getReferrals).toHaveBeenCalledWith({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "mali",
       }),
     );

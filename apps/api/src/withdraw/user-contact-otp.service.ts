@@ -245,7 +245,11 @@ export class UserContactOtpService {
           retry: 'send the code again',
         });
       }
-      await this.otpModel.deleteOne({ userId, channel, target }).exec();
+      // #5722 (#5765 review L3): only the code this request wrote. A double
+      // submit's newer code, in the member's inbox, stays valid.
+      await this.otpModel
+        .deleteOne({ userId, channel, target, otpHash })
+        .exec();
       throw err;
     }
 

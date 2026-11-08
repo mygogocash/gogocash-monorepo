@@ -63,8 +63,8 @@ import {
   type PayoutView,
 } from "./referralPayoutsModel";
 import { getLiveReferralRules } from "./referralRulesApi";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
-const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
 const SEARCH_LABEL = "Search User ID or conversion ID";
 /** The kit's member column: a 24-character User ID and its copy button fit. */
@@ -215,6 +215,7 @@ function ledgerColumns(
       key: "bonus",
       header: "Bonus",
       width: "minmax(180px, 1fr)",
+      type: "money",
       cell: (row) => {
         // R119: a paid bonus taken back says so; its amount stays gross.
         const words = bonusWords(row.state, row.takenBack);
@@ -266,6 +267,7 @@ function owedColumns(
       key: "owed",
       header: "Bonus owed",
       width: "120px",
+      type: "money",
       cell: (row) => (
         <TextCell
           strong
@@ -319,7 +321,7 @@ export default function ReferralPayoutsPage() {
   const [search, setSearch] = useState("");
   const [reason, setReason] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<OpenBonus | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportNote, setExportNote] = useState<ExportNote | null>(null);
@@ -565,8 +567,12 @@ export default function ReferralPayoutsPage() {
     },
   };
 
+  // The last list's answer stays on screen while this one loads; its
+  // emptiness is not this list's (#5812 review r3, M1).
+  const listQ = view === "owed" ? owedQ : ledgerQ;
+
   let body;
-  if (total === undefined) {
+  if (total === undefined || (listQ.isPlaceholderData && total === 0)) {
     body = (
       <StateBlock
         variant="loading"

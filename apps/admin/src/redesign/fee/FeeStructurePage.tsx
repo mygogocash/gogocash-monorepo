@@ -17,6 +17,7 @@ import FeeChangeHistory, { FEE_HISTORY_QUERY_KEY } from "./FeeChangeHistory";
 import ProcessingTimeSection from "./ProcessingTimeSection";
 import WithdrawalFeeSection from "./WithdrawalFeeSection";
 import { summaryTotals, toFeeStructure } from "./feeModel";
+import PageContainer from "../ui/PageContainer";
 
 const FEE_STRUCTURE_QUERY_KEY = ["admin", "fee-structure"] as const;
 /** `useSystemFeePercent`'s cache: the brand editors read the cashback fee from it. */
@@ -148,7 +149,7 @@ export default function FeeStructurePage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Fee structure"
         icon="receipt"
@@ -160,6 +161,6 @@ export default function FeeStructurePage() {
         </p>
       ) : null}
       {body}
-    </div>
+    </PageContainer>
   );
 }

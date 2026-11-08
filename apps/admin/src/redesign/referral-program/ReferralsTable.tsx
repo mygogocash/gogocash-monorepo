@@ -21,8 +21,8 @@ import {
 } from "./referralProgramModel";
 import { RefusalWords, useTryAgainFocus } from "./tryAgainFocus";
 import { useReferralList } from "./useReferralProgramData";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
-const PAGE_SIZE = 10;
 const SEARCH_DEBOUNCE_MS = 300;
 
 type Props = {
@@ -78,6 +78,7 @@ function referralColumns(
       key: "earned",
       header: "Inviter earned",
       width: "minmax(0, 1fr)",
+      type: "money",
       cell: (row) => (
         <TextCell
           strong
@@ -116,7 +117,7 @@ export default function ReferralsTable({ selectedId, onOpen }: Props) {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   useEffect(() => {
     const timer = setTimeout(
@@ -169,7 +170,12 @@ export default function ReferralsTable({ selectedId, onOpen }: Props) {
         }}
       />
     );
-  } else if (!listQ.data) {
+  } else if (
+    !listQ.data ||
+    // The last list's answer stays on screen while this one loads; its
+    // emptiness is not this list's (#5812 review r3, M1).
+    (listQ.isPlaceholderData && listQ.data.total === 0)
+  ) {
     body = (
       <StateBlock
         variant="loading"
@@ -184,7 +190,11 @@ export default function ReferralsTable({ selectedId, onOpen }: Props) {
         variant="empty"
         title={`No friend matches "${search}"`}
         text="Search by the friend's username, email or whole user ID."
-        onClearFilters={() => setSearchInput("")}
+        onClearFilters={() => {
+          setSearchInput("");
+          // Settled at once, not a typing pause later.
+          setSearch("");
+        }}
       />
     ) : (
       <StateBlock

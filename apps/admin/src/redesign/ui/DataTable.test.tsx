@@ -250,7 +250,7 @@ describe("redesign DataTable pager", () => {
     expect(classes(card)).not.toContain("overflow-x-auto");
   });
 
-  it("given the pager inside the card > then it is the card's last row: a line above, 12px above and below, 16px at the sides, 32px steps", () => {
+  it("given the pager inside the card > then it is the card's last row: a line above, 12px above and below, 16px at the sides, 36px steps (D1)", () => {
     renderTable({
       pagerPlacement: "inside",
       pager: { page: 2, pageSize: 10, total: 32, onPageChange: vi.fn() },
@@ -275,7 +275,7 @@ describe("redesign DataTable pager", () => {
     );
     for (const name of ["Previous", "Next"]) {
       const step = within(pager).getByRole("button", { name });
-      expect(classes(step)).toContain("h-8");
+      expect(classes(step)).toContain("h-9");
       expect(classes(step)).not.toContain("min-h-11");
     }
   });

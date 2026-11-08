@@ -68,12 +68,21 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
-import { makeQueryClient } from "@/lib/query/queryClient";
+// A viewer in Manila (review M1 on #5806): Withdraw's times are on the
+// viewer's clock, so its note must name Manila, never Bangkok time.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
 
-import { formatDateTimeLine } from "../format";
+import { makeQueryClient } from "@/lib/query/queryClient";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
+import { BANGKOK_TIME_NOTE, formatDateTimeLine } from "../format";
 import { address, lagAddress, startAt } from "../testing/addressHistory";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
+import { expectTableFit } from "../testing/tableFit";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import WithdrawPage from "./WithdrawPage";
 import {
   approvedBank,
@@ -90,7 +99,7 @@ function page(
 ): ResponseWithdraws {
   return {
     data,
-    pagination: { page: 1, limit: 10, total, totalPages: 1 },
+    pagination: { page: 1, limit: 25, total, totalPages: 1 },
   };
 }
 
@@ -124,14 +133,208 @@ afterEach(() => {
 });
 
 describe("WithdrawPage: overview", () => {
-  it("loading > the frames show dashes and the list says it is loading", () => {
+  it("loading > the frames and the count badge show dashes, and the list is skeleton rows (#5710 UX 17)", () => {
     h.getWithdraws.mockReturnValue(new Promise(() => {}));
     h.getWithdrawSummary.mockReturnValue(new Promise(() => {}));
-    renderPage();
+    const { container } = renderPage();
     expect(screen.getByRole("heading", { name: "Withdraw requests" }));
     expect(document.title).toBe("Withdraw requests | GoGoCash Admin");
-    expect(screen.getByRole("status").textContent).toBe("Loading requests…");
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
+    expect(screen.getByText("Loading withdrawal requests")).toBeTruthy();
+    expect(container.querySelectorAll('[data-block="row"]').length).toBe(5);
+    expect(screen.queryByText("Loading requests…")).toBeNull();
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("— total")).toBeTruthy();
+    expect(screen.queryByText("0 total")).toBeNull();
+  });
+
+  describe("#5710 UX 17: a failed read shows a dash and one error block per area", () => {
+    const down = {
+      status: 503,
+      data: { message: "Withdraw service is down." },
+      headers: {},
+    };
+
+    it("both reads fail > the badge says '— total' and exactly one error block is drawn", async () => {
+      h.getWithdraws.mockRejectedValue(down);
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      expect(screen.getAllByRole("alert").length).toBe(1);
+      expect(screen.getByText("— total")).toBeTruthy();
+      expect(screen.queryByText("0 total")).toBeNull();
+      expect(screen.queryByText("Loading requests…")).toBeNull();
+    });
+
+    it("only the list fails > one error block, a dash in the badge, the frames keep their numbers", async () => {
+      h.getWithdraws.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      expect(screen.getAllByRole("alert").length).toBe(1);
+      expect(screen.getByText("— total")).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: /^Pending: 3 requests/ }),
+      ).toBeTruthy();
+    });
+
+    it("only the totals fail > one error block, and the list shows its real count", async () => {
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      expect(screen.getAllByRole("alert").length).toBe(1);
+      expect(await screen.findByText("38 total")).toBeTruthy();
+    });
+
+    it("a re-read fails while the old page is still held > the badge drops the old count for a dash", async () => {
+      const client = makeTestQueryClient();
+      render(
+        <QueryClientProvider client={client}>
+          <WithdrawPage />
+        </QueryClientProvider>,
+      );
+      expect(await screen.findByText("38 total")).toBeTruthy();
+      h.getWithdraws.mockRejectedValue(down);
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      await screen.findByRole("alert");
+      expect(screen.getByText("— total")).toBeTruthy();
+      expect(screen.queryByText("38 total")).toBeNull();
+    });
+
+    it("Try again after both failed > asks both reads again", async () => {
+      h.getWithdraws.mockRejectedValue(down);
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      const lists = h.getWithdraws.mock.calls.length;
+      const totals = h.getWithdrawSummary.mock.calls.length;
+      h.getWithdraws.mockResolvedValue(page([pendingBank], 1));
+      h.getWithdrawSummary.mockResolvedValue(summary);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("1 total")).toBeTruthy();
+      expect(h.getWithdraws.mock.calls.length).toBeGreaterThan(lists);
+      expect(h.getWithdrawSummary.mock.calls.length).toBeGreaterThan(totals);
+    });
+
+    it("a sub-page's chip and tab counts are dashes while the totals load or failed, never 0", async () => {
+      startAt("/withdraw?view=pending&tab=review");
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await waitFor(() => expect(h.getWithdrawSummary).toHaveBeenCalled());
+      await act(async () => {});
+      const nav = screen.getByRole("navigation", { name: "Pending views" });
+      expect(
+        within(nav).getByRole("link", { name: /To review/ }),
+      ).toHaveTextContent("To review —");
+      expect(screen.getByText("— to review")).toBeTruthy();
+      expect(screen.queryByText(/^0 to review$/)).toBeNull();
+    });
+
+    it("review L1: the Transferred sub-page's chip and every tab count are dashes while the totals failed, never 0 or blank", async () => {
+      startAt("/withdraw?view=transferred&tab=all");
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      const nav = screen.getByRole("navigation", { name: "Transferred views" });
+      for (const label of [
+        "All methods",
+        "Bank transfer",
+        "PromptPay",
+        "Crypto",
+      ]) {
+        expect(
+          within(nav).getByRole("link", { name: new RegExp(`^${label}`) }),
+        ).toHaveTextContent(`${label} —`);
+      }
+      const heading = screen.getByRole("heading", {
+        level: 1,
+        name: /Transferred/,
+      });
+      expect(within(heading.parentElement!).getByText("—")).toBeTruthy();
+      expect(screen.queryByText(/^0 requests?$/)).toBeNull();
+    });
+
+    it("review L1: the totals failed on the overview > no frame is drawn, so none reads '0 requests' for a number the server did not give", async () => {
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      expect(await screen.findByText("38 total")).toBeTruthy();
+      await screen.findByRole("alert");
+      expect(screen.queryByRole("button", { name: /^Pending/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Transferred/ })).toBeNull();
+      expect(screen.queryByText(/^0$/)).toBeNull();
+    });
+
+    it("review L3: the totals' line and the requests' line each say what failed, inside the alert", async () => {
+      h.getWithdrawSummary.mockRejectedValue(down);
+      const first = renderPage();
+      const totals = await screen.findByRole("alert");
+      expect(totals).toHaveTextContent(
+        /^Could not load the withdrawal totals\./,
+      );
+      first.unmount();
+      h.getWithdrawSummary.mockResolvedValue(summary);
+      h.getWithdraws.mockRejectedValue(down);
+      renderPage();
+      const requests = await screen.findByRole("alert");
+      expect(requests).toHaveTextContent(
+        /^Could not load the withdrawal requests\./,
+      );
+    });
+
+    it("review L4: the totals failed on a sub-page > one line under the tabs says so and offers Try again, which reads them again", async () => {
+      startAt("/withdraw?view=pending&tab=review");
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(
+        /^Could not load the withdrawal totals\./,
+      );
+      const reads = h.getWithdrawSummary.mock.calls.length;
+      h.getWithdrawSummary.mockResolvedValue(summary);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("3 to review")).toBeTruthy();
+      expect(h.getWithdrawSummary.mock.calls.length).toBeGreaterThan(reads);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("review L4: the Awaiting member details count failed on the Pending sub-page > the totals' line says so and Try again reads it again", async () => {
+      startAt("/withdraw?view=pending&tab=review");
+      h.getWithdraws.mockImplementation(async (query: { status?: string }) => {
+        if (query.status === "awaiting_payout_details") throw down;
+        return page([pendingBank], 1);
+      });
+      renderPage();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(
+        /^Could not load the withdrawal totals\./,
+      );
+      h.getWithdraws.mockResolvedValue(page([awaitingBank], 4));
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      const nav = screen.getByRole("navigation", { name: "Pending views" });
+      await waitFor(() => {
+        expect(
+          within(nav).getByRole("link", { name: /Awaiting member details/ }),
+        ).toHaveTextContent("Awaiting member details 4");
+      });
+    });
+
+    it("review L5: a search is loading while the previous page is held > the badge shows a dash, not the previous list's count", async () => {
+      renderPage();
+      expect(await screen.findByText("38 total")).toBeTruthy();
+      h.getWithdraws.mockReturnValue(new Promise(() => {}));
+      fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: "somchai" },
+      });
+      await waitFor(() => {
+        expect(h.getWithdraws).toHaveBeenCalledWith(
+          expect.objectContaining({ search: "somchai" }),
+        );
+      });
+      expect(await screen.findByText("— total")).toBeTruthy();
+      expect(screen.queryByText("38 total")).toBeNull();
+    });
   });
 
   it("data > Pending and Transferred frames carry the one THB line, the oldest wait and the method shares", async () => {
@@ -248,7 +451,7 @@ describe("WithdrawPage: overview", () => {
       market: undefined,
       search: undefined,
       page: 1,
-      limit: 10,
+      limit: 25,
     });
   });
 
@@ -324,7 +527,9 @@ describe("WithdrawPage: overview", () => {
 
   it("error > the API's reason, and Try again asks again", async () => {
     h.getWithdraws.mockRejectedValue({
-      response: { data: { message: "Withdraw service is unavailable." } },
+      status: 503,
+      data: { message: "Withdraw service is unavailable." },
+      headers: {},
     });
     renderPage();
     const alert = await screen.findByText("Withdraw service is unavailable.");
@@ -339,18 +544,241 @@ describe("WithdrawPage: overview", () => {
   it("empty > an empty line, never an empty table", async () => {
     h.getWithdraws.mockResolvedValue(page([]));
     renderPage();
-    expect(
-      await screen.findByText("No requests match these filters."),
-    ).toBeTruthy();
+    expect(await screen.findByText("No withdrawal requests yet.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
-  it("an admin with no market in scope asks the API nothing, as the old page", () => {
+  it("empty with a filter > the words say it is the filter, and Clear filters clears Status, method and market in the address, in place", async () => {
+    startAt("/withdraw?status=pending&method=crypto&market=TH");
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    expect(
+      await screen.findByText("No requests match these filters."),
+    ).toBeTruthy();
+    const before = window.history.length;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(address()).toBe("/withdraw");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("Clear filters, then the same search typed again > the search is read again, not skipped as already applied", async () => {
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    const box = (await screen.findByRole("searchbox")) as HTMLInputElement;
+    const searchReads = () =>
+      h.getWithdraws.mock.calls.filter(
+        ([query]) => (query as { search?: string }).search === "nobody",
+      ).length;
+    fireEvent.change(box, { target: { value: "nobody" } });
+    await waitFor(() => expect(searchReads()).toBe(1));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    expect(await screen.findByText("No withdrawal requests yet.")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "nobody" } });
+    expect(
+      await screen.findByText("No requests match these filters."),
+    ).toBeTruthy();
+    expect(h.getWithdraws).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: "nobody" }),
+    );
+  });
+
+  it("empty with a search > Clear filters empties the search box and the list reads with no search again (#5812 review r2, M1)", async () => {
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    const box = (await screen.findByRole("searchbox")) as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "nobody" } });
+    await waitFor(() =>
+      expect(h.getWithdraws).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "nobody" }),
+      ),
+    );
+    const reads = h.getWithdraws.mock.calls.length;
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    expect(box.value).toBe("");
+    // The applied search goes too: the list is the unfiltered one again.
+    expect(await screen.findByText("No withdrawal requests yet.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    // The unsearched list is still fresh in the app's cache, so it is drawn
+    // again with no read; a read that does go out carries no search.
+    for (const [query] of h.getWithdraws.mock.calls.slice(reads)) {
+      expect((query as { search?: string }).search).toBeUndefined();
+    }
+  });
+
+  // One filter at a time: each one the view uses makes the list filtered, so
+  // the words say so and Clear filters is offered (#5812 review r2, M1).
+  it.each([
+    [
+      "Status on the overview",
+      "status=returned",
+      "No requests match these filters.",
+    ],
+    [
+      "Payout method on the overview",
+      "method=crypto",
+      "No requests match these filters.",
+    ],
+    ["Market on the overview", "market=TH", "No requests match these filters."],
+    [
+      "Payout method on Pending",
+      "view=pending&tab=review&method=crypto",
+      "No requests match these filters.",
+    ],
+    [
+      "Market on Pending",
+      "view=pending&tab=review&market=TH",
+      "No requests match these filters.",
+    ],
+    [
+      "Market on Transferred",
+      "view=transferred&tab=all&market=TH",
+      "No transferred request matches these filters.",
+    ],
+  ])(
+    "empty with only %s > the filtered words and Clear filters",
+    async (_label, search, words) => {
+      startAt(`/withdraw?${search}`);
+      h.getWithdraws.mockResolvedValue(page([]));
+      renderPage();
+      expect(await screen.findByText(words)).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("empty with only a search > the filtered words and Clear filters (#5812 review r2, M1)", async () => {
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    await screen.findByText("No withdrawal requests yet.");
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "nobody" },
+    });
+    expect(
+      await screen.findByText("No requests match these filters."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+
+  it("empty with no filter > keeps its own words, not the filter's, and offers no Clear filters (#5812 review L3)", async () => {
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    await screen.findByText("No withdrawal requests yet.");
+    expect(screen.queryByText("No requests match these filters.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("empty on Pending > a Status typed into the address is not a filter there: its own words, no Clear filters (#5812 review L3)", async () => {
+    startAt("/withdraw?view=pending&tab=review&status=pending");
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    expect(
+      await screen.findByText(
+        "Nothing to review. Every pending request has been handled.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("No requests match these filters.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("empty on Transferred > a Payout method typed into the address is not a filter there: its own words, no Clear filters (#5812 review L3)", async () => {
+    startAt("/withdraw?view=transferred&tab=all&method=crypto");
+    h.getWithdraws.mockResolvedValue(page([]));
+    renderPage();
+    expect(
+      await screen.findByText("No transferred requests yet."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("No transferred request matches these filters."),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("an admin with no market in scope asks the API nothing, as the old page, and is told why the list is empty, never that the queue is (#5812 review r3, L1)", () => {
     h.perms.countrySet = [];
     renderPage();
     expect(h.getWithdraws).not.toHaveBeenCalled();
     expect(h.getWithdrawSummary).not.toHaveBeenCalled();
-    expect(screen.getByText("No requests match these filters.")).toBeTruthy();
+    expect(screen.getByText("No market to show")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Your admin account has no market in its scope, so no withdrawal requests are read. Ask a super admin to add one.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("No withdrawal requests yet.")).toBeNull();
+    expect(screen.queryByText("Loading withdrawal requests")).toBeNull();
+  });
+
+  // The list keeps the last answer on screen while the next one loads. After
+  // Clear filters that answer is the filtered one: its empty rows are not the
+  // unfiltered list's, so the page waits instead of saying the queue is empty
+  // (#5812 review r3, M1).
+  it("opened filtered and empty > Clear filters says it is loading while the unfiltered read is out, never 'No withdrawal requests yet.' (#5812 review r3, M1)", async () => {
+    startAt("/withdraw?status=returned&market=TH");
+    let answer: (value: ResponseWithdraws) => void = () => {};
+    h.getWithdraws.mockImplementation(
+      (query: { status?: string; market?: string; limit?: number }) =>
+        query.limit === 1 || query.status || query.market
+          ? Promise.resolve(page([]))
+          : new Promise<ResponseWithdraws>((resolve) => {
+              answer = resolve;
+            }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText("No requests match these filters."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(address()).toBe("/withdraw");
+    await waitFor(() =>
+      expect(h.getWithdraws).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ status: "returned" }),
+      ),
+    );
+    expect(screen.queryByText("No withdrawal requests yet.")).toBeNull();
+    expect(screen.queryByText("No requests match these filters.")).toBeNull();
+    // The skeleton's status, beside the error line's empty one (#5710).
+    expect(
+      screen.getAllByRole("status").map((status) => status.textContent),
+    ).toContain("Loading withdrawal requests");
+    expect(document.querySelectorAll('[data-block="row"]').length).toBe(5);
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => answer(page([pendingBank], 1)));
+    expect(
+      await screen.findByRole("table", { name: "All requests" }),
+    ).toBeTruthy();
+  });
+
+  it("typed into the search, then Clear filters before the typing pause ends > no read ever carries the typed search (#5812 review r3, L6)", async () => {
+    startAt("/withdraw?status=returned");
+    h.getWithdraws.mockResolvedValue(page([]));
+    vi.useFakeTimers();
+    try {
+      renderPage();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      const clear = screen.getByRole("button", { name: "Clear filters" });
+      fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: "somchai" },
+      });
+      fireEvent.click(clear);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(h.getWithdraws).not.toHaveBeenCalledWith(
+        expect.objectContaining({ search: "somchai" }),
+      );
+      expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe(
+        "",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -421,14 +849,43 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     const table = await screen.findByRole("table", { name: "All requests" });
     const head = within(table).getAllByRole("row")[0];
     // Member, Transfer and Pay to share the room 210:160:180, so at the
-    // board's 1440 they are exactly its 210, 160 and 180px…
-    expect(head.style.gridTemplateColumns).toBe(
-      "minmax(192px, 210fr) minmax(140px, 160fr) minmax(160px, 180fr) 64px 100px 140px 108px",
+    // board's 1440 they are exactly its 210, 160 and 180px, with Market…
+    expect(head.style.getPropertyValue("--ggc-tracks-wide")).toBe(
+      "minmax(192px, 210fr) minmax(128px, 160fr) minmax(140px, 180fr) 64px 100px 140px 108px",
     );
-    // …and they shrink only to their widest line (a full member ID and its
-    // copy button is 192px). The table never gets narrower than its columns:
-    // 16px sides, six 12px gaps and the tracks' least sizes.
-    expect(table.style.minWidth).toBe("1008px");
+    // …and below 1440 Market (mostly a dash) is hidden (#5707 UX review).
+    expect(head.style.gridTemplateColumns).toBe(
+      "minmax(192px, 210fr) minmax(128px, 160fr) minmax(140px, 180fr) 100px 140px 108px",
+    );
+    // They shrink only to their least size (a full member ID and its copy
+    // button is 192px). The table never gets narrower than its columns: 16px
+    // sides, the 12px gaps and the tracks' least sizes, no forced 1008px. At
+    // 1280 that fits the 908px frame, so Action is never cut off…
+    expect(table.style.minWidth).toBe(`${32 + 5 * 12 + 808}px`);
+    expect(table.style.getPropertyValue("--ggc-table-min-wide")).toBe(
+      `${32 + 6 * 12 + 872}px`,
+    );
+    // …and narrower, Member and Action stay pinned while it scrolls.
+    expectTableFit(table, {
+      pinStart: "Member",
+      pinEnd: "Action",
+      money: ["Transfer"],
+      low: ["Market"],
+      fitsAt1280: true,
+    });
+  });
+
+  it("rows > the pay-to name is capped at its cell, so a long account name breaks instead of running into Created (review round 1, M2)", async () => {
+    h.getWithdraws.mockResolvedValue(page([approvedBank], 38));
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All requests" });
+    const row = within(table).getAllByRole("row")[1];
+    const payTo = row.querySelector<HTMLElement>('[data-column-key="payTo"]');
+    const name = within(payTo as HTMLElement).getByText("PromptPay (Phone)");
+    expect(classesOf(name)).toEqual(
+      expect.arrayContaining(["break-words", "max-w-full"]),
+    );
+    expect(classesOf(payTo)).toContain("[&>*]:max-w-full");
   });
 
   it("list head > the 20px title and a bordered count chip", async () => {
@@ -471,7 +928,7 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     expect(classesOf(headers[6])).toContain("text-right");
   });
 
-  it("rows > order line, seconds on the time, a dotted pill, and pay-to with no copy button", async () => {
+  it("rows > order line, no seconds on the time, a dotted pill, and pay-to with no copy button", async () => {
     h.getWithdraws.mockResolvedValue(
       page([{ ...approvedBank, conversion_id: [48211, 48230] }], 38),
     );
@@ -481,7 +938,8 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     expect(
       within(row).getByText("Order: GGC · Conversion IDs: 48211, 48230"),
     ).toBeTruthy();
-    expect(within(row).getByText(/^\d{2}:\d{2}:\d{2}$/)).toBeTruthy();
+    expect(within(row).getByText(/^\d{2}:\d{2}$/)).toBeTruthy();
+    expect(within(row).queryByText(/^\d{2}:\d{2}:\d{2}$/)).toBeNull();
     const pill = within(row).getByText("Approved");
     expect(pill.querySelector("[aria-hidden='true']")).toBeTruthy();
     expect(
@@ -519,21 +977,94 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     );
   });
 
-  it("pager > inside the table frame: Showing, Previous, Page 1 of 4, Next", async () => {
+  it("pager > inside the table frame: Showing, Previous, Page 1 of 2, Next", async () => {
     renderPage();
     const table = await screen.findByRole("table", { name: "All requests" });
     // The card: the columns scroll inside it, the pager stays under them.
     const frame = table.parentElement?.parentElement as HTMLElement;
     expect(frame.className.split(/\s+/)).toContain("border");
     expect(
-      within(frame).getByText("Showing 1 to 10 of 38 results"),
+      within(frame).getByText("Showing 1 to 25 of 38 results"),
     ).toBeTruthy();
-    expect(within(frame).getByText("Page 1 of 4")).toBeTruthy();
+    expect(within(frame).getByText("Page 1 of 2")).toBeTruthy();
     expect(
       within(frame).getByRole("button", { name: "Previous" }),
     ).toBeDisabled();
     expect(within(frame).getByRole("button", { name: "Next" })).toBeEnabled();
-    expect(screen.queryByText("Show")).toBeNull();
+    // The board's pager has the page-size choice, 25 rows to start (#5707).
+    const show = within(frame).getByLabelText("Show") as HTMLSelectElement;
+    expect(show.value).toBe("25");
+    expect(Array.from(show.options).map((option) => option.value)).toEqual([
+      "10",
+      "25",
+      "50",
+    ]);
+  });
+
+  it("pager > Show on page 1 reads page 1 again at the size picked, and from page 2 goes back to page 1 (#5707)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All requests" });
+    const frame = table.parentElement?.parentElement as HTMLElement;
+    const listReads = () =>
+      h.getWithdraws.mock.calls
+        .map(([query]) => query as { page?: number; limit?: number })
+        .filter((query) => query.limit !== 1);
+    expect(listReads().at(-1)).toMatchObject({ page: 1, limit: 25 });
+    fireEvent.change(within(frame).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({ page: 1, limit: 50 }),
+    );
+    expect(
+      await within(frame).findByText("Showing 1 to 38 of 38 results"),
+    ).toBeTruthy();
+
+    fireEvent.change(within(frame).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({ page: 1, limit: 10 }),
+    );
+    fireEvent.click(await within(frame).findByRole("button", { name: "Next" }));
+    // The page goes beside the size it counts in (#5812 review round 5, M1).
+    expect(address()).toBe("/withdraw?size=10&page=2");
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({ page: 2, limit: 10 }),
+    );
+    const before = window.history.length;
+    fireEvent.change(within(frame).getByLabelText("Show"), {
+      target: { value: "25" },
+    });
+    // The page in the address goes with the old size, in place.
+    expect(address()).toBe("/withdraw");
+    expect(window.history.length).toBe(before);
+    // Page 1 at 25 is still fresh in the app's cache, so it is drawn again
+    // with no read.
+    expect(
+      await within(frame).findByText("Showing 1 to 25 of 38 results"),
+    ).toBeTruthy();
+    expect(within(frame).getByText("Page 1 of 2")).toBeTruthy();
+  });
+
+  it("pager > Show closes the open request and drops it from the address with the page, as a page change does (#5707 S13)", async () => {
+    startAt("/withdraw?page=2&open=w-pending");
+    renderPage();
+    const panel = await screen.findByRole("dialog", {
+      name: "Review withdrawal",
+    });
+    expect(panel).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    // The new size takes the page's place (#5812 review round 5, M1).
+    expect(address()).toBe("/withdraw?size=50");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(h.getWithdraws).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
   });
 });
 
@@ -554,7 +1085,7 @@ describe("WithdrawPage: sub-pages", () => {
       sort: "oldest",
       search: undefined,
       page: 1,
-      limit: 10,
+      limit: 25,
     });
     expect(await screen.findByRole("link", { name: "To review 3" }));
     expect(
@@ -567,6 +1098,9 @@ describe("WithdrawPage: sub-pages", () => {
       expect.arrayContaining(["h-11", "w-11", "bg-ggc-warning-soft"]),
     );
     expect(screen.getByText("3 to review")).toBeTruthy();
+    // The Pending head carries the one zone note too, on the viewer's clock.
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     expect(screen.getByText("To transfer:")).toBeTruthy();
     expect(screen.getByText("≈ 7,095.00 THB").tagName).toBe("STRONG");
     expect(
@@ -676,6 +1210,7 @@ describe("WithdrawPage: the view lives in the address (#5707 S13)", () => {
     "status",
     "method",
     "market",
+    "size",
     "page",
     "open",
   ];
@@ -691,7 +1226,7 @@ describe("WithdrawPage: the view lives in the address (#5707 S13)", () => {
     h.getWithdraws.mockImplementation(async (query) =>
       query.status === "awaiting_payout_details"
         ? page([awaitingBank], 1)
-        : page([pendingBank], 13),
+        : page([pendingBank], 38),
     );
     renderPage();
     expect(
@@ -704,7 +1239,7 @@ describe("WithdrawPage: the view lives in the address (#5707 S13)", () => {
       sort: "oldest",
       search: undefined,
       page: 2,
-      limit: 10,
+      limit: 25,
     });
     expect(screen.getByText("Page 2 of 2")).toBeTruthy();
     expect(screen.getByLabelText("Payout method")).toHaveValue("bank");
@@ -726,11 +1261,11 @@ describe("WithdrawPage: the view lives in the address (#5707 S13)", () => {
     expect(h.getWithdraws).toHaveBeenLastCalledWith(
       expect.objectContaining({ page: 2 }),
     );
-    expect(screen.getByText("Page 2 of 4")).toBeTruthy();
+    expect(screen.getByText("Page 2 of 2")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Previous" }));
     expect(address()).toBe("/withdraw");
     // Page 1 is still in the cache, so it shows again without a new request.
-    expect(screen.getByText("Page 1 of 4")).toBeTruthy();
+    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
     expect(window.history.length).toBe(before);
   });
 
@@ -1184,6 +1719,243 @@ describe("WithdrawPage: the view lives in the address (#5707 S13)", () => {
     );
     expect(decodeURIComponent(window.location.href)).not.toMatch(
       /somchai|0812345678|@/i,
+    );
+  });
+});
+
+describe("WithdrawPage: the Show size lives in the address (#5812 review round 5, M1)", () => {
+  const listReads = () =>
+    h.getWithdraws.mock.calls
+      .map(
+        ([query]) =>
+          query as { page?: number; limit?: number; status?: string },
+      )
+      .filter((query) => query.limit !== 1);
+  const showValue = () =>
+    (screen.getByLabelText("Show") as HTMLSelectElement).value;
+
+  // 60 requests, r1 to r60, sliced by the page and limit asked: r30 is on
+  // page 1 at 50 rows and on page 2 at 25.
+  function sixtyRequests() {
+    const all = Array.from({ length: 60 }, (_, index) => ({
+      ...pendingBank,
+      _id: `r${index + 1}`,
+    }));
+    h.getWithdraws.mockImplementation(
+      async (query: { page?: number; limit?: number }) => {
+        const at = query.page ?? 1;
+        const limit = query.limit ?? 25;
+        return {
+          data: all.slice((at - 1) * limit, at * limit),
+          pagination: {
+            page: at,
+            limit,
+            total: all.length,
+            totalPages: Math.ceil(all.length / limit),
+          },
+        };
+      },
+    );
+  }
+
+  it("a link with size=50 reads 50 rows a page from the first read, and Show has 50 picked", async () => {
+    startAt("/withdraw?view=pending&size=50");
+    renderPage();
+    await screen.findByRole("table", { name: "To review" });
+    expect(showValue()).toBe("50");
+    expect(listReads().length).toBeGreaterThan(0);
+    for (const query of listReads()) {
+      expect(query).toMatchObject({ status: "pending", page: 1, limit: 50 });
+    }
+    expect(screen.getByText("Showing 1 to 38 of 38 results")).toBeTruthy();
+    expect(address()).toBe("/withdraw?view=pending&size=50");
+  });
+
+  it("Show 50 writes size=50 into the address in place, drops the page and closes the open request", async () => {
+    startAt("/withdraw?page=2&open=w-pending");
+    renderPage();
+    await screen.findByRole("dialog", { name: "Review withdrawal" });
+    const before = window.history.length;
+    fireEvent.change(screen.getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    expect(address()).toBe("/withdraw?size=50");
+    expect(window.history.length).toBe(before);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({ page: 1, limit: 50 }),
+    );
+    expect(showValue()).toBe("50");
+  });
+
+  it("after Show 50 and Review on r30 (page 2 at 25 rows), Back keeps size=50 and the list, and a reload of size=50&open=r30 opens that request again", async () => {
+    sixtyRequests();
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    fireEvent.change(screen.getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    expect(address()).toBe("/withdraw?size=50");
+    const review = await waitFor(() => {
+      const button = document.querySelector<HTMLElement>(
+        '[data-withdraw-open="r30"]',
+      );
+      expect(button).not.toBeNull();
+      return button as HTMLElement;
+    });
+    const before = window.history.length;
+    fireEvent.click(review);
+    expect(address()).toBe("/withdraw?size=50&open=r30");
+    expect(window.history.length).toBe(before + 1);
+    expect(screen.getByRole("dialog", { name: "Review withdrawal" }));
+
+    // Back closes the request and keeps the list at 50 rows.
+    act(() => window.history.back());
+    expect(address()).toBe("/withdraw?size=50");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(showValue()).toBe("50");
+    expect(screen.getByText("Showing 1 to 50 of 60 results")).toBeTruthy();
+    expect(listReads().at(-1)).toMatchObject({ page: 1, limit: 50 });
+
+    // Forward to the open request, then a reload (or Back from the member's
+    // page, which mounts the page again) on that address.
+    act(() => window.history.forward());
+    expect(address()).toBe("/withdraw?size=50&open=r30");
+    cleanup();
+    h.getWithdraws.mockClear();
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Review withdrawal" }),
+    ).toBeTruthy();
+    expect(listReads().length).toBeGreaterThan(0);
+    for (const query of listReads()) {
+      expect(query).toMatchObject({ page: 1, limit: 50 });
+    }
+    expect(showValue()).toBe("50");
+    expect(address()).toBe("/withdraw?size=50&open=r30");
+  });
+
+  it.each(["7", "abc", "1000"])(
+    "size=%s is not a Show size: the list reads 25, Show has 25, and the address drops it and never writes it back",
+    async (bad) => {
+      startAt(`/withdraw?status=pending&size=${bad}`);
+      renderPage();
+      await screen.findByRole("table", { name: "All requests" });
+      await vi.waitFor(() =>
+        expect(address()).toBe("/withdraw?status=pending"),
+      );
+      expect(showValue()).toBe("25");
+      expect(listReads().length).toBeGreaterThan(0);
+      for (const query of listReads()) expect(query.limit).toBe(25);
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      expect(address()).toBe("/withdraw?status=pending&page=2");
+      fireEvent.change(screen.getByLabelText("Market"), {
+        target: { value: "TH" },
+      });
+      expect(address()).toBe("/withdraw?status=pending&market=TH");
+    },
+  );
+
+  it("the default 25 never appears in the address: a typed size=25 leaves, and no write at 25 adds it", async () => {
+    startAt("/withdraw?size=25");
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    await vi.waitFor(() => expect(address()).toBe("/withdraw"));
+    for (const query of listReads()) expect(query.limit).toBe(25);
+    // Every history write from here on: none carries 25, even for a moment.
+    const writes = [
+      vi.spyOn(window.history, "replaceState"),
+      vi.spyOn(window.history, "pushState"),
+    ];
+    onTestFinished(() => writes.forEach((spy) => spy.mockRestore()));
+
+    fireEvent.change(screen.getByLabelText("Status"), {
+      target: { value: "pending" },
+    });
+    expect(address()).toBe("/withdraw?status=pending");
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    expect(address()).toBe("/withdraw?status=pending&page=2");
+    fireEvent.change(screen.getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    expect(address()).toBe("/withdraw?status=pending&size=50");
+    fireEvent.change(screen.getByLabelText("Show"), {
+      target: { value: "25" },
+    });
+    expect(address()).toBe("/withdraw?status=pending");
+    // Page 1 at 25 is still fresh in the cache, so it is drawn with no read.
+    expect(
+      await screen.findByText("Showing 1 to 25 of 38 results"),
+    ).toBeTruthy();
+    expect(showValue()).toBe("25");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Pending: 3 requests/ }),
+    );
+    expect(address()).toBe("/withdraw?view=pending&tab=review");
+    await screen.findByRole("table", { name: "To review" });
+    for (const link of screen.getAllByRole("link")) {
+      expect(link.getAttribute("href") ?? "").not.toContain("size");
+    }
+    expect(window.location.search).not.toContain("size");
+    const written = writes.flatMap((spy) =>
+      spy.mock.calls.map((call) => String(call[2])),
+    );
+    expect(written).toContain("/withdraw?status=pending&size=50");
+    for (const href of written) expect(href).not.toMatch(/size=25/);
+  });
+
+  it("size=50 is kept by Next, a filter, Clear filters, the frames, the tabs and the Back link", async () => {
+    startAt("/withdraw?size=50");
+    h.getWithdraws.mockResolvedValue(
+      page([pendingBank, awaitingBank, approvedBank], 120),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(address()).toBe("/withdraw?size=50&page=2");
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({ page: 2, limit: 50 }),
+    );
+
+    // A filter drops the page and keeps the size.
+    h.getWithdraws.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByLabelText("Status"), {
+      target: { value: "returned" },
+    });
+    expect(address()).toBe("/withdraw?status=returned&size=50");
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({
+        status: "returned",
+        page: 1,
+        limit: 50,
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    expect(address()).toBe("/withdraw?size=50");
+
+    h.getWithdraws.mockResolvedValue(
+      page([pendingBank, awaitingBank, approvedBank], 120),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Pending: 3 requests/ }),
+    );
+    expect(address()).toBe("/withdraw?view=pending&tab=review&size=50");
+    await screen.findByRole("table", { name: "To review" });
+    expect(showValue()).toBe("50");
+    expect(
+      screen.getByRole("link", { name: "Back to Withdraw requests" }),
+    ).toHaveAttribute("href", "/withdraw?size=50");
+    expect(
+      screen.getByRole("link", { name: /^Awaiting member details/ }),
+    ).toHaveAttribute("href", "/withdraw?view=pending&tab=awaiting&size=50");
+    fireEvent.change(screen.getByLabelText("Payout method"), {
+      target: { value: "bank" },
+    });
+    expect(address()).toBe(
+      "/withdraw?view=pending&tab=review&method=bank&size=50",
     );
   });
 });

@@ -101,6 +101,11 @@ import {
 } from "./couponFixtures";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -398,5 +403,32 @@ describe("CouponsPage below 768px (#5707 S12)", () => {
     expect(
       cards.map((card) => within(card).getByRole("heading").textContent).sort(),
     ).toEqual(["Welcome 10%, Lazada TH", "Welcome 10%, Shopee TH"]);
+  });
+});
+
+describe("CouponsPage: Show on page 1 (#5707)", () => {
+  it("draws the rows the chosen size says, without pressing Next first", async () => {
+    api.listCoupons.mockResolvedValue(
+      couponListResponse(
+        Array.from({ length: 60 }, (_, i) => ({
+          ...FIXTURE_LIVE,
+          _id: `c${String(i).padStart(4, "0")}`,
+          code: `CODE${String(i).padStart(2, "0")}`,
+          name: `Coupon ${String(i).padStart(2, "0")}`,
+        })),
+      ),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Coupons" });
+    await within(table).findByText("Coupon 00");
+    const bodyRows = () => within(table).getAllByRole("row").length - 1;
+    const nav = pagerNav();
+    expect(bodyRows()).toBe(25);
+    chooseShow(nav, 10);
+    expect(pagerRange(nav)).toBe("Showing 1 to 10 of 60 results");
+    expect(bodyRows()).toBe(10);
+    chooseShow(nav, 50);
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 60 results");
+    expect(bodyRows()).toBe(50);
   });
 });

@@ -72,7 +72,8 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
+import { chooseShow, pagerNav } from "@/redesign/testing/pagerControls";
 
 import CreditScorePage from "./CreditScorePage";
 import { memberTitle } from "./MemberScorePanel";
@@ -372,7 +373,7 @@ describe("Credit score (#4211)", () => {
     expect(screen.getByText("Highest score first.")).toBeInTheDocument();
     expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
       page: 1,
-      limit: 20,
+      limit: 25,
     });
     expect(h.getCreditScoresSummary).toHaveBeenLastCalledWith({});
     // No member is open, so no member read goes out.
@@ -832,7 +833,7 @@ describe("Credit score (#4211)", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await membersTable()).toBeInTheDocument();
     expect(screen.getByLabelText("Score from")).toHaveValue(null);
-    expect(lastListQuery()).toEqual({ page: 1, limit: 20 });
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
   });
 
   it("1D: a score range that ends below its start is not read", async () => {
@@ -845,7 +846,7 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
         minScore: 800,
       }),
     );
@@ -854,12 +855,48 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
       }),
     );
     for (const [query] of h.getCreditScorePage.mock.calls) {
       expect(query).not.toHaveProperty("maxScore");
     }
+  });
+
+  it("Show on page 1 reads page 1 again at the size picked (#5707)", async () => {
+    renderPage();
+    await membersTable();
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
+    chooseShow(pagerNav("Members by score pages"), 10);
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 10 }),
+    );
+  });
+
+  it("Show from page 2 reads page 1 at the size picked, never a page past the end (#5812 review r3, L6)", async () => {
+    h.getCreditScorePage.mockImplementation(async () => ({
+      rows: ROWS,
+      total: 80,
+      updatedSent: false,
+    }));
+    renderPage();
+    await membersTable();
+    fireEvent.click(
+      within(pagerNav("Members by score pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 2, limit: 25 }),
+    );
+    chooseShow(pagerNav("Members by score pages"), 50);
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 50 }),
+    );
+    expect(h.getCreditScorePage).not.toHaveBeenCalledWith({
+      page: 2,
+      limit: 50,
+    });
   });
 
   it("1E Loading: grey blocks for the frames, the set-up and the list", async () => {
@@ -1018,7 +1055,7 @@ describe("Credit score (#4211)", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await membersTable()).toBeInTheDocument();
     await waitFor(() =>
-      expect(lastListQuery()).toEqual({ page: 1, limit: 20 }),
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25 }),
     );
     for (const [query] of h.getCreditScorePage.mock.calls.slice(before)) {
       expect(query).not.toHaveProperty("minScore");
@@ -1037,9 +1074,9 @@ describe("Credit score (#4211)", () => {
     );
     h.getCreditScorePage.mockImplementation(async (query: ListQuery) => {
       const picked = many.filter((item) => matches(item, query));
-      const start = (Number(query.page) - 1) * 20;
+      const start = (Number(query.page) - 1) * 25;
       return {
-        rows: picked.slice(start, start + 20),
+        rows: picked.slice(start, start + 25),
         total: picked.length,
         updatedSent: false,
       };
@@ -1054,14 +1091,14 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
         tier: "Gold",
       }),
     );
     for (const [query] of h.getCreditScorePage.mock.calls) {
       expect(query, "page 2 of the new filter was asked for").not.toEqual({
         page: 2,
-        limit: 20,
+        limit: 25,
         tier: "Gold",
       });
     }
@@ -1095,7 +1132,7 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
       }),
     );
   });

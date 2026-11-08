@@ -824,9 +824,6 @@ export function scheduleDialog(
 
 /* ---------- 1E Member emails (slice 2) ---------- */
 
-/** The API's default page of deliverable member emails (admin-emails.service.ts). */
-export const MEMBER_EMAILS_PAGE_SIZE = 50;
-
 /** Board 1E is Super Admin only on this page; the API still serves every role until #4232. */
 export function canSeeMemberEmails(apiRole: string | undefined): boolean {
   return isSuperadminApiRole(apiRole);

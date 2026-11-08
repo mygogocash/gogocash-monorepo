@@ -11,6 +11,7 @@ import { Model, Types } from 'mongoose';
 import { PassThrough } from 'stream';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { EmailService } from 'src/email/email.service';
+import { emailMayHaveBeenDelivered } from 'src/email/email-delivery-error';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { R2ObjectStorageService } from 'src/media/r2-object-storage.service';
 import {
@@ -39,6 +40,34 @@ export const SIGNED_URL_TTL_SECONDS = 24 * 60 * 60;
  * must update `parsePdpaExportObjectKey` and its spec in the same commit.
  */
 export const PDPA_EXPORT_OBJECT_PREFIX = 'pdpa-exports/';
+
+/**
+ * #5722 (founder decision, 7 Nov 2026): the answer when the export email may
+ * have been delivered, on the failed request (503) and on a request within the
+ * next 24 hours (429), which that failure counts toward. The member is sent to
+ * the inbox instead of a retry that is refused for a day. The app words its
+ * toast from the code, in English, Thai or Vietnamese
+ * (apps/app/src/pdpa/api.ts `pdpaExportErrorMessage`), so it must stay in
+ * FEATURE_ERROR_CODES. An export that was certainly not sent keeps the email
+ * service's own 503, and a sent export its own 429 words, with no code.
+ */
+const PDPA_EXPORT_EMAIL_UNCONFIRMED = 'PDPA_EXPORT_EMAIL_UNCONFIRMED';
+const PDPA_EXPORT_EMAIL_UNCONFIRMED_MESSAGE =
+  'We could not confirm your export email was sent. Check your inbox and spam folder; you can ask again in 24 hours.';
+
+function exportEmailUnconfirmed(
+  status: HttpStatus.SERVICE_UNAVAILABLE | HttpStatus.TOO_MANY_REQUESTS,
+  cause?: unknown,
+): HttpException {
+  return new HttpException(
+    {
+      code: PDPA_EXPORT_EMAIL_UNCONFIRMED,
+      message: PDPA_EXPORT_EMAIL_UNCONFIRMED_MESSAGE,
+    },
+    status,
+    cause === undefined ? undefined : { cause },
+  );
+}
 
 export type PdpaDataExportResult = {
   requestId: string;
@@ -124,12 +153,18 @@ export class PdpaExportService {
         });
       }
     } catch (error) {
+      const mayHaveBeenDelivered = emailMayHaveBeenDelivered(error);
       await this.requestModel.create({
         userId: new Types.ObjectId(userId),
         requestedAt: new Date(),
         status: 'failed',
         sizeBytes,
+        // #5722 (#5765 review L2): counted by `assertRateLimit` when true.
+        mayHaveBeenDelivered,
       });
+      if (mayHaveBeenDelivered) {
+        throw exportEmailUnconfirmed(HttpStatus.SERVICE_UNAVAILABLE, error);
+      }
       throw error;
     }
 
@@ -165,16 +200,32 @@ export class PdpaExportService {
     };
   }
 
+  /**
+   * One export a day. A failed send whose email may still have been delivered
+   * counts too (#5722, #5765 review L2): the member most likely holds that
+   * full copy of their data, so asking again must not mail a second one. When
+   * the latest counted request is that failed send, the refusal says to check
+   * the inbox, with the same code and words as the failure itself (founder
+   * decision, 7 Nov 2026). A failed row written before #5722 has no
+   * `mayHaveBeenDelivered` field and is not counted.
+   */
   private async assertRateLimit(userId: string): Promise<void> {
     const since = new Date(Date.now() - RATE_LIMIT_MS);
     const recent = await this.requestModel
       .findOne({
         userId: new Types.ObjectId(userId),
         requestedAt: { $gte: since },
-        status: 'sent',
+        $or: [{ status: 'sent' }, { mayHaveBeenDelivered: true }],
       })
       .sort({ requestedAt: -1 })
       .lean();
+    if (
+      recent &&
+      recent.status !== 'sent' &&
+      recent.mayHaveBeenDelivered === true
+    ) {
+      throw exportEmailUnconfirmed(HttpStatus.TOO_MANY_REQUESTS);
+    }
     if (recent) {
       throw new HttpException(
         'You already requested a data export in the last 24 hours. Please try again tomorrow.',

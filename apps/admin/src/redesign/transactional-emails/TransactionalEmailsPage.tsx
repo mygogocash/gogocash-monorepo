@@ -27,7 +27,9 @@ import {
   opsAlertsLine,
   systemEmailsOf,
 } from "./catalogModel";
+import EmailCountsSection from "./EmailCountsSection";
 import MessagePanel from "./MessagePanel";
+import PageContainer from "../ui/PageContainer";
 
 /** The row pills: "Always sent" and, from the server's flag, "Not sent yet". */
 function RowPills({
@@ -153,7 +155,8 @@ function SystemEmails({
  * Page 79, Transactional emails (#4271): every message GoGoCash sends by
  * itself, how it is sent, and whether members can turn it off. Read only.
  * #5723 marks a message no code sends as "Not sent yet" and lists the system
- * emails and the ops alerts, so every email the server sends appears once.
+ * emails and the ops alerts, so every email the server sends appears once,
+ * and (slice 2.3) shows each message's sends over the last 30 days.
  * Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=transactional-emails on
  * `/notifications?tab=catalog`.
  */
@@ -247,6 +250,8 @@ export default function TransactionalEmailsPage() {
             </ul>
           </section>
         ))}
+        {/* #5723 slice 2.3: each message's last 30 days, its own read. */}
+        <EmailCountsSection events={events} />
         <SystemEmails
           emails={systemEmails}
           opsAlertCount={catalog.data?.ops_alert_count}
@@ -256,7 +261,7 @@ export default function TransactionalEmailsPage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Transactional emails"
         icon="chat"
@@ -266,6 +271,6 @@ export default function TransactionalEmailsPage() {
       <DetailPanelDock>
         <MessagePanel event={selected} onClose={() => setSelectedKey(null)} />
       </DetailPanelDock>
-    </div>
+    </PageContainer>
   );
 }

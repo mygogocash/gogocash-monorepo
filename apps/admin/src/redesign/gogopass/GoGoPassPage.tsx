@@ -34,7 +34,6 @@ import StatusPill from "../ui/StatusPill";
 import SummaryFrames, { type SummaryTotal } from "../ui/SummaryFrames";
 import GoGoPassMemberPanel from "./GoGoPassMemberPanel";
 import {
-  GOGOPASS_PAGE_SIZE,
   GOGOPASS_QUERY_ROOT,
   GOGOPASS_STATUS_OPTIONS,
   gogopassBenefitLines,
@@ -47,6 +46,7 @@ import {
   parseStatusFilter,
   type GoGoPassStatusFilter,
 } from "./gogopassModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const SUBTITLE =
   "Watch the paid GoGoPass pilot: how full it is, what members used, and one member's membership. Read only.";
@@ -169,6 +169,7 @@ function GoGoPassLive() {
   const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const [status, setStatus] = useState<GoGoPassStatusFilter>("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   // Any new search or status starts at page 1 (render-time adjust, as
   // MissingConversionsPage does; no effect).
   const filterKey = `${status}|${search}`;
@@ -183,7 +184,7 @@ function GoGoPassLive() {
     null,
   );
 
-  const query = gogopassMembersQuery({ search, status, page });
+  const query = gogopassMembersQuery({ search, status, page, pageSize });
   const listQ = useQuery({
     queryKey: [...GOGOPASS_QUERY_ROOT, "members", query, listRead],
     queryFn: () => getGoGoPassMembers(query),
@@ -234,6 +235,9 @@ function GoGoPassLive() {
         onRetry={() => void listQ.refetch()}
       />
     );
+  } else if (listQ.isPlaceholderData && listQ.data.meta.total === 0) {
+    // The last list's No match is not this list's answer (#5812 review r3, M1).
+    list = <RowsLoading />;
   } else if (listQ.data.meta.total === 0) {
     // The total decides, not this page's rows: a page past the end has none.
     list =
@@ -276,9 +280,13 @@ function GoGoPassLive() {
         }}
         pager={{
           page,
-          pageSize: GOGOPASS_PAGE_SIZE,
+          pageSize: pageSize,
           total: listQ.data.meta.total,
           onPageChange: setPage,
+          onPageSizeChange: (size: number) => {
+            setPageSize(size);
+            setPage(1);
+          },
         }}
         pagerPlacement="inside"
       />

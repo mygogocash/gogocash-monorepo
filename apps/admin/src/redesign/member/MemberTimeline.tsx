@@ -57,12 +57,14 @@ export default function MemberTimeline({
               }`}
             />
           </span>
+          {/* #5797 review r2, M1: the hub card grows with its rows and no
+              longer cuts off, so a long offer name or reason wraps instead. */}
           <span className={`flex min-w-0 flex-col ${look.gap}`}>
-            <span className="text-ggc-body text-ggc-ink font-medium">
+            <span className="text-ggc-body text-ggc-ink font-medium [overflow-wrap:anywhere]">
               {item.title}
             </span>
             {item.sub ? (
-              <span className="text-ggc-caption text-ggc-ink-faint">
+              <span className="text-ggc-caption text-ggc-ink-faint [overflow-wrap:anywhere]">
                 {item.sub}
               </span>
             ) : null}

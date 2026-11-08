@@ -134,4 +134,51 @@ describe("redesign KeyValueList", () => {
       "grid-cols-[170px_minmax(0,1fr)]",
     );
   });
+
+  it("given a label width below 400px > then the label stacks over the value, and the wide label column starts at 400px", () => {
+    for (const [width, column] of [
+      [128, "128px"],
+      [140, "140px"],
+      [170, "170px"],
+    ] as const) {
+      const { unmount } = render(
+        <KeyValueList
+          labelWidth={width}
+          parts={[{ items: [{ label: "Username", value: "somchai.p" }] }]}
+        />,
+      );
+      const classes = (
+        screen.getByText("Username").parentElement?.className ?? ""
+      ).split(/\s+/);
+      // 360px less the page and card padding left a 170px label about 98px
+      // for the value (#5707 S12 L5): one column first, two from 400px.
+      expect(classes).toContain("grid-cols-1");
+      expect(classes).toContain(
+        `min-[400px]:grid-cols-[${column}_minmax(0,1fr)]`,
+      );
+      expect(classes).not.toContain(`grid-cols-[${column}_minmax(0,1fr)]`);
+      unmount();
+    }
+  });
+
+  it("given a copy button > then its column is 44px on a phone and 28px from 768px", () => {
+    render(
+      <KeyValueList
+        parts={[
+          {
+            items: [
+              {
+                label: "Order ID",
+                value: "AGD-1",
+                copy: { text: "AGD-1", label: "Copy order ID" },
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+    const value = screen.getByText("AGD-1").closest("dd");
+    expect(value?.className).toContain("grid-cols-[minmax(0,1fr)_28px]");
+    expect(value?.className).toContain("max-md:grid-cols-[minmax(0,1fr)_44px]");
+  });
 });

@@ -938,8 +938,8 @@ describe("brand switch (#3981)", () => {
     });
   });
 
-  it("leaves every other brand route to mockApiCore", () => {
-    expect(call("GET", `brand/${SHOPEE}`)).toBeNull();
+  it("answers the brand read (#5705) and leaves the brand's other writes to mockApiCore", () => {
+    expect(call("GET", `brand/${SHOPEE}`)?.status).toBe(200);
     expect(call("DELETE", `brand/${SHOPEE}`)).toBeNull();
     expect(
       call("PATCH", `brand/${SHOPEE}`, {}, { brand_name: "x" }),

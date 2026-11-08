@@ -27,7 +27,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 import type { ReferralReceipt } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({
@@ -169,6 +169,29 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     expect(screen.getByText("3 friends")).toBeTruthy();
   });
 
+  it("invite > below 768px each card row's tool column is 44px, the copy button's phone size, so it stays inside its card (#5789 review r1, L1)", async () => {
+    renderPage();
+    expect(await screen.findByText("K7M2QX")).toBeTruthy();
+    for (const name of ["Copy invite link", "Copy invite code"]) {
+      const row = screen.getByRole("button", { name })
+        .parentElement as HTMLElement;
+      expect(row.className.split(/\s+/)).toEqual(
+        expect.arrayContaining([
+          "grid-cols-[120px_minmax(0,1fr)_28px]",
+          "max-md:grid-cols-[120px_minmax(0,1fr)_44px]",
+        ]),
+      );
+    }
+    // The QR row's download sits in the same column and is lifted the same.
+    expect(
+      (
+        await screen.findByRole("button", { name: "Download QR code" })
+      ).className.split(/\s+/),
+    ).toEqual(
+      expect.arrayContaining(["h-7", "max-md:min-h-11", "max-md:min-w-11"]),
+    );
+  });
+
   it("invite > QR of the Copy link, download names the PNG (#3482)", async () => {
     const { encodeInviteQr, inviteQrEncodedText } =
       await import("@/lib/inviteQr");
@@ -241,7 +264,7 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     await waitFor(() =>
       expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
         page: 1,
-        limit: 5,
+        limit: 25,
         search: "nicha",
       }),
     );
@@ -289,7 +312,7 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     await waitFor(() =>
       expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
         page: 1,
-        limit: 5,
+        limit: 25,
         conversions: "at_limit",
       }),
     );
@@ -311,7 +334,7 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
       await waitFor(() =>
         expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
           page: 1,
-          limit: 5,
+          limit: 25,
           joined_from: "2026-09-28",
         }),
       );
@@ -339,6 +362,131 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     expect(
       screen.queryByText("This member has not invited anyone yet."),
     ).toBeNull();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1).
+  it.each([
+    ["Joined", "Joined", "Last 30 days"],
+    ["the search", null, "nobody"],
+  ] as const)(
+    "friends > only %s with no match says so, and offers Clear filters",
+    async (_label, label, value) => {
+      h.getUserReferralSummary.mockImplementation(
+        async (
+          _id: string,
+          params?: { search?: string; joined_from?: string },
+        ) =>
+          params?.search || params?.joined_from
+            ? { ...SUMMARY, data: [], total: 0 }
+            : SUMMARY,
+      );
+      renderPage();
+      await screen.findByRole("table", { name: "Invited friends" });
+      const filters = screen.getByRole("search", {
+        name: "Search invited friends",
+      });
+      fireEvent.change(
+        label
+          ? within(filters).getByLabelText(label)
+          : within(filters).getByRole("searchbox"),
+        { target: { value } },
+      );
+      expect(
+        await screen.findByText("No friends match the search or filters."),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText("This member has not invited anyone yet."),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("friends > Clear filters puts the search, Conversions and Joined back, and no read after it carries a filter (#5812 review M3)", async () => {
+    h.getUserReferralSummary.mockImplementation(
+      async (
+        _id: string,
+        params?: {
+          search?: string;
+          conversions?: string;
+          joined_from?: string;
+        },
+      ) =>
+        params?.search || params?.conversions || params?.joined_from
+          ? { ...SUMMARY, data: [], total: 0 }
+          : SUMMARY,
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "Invited friends" });
+    const unfiltered = h.getUserReferralSummary.mock.calls.at(-1);
+    const filters = screen.getByRole("search", {
+      name: "Search invited friends",
+    });
+    const search = within(filters).getByRole("searchbox");
+    fireEvent.change(within(filters).getByLabelText("Conversions"), {
+      target: { value: "No conversions" },
+    });
+    fireEvent.change(within(filters).getByLabelText("Joined"), {
+      target: { value: "Last 30 days" },
+    });
+    fireEvent.change(search, { target: { value: "nobody" } });
+    await waitFor(() =>
+      expect(h.getUserReferralSummary).toHaveBeenLastCalledWith(
+        "u1",
+        expect.objectContaining({
+          search: "nobody",
+          conversions: "none",
+        }),
+      ),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    const readsBefore = h.getUserReferralSummary.mock.calls.length;
+    clear.focus();
+    fireEvent.click(clear);
+    expect(search).toHaveValue("");
+    expect(within(filters).getByLabelText("Conversions")).toHaveValue("");
+    expect(within(filters).getByLabelText("Joined")).toHaveValue("");
+    const table = await screen.findByRole("table", { name: "Invited friends" });
+    expect(within(table).getByText("Nicha Wongsa")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    for (const call of h.getUserReferralSummary.mock.calls.slice(readsBefore)) {
+      expect(call).toEqual(unfiltered);
+    }
+    expect(unfiltered).toEqual(["u1", { page: 1, limit: 25 }]);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("friends > Next and Show move focus to the Invited friends heading while the next read swaps the table, never the page body (#5812 review r2, L2)", async () => {
+    h.getUserReferralSummary.mockResolvedValue({ ...SUMMARY, total: 80 });
+    renderPage();
+    await screen.findByRole("table", { name: "Invited friends" });
+    const heading = screen.getByRole("heading", { name: "Invited friends" });
+    const pager = () =>
+      screen.getByRole("navigation", { name: "Invited friends pages" });
+    const next = within(pager()).getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() =>
+      expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
+        page: 2,
+        limit: 25,
+      }),
+    );
+    expect(document.activeElement).toBe(heading);
+    await screen.findByRole("table", { name: "Invited friends" });
+    const show = within(pager()).getByLabelText("Show");
+    show.focus();
+    fireEvent.change(show, { target: { value: "50" } });
+    await waitFor(() =>
+      expect(h.getUserReferralSummary).toHaveBeenLastCalledWith("u1", {
+        page: 1,
+        limit: 50,
+      }),
+    );
+    expect(document.activeElement).toBe(heading);
   });
 
   it("repair > preview first, then a reason, then Apply", async () => {
@@ -542,6 +690,22 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     const scrim = dialog.parentElement as HTMLElement;
     expect(scrim.parentElement).toBe(document.body);
     expect(scrim.classList.contains("bg-ggc-scrim/55")).toBe(true);
+  });
+
+  it("the receipt's table drops the window-height scroll bound inside the pop-up, so the pop-up's own scroll is the only one (#5707 review round 2, L1)", async () => {
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    const user = userEvent.setup();
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    await receiptShown(dialog);
+    const table = within(dialog).getByRole("table", {
+      name: "Conversions behind this referral",
+    });
+    const region = table.parentElement as HTMLElement;
+    expect(region.closest("[data-scroll-host]")).toBe(dialog);
+    expect(region.className.split(/\s+/)).toContain(
+      "[[data-scroll-host]_&]:max-h-none",
+    );
   });
 
   it("each state of the receipt is drawn inside the pop-up: Loading…, the lines, and a friend with no paying purchase yet", async () => {

@@ -11,7 +11,9 @@
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -68,7 +70,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 
 const PLUS_ID = "64f2a1c9e3b07d5a1c2e9f99";
 const MAX_ID = "64f2a1c9e3b07d5a1c2e9f98";
@@ -456,6 +458,30 @@ describe("1A Membership", () => {
     expect(screen.queryByText("96")).toBeNull();
     // Another country's counts are never read for this admin.
     expect(callsTo("/admin/membership/stats")).toHaveLength(0);
+  });
+
+  it("Show on page 1 reads page 1 again at the size picked, and from page 2 goes back to page 1 (#5812 review M2)", async () => {
+    routes.members = ok(membersPage([apiMember(), PLOY_ROW], 60));
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    const lastRead = () =>
+      paramsOf(callsTo("/admin/membership/users").at(-1)?.[1]);
+    expect(lastRead()).toMatchObject({ page: "1", limit: "25" });
+    await user.selectOptions(screen.getByLabelText("Show"), "50");
+    await waitFor(() =>
+      expect(lastRead()).toMatchObject({ page: "1", limit: "50" }),
+    );
+    await membersTable();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(lastRead()).toMatchObject({ page: "2", limit: "50" }),
+    );
+    await membersTable();
+    await user.selectOptions(screen.getByLabelText("Show"), "10");
+    await waitFor(() =>
+      expect(lastRead()).toMatchObject({ page: "1", limit: "10" }),
+    );
   });
 
   it("goes back to page 1 when the status changes", async () => {
@@ -1636,6 +1662,60 @@ describe("1E No members yet", () => {
       await screen.findByText("No members match this search"),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+});
+
+// The list keeps the last answer while the next loads. Once the app's cache
+// has let the unfiltered list go (30 minutes on, or another size), the last
+// answer after Clear filters is the filtered, empty one: not this list's
+// (#5812 review r3, M1).
+describe("1E after Clear filters, while the unfiltered read is out (#5812 review r3, M1)", () => {
+  it("draws the loading rows, never No member is on a paid tier yet", async () => {
+    let held = false;
+    let unfiltered: (value: unknown) => void = () => {};
+    h.get.mockImplementation((url: string, config?: unknown) => {
+      if (url === "/admin/membership/users") {
+        if (paramsOf(config).status) {
+          return Promise.resolve({ data: membersPage([], 0) });
+        }
+        if (held) {
+          return new Promise((resolve) => {
+            unfiltered = resolve;
+          });
+        }
+      }
+      return answer(route(url));
+    });
+    const client = newClient();
+    renderPage(client);
+    await membersTable();
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "expired" },
+    });
+    await screen.findByText("No members match this search");
+    client.removeQueries({
+      predicate: (query) => {
+        const key = JSON.stringify(query.queryKey);
+        return key.includes('"members"') && !key.includes("expired");
+      },
+    });
+    held = true;
+    const before = callsTo("/admin/membership/users").length;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(callsTo("/admin/membership/users").length).toBeGreaterThan(before),
+    );
+    expect(
+      paramsOf(callsTo("/admin/membership/users").at(-1)?.[1]).status,
+    ).toBeUndefined();
+    expect(screen.queryByText("No member is on a paid tier yet")).toBeNull();
+    expect(screen.queryByText("No members match this search")).toBeNull();
+    expect(screen.getByText("Loading members")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () =>
+      unfiltered({ data: membersPage([apiMember(), PLOY_ROW], 2) }),
+    );
+    expect(await membersTable()).toBeTruthy();
   });
 });
 

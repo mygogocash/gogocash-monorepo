@@ -1,6 +1,6 @@
 import client from "@/lib/axios/client";
 import type { AdminV2ActivityQuery } from "@gogocash/contracts";
-import { ADMIN_V2_ACTIVITY_PATH } from "@gogocash/contracts";
+import { ADMIN_V2_ACTIVITY_PATH, bangkokDayKey } from "@gogocash/contracts";
 
 import { downloadCsv } from "@/lib/csvExport";
 
@@ -37,8 +37,13 @@ export async function exportPlatformActivityCsv(
   return csvText(data);
 }
 
+/**
+ * The file is named by the Bangkok day, the clock the page's rows and day
+ * headers are on (an export at 01:30 in Bangkok is that day's, not the UTC
+ * day before).
+ */
 export function downloadPlatformActivityCsv(csv: string): void {
-  const day = new Date().toISOString().slice(0, 10);
+  const day = bangkokDayKey(new Date()) ?? "undated";
   downloadCsv(
     `platform-activity-${day}.csv`,
     csv.startsWith("\uFEFF") ? csv : `\uFEFF${csv}`,

@@ -42,7 +42,11 @@ type Option = {
   label: string;
   /** Its place in the menu, or what the record search matches. */
   description: string;
-  href: string;
+  /**
+   * Where it goes, worked out only as it is opened: the record search parks
+   * what was typed in memory then (#5796 L4), never once per keystroke.
+   */
+  href: () => string;
   icon: FrameIconName;
 };
 
@@ -114,7 +118,7 @@ export default function CommandPalette({
       key: page.path,
       label: page.label,
       description: page.place.join(" › "),
-      href: page.path,
+      href: () => page.path,
       icon: page.icon,
     })),
     ...(canFindRecords && trimmed
@@ -123,7 +127,7 @@ export default function CommandPalette({
             key: "find-linked-records",
             label: `Find linked records for “${trimmed}”`,
             description: RECORD_RULE,
-            href: opsSearchHref(trimmed),
+            href: () => opsSearchHref(trimmed),
             icon: "search" as const,
           },
         ]
@@ -141,7 +145,7 @@ export default function CommandPalette({
 
   const open = (option: Option) => {
     followed.current = true;
-    router.push(option.href);
+    router.push(option.href());
     onClose();
   };
 

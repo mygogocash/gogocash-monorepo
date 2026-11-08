@@ -25,6 +25,7 @@ import DataTable, {
 } from "../ui/DataTable";
 import { distinctTitles } from "../ui/distinctTitles";
 import FilterBar from "../ui/FilterBar";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import { isRefusal } from "../ui/refusal";
@@ -95,13 +96,14 @@ export default function ContestedPage() {
   const mayLink = mayLinkContested(isHq, apiRole, can);
   const query = useStrandedAccounts();
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [draft, setDraft] = useState("");
   const searchArea = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState<StrandedSearch | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [resultsPage, setResultsPage] = useState(1);
-  const [resultsPageSize, setResultsPageSize] = useState(10);
+  const [resultsPageSize, setResultsPageSize] =
+    useState<number>(DEFAULT_PAGE_SIZE);
   const [opened, setOpened] = useState<AdminV2StrandedAccount | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const results = useStrandedSearch(search);
@@ -494,6 +496,7 @@ function accountColumns(
       key: "balance",
       header: "Balance",
       width: "150px",
+      type: "money",
       cell: (row) => <TextCell strong>{thbText(row.balance_thb)}</TextCell>,
     },
   ];

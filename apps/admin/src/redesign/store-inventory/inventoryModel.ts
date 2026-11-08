@@ -10,14 +10,13 @@ import {
   type AdminV2CatalogProductStockSave,
   type AdminV2CatalogProductVariant,
 } from "@gogocash/contracts";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /** Running low shows at this available count or fewer (D1, page-side). */
 const RUNNING_LOW_AT = 3;
 
 /** Fetch cap: the page loads this many newest products, then filters locally. */
 export const INVENTORY_FETCH_LIMIT = ADMIN_V2_CATALOG_PRODUCTS_MAX_LIMIT;
-
-export const INVENTORY_PAGE_SIZE = 25;
 
 export type StockFilter = "" | "sold_out";
 
@@ -166,7 +165,7 @@ export function filterStockRows(
 export function paginateStockRows(
   rows: readonly StockRow[],
   page: number,
-  pageSize = INVENTORY_PAGE_SIZE,
+  pageSize = DEFAULT_PAGE_SIZE,
 ): { rows: StockRow[]; page: number; total: number } {
   const total = rows.length;
   const pages = Math.max(1, Math.ceil(total / pageSize) || 1);

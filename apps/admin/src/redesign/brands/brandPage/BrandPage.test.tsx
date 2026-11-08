@@ -81,6 +81,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 import { FRAME_ICON_PATHS } from "../../frame/frameIcons";
 import { PageCrumbsProvider } from "../../frame/pageCrumbs";
 import BrandPage from "./BrandPage";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 const program = (over: Partial<BrandProgramme>): BrandProgramme => ({
   offer_id: "66f1c2a9e4b07d3a1c5e8f20",
@@ -578,6 +579,66 @@ describe("redesign brand page", () => {
     expect(within(table).getAllByText("Shopee TH NEW")[0]).toBeInTheDocument();
   });
 
+  it("no program matches > Clear filters puts the search, Status and Partner back and lists all six again (#5812 review M3)", async () => {
+    renderPage();
+    await programsTable();
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "inactive" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "AccessTrade" },
+    });
+    const search = screen.getByRole("searchbox", { name: "Search programs" });
+    fireEvent.change(search, { target: { value: "no such offer" } });
+    expect(
+      screen.getByText("No programs match these filters"),
+    ).toBeInTheDocument();
+    const clear = screen.getByRole("button", { name: "Clear filters" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Partner" })).toHaveValue("");
+    const table = await programsTable();
+    expect(within(table).getAllByRole("row")).toHaveLength(7);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1). Partner alone
+  // always finds a program: its choices are the partners on this page.
+  it("only a Status no program has > No programs match these filters, with Clear filters (#5812 review r2, M1)", async () => {
+    mocks.getBrandPage.mockResolvedValue(
+      view({ programmes: [MALL, KOL, APP, CPS, COUPONS] }),
+    );
+    renderPage();
+    await programsTable();
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "paused" },
+    });
+    expect(
+      screen.getByText("No programs match these filters"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Clear filters" }),
+    ).toBeInTheDocument();
+  });
+
+  it("only a search that matches nothing > No programs match these filters, with Clear filters (#5812 review r2, M1)", async () => {
+    renderPage();
+    await programsTable();
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search programs" }),
+      { target: { value: "no such offer" } },
+    );
+    expect(
+      screen.getByText("No programs match these filters"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Clear filters" }),
+    ).toBeInTheDocument();
+  });
+
   it("asks for a Primary where a country has none", async () => {
     mocks.getBrandPage.mockResolvedValue(
       view({
@@ -1019,5 +1080,17 @@ describe("redesign brand page programs below 768px (#5707 S12)", () => {
         within(card).getByRole("link", { name: /^Open / }),
       ).toBeInTheDocument();
     }
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Program and its actions, hides Approval below 1440px, and at 1280 it fits with no forced 1000px", async () => {
+    renderPage();
+    expectTableFit(await programsTable(), {
+      pinStart: "Program",
+      pinEnd: "Actions",
+      low: ["Approval"],
+      fitsAt1280: true,
+    });
   });
 });

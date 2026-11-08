@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { MobileApiRequestOptions } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import {
+  notifyMobileSessionChange,
   resolveMobileSessionAccountScope,
   resolveMobileSessionIdentity,
   type MobileSession,
@@ -93,8 +94,12 @@ type QuestBaseClient = {
   get(path: string, requestOptions?: MobileApiRequestOptions): Promise<unknown>;
 };
 
+/**
+ * `no-quest`: the window read answered and no quest is open, so there is no
+ * board or rank to read. Only a hook handed `windowRead` reports it.
+ */
 export type QuestResourceStatus =
-  "error" | "fixtures" | "loading" | "ready" | "signed-out";
+  "error" | "fixtures" | "loading" | "no-quest" | "ready" | "signed-out";
 
 export type QuestLiveQueryOptions = {
   active?: boolean;
@@ -108,6 +113,17 @@ export type QuestLiveQueryOptions = {
    * that predates sponsor quests still wants.
    */
   questId?: string;
+  /**
+   * The read that should have produced `window`: `useQuestWindow`'s own result.
+   *
+   * With no quest id and no window the board and the rank have no address.
+   * Without this they report "loading" for as long as that lasts, which is for
+   * ever when the window read failed or found no open quest (PR #5850 review:
+   * Quest's board sat blank with no Try again). With it they say which: still
+   * loading, "error" with a retry that reads the window again (the board and
+   * the rank follow on their own once it arrives), or "no-quest".
+   */
+  windowRead?: QuestWindowRead;
 };
 
 type QuestRefreshState = {
@@ -123,6 +139,33 @@ const idleRefreshState: QuestRefreshState = {
   retry: async () => undefined,
   updateDelayed: false,
 };
+
+/**
+ * Try again for a signed-in member whose session snapshot carries no identity
+ * (half-hydrated, or a token that names no account). It reads the stored
+ * session again: the snapshot and the sign-in guard both re-read on this
+ * signal, the one every session write sends. Once the snapshot carries the
+ * member the private read runs on its own; a token the guard finds unusable is
+ * cleared by the guard's own teardown, which leaves the public board.
+ */
+const rereadStoredSessionState: QuestRefreshState = {
+  ...idleRefreshState,
+  retry: async () => {
+    notifyMobileSessionChange();
+  },
+};
+
+/** The board's or rank's state while it has no address: no quest id and no window. See `windowRead`. */
+function questWithoutWindow(
+  read: QuestWindowRead | undefined,
+  refresh: QuestRefreshState,
+): { refresh: QuestRefreshState; status: QuestResourceStatus } {
+  if (!read) return { refresh, status: "loading" };
+  const fromWindow = { ...idleRefreshState, retry: read.retry };
+  if (read.status === "error") return { refresh: fromWindow, status: "error" };
+  if (read.status === "ready") return { refresh: fromWindow, status: "no-quest" };
+  return { refresh: fromWindow, status: "loading" };
+}
 
 // Design-mode (accountDataSource !== "backend") leaderboard fixture — the SAME rows the
 // screen showed before, so preview/design builds are unchanged. In backend mode we never
@@ -269,9 +312,14 @@ export async function fetchMyQuestPointSumPayload(
 }
 
 export type QuestWindowResult = {
+  /** Reads the window again. */
+  retry: () => Promise<void>;
   status: QuestResourceStatus;
   window: QuestWindow | null;
 };
+
+/** How a window read stands, for a board or rank hook handed only its window. */
+export type QuestWindowRead = Pick<QuestWindowResult, "retry" | "status">;
 
 export function useQuestWindow(
   options: Pick<QuestLiveQueryOptions, "active" | "questId"> = {},
@@ -301,11 +349,15 @@ export function useQuestWindow(
     retry: false,
   });
   useRefetchOnLiveResume(query, backend && Boolean(options.active));
+  const retry = async () => {
+    await query.refetch();
+  };
 
-  if (!backend) return { status: "fixtures", window: null };
-  if (query.isPending) return { status: "loading", window: null };
-  if (query.isError) return { status: "error", window: null };
+  if (!backend) return { retry: idleRefreshState.retry, status: "fixtures", window: null };
+  if (query.isPending) return { retry, status: "loading", window: null };
+  if (query.isError) return { retry, status: "error", window: null };
   return {
+    retry,
     status: "ready",
     window: questId
       ? questWindowForQuestId(query.data, questId)
@@ -427,7 +479,7 @@ export function useQuestLeaderboard(
   }
   if (invalidAuthenticatedSession) {
     return {
-      ...idleRefreshState,
+      ...rereadStoredSessionState,
       rows: [],
       status: "error",
       usesFixture: false,
@@ -435,8 +487,17 @@ export function useQuestLeaderboard(
   }
   const refresh = refreshState(query);
   // With a named quest the window is not the address, so its absence is not a
-  // reason to sit in "loading" forever.
-  if ((!questId && !window) || (query.isPending && query.data === undefined)) {
+  // reason to sit in "loading" forever. Without one, the window read decides.
+  if (!questId && !window) {
+    const missing = questWithoutWindow(options.windowRead, refresh);
+    return {
+      ...missing.refresh,
+      rows: [],
+      status: missing.status,
+      usesFixture: false,
+    };
+  }
+  if (query.isPending && query.data === undefined) {
     return {
       ...refresh,
       rows: [],
@@ -606,13 +667,22 @@ export function useMyQuestRank(
   }
   if (invalidAuthenticatedSession) {
     return {
-      ...idleRefreshState,
+      ...rereadStoredSessionState,
       data: signedOutMyQuestRank,
       scoring,
       status: "error",
     };
   }
-  if ((!questId && !window) || (query.isPending && query.data === undefined)) {
+  if (!questId && !window) {
+    const missing = questWithoutWindow(options.windowRead, refresh);
+    return {
+      ...missing.refresh,
+      data: signedOutMyQuestRank,
+      scoring,
+      status: missing.status,
+    };
+  }
+  if (query.isPending && query.data === undefined) {
     return {
       ...refresh,
       data: signedOutMyQuestRank,

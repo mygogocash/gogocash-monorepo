@@ -9,6 +9,7 @@ import {
 import { test } from "./fixtures";
 import {
   controlsOutsideViewport,
+  measureCardTargets,
   measurePageWidth,
   type WidthProblem,
 } from "./measure";
@@ -25,8 +26,8 @@ import {
 
 /**
  * The admin redesign width harness (#5705 S8). Every built redesign route, on
- * the MOCK admin with NEXT_PUBLIC_ADMIN_DESIGN_MIX=all, at 390, 768, 1024 and
- * 1280 px in light and dark (one Playwright project per width and theme, see
+ * the MOCK admin with NEXT_PUBLIC_ADMIN_DESIGN_MIX=all, at 360, 390, 768, 1024,
+ * 1280 and 1920 px in light and dark (one Playwright project per width and theme, see
  * playwright.width.config.ts). Each test first checks that the page drew what
  * it claims, and stops when it did not: the HTTP status, no redirect, the
  * route's heading, the theme and the frame. Then:
@@ -114,6 +115,76 @@ async function checkStacked(page: Page, name: string): Promise<void> {
       `the ${name} list is not also ${phone ? "a table" : "cards"}`,
     )
     .toHaveCount(0);
+  // Below 768 px the cards' controls are phone touch targets (#5707), on this
+  // list's cards only, so a page with two lists reports each problem once.
+  if (phone && (await cards.count()) === 1) {
+    expect
+      .soft(
+        words(await cards.evaluate(measureCardTargets)),
+        `every control on the ${name} cards is 44px and no pill in an action group is stretched`,
+      )
+      .toEqual([]);
+    expect
+      .soft(
+        await openedMenuProblems(page, cards),
+        `every item of a menu opened from the ${name} cards sits inside the viewport`,
+      )
+      .toEqual([]);
+  }
+}
+
+/** The most menus opened per list: the cards share one layout. */
+const MENUS_PER_LIST = 3;
+
+/**
+ * Opens each menu a card's action group holds (Admin users' "More for …"),
+ * measures its items against the viewport, and closes it with Escape. A
+ * closed card cannot show where its menu opens: on PR #5789 the menu opened
+ * at x -123 to 77 on every phone width while every closed card passed
+ * (review round 1, M1).
+ */
+async function openedMenuProblems(
+  page: Page,
+  cards: Locator,
+): Promise<string[]> {
+  const openers = cards.locator(
+    '[role="group"][aria-label^="Actions for"] [aria-haspopup="menu"]',
+  );
+  const count = Math.min(await openers.count(), MENUS_PER_LIST);
+  const problems: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const opener = openers.nth(index);
+    const label =
+      (await opener.getAttribute("aria-label")) ?? `menu ${index + 1}`;
+    try {
+      await opener.click({ timeout: 15_000 });
+    } catch (error) {
+      problems.push(
+        `${label} could not be clicked: ${String(error).split("\n")[0]}`,
+      );
+      continue;
+    }
+    const menu = page.getByRole("menu").first();
+    try {
+      await menu.waitFor({ state: "visible", timeout: 5_000 });
+    } catch {
+      problems.push(`${label} opened no menu`);
+      continue;
+    }
+    await animationsDone(page);
+    for (const problem of words(
+      await page.evaluate(controlsOutsideViewport, '[role="menu"]'),
+    )) {
+      problems.push(`${label}: ${problem}`);
+    }
+    await page.keyboard.press("Escape");
+    try {
+      await menu.waitFor({ state: "hidden", timeout: 5_000 });
+    } catch {
+      problems.push(`${label}: Escape left the menu open`);
+    }
+  }
+  return problems;
 }
 
 async function checkPanel(
@@ -318,6 +389,37 @@ async function checkRoute(
       "every visible control sits inside the viewport",
     )
     .toEqual([]);
+
+  // #5707: a wide page fills the main panel's content area, a reading page
+  // stops at 1040px. Checked where the panel is wider than a reading page.
+  const container = await page.evaluate(() => {
+    const box = document.querySelector<HTMLElement>("main [data-page-width]");
+    const parent = box?.parentElement;
+    if (!box || !parent) return null;
+    return {
+      kind: box.dataset.pageWidth ?? "",
+      width: Math.round(box.getBoundingClientRect().width),
+      room: Math.round(
+        parent.getBoundingClientRect().width -
+          parseFloat(getComputedStyle(parent).paddingLeft) -
+          parseFloat(getComputedStyle(parent).paddingRight),
+      ),
+    };
+  });
+  if (container && finding.width >= 1280) {
+    if (container.kind === "wide") {
+      expect
+        .soft(
+          container.width,
+          `a wide page fills the panel (${container.room}px of room)`,
+        )
+        .toBeGreaterThanOrEqual(container.room - 1);
+    } else {
+      expect
+        .soft(container.width, "a reading page stops at 1040px")
+        .toBeLessThanOrEqual(1040);
+    }
+  }
 
   if (route.stacked) await checkStacked(page, route.stacked);
 

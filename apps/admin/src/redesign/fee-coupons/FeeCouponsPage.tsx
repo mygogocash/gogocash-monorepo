@@ -46,8 +46,7 @@ import {
   type FeeCouponFrameKey,
   type FeeCouponStatusWords,
 } from "./feeCouponsModel";
-
-const PAGE_SIZE = 10;
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const STATUS_TONE: Record<FeeCouponStatusWords, StatusTone> = {
   Live: "positive",
@@ -82,6 +81,7 @@ export default function FeeCouponsPage() {
   const [search, setSearch] = useState("");
   const [frame, setFrame] = useState<FeeCouponFrameKey | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [panel, setPanel] = useState<PanelMode | null>(null);
   const [form, setForm] = useState<FeeCouponForm>(emptyFeeCouponForm());
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -124,12 +124,12 @@ export default function FeeCouponsPage() {
   }, [coupons, frame, summary]);
 
   const total = filtered.length;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const pageSafe = Math.min(page, totalPages);
   const pageRows = useMemo(() => {
-    const start = (pageSafe - 1) * PAGE_SIZE;
-    return filtered.slice(start, start + PAGE_SIZE);
-  }, [filtered, pageSafe]);
+    const start = (pageSafe - 1) * pageSize;
+    return filtered.slice(start, start + pageSize);
+  }, [filtered, pageSafe, pageSize]);
 
   const liveCount = summary?.counts.live ?? 0;
   const usedCount = summary?.counts.used_this_month ?? 0;
@@ -229,10 +229,11 @@ export default function FeeCouponsPage() {
     setPanel({ kind: "add" });
   };
 
-  // Clear search goes away once pressed: focus the search box, never the
+  // Clear filters goes away once pressed: focus the search box, never the
   // page body.
   const clearSearch = () => {
     setSearch("");
+    setFrame(null);
     setPage(1);
     searchArea.current
       ?.querySelector<HTMLInputElement>('input[type="search"]')
@@ -278,6 +279,7 @@ export default function FeeCouponsPage() {
       key: "waived",
       header: "THB waived",
       width: "120px",
+      type: "money",
       cell: (row) => {
         const item = summary?.items[row._id];
         if (!summaryQ.isSuccess) {
@@ -469,11 +471,7 @@ export default function FeeCouponsPage() {
           variant="empty"
           title="No fee coupon matches"
           text={`Nothing for "${searched}" in name or code.`}
-          action={
-            <Button type="button" variant="secondary" onClick={clearSearch}>
-              Clear search
-            </Button>
-          }
+          onClearFilters={clearSearch}
         />
       ) : null}
 
@@ -500,7 +498,18 @@ export default function FeeCouponsPage() {
         />
       ) : null}
 
-      {listQ.isSuccess && coupons.length > 0 ? (
+      {listQ.isSuccess && coupons.length > 0 && filtered.length === 0 ? (
+        // A pressed frame that matches none of the coupons: say so, never a
+        // table with a header and no rows (#5812 review r3, L4).
+        <StateBlock
+          variant="empty"
+          title="No fee coupon matches"
+          text="No coupon is in the frame you picked. Clear filters to see every coupon."
+          onClearFilters={clearSearch}
+        />
+      ) : null}
+
+      {listQ.isSuccess && filtered.length > 0 ? (
         <DataTable
           title="Fee coupons"
           columns={columns}
@@ -521,9 +530,13 @@ export default function FeeCouponsPage() {
           }}
           pager={{
             page: pageSafe,
-            pageSize: PAGE_SIZE,
+            pageSize: pageSize,
             total,
             onPageChange: setPage,
+            onPageSizeChange: (size: number) => {
+              setPageSize(size);
+              setPage(1);
+            },
           }}
         />
       ) : null}

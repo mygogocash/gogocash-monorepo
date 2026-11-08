@@ -29,6 +29,7 @@ import StatusPill from "../ui/StatusPill";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import HomeBannerSlotEditor from "./HomeBannerSlotEditor";
 import { homeBannerSlotRows } from "./homeBannerModel";
+import PageContainer from "../ui/PageContainer";
 
 const MARKET_COUNTRIES: readonly CountryOption[] = COMPILED_COUNTRIES.map(
   (country) => ({ code: country.iso2, name: country.name }),
@@ -158,7 +159,7 @@ export default function HomeBannerPage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1200px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Home page banner"
         icon="image"
@@ -197,7 +198,7 @@ export default function HomeBannerPage() {
       </DetailPanelDock>
 
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }
 

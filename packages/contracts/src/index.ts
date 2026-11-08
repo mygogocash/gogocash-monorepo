@@ -788,6 +788,25 @@ export type {
   BangkokDayKeyFormat,
   BangkokDayKeyOptions,
 } from "./bangkok-day.ts";
+// #5723 (email slice 2.3): 30-day send counts per message from the two
+// delivery ledgers, head office only.
+export {
+  ADMIN_V2_EMAIL_COUNT_CHANNELS,
+  ADMIN_V2_EMAIL_COUNTS_COUNTRY_SCOPED_CODE,
+  ADMIN_V2_EMAIL_COUNTS_DAYS,
+  ADMIN_V2_EMAIL_COUNTS_INDEX_NOT_READY_CODE,
+  ADMIN_V2_EMAIL_COUNTS_LEDGERS,
+  ADMIN_V2_EMAIL_COUNTS_PATH,
+  adminV2EmailCountsWindowStart,
+} from "./admin-v2-email-counts.ts";
+export type {
+  AdminV2EmailCountChannel,
+  AdminV2EmailCountFailure,
+  AdminV2EmailCountRow,
+  AdminV2EmailCountsLedger,
+  AdminV2EmailCountsResponse,
+  AdminV2EmailCountsWindow,
+} from "./admin-v2-email-counts.ts";
 export {
   cutMoney2,
   cutMoneyToMicro,
@@ -803,6 +822,15 @@ export {
   ADMIN_V2_ACTIVITY_VIA,
   ADMIN_V2_FEATURE_KEYS,
   ADMIN_V2_FEATURE_STATUS_PATH,
+  ADMIN_V2_LOOKUP_INVALID_MESSAGE,
+  ADMIN_V2_LOOKUP_MAX_QUERY_LENGTH,
+  ADMIN_V2_LOOKUP_MEMBER_MATCHES,
+  ADMIN_V2_LOOKUP_MIN_QUERY_LENGTH,
+  ADMIN_V2_LOOKUP_PAGE_SIZE,
+  ADMIN_V2_LOOKUP_PATH,
+  ADMIN_V2_LOOKUP_QUERY_PATTERN,
+  ADMIN_V2_LOOKUP_RECORD_KINDS,
+  ADMIN_V2_LOOKUP_RECORD_MATCHES,
   ADMIN_V2_MEMBER_LOOKUP_INVALID_MESSAGE,
   ADMIN_V2_MEMBER_LOOKUP_MATCHES,
   ADMIN_V2_MEMBER_LOOKUP_MAX_QUERY_LENGTH,
@@ -843,6 +871,13 @@ export type {
   AdminV2MarketItemCounts,
   AdminV2MarketsSummary,
   AdminV2MarketSummaryItem,
+  AdminV2LookupMember,
+  AdminV2LookupMemberMatch,
+  AdminV2LookupRecord,
+  AdminV2LookupRecordKind,
+  AdminV2LookupRecordMatch,
+  AdminV2LookupRequest,
+  AdminV2LookupResponse,
   AdminV2MemberLookupHit,
   AdminV2MemberLookupMatch,
   AdminV2MemberLookupQuery,
@@ -1681,9 +1716,48 @@ export type {
   AdminEmailSystemAudience,
   AdminEmailSystemEmail,
 } from "./notification-campaign.ts";
+// #5723 (email slice 2.2): a message's real preview, in one language and as
+// HTML or plain text.
+export {
+  ADMIN_V2_EMAIL_PREVIEW_BAD_FORMAT_CODE,
+  ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE,
+  ADMIN_V2_EMAIL_PREVIEW_FORMATS,
+  ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE,
+  adminV2EmailPreviewPath,
+} from "./admin-v2-settings-inbox-store.ts";
+export type {
+  AdminV2EmailPreview,
+  AdminV2EmailPreviewFormat,
+  AdminV2EmailPreviewQuery,
+} from "./admin-v2-settings-inbox-store.ts";
 // #5710 E2: the correlation id the API sets on every response, and its format.
 export {
   REQUEST_ID_HEADER,
   REQUEST_ID_LENGTH,
   normalizeRequestId,
 } from "./request-id.ts";
+// #5723 (email slice 2.4): the member record's Messages tab, the member's
+// deliveries from the member ledger (Super Admin, access-logged).
+export {
+  ADMIN_V2_MEMBER_MESSAGE_CHANNELS,
+  ADMIN_V2_MEMBER_MESSAGE_OUTCOMES,
+  ADMIN_V2_MEMBER_MESSAGE_PROVIDER_ID_LENGTH,
+  ADMIN_V2_MEMBER_MESSAGE_STATUSES,
+  ADMIN_V2_MEMBER_MESSAGES_DEFAULT_LIMIT,
+  ADMIN_V2_MEMBER_MESSAGES_MAX_LIMIT,
+  ADMIN_V2_MEMBER_MESSAGES_MAX_PAGE,
+  ADMIN_V2_MEMBER_MESSAGES_READ_ACTION,
+  adminV2MemberMessageOutcome,
+  adminV2MemberMessagesPath,
+  adminV2MemberMessageStatus,
+  adminV2ShortProviderId,
+} from "./admin-v2-member-messages.ts";
+export type {
+  AdminV2MemberMessage,
+  AdminV2MemberMessageChannel,
+  AdminV2MemberMessageOutcome,
+  AdminV2MemberMessageOutcomeTimes,
+  AdminV2MemberMessagesQuery,
+  AdminV2MemberMessagesResponse,
+  AdminV2MemberMessageStatus,
+} from "./admin-v2-member-messages.ts";

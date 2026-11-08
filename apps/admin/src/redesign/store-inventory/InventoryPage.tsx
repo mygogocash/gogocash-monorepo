@@ -34,7 +34,6 @@ import {
   draftFromRows,
   filterStockRows,
   INVENTORY_FETCH_LIMIT,
-  INVENTORY_PAGE_SIZE,
   inStockForRow,
   isRunningLow,
   isSoldOut,
@@ -47,6 +46,8 @@ import {
   type StockFilter,
   type StockRow,
 } from "./inventoryModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["catalog", "inventory", "products"] as const;
 
@@ -139,6 +140,7 @@ export default function InventoryPage() {
   const [search, setSearch] = useState("");
   const [stockFilter, setStockFilter] = useState<StockFilter>("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -153,8 +155,8 @@ export default function InventoryPage() {
   );
 
   const paged = useMemo(
-    () => paginateStockRows(filtered, page, INVENTORY_PAGE_SIZE),
-    [filtered, page],
+    () => paginateStockRows(filtered, page, pageSize),
+    [filtered, page, pageSize],
   );
 
   const changes = countStockChanges(baselineRows, activeDraft);
@@ -387,9 +389,13 @@ export default function InventoryPage() {
             }}
             pager={{
               page: paged.page,
-              pageSize: INVENTORY_PAGE_SIZE,
+              pageSize: pageSize,
               total: paged.total,
               onPageChange: setPage,
+              onPageSizeChange: (size: number) => {
+                setPageSize(size);
+                setPage(1);
+              },
             }}
           />
         )}
@@ -410,7 +416,7 @@ export default function InventoryPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Inventory"
         icon="layers"
@@ -420,6 +426,6 @@ export default function InventoryPage() {
       />
       {body}
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }

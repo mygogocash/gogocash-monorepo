@@ -116,6 +116,7 @@ export default function ShareTable({
       key: "payout",
       header: "Total payout",
       width: "minmax(116px, max-content)",
+      type: "money",
       // One line per currency (D22): amounts in different currencies are
       // never added together.
       cell: (row) =>

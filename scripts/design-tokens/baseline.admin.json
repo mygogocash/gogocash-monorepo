@@ -102,14 +102,13 @@
     {"file":"apps/admin/src/redesign/member/MemberStat.tsx","category":"lineHeight","value":"18","count":1},
     {"file":"apps/admin/src/redesign/member/MemberTimeline.tsx","category":"spacing","value":"5","count":1},
     {"file":"apps/admin/src/redesign/refresh/RefreshByIds.tsx","category":"spacing","value":"26","count":1},
-    {"file":"apps/admin/src/redesign/ui/DataTable.tsx","category":"spacing","value":"5","count":1},
     {"file":"apps/admin/src/redesign/ui/NotesTimeline.tsx","category":"spacing","value":"5","count":1},
+    {"file":"apps/admin/src/redesign/ui/Pager.tsx","category":"spacing","value":"5","count":1,"sourceHash":"25c8992c"},
     {"file":"apps/admin/src/redesign/ui/PhonePreview.tsx","category":"radius","value":"36","count":1},
     {"file":"apps/admin/src/redesign/ui/PhonePreview.tsx","category":"radius","value":"48","count":1},
     {"file":"apps/admin/src/redesign/ui/StatusPill.tsx","category":"spacing","value":"7","count":1},
     {"file":"apps/admin/src/redesign/ui/SummaryFrames.tsx","category":"radius","value":"3","count":1},
     {"file":"apps/admin/src/redesign/ui/SummaryFrames.tsx","category":"spacing","value":"5","count":1},
-    {"file":"apps/admin/src/redesign/withdraw/WithdrawHeader.tsx","category":"spacing","value":"7","count":1},
     {"file":"apps/admin/src/redesign/withdraw/WithdrawTotals.tsx","category":"radius","value":"3","count":1},
     {"file":"apps/admin/src/redesign/withdraw/WithdrawTotals.tsx","category":"spacing","value":"5","count":1}
   ]

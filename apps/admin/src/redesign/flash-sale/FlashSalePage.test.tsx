@@ -111,7 +111,7 @@ import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   expectOnCardFace,
   stubViewport,
-} from "@/redesign/testing/stackedViewport";
+} from "@/redesign/testing/stackedCards";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -159,6 +159,33 @@ describe("FlashSalePage: drawn states", () => {
     expect(
       screen.getByRole("button", { name: "Edit Lunch flash" }),
     ).toBeTruthy();
+  });
+
+  it("1A a frame with no sale > Clear filters lets go of the frame and lists every sale again (#5812 review M3)", async () => {
+    // Lunch flash is the only live sale: without it the Live now frame is empty.
+    const notLive = FIXTURE_LIST_1A.filter((sale) => sale.id !== "fs-live");
+    api.fetchAdminFlashSales.mockResolvedValue(notLive);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Weekend flash");
+    expect(screen.getAllByRole("button", { name: /^Edit / })).toHaveLength(
+      notLive.length,
+    );
+    await user.click(screen.getByRole("button", { name: /^Live now/ }));
+    expect(
+      screen.getByRole("button", { name: /^Live now/, pressed: true }),
+    ).toBeTruthy();
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(screen.getByText("No flash sales match")).toBeTruthy();
+    await user.click(clear);
+    expect(
+      screen.getByRole("button", { name: /^Live now/, pressed: false }),
+    ).toBeTruthy();
+    expect(screen.queryByText("No flash sales match")).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Edit / })).toHaveLength(
+      notLive.length,
+    );
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it("1B New flash sale", async () => {

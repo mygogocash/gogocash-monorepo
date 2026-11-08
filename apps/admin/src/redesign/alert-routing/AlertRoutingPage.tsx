@@ -13,13 +13,14 @@ import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import {
-  ALERT_PAGE_SIZE,
   alertAbout,
   alertTitle,
   formatCopiedRoles,
   pageSlice,
   roleWord,
 } from "./alertRoutingModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 type AlertRow = AdminOpsRoutingResponse["events"][number];
 
@@ -66,6 +67,7 @@ const COLUMNS: readonly DataTableColumn<AlertRow>[] = [
  */
 export default function AlertRoutingPage() {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const routingQuery = useQuery({
     queryKey: ["admin", "emails", "ops-routing"] as const,
     queryFn: fetchAdminOpsRouting,
@@ -77,8 +79,8 @@ export default function AlertRoutingPage() {
     routingQuery.data?.shared_mailbox_configured ?? false;
 
   const rows = useMemo(
-    () => pageSlice(events, page, ALERT_PAGE_SIZE),
-    [events, page],
+    () => pageSlice(events, page, pageSize),
+    [events, page, pageSize],
   );
 
   let body;
@@ -172,9 +174,13 @@ export default function AlertRoutingPage() {
           }}
           pager={{
             page,
-            pageSize: ALERT_PAGE_SIZE,
+            pageSize: pageSize,
             total: events.length,
             onPageChange: setPage,
+            onPageSizeChange: (size: number) => {
+              setPageSize(size);
+              setPage(1);
+            },
           }}
         />
       </>
@@ -182,13 +188,13 @@ export default function AlertRoutingPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Alert routing"
         icon="bellAlert"
         subtitle="Which team alerts go out by email, and which admins get a copy. Changes are made on the server."
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

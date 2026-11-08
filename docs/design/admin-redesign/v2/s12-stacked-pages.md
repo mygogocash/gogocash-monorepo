@@ -25,7 +25,7 @@ How a page adopts it:
 2. Test at 390 px. Set the width with `redesign/testing/narrowViewport.ts`
    (`stubPhoneWidth` restores only `matchMedia`; `stubViewportWidth` can also
    resize a mounted page). Read each part from its own slot with
-   `redesign/testing/stackedCard.ts`: `stackedCard(list, title)` (status,
+   `redesign/testing/stackedCards.ts`: `stackedCard(list, title)` (status,
    actions and facts by column key, and the heading nests under the list's
    title) or `cardParts(card)` (the heading and its level, the status beside
    it, the facts in order, More details, the "Actions for" group). Never find
@@ -109,25 +109,27 @@ no rows while its route is not live).
 ## Store, Home and Settings (#5780)
 
 The pages follow-up #5767 left unowned: the Store pages under `/catalog`,
-Product access, the two Home pages and Alert routing. The pin in
+Product access, the two Home pages and Alert routing; Transactional emails
+joined with its 30-day counts (#5723 slice 2.3). The pin in
 `adminDesignMix.harnessRoutes.test.ts` (`S12_STORE_HOME_SETTINGS_FOLDERS`)
 fails when a table in these folders drops `stacked`, when a folder leaves this
 section, or when a harness entry whose mock draws rows names no list.
 
-| Page                                          | Folder               | List name           | Card heading                          | Facts                                            | Action                                                  |
-| --------------------------------------------- | -------------------- | ------------------- | ------------------------------------- | ------------------------------------------------ | ------------------------------------------------------- |
-| Platform dashboard, Top brands (`/dashboard`) | `dashboard`          | Top brands          | Brand {name}                          | Conversions, Share, Total payout                 | none                                                    |
-| Platform dashboard, By partner                | `dashboard`          | By partner          | Partner {name}                        | Conversions, Share, Total payout                 | none                                                    |
-| Executive overview (`/executive`)             | `executive-overview` | Top brands by sales | Brand {name}                          | Sales, Share of sales, Commission, Conversions   | none (Change, not sent yet, under More details)         |
-| Product access (`/product-access`)            | `product-access`     | {product} list      | Member {email, phone or ID} (h4)      | Member, Added                                    | Remove, for an admin who may edit the list              |
-| Alert routing (`/notifications?tab=ops`)      | `alert-routing`      | Alerts              | {alert}                               | What it is about, Copied roles                   | none (read only)                                        |
-| Store overview, Orders to do (`/catalog`)     | `store-overview`     | Orders to do        | Order {number}, with its status       | Member, Amount                                   | The next step, for an admin who may move orders         |
-| Store overview, Sold out                      | `store-overview`     | Sold out            | Sold out {product}                    | SKU, Available                                   | Open stock                                              |
-| Store banners (`/catalog/banners`)            | `store-banners`      | Store banners       | Banner {title}, with its status (h2)  | Place, Opens, Device, Priority                   | Edit and Archive, for an admin who may change the store |
-| Shops (`/catalog/shops`)                      | `store-shops`        | Shops               | Shop {brand}, with its status (h2)    | Members see it, Help email                       | Edit and Hide, for an admin who may change the store    |
-| Products (`/catalog/products`)                | `store-products`     | Products            | Product {title}, with its status (h2) | Shop, Price, Available                           | Edit, for an admin who may change the store             |
-| Inventory (`/catalog/inventory`)              | `store-inventory`    | Inventory           | {product} · {size} ({SKU}) (h2)       | In stock (the field), Held for orders, Available | none (an unsaved count survives the 768 px swap)        |
-| Store orders (`/catalog/orders`)              | `store-orders`       | Store orders        | Order {number}, with its status (h2)  | Member, Total, Made                              | Open, and the next step for an admin who may move it    |
+| Page                                                              | Folder                 | List name           | Card heading                          | Facts                                            | Action                                                  |
+| ----------------------------------------------------------------- | ---------------------- | ------------------- | ------------------------------------- | ------------------------------------------------ | ------------------------------------------------------- |
+| Platform dashboard, Top brands (`/dashboard`)                     | `dashboard`            | Top brands          | Brand {name}                          | Conversions, Share, Total payout                 | none                                                    |
+| Platform dashboard, By partner                                    | `dashboard`            | By partner          | Partner {name}                        | Conversions, Share, Total payout                 | none                                                    |
+| Executive overview (`/executive`)                                 | `executive-overview`   | Top brands by sales | Brand {name}                          | Sales, Share of sales, Commission, Conversions   | none (Change, not sent yet, under More details)         |
+| Product access (`/product-access`)                                | `product-access`       | {product} list      | Member {email, phone or ID} (h4)      | Member, Added                                    | Remove, for an admin who may edit the list              |
+| Alert routing (`/notifications?tab=ops`)                          | `alert-routing`        | Alerts              | {alert}                               | What it is about, Copied roles                   | none (read only)                                        |
+| Transactional emails, Last 30 days (`/notifications?tab=catalog`) | `transactional-emails` | Last 30 days        | {message}                             | Email, Push, LINE, Last sent                     | none (read only; In app under More details)             |
+| Store overview, Orders to do (`/catalog`)                         | `store-overview`       | Orders to do        | Order {number}, with its status       | Member, Amount                                   | The next step, for an admin who may move orders         |
+| Store overview, Sold out                                          | `store-overview`       | Sold out            | Sold out {product}                    | SKU, Available                                   | Open stock                                              |
+| Store banners (`/catalog/banners`)                                | `store-banners`        | Store banners       | Banner {title}, with its status (h2)  | Place, Opens, Device, Priority                   | Edit and Archive, for an admin who may change the store |
+| Shops (`/catalog/shops`)                                          | `store-shops`          | Shops               | Shop {brand}, with its status (h2)    | Members see it, Help email                       | Edit and Hide, for an admin who may change the store    |
+| Products (`/catalog/products`)                                    | `store-products`       | Products            | Product {title}, with its status (h2) | Shop, Price, Available                           | Edit, for an admin who may change the store             |
+| Inventory (`/catalog/inventory`)                                  | `store-inventory`      | Inventory           | {product} · {size} ({SKU}) (h2)       | In stock (the field), Held for orders, Available | none (an unsaved count survives the 768 px swap)        |
+| Store orders (`/catalog/orders`)                                  | `store-orders`         | Store orders        | Order {number}, with its status (h2)  | Member, Total, Made                              | Open, and the next step for an admin who may move it    |
 
 Headings marked (h2) sit straight under the page's h1; Product access's sit
 under the list's h3, so they are h4; the others are h3 under an h2. Store
