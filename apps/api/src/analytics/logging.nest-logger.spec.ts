@@ -1,6 +1,6 @@
 import { ConsoleLogger } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { assignRequestId } from '../common/request-id';
+import { assignRequestId, requestIdOf } from '../common/request-id';
 import {
   PostHogNestLogger,
   resolveNestLoggerForPostHog,
@@ -106,12 +106,17 @@ describe('logging.nest-logger', () => {
     const superError = jest
       .spyOn(ConsoleLogger.prototype, 'error')
       .mockImplementation(() => undefined);
-    const id = '3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c';
-    const req = { headers: { 'x-request-id': id } } as unknown as Request;
+    // #5862 A-1: the id the API gave the request (a caller's is not reused
+    // without the admin forwarder credential).
+    const req = {
+      headers: { 'x-request-id': '3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c' },
+    } as unknown as Request;
     const res = { setHeader: () => undefined } as unknown as Response;
 
     assignRequestId(req, res, () => dual.error('failed', 'TestContext'));
     dual.error('after the request', 'TestContext');
+    const id = requestIdOf(req);
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
 
     expect(emitPostHogLog).toHaveBeenNthCalledWith(1, {
       level: 'error',

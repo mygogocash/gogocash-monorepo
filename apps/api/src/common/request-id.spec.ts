@@ -29,6 +29,25 @@ const UUID_V4 =
 const SENT_ID = '3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c';
 
 /**
+ * #5862 A-1: the forwarder credential the admin proxy sends on every call
+ * (`x-admin-forwarder`, ADMIN_FORWARDER_SECRET). Only a request that carries
+ * it may choose its id. A test value, built at run time.
+ */
+const FORWARDER_SECRET = ['request', 'id', 'forwarder', 'test'].join('-');
+const FROM_ADMIN = { 'x-admin-forwarder': FORWARDER_SECRET } as const;
+const savedForwarderSecret = process.env.ADMIN_FORWARDER_SECRET;
+beforeEach(() => {
+  process.env.ADMIN_FORWARDER_SECRET = FORWARDER_SECRET;
+});
+afterAll(() => {
+  if (savedForwarderSecret === undefined) {
+    delete process.env.ADMIN_FORWARDER_SECRET;
+  } else {
+    process.env.ADMIN_FORWARDER_SECRET = savedForwarderSecret;
+  }
+});
+
+/**
  * Values a caller may send that must never be reused: free text, markup, an
  * email address, a phone number, a UUID with one character too many or too
  * few, braces, an underscore, a space inside, two ids joined, and an id far
@@ -159,9 +178,10 @@ describe('x-request-id on every API answer (#5710 E2)', () => {
     expect(first.body).toEqual({ id: one });
   });
 
-  it('reuses a UUID the caller sent, in lowercase', async () => {
+  it('reuses a UUID the admin proxy sent with the forwarder credential, in lowercase', async () => {
     const res = await request(app.getHttpServer())
       .get('/ok')
+      .set(FROM_ADMIN)
       .set('X-Request-Id', SENT_ID.toUpperCase())
       .expect(200);
 
@@ -169,11 +189,47 @@ describe('x-request-id on every API answer (#5710 E2)', () => {
     expect(res.body).toEqual({ id: SENT_ID });
   });
 
+  // #5862 A-1: anyone else could collide with, or plant, a Ref a member or
+  // an admin reported, and mix their own log lines into its search.
+  it.each([
+    ['no forwarder credential', {}],
+    ['a wrong forwarder credential', { 'x-admin-forwarder': 'not-the-secret' }],
+    ['an empty forwarder credential', { 'x-admin-forwarder': '' }],
+  ] as const)(
+    'never reuses a UUID from a caller with %s: a new UUID instead (#5862 A-1)',
+    async (_name, headers) => {
+      const res = await request(app.getHttpServer())
+        .get('/ok')
+        .set(headers)
+        .set('X-Request-Id', SENT_ID)
+        .expect(200);
+
+      const id = res.headers[REQUEST_ID_HEADER];
+      expect(id).toMatch(UUID_V4);
+      expect(id).not.toBe(SENT_ID);
+      expect(res.body).toEqual({ id });
+    },
+  );
+
+  it('never reuses a UUID while the API has no forwarder secret, whatever the caller sends (#5862 A-1)', async () => {
+    delete process.env.ADMIN_FORWARDER_SECRET;
+
+    const res = await request(app.getHttpServer())
+      .get('/ok')
+      .set(FROM_ADMIN)
+      .set('X-Request-Id', SENT_ID)
+      .expect(200);
+
+    expect(res.headers[REQUEST_ID_HEADER]).toMatch(UUID_V4);
+    expect(res.headers[REQUEST_ID_HEADER]).not.toBe(SENT_ID);
+  });
+
   it.each(REFUSED_IDS)(
-    'never reuses %s: a new UUID instead',
+    'never reuses %s, even from the admin proxy: a new UUID instead',
     async (_name, value) => {
       const res = await request(app.getHttpServer())
         .get('/ok')
+        .set(FROM_ADMIN)
         .set('X-Request-Id', value)
         .expect(200);
 
@@ -189,10 +245,12 @@ describe('x-request-id on every API answer (#5710 E2)', () => {
     const [slow, fast] = await Promise.all([
       request(app.getHttpServer())
         .post('/echo')
+        .set(FROM_ADMIN)
         .set('X-Request-Id', SENT_ID)
         .send({ wait: 40 }),
       request(app.getHttpServer())
         .post('/echo')
+        .set(FROM_ADMIN)
         .set('X-Request-Id', other)
         .send({ wait: 0 }),
     ]);
@@ -224,6 +282,7 @@ describe('x-request-id on every API answer (#5710 E2)', () => {
               'content-type': 'application/json',
               'content-length': Buffer.byteLength(body),
               'x-request-id': SENT_ID,
+              ...FROM_ADMIN,
             },
           },
           (res) => {
@@ -247,6 +306,7 @@ describe('x-request-id on every API answer (#5710 E2)', () => {
   it('carries the id on a 500 and writes it on the error log line', async () => {
     const res = await request(app.getHttpServer())
       .get('/boom')
+      .set(FROM_ADMIN)
       .set('X-Request-Id', SENT_ID)
       .expect(500);
 
@@ -279,6 +339,7 @@ describe('x-request-id on every API answer (#5710 E2)', () => {
   it('carries the id on a body-parser refusal and writes it on the warn line', async () => {
     const res = await request(app.getHttpServer())
       .post('/echo')
+      .set(FROM_ADMIN)
       .set('X-Request-Id', SENT_ID)
       .set('Content-Type', 'application/json')
       .send(JSON.stringify({ pad: 'x'.repeat(300 * 1024) }))
@@ -308,7 +369,10 @@ describe('assignRequestId on its own', () => {
   }
 
   it('puts the id on the request, the response and the work it runs', () => {
-    const { req, res, set } = fakeExchange({ 'x-request-id': SENT_ID });
+    const { req, res, set } = fakeExchange({
+      'x-request-id': SENT_ID,
+      ...FROM_ADMIN,
+    });
     let seen: string | undefined;
     const next: NextFunction = () => {
       seen = currentRequestId();
@@ -325,12 +389,23 @@ describe('assignRequestId on its own', () => {
   it('never reuses a header sent twice', () => {
     const { req, res, set } = fakeExchange({
       'x-request-id': [SENT_ID, SENT_ID],
+      ...FROM_ADMIN,
     });
 
     assignRequestId(req, res, () => undefined);
 
     expect(set[REQUEST_ID_HEADER]).toMatch(UUID_V4);
     expect(set[REQUEST_ID_HEADER]).not.toBe(SENT_ID);
+  });
+
+  it('mints its own id for a UUID sent without the forwarder credential (#5862 A-1)', () => {
+    const { req, res, set } = fakeExchange({ 'x-request-id': SENT_ID });
+
+    assignRequestId(req, res, () => undefined);
+
+    expect(set[REQUEST_ID_HEADER]).toMatch(UUID_V4);
+    expect(set[REQUEST_ID_HEADER]).not.toBe(SENT_ID);
+    expect(requestIdOf(req)).toBe(set[REQUEST_ID_HEADER]);
   });
 
   it('reads no id from a request it never saw', () => {

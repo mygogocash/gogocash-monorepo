@@ -285,6 +285,104 @@ describe('PushDeviceService.registerDevice', () => {
     expect(deviceModel.rows.size).toBe(0);
   });
 
+  /*
+   * #5862 W-5: the server posts to whatever endpoint a row holds once VAPID
+   * keys are set, so a member-chosen host was a blind SSRF. Only the browser
+   * push services are accepted.
+   */
+  it.each([
+    [
+      'Chrome, Edge on Android, Opera, Samsung (FCM)',
+      'https://fcm.googleapis.com/fcm/send/synthetic-b',
+    ],
+    ['Firefox', 'https://updates.push.services.mozilla.com/wpush/v2/synthetic'],
+    ['Safari', 'https://web.push.apple.com/QAbc-synthetic'],
+    [
+      'another Apple push host',
+      'https://api.push.apple.com/3/device/synthetic',
+    ],
+    [
+      'Edge on Windows (WNS)',
+      'https://wns2-par02p.notify.windows.com/w/?token=synthetic',
+    ],
+    [
+      'an explicit :443 and capitals',
+      'https://FCM.googleapis.com:443/fcm/send/synthetic-c',
+    ],
+  ])(
+    'given a web endpoint on %s > then it is stored (#5862 W-5)',
+    async (_label, endpoint) => {
+      const { service, deviceModel } = build();
+
+      await service.registerDevice(MEMBER_A, {
+        transport: 'web',
+        platform: 'web',
+        subscription: { ...WEB_SUBSCRIPTION, endpoint },
+      });
+
+      expect(deviceModel.rows.get(endpoint)?.subscription).toMatchObject({
+        endpoint,
+      });
+    },
+  );
+
+  it.each([
+    ['an IPv4 literal', 'https://169.254.169.254/latest/meta-data'],
+    ['an IPv6 literal', 'https://[::1]/push'],
+    ['localhost', 'https://localhost/push'],
+    ['a private host name', 'https://api.railway.internal/admin'],
+    ['any other public host', 'https://attacker.example/push'],
+    ['a look-alike suffix', 'https://evilpush.apple.com.example/push'],
+    [
+      'a host that only ends like an allowed one',
+      'https://fakefcm.googleapis.com/fcm/send/x',
+    ],
+    ['the bare suffix', 'https://notify.windows.com/w/'],
+    [
+      'a name that only ends in the same letters',
+      'https://evilpush.apple.com/x',
+    ],
+    ['another port', 'https://fcm.googleapis.com:8443/fcm/send/x'],
+    [
+      'credentials before the host',
+      'https://fcm.googleapis.com@attacker.example/x',
+    ],
+    [
+      'user info on an allowed host',
+      'https://user:pass@fcm.googleapis.com/fcm/send/x',
+    ],
+    ['a trailing dot', 'https://fcm.googleapis.com./fcm/send/x'],
+    ['not a URL', 'https://'],
+  ])(
+    'given a web endpoint on %s > then it is refused 400 and nothing is stored (#5862 W-5)',
+    async (_label, endpoint) => {
+      const { service, deviceModel } = build();
+
+      await expect(
+        service.registerDevice(MEMBER_A, {
+          transport: 'web',
+          platform: 'web',
+          subscription: { ...WEB_SUBSCRIPTION, endpoint },
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(deviceModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(deviceModel.rows.size).toBe(0);
+    },
+  );
+
+  it('given an expo token > then the web host rule does not apply (#5862 W-5)', async () => {
+    const { service, deviceModel } = build();
+
+    await service.registerDevice(MEMBER_A, {
+      transport: 'expo',
+      platform: 'android',
+      token: EXPO_TOKEN,
+    });
+
+    expect(deviceModel.rows.get(EXPO_TOKEN)).toBeDefined();
+  });
+
   it('given no requested locale > then it falls back to User.locale, then to the default', async () => {
     const stored = build('th');
     await stored.service.registerDevice(MEMBER_A, {

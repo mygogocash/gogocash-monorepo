@@ -4,7 +4,7 @@
  * from the NextAuth JWT cookie and never trusts a client Authorization header.
  */
 
-import { REQUEST_ID_HEADER, normalizeRequestId } from "@gogocash/contracts";
+import { REQUEST_ID_HEADER } from "@gogocash/contracts";
 
 import { normalizeAdminApiUrl } from "@/lib/adminApiMode";
 import {
@@ -126,10 +126,10 @@ export function buildUpstreamUrl(
  * Strip hop-by-hop, edge-owned (cf-*), cookie, client Authorization, and
  * admin-forwarder headers. Only this server may set the forwarder pair.
  *
- * The correlation id (#5710 E2) goes up only as a UUID, lowercase; anything
- * else is dropped, and `proxyToBackend` makes one instead. The API's
- * `x-request-id` comes back on the response with the other upstream headers
- * (`privateBackendResponseHeaders`), so the id passes through both ways.
+ * The browser's correlation id (#5710 E2) is dropped too: `proxyToBackend`
+ * always makes its own (#5862 A-1), so no caller can choose, collide with or
+ * plant the Ref an admin reports. The API's `x-request-id` comes back on the
+ * response with the other upstream headers (`privateBackendResponseHeaders`).
  */
 export function filterOutgoingRequestHeaders(incoming: Headers): Headers {
   const outgoing = new Headers();
@@ -141,11 +141,7 @@ export function filterOutgoingRequestHeaders(incoming: Headers): Headers {
     if (lower === "cookie") return;
     if (lower === ADMIN_FORWARDER_HEADER) return;
     if (lower === ADMIN_CLIENT_IP_HEADER) return;
-    if (lower === REQUEST_ID_HEADER) {
-      const id = normalizeRequestId(value);
-      if (id) outgoing.set(REQUEST_ID_HEADER, id);
-      return;
-    }
+    if (lower === REQUEST_ID_HEADER) return;
     outgoing.set(key, value);
   });
   return outgoing;
@@ -392,12 +388,14 @@ function upstreamUnreachableResponse(requestId: string): Response {
 /**
  * Forward one browser request to the API.
  *
- * Every request that goes up carries a correlation id (#5710 E2): the
- * browser's own when it sent a UUID, else a new one made here. An answer the
- * API never wrote (an edge 502 or 504) gets that id too, and so does the
- * BFF's own 502 when the fetch fails, so each failure past this point has a
- * Ref. The BFF's refusals before this point (no session, cross-site, too
- * large, no upstream) never reach the API and carry none.
+ * Every request that goes up carries a correlation id (#5710 E2), always a
+ * new one made here, never the browser's (#5862 A-1). The API reuses it
+ * only because the forwarder credential rides with it, so the BFF's log line
+ * and the API's share it. An answer the API never wrote (an edge 502 or 504)
+ * gets that id too, and so does the BFF's own 502 when the fetch fails, so
+ * each failure past this point has a Ref. The BFF's refusals before this
+ * point (no session, cross-site, too large, no upstream) never reach the API
+ * and carry none.
  */
 export async function proxyToBackend(
   args: ProxyToBackendArgs,
@@ -410,7 +408,7 @@ export async function proxyToBackend(
   args.signal?.throwIfAborted();
 
   const headers = filterOutgoingRequestHeaders(args.requestHeaders);
-  const requestId = headers.get(REQUEST_ID_HEADER) ?? crypto.randomUUID();
+  const requestId = crypto.randomUUID();
   headers.set(REQUEST_ID_HEADER, requestId);
   // FE-1: per-client rate-limit buckets upstream instead of one shared bucket
   // for every admin (forgot/reset-password and accept-invite included).

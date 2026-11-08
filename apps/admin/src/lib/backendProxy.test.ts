@@ -220,16 +220,18 @@ describe("filterOutgoingRequestHeaders", () => {
     expect(outgoing.get(ADMIN_AGENT_HEADER)).toBe("webmcp");
   });
 
-  it("given a UUID x-request-id > then forwards it to the API, lowercase (#5710 E2)", () => {
+  // #5862 A-1: the browser never chooses the id the API logs; the proxy mints
+  // its own in proxyToBackend.
+  it("given a UUID x-request-id > then never forwards it, so the browser cannot choose the API's id (#5862 A-1)", () => {
     const incoming = new Headers({
       "X-Request-Id": "3F2B8C1E-9D4A-4E6B-8A7C-1D2E3F4A5B6C",
+      Accept: "application/json",
     });
 
     const outgoing = filterOutgoingRequestHeaders(incoming);
 
-    expect(outgoing.get(REQUEST_ID_HEADER)).toBe(
-      "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c",
-    );
+    expect(outgoing.get(REQUEST_ID_HEADER)).toBeNull();
+    expect(outgoing.get("Accept")).toBe("application/json");
   });
 
   it.each([
@@ -969,9 +971,9 @@ describe("BFF response privacy", () => {
   );
 
   it.each([200, 403, 500, 502])(
-    "passes x-request-id both ways at status %i: the browser's id goes up, the API's comes back (#5710 E2)",
+    "at status %i: an id the proxy made goes up, never the browser's, and the API's comes back (#5862 A-1)",
     async (status) => {
-      const sent = "0a1b2c3d-4e5f-4a6b-9c8d-7e6f5a4b3c2d";
+      const browserId = "0a1b2c3d-4e5f-4a6b-9c8d-7e6f5a4b3c2d";
       const answered = "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c";
       const fetchImpl = vi.fn().mockResolvedValue(
         new Response(JSON.stringify({ message: "synthetic" }), {
@@ -985,12 +987,14 @@ describe("BFF response privacy", () => {
 
       const response = await proxyToBackend({
         ...proxyArgs,
-        requestHeaders: new Headers({ "X-Request-Id": sent }),
+        requestHeaders: new Headers({ "X-Request-Id": browserId }),
         fetchImpl,
       });
 
       const upstreamHeaders = fetchImpl.mock.calls[0][1].headers as Headers;
-      expect(upstreamHeaders.get(REQUEST_ID_HEADER)).toBe(sent);
+      const sent = upstreamHeaders.get(REQUEST_ID_HEADER);
+      expect(sent).toMatch(UUID);
+      expect(sent).not.toBe(browserId);
       expect(response.status).toBe(status);
       expect(response.headers.get(REQUEST_ID_HEADER)).toBe(answered);
     },
@@ -1028,7 +1032,7 @@ describe("BFF response privacy", () => {
     expect(first).not.toBe(second);
   });
 
-  it("keeps the browser's id on an answer the API never wrote", async () => {
+  it("puts the id it made, never the browser's, on an answer the API never wrote (#5862 A-1)", async () => {
     const browserId = "0a1b2c3d-4e5f-4a6b-9c8d-7e6f5a4b3c2d";
     const fetchImpl = vi
       .fn()
@@ -1040,7 +1044,32 @@ describe("BFF response privacy", () => {
       fetchImpl,
     });
 
-    expect(response.headers.get(REQUEST_ID_HEADER)).toBe(browserId);
+    const sent = (fetchImpl.mock.calls[0][1].headers as Headers).get(
+      REQUEST_ID_HEADER,
+    );
+    expect(sent).toMatch(UUID);
+    expect(sent).not.toBe(browserId);
+    expect(response.headers.get(REQUEST_ID_HEADER)).toBe(sent);
+  });
+
+  it("a fetch that fails > the BFF's own 502 and log line carry the id it made, never the browser's (#5862 A-1)", async () => {
+    const browserId = "0a1b2c3d-4e5f-4a6b-9c8d-7e6f5a4b3c2d";
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchImpl = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
+
+    const response = await proxyToBackend({
+      ...proxyArgs,
+      requestHeaders: new Headers({ "X-Request-Id": browserId }),
+      fetchImpl,
+    });
+
+    const sent = (fetchImpl.mock.calls[0][1].headers as Headers).get(
+      REQUEST_ID_HEADER,
+    );
+    expect(sent).not.toBe(browserId);
+    expect(response.headers.get(REQUEST_ID_HEADER)).toBe(sent);
+    expect(String(errorLog.mock.calls[0][0])).not.toContain(browserId);
+    errorLog.mockRestore();
   });
 
   it("a fetch to the API that fails > a private 502 with the id it sent, the id on the BFF's log line, and no words the kit would take for the server's", async () => {

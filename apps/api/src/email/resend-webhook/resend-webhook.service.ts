@@ -34,6 +34,21 @@ const NOT_READY = 'Email delivery events are temporarily unavailable.';
 const BAD_SIGNATURE = 'Invalid email delivery event signature.';
 const UNREADABLE = 'Unreadable email delivery event.';
 
+/**
+ * #5862 W-3: how long a bounce or complaint that matches no ledger row is
+ * sent back for another try (503) instead of being recorded as unmatched.
+ * Svix retries a non-2xx answer after about 5 seconds and 5 minutes, so a row
+ * written just after the send is found on a retry; an event older than this
+ * is recorded as unmatched, as before.
+ */
+export const EARLY_UNMATCHED_RETRY_MS = 10 * 60_000;
+
+/** The two events that can mark an address undeliverable. */
+const MARKING_EVENT_TYPES: ReadonlySet<string> = new Set([
+  'email.bounced',
+  'email.complained',
+]);
+
 type LedgerOutcome = 'notification' | 'ops_alert' | 'unmatched';
 
 export type ResendWebhookResult =
@@ -83,7 +98,10 @@ function errorCode(error: unknown): string {
  *    writes nothing.
  * 7. The outcome is written to the member ledger, else the ops-alert ledger,
  *    else nowhere; then the event is recorded once. A message id on neither
- *    ledger is "unmatched": ignored, and counted as its recorded row.
+ *    ledger is "unmatched": ignored, and counted as its recorded row. #5862
+ *    W-3: a bounce or complaint that is unmatched while under ten minutes old
+ *    is not recorded and answers 503, so Resend sends it again once its send's
+ *    row exists (`arrivedBeforeItsSend`).
  *
  * 8. #5724 slice 3.2: a hard bounce or a complaint on a member email marks
  *    that member's address undeliverable, before the event is recorded, when
@@ -163,7 +181,8 @@ export class ResendWebhookService {
     }
 
     // The same clock the signature window was checked against.
-    const parsed = parseResendWebhook(payload, new Date(Date.now()));
+    const receivedAt = new Date(Date.now());
+    const parsed = parseResendWebhook(payload, receivedAt);
     if (parsed.kind === 'unreadable') {
       throw new BadRequestException(UNREADABLE);
     }
@@ -183,6 +202,13 @@ export class ResendWebhookService {
 
     const event = parsed.event;
     const outcome = await this.applyToLedgers(event);
+    if (outcome === 'unmatched' && arrivedBeforeItsSend(event, receivedAt)) {
+      // #5862 W-3: nothing recorded, so Svix's retry is not a duplicate.
+      this.logger.warn(
+        `resend_webhook_early_unmatched type=${event.type} tag_event=${event.tagEvent ?? 'none'} tag_category=${event.tagCategory ?? 'none'}`,
+      );
+      throw new ServiceUnavailableException(NOT_READY);
+    }
     try {
       await this.inbox.create({
         webhook_id: webhookId,
@@ -295,6 +321,23 @@ export class ResendWebhookService {
       throw new ServiceUnavailableException(NOT_READY);
     }
   }
+}
+
+/**
+ * #5862 W-3: a bounce or complaint with a message id that matched no ledger
+ * row and happened less than `EARLY_UNMATCHED_RETRY_MS` ago, by its own time:
+ * its send's row may not be written yet. An event with no message id can
+ * never match, and one whose time did not parse or lies further in the future
+ * than the window cannot be dated, so those are recorded as unmatched.
+ */
+function arrivedBeforeItsSend(
+  event: ResendDeliveryEvent,
+  receivedAt: Date,
+): boolean {
+  if (!MARKING_EVENT_TYPES.has(event.type) || !event.emailId) return false;
+  if (!event.occurredAtFromEvent) return false;
+  const age = receivedAt.getTime() - event.occurredAt.getTime();
+  return age < EARLY_UNMATCHED_RETRY_MS && age > -EARLY_UNMATCHED_RETRY_MS;
 }
 
 /**

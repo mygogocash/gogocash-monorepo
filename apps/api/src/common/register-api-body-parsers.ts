@@ -7,6 +7,7 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   json,
+  raw,
   type NextFunction,
   type Request,
   type RequestHandler,
@@ -236,10 +237,73 @@ function parseInSlot(
 }
 
 /**
+ * #5862 W-4: the most `POST /webhooks/resend` reads. A Resend delivery event
+ * (ids, a time, two tags, the recipients, a bounce reason) is a few KB; 64 KiB
+ * leaves wide room and caps the HMAC the signature check runs per request at
+ * a quarter of the 256 KB every other JSON route allows.
+ */
+export const RESEND_WEBHOOK_BODY_LIMIT_BYTES = 64 * 1024;
+
+/**
+ * Every spelling Express routes to the Resend webhook: its router ignores case
+ * and a trailing slash, so the cap must too, or `/Webhooks/Resend/` would be
+ * read at the 256 KB limit.
+ */
+const RESEND_WEBHOOK_PATH = /^\/webhooks\/resend\/?$/i;
+
+export function resendWebhookBodyLimitApplies(
+  req: Pick<Request, 'method' | 'path'>,
+): boolean {
+  return req.method === 'POST' && RESEND_WEBHOOK_PATH.test(req.path);
+}
+
+/**
+ * The same callback Nest's `rawBody: true` gives its own parsers: the exact
+ * bytes on `req.rawBody`, which the Standard Webhooks signature is checked
+ * over.
+ */
+function keepRawBody(req: Request, _res: Response, buffer: Buffer): void {
+  if (Buffer.isBuffer(buffer)) {
+    (req as Request & { rawBody?: Buffer }).rawBody = buffer;
+  }
+}
+
+/**
+ * #5862 W-4: reads the Resend webhook's body as raw bytes, at most
+ * `RESEND_WEBHOOK_BODY_LIMIT_BYTES` and of any content type, before the
+ * 256 KB parsers below, which then skip it. A larger body is refused with 413
+ * before the signature check runs (Svix sends a refused event again). The
+ * route reads only `req.rawBody`; `resend.webhooks.verify` parses the JSON
+ * itself once the signature matches, so nothing parses it before then.
+ */
+export function resendWebhookBodyParser(
+  parse: RequestHandler = raw({
+    type: () => true,
+    limit: RESEND_WEBHOOK_BODY_LIMIT_BYTES,
+    inflate: false,
+    verify: keepRawBody,
+  }),
+): RequestHandler {
+  return function resendWebhookBodyParser(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): void {
+    if (!resendWebhookBodyLimitApplies(req)) {
+      next();
+      return;
+    }
+    parse(req, res, next);
+  };
+}
+
+/**
  * Register through Nest so its rawBody option supplies the verify callback.
  * Calling express.json() directly before app.init() consumes the stream first.
- * The member-merge parser is the one exception, on purpose: it reads only its
- * own route, which verifies no signature, so that route has no rawBody.
+ * The member-merge parser is one exception, on purpose: it reads only its
+ * own route, which verifies no signature, so that route has no rawBody. The
+ * Resend webhook's parser is the other: it reads only its own route and sets
+ * rawBody itself, with the callback Nest would supply (`keepRawBody`).
  */
 export function registerApiBodyParsers(
   app: BodyParserRegistrar,
@@ -248,6 +312,8 @@ export function registerApiBodyParsers(
   // #5129: before the global parser, so the merge write is read once at its
   // own limit. Every other request passes straight through.
   app.use(memberMergeJsonParser(memberMergeSlots));
+  // #5862 W-4: the Resend webhook's body, capped at 64 KiB, with its raw bytes.
+  app.use(resendWebhookBodyParser());
   // inflate: false refuses Content-Encoding gzip/deflate bodies with 415. No
   // client or provider compresses request bodies, and body-parser's inflate
   // path is where CVE-2026-111181 (crash on a malformed stream) lives. Clients

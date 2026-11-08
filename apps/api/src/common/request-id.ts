@@ -3,15 +3,21 @@ import { randomUUID } from 'node:crypto';
 import { REQUEST_ID_HEADER, normalizeRequestId } from '@gogocash/contracts';
 import type { NextFunction, Request, Response } from 'express';
 
+import { presentsAdminForwarderSecret } from '../auth/admin-forwarder.guard';
+
 /**
  * The correlation id (#5710 E2): every API answer carries `x-request-id`,
  * and the log lines for that request carry the same id, so a problem an
  * admin reports ("Ref: <id>") can be matched to the server's log.
  *
- * - A UUID the caller sent is reused (the admin proxy passes one through);
- *   anything else is dropped and a new random UUID is made
- *   (`normalizeRequestId` in `@gogocash/contracts`). So the id never carries
- *   a line break, markup or free text into a log line, and is never a name,
+ * - A UUID is reused only from the admin proxy, proven by the forwarder
+ *   credential it sends on every call (`x-admin-forwarder`,
+ *   `presentsAdminForwarderSecret`); the proxy mints that id itself, so its
+ *   own log line and ours share it (#5862 A-1). From anyone else, and for
+ *   anything that is not a UUID (`normalizeRequestId` in
+ *   `@gogocash/contracts`), a new random UUID is made. So a caller cannot
+ *   collide with or plant a Ref someone reported, the id never carries a
+ *   line break, markup or free text into a log line, and it is never a name,
  *   an email address or a phone number.
  * - `SanitisedExceptionFilter` writes it on its error and warn lines
  *   (`request_id=<id>`), and the PostHog log export adds it as the
@@ -43,8 +49,12 @@ export function currentRequestId(): string | undefined {
   return requestContext.getStore();
 }
 
-/** Reuse a UUID the caller sent once (a header sent twice is a list), else a new one. */
+/**
+ * Reuse a UUID the admin proxy sent once (a header sent twice is a list),
+ * else a new one. Anyone without the forwarder credential gets a new one.
+ */
 function idFor(req: Request): string {
+  if (!presentsAdminForwarderSecret(req.headers)) return randomUUID();
   const sent = req.headers[REQUEST_ID_HEADER];
   return (
     normalizeRequestId(typeof sent === 'string' ? sent : undefined) ??
