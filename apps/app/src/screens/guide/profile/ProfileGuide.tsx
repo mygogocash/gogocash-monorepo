@@ -1,7 +1,8 @@
 import { useRouter } from "expo-router";
-import { Image, ScrollView, View } from "react-native";
+import { Image, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { SideScrollRow } from "@mobile/components/SideScrollRow";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { countReferralInvites } from "@mobile/api/referralMapper";
 import { referralCashBonusPercent, useReferralProgramme } from "@mobile/api/referralProgramme";
@@ -221,7 +222,7 @@ function RecommendedShops() {
         </GText>
         <ChevronRight color={g.ink2} size={20} />
       </MotionPressable>
-      <ScrollView contentContainerStyle={{ gap: 8, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
+      <SideScrollRow gap={8} testID="guide-profile-recommended">
         {shops.map((shop) => (
           <MotionPressable
             hoverLift={false}
@@ -236,7 +237,7 @@ function RecommendedShops() {
             </GText>
           </MotionPressable>
         ))}
-      </ScrollView>
+      </SideScrollRow>
     </View>
   );
 }

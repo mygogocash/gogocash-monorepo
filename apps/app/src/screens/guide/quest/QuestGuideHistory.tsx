@@ -1,8 +1,9 @@
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { SideScrollRow } from "@mobile/components/SideScrollRow";
 import { getMobileEnv } from "@mobile/config/env";
 import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
@@ -40,7 +41,7 @@ function monthChip(path: string | undefined, loc: WalletGuideLocale): string {
 function PeriodChips({ chips, onPick, picked }: { chips: ReadonlyArray<{ id: string; label: string }>; onPick: (id: string) => void; picked: string }) {
   const g = useGuide();
   return (
-    <ScrollView contentContainerStyle={{ gap: 8, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
+    <SideScrollRow gap={8}>
       {chips.map((chip) => {
         const on = chip.id === picked;
         return (
@@ -61,7 +62,7 @@ function PeriodChips({ chips, onPick, picked }: { chips: ReadonlyArray<{ id: str
           </MotionPressable>
         );
       })}
-    </ScrollView>
+    </SideScrollRow>
   );
 }
 
