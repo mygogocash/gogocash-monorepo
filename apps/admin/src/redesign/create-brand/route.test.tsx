@@ -139,7 +139,9 @@ describe("the admin layout: Create brand's carried toast", () => {
     "given %j > then nothing is added",
     (mix) => {
       vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
-      const tree = AdminLayout(layoutProps) as ReactElement;
+      const tree = AdminLayout(layoutProps) as ReactElement<{
+        children?: ReactNode;
+      }>;
       // Suspense + classic/frame only — the create-brand toast branch is null.
       expect(Children.toArray(tree.props.children)).toHaveLength(2);
     },
@@ -149,7 +151,9 @@ describe("the admin layout: Create brand's carried toast", () => {
     "given %j > then the layout mounts the carried toast slot",
     (mix) => {
       vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
-      const tree = AdminLayout(layoutProps) as ReactElement;
+      const tree = AdminLayout(layoutProps) as ReactElement<{
+        children?: ReactNode;
+      }>;
       expect(Children.toArray(tree.props.children)).toHaveLength(3);
     },
   );
