@@ -889,6 +889,28 @@ describe("ToastStack: Close message is 36px (#5710 round 2)", () => {
   });
 });
 
+describe("ToastStack: a tall stack scrolls (#5710 E3 review round 1, L6)", () => {
+  it("is never taller than the room above the dock, and scrolls inside, so Close and Copy for AI stay reachable on a landscape phone", () => {
+    render(
+      <ToastStack
+        toasts={[
+          { id: "a", tone: "error", subject: "Offer sync", error: SERVER_500 },
+          { id: "b", tone: "error", subject: "Brand save", error: SERVER_500 },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    const stack = alerts().parentElement as HTMLElement;
+    expect(stack).toHaveClass("fixed", "overflow-y-auto", "overscroll-contain");
+    // The room above the dock on a phone; the insets bound it on a desktop.
+    expect(stack).toHaveClass(
+      "max-h-[calc(100dvh-var(--admin-dock-height,0px)-2rem)]",
+    );
+    // The box still lets the pointer through to the page around the toasts.
+    expect(stack).toHaveClass("pointer-events-none");
+  });
+});
+
 describe("ToastStack: at most 3", () => {
   const info = (id: string): StackToast => ({ id, tone: "info", title: id });
   const err = (id: string): StackToast => ({
@@ -990,15 +1012,22 @@ describe("ToastStack: where and how it is drawn", () => {
   it("above the phone dock on a phone, top right under the top bar on a desktop", () => {
     render(<ToastStack toasts={[]} onDismiss={() => {}} />);
     const stack = alerts().parentElement!;
+    // The toasts sit in the box's padding, which leaves their shadow room
+    // when the box scrolls (#5710 E3 review round 1, L6): 16px from the
+    // sides, and 80px from the top and 24px from the right on a desktop.
     for (const token of [
       "fixed",
-      "inset-x-4",
+      "inset-x-0",
+      "px-4",
       // The dock's height, which the frame publishes on the window's root
-      // below 768px (0 elsewhere, #5707), then a 1rem gap.
-      "bottom-[calc(var(--admin-dock-height,0px)+1rem)]",
-      "lg:top-20",
-      "lg:right-6",
-      "lg:w-[420px]",
+      // below 768px (0 elsewhere, #5707), then the 1rem padding.
+      "bottom-[var(--admin-dock-height,0px)]",
+      "pb-4",
+      "lg:top-18",
+      "pt-2",
+      "lg:right-2",
+      // 420px of toast plus 16px of padding on each side.
+      "lg:w-[452px]",
     ]) {
       expect(stack.className.split(/\s+/)).toContain(token);
     }
@@ -1006,7 +1035,7 @@ describe("ToastStack: where and how it is drawn", () => {
     // on a desktop the dock is 0, and the toasts stack from the top.
     expect(
       stack.className.split(/\s+/).filter((token) => /bottom-/.test(token)),
-    ).toEqual(["bottom-[calc(var(--admin-dock-height,0px)+1rem)]"]);
+    ).toEqual(["bottom-[var(--admin-dock-height,0px)]"]);
   });
 
   it("no motion at all, so reduced motion has nothing to stop", () => {

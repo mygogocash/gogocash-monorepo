@@ -1,17 +1,23 @@
 "use client";
-import Input from "@/components/form/input/InputField";
-import Label from "@/components/form/Label";
-import { EyeCloseIcon, EyeIcon } from "@/icons";
-import Link from "next/link";
 import React, { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { apiClient } from "@/lib/api";
 import { devError } from "@/lib/devConsole";
 import { linkEmail } from "@/lib/linkEmail";
-import { AuthShell } from "@/components/auth/ForgotPasswordForm";
+import AuthAlert from "@/redesign/auth/AuthAlert";
+import AuthPasswordField from "@/redesign/auth/AuthPasswordField";
+import AuthShell from "@/redesign/auth/AuthShell";
+import Button, { ButtonLink } from "@/redesign/ui/Button";
 
 const MIN_PASSWORD = 8;
 
+/**
+ * The classic Reset password page, which production serves while the `auth`
+ * piece is off. It draws the redesigned auth pages' parts (shell, password
+ * fields with their own show and hide button, kit buttons, the alert line),
+ * so it sits on the ggc page the shared auth layout paints in both themes
+ * (#5807 review round 1, F2).
+ */
 export default function ResetPasswordForm() {
   const params = useSearchParams();
   const token = params.get("token") ?? "";
@@ -19,7 +25,6 @@ export default function ResetPasswordForm() {
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [show, setShow] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
@@ -55,16 +60,15 @@ export default function ResetPasswordForm() {
         title="Reset password"
         subtitle="This link is missing its token."
       >
-        <div className="text-left">
-          <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-sm text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
-            Invalid reset link. Please request a new one.
-          </div>
-          <Link
+        <div className="flex flex-col gap-4 text-left">
+          <AuthAlert>Invalid reset link. Please request a new one.</AuthAlert>
+          <ButtonLink
             href="/forgot-password"
-            className="text-brand-500 hover:text-brand-600 dark:text-brand-400 text-sm"
+            variant="text"
+            className="self-start"
           >
             Request a new reset link
-          </Link>
+          </ButtonLink>
         </div>
       </AuthShell>
     );
@@ -76,12 +80,9 @@ export default function ResetPasswordForm() {
         title="Password updated"
         subtitle="You can now sign in with your new password."
       >
-        <Link
-          href="/signin"
-          className="inline-block w-full rounded-lg bg-blue-600 px-4 py-3 text-center text-sm font-medium text-white hover:bg-blue-700"
-        >
+        <ButtonLink href="/signin" variant="primary" className="w-full">
           Go to sign in
-        </Link>
+        </ButtonLink>
       </AuthShell>
     );
   }
@@ -91,76 +92,31 @@ export default function ResetPasswordForm() {
       title="Reset password"
       subtitle={`Set a new password for ${email}.`}
     >
-      <form onSubmit={handleSubmit} className="text-left">
-        {error && (
-          <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-sm text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
-            {error}
-          </div>
-        )}
-        <div className="space-y-6">
-          <PasswordField
-            label="New password"
-            value={password}
-            onChange={setPassword}
-            show={show}
-            setShow={setShow}
-          />
-          <PasswordField
-            label="Confirm password"
-            value={confirm}
-            onChange={setConfirm}
-            show={show}
-            setShow={setShow}
-          />
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full rounded-lg bg-blue-600 px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {isLoading ? "Updating..." : "Update password"}
-          </button>
-        </div>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-6 text-left">
+        {error ? <AuthAlert>{error}</AuthAlert> : null}
+        <AuthPasswordField
+          label="New password"
+          placeholder="••••••••"
+          value={password}
+          autoComplete="new-password"
+          onChange={setPassword}
+        />
+        <AuthPasswordField
+          label="Confirm password"
+          placeholder="••••••••"
+          value={confirm}
+          autoComplete="new-password"
+          onChange={setConfirm}
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          className="w-full"
+          disabled={isLoading}
+        >
+          {isLoading ? "Updating..." : "Update password"}
+        </Button>
       </form>
     </AuthShell>
-  );
-}
-
-export function PasswordField({
-  label,
-  value,
-  onChange,
-  show,
-  setShow,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  show: boolean;
-  setShow: (v: boolean) => void;
-}) {
-  return (
-    <div>
-      <Label>
-        {label} <span className="text-error-500">*</span>
-      </Label>
-      <div className="relative">
-        <Input
-          type={show ? "text" : "password"}
-          placeholder="••••••••"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-        <span
-          onClick={() => setShow(!show)}
-          className="absolute top-1/2 right-4 z-30 -translate-y-1/2 cursor-pointer"
-        >
-          {show ? (
-            <EyeIcon className="fill-gray-500 dark:fill-gray-400" />
-          ) : (
-            <EyeCloseIcon className="fill-gray-500 dark:fill-gray-400" />
-          )}
-        </span>
-      </div>
-    </div>
   );
 }

@@ -34,6 +34,13 @@ const answer = (
   headers: Record<string, string> = {},
 ) => ({ status, data, headers });
 
+/** The buttons the case offers: "Report this problem" is on every line (#5710 E3). */
+const caseButtons = () =>
+  screen
+    .getAllByRole("button")
+    .map((b) => b.textContent)
+    .filter((name) => name !== "Report this problem");
+
 const holders: HTMLElement[] = [];
 
 /** Focus stays on a control elsewhere on the page, so a wait line takes none. */
@@ -113,7 +120,7 @@ describe("ErrorLine: one line per case", () => {
     );
     expect(alert).toHaveTextContent("HTTP 500");
     expect(alert).not.toHaveTextContent(/nothing was saved/i);
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    const buttons = caseButtons();
     expect(buttons).toEqual(["Check if it was saved", "Try again"]);
     fireEvent.click(
       screen.getByRole("button", { name: "Check if it was saved" }),
@@ -147,7 +154,7 @@ describe("ErrorLine: one line per case", () => {
       expect(screen.getByRole("alert")).not.toHaveTextContent(
         "Someone changed it",
       );
-      const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+      const buttons = caseButtons();
       expect(buttons).toEqual(["Check if it was saved", "Try again"]);
     },
   );
@@ -170,7 +177,7 @@ describe("ErrorLine: one line per case", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       `It was already saved.${words}HTTP 409 · REQUEST_ALREADY_SAVED`,
     );
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    const buttons = caseButtons();
     expect(buttons).toEqual(["Check if it was saved"]);
     fireEvent.click(
       screen.getByRole("button", { name: "Check if it was saved" }),
@@ -192,7 +199,7 @@ describe("ErrorLine: one line per case", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Could not load yet. The server is still working on it.",
     );
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    const buttons = caseButtons();
     expect(buttons).toEqual(["Try again"]);
   });
 
@@ -219,7 +226,7 @@ describe("ErrorLine: one line per case", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent(
       /nothing was saved/i,
     );
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    const buttons = caseButtons();
     expect(buttons).toEqual(["Check if it was saved", "Try again"]);
     settleRequestKey(scope);
   });
@@ -242,7 +249,7 @@ describe("ErrorLine: one line per case", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent(
       "Someone changed it",
     );
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    const buttons = caseButtons();
     expect(buttons).toEqual(["Check if it was saved", "Try again"]);
   });
 
@@ -259,7 +266,10 @@ describe("ErrorLine: one line per case", () => {
     expect(line).toHaveClass("text-ggc-ink-muted");
     expect(line).not.toHaveClass("text-ggc-danger");
     expect(screen.getByText("HTTP 403")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
+    // Only the report: nothing that acts on the refusal.
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Report this problem",
+    ]);
     expect(screen.queryByRole("link")).toBeNull();
   });
 
@@ -315,7 +325,7 @@ describe("ErrorLine: one line per case", () => {
       "No answer came back. It may have been saved.",
     );
     expect(alert).toHaveTextContent("No answer · empty reply");
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    const buttons = caseButtons();
     expect(buttons).toEqual(["Check if it was saved", "Try again"]);
     fireEvent.click(
       screen.getByRole("button", { name: "Check if it was saved" }),
@@ -1071,7 +1081,7 @@ describe("ErrorLine: Ref, the correlation id under the support code (#5710 E2)",
     expect(screen.getByText(`Ref: ${ID}`)).not.toHaveAttribute("aria-hidden");
   });
 
-  it("a refusal > Ref under the code, and the copy button is its only button: still no Try again", () => {
+  it("a refusal > Ref under the code, then Report this problem (#5710 E3): the copy button is its only other button, still no Try again", () => {
     render(
       <ErrorLine
         error={answer(403, envelope(403, "Only Super Admins can pay out."), {
@@ -1082,9 +1092,10 @@ describe("ErrorLine: Ref, the correlation id under the support code (#5710 E2)",
     );
     refRow("HTTP 403");
     const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(1);
+    expect(buttons).toHaveLength(2);
     expect(buttons[0]).toHaveAccessibleName("Copy reference");
     expect(buttons[0]).toHaveAccessibleDescription(`Ref: ${ID}`);
+    expect(buttons[1]).toHaveTextContent("Report this problem");
   });
 
   it("a wait (429) > Ref under the code inside the wait line", () => {

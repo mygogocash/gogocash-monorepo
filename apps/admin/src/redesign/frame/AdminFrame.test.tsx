@@ -62,9 +62,20 @@ vi.mock("@/lib/adminResponsive", () => ({
   publishAdminSidebarRight: vi.fn(),
 }));
 
+// The frame's day and night switch reads the theme; these tests do not mount a provider.
+vi.mock("@/context/ThemeContext", () => ({
+  useTheme: () => ({
+    theme: "light",
+    hasExplicitPreference: false,
+    toggleTheme: () => {},
+  }),
+}));
+
 import { useIsFrameDrawn } from "@/components/theme/frameDrawn";
 
 import ConfirmDialog from "../ui/ConfirmDialog";
+import UnsavedBar from "../ui/UnsavedBar";
+import CreateBar from "../create-brand/CreateBar";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import AdminFrame from "./AdminFrame";
 import { useFramePageCrumbs, useFramePagePlace } from "./pageCrumbs";
@@ -79,8 +90,9 @@ function renderFrame() {
 
 /** The desktop nav pane (the drawer holds a second copy when it is open). */
 function pane() {
-  const rail = screen.getAllByRole("button", { name: "Money" })[0];
-  const node = rail.closest("div.flex.h-full");
+  // The pane holds the rail's landmark and the section menu beside it. Found
+  // by the landmark, not by class: the rail's own column is `h-full` too.
+  const node = screen.getByTestId("frame-pane-rail").parentElement;
   if (!node) throw new Error("nav pane not found");
   return within(node as HTMLElement);
 }
@@ -334,7 +346,9 @@ describe("admin frame > the top search (#4354)", () => {
     try {
       renderFrame();
       const bar = within(screen.getByRole("banner"));
-      const box = bar.getByRole("searchbox", { name: "Search linked records" });
+      const box = bar.getByRole("searchbox", {
+        name: "Find by ID, email, phone or order number",
+      });
       expect(
         bar.getByRole("search", { name: "Find linked records" }),
       ).toBeTruthy();
@@ -1065,7 +1079,7 @@ describe("admin frame > the phone dock (#5707)", () => {
       const root = container.firstElementChild;
       const nav = screen.getByTestId("frame-dock");
       const box = screen.getByRole("searchbox", {
-        name: "Search linked records",
+        name: "Find by ID, email, phone or order number",
       });
 
       act(() => box.focus());
@@ -1091,7 +1105,7 @@ describe("admin frame > the phone dock (#5707)", () => {
     it("given a field focused with no keyboard (a desktop window under 768px) > then the dock stays", () => {
       renderFrame();
       const box = screen.getByRole("searchbox", {
-        name: "Search linked records",
+        name: "Find by ID, email, phone or order number",
       });
       act(() => box.focus());
       expect(screen.getByTestId("frame-dock").hidden).toBe(false);
@@ -1117,7 +1131,9 @@ describe("admin frame > the side rail from 768 to 1023px (#5707)", () => {
     );
     const sections = tabletRail()
       .getAllByRole("button")
-      .map((button) => button.getAttribute("aria-label"));
+      .map((button) => button.getAttribute("aria-label"))
+      // The day and night switch is the one rail button that is no section.
+      .filter((label) => !label?.startsWith("Switch to "));
     expect(sections).toHaveLength(11);
     const money = tabletRail().getByRole("button", { name: "Money" });
     expect(money.getAttribute("aria-current")).toBe("page");
@@ -1348,5 +1364,60 @@ describe("admin frame > keyboard and screen-reader paths (#5705 S6)", () => {
     await user.keyboard("{Escape}");
     expect(root.hasAttribute("inert")).toBe(false);
     expect(document.activeElement).toBe(brands);
+  });
+});
+
+describe("admin frame > the dock steps aside for a save bar (#5705 P1-6)", () => {
+  function Page({ changes }: { changes: number }) {
+    return (
+      <UnsavedBar
+        changes={changes}
+        saveWhat="stock"
+        onSave={() => {}}
+        onDiscard={() => {}}
+      />
+    );
+  }
+  const frameWith = (changes: number) => (
+    <AdminFrame>
+      <Page changes={changes} />
+    </AdminFrame>
+  );
+
+  it("given an UnsavedBar on the page > then the dock is hidden and the dock's space is 0, and both come back when the bar goes", () => {
+    const { rerender } = render(frameWith(0));
+    expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    expect(document.documentElement.className).toContain("calc(4rem");
+    rerender(frameWith(2));
+    expect(screen.getByTestId("frame-dock").hidden).toBe(true);
+    expect(document.documentElement.className).toContain(
+      "max-md:[--admin-dock-height:0px]",
+    );
+    expect(document.documentElement.className).not.toContain("calc(4rem");
+    rerender(frameWith(0));
+    expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    expect(document.documentElement.className).toContain("calc(4rem");
+  });
+
+  it("given Create brand's bar, which shows for the whole flow > then the dock stays and keeps its space (review r1 L4)", () => {
+    render(
+      <AdminFrame>
+        <CreateBar
+          title="Type the brand name to create"
+          line="Creates the brand."
+          action="Create brand"
+          disabled
+          busy={false}
+          onAction={() => {}}
+          onCancel={() => {}}
+        />
+      </AdminFrame>,
+    );
+    expect(screen.getByRole("region", { name: "Next step" })).toBeTruthy();
+    expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    expect(document.documentElement.className).toContain("calc(4rem");
+    expect(document.documentElement.className).not.toContain(
+      "max-md:[--admin-dock-height:0px]",
+    );
   });
 });

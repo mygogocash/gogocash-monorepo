@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -18,6 +19,8 @@ import { CopyButton } from "./IdCopy";
 import KeepFocus from "./KeepFocus";
 import Notice from "./Notice";
 import RefusalLine from "./RefusalLine";
+import ReportProblem from "./ReportProblem";
+import { ReportOutcomeSlot } from "./reportOutcomeSlot";
 import {
   describeError,
   type DescribeOptions,
@@ -428,10 +431,14 @@ function focusIsLost(within?: Element | null): boolean {
  * which reads it, or in its focus slot, where taking focus reads it.
  */
 function WaitLine({
+  error,
+  op,
   shown,
   actions,
   takesFocus,
 }: {
+  error: unknown;
+  op: DescribeOptions["op"];
   shown: ErrorCase;
   actions: ErrorActions;
   takesFocus: boolean;
@@ -449,6 +456,7 @@ function WaitLine({
       <Notice tone="rule">
         <span className="flex flex-col gap-0.5">
           <ErrorCaseView shown={shown} actions={actions} place="line" />
+          <ReportProblem error={error} shown={shown} op={op} />
         </span>
       </Notice>
     </div>
@@ -458,11 +466,13 @@ function WaitLine({
 /** A failure that needs a decision: an alert, or the grey refusal line for a 403. */
 function DecisionLine({
   error,
+  op,
   shown,
   actions,
   onFixField,
 }: {
   error: unknown;
+  op: DescribeOptions["op"];
   shown: ErrorCase;
   actions: ErrorActions;
   onFixField?: (field: string) => void;
@@ -495,6 +505,7 @@ function DecisionLine({
           {shown.code}
         </p>
         <RefLine shown={shown} place="line" live={false} />
+        <ReportProblem error={error} shown={shown} op={op} />
       </div>
     );
   }
@@ -513,6 +524,7 @@ function DecisionLine({
         <RefLine shown={shown} place="line" live={false} />
       </div>
       <CaseActions shown={shown} actions={actions} />
+      <ReportProblem error={error} shown={shown} op={op} />
     </div>
   );
 }
@@ -541,7 +553,9 @@ export type ErrorLineProps = ErrorActions & {
  * card's table (`errorCases.ts`): an alert in the danger colour for a failure
  * that needs a decision, the grey `RefusalLine` for a 403, and an amber
  * `Notice` in a status for a wait the kit ends itself. Each shows the support
- * code underneath and only the buttons its case allows.
+ * code underneath and only the buttons its case allows, then "Report this
+ * problem" (`ReportProblem`, #5710 E3), whose Copy for AI copies a redacted
+ * report of this error and sends nothing.
  *
  * Focus: a validation answer focuses the field it names (`onFixField`).
  * Anything else takes focus only when the pressed control is gone or turned
@@ -603,6 +617,8 @@ export default function ErrorLine({
   // the box that holds the line counts as lost too, which only the line's own
   // element (its status region) can tell.
   const regionRef = useRef<HTMLDivElement>(null);
+  const [outcomeSlot, setOutcomeSlot] = useState<HTMLElement | null>(null);
+  const outcomes = useMemo(() => ({ slot: outcomeSlot }), [outcomeSlot]);
   useLayoutEffect(() => {
     if (!waits || placed) return;
     const lost = focusIsLost(regionRef.current);
@@ -614,7 +630,14 @@ export default function ErrorLine({
 
   const waitLine =
     waits && placed && shown ? (
-      <WaitLine key={key} shown={shown} actions={actions} takesFocus={focus} />
+      <WaitLine
+        key={key}
+        error={current.error}
+        op={op}
+        shown={shown}
+        actions={actions}
+        takesFocus={focus}
+      />
     ) : null;
   // `contents`: the box adds no layout of its own, so the parts sit in the
   // page's own column (and its gap) as before.
@@ -628,12 +651,19 @@ export default function ErrorLine({
         role="status"
         className={waitLine && !focus ? undefined : "sr-only"}
       >
-        {focus ? null : waitLine}
+        <ReportOutcomeSlot.Provider value={outcomes}>
+          {focus ? null : waitLine}
+        </ReportOutcomeSlot.Provider>
       </div>
+      {/* Outside the status: where the wait line's "Report this problem" says its outcome. */}
+      {waitLine && !focus ? (
+        <div ref={setOutcomeSlot} className="sr-only" />
+      ) : null}
       {shown && !waits ? (
         <DecisionLine
           key={key}
           error={error}
+          op={op}
           shown={shown}
           actions={actions}
           onFixField={onFixField}

@@ -1,15 +1,21 @@
-# Agent lessons
+# Agent lessons (read-only archive)
+
+> **Do not add entries here.** Since card #5818 (7 Nov 2026) each new lesson is
+> its own file in [`docs/agents/lessons/<area>/`](lessons/README.md), named
+> `<YYYY-MM-DD>-<slug>.md`, so parallel PRs never conflict. The entries below
+> are kept as they were and stay valid; do not move or rewrite them.
 
 Short, reusable pitfalls for agents working this monorepo. **Read the area
-that matches your task before you edit.** When you learn something durable in a
-PR, append one entry here in the **same PR** (or write `none` in the PR
+that matches your task before you edit**, here and in the matching folder
+under `docs/agents/lessons/`. When you learn something durable in a PR, add
+one file in that folder in the **same PR** (or write `none` in the PR
 template).
 
 Do not copy skill or knowledge bodies — link them. Keep each entry to three
 bullets. Format is enforced by `npm run check:lessons` (warn-only; not a CI
 gate). See [agent-lessons](../../knowledge/practice/agent-lessons.md).
 
-Required shape under each `##` area:
+Shape of the entries in this archive under each `##` area:
 
 ```md
 ### YYYY-MM-DD — short title
@@ -23,6 +29,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 ---
 
 ## admin
+
+### 2026-11-07 — A member's name on member pages is in four places: mask each by its structure, never by its text
+- Lesson: On `/withdraw/[id]` (the hub and every `?section=` page) the member's name, or their user ID, is in four places: the hub header, the frame breadcrumb (`useFramePageCrumbs` in `MemberRoute.tsx`), and on a section page the back link to the hub and the member chip "<name> · <username>" beside the title (both `DrillHeader` in `MemberDrill.tsx`). A section page has no hub header. Mask each one by the element that draws it (a landmark, the `h1`'s sibling holding an `aria-hidden` avatar, the link's target), never by what its text or initials look like, and find a member page by `/withdraw/<id>` anywhere in the path or by those structures, so a base path or a moved route still masks. Pin each place with a browser test that uses the real markup, including a member with no username, a Thai name, a digit or `_` username and an emoji.
+- Why: Round 2 masked the breadcrumb and back link but left the chip to a rule that needed capital-letter initials. `memberInitials` returns "66" for a user ID, "น้" for a Thai LINE name, "9S", "_T" or "M0", so the chip stayed visible for exactly the members whose heading is not a Latin full name. The round 2 test for a member with no name left the chip out of its markup, so it could not see the gap (#5786 review rounds 2 and 3, M1).
+- Source: #5705 (S7, review rounds 2 and 3 M1 on #5786)
+
+### 2026-11-07 — An `h-11` button in a full-height flex column shrinks to its icon: give it `shrink-0`, pin the foot, scroll only the list, and keep the marked item in view
+- Lesson: In a column that is `h-dvh` tall (the frame's rail), give every fixed-size child `shrink-0`, keep the column `h-full`, and wrap only the long list in `min-h-0 overflow-y-auto` inside a `w-full` box (a scroll box shrunk to its 44px buttons clips their focus rings). The foot (Settings, the day and night switch, Collapse) then stays in view at any height. Never let the whole column grow and scroll: its foot falls below the fold. But a list that scrolls hides its own end, and macOS shows no scrollbar until you scroll, so also: fade each cut end (`from-ggc-page`), scroll the marked item (pressed or `aria-current`) into view on mount, on change and on resize (set the list's `scrollTop`, never `scrollIntoView`, which also scrolls the page), set `scroll-padding` to the fade's height so focus stops clear of it, and hide the scrollbar (`no-scrollbar`) so a 17px Windows bar does not narrow the list. Check 1366x657, 1280x720 and 800x600 in a real browser, and force `::-webkit-scrollbar{width:17px}` once; happy-dom does no layout, so pin the structure in a test and drive the scroll logic with mocked rects.
+- Why: A flex item's automatic minimum is its content (the 20px icon), not its `h-11`, so one more rail button made every rail button 40.9px at 720px and 35.5px at 650px (round 1 M3). The first fix scrolled the whole 761px column, which kept 44px but hid Collapse below about 720px and left 12px of the new switch showing at 1366x657 (round 2 M1). The second scrolled only the section list, which hid Quest and Store, the open page's own section, at 1366x657 and 800x600 with no cue at all, and a 17px scrollbar cut every ring by 3px (round 3 M1 and L1).
+- Source: #5787 (card #5705, review round 1 M3, round 2 M1 and round 3 M1)
+
+### 2026-11-07 — A retry's busy state counts a query held in error while it fetches, not only one back in pending
+- Lesson: A "being read again" flag for Try again is `(isPending && isFetched) || (isError && isFetching)`. TanStack v5 puts a query with no data back to `pending` on a refetch, but keeps one that still holds data from an earlier read in `error` while it fetches. During that read, hide the failure line (it comes back as a new `role="alert"` node when the read fails again, so it is announced) and keep the button busy (`aria-disabled`, a guarded handler). Test both cache states: render once with the read answering, unmount, make it fail, render again on the same client, then press Try again on a held read.
+- Why: The busy flag on #5798 used `isPending && isFetched` only. On the normal revisit path (`refetchOnMount: "always"`, a 30-minute cache) Try again looked idle for the whole retry, a second press sent a second request, and a retry that failed again kept the same alert node, so nothing was announced (review round 2, M1).
+- Source: #5798 (review round 2, M1)
 
 ### 2026-11-07 — A 5xx says "nothing was saved" only when its code says the server refused before writing
 - Lesson: Read a failed write with the error kit (`describeError` in `src/redesign/ui/errorCases.ts`). It says "Not done. Nothing was saved." only for a 5xx whose code is in `REFUSED_BEFORE_WRITE` (sent only before the first write: the admin proxy's `ADMIN_UPSTREAM_*`, Give rewards' `REWARD_BATCH_DISABLED`). Every other 5xx on a write, the API's own envelope included, may have saved: "It may have been saved.", check first, and keep the request key (`requestKey` / `settleRequestKey`). A 409 `IN_FLIGHT` (the same request still running) is read the same way, never as someone else's change.
@@ -301,10 +322,10 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
-### 2026-11-07 — One correlation id per request: reuse `x-request-id`, never log a caller's value raw
-- Lesson: The API already sets `x-request-id` on every response (`assignRequestId`, first middleware in main.ts). A log line that needs it reads `requestIdOf(req)` or `currentRequestId()` (`common/request-id.ts`); never add a second correlation middleware, and never log a caller-sent id without `normalizeRequestId` from `@gogocash/contracts` (UUID only). The context opened in that first middleware reaches the guards, the handler and the filter, a JSON body that arrives in parts included, so no second "re-enter after the body parser" middleware is needed (a mutant that removed one survived).
-- Why: A raw header value is free text a client controls: a line break or `level=error` in it forges log lines, and an email or phone number in it puts personal data in the logs. Two middlewares would also give one request two ids.
-- Source: #5710 (E2)
+### 2026-11-07 — A WebMCP read with no admin page shares one contract cut-down with the mock, and pins scope on the real service
+- Lesson: For an agent-only read built on an existing service answer, put the cut-down in a pure `@gogocash/contracts` function that both the API route and the admin mock call, and keep the tool's own redactor an allowlist at every level. In the HTTP spec, run the REAL service over model fakes (not a stubbed service) so a country admin's and a region lead's scope, and "403 before anything is read", are proven on the route.
+- Why: A stubbed service proves only that `access` was passed along; the scope clamp lives inside the service (`insightsCountrySet`), and a mutant that passes `HQ_ACCESS` survives a stub. A hand-copied mock shape drifts from the route the agent reads.
+- Source: #5708 (S18 slice 1, mutants M8 and M14)
 
 ### 2026-11-07 — An agent's call budget lives in the API's shared rate-limit store, before the route's own limit
 - Lesson: A budget for a browser agent (or any client that can open several tabs) belongs in the API's rate-limit layer, keyed on the admin and the route, in the same store `RateLimitGuard` uses (Mongo across replicas), and runs after the sign-in and role guards but before the route's `RateLimitGuard`. Pin it with concurrent requests from several "tabs" and with two app instances sharing one store.
@@ -452,6 +473,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4887
 
 ## app
+
+### 2026-11-07 — Deleting a pending entry that asks for a device check moves the check into `proofsBeforeProductionBuild`
+- Lesson: When an alignment change deletes an entry from `pendingBeforeProductionBuild` in `apps/app/expo-sdk-alignment.json` whose reason asks for a device check (as `react-native-screens` did: "device-check tabs and stacks"), add a `proofsBeforeProductionBuild` entry naming both platforms and a matching step under "Native build preconditions" in `docs/store-release-checklist.md` in the same change. The app suite pins the reviewed proof set and fails on a proof the checklist does not name.
+- Why: #5805 round 1 M-1: screens 4.28.0 -> 4.30.1 deleted its pending entry and the check lived only in the PR body, so once the Android-only smoke was recorded, the gate would have let the first iOS 1.0.13 store binary through with no device evidence for the navigation move, and OTA cannot fix native code.
+- Source: #5805 (card #5161, review round 1 M-1)
 
 ### 2026-11-06 — The iOS tracking status has three values in JS, not four
 - Lesson: Model the ATT answer as `granted`, `denied` or `undetermined`; expo-tracking-transparency reports iOS "restricted" as `denied`, so an analytics enum or a test that expects `restricted` describes a value the app never sees.
@@ -713,11 +739,6 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
-
-### 2026-11-07 — Drive the real axios through a stub adapter; never fake its errors with plain-object headers
-- Lesson: A test of code that reads an axios failure's response (`apiClient`, the error kit) sets `axios.defaults.adapter` (or `axios.create({ adapter })`) to a stub that throws `new AxiosError(..., response)`, or uses the `fetch` adapter with `env.fetch`, so axios itself turns the headers into `AxiosHeaders` (`lib/api.request-id.test.ts`). Do not `vi.mock("axios")` and reject with `{ response: { headers: {...} } }`.
-- Why: A real failure carries an `AxiosHeaders` instance, read through `.get`. With plain-object headers, a mutant that broke the `.get` branch kept 310/310 tests green, so every "Ref" could have vanished in production with CI passing.
-- Source: #5792 (review round 1, L3)
 
 ### 2026-11-07 — A "who sends this" source scan must parse, and must prove removing the sender goes red
 - Lesson: Scan the API's source with `apps/api/src/test-support/source-scan.ts` (swc, already a devDependency): `valueStrings` skips types, property names, `case` labels and comparisons, and `emailSendSites` ties each send to its method. Add a test that edits the real source in memory to remove the only sender and expects the scan to come back empty.

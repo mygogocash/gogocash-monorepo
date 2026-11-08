@@ -93,7 +93,7 @@
     {"file":"apps/admin/src/redesign/flash-sale/flashSaleModel.ts","category":"color","value":"#FFFFFF","count":4},
     {"file":"apps/admin/src/redesign/floating-widget/FloatingWidgetPage.tsx","category":"radius","value":"12","count":1},
     {"file":"apps/admin/src/redesign/floating-widget/FloatingWidgetPage.tsx","category":"radius","value":"999","count":1},
-    {"file":"apps/admin/src/redesign/frame/FrameProfileMenu.tsx","category":"spacing","value":"7","count":2},
+    {"file":"apps/admin/src/redesign/frame/FrameProfileMenu.tsx","category":"spacing","value":"7","count":1,"sourceHash":"41d11def"},
     {"file":"apps/admin/src/redesign/frame/FrameSectionMenu.tsx","category":"spacing","value":"7","count":1},
     {"file":"apps/admin/src/redesign/invite-funnel/JourneyPanel.tsx","category":"spacing","value":"26","count":1},
     {"file":"apps/admin/src/redesign/member/MemberDrill.tsx","category":"spacing","value":"3","count":2},
