@@ -22,8 +22,6 @@ import {
   updateNotificationCampaign,
 } from "@/lib/notificationCampaignApi";
 
-import { MEMBER_EMAILS_PAGE_SIZE } from "./campaignsModel";
-
 /** Every read on this page sits under this key. */
 const ROOT = ["admin", "campaigns"] as const;
 /** Every write carries this key, so the page can tell one is running. */
@@ -132,11 +130,14 @@ export function useWriting(): boolean {
  * reads only while the list is open, once per opening and per page: never
  * from a cache, never again behind the admin's back, never retried.
  */
-export function useMemberEmails(market: string, page: number) {
+export function useMemberEmails(
+  market: string,
+  page: number,
+  pageSize: number,
+) {
   return useQuery({
-    queryKey: [...ROOT, "member-emails", market, page],
-    queryFn: () =>
-      fetchAdminEmailMembers(market, page, MEMBER_EMAILS_PAGE_SIZE),
+    queryKey: [...ROOT, "member-emails", market, page, pageSize],
+    queryFn: () => fetchAdminEmailMembers(market, page, pageSize),
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: "always",

@@ -80,6 +80,10 @@ vi.mock("next/link", () => ({
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { renderWithAppQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedCards";
 
 import ReferralProgramPage from "./ReferralProgramPage";
 import { periodBoundaryLine } from "./referralProgramModel";
@@ -190,7 +194,7 @@ function listOf(rows: Referral[]): ReferralPage {
   return {
     data: rows,
     page: 1,
-    limit: 10,
+    limit: 25,
     total: rows.length,
     totalPages: 1,
     maxConversions: 10,
@@ -402,9 +406,81 @@ describe("Referral program (#4233)", () => {
     ).toBeInTheDocument();
     expect(h.getReferrals).toHaveBeenCalledWith({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "",
     });
+  });
+
+  it("1A: Show on page 1 reads page 1 again at the size picked (#5812 review r2, L4)", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Referrals" });
+    const nav = screen.getByRole("navigation", { name: "Referrals pages" });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(h.getReferrals).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 50,
+        search: "",
+      }),
+    );
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(h.getReferrals).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 10,
+        search: "",
+      }),
+    );
+  });
+
+  // The list keeps the last answer while the next loads. Once the app's cache
+  // has let the unfiltered list go (30 minutes on, or another size), the last
+  // answer after Clear filters is the search's empty one: not this list's
+  // (#5812 review r3, M1).
+  it("1A: Clear filters when the unfiltered list is no longer cached > the loading rows while it reads, never No referrals yet (#5812 review r3, M1)", async () => {
+    let held = false;
+    let unfiltered: (value: ReferralPage) => void = () => {};
+    h.getReferrals.mockImplementation((query: { search: string }) =>
+      query.search
+        ? Promise.resolve(listOf([]))
+        : held
+          ? new Promise<ReferralPage>((resolve) => {
+              unfiltered = resolve;
+            })
+          : Promise.resolve(listOf([MALI, NO_USERNAME])),
+    );
+    const { client } = renderWithAppQueryClient(<ReferralProgramPage />);
+    await screen.findByRole("table", { name: "Referrals" });
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search referrals" }),
+      { target: { value: "zzz" } },
+    );
+    await screen.findByText('No friend matches "zzz"');
+    client.removeQueries({
+      predicate: (query) =>
+        query.queryKey.includes("list") && query.queryKey.at(-1) === "",
+    });
+    held = true;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(h.getReferrals).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 25,
+        search: "",
+      }),
+    );
+    expect(screen.queryByText("No referrals yet")).toBeNull();
+    expect(screen.queryByText('No friend matches "zzz"')).toBeNull();
+    expect(screen.getByText("Loading referrals")).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => unfiltered(listOf([MALI, NO_USERNAME])));
+    expect(
+      await screen.findByRole("table", { name: "Referrals" }),
+    ).toBeInTheDocument();
   });
 
   it("1A: the search box and the time range reach the server", async () => {
@@ -418,7 +494,7 @@ describe("Referral program (#4233)", () => {
     await waitFor(() =>
       expect(h.getReferrals).toHaveBeenCalledWith({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "mali",
       }),
     );
@@ -4357,5 +4433,57 @@ describe("Referral program: every Try again keeps focus on the page, and the bon
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Referral program: referrals on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each referral is a card with the inviter, friend, joined date, earnings and View", async () => {
+    stubViewport(390);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Referrals" });
+    expect(screen.queryByRole("table", { name: "Referrals" })).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(
+      within(items[0]).getByRole("heading", { name: "Referral of mali.t" }),
+    ).toBeInTheDocument();
+    expect(within(items[0]).getByText("somchai.j")).toBeInTheDocument();
+    expect(within(items[0]).getByText("14/10/2026")).toBeInTheDocument();
+    expect(within(items[0]).getByText("64.00 THB")).toBeInTheDocument();
+    expect(
+      within(items[0]).getByText("32.00 THB waiting for the partner"),
+    ).toBeInTheDocument();
+    // Conversions are not on the card's face; they stay under More details.
+    expect(within(items[0]).getByText("3 of 10")).toBeInTheDocument();
+    expect(
+      within(items[0])
+        .getByRole("button", { name: "View referral of mali.t" })
+        .closest("details"),
+    ).toBeNull();
+    // The earnings are a fact on the face; conversions are under More details.
+    expect(
+      within(items[0]).getByText("64.00 THB").closest("details"),
+    ).toBeNull();
+    expect(
+      within(items[0]).getByText("3 of 10").closest("details"),
+    ).not.toBeNull();
+    // Every fact on the card's face, never under More details (#5707 review
+    // round 1, L1).
+    expectOnCardFace(items[0], {
+      inviter: "somchai.j",
+      friend: "mali.t",
+      joined: "14/10/2026",
+      earned: "64.00 THB",
+    });
+  });
+
+  it("from 768px it is the table", async () => {
+    stubViewport(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Referrals" }),
+    ).toBeInTheDocument();
   });
 });

@@ -23,7 +23,12 @@ export default function MemberCell({ name, id }: Props) {
   }
   return (
     <span className="flex min-w-0 flex-col items-start gap-0.5">
-      <span className="text-ggc-body text-ggc-ink font-bold [overflow-wrap:anywhere]">
+      {/* Capped at the cell, so a long username breaks inside it (#5707). */}
+      {/* data-personal: "Copy for AI" removes it from the report (#5710 E3). */}
+      <span
+        data-personal=""
+        className="text-ggc-body text-ggc-ink max-w-full font-bold break-words"
+      >
         {display}
       </span>
       <IdCopy id={id} copyLabel={`Copy user ID of ${display}`} />

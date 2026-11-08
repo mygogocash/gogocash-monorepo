@@ -78,6 +78,11 @@ const PROFILE_EXPORT_FIELDS = [
   'revenuecat_app_user_id',
   'provider',
   'email_verified',
+  // #5724 slice 3.2: the undeliverable mark is the member's data. Its address
+  // fingerprint (`email_undeliverable_fingerprint`) is a hash and stays out.
+  'email_undeliverable_at',
+  'email_undeliverable_reason',
+  'email_undeliverable_cleared_at',
   'createdAt',
   'updatedAt',
 ] as const;

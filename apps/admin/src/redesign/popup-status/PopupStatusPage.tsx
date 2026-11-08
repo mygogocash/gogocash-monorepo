@@ -31,6 +31,7 @@ import {
   popupStatusBannerSurfaces,
   type NotShowingRow,
 } from "./popupStatusModel";
+import PageContainer from "../ui/PageContainer";
 
 const MARKET_COUNTRIES: readonly CountryOption[] = COMPILED_COUNTRIES.map(
   (country) => ({ code: country.iso2, name: country.name }),
@@ -192,6 +193,12 @@ export default function PopupStatusPage() {
               rows={snapshot.notShowing}
               rowKey={(row) => row.key}
               density="list"
+              stacked={{
+                title: (row) => `${row.placeLabel}, ${row.pageLabel}`,
+                status: "why",
+                facts: ["place", "opens"],
+                action: "fix",
+              }}
             />
           )}
         </div>
@@ -204,10 +211,10 @@ export default function PopupStatusPage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1200px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Pop-up status"
-        icon="bell"
+        icon="pulse"
         tile="violet"
         subtitle="See what members get today, and every pop-up or banner place that is not showing — with the reason and a way to fix it."
         actions={
@@ -225,7 +232,7 @@ export default function PopupStatusPage() {
       />
 
       {body}
-    </div>
+    </PageContainer>
   );
 }
 

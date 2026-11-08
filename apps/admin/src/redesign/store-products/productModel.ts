@@ -11,7 +11,6 @@ import type {
 import type { StatusName } from "../ui/statusTones";
 
 export const PRODUCT_FETCH_LIMIT = 100;
-export const PRODUCT_PAGE_SIZE = 20;
 
 export const DUPLICATE_SKU_MESSAGE =
   "Two sizes share the same SKU. Give each size its own SKU before saving.";
@@ -76,6 +75,19 @@ export function availableUnits(product: AdminV2CatalogProduct): number {
     0,
     (product.inventory_quantity ?? 0) - (product.reserved_quantity ?? 0),
   );
+}
+
+/**
+ * The words that tell two products with one title apart on the stacked cards
+ * (#5707 S12): titles repeat, while the SKU, else the slug (which the server
+ * keeps unique), is the product's own. Store overview's Sold out uses it too.
+ */
+export function productTieBreak(product: {
+  default_sku?: string;
+  slug: string;
+}): string {
+  const sku = product.default_sku?.trim();
+  return sku ? `SKU ${sku}` : product.slug;
 }
 
 /** Name cell sub-line: single SKU, or "N sizes". */

@@ -39,6 +39,9 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { formatDateTimeLine } from "../format";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
+import { chooseShow } from "../testing/pagerControls";
 import HeldConversionsPage from "./HeldConversionsPage";
 import {
   BOARD_ROWS,
@@ -47,6 +50,7 @@ import {
   heldPreview,
   heldRow,
 } from "./heldFixtures";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 type HookAnswer = {
   data?: HeldConversionList;
@@ -175,7 +179,7 @@ describe("Held conversions, page 17 (#4202)", () => {
     expect(shownIds()).toEqual(["90488", "90480"]);
   });
 
-  it("1A · the pager shows ten rows a page", async () => {
+  it("1A · the pager shows 25 rows a page, and Show 10 on page 1 pages ten at a time (#5707)", async () => {
     answer({
       data: {
         ...boardList,
@@ -192,7 +196,11 @@ describe("Held conversions, page 17 (#4202)", () => {
     const pager = screen.getByRole("navigation", {
       name: "Held conversions pages",
     });
+    expect(pager).toHaveTextContent("Showing 1 to 12 of 12 results");
+    expect(shownIds()).toHaveLength(12);
+    chooseShow(pager, 10);
     expect(pager).toHaveTextContent("Showing 1 to 10 of 12 results");
+    expect(shownIds()).toHaveLength(10);
     await user.click(within(pager).getByRole("button", { name: "Next" }));
     expect(pager).toHaveTextContent("Showing 11 to 12 of 12 results");
     expect(shownIds()).toEqual(["90491", "90480"]);
@@ -248,9 +256,11 @@ describe("Held conversions, page 17 (#4202)", () => {
   it("1D · loading draws grey rows, not the list", () => {
     answer({ isPending: true });
     renderPage();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Loading held conversions",
-    );
+    // The grey rows' status, and the error line's region, empty until a
+    // failure arrives in it (#5710 review L2).
+    expect(
+      screen.getAllByRole("status").map((status) => status.textContent),
+    ).toEqual(["Loading held conversions", ""]);
     expect(screen.queryByRole("table")).toBeNull();
   });
 
@@ -277,10 +287,15 @@ describe("Held conversions, page 17 (#4202)", () => {
     });
     const user = userEvent.setup();
     renderPage();
+    // The E1 error kit draws it (#5710 UX 17): one block, the support code under.
+    expect(
+      screen.getByText("Could not load held conversions"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Could not load held conversions");
-    expect(alert).toHaveTextContent("Internal server error");
-    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(alert).toHaveTextContent("The server had a problem.");
+    expect(alert).toHaveTextContent("HTTP 500");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
@@ -296,11 +311,12 @@ describe("Held conversions, page 17 (#4202)", () => {
       },
     });
     renderPage();
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Could not load held conversions");
-    expect(alert).toHaveTextContent(
-      "Money and attribution decisions are HQ-only.",
-    );
+    expect(
+      screen.getByText("Could not load held conversions"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Money and attribution decisions are HQ-only\./),
+    ).toBeInTheDocument();
   });
 
   it("Permission · only a head-office approver gets Review, Release and Keep; a viewer (analyst@gogocash.co) loads the page and sees none", async () => {
@@ -439,5 +455,58 @@ describe("Held conversions, page 17 (#4202)", () => {
         "Biggest payout first, in each currency. Payout held: 2,364.60 THB · 18.50 USD. Only the 500 oldest held conversions are listed; the reason counts and the payout held cover only those.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Held conversions: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each hold is a card headed by its conversion ID, with shop, reason, payout and what a release does as its facts, and Review or View in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    answer({ data: boardList });
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Held conversions" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const headings = cardHeadings(container, "Held conversions");
+    expect(headings).toHaveLength(BOARD_ROWS.length);
+    expect(headings[0]).toBe("Held conversion 90401");
+    const first = cardParts(
+      cardNamed(container, "Held conversions", "Held conversion 90401"),
+    );
+    // Under the list's h2 title.
+    expect(first.level).toBe(3);
+    expect(first.status).toBeNull();
+    expect(first.facts).toEqual(["Shop", "Why held", "Payout", "If released"]);
+    // The ID column sits under More details.
+    expect(first.more).toEqual(["Conversion ID"]);
+    expect(
+      first.action(/^(Review|View) held conversion 90401$/),
+    ).toBeInTheDocument();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    answer({ data: boardList });
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Held conversions" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Held conversions" })).toBeNull();
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Conversion ID and the action while it scrolls, Payout is money, and at 1280 it fits with no forced 960px", async () => {
+    answer({ data: boardList });
+    renderPage();
+    expectTableFit(
+      await screen.findByRole("table", { name: "Held conversions" }),
+      {
+        pinStart: "Conversion ID",
+        pinEnd: "Action",
+        money: ["Payout"],
+        fitsAt1280: true,
+      },
+    );
   });
 });

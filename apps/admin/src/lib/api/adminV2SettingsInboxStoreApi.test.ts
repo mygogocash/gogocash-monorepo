@@ -11,6 +11,7 @@ import {
   deleteSavedReply,
   getCatalogProducts,
   getEmailCatalog,
+  getEmailPreview,
   getInboxNotes,
   getInboxPhotoLink,
   getInboxThread,
@@ -160,6 +161,27 @@ describe("Admin v2 Phase 6 client (#4380)", () => {
     get.mockResolvedValueOnce(reply({ events: [] }));
     await expect(getEmailCatalog()).resolves.toEqual({ events: [] });
     expect(get).toHaveBeenCalledWith("/admin/emails/catalog");
+  });
+
+  it("getEmailPreview reads one message's preview with its language and format (#5723)", async () => {
+    const answer = { key: "withdrawal.paid", body: "<!DOCTYPE html>" };
+    get.mockResolvedValueOnce(reply(answer));
+    await expect(
+      getEmailPreview("withdrawal.paid", { locale: "th", format: "text" }),
+    ).resolves.toEqual(answer);
+    expect(get).toHaveBeenCalledWith(
+      "/admin/emails/templates/withdrawal.paid/preview",
+      { params: { locale: "th", format: "text" } },
+    );
+  });
+
+  it("getEmailPreview encodes the key into the path (#5723)", async () => {
+    get.mockResolvedValueOnce(reply({}));
+    await getEmailPreview("a/b?c", { locale: "en", format: "html" });
+    expect(get).toHaveBeenCalledWith(
+      "/admin/emails/templates/a%2Fb%3Fc/preview",
+      { params: { locale: "en", format: "html" } },
+    );
   });
 });
 

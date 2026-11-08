@@ -38,6 +38,7 @@ import {
   type OrderNextAction,
   type OrderStatusFilter,
 } from "./orderModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const ORDERS_QUERY_KEY = ["catalog", "store-orders"] as const;
 
@@ -70,6 +71,7 @@ export default function StoreOrdersPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>("all");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -80,11 +82,11 @@ export default function StoreOrdersPage() {
     [orders, search, statusFilter],
   );
 
-  const pages = pageCount(filtered.length);
+  const pages = pageCount(filtered.length, pageSize);
   const safePage = Math.min(page, pages);
   const pageRows = useMemo(
-    () => pageSlice(filtered, safePage),
-    [filtered, safePage],
+    () => pageSlice(filtered, safePage, pageSize),
+    [filtered, safePage, pageSize],
   );
 
   const selected = orders.find((row) => row._id === selectedId) ?? null;
@@ -156,6 +158,7 @@ export default function StoreOrdersPage() {
         key: "total",
         header: "Total",
         width: "140px",
+        type: "money",
         cell: (row) => formatOrderMoney(row.total_amount, row.currency),
       },
       {
@@ -236,8 +239,9 @@ export default function StoreOrdersPage() {
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
+        timeZoneNote="viewer"
         title="Store orders"
-        icon="cart"
+        icon="receipt"
         tile="accent"
         subtitle="Move each store order from paid to sent, and refund when needed."
         sample
@@ -325,13 +329,25 @@ export default function StoreOrdersPage() {
             selectedKey={selectedId}
             density="list"
             minWidth={1080}
+            stacked={{
+              title: (row) => `Order ${row.order_number}`,
+              // The page has no h2: the cards sit straight under its h1.
+              headingLevel: 2,
+              status: "status",
+              facts: ["member", "total", "made"],
+              action: "actions",
+            }}
             pager={
-              filtered.length > 50
+              filtered.length > Math.min(pageSize, DEFAULT_PAGE_SIZE)
                 ? {
                     page: safePage,
-                    pageSize: 50,
+                    pageSize,
                     total: filtered.length,
                     onPageChange: setPage,
+                    onPageSizeChange: (size: number) => {
+                      setPageSize(size);
+                      setPage(1);
+                    },
                   }
                 : undefined
             }

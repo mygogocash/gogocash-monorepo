@@ -107,6 +107,29 @@ describe("MemberProfileEditPage as board 2B draws it (owner, 25 Oct 2026)", () =
     expect(screen.getByRole("button", { name: "Copy user ID" })).toBeTruthy();
   });
 
+  it("user id > the label stacks over the value below 400px, and the copy column is 44px below 768px, so the button stays inside the box (#5789 review r1, L1)", () => {
+    renderPage();
+    const copy = screen.getByRole("button", { name: "Copy user ID" });
+    // The value and its copy button share one line, as KeyValueList draws it.
+    const line = copy.parentElement as HTMLElement;
+    expect(line.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        "grid-cols-[minmax(0,1fr)_28px]",
+        "max-md:grid-cols-[minmax(0,1fr)_44px]",
+      ]),
+    );
+    expect(line.textContent).toContain("66f1c2a9e4b07d3a1c5e8f20");
+    const row = line.parentElement as HTMLElement;
+    expect(row.style.gridTemplateColumns).toBe("");
+    expect(row.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        "grid-cols-1",
+        "min-[400px]:grid-cols-[170px_minmax(0,1fr)]",
+      ]),
+    );
+    expect(within(row).getByText("User ID")).toBeTruthy();
+  });
+
   it("emails > a row per address, Verified and Remove, then + Add email", () => {
     renderPage();
     const block = emailBlock();

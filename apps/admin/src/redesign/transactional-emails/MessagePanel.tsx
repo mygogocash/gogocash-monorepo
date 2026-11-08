@@ -1,7 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import type { AdminV2EmailCatalogEvent } from "@gogocash/contracts";
 
+import Button from "../ui/Button";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import KeyValueList from "../ui/KeyValueList";
 import StateBlock from "../ui/StateBlock";
@@ -9,10 +11,14 @@ import StatusPill from "../ui/StatusPill";
 import {
   channelLine,
   englishWords,
+  notSentYet,
   sendRule,
-  thaiNotWritten,
+  sentByServerLine,
+  WORD_LANGUAGES,
   wordsMissing,
+  wordsNotWritten,
 } from "./catalogModel";
+import EmailPreviewDialog from "./EmailPreviewDialog";
 
 type Props = {
   event: AdminV2EmailCatalogEvent | null;
@@ -43,16 +49,34 @@ function WordsBlock({
   );
 }
 
+function MissingWords({ text }: { text: string }) {
+  return <p className="text-ggc-body text-ggc-ink-muted m-0">{text}</p>;
+}
+
 /**
- * Board 1B · A message opened: when it sends, channels, and Thai + English
- * words (read only). Words wait on #4262; a Thai slot still in English says so.
+ * Board 1B · A message opened: when it sends, channels, whether the server
+ * sends it at all (#5723), and its English, Thai and Vietnamese words (read
+ * only). Words wait on #4262; a slot still in English says so, and a slot the
+ * server did not send says it is not available yet. Preview email (#5723
+ * slice 2.2) opens the email the server renders for a send.
  */
 export default function MessagePanel({ event, onClose }: Props) {
+  // The message whose preview is open: opening another message closes it.
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
   const open = Boolean(event);
   const waiting = event ? wordsMissing(event) : false;
   const en = event ? englishWords(event.words) : null;
-  const thMissing = event ? thaiNotWritten(event.words) : true;
-  const th = !thMissing && event?.words?.th ? event.words.th : null;
+  const unsent = event ? notSentYet(event) : false;
+  const sentLine = event ? sentByServerLine(event.sent_by_code) : null;
+  const pills =
+    event && (unsent || event.always_send) ? (
+      <span className="flex flex-wrap gap-1.5">
+        {unsent ? <StatusPill label="Not sent yet" tone="warning" /> : null}
+        {event.always_send ? (
+          <StatusPill label="Always sent" tone="neutral" />
+        ) : null}
+      </span>
+    ) : undefined;
 
   return (
     <DetailPanel
@@ -62,11 +86,7 @@ export default function MessagePanel({ event, onClose }: Props) {
       closeLabel="Close message"
       recordId={event?.key}
       onClose={onClose}
-      status={
-        event?.always_send ? (
-          <StatusPill label="Always sent" tone="neutral" />
-        ) : undefined
-      }
+      status={pills}
     >
       {event ? (
         <>
@@ -75,6 +95,9 @@ export default function MessagePanel({ event, onClose }: Props) {
               parts={[
                 {
                   items: [
+                    ...(sentLine === null
+                      ? []
+                      : [{ label: "Sent by the server", value: sentLine }]),
                     { label: "When", value: sendRule(event.always_send) },
                     {
                       label: "Channels",
@@ -84,6 +107,27 @@ export default function MessagePanel({ event, onClose }: Props) {
                 },
               ]}
             />
+          </DetailPanelSection>
+          <DetailPanelSection title="Preview">
+            <div className="flex flex-col items-start gap-2">
+              <p className="text-ggc-body text-ggc-ink-muted m-0">
+                The email as a send renders it, in English, Thai or Vietnamese,
+                at 375 px or 600 px wide, with sample values.
+              </p>
+              <Button
+                variant="secondary"
+                icon="eye"
+                onClick={() => setPreviewKey(event.key)}
+              >
+                Preview email
+              </Button>
+            </div>
+            {previewKey === event.key ? (
+              <EmailPreviewDialog
+                event={event}
+                onClose={() => setPreviewKey(null)}
+              />
+            ) : null}
           </DetailPanelSection>
           <DetailPanelSection title="Words">
             {waiting ? (
@@ -99,6 +143,11 @@ export default function MessagePanel({ event, onClose }: Props) {
                     subject="ข้อความตัวอย่าง"
                     lines={["บรรทัดตัวอย่าง 1,290.00 THB"]}
                   />
+                  <WordsBlock
+                    heading="Vietnamese"
+                    subject="Tiêu đề mẫu"
+                    lines={["Dòng mẫu 1,290.00 THB"]}
+                  />
                 </div>
               </StateBlock>
             ) : (
@@ -110,21 +159,37 @@ export default function MessagePanel({ event, onClose }: Props) {
                     lines={en.lines}
                   />
                 ) : (
-                  <p className="text-ggc-body text-ggc-ink-muted m-0">
-                    English words are not available yet.
-                  </p>
+                  <MissingWords text="English words are not available yet." />
                 )}
-                {th ? (
-                  <WordsBlock
-                    heading="Thai"
-                    subject={th.subject}
-                    lines={th.lines}
-                  />
-                ) : (
-                  <p className="text-ggc-body text-ggc-ink-muted m-0">
-                    Thai words are not written yet.
-                  </p>
-                )}
+                {WORD_LANGUAGES.filter(
+                  (language) => language.locale !== "en",
+                ).map(({ locale, heading }) => {
+                  const slot = event.words?.[locale];
+                  if (!slot) {
+                    return (
+                      <MissingWords
+                        key={locale}
+                        text={`${heading} words are not available yet.`}
+                      />
+                    );
+                  }
+                  if (wordsNotWritten(event.words, locale)) {
+                    return (
+                      <MissingWords
+                        key={locale}
+                        text={`${heading} words are not written yet.`}
+                      />
+                    );
+                  }
+                  return (
+                    <WordsBlock
+                      key={locale}
+                      heading={heading}
+                      subject={slot.subject}
+                      lines={slot.lines}
+                    />
+                  );
+                })}
               </div>
             )}
           </DetailPanelSection>

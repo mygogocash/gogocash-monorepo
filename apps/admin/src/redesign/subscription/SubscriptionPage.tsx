@@ -46,7 +46,6 @@ import ReadProblem, { RefreshProblem } from "./ReadProblem";
 import SubscriberPanel from "./SubscriberPanel";
 import {
   STATUS_FILTER_OPTIONS,
-  SUBSCRIPTION_PAGE_SIZE,
   SUBSCRIPTION_QUERY_ROOT,
   memberWords,
   newPlanBody,
@@ -67,6 +66,7 @@ import {
   type PlanDraft,
   type StatusFilter,
 } from "./subscriptionModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const SUBTITLE =
   "Plans members pay for again and again, with their free trial.";
@@ -130,6 +130,7 @@ export default function SubscriptionPage() {
   const [status, setStatus] = useState<StatusFilter>("");
   const [planId, setPlanId] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   // Any new filter starts at page 1 (render-time adjust; no effect).
   const filterKey = `${status}|${planId}|${search}`;
   const [pagedFor, setPagedFor] = useState(filterKey);
@@ -139,7 +140,7 @@ export default function SubscriptionPage() {
   }
   const filtered = search !== "" || status !== "" || planId !== "";
 
-  const query = subscriptionsQuery({ page, search, status, planId });
+  const query = subscriptionsQuery({ page, search, status, planId, pageSize });
   const listQ = useQuery({
     queryKey: [...SUBSCRIPTION_QUERY_ROOT, "list", query],
     queryFn: () => getSubscriptions(query),
@@ -321,6 +322,9 @@ export default function SubscriptionPage() {
           onRetry={isRefusal(listQ.error) ? null : () => void listQ.refetch()}
         />
       );
+    } else if (listQ.isPlaceholderData && listQ.data.total === 0) {
+      // The last list's No match is not this list's answer (#5812 review r3, M1).
+      list = <SubscriptionsLoading />;
     } else if (listQ.data.total === 0) {
       list = filtered ? (
         <StateBlock
@@ -344,11 +348,23 @@ export default function SubscriptionPage() {
           rowKey={rowKey}
           selectedKey={panelRow ? rowKey(panelRow) : null}
           minWidth={900}
+          stacked={{
+            title: (row) => `Subscription of ${memberWords(row)}`,
+            status: "status",
+            // The member's ID, not Renewal: the server sends no renewal
+            // date yet, so that cell is the same on every row (#5707 S12).
+            facts: ["plan", "started", "member"],
+            action: "view",
+          }}
           pager={{
             page,
-            pageSize: SUBSCRIPTION_PAGE_SIZE,
+            pageSize: pageSize,
             total: listQ.data.total,
             onPageChange: setPage,
+            onPageSizeChange: (size: number) => {
+              setPageSize(size);
+              setPage(1);
+            },
           }}
           pagerPlacement="inside"
         />

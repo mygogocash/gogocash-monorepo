@@ -39,6 +39,26 @@ describe("FormField", () => {
     ).toBe(true);
   });
 
+  it('hideLabel "from-md" shows the label below 768px, where a stacked card draws no column header, and keeps it for screen readers only from 768px (#5707 review round 1, L6)', () => {
+    render(
+      <FormField
+        as="select"
+        label="Reason type"
+        hideLabel="from-md"
+        aria-label="Reason type for “Returned item”"
+        options={[{ value: "other", label: "Other" }]}
+      />,
+    );
+    const select = screen.getByRole("combobox", {
+      name: "Reason type for “Returned item”",
+    });
+    const label = screen.getByText("Reason type");
+    expect(label.tagName).toBe("LABEL");
+    expect(label).toHaveAttribute("for", select.id);
+    expect(label.classList.contains("sr-only")).toBe(false);
+    expect(label.classList.contains("md:sr-only")).toBe(true);
+  });
+
   it("an optional field says so in its label, and the placeholder stays a hint", () => {
     render(
       <FormField
@@ -277,6 +297,150 @@ describe("FormField", () => {
     const input = screen.getByRole("textbox", { name: "Amount" });
     expect(input.id).toBe("amount");
     expect(input).toHaveAccessibleDescription("Paid in THB Up to 2 decimals");
+  });
+
+  describe('showInvalid="after-touch" (#5705 P2-15)', () => {
+    it("given state invalid on a field nobody has touched > then it draws as default: no red line, no aria-invalid, the help text stays", () => {
+      render(
+        <FormField
+          label="Brand name"
+          state="invalid"
+          showInvalid="after-touch"
+          help="Type the brand name."
+        />,
+      );
+      const input = screen.getByRole("textbox", { name: "Brand name" });
+      expect(input).not.toHaveAttribute("aria-invalid");
+      expect(input.className).not.toContain("border-ggc-danger");
+      expect(screen.getByText("Type the brand name.").className).not.toContain(
+        "text-ggc-danger",
+      );
+    });
+
+    it("given the field is left (blur) > then the invalid look shows", async () => {
+      const user = userEvent.setup();
+      render(
+        <FormField
+          label="Brand name"
+          state="invalid"
+          showInvalid="after-touch"
+          help="Type the brand name."
+        />,
+      );
+      const input = screen.getByRole("textbox", { name: "Brand name" });
+      await user.click(input);
+      expect(input).not.toHaveAttribute("aria-invalid");
+      await user.tab();
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(input.className).toContain("border-ggc-danger");
+    });
+
+    it("given a change and the page's own handlers > then both run and the invalid look shows", async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      const onBlur = vi.fn();
+      render(
+        <FormField
+          label="Amount"
+          state="invalid"
+          showInvalid="after-touch"
+          onChange={onChange}
+          onBlur={onBlur}
+        />,
+      );
+      const input = screen.getByRole("textbox", { name: "Amount" });
+      await user.type(input, "1");
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      await user.tab();
+      expect(onBlur).toHaveBeenCalledTimes(1);
+    });
+
+    it("given a submit was tried (attempted) > then an untouched invalid field shows red at once", () => {
+      render(
+        <FormField
+          label="Amount"
+          state="invalid"
+          showInvalid="after-touch"
+          attempted
+        />,
+      );
+      expect(screen.getByRole("textbox", { name: "Amount" })).toHaveAttribute(
+        "aria-invalid",
+        "true",
+      );
+    });
+
+    it("given an explicit aria-invalid from the page > then it is kept even untouched", () => {
+      render(
+        <FormField
+          label="Amount"
+          state="invalid"
+          showInvalid="after-touch"
+          aria-invalid
+        />,
+      );
+      expect(screen.getByRole("textbox", { name: "Amount" })).toHaveAttribute(
+        "aria-invalid",
+        "true",
+      );
+    });
+
+    it("given a select > then a change touches it", async () => {
+      const user = userEvent.setup();
+      render(
+        <FormField
+          as="select"
+          label="Category"
+          state="invalid"
+          showInvalid="after-touch"
+          defaultValue=""
+          options={[
+            { value: "", label: "Choose" },
+            { value: "a", label: "A" },
+          ]}
+        />,
+      );
+      const select = screen.getByRole("combobox", { name: "Category" });
+      expect(select).not.toHaveAttribute("aria-invalid");
+      await user.selectOptions(select, "a");
+      expect(select).toHaveAttribute("aria-invalid", "true");
+    });
+  });
+
+  it("the default is unchanged: state invalid draws red at once", () => {
+    render(<FormField label="Amount" state="invalid" />);
+    const input = screen.getByRole("textbox", { name: "Amount" });
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input.className).toContain("border-ggc-danger");
+  });
+
+  it("the default adds no handlers: a value with no onChange still gets React's read-only warning, and the page's own handlers run as before (review r1 L6)", async () => {
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(<FormField label="Frozen amount" value="12.50" />);
+      expect(
+        warn.mock.calls.some((call) =>
+          call.some(
+            (part) =>
+              typeof part === "string" &&
+              part.includes("without an `onChange` handler"),
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onBlur = vi.fn();
+    render(<FormField label="Note" onChange={onChange} onBlur={onBlur} />);
+    const input = screen.getByRole("textbox", { name: "Note" });
+    await user.type(input, "ab");
+    await user.tab();
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onBlur).toHaveBeenCalledTimes(1);
   });
 
   it("every control carries the shared 2px focus outline", () => {

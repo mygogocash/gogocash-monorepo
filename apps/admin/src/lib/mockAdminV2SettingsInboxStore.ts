@@ -18,6 +18,8 @@
  *   PUT    /admin/roles/:id                    key role-update
  *   DELETE /admin/roles/:id                    key role-delete
  *   GET    /admin/emails/catalog               key email-catalog
+ *   GET    /admin/emails/templates/:key/preview
+ *                                               key email-preview
  * Customer inbox (BE-08, #4273), under /admin/customer-inbox:
  *   GET    ?paged=1                            key inbox-list
  *   GET    /:threadId?paged=1                  key inbox-thread
@@ -65,7 +67,8 @@
  * legal list support and up with no permission path, so a viewer, an
  * accountant and a custom role are refused. The orders, products, shop name
  * and roles reads are viewer and up, so a custom role is refused them; the
- * message catalog is viewer and up, or a custom role with notification:view.
+ * message catalog and a message's preview are viewer and up, or a custom
+ * role with notification:view.
  *
  * Fixture-only differences from the API: `brand_id` on the name check is not
  * checked as an ObjectId (the mock shops are cs1 and cs2); a product save
@@ -73,7 +76,10 @@
  * unknown query keys are ignored (the API answers 400); an archived legal
  * document leaves the list (the API keeps it with `archivedAt`). A role is
  * deleted only when no admin holds it; the classic handler moved holders to
- * Viewer.
+ * Viewer. A message's preview (#5723) answers the API's shape, codes and
+ * words, but its HTML is a plain practice page built from the catalog's
+ * words, not the server's branded email, and its plain text ends with a
+ * practice sign-off; it ignores "empty".
  *
  * The inbox (#4273) wraps the classic inbox store (mockCustomerInbox.ts): its
  * chats, messages, read and send. The list and a chat without `paged=1`,
@@ -101,6 +107,11 @@ import {
   ADMIN_V2_COMMERCE_ORDERS_DEFAULT_LIMIT,
   ADMIN_V2_COMMERCE_ORDERS_MAX_LIMIT,
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
+  ADMIN_V2_EMAIL_PREVIEW_BAD_FORMAT_CODE,
+  ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE,
+  ADMIN_V2_EMAIL_PREVIEW_FORMATS,
+  ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE,
+  ADMIN_V2_EMAIL_WORD_LOCALES,
   ADMIN_V2_INBOX_BLOCK_FORBIDDEN_CODE,
   ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
   ADMIN_V2_INBOX_BLOCK_REASON_MAX_LENGTH,
@@ -147,6 +158,10 @@ import {
   type AdminV2EmailCatalogResponse,
   type AdminV2EmailCategory,
   type AdminV2EmailChannel,
+  type AdminV2EmailPreview,
+  type AdminV2EmailPreviewFormat,
+  type AdminV2EmailSystemEmail,
+  type AdminV2EmailWordLocale,
   type AdminV2EmailWords,
   type AdminV2InboxAlertsResponse,
   type AdminV2InboxAttachment,
@@ -1460,6 +1475,8 @@ function message(
   alwaysSend: boolean,
   en: string,
   th: string,
+  vi: string,
+  sentByCode = true,
 ): AdminV2EmailCatalogEvent {
   return {
     key,
@@ -1467,9 +1484,92 @@ function message(
     category,
     channels: [...channels],
     always_send: alwaysSend,
-    words: { en: words("en", en), th: words("th", th) },
+    sent_by_code: sentByCode,
+    words: { en: words("en", en), th: words("th", th), vi: words("vi", vi) },
   };
 }
+
+/**
+ * The API's `email/system-email.catalog.ts` rows in its order (#5723), as the
+ * catalog serves them; the parity test pins the two together.
+ */
+const SYSTEM_EMAILS: AdminV2EmailSystemEmail[] = [
+  {
+    key: "otp.email_verification",
+    label: "Email verification code",
+    audience: "member",
+    when: "A member asks for a code to verify an email address, as LINE sign-up does.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "otp.mycashback_claim",
+    label: "MyCashback claim code",
+    audience: "member",
+    when: "A member asks for a code to claim their MyCashback balance by email.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "otp.contact_change",
+    label: "Contact change code",
+    audience: "member",
+    when: "An approver starts a change to a member's email, and the member gets a code to confirm it.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "otp.mycashback_link",
+    label: "MyCashback link code",
+    audience: "member",
+    when: "An operator links a MyCashback balance to a member's account, and the member gets a code to give that operator.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "campaign.email",
+    label: "Campaign email",
+    audience: "member",
+    when: "An admin sends a campaign with email on; it reaches members who verified their email and turned email on.",
+    languages: ["en", "th", "vi"],
+    sent_by_code: true,
+  },
+  {
+    key: "pdpa.data_export",
+    label: "Personal data export",
+    audience: "member",
+    when: "A member asks for a copy of their data; the email carries the file or a link to it.",
+    languages: ["en", "th"],
+    sent_by_code: true,
+  },
+  {
+    key: "beta.invite",
+    label: "Closed beta invite",
+    audience: "member",
+    when: "A Super Admin invites testers to the closed beta on Google Play.",
+    languages: ["en", "th"],
+    sent_by_code: true,
+  },
+  {
+    key: "admin.invite",
+    label: "Admin invite",
+    audience: "admin",
+    when: "An approver or a higher role invites someone to GoGoCash Admin.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+  {
+    key: "admin.password_reset",
+    label: "Admin password reset",
+    audience: "admin",
+    when: "An admin asks to reset their GoGoCash Admin password from the sign-in page.",
+    languages: ["en"],
+    sent_by_code: true,
+  },
+];
+
+/** The API's `OPS_ALERT_EVENT_KEYS.length`; the parity test pins it. */
+const OPS_ALERT_COUNT = 37;
 
 /** The API catalog's 17 messages in its order, with a 1,290.00 THB sample. */
 const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
@@ -1481,6 +1581,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "We tracked 1,290.00 THB cashback on your purchase",
     "เราบันทึกเงินคืน 1,290.00 THB จากการซื้อของคุณแล้ว",
+    "Đã ghi nhận 1,290.00 THB hoàn tiền cho đơn hàng của bạn",
   ),
   message(
     "cashback.confirmed",
@@ -1490,6 +1591,8 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB cashback is confirmed",
     "เงินคืน 1,290.00 THB ของคุณได้รับการยืนยันแล้ว",
+    "Khoản hoàn tiền 1,290.00 THB của bạn đã được xác nhận",
+    false,
   ),
   message(
     "withdrawal.requested",
@@ -1499,6 +1602,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "We received your 1,290.00 THB withdrawal request",
     "เราได้รับคำขอถอนเงิน 1,290.00 THB ของคุณแล้ว",
+    "Chúng tôi đã nhận yêu cầu rút 1,290.00 THB của bạn",
   ),
   message(
     "withdrawal.approved",
@@ -1508,6 +1612,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB withdrawal is approved",
     "อนุมัติการถอนเงิน 1,290.00 THB ของคุณแล้ว",
+    "Yêu cầu rút 1,290.00 THB của bạn đã được duyệt",
   ),
   message(
     "withdrawal.paid",
@@ -1517,6 +1622,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "We paid out your 1,290.00 THB withdrawal",
     "เราโอนเงินที่ถอน 1,290.00 THB ให้คุณแล้ว",
+    "Chúng tôi đã chi trả khoản rút 1,290.00 THB của bạn",
   ),
   message(
     "withdrawal.rejected",
@@ -1526,6 +1632,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB withdrawal could not be completed",
     "ไม่สามารถดำเนินการถอนเงิน 1,290.00 THB ของคุณได้",
+    "Không thể hoàn tất yêu cầu rút 1,290.00 THB của bạn",
   ),
   message(
     "withdrawal.returned",
@@ -1535,6 +1642,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB withdrawal came back from your bank",
     "ยอดถอน 1,290.00 THB ของคุณถูกธนาคารตีกลับ",
+    "Khoản rút 1,290.00 THB đã bị ngân hàng hoàn lại",
   ),
   message(
     "withdrawal.payout_details_requested",
@@ -1542,8 +1650,9 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     "money",
     EMAIL_PUSH_AND_LINE,
     true,
-    "Update your bank details to keep your withdrawal",
-    "อัปเดตข้อมูลบัญชีธนาคารสำหรับคำขอถอนเงินของคุณ",
+    "Update your bank details by 6 Aug 2026",
+    "อัปเดตข้อมูลบัญชีธนาคารภายในวันที่ 6 ส.ค. 2569",
+    "Cập nhật thông tin ngân hàng chậm nhất vào ngày 6 thg 8, 2026",
   ),
   message(
     "withdrawal.payout_details_reminder",
@@ -1551,8 +1660,9 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     "money",
     EMAIL_PUSH_AND_LINE,
     true,
-    "Reminder: update your bank details for your withdrawal",
-    "เตือนความจำ: อัปเดตข้อมูลบัญชีธนาคารสำหรับคำขอถอนเงินของคุณ",
+    "Reminder: update your bank details by 6 Aug 2026",
+    "เตือนความจำ: อัปเดตข้อมูลบัญชีธนาคารภายในวันที่ 6 ส.ค. 2569",
+    "Nhắc nhở: cập nhật thông tin ngân hàng chậm nhất vào ngày 6 thg 8, 2026",
   ),
   message(
     "withdrawal.payout_details_expired",
@@ -1562,6 +1672,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     true,
     "Your 1,290.00 THB withdrawal has ended",
     "คำขอถอนเงิน 1,290.00 THB ของคุณสิ้นสุดลงแล้ว",
+    "Khoản rút 1,290.00 THB của bạn đã kết thúc",
   ),
   message(
     "quest.points_earned",
@@ -1571,6 +1682,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "You earned 120 points",
     "คุณได้รับ 120 คะแนน",
+    "Bạn đã nhận 120 điểm",
   ),
   message(
     "referral.friend_joined",
@@ -1580,6 +1692,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your friend joined GoGoCash",
     "เพื่อนของคุณเข้าร่วม GoGoCash แล้ว",
+    "Bạn bè của bạn đã tham gia GoGoCash",
   ),
   message(
     "referral.bonus_credited",
@@ -1589,6 +1702,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your referral earned you 1,290.00 THB cashback",
     "การแนะนำเพื่อนทำให้คุณได้รับเงินคืน 1,290.00 THB",
+    "Giới thiệu bạn bè mang về cho bạn 1,290.00 THB hoàn tiền",
   ),
   message(
     "referral.bonus_taken_back",
@@ -1598,6 +1712,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB Referral bonus was taken back",
     "โบนัสแนะนำเพื่อน 1,290.00 THB ของคุณถูกเรียกคืน",
+    "Thưởng giới thiệu 1,290.00 THB của bạn đã bị thu hồi",
   ),
   message(
     "referral.bonus_restored",
@@ -1607,6 +1722,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your 1,290.00 THB Referral bonus was given back",
     "โบนัสแนะนำเพื่อน 1,290.00 THB ของคุณได้รับคืนแล้ว",
+    "Thưởng giới thiệu 1,290.00 THB của bạn đã được trả lại",
   ),
   message(
     "security.email_changed",
@@ -1616,6 +1732,7 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     true,
     "Your GoGoCash account email was changed",
     "อีเมลของบัญชี GoGoCash ของคุณถูกเปลี่ยนแปลง",
+    "Email tài khoản GoGoCash của bạn đã được thay đổi",
   ),
   message(
     "security.new_sign_in",
@@ -1625,8 +1742,115 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     true,
     "New sign-in to your GoGoCash account",
     "มีการเข้าสู่ระบบบัญชี GoGoCash ของคุณ",
+    "Có phiên đăng nhập mới vào tài khoản GoGoCash của bạn",
   ),
 ];
+
+/* ---------- #5723 slice 2.2: a message's preview ---------- */
+
+/** The API's refusal words (`admin-email-preview.service.ts`); the parity test pins them. */
+const EMAIL_PREVIEW_NOT_FOUND_MESSAGE = "There is no email with that key.";
+const EMAIL_PREVIEW_BAD_LOCALE_MESSAGE = "Choose a language: en, th or vi.";
+const EMAIL_PREVIEW_BAD_FORMAT_MESSAGE = "Choose a format: html or text.";
+
+/** The practice sign-off under the mock's plain text, per language. */
+const PRACTICE_SIGN_OFF: Record<UserLocale, string> = {
+  en: "The GoGoCash team",
+  th: "ทีมงาน GoGoCash",
+  vi: "Đội ngũ GoGoCash",
+};
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+/**
+ * The query value the API reads: absent is the default, one known value is
+ * itself, anything else (an empty or unknown value, or the name twice) is
+ * null, which the API refuses with 400.
+ */
+function oneOf<T extends string>(
+  searchParams: URLSearchParams,
+  name: string,
+  known: readonly T[],
+  fallback: T,
+): T | null {
+  const values = searchParams.getAll(name);
+  if (values.length === 0) return fallback;
+  if (values.length > 1) return null;
+  return known.find((value) => value === values[0]) ?? null;
+}
+
+/** A plain practice page with the catalog's words: never the server's branded email. */
+function practiceEmailHtml(words: AdminV2EmailWords): string {
+  // Unstyled on purpose: the branded look is the server's to draw, and a
+  // practice page that copied it could be mistaken for the real email.
+  const lines = words.lines.map((line) => `<p>${escapeHtml(line)}</p>`);
+  return [
+    "<!DOCTYPE html>",
+    `<html lang="${words.locale}"><head><meta charset="utf-8">`,
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<title>${escapeHtml(words.subject)}</title></head><body>`,
+    "<p><strong>GoGoCash</strong></p>",
+    `<h1>${escapeHtml(words.subject)}</h1>`,
+    ...lines,
+    "<p><small>Practice data from the admin mock. The server renders the real email.</small></p>",
+    "</body></html>",
+  ].join("");
+}
+
+/** `GET /admin/emails/templates/:key/preview`, refused in the API's order: key, language, format. */
+function emailPreview(
+  key: string,
+  searchParams: URLSearchParams,
+  path: string,
+): MockApiResult {
+  const event = EMAIL_EVENTS.find((candidate) => candidate.key === key);
+  if (!event) {
+    return apiError(404, EMAIL_PREVIEW_NOT_FOUND_MESSAGE, path, {
+      code: ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE,
+    });
+  }
+  const locale = oneOf<AdminV2EmailWordLocale>(
+    searchParams,
+    "locale",
+    ADMIN_V2_EMAIL_WORD_LOCALES,
+    "en",
+  );
+  if (locale === null) {
+    return apiError(400, EMAIL_PREVIEW_BAD_LOCALE_MESSAGE, path, {
+      code: ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE,
+    });
+  }
+  const format = oneOf<AdminV2EmailPreviewFormat>(
+    searchParams,
+    "format",
+    ADMIN_V2_EMAIL_PREVIEW_FORMATS,
+    "html",
+  );
+  if (format === null) {
+    return apiError(400, EMAIL_PREVIEW_BAD_FORMAT_MESSAGE, path, {
+      code: ADMIN_V2_EMAIL_PREVIEW_BAD_FORMAT_CODE,
+    });
+  }
+  const words = event.words[locale];
+  const answer: AdminV2EmailPreview = {
+    key: event.key,
+    locale,
+    rendered_locale: words.locale,
+    format,
+    subject: words.subject,
+    body:
+      format === "html"
+        ? practiceEmailHtml(words)
+        : [...words.lines, PRACTICE_SIGN_OFF[words.locale]].join("\n\n"),
+  };
+  return ok(answer);
+}
 
 /* ---------- Customer inbox (BE-08, #4273) ---------- */
 
@@ -2274,6 +2498,14 @@ function routeKey(
   if (area === "emails" && second === "catalog" && path.length === 3) {
     return method === "GET" ? "email-catalog" : null;
   }
+  if (
+    area === "emails" &&
+    second === "templates" &&
+    path.length === 5 &&
+    path[4] === "preview"
+  ) {
+    return method === "GET" ? "email-preview" : null;
+  }
   if (area === "customer-inbox") {
     return inboxRouteKey(method, path, searchParams);
   }
@@ -2302,6 +2534,7 @@ function allowed(key: string, role: string): boolean {
     case "roles":
       return meetsApiRoleFloor(role, "viewer");
     case "email-catalog":
+    case "email-preview":
       return meetsApiRoleFloor(role, "viewer", () =>
         roleCan(role, "notification:view"),
       );
@@ -2389,9 +2622,14 @@ export function tryMockAdminV2SettingsInboxStoreRequest(
     case "email-catalog": {
       const answer: AdminV2EmailCatalogResponse = {
         events: empty ? [] : copy(EMAIL_EVENTS),
+        // `empty` is a catalog with no emails at all, page 79's empty state.
+        system_emails: empty ? [] : copy(SYSTEM_EMAILS),
+        ops_alert_count: OPS_ALERT_COUNT,
       };
       return ok(answer);
     }
+    case "email-preview":
+      return emailPreview(decodeId(input.path[3] ?? ""), searchParams, path);
     case "inbox-list":
       return inboxList(searchParams, empty, path);
     case "inbox-thread":

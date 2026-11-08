@@ -82,6 +82,7 @@ import {
   resolveBottomNavMarket,
   resolveMobileBottomNavItems,
 } from "@mobile/navigation/bottomNavMarketItems";
+import { noteBottomNavPress } from "@mobile/navigation/bottomNavPress";
 import { useNavDensityPreference } from "@mobile/navigation/NavDensityProvider";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
@@ -347,6 +348,8 @@ export function CustomerMobileBottomNav({
       isAuthed,
       ready,
     });
+    // Told before anything navigates, so a screen can tell a bar tap from a Back (Quest returns to Leaderboard).
+    noteBottomNavPress(bottomNavRouteIdFromHref(href));
     const isExactRouteReselect = normalizePathname(pathname) === href;
     const canUseProtectedRoute =
       !protectedTarget || (ready && isAuthed && protectedTarget === href);

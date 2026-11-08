@@ -109,6 +109,19 @@ export const ADMIN_READ_ACTIONS = [
   // the friends shown, the inviter whose invite was searched and the kind
   // and length typed, never the code.
   'referral.invite_code_searched',
+  // #5708 S18 slice 1: the dashboard numbers an admin agent reads through
+  // the WebMCP or Admin MCP tool get_dashboard_numbers. Counts and money
+  // totals, no member, but every new WebMCP read is logged (card S18): the
+  // entry holds the market asked for, and `via` for the in-page agent.
+  'dashboard.numbers_viewed',
+  // #5723 slice 2.4: one member's Messages tab (Super Admin): the event,
+  // channel, status and time of each message the member was sent. The entry
+  // holds the page numbers, never a row.
+  'member.messages_viewed',
+  // #5796 slice 2: the command palette's member and record lookup. The entry
+  // holds the kind and length of the search, the number of results and the
+  // members shown (a record's member included), never the search.
+  'admin_lookup.viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];
@@ -169,9 +182,10 @@ export function isAdminReadVia(value: unknown): value is AdminV2ActivityVia {
  * #5706 S17: `webmcp` when the admin's in-page WebMCP client made this read.
  * It sends `x-admin-agent: webmcp` through the admin's same-origin proxy; only
  * that exact value counts. Attribution only: a page could send the header
- * too, which would only mark its own read as the agent's. Nothing else in the
- * API reads the header, so it grants no role, country scope or rate-limit
- * budget (`webmcp-read-attribution.http.spec.ts` pins that).
+ * too, which would only mark its own read as the agent's. The only other
+ * reader is the agent's call budget (`auth/webmcp-budget.guard.ts`, #5706
+ * L1), which can only refuse, so the header grants no role, country scope or
+ * rate-limit budget (`webmcp-read-attribution.http.spec.ts` pins that).
  */
 function readVia(request: unknown): AdminV2ActivityVia | undefined {
   const headers =

@@ -3,6 +3,12 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { EmailService } from 'src/email/email.service';
+import { emailFailureKind } from 'src/email/email-delivery-error';
+import {
+  activeUndeliverableMark,
+  type EmailUndeliverableReason,
+  undeliverableSkipEnabled,
+} from 'src/email/email-undeliverable';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { User } from 'src/user/schemas/user.schema';
 import {
@@ -29,6 +35,11 @@ export type NotificationDispatchStatus =
   | 'skipped_duplicate'
   | 'skipped_opted_out'
   | 'skipped_no_verified_email'
+  /**
+   * #5724 slice 3.2: the member's address had a hard bounce or a complaint
+   * (`activeUndeliverableMark`), so no provider call was made.
+   */
+  | 'skipped_undeliverable'
   | 'skipped_unknown_user'
   | 'failed';
 
@@ -449,6 +460,9 @@ export class NotificationService {
       email?: string;
       email_verified?: boolean;
       locale?: string;
+      email_undeliverable_at?: Date;
+      email_undeliverable_reason?: string;
+      email_undeliverable_fingerprint?: string;
     } | null;
     if (!user) {
       return { status: 'skipped_unknown_user' };
@@ -470,6 +484,25 @@ export class NotificationService {
     }
 
     const idempotencyKey = `${input.event}:email:${occurrenceId}`;
+
+    // #5724 slice 3.2: after consent, so only an email we would otherwise
+    // have sent is recorded as skipped. `alwaysSend` does not bypass it: a
+    // hard-bounced address cannot receive the email, and a complaint means
+    // the member asked us to stop. EMAIL_UNDELIVERABLE_SKIP_ENABLED=0 stops
+    // marks already written from applying, without a deploy (review round 1,
+    // L1); the marks stay on the documents.
+    const undeliverable = undeliverableSkipEnabled()
+      ? activeUndeliverableMark(user)
+      : null;
+    if (undeliverable) {
+      await this.recordUndeliverableSkip(
+        input,
+        userObjectId,
+        idempotencyKey,
+        undeliverable.reason,
+      );
+      return { status: 'skipped_undeliverable' };
+    }
     try {
       await this.deliveryModel.create({
         user_id: userObjectId,
@@ -494,6 +527,7 @@ export class NotificationService {
       input.vars ?? {},
       locale,
     );
+    let providerMessageId: string;
     try {
       // Rendered after the ledger claim and inside this try: a render failure
       // resolves to `failed` (claim retained) like any transport failure, so
@@ -507,13 +541,39 @@ export class NotificationService {
         // follow the body rather than contradict it.
         locale: rendered.locale,
       });
-      const { providerMessageId } = await this.emailService.sendEmail({
+      ({ providerMessageId } = await this.emailService.sendEmail({
         to: recipient,
         subject: rendered.subject,
         html,
         text: rendered.text,
         tags: { event: input.event, category: definition.category },
-      });
+        // #5722 slice 1.3: the transport's retries carry one Resend
+        // idempotency key, derived from this occurrence's claim.
+        idempotencyKey,
+      }));
+    } catch (error) {
+      // The claim stays: re-sending a money notification is worse than losing
+      // one. `failed` rows are the operational signal for a manual replay, and
+      // `provider_error_kind` says what kind of failure it was (#5722 slice
+      // 1.3): the transport has already retried what was worth retrying.
+      // `network` and `provider_error` may still have been delivered; see
+      // `EmailProviderErrorKind` before replaying one.
+      const kind = emailFailureKind(error);
+      await this.deliveryModel.updateOne(
+        { idempotency_key: idempotencyKey },
+        { $set: { status: 'failed', provider_error_kind: kind } },
+      );
+      this.logger.error(
+        `Notification transport rejected event ${input.event} (${kind}).`,
+      );
+      return { status: 'failed' };
+    }
+
+    // Resend took the email. Recorded outside the send's try (#5722 review
+    // round 1): a failed write here must not become a `failed` row, the
+    // manual-replay signal, which would email the member twice. The row stays
+    // `claimed`, which nothing replays.
+    try {
       await this.deliveryModel.updateOne(
         { idempotency_key: idempotencyKey },
         {
@@ -524,18 +584,50 @@ export class NotificationService {
           },
         },
       );
-      return { status: 'sent' };
-    } catch {
-      // The claim stays: re-sending a money notification is worse than losing
-      // one. `failed` rows are the operational signal for a manual replay.
-      await this.deliveryModel.updateOne(
-        { idempotency_key: idempotencyKey },
-        { $set: { status: 'failed' } },
-      );
+    } catch (error) {
       this.logger.error(
-        `Notification transport rejected event ${input.event}.`,
+        `Notification sent but not recorded for event ${input.event}: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }; the row stays claimed.`,
       );
-      return { status: 'failed' };
+    }
+    return { status: 'sent' };
+  }
+
+  /**
+   * #5724 slice 3.2: records that a member email was not sent because the
+   * address is marked undeliverable. The row's key is the occurrence's key
+   * plus `:undeliverable`, so the occurrence's own claim stays free: once the
+   * mark is cleared, a retry of the same occurrence still sends. A second skip
+   * of the same occurrence finds the row already there and writes nothing.
+   *
+   * Never throws: the caller resolves `skipped_undeliverable` either way, and
+   * a `failed` status would read as the manual-replay signal. A failed write
+   * logs the event key and the error name, never an address.
+   */
+  private async recordUndeliverableSkip(
+    input: NotificationDispatchInput,
+    userObjectId: Types.ObjectId,
+    idempotencyKey: string,
+    reason: EmailUndeliverableReason,
+  ): Promise<void> {
+    try {
+      await this.deliveryModel.create({
+        user_id: userObjectId,
+        event_key: input.event,
+        channel: 'email',
+        idempotency_key: `${idempotencyKey}:undeliverable`,
+        status: 'skipped',
+        skip_reason: 'undeliverable',
+        undeliverable_reason: reason,
+      });
+    } catch (error) {
+      if (isDuplicateKeyError(error)) return;
+      this.logger.error(
+        `Notification skipped for event ${input.event} (undeliverable address) but not recorded: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }.`,
+      );
     }
   }
 }

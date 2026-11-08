@@ -33,8 +33,7 @@ import {
   type CouponListRow,
   type CouponStatusWords,
 } from "./couponsModel";
-
-const PAGE_SIZE = 10;
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const STATUS_TONE: Record<CouponStatusWords, StatusTone> = {
   Live: "positive",
@@ -63,6 +62,7 @@ export default function CouponsPage() {
   const [brand, setBrand] = useState("");
   const [frame, setFrame] = useState<CouponFrameKey | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [panel, setPanel] = useState<PanelMode | null>(null);
   const [form, setForm] = useState<CouponRequestForm>(COUPON_FORM_DEFAULTS);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -88,14 +88,14 @@ export default function CouponsPage() {
     return byFrame.filter((row) => buildCouponListRow(row).brand === brand);
   }, [brand, coupons, frame]);
   const total = filtered.length;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const pageSafe = Math.min(page, totalPages);
   const pageRows = useMemo(() => {
-    const start = (pageSafe - 1) * PAGE_SIZE;
+    const start = (pageSafe - 1) * pageSize;
     return filtered
-      .slice(start, start + PAGE_SIZE)
+      .slice(start, start + pageSize)
       .map((row) => buildCouponListRow(row));
-  }, [filtered, pageSafe]);
+  }, [filtered, pageSafe, pageSize]);
 
   const couponById = useCallback(
     (id: string) => coupons.find((row) => row._id === id) ?? null,
@@ -437,11 +437,25 @@ export default function CouponsPage() {
           }
           density="list"
           minWidth={1100}
+          stacked={{
+            title: (row) => row.name,
+            // Names repeat across brands ("Welcome 10%" for two shops).
+            tieBreak: (row) => row.brand,
+            status: "status",
+            facts: ["brand", "discount", "valid"],
+            action: "actions",
+            // The page's h1 is the only heading above the list.
+            headingLevel: 2,
+          }}
           pager={{
             page: pageSafe,
-            pageSize: PAGE_SIZE,
+            pageSize: pageSize,
             total,
             onPageChange: setPage,
+            onPageSizeChange: (size: number) => {
+              setPageSize(size);
+              setPage(1);
+            },
           }}
         />
       ) : null}

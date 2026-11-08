@@ -1,3 +1,6 @@
+"use client";
+
+import { useDocumentTitle } from "../frame/documentTitle";
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
 import { ButtonLink } from "../ui/Button";
 
@@ -16,6 +19,7 @@ type Props = {
  * in the frame's content column, so the rail and the search stay beside it.
  */
 export default function ErrorState({ icon, title, lines }: Props) {
+  useDocumentTitle(title);
   return (
     <div className="font-ggc flex min-h-[60vh] flex-col items-center justify-center gap-2 text-center">
       <span

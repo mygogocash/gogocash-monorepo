@@ -69,6 +69,8 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import MyCashbackUsersPage from "./MyCashbackUsersPage";
 
 const SOMSAK: McbRow = {
@@ -114,7 +116,7 @@ function listOf(rows: McbRow[], total = rows.length) {
   return {
     status: "success",
     data: rows,
-    pagination: { page: 1, limit: 10, total, totalPages: 1 },
+    pagination: { page: 1, limit: 25, total, totalPages: 1 },
   };
 }
 
@@ -327,7 +329,7 @@ describe("1A MyCashback users", () => {
     // The list asked for page 1, newest first, no filter.
     expect(lastListQuery()).toEqual({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "",
       sort: "newest",
     });
@@ -695,7 +697,7 @@ describe("1A MyCashback users", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "aom",
         sort: "newest",
       }),
@@ -1403,10 +1405,22 @@ describe("a new filter starts at page 1", () => {
 
     await toPage2(user);
     fireEvent.change(screen.getByRole("combobox", { name: "Show" }), {
-      target: { value: "25" },
+      target: { value: "50" },
     });
     await waitFor(() =>
-      expect(lastListQuery()).toMatchObject({ limit: 25, page: 1 }),
+      expect(lastListQuery()).toMatchObject({ limit: 50, page: 1 }),
+    );
+  });
+
+  it("Show on page 1, where the list opens, reads page 1 again at the size picked (#5707)", async () => {
+    renderPage();
+    await table();
+    expect(lastListQuery()).toMatchObject({ limit: 25, page: 1 });
+    fireEvent.change(screen.getByRole("combobox", { name: "Show" }), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ limit: 10, page: 1 }),
     );
   });
 
@@ -1532,7 +1546,7 @@ describe("1C No match", () => {
     expect(within(list).getByText("Jirapa Kaewmanee")).toBeTruthy();
     expect(lastListQuery()).toEqual({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "gmail",
       sort: "newest",
     });
@@ -1567,7 +1581,7 @@ describe("1C No match", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "gmail",
         sort: "newest",
       }),
@@ -1721,5 +1735,43 @@ describe("permissions", () => {
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Sort" })).toBeNull();
     expect(screen.queryByText("Newest first.")).toBeNull();
+  });
+});
+
+describe("MyCashback users: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each account is a card headed by its name and MyCashback ID, with its status beside the heading, email, phone and balance as its facts, and View in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "MyCashback users" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const headings = cardHeadings(container, "MyCashback users");
+    expect(headings).toContain(
+      `MyCashback account of Somsak Thongdee, ${SOMSAK._id}`,
+    );
+    const card = cardParts(
+      cardNamed(
+        container,
+        "MyCashback users",
+        `MyCashback account of Somsak Thongdee, ${SOMSAK._id}`,
+      ),
+    );
+    // Under the list's h2 title.
+    expect(card.level).toBe(3);
+    expect(card.status?.textContent).toMatch(/\S/);
+    expect(card.facts).toEqual(["Email", "Phone", "Balance"]);
+    // The Member column (name and ID with Copy) sits under More details.
+    expect(card.more).toEqual(["Member"]);
+    expect(
+      card.action("View MyCashback account of Somsak Thongdee"),
+    ).toBeTruthy();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await table()).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "MyCashback users" })).toBeNull();
   });
 });

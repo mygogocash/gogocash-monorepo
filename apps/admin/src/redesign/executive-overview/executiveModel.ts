@@ -94,7 +94,8 @@ const BANGKOK_TIME = new Intl.DateTimeFormat("en-GB", {
  * "01/11/2026 · 21:00": when the numbers were made, on Bangkok's clock, the
  * clock the window's days are named on, so a viewer elsewhere never reads
  * a window that seems to end after its numbers were made. The kit's
- * `dd/mm/yyyy · hh:mm`; unreadable input is the kit's "—".
+ * `dd/mm/yyyy · hh:mm`, with no "(Bangkok time)" after it: the page header's
+ * zone note names the clock once. Unreadable input is the kit's "—".
  */
 export function bangkokDateTime(value: string | null | undefined): string {
   const at = Date.parse(value ?? "");
@@ -106,16 +107,6 @@ export function bangkokDateTime(value: string | null | undefined): string {
     ]),
   );
   return `${parts.day}/${parts.month}/${parts.year} · ${parts.hour}:${parts.minute}`;
-}
-
-/**
- * "01/11/2026 · 21:00 (Bangkok time)": `bangkokDateTime` with its clock
- * named, since page 7 prints its Updated time on the viewer's own clock.
- * Unreadable input is only the kit's "—", never "— (Bangkok time)".
- */
-export function bangkokStamp(value: string | null | undefined): string {
-  const text = bangkokDateTime(value);
-  return text === EMPTY_VALUE ? text : `${text} (Bangkok time)`;
 }
 
 /** "2026-10" as a count of months, to step through months. */
@@ -295,12 +286,10 @@ export const NOT_YET = "Not available yet";
  * section 6), as against a figure the server left out of an answer (1E).
  */
 export const WAITING = "Waiting on the server";
-/** Where board 1A draws a change the server sends nothing for yet. */
-export const CHANGE_WAITING = `Change · ${WAITING}`;
 const NO_SALES = "No sales";
 const RIGHT_NOW = "Right now";
 /** Said where a change would be on All, which has no period before. */
-export const ALL_TIME = "All time";
+const ALL_TIME = "All time";
 
 export type CardKey =
   | "sales"
@@ -380,24 +369,10 @@ export type ScoreCard = {
   note: string | null;
   /** The commission's parts (#4366); empty on every other card. */
   parts: readonly CommissionPart[];
-  /**
-   * Board 1A draws a change against the period before, and the server sends
-   * nothing to work it out from yet: drawn greyed "Waiting on the server",
-   * never left out (guideline section 6).
-   */
-  changeWaiting: boolean;
   /** What picking the card charts; null when it has no series. */
   chart: ChartKey | null;
   /** The trend line's values, oldest first; null when there is no line. */
   trend: number[] | null;
-  /**
-   * The card has a figure and no trend line because the server sends no
-   * series for it yet (no daily member count, no history of the approval
-   * rate, the catalogue or the fees, or the series is THB only and the
-   * figure is not). The line is drawn greyed "Waiting on the server", never
-   * left out.
-   */
-  trendWaiting: boolean;
   /**
    * The card has a figure and the server sends its series, but the window is
    * one day (This month on the 1st): one day is a point, not a line. The
@@ -543,10 +518,8 @@ function notYetCard(key: CardKey): ScoreCard {
     lines: [],
     note: null,
     parts: [],
-    changeWaiting: false,
     chart: null,
     trend: null,
-    trendWaiting: false,
     trendOneDay: false,
   };
 }
@@ -566,19 +539,11 @@ function oneLine(
 }
 
 /**
- * A card with no history on the server: its change waits on the server when
- * the period has one before it to compare with. (Its trend line waits too,
- * as every card's does that has a figure and no line: `buildCards`.)
- */
-function waitingOn(card: ScoreCard, change: boolean): ScoreCard {
-  return { ...card, changeWaiting: change };
-}
-
-/**
  * The server sends the rate for the period, but none for the period before
- * and none by day: board 1A's "Up 2.1 points" and trend line wait on it.
+ * and none by day: board 1A's "Up 2.1 points" and trend line are left out
+ * until it does (#5705, ux-audit P3-21).
  */
-function approvedCard(answer: Answer, period: ExecPeriod): ScoreCard {
+function approvedCard(answer: Answer): ScoreCard {
   const health = answer.conversionHealth;
   const rate = health?.approvedRatePct;
   if (!health || (rate !== null && !isNumber(rate))) {
@@ -586,15 +551,9 @@ function approvedCard(answer: Answer, period: ExecPeriod): ScoreCard {
   }
   if (rate === null) {
     // No conversion to rate: nothing to compare either.
-    return waitingOn(
-      oneLine("approved", EMPTY_VALUE, "", null, "No conversions to rate"),
-      false,
-    );
+    return oneLine("approved", EMPTY_VALUE, "", null, "No conversions to rate");
   }
-  return waitingOn(
-    oneLine("approved", `${PCT.format(rate)}%`, "", null, null),
-    period !== "All",
-  );
+  return oneLine("approved", `${PCT.format(rate)}%`, "", null, null);
 }
 
 /**
@@ -612,7 +571,7 @@ function closedBefore(answer: Answer, period: ExecPeriod): boolean {
   return bangkokDay(new Date(to)) < bangkokDay(new Date(made));
 }
 
-/** The server sends no member count by day: the trend line waits on it. */
+/** The server sends no member count by day: the card draws no trend line. */
 function membersCard(answer: Answer, period: ExecPeriod): ScoreCard {
   const members = answer.kpis.current.gogocashUsers;
   if (!isNumber(members)) return notYetCard("members");
@@ -620,21 +579,15 @@ function membersCard(answer: Answer, period: ExecPeriod): ScoreCard {
   // 31/10" would read as October's, and the server has no count at the
   // window's end to work out the month's change from.
   if (closedBefore(answer, period)) {
-    return waitingOn(
-      oneLine("members", formatCount(members), "", null, RIGHT_NOW),
-      period !== "All",
-    );
+    return oneLine("members", formatCount(members), "", null, RIGHT_NOW);
   }
   const prior = period === "All" ? null : answer.kpis.prior;
-  return waitingOn(
-    oneLine(
-      "members",
-      formatCount(members),
-      "",
-      deltaLabel(members, prior?.gogocashUsers),
-      null,
-    ),
-    false,
+  return oneLine(
+    "members",
+    formatCount(members),
+    "",
+    deltaLabel(members, prior?.gogocashUsers),
+    null,
   );
 }
 
@@ -722,8 +675,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
   // The daily money series counts THB only (the API's
   // financiallyEligibleAmount). Under a figure with money in another
   // currency it would draw THB's line as the card's (an MYR card over a line
-  // of zeros), so that line waits on the server (D22), on a day as on a
-  // month.
+  // of zeros), so that card draws no line (D22), on a day as on a month.
   const moneyTrend = (field: "gmv" | "payout", name: SeriesName) =>
     (answer.currencyBreakdown ?? []).some(
       (line) => currencyKey(line.currency) !== "THB" && line[field] !== 0,
@@ -734,8 +686,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
   const catalog = answer.catalogHealth;
   const fees = answer.withdrawQueue?.feesCollected;
   // The catalogue and the fees have no history on the server yet, so board
-  // 1A's change and trend line on them wait on it. All has no period before.
-  const hasBefore = period !== "All";
+  // 1A's change and trend line on them are left out until it has (#5705).
 
   const cards: ScoreCard[] = [
     {
@@ -760,7 +711,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
       chart: "conversions",
       ...trend(seriesDays(daily, "Conversions")),
     },
-    approvedCard(answer, period),
+    approvedCard(answer),
     membersCard(answer, period),
     {
       ...notYetCard("newMembers"),
@@ -770,36 +721,26 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
     },
     // The catalogue as it is now: the period does not narrow it.
     catalog && isNumber(catalog.liveOffers) && isNumber(catalog.totalOffers)
-      ? waitingOn(
-          oneLine(
-            "liveBrands",
-            formatCount(catalog.liveOffers),
-            `of ${formatCount(catalog.totalOffers)}`,
-            null,
-            RIGHT_NOW,
-          ),
-          hasBefore,
+      ? oneLine(
+          "liveBrands",
+          formatCount(catalog.liveOffers),
+          `of ${formatCount(catalog.totalOffers)}`,
+          null,
+          RIGHT_NOW,
         )
       : notYetCard("liveBrands"),
     // Fees on every approved THB withdrawal: the API does not narrow them
     // to the period.
     isNumber(fees)
-      ? waitingOn(
-          oneLine("fees", moneyNumber(fees), "THB", null, ALL_TIME),
-          hasBefore,
-        )
+      ? oneLine("fees", moneyNumber(fees), "THB", null, ALL_TIME)
       : notYetCard("fees"),
   ];
   // Board 1A draws a trend line under every figure. Where the server sends
   // no series for it (none yet, or THB only under money in another
-  // currency), the line is drawn greyed, waiting on the server: never left
-  // out. A window of one day has its series and no line to draw, and says
-  // so. A card with no figure is Not available yet (1E) as a whole.
-  return cards.map((card) =>
-    card.lines.length > 0 && !card.trend && !card.trendOneDay
-      ? { ...card, trendWaiting: true }
-      : card,
-  );
+  // currency), the card draws no line and says nothing waits (#5705,
+  // ux-audit P3-21). A window of one day has its series and no line to
+  // draw, and says so. A card with no figure is Not available yet (1E).
+  return cards;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1204,6 +1145,11 @@ export type BrandRow = {
   /** "30,580.00 THB", one per currency. */
   commission: string[];
   conversions: string;
+  /**
+   * Words that tell two brands with one name apart on the stacked cards
+   * (#5707 S12): the partner and the offer, never shown otherwise.
+   */
+  tieBreak: string;
 };
 
 /** The board draws five brands; "View all" opens the rest. */
@@ -1268,6 +1214,7 @@ export function buildBrands(answer: Answer): BrandRow[] {
           formatMoney(line.payout, currencyUnit(line.currency)),
         ),
         conversions: formatCount(offer.conversions),
+        tieBreak: `${offer.networkId} offer ${offer.offerId}`,
       };
     });
 }
@@ -1405,9 +1352,10 @@ function plain(value: string): string {
 /**
  * The page's report (board 1G): the scorecard, By partner and Top brands,
  * as shown: one line per currency, a figure the server does not send as
- * "Not available yet", never 0, and a part or a change the server has no
- * figure for yet as "Waiting on the server". The chart's bars and the risks
- * are not in it.
+ * "Not available yet", never 0, and a commission part the server has no
+ * figure for yet as "Waiting on the server". A change the server cannot
+ * give is left out, as the page leaves it out (#5807 review round 1, L5).
+ * The chart's bars and the risks are not in it.
  */
 export function buildExportCsv(input: {
   range: ExecPeriod;
@@ -1444,9 +1392,7 @@ export function buildExportCsv(input: {
         card.label,
         line.value === EMPTY_VALUE ? "" : plain(line.value),
         line.unit,
-        [said, card.changeWaiting ? CHANGE_WAITING : null]
-          .filter(Boolean)
-          .join("; "),
+        said ?? "",
       );
     }
     for (const part of card.parts) {

@@ -11,10 +11,14 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MotionConfigContext } from "motion/react";
+import { useContext, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readLinkedSearch } from "@/lib/linkedSearchHandoff";
 import type { Permission } from "@/lib/rbac";
 
 const nav = { pathname: "/withdraw", search: "" };
@@ -62,8 +66,23 @@ vi.mock("@/lib/adminResponsive", () => ({
   publishAdminSidebarRight: vi.fn(),
 }));
 
+// The frame's day and night switch reads the theme; these tests do not mount a provider.
+vi.mock("@/context/ThemeContext", () => ({
+  useTheme: () => ({
+    theme: "light",
+    hasExplicitPreference: false,
+    toggleTheme: () => {},
+  }),
+}));
+
+import { useIsFrameDrawn } from "@/components/theme/frameDrawn";
+
+import { MotionReadyProbe, stubMedia, waitForMotion } from "../testing/motion";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import UnsavedBar from "../ui/UnsavedBar";
+import CreateBar from "../create-brand/CreateBar";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import StateBlock from "../ui/StateBlock";
 import AdminFrame from "./AdminFrame";
 import { useFramePageCrumbs, useFramePagePlace } from "./pageCrumbs";
 
@@ -77,8 +96,9 @@ function renderFrame() {
 
 /** The desktop nav pane (the drawer holds a second copy when it is open). */
 function pane() {
-  const rail = screen.getAllByRole("button", { name: "Money" })[0];
-  const node = rail.closest("div.flex.h-full");
+  // The pane holds the rail's landmark and the section menu beside it. Found
+  // by the landmark, not by class: the rail's own column is `h-full` too.
+  const node = screen.getByTestId("frame-pane-rail").parentElement;
   if (!node) throw new Error("nav pane not found");
   return within(node as HTMLElement);
 }
@@ -232,8 +252,13 @@ describe("admin frame > the open page", () => {
       (el?.className ?? "").split(/\s+/);
     const main = container.querySelector("main");
     expect(classes(main)).toContain("flex-[999_1_560px]");
-    // The desktop pane leads the row; the tablet rail sits between (#5707).
-    const pane = container.firstElementChild?.firstElementChild ?? null;
+    // The desktop pane leads the row, after Skip to content, which takes no
+    // width (#5705 S6); the tablet rail sits between (#5707).
+    const [skip, pane] = Array.from(
+      container.firstElementChild?.children ?? [],
+    );
+    expect(skip?.textContent).toBe("Skip to content");
+    expect(classes(skip)).toContain("sr-only");
     expect(classes(pane)).toEqual(
       expect.arrayContaining(["lg:flex", "flex-[1_1_304px]"]),
     );
@@ -257,8 +282,24 @@ describe("admin frame > the open page", () => {
     ).toBeNull();
   });
 
+  it.each([
+    ["/profile", "AccountProfile", "Profile"],
+    ["/account-settings", "AccountAccount settings", "Account settings"],
+  ])(
+    "given %s > then the breadcrumb names the account page (#5705 P2-13)",
+    (path, trail, last) => {
+      nav.pathname = path;
+      renderFrame();
+      const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+      expect(crumbs.textContent).toBe(trail);
+      expect(crumbs.querySelector('[aria-current="page"]')?.textContent).toBe(
+        last,
+      );
+    },
+  );
+
   it.each(["/403", "/profile", "/account-settings"])(
-    "given %s, a page outside the menu > then the rail only: no section pressed, no section menu, no breadcrumb (pages 82 and 83, #4354)",
+    "given %s, a page outside the menu > then the rail only: no section pressed, no section menu (pages 82 and 83, #4354)",
     (path) => {
       nav.pathname = path;
       const { container } = renderFrame();
@@ -267,9 +308,11 @@ describe("admin frame > the open page", () => {
       expect(screen.queryAllByRole("navigation", { name: / pages$/ })).toEqual(
         [],
       );
-      expect(
-        screen.queryByRole("navigation", { name: "Breadcrumb" }),
-      ).toBeNull();
+      if (path === "/403") {
+        expect(
+          screen.queryByRole("navigation", { name: "Breadcrumb" }),
+        ).toBeNull();
+      }
       const desktopPane =
         container.querySelector("main")?.previousElementSibling;
       const classes = (desktopPane?.className ?? "").split(/\s+/);
@@ -305,21 +348,223 @@ describe("admin frame > the open page", () => {
   });
 });
 
-describe("admin frame > the top search (#4354)", () => {
-  it("given a query > then Enter opens Find linked records with it", () => {
+describe("admin frame > the top search and the command palette (#4354, #5796)", () => {
+  /** The top bar's search box, the palette's door. */
+  function topBox() {
+    return within(screen.getByRole("banner")).getByRole("searchbox", {
+      name: "Find by ID, email, phone or order number",
+    });
+  }
+
+  function palette() {
+    return screen.getByRole("dialog", { name: /^Find a page/ });
+  }
+
+  function paletteBox() {
+    return within(palette()).getByRole("combobox") as HTMLInputElement;
+  }
+
+  function offered() {
+    return within(palette())
+      .getAllByRole("option")
+      .map(
+        (option) => option.querySelector("[data-part='label']")?.textContent,
+      );
+  }
+
+  it("given Cmd+K or Ctrl+K > then the palette opens instead of the browser's own, focus in its combobox", () => {
     renderFrame();
-    const box = within(screen.getByRole("banner")).getByRole("searchbox");
-    fireEvent.change(box, { target: { value: "  ORD-123 456  " } });
-    fireEvent.submit(box.closest("form") as HTMLFormElement);
-    expect(push).toHaveBeenCalledWith("/ops-search?q=ORD-123%20456");
+    // fireEvent returns false only when a handler called preventDefault.
+    expect(fireEvent.keyDown(document, { key: "k", metaKey: true })).toBe(
+      false,
+    );
+    expect(document.activeElement).toBe(paletteBox());
+    fireEvent.keyDown(paletteBox(), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fireEvent.keyDown(document, { key: "k", ctrlKey: true })).toBe(
+      false,
+    );
+    expect(document.activeElement).toBe(paletteBox());
   });
 
-  it("given only spaces > then Enter goes nowhere", () => {
+  it("given Cmd+K with the palette open > then it stays open, one palette, and the browser still never gets the key", () => {
     renderFrame();
-    const box = within(screen.getByRole("banner")).getByRole("searchbox");
-    fireEvent.change(box, { target: { value: "   " } });
-    fireEvent.submit(box.closest("form") as HTMLFormElement);
-    expect(push).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: "k", metaKey: true });
+    expect(fireEvent.keyDown(paletteBox(), { key: "k", metaKey: true })).toBe(
+      false,
+    );
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(document.activeElement).toBe(paletteBox());
+  });
+
+  it("given K alone, or Cmd+Shift+K > then no palette and the key is left alone", () => {
+    renderFrame();
+    expect(fireEvent.keyDown(document, { key: "k" })).toBe(true);
+    expect(
+      fireEvent.keyDown(document, { key: "K", metaKey: true, shiftKey: true }),
+    ).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("given a click on the top search > then the palette opens; Escape closes it and focus goes back to the box", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await user.click(topBox());
+    expect(document.activeElement).toBe(paletteBox());
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(topBox());
+  });
+
+  it("given typing in the top search > then the palette opens with what was typed, and the box itself stays empty", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    act(() => topBox().focus());
+    await user.keyboard("with");
+    expect(paletteBox().value).toBe("with");
+    expect(topBox()).toHaveValue("");
+    const pages = offered();
+    expect(pages[0]).toBe("Withdraw requests");
+    expect(pages[pages.length - 1]).toBe("Find linked records for “with”");
+  });
+
+  it("given Enter or the down arrow on the empty top search > then the palette opens", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    act(() => topBox().focus());
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(paletteBox());
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(topBox());
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(paletteBox());
+  });
+
+  it.each([
+    ["an order number", "ORD-123 456"],
+    ["an email", "somchai@example.com"],
+    ["a phone number", "+66 81 234 5678"],
+  ])(
+    "given %s typed in the top search > then Enter opens Find linked records with it, never in the address (#5796 L4)",
+    (_label, typed) => {
+      renderFrame();
+      fireEvent.change(topBox(), { target: { value: `  ${typed}  ` } });
+      fireEvent.keyDown(paletteBox(), { key: "Enter" });
+      expect(push).toHaveBeenCalledTimes(1);
+      const pushed = String(push.mock.calls[0][0]);
+      expect(pushed).toMatch(/^\/ops-search\?ref=[0-9a-f]{16}$/);
+      expect(
+        readLinkedSearch(new URL(pushed, "http://admin.test").searchParams),
+      ).toEqual({ q: typed, lost: false });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
+
+  it("given an exact ID typed in the top search > then Enter keeps it in the address, as before the palette", () => {
+    renderFrame();
+    fireEvent.change(topBox(), {
+      target: { value: " 66f1c2a9e4b07d3a1c5e8f20 " },
+    });
+    fireEvent.keyDown(paletteBox(), { key: "Enter" });
+    expect(push).toHaveBeenCalledWith("/ops-search?q=66f1c2a9e4b07d3a1c5e8f20");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("given the phone bar's search icon > then it opens the palette, which fills the window below 640px; Escape closes it with focus back on the icon (#5707 focus rule, #5796)", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    const icon = within(screen.getByRole("banner")).getByRole("button", {
+      name: "Open search",
+    });
+    await user.click(icon);
+    expect(document.activeElement).toBe(paletteBox());
+    // No search row opens in the bar: the box stays hidden below 640px.
+    expect(topBox().closest("form")?.parentElement?.classList).toContain(
+      "max-sm:hidden",
+    );
+    // The palette placement: the whole window below 640px.
+    expect(palette().classList).toContain("h-full");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(icon);
+  });
+
+  it("given an order number typed in the palette opened from the phone search icon > then Enter opens Find linked records with it, as the phone search row did, kept out of the address (#5796 L4)", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await user.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Open search",
+      }),
+    );
+    fireEvent.change(paletteBox(), { target: { value: " ORD-1 " } });
+    fireEvent.keyDown(paletteBox(), { key: "Enter" });
+    expect(push).toHaveBeenCalledTimes(1);
+    const pushed = String(push.mock.calls[0][0]);
+    expect(pushed).toMatch(/^\/ops-search\?ref=[0-9a-f]{16}$/);
+    expect(
+      readLinkedSearch(new URL(pushed, "http://admin.test").searchParams),
+    ).toEqual({ q: "ORD-1", lost: false });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it.each([
+    ["a phone window", () => ({ matches: true })],
+    ["no matchMedia", undefined],
+  ])(
+    "given Cmd+K on %s > then the palette opens, never the old phone search row (#5796)",
+    (_name, matchMedia) => {
+      vi.stubGlobal("matchMedia", matchMedia);
+      try {
+        renderFrame();
+        expect(fireEvent.keyDown(document, { key: "k", metaKey: true })).toBe(
+          false,
+        );
+        expect(document.activeElement).toBe(paletteBox());
+        expect(topBox().closest("form")?.parentElement?.classList).toContain(
+          "max-sm:hidden",
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it("given only spaces > then Find linked records is not offered, so Enter never runs an empty search: it opens the first page, as with nothing typed", () => {
+    renderFrame();
+    fireEvent.change(topBox(), { target: { value: "   " } });
+    expect(
+      within(palette()).queryByRole("option", {
+        name: /^Find linked records for/,
+      }),
+    ).toBeNull();
+    fireEvent.keyDown(paletteBox(), { key: "Enter" });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/dashboard");
+  });
+
+  it("given a page picked in the palette > then it opens, the palette closes and focus lands on the page, never the body", () => {
+    const { container } = renderFrame();
+    fireEvent.keyDown(document, { key: "k", metaKey: true });
+    fireEvent.change(paletteBox(), { target: { value: "fee structure" } });
+    fireEvent.keyDown(paletteBox(), { key: "Enter" });
+    expect(push).toHaveBeenCalledWith("/fee");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(container.querySelector("main"));
+  });
+
+  it("given the page changes under the palette (Back) > then it closes", () => {
+    const { rerender } = renderFrame();
+    fireEvent.keyDown(document, { key: "k", metaKey: true });
+    expect(palette()).toBeTruthy();
+    nav.pathname = "/transactions";
+    rerender(
+      <AdminFrame>
+        <p>Page body</p>
+      </AdminFrame>,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("given typing > then nothing is searched in place, and the box and its form have names", () => {
@@ -327,47 +572,65 @@ describe("admin frame > the top search (#4354)", () => {
     try {
       renderFrame();
       const bar = within(screen.getByRole("banner"));
-      const box = bar.getByRole("searchbox", { name: "Search linked records" });
       expect(
         bar.getByRole("search", { name: "Find linked records" }),
       ).toBeTruthy();
-      fireEvent.change(box, { target: { value: "somchai" } });
+      fireEvent.change(topBox(), { target: { value: "somchai" } });
       act(() => {
         vi.advanceTimersByTime(1000);
       });
       expect(h.universalSearch).not.toHaveBeenCalled();
-      expect(bar.queryByRole("listbox")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("given an admin who cannot open Find linked records > then there is no search box", () => {
+  it("given a role with few pages > then the palette lists exactly the pages the menu draws for it, section by section", () => {
+    permissions.can = (p: Permission) =>
+      p === "withdraw:view" || p === "dashboard:view";
+    renderFrame();
+    // Every page the drawn menu offers, read section by section from the rail.
+    const rail = pane().getByRole("navigation", { name: "Sections" });
+    const sectionNames = within(rail)
+      .getAllByRole("button", { pressed: false })
+      .concat(within(rail).queryAllByRole("button", { pressed: true }))
+      .map((button) => button.getAttribute("aria-label") ?? "")
+      .filter((name) => !/menu$/i.test(name));
+    const menuPages = sectionNames.flatMap((name) => {
+      fireEvent.click(pane().getByRole("button", { name }));
+      return within(pane().getByRole("navigation", { name: `${name} pages` }))
+        .getAllByRole("link")
+        .map((link) => link.textContent);
+    });
+    expect(menuPages).toEqual(
+      expect.arrayContaining(["Withdraw requests", "Platform dashboard"]),
+    );
+
+    fireEvent.keyDown(document, { key: "k", metaKey: true });
+    const pages = offered();
+    expect([...pages].sort()).toEqual([...menuPages].sort());
+    expect(pages).not.toContain("Admin users");
+    expect(pages).not.toContain("Transactions");
+  });
+
+  it("given an admin who cannot open Find linked records > then there is no search box, and Cmd+K still opens the palette, for pages only", () => {
     permissions.can = (p: Permission) => p !== "conversion:view";
     renderFrame();
     expect(
       within(screen.getByRole("banner")).queryByRole("searchbox"),
     ).toBeNull();
-  });
-
-  it("given no search box > then the browser keeps its own Cmd+K", () => {
-    permissions.can = (p: Permission) => p !== "conversion:view";
-    renderFrame();
-    // fireEvent returns false only when a handler called preventDefault.
-    expect(fireEvent.keyDown(document, { key: "k", metaKey: true })).toBe(true);
-  });
-
-  it("given the search box > then Cmd+K focuses it instead of the browser's own", () => {
-    renderFrame();
     expect(fireEvent.keyDown(document, { key: "k", metaKey: true })).toBe(
       false,
     );
-    expect(document.activeElement).toBe(
-      within(screen.getByRole("banner")).getByRole("searchbox"),
-    );
+    expect(screen.getByRole("dialog", { name: "Find a page" })).toBeTruthy();
+    fireEvent.change(paletteBox(), { target: { value: "ORD-123456" } });
+    expect(within(palette()).queryAllByRole("option")).toEqual([]);
+    fireEvent.keyDown(paletteBox(), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
   });
 
-  it("given a kit dialog open over the page > then Cmd+K leaves focus in the dialog, never in the search box behind it (#5309)", () => {
+  it("given a kit dialog open over the page > then Cmd+K opens no palette over it and leaves focus in the dialog, never in the search box behind it (#5309)", () => {
     render(
       <AdminFrame>
         <ConfirmDialog
@@ -385,14 +648,22 @@ describe("admin frame > the top search (#4354)", () => {
     });
     const cancel = within(dialog).getByRole("button", { name: "Cancel" });
     expect(document.activeElement).toBe(cancel);
-    // The top bar still keeps Cmd+K from the browser.
+    // The frame still keeps Cmd+K from the browser.
     expect(fireEvent.keyDown(document, { key: "k", metaKey: true })).toBe(
       false,
     );
+    expect(screen.getAllByRole("dialog")).toEqual([dialog]);
     expect(document.activeElement).toBe(cancel);
-    expect(document.activeElement).not.toBe(
-      within(screen.getByRole("banner")).getByRole("searchbox"),
-    );
+    expect(document.activeElement).not.toBe(topBox());
+  });
+
+  it("given a section sheet open > then Cmd+K opens no palette over it", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await user.click(dock().getByRole("button", { name: "Money" }));
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    fireEvent.keyDown(document, { key: "k", metaKey: true });
+    expect(screen.getAllByRole("dialog")).toEqual([sheet]);
   });
 
   it("given the account button > then it opens the profile menu: Admin guide, Profile, Account settings, Sign out", () => {
@@ -405,6 +676,96 @@ describe("admin frame > the top search (#4354)", () => {
     expect(bar.getByRole("link", { name: "Profile" })).toBeTruthy();
     expect(bar.getByRole("link", { name: "Account settings" })).toBeTruthy();
     expect(bar.getByRole("button", { name: "Sign out" })).toBeTruthy();
+  });
+});
+
+describe("admin frame > Clear filters on a page inside the frame (#5812 review r2, L1)", () => {
+  // The top bar's "Find linked records" sits inside <main>, before the page.
+  // Clear filters hands focus to the page's own filter row, never to it.
+  function FramedList() {
+    const [frame, setFrame] = useState<string | null>(null);
+    return (
+      <section aria-label="Flash sales">
+        <button
+          type="button"
+          aria-pressed={frame === "live"}
+          onClick={() => setFrame(frame === "live" ? null : "live")}
+        >
+          Live now
+        </button>
+        {frame ? (
+          <StateBlock
+            variant="empty"
+            title="No flash sales match"
+            onClearFilters={() => setFrame(null)}
+          />
+        ) : (
+          <p>Every sale</p>
+        )}
+      </section>
+    );
+  }
+
+  function SearchedList() {
+    const [search, setSearch] = useState("");
+    return (
+      <section aria-label="Brands">
+        <div role="search" aria-label="Search brands">
+          <input
+            type="search"
+            aria-label="Search brands"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
+        {search ? (
+          <StateBlock
+            variant="empty"
+            title="No brands match"
+            onClearFilters={() => setSearch("")}
+          />
+        ) : (
+          <p>Every brand</p>
+        )}
+      </section>
+    );
+  }
+
+  it("given a list filtered by frames alone > then focus goes to its frame, not to the top bar's search", () => {
+    render(
+      <AdminFrame>
+        <FramedList />
+      </AdminFrame>,
+    );
+    const live = screen.getByRole("button", { name: "Live now" });
+    fireEvent.click(live);
+    const clear = screen.getByRole("button", { name: "Clear filters" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(screen.getByText("Every sale")).toBeTruthy();
+    expect(document.activeElement).toBe(live);
+    expect(document.activeElement).not.toBe(
+      within(screen.getByRole("banner")).getByRole("searchbox", {
+        name: "Find by ID, email, phone or order number",
+      }),
+    );
+  });
+
+  it("given a list with its own search row > then focus goes to that search box", () => {
+    render(
+      <AdminFrame>
+        <SearchedList />
+      </AdminFrame>,
+    );
+    const box = within(
+      screen.getByRole("search", { name: "Search brands" }),
+    ).getByRole("searchbox");
+    fireEvent.change(box, { target: { value: "zalora" } });
+    const clear = screen.getByRole("button", { name: "Clear filters" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(screen.getByText("Every brand")).toBeTruthy();
+    expect(document.activeElement).toBe(box);
   });
 });
 
@@ -1058,14 +1419,16 @@ describe("admin frame > the phone dock (#5707)", () => {
       const root = container.firstElementChild;
       const nav = screen.getByTestId("frame-dock");
       const box = screen.getByRole("searchbox", {
-        name: "Search linked records",
+        name: "Find by ID, email, phone or order number",
       });
 
       act(() => box.focus());
       act(() => viewport.resizeTo(460));
       expect(nav.hidden).toBe(true);
-      // Out of the accessibility tree too: only the tablet rail is left.
+      // Out of the accessibility tree too: only the desktop and tablet rails
+      // are left (#5705 S6 made the desktop rail a "Sections" landmark).
       expect(screen.getAllByRole("navigation", { name: "Sections" })).toEqual([
+        pane().getByRole("navigation", { name: "Sections" }),
         screen.getByTestId("frame-rail"),
       ]);
       // The frame's foot and the window's root keep the dock's space.
@@ -1082,7 +1445,7 @@ describe("admin frame > the phone dock (#5707)", () => {
     it("given a field focused with no keyboard (a desktop window under 768px) > then the dock stays", () => {
       renderFrame();
       const box = screen.getByRole("searchbox", {
-        name: "Search linked records",
+        name: "Find by ID, email, phone or order number",
       });
       act(() => box.focus());
       expect(screen.getByTestId("frame-dock").hidden).toBe(false);
@@ -1108,7 +1471,9 @@ describe("admin frame > the side rail from 768 to 1023px (#5707)", () => {
     );
     const sections = tabletRail()
       .getAllByRole("button")
-      .map((button) => button.getAttribute("aria-label"));
+      .map((button) => button.getAttribute("aria-label"))
+      // The day and night switch is the one rail button that is no section.
+      .filter((label) => !label?.startsWith("Switch to "));
     expect(sections).toHaveLength(11);
     const money = tabletRail().getByRole("button", { name: "Money" });
     expect(money.getAttribute("aria-current")).toBe("page");
@@ -1161,5 +1526,324 @@ describe("admin frame > 1024px and up stay as they are (#5707)", () => {
     ).toBe("true");
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+/**
+ * #5709 M2: the frame is the kit's motion root. Every page in it hears the
+ * device's reduced-motion setting through motion, and the section sheets
+ * (More included) rise on a phone and slide from the start edge on a tablet,
+ * then drop away when closed, with focus back on the button at once.
+ */
+describe("admin frame > motion (#5709 M2)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function ConfigProbe() {
+    const { reducedMotion } = useContext(MotionConfigContext);
+    return <p data-testid="motion-config">{reducedMotion}</p>;
+  }
+
+  async function renderMovingFrame() {
+    render(
+      <AdminFrame>
+        <ConfigProbe />
+        <MotionReadyProbe />
+      </AdminFrame>,
+    );
+    await waitForMotion();
+  }
+
+  it("given the frame > then every page in it reads motion's reducedMotion user setting, and the kit's motion loads", async () => {
+    await renderMovingFrame();
+    expect(screen.getByTestId("motion-config").textContent).toBe("user");
+  });
+
+  it("given a phone and More > then its sheet rises from the bottom edge; closed, focus is on More at once and the leaving sheet is inert until it has dropped away", async () => {
+    stubMedia({ wide: false });
+    await renderMovingFrame();
+    const more = dock().getByRole("button", { name: "More" });
+    more.focus();
+    fireEvent.click(more);
+    const sheet = screen.getByRole("dialog", { name: "More" });
+    expect(sheet.style.transform).toBe("translateY(100%)");
+    await waitFor(() => expect(sheet.style.transform).toBe("none"), {
+      timeout: 5000,
+    });
+
+    act(() => {
+      fireEvent.keyDown(document, { key: "Escape" });
+    });
+    expect(more).toHaveFocus();
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("dialog", { name: "More" })).toBeNull();
+    expect(sheet.parentElement?.hasAttribute("inert")).toBe(true);
+    await waitFor(() => expect(sheet.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+    expect(more).toHaveFocus();
+  });
+
+  it("given a sheet opened again while the last one, left by a link, still drops away > then it is a new sheet: Escape puts focus back on the dock button, not on the page", async () => {
+    await renderMovingFrame();
+    const money = dock().getByRole("button", { name: "Money" });
+    money.focus();
+    fireEvent.click(money);
+    const leaving = screen.getByRole("dialog", { name: "Money" });
+    fireEvent.click(
+      within(leaving).getByRole("link", { name: "Transactions" }),
+    );
+    expect(leaving.isConnected).toBe(true);
+
+    money.focus();
+    fireEvent.click(money);
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    expect(sheet).not.toBe(leaving);
+    act(() => {
+      fireEvent.keyDown(document, { key: "Escape" });
+    });
+    expect(money).toHaveFocus();
+  });
+
+  it("given a tablet's rail pick > then the section's sheet slides in from the start edge", async () => {
+    stubMedia({ wide: true });
+    await renderMovingFrame();
+    fireEvent.click(tabletRail().getByRole("button", { name: "Money" }));
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    expect(sheet.style.transform).toBe("translateX(-100%)");
+  });
+});
+
+describe("admin frame > the browser bar (#5705)", () => {
+  function FrameDrawnProbe() {
+    return <output>{useIsFrameDrawn() ? "frame drawn" : "no frame"}</output>;
+  }
+
+  it("given the frame mounted > then it counts as drawn for the browser bar, and stops when it unmounts", () => {
+    const probe = render(<FrameDrawnProbe />);
+    expect(probe.container.textContent).toBe("no frame");
+
+    const frame = renderFrame();
+    expect(probe.container.textContent).toBe("frame drawn");
+
+    frame.unmount();
+    expect(probe.container.textContent).toBe("no frame");
+  });
+});
+
+describe("admin frame > keyboard and screen-reader paths (#5705 S6)", () => {
+  /** The frame's root, which holds the rails, the page and the dock. */
+  const frameRoot = (container: HTMLElement) =>
+    container.firstElementChild as HTMLElement;
+
+  it('given a desktop width > then the rail sits inside <nav aria-label="Sections">: the home link, every section and the collapse button are in it, and the section menu is beside it, not in it', () => {
+    renderFrame();
+    const rail = pane().getByRole("navigation", { name: "Sections" });
+    expect(
+      within(rail).getByRole("link", { name: "GoGoCash admin home" }),
+    ).toBeTruthy();
+    const sections = within(rail)
+      .getAllByRole("button")
+      .filter((button) => button.hasAttribute("aria-pressed"))
+      .map((button) => button.getAttribute("aria-label"));
+    expect(sections).toHaveLength(11);
+    expect(
+      within(rail).getByRole("button", { name: "Collapse menu" }),
+    ).toBeTruthy();
+    const menu = pane().getByRole("navigation", { name: "Money pages" });
+    expect(rail.contains(menu)).toBe(false);
+    // Every frame part a section is picked in is a "Sections" landmark: the
+    // desktop rail, the tablet rail and the phone dock, one shown per width.
+    expect(screen.getAllByRole("navigation", { name: "Sections" })).toEqual([
+      rail,
+      screen.getByTestId("frame-rail"),
+      screen.getByTestId("frame-dock"),
+    ]);
+  });
+
+  it("given the frame > then the first Tab stop is Skip to content, drawn only while it has focus and under the mock banner's inset, and it points at the page's main", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    await user.tab();
+    const skip = screen.getByRole("link", { name: "Skip to content" });
+    expect(document.activeElement).toBe(skip);
+    const main = container.querySelector("main") as HTMLElement;
+    expect(main.id).not.toBe("");
+    expect(skip.getAttribute("href")).toBe(`#${main.id}`);
+    expect(classesOf(skip)).toEqual(
+      expect.arrayContaining([
+        "sr-only",
+        "focus:not-sr-only",
+        "focus:fixed",
+        "focus:top-[calc(var(--app-top-inset,0px)+0.5rem)]",
+        "focus:h-9",
+      ]),
+    );
+  });
+
+  it("given Skip to content pressed from the keyboard > then focus moves to main, the next Tab lands on the first control inside it, and main takes no tab stop once focus leaves it", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    const main = container.querySelector("main") as HTMLElement;
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(main);
+    // The address keeps no #fragment: the move is focus, not a jump.
+    expect(window.location.hash).toBe("");
+
+    await user.tab();
+    expect(document.activeElement).not.toBe(main);
+    expect(main.contains(document.activeElement)).toBe(true);
+    expect(main.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("given Skip to content clicked > then focus moves to main as well", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    await user.click(screen.getByRole("link", { name: "Skip to content" }));
+    expect(document.activeElement).toBe(container.querySelector("main"));
+  });
+
+  it("given a sheet open from the dock > then the frame behind it (skip link, rails, page and dock) is inert and the sheet is not; Escape lifts it and focus returns to the dock button", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    const root = frameRoot(container);
+    expect(root.hasAttribute("inert")).toBe(false);
+
+    const money = dock().getByRole("button", { name: "Money" });
+    money.focus();
+    await user.keyboard("{Enter}");
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    expect(root.hasAttribute("inert")).toBe(true);
+    expect(sheet.closest("[inert]")).toBeNull();
+    for (const part of [
+      screen.getByRole("link", { name: "Skip to content" }),
+      pane().getByRole("navigation", { name: "Sections" }),
+      screen.getByTestId("frame-rail"),
+      container.querySelector("main"),
+      screen.getByTestId("frame-dock"),
+    ]) {
+      expect(part?.closest("[inert]")).toBe(root);
+    }
+
+    await user.keyboard("{Escape}");
+    expect(root.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(money);
+  });
+
+  it("given a link in an open sheet followed from the keyboard > then the frame is no longer inert and focus is on its main", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    const money = dock().getByRole("button", { name: "Money" });
+    money.focus();
+    await user.keyboard("{Enter}");
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    within(sheet).getByRole("link", { name: "Transactions" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(frameRoot(container).hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(container.querySelector("main"));
+  });
+
+  it("given an open sheet whose section the admin loses (a role change) > then the sheet goes and the frame is not left inert", async () => {
+    const user = userEvent.setup();
+    const { container, rerender } = renderFrame();
+    await user.click(dock().getByRole("button", { name: "Brands" }));
+    expect(screen.getByRole("dialog", { name: "Brands" })).toBeTruthy();
+    expect(frameRoot(container).hasAttribute("inert")).toBe(true);
+
+    // The four-section role above: no Brands anywhere in the frame.
+    permissions.can = (p) => p === "dashboard:view" || p === "inbox:view";
+    rerender(
+      <AdminFrame>
+        <p>Page body</p>
+      </AdminFrame>,
+    );
+    expect(screen.queryByRole("button", { name: "Brands" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(frameRoot(container).hasAttribute("inert")).toBe(false);
+  });
+
+  it("given a sheet open from the tablet rail > then Tab and Shift+Tab never leave it, never reaching the skip link, a rail or the page behind; Escape returns focus to the rail button", async () => {
+    const user = userEvent.setup();
+    const { container } = renderFrame();
+    const root = frameRoot(container);
+    const brands = tabletRail().getByRole("button", { name: "Brands" });
+    brands.focus();
+    await user.keyboard("{Enter}");
+    const sheet = screen.getByRole("dialog", { name: "Brands" });
+    expect(root.hasAttribute("inert")).toBe(true);
+
+    const stops = within(sheet).getAllByRole("link").length + 1; // + Close
+    for (let i = 0; i < stops * 2 + 1; i += 1) {
+      await user.tab();
+      expect(sheet.contains(document.activeElement)).toBe(true);
+      expect(root.contains(document.activeElement)).toBe(false);
+    }
+    for (let i = 0; i < stops * 2 + 1; i += 1) {
+      await user.tab({ shift: true });
+      expect(sheet.contains(document.activeElement)).toBe(true);
+      expect(root.contains(document.activeElement)).toBe(false);
+    }
+
+    await user.keyboard("{Escape}");
+    expect(root.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(brands);
+  });
+});
+
+describe("admin frame > the dock steps aside for a save bar (#5705 P1-6)", () => {
+  function Page({ changes }: { changes: number }) {
+    return (
+      <UnsavedBar
+        changes={changes}
+        saveWhat="stock"
+        onSave={() => {}}
+        onDiscard={() => {}}
+      />
+    );
+  }
+  const frameWith = (changes: number) => (
+    <AdminFrame>
+      <Page changes={changes} />
+    </AdminFrame>
+  );
+
+  it("given an UnsavedBar on the page > then the dock is hidden and the dock's space is 0, and both come back when the bar goes", () => {
+    const { rerender } = render(frameWith(0));
+    expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    expect(document.documentElement.className).toContain("calc(4rem");
+    rerender(frameWith(2));
+    expect(screen.getByTestId("frame-dock").hidden).toBe(true);
+    expect(document.documentElement.className).toContain(
+      "max-md:[--admin-dock-height:0px]",
+    );
+    expect(document.documentElement.className).not.toContain("calc(4rem");
+    rerender(frameWith(0));
+    expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    expect(document.documentElement.className).toContain("calc(4rem");
+  });
+
+  it("given Create brand's bar, which shows for the whole flow > then the dock stays and keeps its space (review r1 L4)", () => {
+    render(
+      <AdminFrame>
+        <CreateBar
+          title="Type the brand name to create"
+          line="Creates the brand."
+          action="Create brand"
+          disabled
+          busy={false}
+          onAction={() => {}}
+          onCancel={() => {}}
+        />
+      </AdminFrame>,
+    );
+    expect(screen.getByRole("region", { name: "Next step" })).toBeTruthy();
+    expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    expect(document.documentElement.className).toContain("calc(4rem");
+    expect(document.documentElement.className).not.toContain(
+      "max-md:[--admin-dock-height:0px]",
+    );
   });
 });

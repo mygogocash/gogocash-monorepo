@@ -8,9 +8,16 @@
  * Only these fields are read: `type`, `created_at`, `data.email_id`,
  * `data.tags.event`, `data.tags.category`, `data.bounce.type`,
  * `data.bounce.subType`, `data.failed.reason` and `data.suppressed.type`. The
- * recipient list, sender, subject, bounce message and SMTP diagnostic code
- * are never touched, so no address can reach a ledger, the inbox or a log.
+ * sender, subject, bounce message and SMTP diagnostic code are never touched.
+ *
+ * #5724 slice 3.2: on a bounce or a complaint only, the single recipient in
+ * `data.to` is turned into its one-way fingerprint here and the address
+ * itself goes no further, so no address can reach a ledger, the inbox or a
+ * log. The fingerprint is compared with the member's current address before
+ * that address is marked undeliverable.
  */
+
+import { emailAddressFingerprint } from '../email-undeliverable';
 
 export const RESEND_OUTCOME_FIELDS = {
   'email.delivered': 'delivered_at',
@@ -36,6 +43,12 @@ export type ResendDeliveryEvent = {
   /** The `event` and `category` tags every send now carries. */
   tagEvent?: string;
   tagCategory?: string;
+  /**
+   * #5724 slice 3.2: the fingerprint of the one recipient of a bounced or
+   * complained email (`emailAddressFingerprint`); absent on other events and
+   * when there is not exactly one readable recipient. Never stored.
+   */
+  recipientFingerprint?: string;
 };
 
 export type ParsedResendWebhook =
@@ -67,6 +80,19 @@ function matching(value: unknown, pattern: RegExp): string | undefined {
 
 function isTracked(type: string): type is ResendTrackedEventType {
   return Object.prototype.hasOwnProperty.call(RESEND_OUTCOME_FIELDS, type);
+}
+
+/**
+ * The fingerprint of the one recipient (a bare address or `Name <address>`),
+ * or undefined when `to` does not hold exactly one string. The address is not
+ * kept: only its fingerprint leaves this function.
+ */
+function recipientFingerprintOf(to: unknown): string | undefined {
+  const list: unknown[] =
+    typeof to === 'string' ? [to] : Array.isArray(to) ? to : [];
+  if (list.length !== 1 || typeof list[0] !== 'string') return undefined;
+  const angled = /<([^<>]*)>\s*$/.exec(list[0]);
+  return emailAddressFingerprint(angled ? angled[1] : list[0]) ?? undefined;
 }
 
 export function parseResendWebhook(
@@ -109,6 +135,12 @@ export function parseResendWebhook(
     ['suppressedType', matching(suppressed.type, PLAIN_WORD)],
     ['tagEvent', matching(tags.event, TAG_VALUE)],
     ['tagCategory', matching(tags.category, TAG_VALUE)],
+    [
+      'recipientFingerprint',
+      type === 'email.bounced' || type === 'email.complained'
+        ? recipientFingerprintOf(data.to)
+        : undefined,
+    ],
   ];
   for (const [key, value] of optional) {
     if (value !== undefined) (event as Record<string, unknown>)[key] = value;

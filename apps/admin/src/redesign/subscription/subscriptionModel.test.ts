@@ -203,7 +203,7 @@ describe("the subscriptions list", () => {
   it("sends only the filters that are set, the plan as planId (#5286)", () => {
     expect(
       subscriptionsQuery({ page: 1, search: "", status: "", planId: "" }),
-    ).toEqual({ page: 1, limit: 10 });
+    ).toEqual({ page: 1, limit: 25 });
     expect(
       subscriptionsQuery({
         page: 3,
@@ -213,7 +213,7 @@ describe("the subscriptions list", () => {
       }),
     ).toEqual({
       page: 3,
-      limit: 10,
+      limit: 25,
       search: "pim",
       status: "paused",
       planId: PLAN_YEARLY.id,

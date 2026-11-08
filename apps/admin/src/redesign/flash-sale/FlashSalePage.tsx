@@ -45,12 +45,14 @@ import {
   flashSaleMarketClock,
   flashSaleStatusPill,
   flashSaleStatusWord,
+  flashSaleCardTitle,
   formatFlashSaleWhen,
   sortFlashSaleCampaigns,
   type FlashSaleAdminCampaign,
   type FlashSaleDraft,
   type FlashSaleFrameKey,
 } from "./flashSaleModel";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["admin", "flash-sales"] as const;
 
@@ -316,6 +318,7 @@ export default function FlashSalePage() {
             variant="empty"
             title="No flash sales match"
             text="Nothing matches this frame. Press it again to see every sale."
+            onClearFilters={() => setFrame(null)}
           />
         ) : (
           <DataTable
@@ -324,6 +327,14 @@ export default function FlashSalePage() {
             rows={filtered}
             rowKey={(row) => row.id}
             minWidth={900}
+            stacked={{
+              title: (row) => flashSaleCardTitle(row, clock),
+              // Only the page's h1 is above this list.
+              headingLevel: 2,
+              status: "status",
+              facts: ["starts", "ends", "coupons"],
+              action: "actions",
+            }}
           />
         )}
       </div>
@@ -331,7 +342,7 @@ export default function FlashSalePage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Flash sale"
         icon="flag"
@@ -397,6 +408,6 @@ export default function FlashSalePage() {
       </DetailPanelDock>
 
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }

@@ -4,6 +4,7 @@
  */
 
 import { ConsoleLogger, type LoggerService } from '@nestjs/common';
+import { currentRequestId } from '../common/request-id';
 import { emitPostHogLog, isPostHogLoggingEnabled } from './logging';
 import type { NestLogLevel } from './logging.config';
 
@@ -45,10 +46,14 @@ export class PostHogNestLogger extends ConsoleLogger implements LoggerService {
       typeof optionalParams[optionalParams.length - 1] === 'string'
         ? (optionalParams[optionalParams.length - 1] as string)
         : undefined;
+    // #5710 E2: a line written while a request's work runs carries its
+    // x-request-id, so the admin's "Ref: <id>" finds every line for it.
+    const requestId = currentRequestId();
     emitPostHogLog({
       level,
       message: typeof message === 'string' ? message : String(message),
       context,
+      ...(requestId ? { attributes: { request_id: requestId } } : {}),
     });
   }
 }

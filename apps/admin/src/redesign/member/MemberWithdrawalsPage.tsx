@@ -32,6 +32,9 @@ import {
   type RequestFilter,
   type RequestLine,
 } from "./memberWithdrawals";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import StateBlock from "../ui/StateBlock";
+import PageContainer from "../ui/PageContainer";
 
 const Muted = ({ children }: { children: string }) => (
   <span className="text-ggc-body text-ggc-ink-muted">{children}</span>
@@ -115,7 +118,7 @@ const METHOD_COLUMNS: readonly DataTableColumn<PayoutMethodLine>[] = [
     width: "90px",
     cell: (row) =>
       row.isDefault ? (
-        <StatusPill label="✓ Default" tone="positive" />
+        <StatusPill label="Default" tone="positive" icon="check" />
       ) : (
         <Muted>—</Muted>
       ),
@@ -143,12 +146,14 @@ function requestColumns(
       key: "requested",
       header: "Requested amount",
       width: "120px",
+      type: "money",
       cell: (row) => <TextCell>{row.requested}</TextCell>,
     },
     {
       key: "net",
       header: "Net amount",
       width: "120px",
+      type: "money",
       cell: (row) => <TextCell strong>{row.net}</TextCell>,
     },
     {
@@ -227,7 +232,6 @@ function requestColumns(
   ];
 }
 
-const PAGE_SIZES = [5, 10, 15, 20] as const;
 const NO_FILTER: RequestFilter = {
   status: "",
   wallet: "",
@@ -253,7 +257,7 @@ export default function MemberWithdrawalsPage({
   const detailQ = useQuery(memberDetailQuery(userId));
   const [filter, setFilter] = useState<RequestFilter>(NO_FILTER);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [openId, setOpenId] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
@@ -276,14 +280,14 @@ export default function MemberWithdrawalsPage({
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Withdrawals"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         {done ? <Notice tone="confirmation">{done}</Notice> : null}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] items-stretch gap-3">
           <MemberStat
@@ -329,6 +333,11 @@ export default function MemberWithdrawalsPage({
               rows={methods}
               rowKey={(row) => row.id}
               minWidth={860}
+              stacked={{
+                title: (row) => `Payout method ${row.n}`,
+                status: "default",
+                facts: ["bank", "name", "number", "method"],
+              }}
             />
           )}
         </DrillBlock>
@@ -369,11 +378,20 @@ export default function MemberWithdrawalsPage({
           {detailQ.isLoading ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
           ) : shown.length === 0 ? (
-            <p className="text-ggc-body text-ggc-ink-muted m-0">
-              {lines.length === 0
-                ? "No withdrawal requests yet."
-                : "No requests match these filters."}
-            </p>
+            lines.length === 0 ? (
+              <p className="text-ggc-body text-ggc-ink-muted m-0">
+                No withdrawal requests yet.
+              </p>
+            ) : (
+              <StateBlock
+                variant="empty"
+                title="No requests match these filters."
+                onClearFilters={() => {
+                  setFilter(NO_FILTER);
+                  setPage(1);
+                }}
+              />
+            )
           ) : (
             <DataTable
               title="Withdrawal requests"
@@ -385,11 +403,16 @@ export default function MemberWithdrawalsPage({
               rowKey={(row) => row.id}
               selectedKey={openId}
               minWidth={1220}
+              stacked={{
+                title: (row) => `Withdrawal request ${row.n}`,
+                status: "status",
+                facts: ["wallet", "requested", "net", "date"],
+                action: "action",
+              }}
               pager={{
                 page: current,
                 pageSize,
                 total: shown.length,
-                pageSizeOptions: PAGE_SIZES,
                 onPageChange: setPage,
                 onPageSizeChange: (size) => {
                   setPageSize(size);
@@ -418,6 +441,6 @@ export default function MemberWithdrawalsPage({
           />
         </DetailPanelDock>
       ) : null}
-    </div>
+    </PageContainer>
   );
 }

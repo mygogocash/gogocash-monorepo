@@ -14,6 +14,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_ENTITLEMENT_ID,
   ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE,
   ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_MARKET_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_MAX_PICTURE_BYTES,
@@ -367,6 +368,8 @@ describe("member merge write (#4379)", () => {
     expect(reused.status).toBe(409);
     expect(reused.body).toMatchObject({
       message: ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
+      // The API's code too (#5710 round 2): the kit reads an earlier try.
+      code: ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE,
     });
     expect(preview("u6", "u1").member.walletBalance).toBe(5);
   });

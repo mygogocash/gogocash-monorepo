@@ -7,9 +7,11 @@ import apiClient from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { FeeRateHistoryEntry } from "@/types/api";
 
+import { formatDateTimeLine } from "../format";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import Notice from "../ui/Notice";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import { describeFeeChange, roleLabel } from "./feeModel";
 
 export const FEE_HISTORY_QUERY_KEY = ["admin", "fee-rate-history"] as const;
@@ -54,7 +56,7 @@ const COLUMNS: DataTableColumn<FeeRateHistoryEntry>[] = [
 export default function FeeChangeHistory() {
   const headingId = useId();
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const history = useQuery({
     queryKey: [...FEE_HISTORY_QUERY_KEY, page, pageSize],
     queryFn: () => apiClient.getFeeRateHistory({ page, limit: pageSize }),
@@ -93,6 +95,12 @@ export default function FeeChangeHistory() {
           rows={history.data.data}
           rowKey={(entry) => entry.id}
           minWidth={640}
+          stacked={{
+            // One admin makes many changes: when tells them apart.
+            title: (entry) =>
+              `Change on ${formatDateTimeLine(entry.occurred_at)} by ${entry.actor.label ?? entry.actor.id ?? "Unknown admin"}`,
+            facts: ["when", "who", "what"],
+          }}
           pager={{
             page,
             pageSize,

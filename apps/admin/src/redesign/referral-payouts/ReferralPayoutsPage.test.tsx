@@ -6,7 +6,9 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -21,6 +23,7 @@ import {
   type AdminV2ReferralPayoutsSummary,
   type AdminV2ReferralUnpaidResponse,
 } from "@gogocash/contracts";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type {
   ReferralPayoutPage,
   ReferralPayoutRow,
@@ -91,6 +94,8 @@ vi.mock("next/link", () => ({
 }));
 
 import { periodOf } from "./referralPayoutsModel";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import ReferralPayoutsPage from "./ReferralPayoutsPage";
 
 const INVITER = "64f2a1c9e3b07d5a1c2e9f40";
@@ -417,6 +422,28 @@ describe("1A Referral payouts", () => {
     expect(screen.getByText("Showing 1 to 25 of 1032 results")).toBeTruthy();
   });
 
+  it("Show on page 1 reads page 1 again at the size picked (#5812 review r2, L4)", async () => {
+    renderPage();
+    await table();
+    const nav = screen.getByRole("navigation", { name: "Paid bonuses pages" });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(h.getReferralPayouts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50, state: "paid" }),
+      ),
+    );
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(h.getReferralPayouts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 10, state: "paid" }),
+      ),
+    );
+  });
+
   it("reads the paid rows of the last 30 Bangkok days, and the summary for the same window", async () => {
     renderPage();
     await table();
@@ -672,6 +699,66 @@ describe("1B Not paid, with the reason", () => {
         }) as HTMLSelectElement
       ).value,
     ).toBe("");
+  });
+});
+
+// The list keeps the last answer while the next loads. Once the app's cache
+// has let the unfiltered list go (30 minutes on, or another size), the last
+// answer after Clear filters is the reason's empty one: not this list's
+// (#5812 review r3, M1).
+describe("Not paid: after Clear filters, while the unfiltered read is out (#5812 review r3, M1)", () => {
+  it("draws the loading rows, never Nothing is owed", async () => {
+    let held = false;
+    let unfiltered: (value: AdminV2ReferralUnpaidResponse) => void = () => {};
+    h.getUnpaidReferralBonuses.mockImplementation(
+      (query: { limit?: number; reason?: string }) => {
+        if (query.reason) return Promise.resolve(owed([], 0));
+        if (query.limit === 1) {
+          return Promise.resolve(owed(OWED_ROWS.slice(0, 1), 486, 41));
+        }
+        if (held) {
+          return new Promise<AdminV2ReferralUnpaidResponse>((resolve) => {
+            unfiltered = resolve;
+          });
+        }
+        return Promise.resolve(owed(OWED_ROWS, 34.26));
+      },
+    );
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <ReferralPayoutsPage />
+      </QueryClientProvider>,
+    );
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: /^Not paid/ }));
+    await table("Not paid");
+    fireEvent.change(screen.getByRole("combobox", { name: "Why not paid" }), {
+      target: { value: "gave_up" },
+    });
+    expect(
+      await screen.findByText("Nothing is owed for this reason"),
+    ).toBeTruthy();
+    client.removeQueries({
+      predicate: (query) =>
+        query.queryKey.includes("owed") && query.queryKey.at(-1) === "",
+    });
+    held = true;
+    const before = h.getUnpaidReferralBonuses.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(
+        h.getUnpaidReferralBonuses.mock.calls
+          .slice(before)
+          .some(([query]) => !query.reason && query.limit !== 1),
+      ).toBe(true),
+    );
+    expect(screen.queryByText("Nothing is owed")).toBeNull();
+    expect(screen.queryByText("Nothing is owed for this reason")).toBeNull();
+    expect(screen.getByText("Loading referral payouts")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => unfiltered(owed(OWED_ROWS, 34.26)));
+    expect(await table("Not paid")).toBeTruthy();
   });
 });
 
@@ -1870,5 +1957,79 @@ describe("D3 (#3667): a member with no username is named by the user ID", () => 
     expect(valueOf(panel, "Friend")).toBe("pimchanok.l");
     expect(valueOf(panel, "Inviter user ID")).toBe(INVITER);
     expect(valueOf(panel, "Friend user ID")).toBe(FRIEND);
+  });
+});
+
+describe("Referral payouts: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each paid bonus is a card headed by its conversion, with inviter, friend, conversion ID and bonus as its facts, and View in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Paid bonuses" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Paid bonuses")).toEqual([
+      "Bonus for conversion 4419023",
+      "Bonus for conversion 4418877",
+      "Bonus for conversion 4418702",
+      "Bonus for conversion 4418655",
+    ]);
+    const card = cardParts(
+      cardNamed(container, "Paid bonuses", "Bonus for conversion 4419023"),
+    );
+    // Under the list's h2 title.
+    expect(card.level).toBe(3);
+    expect(card.status).toBeNull();
+    expect(card.facts).toEqual(["Inviter", "Friend", "Conversion ID", "Bonus"]);
+    expect(card.more).toEqual([]);
+    expect(card.action("View bonus for conversion 4419023")).toBeTruthy();
+  });
+
+  it("at 390px > the Not paid list is cards with inviter, friend, the amount owed and the reason as facts, View in the action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const user = userEvent.setup();
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Paid bonuses" });
+    await user.click(screen.getByRole("button", { name: /^Not paid/ }));
+    await screen.findByRole("list", { name: "Not paid" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const headings = cardHeadings(container, "Not paid");
+    expect(headings[0]).toBe("Bonus for conversion 4418702");
+    const card = cardParts(cardNamed(container, "Not paid", headings[0]));
+    expect(card.level).toBe(3);
+    expect(card.facts).toEqual([
+      "Inviter",
+      "Friend",
+      "Bonus owed",
+      "Why not paid",
+    ]);
+    // The conversion ID is in the heading, and also under More details.
+    expect(card.more).toEqual(["Conversion ID"]);
+    expect(card.action("View bonus for conversion 4418702")).toBeTruthy();
+  });
+
+  it("at 390px > two bonuses for one friend with no conversion ID get headings no other card has", async () => {
+    stubPhoneWidth(390);
+    h.getReferralPayouts.mockResolvedValue(
+      page([
+        payout({ id: "pay_a", conversionId: "" }),
+        payout({ id: "pay_b", conversionId: "" }),
+        payout({ id: "pay_c" }),
+      ]),
+    );
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Paid bonuses" });
+    expect(cardHeadings(container, "Paid bonuses")).toEqual([
+      "Bonus for pimchanok.l, ID pay_a",
+      "Bonus for pimchanok.l, ID pay_b",
+      "Bonus for conversion 4419023",
+    ]);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await table()).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Paid bonuses" })).toBeNull();
   });
 });

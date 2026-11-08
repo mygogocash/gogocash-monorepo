@@ -22,9 +22,7 @@ import { EMPTY_VALUE, formatMoney } from "../format";
 import type { FilterBarOption } from "../ui/FilterBar";
 import type { StatusTone } from "../ui/statusTones";
 import type { SummaryTotal } from "../ui/SummaryFrames";
-
-/** The members list asks for 20 rows a page, the API's own default. */
-export const MEMBERSHIP_PAGE_SIZE = 20;
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const NUMBER = new Intl.NumberFormat("en-US");
 const PERCENT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
@@ -338,7 +336,9 @@ export function summaryQuery(input: ListInput): AdminV2SummaryQuery {
 }
 
 /** One page of the list: `search` and `status` left out when empty. */
-export function membersQuery(input: ListInput & { page: number }): {
+export function membersQuery(
+  input: ListInput & { page: number; pageSize?: number },
+): {
   page: number;
   limit: number;
   search?: string;
@@ -346,7 +346,7 @@ export function membersQuery(input: ListInput & { page: number }): {
 } {
   return {
     page: input.page,
-    limit: MEMBERSHIP_PAGE_SIZE,
+    limit: input.pageSize ?? DEFAULT_PAGE_SIZE,
     ...summaryQuery(input),
   } as { page: number; limit: number; search?: string; status?: string };
 }

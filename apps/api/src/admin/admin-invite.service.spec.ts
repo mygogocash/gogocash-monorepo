@@ -1,5 +1,11 @@
 import { createHash } from 'crypto';
 import * as bcrypt from 'bcrypt';
+import { ServiceUnavailableException } from '@nestjs/common';
+import {
+  emailServiceWithFakeResend,
+  settleOnFakeClock,
+  tokenInEmail,
+} from 'src/email/testing/fake-resend';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminController } from './admin.controller';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
@@ -404,6 +410,15 @@ describe('AdminInviteService', () => {
         }),
       );
       expect((error as { getStatus: () => number }).getStatus()).toBe(409);
+      // #5710 round 2: coded, so the admin error kit reads "still running"
+      // with these words, never "Someone changed it since you opened it".
+      expect(
+        (error as { getResponse: () => unknown }).getResponse(),
+      ).toMatchObject({
+        code: 'IN_FLIGHT',
+        message:
+          'An invitation is already being sent for this email. Please wait a moment and try again.',
+      });
       expect(
         (tokenModel as unknown as { create: jest.Mock }).create,
       ).toHaveBeenCalledTimes(1);
@@ -442,6 +457,108 @@ describe('AdminInviteService', () => {
       ).toHaveBeenCalledWith(
         { email: 'new@gogocash.co', leaseOwner },
         { $set: { leaseOwner: null, leaseExpiresAt: null } },
+      );
+    });
+
+    /**
+     * #5722 slice 1.3b (#5747 review L3): Resend took the invitation email,
+     * but its answer did not come back inside the send's time limit. The new
+     * admin most likely has the email, so its link must work: the token is
+     * kept and made the one that counts, as when the send is confirmed.
+     */
+    describe('through the real EmailService and a fake Resend', () => {
+      const viaFakeResend = (
+        behaviour: Parameters<typeof emailServiceWithFakeResend>[0],
+      ) => {
+        const { emailService, requests } =
+          emailServiceWithFakeResend(behaviour);
+        const sendEmail = jest.fn(
+          (opts: Parameters<typeof emailService.sendEmail>[0]) =>
+            emailService.sendEmail(opts),
+        );
+        return { sendEmail, requests };
+      };
+
+      it('given Resend accepts the email and then times out > then the emailed link is kept and made authoritative, the invite is recorded, and the answer says to check the inbox', async () => {
+        const { sendEmail, requests } = viaFakeResend('accepts-then-times-out');
+        const { service, tokenModel, inviteStateModel, append } = makeService({
+          sendEmail,
+        });
+
+        const outcome = await settleOnFakeClock(() =>
+          service.invite('new@gogocash.co', 'editor', actor),
+        );
+
+        const tokens = tokenModel as unknown as {
+          create: jest.Mock;
+          deleteOne: jest.Mock;
+          deleteMany: jest.Mock;
+        };
+        expect(requests.length).toBeGreaterThan(0);
+        expect(tokens.deleteOne).not.toHaveBeenCalled();
+        const created = tokens.create.mock.calls[0][0] as {
+          tokenHash: string;
+        };
+        expect(sha256(tokenInEmail(requests[0]))).toBe(created.tokenHash);
+        const findOneAndUpdate = (
+          inviteStateModel as unknown as { findOneAndUpdate: jest.Mock }
+        ).findOneAndUpdate;
+        expect(findOneAndUpdate).toHaveBeenCalledTimes(2);
+        expect(findOneAndUpdate.mock.calls[1][1]).toEqual({
+          $set: {
+            activeTokenHash: created.tokenHash,
+            leaseOwner: null,
+            leaseExpiresAt: null,
+          },
+        });
+        expect(tokens.deleteMany).toHaveBeenCalledWith({
+          purpose: 'invite',
+          email: 'new@gogocash.co',
+          tokenHash: 'previous-active-hash',
+        });
+        expect(append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'admin_user.invited',
+            metadata: expect.objectContaining({ delivery: 'unconfirmed' }),
+          }),
+        );
+        expect(outcome.error).toBeInstanceOf(ServiceUnavailableException);
+        expect((outcome.error as Error).message).toBe(
+          'We could not confirm that the invitation email was sent. Ask them to check their inbox and spam folder: if it arrived, the link works for 7 days. If it has not arrived, send the invitation again shortly.',
+        );
+      });
+
+      it.each([
+        ['a 400 refusal', { statusCode: 400, name: 'validation_error' }],
+        ['a used-up quota', { statusCode: 429, name: 'daily_quota_exceeded' }],
+        ['a missing key', { statusCode: 401, name: 'missing_api_key' }],
+      ])(
+        'given %s (the email was certainly not sent) > then only the candidate token is deleted, the earlier invite stays, and the answer is the usual 503',
+        async (_label, refuses) => {
+          const { sendEmail } = viaFakeResend({ refuses });
+          const { service, tokenModel, inviteStateModel, append } = makeService(
+            { sendEmail },
+          );
+
+          const outcome = await settleOnFakeClock(() =>
+            service.invite('new@gogocash.co', 'editor', actor),
+          );
+
+          const tokens = tokenModel as unknown as {
+            deleteOne: jest.Mock;
+            deleteMany: jest.Mock;
+          };
+          expect(tokens.deleteOne).toHaveBeenCalledWith({ _id: 't1' });
+          expect(tokens.deleteMany).not.toHaveBeenCalled();
+          expect(
+            (inviteStateModel as unknown as { findOneAndUpdate: jest.Mock })
+              .findOneAndUpdate,
+          ).toHaveBeenCalledTimes(1);
+          expect(append).not.toHaveBeenCalled();
+          expect((outcome.error as Error).message).toBe(
+            'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.',
+          );
+        },
       );
     });
 
@@ -915,6 +1032,48 @@ describe('AdminInviteService', () => {
       await expect(service.forgotPassword('me@gogocash.co')).resolves.toEqual({
         message: 'If that email is registered, a reset link has been sent.',
       });
+    });
+
+    /**
+     * #5722 slice 1.3b (#5747 review L3), pinned: the reset link the email
+     * probably carried keeps working after a send that timed out, and the
+     * answer stays the same for known and unknown mailboxes.
+     */
+    it('given Resend accepts the email and then times out > then the emailed reset link is kept and the answer is the generic one', async () => {
+      const { emailService, requests } = emailServiceWithFakeResend(
+        'accepts-then-times-out',
+      );
+      const { service, tokenModel } = makeService({
+        userAdmin: {
+          findOne: mockQuery({ _id: 'a1', email: 'me@gogocash.co' }),
+        },
+        sendEmail: jest.fn(
+          (opts: Parameters<typeof emailService.sendEmail>[0]) =>
+            emailService.sendEmail(opts),
+        ),
+      });
+
+      const outcome = await settleOnFakeClock(() =>
+        service.forgotPassword('me@gogocash.co'),
+      );
+
+      expect(outcome.value).toEqual({
+        message: 'If that email is registered, a reset link has been sent.',
+      });
+      const tokens = tokenModel as unknown as {
+        create: jest.Mock;
+        deleteOne: jest.Mock;
+        deleteMany: jest.Mock;
+      };
+      expect(sha256(tokenInEmail(requests[0]))).toBe(
+        (tokens.create.mock.calls[0][0] as { tokenHash: string }).tokenHash,
+      );
+      // The only delete is the one before the new token, never after the send.
+      expect(tokens.deleteMany).toHaveBeenCalledTimes(1);
+      expect(tokens.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+        tokens.create.mock.invocationCallOrder[0],
+      );
+      expect(tokens.deleteOne).not.toHaveBeenCalled();
     });
   });
 

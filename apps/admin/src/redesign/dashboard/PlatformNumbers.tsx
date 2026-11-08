@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import KeepFocus, { KEEP_FOCUS_TARGET, keepFocusItem } from "../ui/KeepFocus";
 import RangeToggle from "../ui/RangeToggle";
 import { DashboardIcon } from "./dashboardIcons";
 import CountryPicker from "../ui/CountryPicker";
@@ -19,13 +20,14 @@ const DELTA_INK: Record<Delta["direction"], string> = {
 };
 
 const FRAME =
-  "rounded-ggc-2xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col gap-1.5 border px-6 py-5";
+  "rounded-ggc-2xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col gap-1.5 border px-6 py-5 max-md:gap-1 max-md:px-3 max-md:py-3";
 
 /**
  * The board's four number frames: one row of four, each at least as wide as
  * its own number, one height. That row needs about 960px; with less room
  * (a narrow window) they sit two to a row instead of running off the edge.
- * The wrapper is the container the row measures.
+ * On a wide panel the four stretch across the row (#5707). The wrapper is the
+ * container the row measures.
  */
 const KPI_GRID =
   "grid grid-cols-2 items-stretch gap-4 @min-[960px]:grid-cols-[repeat(4,minmax(max-content,1fr))]";
@@ -141,9 +143,17 @@ type Props = {
   children: ReactNode;
 };
 
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
+
 /**
  * "How the platform did" (board 1A): the title and its range sentence, the
  * Country picker and the range toggle, then whatever the page puts under them.
+ *
+ * Focus (checklist rule 8): when a control under the title leaves while it has
+ * focus (Try again, as its read starts over a first read that failed),
+ * `KeepFocus` moves focus to the title, never to the page body (#5798 review
+ * round 1, M2's sibling).
  */
 export default function PlatformNumbers({
   range,
@@ -162,35 +172,42 @@ export default function PlatformNumbers({
       aria-labelledby="dashboard-kpi-title"
       className="flex flex-col gap-2.5"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
-          <h2
-            id="dashboard-kpi-title"
-            className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+      <KeepFocus className="contents">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div
+            className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5"
+            {...keepFocusItem("title")}
           >
-            How the platform did
-          </h2>
-          {sentence ? (
-            <p className="text-ggc-body text-ggc-ink-muted m-0 tabular-nums">
-              {countryName ? `${countryName} · ${sentence}` : sentence}
-            </p>
-          ) : null}
+            <h2
+              id="dashboard-kpi-title"
+              tabIndex={-1}
+              {...KEEP_FOCUS_TARGET}
+              className={`text-ggc-card-title text-ggc-ink rounded-ggc-md m-0 font-bold ${FOCUS}`}
+            >
+              How the platform did
+            </h2>
+            {sentence ? (
+              <p className="text-ggc-body text-ggc-ink-muted m-0 tabular-nums">
+                {countryName ? `${countryName} · ${sentence}` : sentence}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <CountryPicker
+              countries={countries}
+              value={market}
+              onChange={onMarketChange}
+              allLabel={allCountriesLabel}
+            />
+            <RangeToggle
+              options={DASHBOARD_RANGES}
+              value={range}
+              onChange={onRangeChange}
+            />
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <CountryPicker
-            countries={countries}
-            value={market}
-            onChange={onMarketChange}
-            allLabel={allCountriesLabel}
-          />
-          <RangeToggle
-            options={DASHBOARD_RANGES}
-            value={range}
-            onChange={onRangeChange}
-          />
-        </div>
-      </div>
-      {children}
+        {children}
+      </KeepFocus>
     </section>
   );
 }

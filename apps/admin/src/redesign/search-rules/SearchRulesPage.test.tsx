@@ -122,6 +122,28 @@ describe("SearchRulesPage: drawn states", () => {
     expect(screen.getAllByRole("button", { name: /^Edit / })).toHaveLength(4);
   });
 
+  it("1A no rule matches > Clear filters lets go of the treatment frame and empties the search (#5812 review M3)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Banana Store");
+    await user.click(screen.getByRole("button", { name: /^Hidden/ }));
+    expect(
+      screen.getByRole("button", { name: /^Hidden/, pressed: true }),
+    ).toBeTruthy();
+    const box = screen.getByRole("searchbox", { name: "Find a rule" });
+    await user.type(box, "no such brand");
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(screen.getByText("No rules match that filter.")).toBeTruthy();
+    await user.click(clear);
+    expect(box).toHaveValue("");
+    expect(
+      screen.getByRole("button", { name: /^Hidden/, pressed: false }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Edit / })).toHaveLength(4);
+    expect(screen.queryByText("No rules match that filter.")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it("1B Add a rule, words clash: panel shows waiting clash box", async () => {
     const user = userEvent.setup();
     renderPage();

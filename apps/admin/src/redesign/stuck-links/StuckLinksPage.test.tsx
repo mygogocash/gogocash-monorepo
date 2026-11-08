@@ -53,6 +53,8 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import StuckLinksPage from "./StuckLinksPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -242,5 +244,64 @@ describe("StuckLinksPage: permissions", () => {
     expect(
       await within(dialog).findByText(/permission to do that/i),
     ).toBeTruthy();
+  });
+});
+
+describe("StuckLinksPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each stuck link is a card headed by its ID, longest stuck first, with shop, member and whether it can be cleared as its facts, and Clear in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Stuck tracking links" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Stuck tracking links")).toEqual([
+      "Stuck link rsv_longest",
+      "Stuck link rsv_review",
+      "Stuck link rsv_clearable_short",
+      "Stuck link rsv_partner_answered",
+    ]);
+    const card = cardParts(
+      cardNamed(container, "Stuck tracking links", "Stuck link rsv_longest"),
+    );
+    // No h2 sits between the page's h1 and the list, so the cards are h2.
+    expect(card.level).toBe(2);
+    expect(card.status).toBeNull();
+    expect(card.facts).toEqual(["Shop", "Member", "Can it be cleared"]);
+    expect(card.fact("Shop").textContent).toContain("Stuck for 152 hours");
+    expect(card.more).toEqual([]);
+    expect(card.action("Clear")).toBeEnabled();
+    const blocked = cardParts(
+      cardNamed(container, "Stuck tracking links", "Stuck link rsv_review"),
+    );
+    expect(blocked.action("Clear")).toBeDisabled();
+  });
+
+  it("at 390px > a viewer's cards carry no Clear button and no action group", async () => {
+    stubPhoneWidth(390);
+    perms.role = "viewer";
+    perms.denied.add("brands:manage");
+    const { container } = renderPage();
+    const list = await screen.findByRole("list", {
+      name: "Stuck tracking links",
+    });
+    expect(within(list).queryByRole("button", { name: "Clear" })).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
+    const card = cardParts(
+      cardNamed(container, "Stuck tracking links", "Stuck link rsv_longest"),
+    );
+    expect(card.facts).toEqual(["Shop", "Member", "Can it be cleared"]);
+    expect(card.actions).toBeNull();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Stuck tracking links" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("list", { name: "Stuck tracking links" }),
+    ).toBeNull();
   });
 });

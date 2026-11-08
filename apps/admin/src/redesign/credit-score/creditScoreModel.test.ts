@@ -557,7 +557,7 @@ describe("list reads", () => {
         { search: "", tier: "", minScore: null, maxScore: null },
         1,
       ),
-    ).toEqual({ page: 1, limit: 20 });
+    ).toEqual({ page: 1, limit: 25 });
     expect(
       creditListQuery(
         { search: "ploy", tier: "Gold", minScore: 0, maxScore: 950 },
@@ -565,7 +565,7 @@ describe("list reads", () => {
       ),
     ).toEqual({
       page: 3,
-      limit: 20,
+      limit: 25,
       search: "ploy",
       tier: "Gold",
       minScore: 0,

@@ -10,7 +10,7 @@ One look for a read the server refused (a 403): the admin's role or markets do n
 Not for:
 
 - Any other failed read: a 400, 404, 429, 5xx, an edge page, a timeout or no answer. Those can read differently next time, so they keep StateBlock's Could not load and Try again.
-- A refused save. Show the server's words in the section's error line or the dialog.
+- A refused save. ErrorLine draws it under the action with this line and the support code.
 
 ## What you provide
 

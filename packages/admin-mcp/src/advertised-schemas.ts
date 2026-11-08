@@ -1,5 +1,10 @@
 import { z as z3 } from "zod/v3";
-import { INPUT_LIMITS } from "./tool-schemas.js";
+import {
+  DASHBOARD_RANGES,
+  INPUT_LIMITS,
+  MARKET_CODE,
+  READ_STATUS_FILTERS,
+} from "./tool-schemas.js";
 
 // SDK JSON Schema converter needs the same Zod 3 instance it was compiled
 // against. Handlers still parse with Zod 4.
@@ -9,10 +14,15 @@ export const advertisedPageSchema = z3.object({
   page: z3.number().int().min(1).optional(),
 });
 
+/** #5706 S16: a launch market's two-letter code (`MARKET_CODE`). */
+const advertisedMarket = z3.string().length(2).regex(MARKET_CODE).optional();
+
 export const advertisedListOffersSchema = z3.object({
   search: z3.string().max(INPUT_LIMITS.search).optional(),
   page: z3.number().int().min(1).optional(),
   limit: z3.number().int().min(1).max(100).optional(),
+  status: z3.enum(READ_STATUS_FILTERS.list_offers).optional(),
+  market: advertisedMarket,
 });
 
 export const advertisedIdSchema = z3.object({
@@ -22,7 +32,28 @@ export const advertisedIdSchema = z3.object({
 export const advertisedSearchUsersSchema = z3.object({
   search: z3.string().max(INPUT_LIMITS.search).optional(),
   page: z3.number().int().min(1).optional(),
+  market: advertisedMarket,
 });
+
+export const advertisedListConversionsSchema = z3.object({
+  page: z3.number().int().min(1).optional(),
+  status: z3.enum(READ_STATUS_FILTERS.list_conversions).optional(),
+  market: advertisedMarket,
+});
+
+export const advertisedListWithdrawalsSchema = z3.object({
+  page: z3.number().int().min(1).optional(),
+  status: z3.enum(READ_STATUS_FILTERS.list_withdrawals).optional(),
+  market: advertisedMarket,
+});
+
+export const advertisedListMissingOrdersSchema = z3.object({
+  page: z3.number().int().min(1).optional(),
+  status: z3.enum(READ_STATUS_FILTERS.list_missing_orders).optional(),
+});
+
+/** `list_banners`: which market's home banner set. */
+export const advertisedMarketSchema = z3.object({ market: advertisedMarket });
 
 export const advertisedUpdateTrackingSchema = z3.object({
   id: z3.string().min(1).max(INPUT_LIMITS.id),
@@ -59,4 +90,10 @@ export const advertisedRejectOfferSchema = z3.object({
 export const advertisedSaveTopBrandsSchema = z3.object({
   offer_ids: z3.array(z3.string().min(1).max(INPUT_LIMITS.id)).min(1).max(16),
   confirm: z3.literal(true),
+});
+
+/** #5708 S18 slice 1: `get_dashboard_numbers`, one window and one market. */
+export const advertisedDashboardNumbersSchema = z3.object({
+  range: z3.enum(DASHBOARD_RANGES).optional(),
+  market: advertisedMarket,
 });

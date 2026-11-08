@@ -678,6 +678,7 @@ export default function RankPrizesPage() {
       key: "prize",
       header: "Prize",
       width: "minmax(0, 1fr)",
+      type: "money",
       cell: (row) => (
         <TextCell>{prizeWords(Number(row.reward), row.currency)}</TextCell>
       ),
@@ -842,6 +843,11 @@ export default function RankPrizesPage() {
                 panel?.kind === "edit" ? String(panel.rank) : undefined
               }
               minWidth={TABLE_MIN_WIDTH}
+              stacked={{
+                title: (row) => `Rank ${row.rank} prize`,
+                facts: ["rank", "prize"],
+                action: "action",
+              }}
             />
           )}
           <KeyValueList

@@ -51,12 +51,21 @@ function redactWithdrawRow(
     redacted[key] = value;
   }
   const userId = redacted.user_id;
+  // #5706 S16: the API's own amount fields with their currency. A withdraw
+  // row has no `amount`; the MyCashback half rides on its parent row.
+  const companion = redacted.mycashback_companion;
   return {
     _id: redacted._id ?? redacted.id,
     status: redacted.status,
-    amount: redacted.amount,
     market: redacted.market,
     method: redacted.method,
+    currency: redacted.currency,
+    amount_total: redacted.amount_total,
+    amount_net: redacted.amount_net,
+    mycashback_amount:
+      companion && typeof companion === "object"
+        ? finiteNumber((companion as { amount_total?: unknown }).amount_total)
+        : undefined,
     createdAt: redacted.createdAt ?? redacted.created_at,
     user_id:
       userId && typeof userId === "object"
@@ -65,18 +74,33 @@ function redactWithdrawRow(
   };
 }
 
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+/**
+ * #5706 S16: the conversion list's own fields (`conversion_status`, the
+ * amounts with their currency, `payoutNew`, `datetime_conversion`), named as
+ * the tool description names them. Member contact never leaves.
+ */
 function redactConversionRow(
   row: Record<string, unknown>,
 ): Record<string, unknown> {
   const userId = row.user_id ?? row.user;
   return {
     _id: row._id ?? row.id,
-    status: row.status,
-    amount: row.amount ?? row.commission,
+    conversion_id: row.conversion_id,
+    status: row.conversion_status ?? row.status,
     market: row.market,
     merchant: row.merchant ?? row.offer_name,
     offer_id: row.offer_id,
-    createdAt: row.createdAt ?? row.created_at,
+    currency: row.currency,
+    sale_amount: row.sale_amount,
+    payout: row.payout,
+    member_cashback: row.payoutNew,
+    purchased_at: row.datetime_conversion ?? row.createdAt ?? row.created_at,
     user_id:
       userId && typeof userId === "object"
         ? ((userId as { _id?: unknown })._id ?? (userId as { id?: unknown }).id)
@@ -164,4 +188,88 @@ export function redactMissingOrderPage(body: unknown): unknown {
 
 export function redactActivityPage(body: unknown): unknown {
   return redactPageRows(body, redactActivityRow);
+}
+
+type Fields = Record<string, unknown>;
+
+function isFields(value: unknown): value is Fields {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A number, a word or null as sent; anything else (an object, a list) is left out. */
+function scalar(value: unknown): unknown {
+  if (value === null || typeof value === "string") return value;
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+/** Only `keys` of `value`, each a scalar; undefined when `value` is not one object. */
+function scalars(value: unknown, keys: readonly string[]): Fields | undefined {
+  if (!isFields(value)) return undefined;
+  const picked: Fields = {};
+  for (const key of keys) picked[key] = scalar(value[key]);
+  return picked;
+}
+
+/** Each row's `keys`, or null when `value` is not a list (null stays null, never []). */
+function scalarRows(value: unknown, keys: readonly string[]): Fields[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.flatMap((row) => {
+    const picked = scalars(row, keys);
+    return picked ? [picked] : [];
+  });
+}
+
+const DASHBOARD_MONEY_LINE = [
+  "currency",
+  "conversions",
+  "sale_amount",
+  "payout",
+] as const;
+
+/**
+ * #5708 S18 slice 1: the dashboard numbers, allowlist only, every level.
+ * The API already sends only these fields; this keeps a field it adds later
+ * (a partner name, GoGoCash's share, a block with no market) from reaching
+ * the model before someone reviews it. A value where the description names
+ * a number or a word is passed only as one. A body that is not one object
+ * becomes null, never passed through.
+ */
+export function redactDashboardNumbers(body: unknown): unknown {
+  if (!isFields(body)) return null;
+  const conversions = isFields(body.conversions) ? body.conversions : {};
+  const withdrawals = isFields(body.withdrawals) ? body.withdrawals : {};
+  return {
+    range: scalar(body.range),
+    period: scalars(body.period, ["from", "to"]),
+    market: scalar(body.market),
+    members: scalars(body.members, [
+      "total",
+      "joined_in_period",
+      "joined_in_prior_period",
+    ]),
+    conversions: {
+      count: scalar(conversions.count),
+      prior_count: scalar(conversions.prior_count),
+      by_currency: scalarRows(conversions.by_currency, DASHBOARD_MONEY_LINE),
+      prior_by_currency: scalarRows(
+        conversions.prior_by_currency,
+        DASHBOARD_MONEY_LINE,
+      ),
+    },
+    withdrawals: {
+      currency: scalar(withdrawals.currency),
+      pending: scalars(withdrawals.pending, ["count", "total", "oldest_at"]),
+      approved: scalars(withdrawals.approved, ["count", "total"]),
+      rejected: scalars(withdrawals.rejected, ["count"]),
+      pending_over_48h: scalar(withdrawals.pending_over_48h),
+      awaiting_bank_details: scalarRows(withdrawals.awaiting_bank_details, [
+        "currency",
+        "count",
+        "total",
+      ]),
+    },
+    last_updated: scalar(body.last_updated),
+  };
 }

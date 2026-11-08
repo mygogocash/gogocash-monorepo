@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -12,6 +13,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { MotionReadyProbe, waitForMotion } from "@/redesign/testing/motion";
+import MotionRoot from "@/redesign/ui/MotionRoot";
 import type { HeldConversionRow } from "@/lib/api/moneyOperationsApi";
 import type { Permission } from "@/lib/rbac";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
@@ -21,6 +24,8 @@ const h = vi.hoisted(() => ({
   listHeldConversions: vi.fn(),
   previewHeldConversion: vi.fn(),
   decideHeldConversion: vi.fn(),
+  /** The run inside a loaded MotionRoot (#5709 M2, review round 3 of PR #5748). */
+  motion: false,
   perms: {
     role: "admin",
     apiRole: "approver" as string | undefined,
@@ -86,13 +91,31 @@ function answerBoard() {
   return refetch;
 }
 
-function renderPage() {
-  const client = makeTestQueryClient();
-  return render(
+/**
+ * The page in its provider: in the motion run, inside the frame's MotionRoot,
+ * where a closed panel slides out with its body still mounted. A new element
+ * each time, so `rerender(pageTree(client))` renders the page again.
+ */
+function pageTree(client: QueryClient) {
+  return (
     <QueryClientProvider client={client}>
-      <HeldConversionsPage />
-    </QueryClientProvider>,
+      {h.motion ? (
+        <MotionRoot>
+          <MotionReadyProbe />
+          <HeldConversionsPage />
+        </MotionRoot>
+      ) : (
+        <HeldConversionsPage />
+      )}
+    </QueryClientProvider>
   );
+}
+
+/** Renders the page; in the motion run, once the kit's motion has loaded. */
+async function renderPage(client: QueryClient = makeTestQueryClient()) {
+  const view = render(pageTree(client));
+  if (h.motion) await waitForMotion();
+  return view;
 }
 
 function signedInAs(role: string, apiRole: string | undefined) {
@@ -164,6 +187,22 @@ function factLine(panel: HTMLElement, label: string): string {
   return within(panel).getByText(label).closest("div")?.textContent ?? "";
 }
 
+/** Every side panel in the DOM, one sliding out (inert, aria-hidden) included. */
+function panelsInDom(): number {
+  return document.querySelectorAll('[role="dialog"]').length;
+}
+
+/**
+ * Esc with no frame of motion after it. In the motion run the closed panel is
+ * then still on the page, sliding out, as it is when an answer lands within
+ * its exit in a browser.
+ */
+function escapeNow() {
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(panelsInDom()).toBe(h.motion ? 1 : 0);
+}
+
 beforeEach(() => {
   signedInAs("admin", "approver");
   h.perms.isHq = true;
@@ -177,11 +216,30 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
-  it("an editor holds conversion:manage but ranks below the API's approver floor, so it gets View, as the API would refuse it", () => {
+/**
+ * Every decision test runs twice (#5709 M2, review round 3 of PR #5748, M1):
+ * as before, where a closed panel leaves the page at once, and inside a
+ * loaded MotionRoot, where its body lives on through the slide out. Held's
+ * outcome rules (#5218) hold in both.
+ */
+describe.each([
+  { mode: "without motion", motion: false },
+  { mode: "in a loaded motion root", motion: true },
+])(
+  "Held conversions, page 17 decisions (#4202 slice 2), $mode",
+  ({ motion }) => {
+    beforeEach(() => {
+      h.motion = motion;
+    });
+    decisionTests();
+  },
+);
+
+function decisionTests() {
+  it("an editor holds conversion:manage but ranks below the API's approver floor, so it gets View, as the API would refuse it", async () => {
     signedInAs("editor", "support");
     answerBoard();
-    renderPage();
+    await renderPage();
     expect(
       screen.getAllByRole("button", { name: /^View held conversion / }),
     ).toHaveLength(10);
@@ -200,7 +258,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       replayed: false,
     });
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     const review = screen.getByRole("button", {
       name: "Review held conversion 90452",
     });
@@ -246,11 +304,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     });
     expect(h.listHeldConversions).toHaveBeenCalledTimes(1);
     const user = userEvent.setup();
-    render(
-      <QueryClientProvider client={client}>
-        <HeldConversionsPage />
-      </QueryClientProvider>,
-    );
+    await renderPage(client);
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90452" }),
     );
@@ -275,7 +329,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
   it("Esc closes a decider's panel and focus goes back to Review", async () => {
     answerBoard();
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     const review = screen.getByRole("button", {
       name: "Review held conversion 90401",
     });
@@ -295,7 +349,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       }),
     );
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     const review = screen.getByRole("button", {
       name: "Review held conversion 90452",
     });
@@ -349,7 +403,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       data: { statusCode: 409, message: STALE },
     });
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90452" }),
     );
@@ -378,7 +432,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       }),
     );
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     const review = screen.getByRole("button", {
       name: "Review held conversion 90452",
     });
@@ -427,7 +481,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       ),
     );
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90401" }),
     );
@@ -479,7 +533,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     });
     h.previewHeldConversion.mockResolvedValue(heldPreview(previewRow));
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90401" }),
     );
@@ -525,11 +579,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     );
     const client = makeTestQueryClient();
     const user = userEvent.setup();
-    render(
-      <QueryClientProvider client={client}>
-        <HeldConversionsPage />
-      </QueryClientProvider>,
-    );
+    await renderPage(client);
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90401" }),
     );
@@ -547,7 +597,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     signedInAs("viewer", "viewer");
     answerBoard();
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     await user.click(
       screen.getByRole("button", { name: "View held conversion 90455" }),
     );
@@ -574,14 +624,8 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       replayed: false,
     });
     const client = makeTestQueryClient();
-    // A new element each time, so rerender renders the page again.
-    const page = () => (
-      <QueryClientProvider client={client}>
-        <HeldConversionsPage />
-      </QueryClientProvider>
-    );
     const user = userEvent.setup();
-    const view = render(page());
+    const view = await renderPage(client);
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90401" }),
     );
@@ -597,7 +641,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     expect(refetch).toHaveBeenCalledTimes(1);
     // The re-read answers later, without the released row and its Review.
     answerBoardWithout("90401", refetch);
-    view.rerender(page());
+    view.rerender(pageTree(client));
     expect(
       screen.queryByRole("button", { name: "Review held conversion 90401" }),
     ).toBeNull();
@@ -633,7 +677,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
         replayed: false,
       });
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     const review = screen.getByRole("button", {
       name: "Review held conversion 90452",
     });
@@ -693,7 +737,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
         replayed: false,
       });
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90452" }),
     );
@@ -725,7 +769,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     answerBoard();
     h.decideHeldConversion.mockRejectedValueOnce({ status: 502, data: "" });
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     const review = screen.getByRole("button", {
       name: "Review held conversion 90452",
     });
@@ -745,6 +789,97 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
   });
 
+  it("no answer that lands just after Esc, while the panel slides out: the page says it may have been saved, and still does once the row is opened again on a fresh preview (#5709 M2, review round 3 of PR #5748, M1)", async () => {
+    answerBoard();
+    let fail: (error: unknown) => void = () => {};
+    h.decideHeldConversion.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    await renderPage();
+    const review = screen.getByRole("button", {
+      name: "Review held conversion 90452",
+    });
+    await user.click(review);
+    const panel = screen.getByRole("dialog", { name: AGODA });
+    await decideIn(user, panel, "Keep on hold");
+    escapeNow();
+    await act(async () => {
+      fail({ status: 502, data: "<html>502 Bad Gateway</html>" });
+    });
+    expect(screen.getByText(MAYBE_90452)).toHaveAttribute("role", "alert");
+    // The closed panel, redrawn by the answer, still draws what it showed.
+    expect(within(panel).queryByText("Loading the decision")).toBeNull();
+    expect(
+      within(panel).getAllByRole("radio", {
+        name: "Keep on hold",
+        hidden: true,
+      }),
+    ).toHaveLength(1);
+    await waitFor(() => expect(panelsInDom()).toBe(0), { timeout: 5000 });
+    expect(screen.getByText(MAYBE_90452)).toHaveAttribute("role", "alert");
+    const previews = h.previewHeldConversion.mock.calls.length;
+    await user.click(review);
+    const again = screen.getByRole("dialog", { name: AGODA });
+    await within(again).findByRole("radio", { name: "Keep on hold" });
+    // The new panel starts over, so the page keeps saying it.
+    expect(within(again).queryByText(DECISION_UNKNOWN)).toBeNull();
+    expect(screen.getByText(MAYBE_90452)).toHaveAttribute("role", "alert");
+    expect(h.previewHeldConversion).toHaveBeenCalledTimes(previews + 1);
+  });
+
+  it("the row opened again while its panel still slides out reads a preview of its own, never the closing panel's, and closing drops the preview at once (#5709 M2, review round 3 of PR #5748, M1)", async () => {
+    answerBoard();
+    const row = board("90452");
+    let reads = 0;
+    // The server keeps the row between the two openings: the second read
+    // offers Update note where the first offered Keep on hold.
+    h.previewHeldConversion.mockImplementation(() => {
+      reads += 1;
+      return Promise.resolve(reads === 1 ? heldPreview(row) : keptPreview(row));
+    });
+    const client = makeTestQueryClient();
+    const user = userEvent.setup();
+    await renderPage(client);
+    const review = screen.getByRole("button", {
+      name: "Review held conversion 90452",
+    });
+    await user.click(review);
+    const first = screen.getByRole("dialog", { name: AGODA });
+    await within(first).findByRole("radio", { name: "Keep on hold" });
+    const key = ["held-decision-preview", "90452"];
+    escapeNow();
+    expect(client.getQueryCache().find({ queryKey: key })).toBeUndefined();
+    // The closed panel still draws what it showed, never a loading block.
+    expect(
+      within(first).getAllByRole("radio", {
+        name: "Keep on hold",
+        hidden: true,
+      }),
+    ).toHaveLength(1);
+    expect(within(first).queryByText("Loading the decision")).toBeNull();
+    fireEvent.click(review);
+    expect(panelsInDom()).toBe(h.motion ? 2 : 1);
+    const again = screen.getByRole("dialog", { name: AGODA });
+    expect(again).not.toBe(first);
+    expect(
+      await within(again).findByRole("radio", { name: "Update note" }),
+    ).not.toBeChecked();
+    expect(
+      within(again).queryByRole("radio", { name: "Keep on hold" }),
+    ).toBeNull();
+    expect(h.previewHeldConversion).toHaveBeenCalledTimes(2);
+    // Once the closed panel has gone, the open one still has its preview.
+    await waitFor(() => expect(panelsInDom()).toBe(1), { timeout: 5000 });
+    expect(client.getQueryCache().find({ queryKey: key })).toBeDefined();
+    expect(
+      within(again).getByRole("radio", { name: "Update note" }),
+    ).toBeInTheDocument();
+    expect(h.previewHeldConversion).toHaveBeenCalledTimes(2);
+  });
+
   it("after no answer on one row, the next row's panel is its own: an empty reason, cards on, and its own request with a new key (#5218)", async () => {
     answerBoard();
     h.decideHeldConversion
@@ -758,7 +893,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
         replayed: false,
       });
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90452" }),
     );
@@ -829,7 +964,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
         }),
       );
       const user = userEvent.setup();
-      renderPage();
+      await renderPage();
       await user.click(
         screen.getByRole("button", { name: "Review held conversion 90452" }),
       );
@@ -865,13 +1000,8 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       replayed: false,
     });
     const client = makeTestQueryClient();
-    const page = () => (
-      <QueryClientProvider client={client}>
-        <HeldConversionsPage />
-      </QueryClientProvider>
-    );
     const user = userEvent.setup();
-    const view = render(page());
+    const view = await renderPage(client);
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90401" }),
     );
@@ -891,12 +1021,15 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       error: { status: 500, data: "" },
       refetch,
     });
-    view.rerender(page());
+    view.rerender(pageTree(client));
     expect(
       screen.queryByRole("button", { name: "Review held conversion 90401" }),
     ).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
-    expect(done.closest('[tabindex="-1"]')).toHaveFocus();
+    // The E1 error line that replaces the list takes the lost focus itself
+    // (#5710 UX 17), and the outcome line stays on the page above it.
+    expect(screen.getByRole("alert")).toHaveFocus();
+    expect(done).toBeInTheDocument();
   });
 
   it("after no answer to a Keep, opening the row again on a preview that shows it kept with the note sent settles the line, and nothing is chosen (#5218 r2 L2, round 3)", async () => {
@@ -911,7 +1044,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       return Promise.reject({ status: 502, data: "" });
     });
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     const review = screen.getByRole("button", {
       name: "Review held conversion 90452",
     });
@@ -977,7 +1110,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
         return Promise.reject({ status: 504, data: "" });
       });
       const user = userEvent.setup();
-      renderPage();
+      await renderPage();
       const review = screen.getByRole("button", {
         name: "Review held conversion 90401",
       });
@@ -1007,13 +1140,8 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       .mockRejectedValueOnce({ status: 502, data: "" })
       .mockRejectedValueOnce({ status: 504, data: "" });
     const client = makeTestQueryClient();
-    const page = () => (
-      <QueryClientProvider client={client}>
-        <HeldConversionsPage />
-      </QueryClientProvider>
-    );
     const user = userEvent.setup();
-    const view = render(page());
+    const view = await renderPage(client);
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90452" }),
     );
@@ -1036,7 +1164,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     expect(screen.getByText(maybe90401)).toBeInTheDocument();
     // A later re-read still lists 90452 and no longer lists 90401.
     answerBoardWithout("90401", refetch);
-    view.rerender(page());
+    view.rerender(pageTree(client));
     expect(
       screen.queryByRole("button", { name: "Review held conversion 90401" }),
     ).toBeNull();
@@ -1048,13 +1176,8 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     const refetch = answerBoard();
     h.decideHeldConversion.mockRejectedValueOnce({ status: 502, data: "" });
     const client = makeTestQueryClient();
-    const page = () => (
-      <QueryClientProvider client={client}>
-        <HeldConversionsPage />
-      </QueryClientProvider>
-    );
     const user = userEvent.setup();
-    const view = render(page());
+    const view = await renderPage(client);
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90452" }),
     );
@@ -1067,7 +1190,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
     // Another decision's re-read answers without the row.
     answerBoardWithout("90452", refetch);
-    view.rerender(page());
+    view.rerender(pageTree(client));
     expect(screen.queryByText(MAYBE_90452)).toBeNull();
   });
 
@@ -1080,7 +1203,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       })
       .mockRejectedValueOnce({ status: 502, data: "" });
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90452" }),
     );
@@ -1110,7 +1233,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
         data: { statusCode: 409, message: STALE },
       });
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90452" }),
     );
@@ -1138,7 +1261,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     );
     h.decideHeldConversion.mockRejectedValueOnce({ status: 502, data: "" });
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     const review = screen.getByRole("button", {
       name: "Review held conversion 90455",
     });
@@ -1182,7 +1305,7 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
       replayed: false,
     });
     const user = userEvent.setup();
-    renderPage();
+    await renderPage();
     await user.click(
       screen.getByRole("button", { name: "Review held conversion 90455" }),
     );
@@ -1207,4 +1330,4 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(refetch).toHaveBeenCalledTimes(1);
   });
-});
+}

@@ -95,7 +95,7 @@ describe("benefit cards (board 3A, owner, 25 Oct 2026)", () => {
         { label: "Cashback", value: "2%" },
         { label: "Monthly cap", value: "500.00 THB" },
       ],
-      admin: { href: "/membership", label: "Open membership admin →" },
+      admin: { href: "/membership", label: "Open membership admin" },
       empty: null,
       nextBilling: "2026-10-31",
     });
@@ -125,7 +125,7 @@ describe("benefit cards (board 3A, owner, 25 Oct 2026)", () => {
     expect(card.rows2).toEqual([
       { label: "Trial", value: "30 days (unknown)" },
     ]);
-    expect(card.admin.label).toBe("Open subscription admin →");
+    expect(card.admin.label).toBe("Open subscription admin");
   });
 
   it("subscription > the cycle comes from the plan the read carries, not the plan's name (#5286)", () => {
@@ -461,7 +461,7 @@ describe("factors, tier and audit", () => {
     };
     expect(auditLines([entry])[0]?.by).toBe("nok.s · Approver");
     expect(auditLines([{ ...entry, adminRole: "super_admin" }])[0]?.by).toBe(
-      "nok.s · Super admin",
+      "nok.s · Super Admin",
     );
   });
 

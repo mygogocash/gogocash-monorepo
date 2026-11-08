@@ -32,6 +32,20 @@ vi.mock("next/link", () => ({
 import AlertRoutingPage from "./AlertRoutingPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import {
+  cardParts,
+  moreDetailsColumns,
+  stackedCard,
+} from "@/redesign/testing/stackedCards";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 
 const SAMPLE = {
   shared_mailbox_configured: true,
@@ -90,11 +104,11 @@ describe("AlertRoutingPage boards", () => {
       screen.getByRole("heading", { name: "Admins who get copies" }),
     ).toBeTruthy();
     expect(screen.getByText("admin@gogocash.co")).toBeTruthy();
-    expect(screen.getAllByText("Super admin").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Super Admin").length).toBeGreaterThan(0);
 
     expect(screen.getByText("Daily ops report")).toBeTruthy();
     expect(screen.getByText("Offers awaiting review")).toBeTruthy();
-    expect(screen.getByText("Super admin, Approver, Accountant")).toBeTruthy();
+    expect(screen.getByText("Super Admin, Approver, Accountant")).toBeTruthy();
 
     // Read only: no Save / Edit / switch.
     expect(
@@ -155,5 +169,109 @@ describe("AlertRoutingPage boards", () => {
       name: "Admins who get copies",
     }).parentElement!;
     expect(within(admins).getByText("admin@gogocash.co")).toBeTruthy();
+  });
+});
+
+describe("AlertRoutingPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per alert, with what it is about and the copied roles, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Alerts" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(
+      SAMPLE.events.length,
+    );
+    const card = stackedCard(list, "Withdrawal requested");
+    expect(card.fact("roles").textContent).toBe(
+      "Super Admin, Approver, Accountant",
+    );
+    expect(
+      within(card.fact("about")).getByRole("button", {
+        name: "Copy event key ops.withdrawal.requested",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("puts the alert cards under an Alerts heading, never under Admins who get copies (review round 1, L2)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Alerts" });
+    const before = screen
+      .getAllByRole("heading")
+      .filter(
+        (heading) =>
+          !list.contains(heading) &&
+          Boolean(
+            heading.compareDocumentPosition(list) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+      )
+      .at(-1);
+    expect(before?.tagName).toBe("H2");
+    expect(before?.textContent).toBe("Alerts");
+    expect(stackedCard(list, "Withdrawal requested").heading.tagName).toBe(
+      "H3",
+    );
+  });
+
+  it("opens no More details on a repeat of the heading, and tells two alerts with one title apart by their event key (review round 1, L1 and L3)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    api.fetchAdminOpsRouting.mockResolvedValue({
+      ...SAMPLE,
+      events: [
+        ...SAMPLE.events,
+        { key: "ops.payout.failed", roles: ["superadmin"] },
+        { key: "ops.sync.failed", roles: ["approver"] },
+      ],
+    });
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Alerts" });
+    const cards = within(list).getAllByRole("listitem");
+    expect(cards.map((item) => cardParts(item).heading.textContent)).toEqual([
+      "Withdrawal requested",
+      expect.any(String),
+      expect.any(String),
+      "Failed, ops.payout.failed",
+      "Failed, ops.sync.failed",
+    ]);
+    // The Alert column only repeats the heading, so the card leaves it off
+    // and draws no More details at all.
+    for (const card of cards) expect(moreDetailsColumns(card)).toEqual([]);
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Alerts" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Alerts" })).toBeNull();
+  });
+});
+
+describe("AlertRoutingPage: Show on page 1 (#5707)", () => {
+  it("draws the rows the chosen size says, without pressing Next first", async () => {
+    api.fetchAdminOpsRouting.mockResolvedValue({
+      ...SAMPLE,
+      events: Array.from({ length: 60 }, (_, i) => ({
+        key: `ops.sample.event_${String(i).padStart(2, "0")}`,
+        roles: ["superadmin"],
+      })),
+    });
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Alerts" });
+    await waitFor(() =>
+      expect(within(table).getAllByRole("row").length - 1).toBe(25),
+    );
+    const bodyRows = () => within(table).getAllByRole("row").length - 1;
+    const nav = pagerNav();
+    chooseShow(nav, 10);
+    expect(pagerRange(nav)).toBe("Showing 1 to 10 of 60 results");
+    expect(bodyRows()).toBe(10);
+    chooseShow(nav, 50);
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 60 results");
+    expect(bodyRows()).toBe(50);
   });
 });

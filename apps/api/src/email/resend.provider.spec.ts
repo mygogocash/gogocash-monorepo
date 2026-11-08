@@ -38,6 +38,12 @@ describe('resendClientProvider (null-safe factory)', () => {
       data: null,
       error: expect.objectContaining({ message: expect.any(String) }),
     });
+    // #5722 slice 1.3: named like the SDK's missing-key error, so the send
+    // records `not_configured` and is not retried.
+    expect(result.error).toMatchObject({
+      name: 'missing_api_key',
+      statusCode: null,
+    });
     const logged = warn.mock.calls.flat().join(' ');
     expect(logged).not.toContain('private-recipient@example.com');
     expect(logged).not.toContain('Private invitation subject');

@@ -4,16 +4,11 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { FrameIcon } from "../frame/frameIcons";
+import Tabs, { TAB_SLOT, tabLook } from "../ui/Tabs";
 import { brandsCountryHref, type BrandsCountry } from "./brandsDisplay";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
-
-function tabLook(current: boolean): string {
-  return current
-    ? "border-ggc-accent text-ggc-ink font-bold"
-    : "border-transparent text-ggc-ink-muted font-medium hover:text-ggc-ink";
-}
 
 /** What a count chip counts: "brand" and "brands", or "program" and "programs". */
 type CountUnit = { readonly one: string; readonly many: string };
@@ -81,100 +76,94 @@ export default function CountryPicker({
   );
 
   return (
-    <nav
-      aria-label="Country"
-      className="border-ggc-line flex flex-wrap items-end gap-x-6 border-b"
-    >
-      {tabs.map((tab) => {
-        const isCurrent = tab.code === current;
-        return (
-          <Link
-            key={tab.code}
-            href={hrefFor(tab.code)}
-            scroll={false}
-            aria-current={isCurrent ? "page" : undefined}
-            className={`text-ggc-body -mb-px border-b-2 pb-2.5 ${tabLook(isCurrent)} ${FOCUS}`}
-          >
-            {tab.name}
-            <CountChip count={tab.count} unit={countUnit} />
-          </Link>
-        );
-      })}
-      {more.length > 0 ? (
-        <div ref={boxRef} className="relative -mb-px">
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-haspopup="true"
-            onClick={() => {
-              setOpen((was) => !was);
-              setQuery("");
-            }}
-            className={`font-ggc text-ggc-body flex items-center gap-1 border-0 border-b-2 bg-transparent px-0 pb-2.5 ${tabLook(pickedInMenu !== null)} ${FOCUS}`}
-          >
-            {pickedInMenu ? pickedInMenu.name : "More countries"}
-            <FrameIcon
-              name="chevronDown"
-              size={16}
-              strokeWidth={2}
-              className={open ? "rotate-180" : undefined}
-            />
-          </button>
-          {open ? (
-            <div
-              role="dialog"
-              aria-label="Pick a country"
-              className="rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog absolute top-full right-0 z-20 mt-2 flex w-80 flex-col gap-1 border p-2"
+    <Tabs
+      label="Country"
+      countUnit={countUnit}
+      items={tabs.map((tab) => ({
+        key: tab.code,
+        label: tab.name,
+        href: hrefFor(tab.code),
+        scroll: false,
+        current: tab.code === current,
+        count: tab.count,
+      }))}
+      trailing={
+        more.length > 0 ? (
+          <div ref={boxRef} className={`relative ${TAB_SLOT}`}>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-haspopup="true"
+              onClick={() => {
+                setOpen((was) => !was);
+                setQuery("");
+              }}
+              className={`flex items-center gap-1 ${tabLook(pickedInMenu !== null)}`}
             >
-              {/* control-ok: the guide's 40px field (`control-height`). */}
-              <label className="rounded-ggc-md border-ggc-line bg-ggc-field focus-within:outline-ggc-focus flex h-10 items-center gap-2 border px-3 focus-within:outline-2 focus-within:outline-offset-2">
-                <FrameIcon
-                  name="search"
-                  size={16}
-                  strokeWidth={2}
-                  className="text-ggc-ink-faint shrink-0"
-                />
-                <input
-                  type="search"
-                  autoFocus
-                  aria-label="Search countries"
-                  placeholder="Search countries"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  className="font-ggc text-ggc-body text-ggc-ink placeholder:text-ggc-ink-faint h-full min-w-0 flex-1 border-0 bg-transparent outline-none"
-                />
-              </label>
-              {shown.length === 0 ? (
-                <p className="text-ggc-body text-ggc-ink-muted m-0 px-2.5 py-2">
-                  No country matches &quot;{query.trim()}&quot;
-                </p>
-              ) : (
-                <ul className="m-0 flex max-h-72 list-none flex-col overflow-y-auto p-0">
-                  {shown.map((c) => {
-                    const isCurrent = c.code === current;
-                    return (
-                      <li key={c.code}>
-                        <Link
-                          href={hrefFor(c.code)}
-                          scroll={false}
-                          aria-current={isCurrent ? "page" : undefined}
-                          onClick={() => setOpen(false)}
-                          className={`rounded-ggc-md text-ggc-body text-ggc-ink hover:bg-ggc-subtle block px-2.5 py-2 ${
-                            isCurrent ? "bg-ggc-accent-tint font-bold" : ""
-                          } ${FOCUS}`}
-                        >
-                          {c.name}
-                          <CountChip count={c.count} unit={countUnit} />
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </nav>
+              {pickedInMenu ? pickedInMenu.name : "More countries"}
+              <FrameIcon
+                name="chevronDown"
+                size={16}
+                strokeWidth={2}
+                className={open ? "rotate-180" : undefined}
+              />
+            </button>
+            {open ? (
+              <div
+                role="dialog"
+                aria-label="Pick a country"
+                className="rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog absolute top-full right-0 z-20 mt-2 flex w-80 flex-col gap-1 border p-2"
+              >
+                {/* control-ok: the guide's 40px field (`control-height`). */}
+                <label className="rounded-ggc-md border-ggc-line bg-ggc-field focus-within:outline-ggc-focus flex h-10 items-center gap-2 border px-3 focus-within:outline-2 focus-within:outline-offset-2">
+                  <FrameIcon
+                    name="search"
+                    size={16}
+                    strokeWidth={2}
+                    className="text-ggc-ink-faint shrink-0"
+                  />
+                  <input
+                    type="search"
+                    autoFocus
+                    aria-label="Search countries"
+                    placeholder="Search countries"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    className="font-ggc text-ggc-body text-ggc-ink placeholder:text-ggc-ink-faint h-full min-w-0 flex-1 border-0 bg-transparent outline-none"
+                  />
+                </label>
+                {shown.length === 0 ? (
+                  <p className="text-ggc-body text-ggc-ink-muted m-0 px-2.5 py-2">
+                    No country matches &quot;{query.trim()}&quot;
+                  </p>
+                ) : (
+                  <ul className="m-0 flex max-h-72 list-none flex-col overflow-y-auto p-0">
+                    {shown.map((c) => {
+                      const isCurrent = c.code === current;
+                      return (
+                        <li key={c.code}>
+                          <Link
+                            href={hrefFor(c.code)}
+                            scroll={false}
+                            aria-current={isCurrent ? "page" : undefined}
+                            onClick={() => setOpen(false)}
+                            className={`rounded-ggc-md text-ggc-body text-ggc-ink hover:bg-ggc-subtle block px-2.5 py-2 ${
+                              isCurrent ? "bg-ggc-accent-tint font-bold" : ""
+                            } ${FOCUS}`}
+                          >
+                            {c.name}
+                            <CountChip count={c.count} unit={countUnit} />
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            ) : null}
+          </div>
+        ) : null
+      }
+    />
   );
 }

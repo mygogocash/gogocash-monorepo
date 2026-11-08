@@ -21,7 +21,14 @@ import type { DashboardInsightRange } from "@/types/api";
 
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
+import RefusalLine from "../ui/RefusalLine";
+import { isRefusal, refusalWords } from "../ui/refusal";
 import ConversionsChart from "./ConversionsChart";
+import {
+  readNeedsYouTodayChoice,
+  saveNeedsYouTodayChoice,
+  type NeedsYouTodayChoice,
+} from "./needsYouTodayChoice";
 import NeedsYouToday, { type TaskSourceFailure } from "./NeedsYouToday";
 import PlatformNumbers, {
   KpiFrames,
@@ -42,6 +49,7 @@ import {
   toInsightRange,
   type DashboardRangeLabel,
 } from "./dashboardModel";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["redesign-dashboard"] as const;
 const STALE_MS = 60_000;
@@ -97,7 +105,11 @@ const VIEW_ALL_HREF = "/conversion";
 export default function PlatformDashboard() {
   const [range, setRange] = useState<DashboardRangeLabel>("30D");
   const [market, setMarket] = useState("");
-  const [tasksOpen, setTasksOpen] = useState(false);
+  // The admin's own choice for the panel, read once per visit; null means they
+  // never chose, and the panel then opens by itself when tasks wait.
+  const [tasksChoice, setTasksChoice] = useState<NeedsYouTodayChoice | null>(
+    readNeedsYouTodayChoice,
+  );
   const { countrySet = "all", can } = usePermissions();
 
   const mayOpen = (path: string) => {
@@ -135,27 +147,74 @@ export default function PlatformDashboard() {
     { label: "missing conversion claims", on: mayMissing, query: missingStats },
     { label: "held conversions", on: mayHeld, query: held },
   ] as const;
-  const checking = sources.some((s) => s.on && s.query.isPending);
-  const failures: TaskSourceFailure[] = sources
-    .filter((s) => s.on && s.query.isError)
-    .map((s) => ({
-      label: s.label,
-      message: getApiErrorMessage(s.query.error, "It did not answer."),
-    }));
+  type Source = (typeof sources)[number];
+  // A first read folds the list; a read again after a failure does not (#5798
+  // review round 1, L1). TanStack draws that re-read two ways: a source with
+  // no rows goes back to pending (`isFetched` tells it from a first read),
+  // and one that still holds rows from an earlier read stays in error while
+  // it fetches, the normal revisit path for withdrawals (review round 2, M1).
+  // Either way it is busy, and its failure line waits for the answer, so a
+  // retry that fails again draws a new alert a screen reader announces.
+  const checking = sources.some(
+    (s) => s.on && s.query.isPending && !s.query.isFetched,
+  );
+  const readAgain = (s: Source) =>
+    s.on &&
+    ((s.query.isPending && s.query.isFetched) ||
+      (s.query.isError && s.query.isFetching));
+  // A refusal (a 403) is the server's answer, and trying again cannot change
+  // it (checklist rule 11): it shows the server's words, offers no Try again,
+  // and is left out of the count, as a source the permission check leaves out
+  // is (#5798 review round 1, M1).
+  const refused = (s: Source) =>
+    s.on && s.query.isError && isRefusal(s.query.error);
+  const failures = sources
+    .filter((s) => s.on && s.query.isError && !readAgain(s))
+    .map((s): TaskSourceFailure =>
+      refused(s)
+        ? {
+            label: s.label,
+            kind: "refused",
+            message: refusalWords(s.query.error),
+          }
+        : {
+            label: s.label,
+            kind: "failed",
+            message: getApiErrorMessage(s.query.error, "It did not answer."),
+          },
+    );
   // A source whose last read failed shows its failure line and none of the
   // rows an earlier read gave, so no old amount sits beside "Could not check".
   const answered = <T,>(on: boolean, query: { data?: T; isError: boolean }) =>
     on && !query.isError ? query.data : null;
   const taskInsights = answered(mayWithdraw, everyCountry);
+  // Insights answered, so the withdrawals read did not fail: the bank-details
+  // figure is that source's only line, and each line is one source (L3).
   const bankDetails = taskInsights ? bankDetailsFailure(taskInsights) : null;
-  if (bankDetails) {
-    failures.push({ label: "bank details requests", message: bankDetails });
+  // The figure the server could not total just now, asked again: its line
+  // waits for the answer too.
+  const bankDetailsReadAgain =
+    bankDetails?.kind === "failed" && everyCountry.isFetching;
+  if (bankDetails && !bankDetailsReadAgain) {
+    failures.push({ label: "bank details requests", ...bankDetails });
   }
+  const rereading = sources.some(readAgain) || bankDetailsReadAgain;
+  const totalSources = sources.filter((s) => s.on && !refused(s)).length;
+  // Only what can read differently next time: never a refusal, and never the
+  // figure an older server does not send.
+  const retryFailed = () => {
+    for (const s of sources) {
+      if (s.on && s.query.isError && !refused(s)) void s.query.refetch();
+    }
+    if (bankDetails?.kind === "failed") void everyCountry.refetch();
+  };
   const tasks = buildTasks({
     insights: taskInsights,
     missingStats: answered(mayMissing, missingStats),
     held: answered(mayHeld, held),
   });
+
+  const tasksOpenNow = tasksChoice ? tasksChoice === "open" : tasks.length > 0;
 
   const data = view.data;
   // Each currency in its own money (D22). The answer is typed as #4416 sends
@@ -182,6 +241,18 @@ export default function PlatformDashboard() {
         You have no countries assigned, so there are no numbers to show.
       </p>
     );
+  } else if (view.isError && view.isFetching) {
+    // Read again after a failure while the numbers of an earlier read are
+    // still cached: TanStack keeps it in error, so draw what a read with
+    // nothing cached draws. Try again goes (nothing to press twice, and
+    // `KeepFocus` moves focus to the title), the old numbers never come back,
+    // and a retry that fails again draws a new alert (#5798 review round 2,
+    // M1's sibling).
+    numbers = <KpiFramesLoading />;
+  } else if (view.isError && isRefusal(view.error)) {
+    // Trying again cannot change a refusal (rule 11): the server's words, and
+    // no Try again (#5798 review round 1, M1's sibling).
+    numbers = <RefusalLine error={view.error} />;
   } else if (view.isError) {
     numbers = (
       <div className="rounded-ggc-2xl border-ggc-line bg-ggc-surface flex flex-wrap items-center gap-3 border px-6 py-5">
@@ -208,7 +279,7 @@ export default function PlatformDashboard() {
       <>
         <KpiFrames frames={buildKpiFrames(data.kpis, range, money)} />
         <ConversionsChart points={daily.points} average={daily.average} />
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(380px,1fr))] items-stretch gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] items-stretch gap-4">
           <ShareTable
             title="Top brands"
             first="Brand"
@@ -220,6 +291,7 @@ export default function PlatformDashboard() {
                 payout: offer.payout,
                 moneyByCurrency: offer.moneyByCurrency,
                 logoUrl: offer.logoUrl,
+                tieBreak: `${offer.networkId} offer ${offer.offerId}`,
               })),
               total,
               "brand",
@@ -238,6 +310,7 @@ export default function PlatformDashboard() {
                 conversions: network.conversions,
                 payout: network.payout,
                 moneyByCurrency: network.moneyByCurrency,
+                tieBreak: network.networkId,
               })),
               total,
               "partner",
@@ -252,7 +325,7 @@ export default function PlatformDashboard() {
   }
 
   return (
-    <div className="font-ggc text-ggc-body text-ggc-ink mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide" className="font-ggc text-ggc-body text-ggc-ink">
       <PageHeader
         title="Platform dashboard"
         icon="chart"
@@ -262,9 +335,16 @@ export default function PlatformDashboard() {
       <NeedsYouToday
         tasks={tasks}
         checking={checking}
+        rereading={rereading}
         failures={failures}
-        open={tasksOpen}
-        onToggle={() => setTasksOpen((was) => !was)}
+        totalSources={totalSources}
+        onRetry={retryFailed}
+        open={tasksOpenNow}
+        onToggle={() => {
+          const next = tasksOpenNow ? "closed" : "open";
+          saveNeedsYouTodayChoice(next);
+          setTasksChoice(next);
+        }}
       />
       <PlatformNumbers
         range={range}
@@ -279,6 +359,6 @@ export default function PlatformDashboard() {
       >
         {numbers}
       </PlatformNumbers>
-    </div>
+    </PageContainer>
   );
 }

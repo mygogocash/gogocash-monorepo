@@ -1,6 +1,12 @@
+"use client";
+
 import Link from "next/link";
 
+import { useDocumentTitle } from "../frame/documentTitle";
+import { frameLabel } from "../frame/frameNav";
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
+import { TimeZoneNote } from "../PageHeader";
+import Tabs from "../ui/Tabs";
 
 type LeadProps = {
   title: string;
@@ -12,9 +18,11 @@ type LeadProps = {
 /**
  * The Withdraw board's page head (Option2): a 44px wallet tile, the H1 and
  * the dashed chip on one line, the subtitle under the title (indented past
- * the tile). No hairline: the board closes the frames with one instead.
+ * the tile from 768px; at the page's edge below it, #5707). No hairline:
+ * the board closes the frames with one instead.
  */
 export function WithdrawLeadHeader({ title, subtitle, sample }: LeadProps) {
+  useDocumentTitle(title);
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-3">
@@ -24,16 +32,22 @@ export function WithdrawLeadHeader({ title, subtitle, sample }: LeadProps) {
         >
           <FrameIcon name="wallet" size={22} />
         </span>
-        <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold">
-          {title}
-        </h1>
-        {sample ? (
-          <span className="rounded-ggc-pill border-ggc-line-strong text-ggc-caption text-ggc-ink-muted border border-dashed px-2.5 py-0.5">
-            Sample data
-          </span>
-        ) : null}
+        {/* Below 768px the title box takes the rest of the tile's row and
+            wraps inside it, so a long title wraps beside the tile instead
+            of dropping to a row of its own (#5707). */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 max-md:min-w-0 max-md:flex-1">
+          <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold">
+            {title}
+          </h1>
+          {sample ? (
+            <span className="rounded-ggc-pill border-ggc-line-strong text-ggc-caption text-ggc-ink-muted border border-dashed px-2.5 py-0.5">
+              Sample data
+            </span>
+          ) : null}
+        </div>
       </div>
-      <p className="text-ggc-ink-muted m-0 ml-14">{subtitle}</p>
+      <p className="text-ggc-ink-muted m-0 md:ml-14">{subtitle}</p>
+      <TimeZoneNote clock="viewer" className="md:ml-14" />
     </div>
   );
 }
@@ -57,7 +71,8 @@ const SUB_LOOK = {
 
 export type WithdrawSubTab = {
   label: string;
-  count?: number;
+  /** The count, or "—" while the totals load or failed: never 0 for a number the server has not given. */
+  count?: number | string;
   href: string;
   current: boolean;
 };
@@ -87,6 +102,9 @@ export function WithdrawSubHeader({
   total,
   tabs,
 }: SubProps) {
+  // "Pending · Withdraw requests": the tab names the money page it belongs to
+  // (#5705 review round 1, L1).
+  useDocumentTitle(title, frameLabel("/withdraw"));
   const colours = SUB_LOOK[look];
   return (
     <>
@@ -95,7 +113,7 @@ export function WithdrawSubHeader({
         className="text-ggc-accent focus-visible:outline-ggc-focus flex w-fit items-center gap-1.5 font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         <FrameIcon name="arrowLeft" size={16} strokeWidth={2} />
-        All withdrawal requests
+        Back to {frameLabel("/withdraw")}
       </Link>
       <div className="flex flex-wrap items-center gap-3">
         <span
@@ -122,33 +140,17 @@ export function WithdrawSubHeader({
           </span>
         ) : null}
       </div>
-      <nav
-        aria-label={`${title} views`}
-        className="border-ggc-line flex flex-wrap gap-6 border-b"
-      >
-        {tabs.map((tab) => (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            aria-current={tab.current ? "page" : undefined}
-            className={`focus-visible:outline-ggc-focus -mb-px border-b-2 pb-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 ${
-              tab.current
-                ? "border-ggc-ink text-ggc-ink font-bold"
-                : "text-ggc-ink-muted border-transparent"
-            }`}
-          >
-            {tab.label}
-            {tab.count !== undefined ? (
-              <>
-                {" "}
-                <span className="rounded-ggc-pill bg-ggc-subtle text-ggc-caption text-ggc-ink-muted ml-1 px-[7px] py-px font-normal tabular-nums">
-                  {tab.count}
-                </span>
-              </>
-            ) : null}
-          </Link>
-        ))}
-      </nav>
+      <TimeZoneNote clock="viewer" />
+      <Tabs
+        label={`${title} views`}
+        items={tabs.map((tab) => ({
+          key: tab.href,
+          label: tab.label,
+          href: tab.href,
+          current: tab.current,
+          count: tab.count,
+        }))}
+      />
     </>
   );
 }

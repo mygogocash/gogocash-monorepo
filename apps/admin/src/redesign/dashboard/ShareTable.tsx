@@ -116,6 +116,7 @@ export default function ShareTable({
       key: "payout",
       header: "Total payout",
       width: "minmax(116px, max-content)",
+      type: "money",
       // One line per currency (D22): amounts in different currencies are
       // never added together.
       cell: (row) =>
@@ -158,6 +159,15 @@ export default function ShareTable({
           rowKey={(row) => row.key}
           minWidth={380}
           density="compact"
+          stacked={{
+            title: (row) => `${first} ${row.name}`,
+            // Two offers can share a shop name ("Unknown offer"); the offer
+            // or the partner tells them apart.
+            tieBreak: (row) => row.tieBreak ?? row.key,
+            // The name cell is the title and a decorative logo.
+            titleColumn: "name",
+            facts: ["conversions", "share", "payout"],
+          }}
           fill
         />
       ) : (

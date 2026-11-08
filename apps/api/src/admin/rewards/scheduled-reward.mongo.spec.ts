@@ -432,10 +432,11 @@ describeLocalMongo(
       ).toBe(1);
     });
 
-    it('at its time a frozen wallet, a closed account, a merged account or a key another record holds is not given: no money, one row each, never tried again', async () => {
+    it('at its time a frozen wallet, a closed account, a merged account, a disabled account or a key another record holds is not given: no money, one row each, never tried again', async () => {
       const frozen = await member();
       const closed = await member();
       const merged = await member();
+      const disabled = await member();
       const spent = await member();
       const payAtMs = NOW.getTime() + 10 * MINUTE;
       const first = await list.give(
@@ -443,6 +444,7 @@ describeLocalMongo(
           row(frozen, { pay_at: at(payAtMs) }),
           row(closed, { pay_at: at(payAtMs) }),
           row(merged, { pay_at: at(payAtMs) }),
+          row(disabled, { pay_at: at(payAtMs) }),
           row(spent, { key: 'm5-spent', pay_at: at(payAtMs) }),
         ],
         ACTOR,
@@ -466,6 +468,11 @@ describeLocalMongo(
       await users.updateOne(
         { _id: oid(merged) },
         { $set: { merged_into_user_id: new Types.ObjectId() } },
+      );
+      // #5376: disabled after it was kept (the account can no longer sign in).
+      await users.updateOne(
+        { _id: oid(disabled) },
+        { $set: { disabled: true } },
       );
       // A single give spends the key before the worker runs.
       await commitWalletAdjustment(
@@ -501,7 +508,7 @@ describeLocalMongo(
 
       await expect(payout.payDue(new Date(payAtMs + MINUTE))).resolves.toEqual({
         ...NOTHING,
-        not_given: 4,
+        not_given: 5,
       });
 
       const codes: unknown[] = [];
@@ -510,9 +517,10 @@ describeLocalMongo(
         'wallet_frozen',
         'account_closed',
         'account_closed',
+        'account_disabled',
         'key_conflict',
       ]);
-      for (const user of [frozen, closed, merged]) {
+      for (const user of [frozen, closed, merged, disabled]) {
         expect(await ledgerMinor(user)).toBe(0);
       }
       expect(await ledgerMinor(spent)).toBe(1_000);
@@ -521,7 +529,7 @@ describeLocalMongo(
           action: 'reward.schedule_not_given',
           entity_id: { $in: ids },
         }),
-      ).toBe(4);
+      ).toBe(5);
 
       await expect(
         payout.payDue(new Date(payAtMs + 2 * MINUTE)),

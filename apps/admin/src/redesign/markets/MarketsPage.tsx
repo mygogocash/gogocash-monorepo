@@ -38,6 +38,7 @@ import {
   type SignupsFilter,
 } from "./marketsModel";
 import { useMarketsOverview } from "./useMarketsOverview";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /**
  * Markets (redesign tab 71, #4263). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=markets.
@@ -47,8 +48,6 @@ import { useMarketsOverview } from "./useMarketsOverview";
  * load (switches hidden, never drawn as closed). 1B is MarketCountryPage.
  * Switches and Add a country are Super Admin only, as on the server.
  */
-
-const PAGE_SIZE = 25;
 
 /** Board 1F's reason when the server sent no words of its own. */
 const LOAD_FAILED = "The server did not answer. Try again in a moment.";
@@ -180,7 +179,7 @@ export default function MarketsPage() {
   const [search, setSearch] = useState("");
   const [signups, setSignups] = useState<SignupsFilter>("all");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [adding, setAdding] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -315,6 +314,11 @@ export default function MarketsPage() {
             rows={shown.slice(first, first + pageSize)}
             rowKey={(row) => row.code}
             minWidth={1040}
+            stacked={{
+              title: (row) => `${row.name} (${row.code})`,
+              facts: ["signups", "withdrawals", "fee", "legal"],
+              action: "open",
+            }}
             pager={{
               page,
               pageSize,

@@ -1,0 +1,237 @@
+name: Perf budgets
+
+# Performance budgets for the customer web and the admin (#3359). Each job
+# builds one app with production's flags, measures the JavaScript a first visit
+# downloads (scripts/perf-budgets.mjs, the method of the #3346 baseline in
+# docs/frontend/perf-baseline.md), compares it with the committed
+# perf-budgets.json, prints the size table to the log and the job summary, and
+# fails when a number is over its budget.
+#
+# Where it runs is the founder's decision A on #3359 (1 Nov 2026):
+# - after merge, on every push to the preview lane. A push builds only the app
+#   it changed, so a size jump from code turns red on the commit that changed
+#   the app. The red stays on that commit: a later preview push that does not
+#   touch the app does not measure it again, and promote:status and release
+#   readiness do not read this check;
+# - on a pull request only when it adds or upgrades a package
+#   (package-lock.json), the riskiest change, and on the rare pull request
+#   that changes the budgets or this check, so a change to them is proven
+#   before it lands.
+# ci.yml stays lean: the builds that made CI too expensive stay out of it
+# (scripts/ci-workflows.test.mjs). This workflow is not part of CI gate or of
+# any release gate; its red check is the signal.
+#
+# The flags are the repository's record of production's: docker-bake.hcl's
+# app-web-production and admin-production args, and for the flags bake does
+# not set, the ARG defaults and fixed ENV values of apps/app/Dockerfile.web.depot
+# (the Dockerfile app-web-production bakes; Dockerfile.web.railway has the same)
+# and apps/admin/Dockerfile. Railway builds the production images from
+# Dockerfile.web.railway and apps/admin/Dockerfile with its own service
+# variables, which nothing here reads, so a flag set differently there changes
+# some bytes (docs/frontend/perf-baseline.md). They are the flags the #3346
+# baseline used, so the numbers compare with it, and
+# scripts/ci-workflows.test.mjs fails when they drift, or when a step env, a
+# workflow env or an inline value would build with anything else. The build
+# keys that are secrets in the image build get fake placeholders of similar
+# length: each is a short inlined string. No secret reaches this workflow,
+# nothing is deployed, and no step calls a GoGoCash host.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "package-lock.json"
+      - "perf-budgets.json"
+      - "scripts/perf-budgets.mjs"
+      - ".depot/workflows/perf-budgets.yml"
+  push:
+    branches: [preview]
+  workflow_dispatch:
+
+# A pull request run keys on its branch, so a newer push to the pull request
+# cancels its older run. A preview push keys on its own commit (head_ref is
+# empty on a push), the ci.yml rule for main: each push measures only its own
+# diff, so a newer push must never cancel an older one, or the older push's
+# change would reach production unmeasured.
+concurrency:
+  group: perf-budgets-${{ github.head_ref || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Choose the apps to measure
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      web: ${{ steps.pick.outputs.web }}
+      admin: ${{ steps.pick.outputs.admin }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Depot has no origin remote, so paths-filter can only diff against a
+          # pre-push commit that is already in the clone (see e2e-preview.yml).
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+      # Hidden code FIRST (#2785): the jobs below run npm ci and the builds,
+      # which execute repository config files.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      - name: Detect which app this preview push changed
+        id: filter
+        if: github.event_name == 'push'
+        uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
+        with:
+          # Empty token = git diff, not the GitHub files REST API (see ci.yml).
+          token: ""
+          # Compare the lane to its own pre-push commit.
+          base: ${{ github.ref }}
+          filters: |
+            web:
+              - 'apps/app/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'perf-budgets.json'
+              - 'scripts/perf-budgets.mjs'
+              - '.depot/workflows/perf-budgets.yml'
+            admin:
+              - 'apps/admin/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'perf-budgets.json'
+              - 'scripts/perf-budgets.mjs'
+              - '.depot/workflows/perf-budgets.yml'
+
+      - name: Pick the apps
+        id: pick
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WEB_CHANGED: ${{ steps.filter.outputs.web }}
+          ADMIN_CHANGED: ${{ steps.filter.outputs.admin }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ]; then
+            # Fail closed. No answer means the filter step did not run or its
+            # outputs were renamed; skipping both builds would look green while
+            # every preview push went unmeasured.
+            for answer in "${WEB_CHANGED:-}" "${ADMIN_CHANGED:-}"; do
+              if [ "$answer" != "true" ] && [ "$answer" != "false" ]; then
+                echo "::error::The path filter gave no answer for this preview push (web='${WEB_CHANGED:-}', admin='${ADMIN_CHANGED:-}'). Check the step 'Detect which app this preview push changed'."
+                exit 1
+              fi
+            done
+            web="$WEB_CHANGED"
+            admin="$ADMIN_CHANGED"
+          else
+            # A pull request reaches this workflow only through the paths
+            # above, and a manual run asks for both.
+            web=true
+            admin=true
+          fi
+          {
+            echo "web=${web}"
+            echo "admin=${admin}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Measure the customer web: ${web}. Measure the admin: ${admin}."
+
+  web:
+    name: Perf budgets · customer web
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 30
+    env:
+      NODE_OPTIONS: "--max-old-space-size=4096"
+      EXPO_NO_TELEMETRY: "1"
+      # Keep the source maps: they say which chunk holds each route file. The
+      # check removes their comment lines before sizing.
+      WEB_EXPORT_SOURCE_MAPS: "1"
+      EXPO_PUBLIC_WEB_BUILD_HOSTED: "1"
+      EXPO_PUBLIC_API_URL: "https://api.gogocash.co"
+      EXPO_PUBLIC_APP_ENV: "production"
+      EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend"
+      EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co"
+      EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com"
+      EXPO_PUBLIC_EAS_PROJECT_ID: "0039c25f-f88e-491d-8da9-85b8d6e66558"
+      EXPO_PUBLIC_ENABLE_GOGOPASS: "0"
+      EXPO_PUBLIC_ENABLE_REWARDED_ADS: "0"
+      EXPO_PUBLIC_ENABLE_GOTOTRACK: "1"
+      EXPO_PUBLIC_ENABLE_GOLINK: "1"
+      EXPO_PUBLIC_GOLINK_COMING_SOON: "0"
+      EXPO_PUBLIC_ENABLE_CREDIT_SCORE: "0"
+      EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS: "0"
+      EXPO_PUBLIC_ENABLE_SPEND: "1"
+      EXPO_PUBLIC_ENABLE_COMPARE: "1"
+      EXPO_PUBLIC_ENABLE_WEBMCP: "0"
+      EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER: "1"
+      EXPO_PUBLIC_DESIGN_MIX: ""
+      EXPO_PUBLIC_ENABLE_REFERRAL_REWARD: "0"
+      EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E: "0"
+      EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS: "0"
+      EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY: "0"
+      EXPO_PUBLIC_ENABLE_HOME_WIDGETS: "0"
+      EXPO_PUBLIC_ENABLE_DAILY_CHECKIN: "0"
+      EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED: "0"
+      EXPO_PUBLIC_ENABLE_FLASH_SALE: "0"
+      EXPO_PUBLIC_ENABLE_FLOATING_WIDGET: "0"
+      EXPO_PUBLIC_ENABLE_CHAT_HUB: "0"
+      EXPO_PUBLIC_ENABLE_SUPPORT_CHAT: "0"
+      EXPO_PUBLIC_VAPID_PUBLIC_KEY: ""
+      EXPO_PUBLIC_LIFF_ID: "perf-budget-placeholder"
+      EXPO_PUBLIC_FIREBASE_API_KEY: "perf-budget-placeholder-000000000000000"
+      EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: "perf-budget-placeholder.firebaseapp.com"
+      EXPO_PUBLIC_FIREBASE_PROJECT_ID: "perf-budget-placeholder"
+      EXPO_PUBLIC_FIREBASE_APP_ID: "perf-budget-placeholder-0000000000000"
+      EXPO_PUBLIC_POSTHOG_KEY: "perf-budget-placeholder-00000000000000000000000"
+      EXPO_PUBLIC_GA4_MEASUREMENT_ID: "perf-budget"
+      EXPO_PUBLIC_SENTRY_DSN: "https://perf-budget-placeholder@o0.ingest.sentry.io/0"
+      EXPO_PUBLIC_REVENUECAT_WEB_API_KEY: "perf-budget-placeholder"
+      EXPO_PUBLIC_TELEGRAM_BOT_USERNAME: "perf_budget_placeholder_bot"
+      EXPO_PUBLIC_TELEGRAM_BOT_ID: "perf-budget-0"
+      RAILWAY_GIT_COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      # The script the production image runs (apps/app/Dockerfile.web.depot
+      # and Dockerfile.web.railway), writing apps/app/dist.
+      - name: Export the customer web with production's flags
+        run: npm run export:web -w @gogocash/mobile
+      - name: Check the customer web budgets
+        run: node scripts/perf-budgets.mjs --web-dist apps/app/dist --summary "$GITHUB_STEP_SUMMARY"
+
+  admin:
+    name: Perf budgets · admin
+    needs: changes
+    if: needs.changes.outputs.admin == 'true'
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 30
+    env:
+      NEXT_PUBLIC_API_URL: "https://api.gogocash.co"
+      NEXT_PUBLIC_APP_URL: "https://app.gogocash.co"
+      NEXT_PUBLIC_ENABLE_CREDIT_SCORE: "false"
+      NEXT_PUBLIC_ENABLE_GOGOPASS: "true"
+      NEXT_PUBLIC_QUEST_STEPPER_ENABLED: ""
+      NEXT_PUBLIC_ENABLE_WEBMCP: ""
+      NEXT_PUBLIC_ADMIN_DESIGN_MIX: ""
+      STANDALONE: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+      RAILWAY_GIT_COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      # The build the admin image runs (apps/admin/Dockerfile). Turbopack writes
+      # .next/diagnostics/route-bundle-stats.json, which the check reads.
+      - name: Build the admin with production's flags
+        env:
+          NODE_ENV: production
+        run: npm run build:standalone -w gogocash-admin
+      - name: Check the admin budgets
+        run: node scripts/perf-budgets.mjs --admin-dir apps/admin --summary "$GITHUB_STEP_SUMMARY"

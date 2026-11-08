@@ -25,6 +25,7 @@ import {
   type UniversalSearchResult,
 } from "@/lib/api/universalSearchApi";
 import { opsSearchHref } from "@/lib/globalDashboardSearch";
+import { LINKED_SEARCH_NOT_KEPT as SEARCH_NOT_KEPT } from "@/lib/linkedSearchHandoff";
 import {
   LINKED_RECORDS_SAMPLE_1A,
   LINKED_RECORDS_SAMPLE_1E,
@@ -41,6 +42,10 @@ import {
   SEARCH_TOO_LONG,
   SHORTCUT_LINE,
 } from "./linkedRecordsModel";
+
+/** Pinned as words, not imported: what the no-result line says the search accepts (#5707). */
+const NOT_SEARCHABLE_LINE =
+  "The search matches a whole ID, email, phone number or order number, never a name or part of one. Check what you typed.";
 
 const api = vi.hoisted(() => ({ universalSearch: vi.fn() }));
 vi.mock("@/lib/api/universalSearchApi", async (importOriginal) => ({
@@ -204,6 +209,15 @@ describe("LinkedRecordsPage: the boards", () => {
     expect(api.universalSearch).not.toHaveBeenCalled();
   });
 
+  it("1B the ⌘K line also names the phone's search icon, since a phone's top bar shows no box (#5707 review round 1 L7)", () => {
+    renderAt("");
+    expect(
+      screen.getByText(
+        "Also opens from the search at the top of every page: the box (⌘K), or the search icon on a phone.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("1C Searching: grey rows while the search runs", () => {
     api.universalSearch.mockReturnValue(new Promise(() => {}));
     renderAt(addressFor("5001"));
@@ -233,11 +247,7 @@ describe("LinkedRecordsPage: the boards", () => {
     expect(
       await screen.findByText('Nothing found for "Shopee"'),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "This is not an ID, email, phone number or order number the search can match. Check what you typed.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText(NOT_SEARCHABLE_LINE)).toBeInTheDocument();
   });
 
   it("1E Could not search: names the part of the chain that could not be read, and still shows the rest", async () => {
@@ -486,6 +496,8 @@ describe("LinkedRecordsPage: the 120-character limit (#5214)", () => {
 describe("LinkedRecordsPage: the address is the search", () => {
   it("runs the search from the address at once, as ⌘K sends it", async () => {
     const typed = "somchai+th@example.com";
+    // The address names the search; the email itself stays in memory (#5796 L4).
+    expect(addressFor(typed)).not.toContain("somchai");
     renderAt(addressFor(typed));
     await waitFor(() =>
       expect(api.universalSearch).toHaveBeenCalledWith(typed, { limit: 10 }),
@@ -512,12 +524,52 @@ describe("LinkedRecordsPage: the address is the search", () => {
     expect(searchBox().value).toBe(LINKED_RECORDS_SAMPLE_PARTIAL_QUERY);
   });
 
-  it("Find writes a new search into the address", async () => {
+  it("Find hands a typed search to the page without putting it in the address (#5796 L4)", async () => {
+    const user = userEvent.setup();
+    const page = renderAt("");
+    await user.type(searchBox(), "  somchai+th@example.com ");
+    await user.click(screen.getByRole("button", { name: "Find" }));
+    expect(navigation.push).toHaveBeenCalledTimes(1);
+    const pushed = String(navigation.push.mock.calls[0][0]);
+    expect(pushed).toMatch(/^\/ops-search\?ref=[0-9a-f]{16}$/);
+    expect(pushed).not.toContain("somchai");
+    expect(api.universalSearch).not.toHaveBeenCalled();
+    page.rerenderAt(new URL(pushed, "http://admin.test").search);
+    await waitFor(() =>
+      expect(api.universalSearch).toHaveBeenCalledWith(
+        "somchai+th@example.com",
+        { limit: 10 },
+      ),
+    );
+    expect(searchBox().value).toBe("somchai+th@example.com");
+  });
+
+  it("Find puts digits in memory too, since a record ID and a phone look alike", async () => {
     const user = userEvent.setup();
     renderAt("");
     await user.type(searchBox(), "  5001 ");
     await user.click(screen.getByRole("button", { name: "Find" }));
-    expect(navigation.push).toHaveBeenCalledWith("/ops-search?q=5001");
+    expect(String(navigation.push.mock.calls[0][0])).toMatch(
+      /^\/ops-search\?ref=[0-9a-f]{16}$/,
+    );
+  });
+
+  it("Find keeps an exact ID in the address, so the link can be shared", async () => {
+    const user = userEvent.setup();
+    renderAt("");
+    await user.type(searchBox(), LINKED_RECORDS_SAMPLE_MEMBER_ID);
+    await user.click(screen.getByRole("button", { name: "Find" }));
+    expect(navigation.push).toHaveBeenCalledWith(
+      `/ops-search?q=${LINKED_RECORDS_SAMPLE_MEMBER_ID}`,
+    );
+  });
+
+  it("a search this tab no longer holds (a reload, a new tab) says so and asks nothing", async () => {
+    renderAt("?ref=0123456789abcdef");
+    expect(screen.getByText(SEARCH_NOT_KEPT)).toBeInTheDocument();
+    expect(screen.queryByText(SHORTCUT_LINE)).toBeNull();
+    expect(searchBox().value).toBe("");
+    await act(async () => {});
     expect(api.universalSearch).not.toHaveBeenCalled();
   });
 

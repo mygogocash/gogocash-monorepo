@@ -3,9 +3,11 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { boardHeaderPath } from "../testing/boardIcons";
 import { isNavSubItemVisible, navItems } from "@/layout/AppSidebarContent";
 import type { Permission } from "@/lib/rbac";
 
+import { FRAME_ICON_PATHS } from "./frameIcons";
 import {
   FRAME_SECTIONS,
   dockSections,
@@ -792,10 +794,10 @@ describe("frameSubPageCrumb > a sub-page's own crumb after its page", () => {
 });
 
 describe("frameContentShell > the page area each board draws", () => {
-  it("given the Withdraw page > then the board's 1240px area with 40px under it", () => {
-    expect(frameContentShell("/withdraw").split(/\s+/)).toEqual(
-      expect.arrayContaining(["max-w-[1240px]", "pb-10"]),
-    );
+  it("given the Withdraw page > then the board's 24px above and 40px under, with no width cap", () => {
+    const area = frameContentShell("/withdraw").split(/\s+/);
+    expect(area).toEqual(expect.arrayContaining(["pt-6", "pb-10"]));
+    expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
   });
 
   it("given a member page > then the MemberC board's full width, 20px above and 48px under", () => {
@@ -806,12 +808,52 @@ describe("frameContentShell > the page area each board draws", () => {
     expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
   });
 
-  it("given any other page > then the dashboard board's 1088px area with 48px under it", () => {
-    for (const path of ["/dashboard", "/profile", "/withdrawals-old"]) {
-      expect(frameContentShell(path).split(/\s+/)).toEqual(
-        expect.arrayContaining(["max-w-[1088px]", "pb-12"]),
+  it("given a main panel about 1440px wide or more > then an open docked side panel keeps its 440px clear of the page, 24px gap included (#5707 review round 1, L1)", () => {
+    for (const path of [
+      "/withdraw",
+      "/dashboard",
+      "/withdraw/66f1c2a9e4b07d3a1c5e8f20",
+    ]) {
+      expect(frameContentShell(path).split(/\s+/)).toContain(
+        "min-[1760px]:group-has-[[data-panel-layer]_[data-detail-panel]]/panel-layer:pr-[464px]",
       );
     }
+    // The selector inside is the one DetailPanelDock.test runs against an
+    // open, a closed and an undocked panel: "[data-panel-layer] [data-detail-panel]".
+  });
+
+  it("given any other page > then the dashboard board's 24px above and 48px under, with no width cap (the page container sets the width, #5707)", () => {
+    for (const path of ["/dashboard", "/profile", "/withdrawals-old"]) {
+      const area = frameContentShell(path).split(/\s+/);
+      expect(area).toEqual(expect.arrayContaining(["pt-6", "pb-12"]));
+      expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
+    }
+  });
+
+  it("given each area > then it publishes the room under it at the page's end: its own bottom padding plus the frame card's 8px margin and 1px border, which a DataTable keeps clear (#5707 review round 2, M1)", () => {
+    for (const path of [
+      "/withdraw",
+      "/withdraw/66f1c2a9e4b07d3a1c5e8f20",
+      "/dashboard",
+      "/conversion",
+    ]) {
+      const area = frameContentShell(path).split(/\s+/);
+      const pad = area.find((name) => /^pb-\d+$/.test(name));
+      expect(pad, path).toBeDefined();
+      const rem = Number(pad?.slice(3)) / 4;
+      expect(area, path).toContain(
+        `[--admin-content-foot:calc(${rem}rem+0.5rem+1px)]`,
+      );
+    }
+    // The 0.5rem and 1px are the frame card's own margin and border.
+    const frame = readFileSync(
+      resolve(process.cwd(), "src/redesign/frame/AdminFrame.tsx"),
+      "utf8",
+    );
+    const main = /<main[\s\S]*?className="([^"]*)"/.exec(frame)?.[1] ?? "";
+    expect(main.split(/\s+/)).toEqual(
+      expect.arrayContaining(["m-2", "border"]),
+    );
   });
 });
 
@@ -877,5 +919,28 @@ describe("isNavSubItemVisible (shared with the sidebar)", () => {
     const sub = { name: "X", path: "/x", permission: "fee:view" as const };
     expect(isNavSubItemVisible(sub, () => false, "superadmin")).toBe(false);
     expect(isNavSubItemVisible(sub, allowAll, null)).toBe(true);
+  });
+});
+
+describe("menu icons (#5739 I2, founder decisions of 7 Nov 2026)", () => {
+  const iconOf = (label: string) =>
+    FRAME_SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.items)).find(
+      (item) => item.label === label,
+    )?.icon;
+
+  it("given the Fee structure line > then it draws the receipt, as its page header does", () => {
+    expect(iconOf("Fee structure")).toBe("receipt");
+  });
+
+  it("given the Platform dashboard line > then it draws the board's centred-bar chart", () => {
+    expect(iconOf("Platform dashboard")).toBe("chart");
+    expect(FRAME_ICON_PATHS.chart).toBe(
+      boardHeaderPath("Dashboard.dc.html", "Platform dashboard"),
+    );
+  });
+
+  it("given the icon set > then no Cashback rate icon exists until a board draws one", () => {
+    expect(Object.keys(FRAME_ICON_PATHS)).not.toContain("percent");
+    expect(Object.keys(FRAME_ICON_PATHS)).not.toContain("badgePercent");
   });
 });

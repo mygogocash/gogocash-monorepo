@@ -42,8 +42,6 @@ export const MARKETPLACE_PROGRAMMES_QUERY_KEY = [
   "programmes",
 ] as const;
 
-export const PAGE_SIZE = 20;
-
 export type MarketplaceFrameKey = "on" | "off" | "extra";
 
 export const MARKETPLACE_FRAME_META: readonly {

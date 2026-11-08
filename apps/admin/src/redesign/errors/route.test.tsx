@@ -68,6 +68,22 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/**
+ * The classic 404 pages sit outside the admin frame, whose <main> every other
+ * page shares, so with the piece off (every lane today) the page's own root
+ * is its one main landmark (#5728 review round 2, L3).
+ */
+function expectOneMainHoldingThePage() {
+  const [main, ...more] = screen.getAllByRole("main");
+  expect(more).toEqual([]);
+  expect(
+    within(main).getByRole("heading", { level: 1, name: "ERROR" }),
+  ).toBeInTheDocument();
+  expect(
+    within(main).getByRole("link", { name: "Back to Home Page" }),
+  ).toBeInTheDocument();
+}
+
 const PIECE_ON = ["errors", "frame,errors", "all"];
 // Unset, other pieces only, and "none", which wins over anything listed.
 const PIECE_OFF = ["", "frame", "frame,rewards", "none,errors"];
@@ -117,7 +133,7 @@ describe("an unknown address (app/not-found.tsx): the design-mix switch", () => 
   );
 
   it.each(PIECE_OFF)(
-    "given NEXT_PUBLIC_ADMIN_DESIGN_MIX=%j, the piece off > then the template page, unchanged",
+    "given NEXT_PUBLIC_ADMIN_DESIGN_MIX=%j, the piece off > then the classic page, signed GoGoCash",
     (mix) => {
       vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
       const page = NotFound();
@@ -133,7 +149,10 @@ describe("an unknown address (app/not-found.tsx): the design-mix switch", () => 
       expect(
         screen.getByRole("link", { name: "Back to Home Page" }),
       ).toHaveAttribute("href", "/dashboard");
-      expect(screen.getByText(/TailAdmin/)).toBeInTheDocument();
+      // The template's sign-off is gone (#5705 review round 1, L7).
+      expect(screen.queryByText(/TailAdmin/)).toBeNull();
+      expect(screen.getByText(/© \d{4} GoGoCash$/)).toBeInTheDocument();
+      expectOneMainHoldingThePage();
     },
   );
 });
@@ -149,7 +168,7 @@ describe("/error-404: the design-mix switch", () => {
   );
 
   it.each(PIECE_OFF)(
-    "given NEXT_PUBLIC_ADMIN_DESIGN_MIX=%j, the piece off > then the template page, unchanged",
+    "given NEXT_PUBLIC_ADMIN_DESIGN_MIX=%j, the piece off > then the classic page, signed GoGoCash",
     async (mix) => {
       vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
       const page = await Error404(props);
@@ -165,7 +184,10 @@ describe("/error-404: the design-mix switch", () => {
       expect(
         screen.getByRole("link", { name: "Back to Home Page" }),
       ).toHaveAttribute("href", "/");
-      expect(screen.getByText(/TailAdmin/)).toBeInTheDocument();
+      // The template's sign-off is gone (#5705 review round 1, L7).
+      expect(screen.queryByText(/TailAdmin/)).toBeNull();
+      expect(screen.getByText(/© \d{4} GoGoCash$/)).toBeInTheDocument();
+      expectOneMainHoldingThePage();
     },
   );
 });

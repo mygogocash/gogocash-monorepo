@@ -12,7 +12,7 @@ import {
 import UntaggedOrdersRedesignPage from "@/redesign/untagged/UntaggedOrdersPage";
 
 export const metadata: Metadata = {
-  title: "Untagged orders | GoGoCash Admin",
+  title: "Untagged orders by week | GoGoCash Admin",
 };
 
 /** #3130 slice C / redesign tab 18 (#4203). Read only. HQ only. */

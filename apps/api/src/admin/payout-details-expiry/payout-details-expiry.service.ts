@@ -108,6 +108,8 @@ type UndeliveredOutcome =
   | NoChannelOutcome
   | 'failed'
   | 'skipped_opted_out'
+  /** #5724 slice 3.2: the member's address had a hard bounce or a complaint. */
+  | 'skipped_undeliverable'
   | 'skipped_duplicate'
   | 'error';
 
@@ -120,6 +122,7 @@ const UNDELIVERED_TEXT: Readonly<Record<UndeliveredOutcome, string>> = {
   no_verified_email: 'no verified email',
   no_account: 'no account',
   skipped_opted_out: 'opted out of email',
+  skipped_undeliverable: 'email address bounced or complained',
   skipped_duplicate: 'already claimed',
   error: 'database error',
 };
@@ -134,6 +137,7 @@ const DIGEST_ORDER: Readonly<Record<UndeliveredOutcome, number>> = {
   error: 1,
   skipped_duplicate: 2,
   skipped_opted_out: 3,
+  skipped_undeliverable: 3,
   no_verified_email: 4,
   no_account: 4,
 };
@@ -146,6 +150,7 @@ const UNDELIVERED_OF: Readonly<
   skipped_no_verified_email: 'no_verified_email',
   skipped_unknown_user: 'no_account',
   skipped_opted_out: 'skipped_opted_out',
+  skipped_undeliverable: 'skipped_undeliverable',
   skipped_duplicate: 'skipped_duplicate',
   error: 'error',
 };
@@ -1080,7 +1085,9 @@ export class PayoutDetailsExpiryService {
     if (
       outcome === 'skipped_no_verified_email' ||
       outcome === 'skipped_unknown_user' ||
-      outcome === 'skipped_opted_out'
+      outcome === 'skipped_opted_out' ||
+      // #5724 slice 3.2: like no verified email, no channel, not a failure.
+      outcome === 'skipped_undeliverable'
     ) {
       counts.notice_no_channel += 1;
     } else {

@@ -1,15 +1,21 @@
-# Agent lessons
+# Agent lessons (read-only archive)
+
+> **Do not add entries here.** Since card #5818 (7 Nov 2026) each new lesson is
+> its own file in [`docs/agents/lessons/<area>/`](lessons/README.md), named
+> `<YYYY-MM-DD>-<slug>.md`, so parallel PRs never conflict. The entries below
+> are kept as they were and stay valid; do not move or rewrite them.
 
 Short, reusable pitfalls for agents working this monorepo. **Read the area
-that matches your task before you edit.** When you learn something durable in a
-PR, append one entry here in the **same PR** (or write `none` in the PR
+that matches your task before you edit**, here and in the matching folder
+under `docs/agents/lessons/`. When you learn something durable in a PR, add
+one file in that folder in the **same PR** (or write `none` in the PR
 template).
 
 Do not copy skill or knowledge bodies — link them. Keep each entry to three
 bullets. Format is enforced by `npm run check:lessons` (warn-only; not a CI
 gate). See [agent-lessons](../../knowledge/practice/agent-lessons.md).
 
-Required shape under each `##` area:
+Shape of the entries in this archive under each `##` area:
 
 ```md
 ### YYYY-MM-DD — short title
@@ -24,6 +30,91 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — A member's name on member pages is in four places: mask each by its structure, never by its text
+- Lesson: On `/withdraw/[id]` (the hub and every `?section=` page) the member's name, or their user ID, is in four places: the hub header, the frame breadcrumb (`useFramePageCrumbs` in `MemberRoute.tsx`), and on a section page the back link to the hub and the member chip "<name> · <username>" beside the title (both `DrillHeader` in `MemberDrill.tsx`). A section page has no hub header. Mask each one by the element that draws it (a landmark, the `h1`'s sibling holding an `aria-hidden` avatar, the link's target), never by what its text or initials look like, and find a member page by `/withdraw/<id>` anywhere in the path or by those structures, so a base path or a moved route still masks. Pin each place with a browser test that uses the real markup, including a member with no username, a Thai name, a digit or `_` username and an emoji.
+- Why: Round 2 masked the breadcrumb and back link but left the chip to a rule that needed capital-letter initials. `memberInitials` returns "66" for a user ID, "น้" for a Thai LINE name, "9S", "_T" or "M0", so the chip stayed visible for exactly the members whose heading is not a Latin full name. The round 2 test for a member with no name left the chip out of its markup, so it could not see the gap (#5786 review rounds 2 and 3, M1).
+- Source: #5705 (S7, review rounds 2 and 3 M1 on #5786)
+
+### 2026-11-07 — An `h-11` button in a full-height flex column shrinks to its icon: give it `shrink-0`, pin the foot, scroll only the list, and keep the marked item in view
+- Lesson: In a column that is `h-dvh` tall (the frame's rail), give every fixed-size child `shrink-0`, keep the column `h-full`, and wrap only the long list in `min-h-0 overflow-y-auto` inside a `w-full` box (a scroll box shrunk to its 44px buttons clips their focus rings). The foot (Settings, the day and night switch, Collapse) then stays in view at any height. Never let the whole column grow and scroll: its foot falls below the fold. But a list that scrolls hides its own end, and macOS shows no scrollbar until you scroll, so also: fade each cut end (`from-ggc-page`), scroll the marked item (pressed or `aria-current`) into view on mount, on change and on resize (set the list's `scrollTop`, never `scrollIntoView`, which also scrolls the page), set `scroll-padding` to the fade's height so focus stops clear of it, and hide the scrollbar (`no-scrollbar`) so a 17px Windows bar does not narrow the list. Check 1366x657, 1280x720 and 800x600 in a real browser, and force `::-webkit-scrollbar{width:17px}` once; happy-dom does no layout, so pin the structure in a test and drive the scroll logic with mocked rects.
+- Why: A flex item's automatic minimum is its content (the 20px icon), not its `h-11`, so one more rail button made every rail button 40.9px at 720px and 35.5px at 650px (round 1 M3). The first fix scrolled the whole 761px column, which kept 44px but hid Collapse below about 720px and left 12px of the new switch showing at 1366x657 (round 2 M1). The second scrolled only the section list, which hid Quest and Store, the open page's own section, at 1366x657 and 800x600 with no cue at all, and a 17px scrollbar cut every ring by 3px (round 3 M1 and L1).
+- Source: #5787 (card #5705, review round 1 M3, round 2 M1 and round 3 M1)
+
+### 2026-11-07 — A retry's busy state counts a query held in error while it fetches, not only one back in pending
+- Lesson: A "being read again" flag for Try again is `(isPending && isFetched) || (isError && isFetching)`. TanStack v5 puts a query with no data back to `pending` on a refetch, but keeps one that still holds data from an earlier read in `error` while it fetches. During that read, hide the failure line (it comes back as a new `role="alert"` node when the read fails again, so it is announced) and keep the button busy (`aria-disabled`, a guarded handler). Test both cache states: render once with the read answering, unmount, make it fail, render again on the same client, then press Try again on a held read.
+- Why: The busy flag on #5798 used `isPending && isFetched` only. On the normal revisit path (`refetchOnMount: "always"`, a 30-minute cache) Try again looked idle for the whole retry, a second press sent a second request, and a retry that failed again kept the same alert node, so nothing was announced (review round 2, M1).
+- Source: #5798 (review round 2, M1)
+
+### 2026-11-07 — A 5xx says "nothing was saved" only when its code says the server refused before writing
+- Lesson: Read a failed write with the error kit (`describeError` in `src/redesign/ui/errorCases.ts`). It says "Not done. Nothing was saved." only for a 5xx whose code is in `REFUSED_BEFORE_WRITE` (sent only before the first write: the admin proxy's `ADMIN_UPSTREAM_*`, Give rewards' `REWARD_BATCH_DISABLED`). Every other 5xx on a write, the API's own envelope included, may have saved: "It may have been saved.", check first, and keep the request key (`requestKey` / `settleRequestKey`). A 409 `IN_FLIGHT` (the same request still running) is read the same way, never as someone else's change.
+- Why: The API's envelope is no proof: `policy-media-write.service.ts` answers 500 "Media write committed without an owner result" after its commit, and the error filter writes "Internal server error" for any unhandled throw, one after the commit included. The first cut of the kit drew "Nothing was saved" over that detail, and a 409 "already in progress" dropped the key, so the next Create would have made a second brand (#5720 review round 1, M1 and M2). Add a code to the set only when every path that sends it refuses before writing.
+- Source: #5710 (E1, review round 1 M1 and M2 on #5720)
+
+### 2026-11-07 — Decide whether a new live line takes focus after its update is on the page, then place it
+- Lesson: When a status line (a wait) may either go into a `role="status"` region or take focus in its own slot, do not decide in render with `document.activeElement`. Render nothing for it on arrival unless focus is already on the body, decide in `useLayoutEffect` (focus on the body, or on a control that is now `:disabled`), and only then place it (`placed` in `ErrorLine.tsx`). Pin it with a `MutationObserver` on the region that must record no added nodes when the press sets `disabled={busy}` in the same update.
+- Why: In render, the control the admin pressed is still enabled in the DOM: `disabled={busy}` lands in the same commit as the line. The round 1 fix decided in render, so the line went into the region and moved out in the layout pass, which a final-state assertion never sees (#5720 review round 2, L5).
+- Source: #5710 (E1, review round 2 L5 on #5720)
+
+### 2026-11-07 — A link built from window.location in a client component reads it through useSyncExternalStore
+- Lesson: When a client component draws an href or text from `window.location`, read it with `useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot)`, never `typeof window === "undefined" ? a : b` in render. Test it by drawing with `renderToString` while `window` is stubbed to undefined, then `hydrateRoot`, and assert the attribute after hydration.
+- Why: React does not patch mismatched attributes on hydration, so the server's bare `/signin` stayed on the link and the dev overlay reported the mismatch; a happy-dom render alone has a window and never shows it.
+- Source: #5710 (E1, found on the local mock-mode screenshot run)
+
+### 2026-11-07 — A part the page removes while focus is on its button drops focus to the body: move it after the commit
+- Lesson: When a kit part closes itself through the page (a toast's Try again or Close message, a line cleared as its Try again runs, a wait that retried on its own), wrap it in `KeepFocus` (`src/redesign/ui/KeepFocus.tsx`). Its `getSnapshotBeforeUpdate` notes what held focus before React changes the page; after the commit, if that element is gone and focus is on the body, it moves focus to the same item's target, the next item's, the dialog around it, or the frame's `main` (`focusablePage`). Pin each button kind with `expect(document.activeElement).not.toBe(document.body)`, plus a replace from the page's own code.
+- Why: The browser drops focus to the body when the focused element leaves the page; a press handler cannot fix it, since the page removes the part later, may replace it (a toast that moves region remounts), or may remove it from its own code. Every button in the error kit's toasts and the Toast card's Close message did this (#5720 review round 3, M1).
+- Source: #5710 (E1, review round 3 M1 on #5720)
+
+### 2026-11-07 — Merge main before you deliver a follow-up card: the files its checklist names may be newer than your branch
+- Lesson: Before asking for review on a PR that delivers a follow-up card, merge `origin/main` and `git grep` every file, field and section the card's checklist names (here `s12-stacked-pages.md` and `HarnessRoute.stacked`). Pin the update with a test that reads that file by section, not only by folder name.
+- Why: #5780 branched before #5762 brought the S12 page list and the harness `stacked` field, so it delivered #5767 without touching either. The merge was clean and CI green, and main's page list would have kept calling its ten pages unowned and dense.
+- Source: #5780 (review round 1, M1)
+
+### 2026-11-07 — Two PRs add one test helper: keep the merged side's API, then run its callers
+- Lesson: When an add/add conflict hits a shared test helper (`redesign/testing/*.ts`), never resolve it by "keep my version, it is a superset" from reading. Merge `origin/main`, keep every export and every return shape main's version has, and run main's callers of it (`git grep` the import) before you push or write the note.
+- Why: #5760's note said its `narrowViewport.ts` was a superset of #5758's, but its `stubViewportWidth` returned nothing while main's `MemberWalletPage.test.tsx` used the returned `resize`, so keeping it turned main's test red with a TypeError.
+- Source: #5760 (review round 2, H1)
+
+### 2026-11-07 — An auto-fit grid track wider than a phone card is clamped to 100%
+- Lesson: Write a redesign grid's `repeat(auto-fit,minmax(<n>px,1fr))` as `minmax(min(<n>px,100%),1fr)` whenever n is wider than a bordered card's body on a 360px phone (276px); `apps/admin/src/redesign/ui/autoFitGridTracks.test.ts` fails an unclamped one. Check a phone layout by each card's right edge too, not only by its controls.
+- Why: The invite funnel's 380px track sat in a 340px column at 390, so the frame's `overflow-clip` cut 24px off every card while the page never scrolled, and once the tables became cards their copy buttons sat on the left, inside the viewport.
+- Source: #5707 (PR #5761 review round 1, M2)
+
+### 2026-11-07 — Tab order in a mock-admin browser check: drop `next dev`'s portal first
+- Lesson: Before asserting the first Tab stop in Playwright against `next dev`, remove `<nextjs-portal>` (the dev tools button) from the page; and give a `sr-only` skip link its `border` only under `focus:`.
+- Why: The dev portal takes the first Tab stop (a built admin has none), so a skip-link check reads "nextjs-portal"; a plain `border` beats `sr-only`'s `border-width: 0` and makes the hidden link 2px, which the width harness counts as a visible control.
+- Source: card #5705 (S6 frame accessibility)
+
+### 2026-11-07 — A custom hook returns its ref apart from its state
+- Lesson: Return a hook's ref under its own name next to the state (`{ scrollerRef, measure, sideways }`) and destructure it; never spread the state into the object that also holds `ref`.
+- Why: `react-hooks/refs` (in `lint:ci`) then reads every property of that object as a ref read, so `sideways.cutEnd` in JSX fails with "Cannot access ref value during render" on all seven uses.
+- Source: card #5705 (S9 DataTable scroll region)
+
+### 2026-11-07 — Test a stacked card's parts by where they sit, not by their text
+- Lesson: In a page test below 768px, read each card part through `stackedCard()` (`redesign/testing/stackedCard.ts`): the whole heading, `status()` in the head, `actions()` in the "Actions for" group and `fact()` on the face; `cardParts()` in the same file also gives the facts in order, More details and the heading level. Never `card.textContent`, `getByText` or `within(card).getByRole("button")` for a part the card names.
+- Why: Under happy-dom a closed `<details>` hides nothing, and the kit draws every column the card does not name there with the same header, so a pill or a button moved under More details still matches text and `fireEvent.click`; 17 of 17 page-config mutants on PR #5758 and 30 of 34 on PR #5762 stayed green that way.
+- Source: card #5707 (S12, PR #5758 and PR #5762 review round 1 M1)
+
+### 2026-11-07 — happy-dom finds what a closed `<details>` holds: pin a stacked card's parts by place
+- Lesson: In a page test, `getByRole` and `getByText` still find a button or a pill folded under a card's closed "More details", so `within(card).getByRole("button", …)` passes whether the action is on the card or folded. Pin each card's status, facts, folded parts and action with `expectCardParts` (`redesign/testing/stackedCards.ts`), and keep card names unique (`expectCards` fails on a repeat).
+- Why: 21 of 23 card-part mutants (status pill or primary action folded, a fact swapped, `stacked` removed) survived the page tests of the first Brands and partners S12 PR.
+- Source: #5760
+
+### 2026-11-07 — A redesign page header shows its board's icon, else its menu line's
+- Lesson: When a redesign page has no board of its own, give its PageHeader the icon of its menu line in `frameNav.ts`; when its board draws a header tile, use that board's icon. `iconSweep.guard.test.ts` reads every PageHeader and fails a mismatch.
+- Why: 17 page headers picked their own icon (Products drew a shop front, Sponsors a trophy, Pop-up status a bell), so the menu and the page it opened showed two pictures for one meaning.
+- Source: #5739
+
+### 2026-11-07 — A source sweep must list what it cannot read, never skip it
+- Lesson: When a parser sweep checks a rule across files, push every element it cannot resolve (a dynamic title, an unknown name) to a list and assert that list is empty or equals a named allowlist. Back a claim about a board ("the board draws X") with a test that reads the board file.
+- Why: `iconSweep.guard.test.ts` skipped headers with dynamic titles, so 2 of the PR's 19 header fixes could be reverted with every test green, and a comment said a board drew `chart` when it drew a variant.
+- Source: #5739 (PR #5744 review round 1)
+
+### 2026-11-07 — Two page lists drift: derive the second one, and pin an e2e mock gap in CI
+- Lesson: A test that walks every admin redesign page takes its URLs and mock gaps from `WIDTH_HARNESS_ROUTES` (`e2e/width-harness/routes.ts`), as the agent-contract sweep does (`redesign/testing/builtPages.ts`); a vitest pin checks each declared `mockGaps` read still answers 404 from `handleMockApiRequest`, and a gap excuses only that 404.
+- Why: The sweep's own list and the harness's differed on 3 ids within a day, and the sweep's mock fixes left 4 harness gaps stale; the harness runs outside CI, so only its manual run would have failed, 32 times.
+- Source: #5728 (card #5708, review round 2 M1, L1, L4)
+
 ### 2026-11-07 — A framed redesign page never scrolls sideways: check its controls too
 - Lesson: A width check of an admin redesign page must also test that every visible control sits inside the viewport (one in a sideways scroller counts when the scroller does), as `apps/admin/e2e/width-harness/measure.ts` does, and measure only after animations end.
 - Why: The frame's `main` is `overflow-clip`, so a block wider than the column is cut off while `scrollWidth - innerWidth` stays 0; and the DetailPanel slides in, so a panel measured mid-slide reads 300px off-screen at 1280.
@@ -33,6 +124,26 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Before a browser check measures a page on the mock admin, assert the HTTP status, that the browser stayed on that path, and the page's `h1`. Also fail on any `/api/mock/*` response of 400 or more that the route does not declare (`page.on("response")`), as `apps/admin/e2e/width-harness/width-harness.spec.ts` does.
 - Why: The first width harness passed a 404 typo URL and seven pages that drew "Mock endpoint not found" where their data should be. Searching the page text for that message found 7 pages. The response listener found 11, because a read made by a side panel, or one whose error is never shown, does not print the message.
 - Source: card #5705 (S8), review round 1 of PR #5741
+
+### 2026-11-07 — A responsive mode swap keeps focus only on nodes that keep their slot
+- Lesson: When a component draws two layouts from JS (cards below 768px, a table above), render one root with the same child slots in both branches (`{cards ? <ul/> : <Table/>}{cards && inside ? <Pager/> : null}{below ? <Pager/> : null}`) so a shared part such as the pager keeps its node, and record a focus spot (row, column, control index, or pager control) for every part that changes parent. Test each focusable part across the line in both directions, asserting the same element or the same named control, never only "not body".
+- Why: Two early returns put the pager below at child 2 in one branch and child 1 in the other, so React remounted it and a focused Next dropped to `<body>` on a phone rotation; the focus tests covered only rows, and a cell with Approve and Reject restored to the first control.
+- Source: card #5707 (S11 stacked cards, review round 2 M1 and L1)
+
+### 2026-11-07 — Join conditional class names; never glue them onto a template literal
+- Lesson: Build a class list with a condition as `[base, cond ? "a b" : null].filter(Boolean).join(" ")`, not `` `base py-3${cond ? "" : "a b"}` ``, and pin the element's class tokens as an exact set (`className.split(/\s+/)`), not with `toContain` on the string.
+- Why: A missing leading space turned the kit DataTable's inside pager into `py-3border-ggc-line border-t`, so every Withdraw, Members and Subscription pager lost its padding and line colour at every width, while a `toContain("border-t")` test stayed green.
+- Source: card #5707 (S11 stacked cards, review round 1 M1)
+
+### 2026-11-07 — `vi.mock` does not reach concurrent `import()` calls from one module: mock a statically imported door
+- Lesson: When code loads a module on demand (`await import("@/lib/mockApiCore")`) and several calls fire together, Vitest 4 hands every call after the first the unmocked file (it tracks the mock on one shared call stack per importer; its own source says it "will not work if user does Promise.all(import(), import())"). Route such loads through one small module that callers import statically (`answerMockApiInProcess` in `lib/inProcessMockApi.ts`), mock that module, and pin with a source scan that nothing else loads the target. A page-render sweep also records every mock answer and fails on a refusal or error, so a page is never judged on its error block.
+- Why: The agent-contract sweep stubbed the session role on `mockApiCore`; page 17's three reads fired together, went out with no role, and the page was swept on "You don't have permission"; 10 other addresses were swept on mock 404s with no one noticing.
+- Source: #5728 (card #5708, review round 1 M1)
+
+### 2026-11-07 — A custom axios adapter must reject what `validateStatus` refuses
+- Lesson: An adapter that answers in-process (the static review build's `firebaseStaticMockAdapter`) applies `config.validateStatus` and throws an `AxiosError` carrying the response, as axios's own `core/settle.js` does.
+- Why: Axios leaves the status check to the adapter; the static adapter returned a mock 404 as data, so pages read `{ message }` as their rows and crashed (`rows.filter is not a function` on Store shops) instead of drawing their error state.
+- Source: #5708 (S19, agent-contract sweep)
 
 ### 2026-11-07 — State remembered against a page must be dropped on a path change, not only hidden
 - Lesson: For UI state tied to the page it was opened on (`{ key, on: pathname }` for a sheet or a rail pick), clear it during render when the path moves (`if (state && state.on !== pathname) setState(null)`; `set-state-in-effect` is an error in `lint:react-contract`), and pin it with open, change the path, change it back, expect closed.
@@ -68,6 +179,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Put a suppression comment on or directly above the line it covers, never after it; when you add lines above a raw-hex constant, run `npm run lint:ci` before pushing.
 - Why: `PANEL_TEXTAREA`'s `#757575` passed only because the `#F3C2AE` comment above `PANEL_RETURNED` sat within five lines; one added comment line pushed it out and `lint:design-set` failed.
 - Source: card #5705 (S2)
+
+### 2026-11-07 — A gate must not accept the comment another gate demands on every hit
+- Lesson: When a new lint rule takes a reason comment, accept only its own marker (`dark-ok:` for `check-dark-pairs`), never one that another gate already requires on the same code (`design-ok:`, which the token ratchet asks for on every new raw hex), and make the reason name the value it excuses. Prove it by replaying the gate on the code as it was before the bug was fixed (`git archive <sha>^ <dir>`), reason comments included.
+- Why: The first redesign raw-colour rule took `design-ok:`, so it passed 18 of the 22 raw colours it was built to catch, the 1.7:1 Member hub tile included; its planted fixture had dropped the comment the real tile carried, so the test stayed green.
+- Source: card #5705 (PR #5753 review round 1, M1)
+
+### 2026-11-07 — A reason comment speaks only in its own words: read it from the marker to the end of its comment
+- Lesson: When a gate asks a reason comment to name the value it excuses, read the value only from that comment (after the marker, to the end of the block or `//` run, stopping at any other `*-ok:` marker), never from every comment between the marker and the code, and compare whole values (`#fff` written out is `#ffffff`, not a prefix of `#fff8e1`). Pin it with a fixture that adds a new value under an existing reason with its own `design-ok:` comment naming it.
+- Why: Round 1's dark gate joined every comment from a `dark-ok:` line down to the class, so a new swatch's `design-ok: #EAF0FB` comment, written under the existing `MemberTimeline` reason, excused the 1.7:1 tile; and a substring match let a reason for `#FFF8E1` excuse `text-[#fff]`.
+- Source: card #5705 (PR #5753 review round 2, M1 and L1)
 
 ### 2026-11-07 — Clearing and setting the same error in one press is no change: flush the clear
 - Lesson: When a check run at the press (not a server answer) can find the same problem twice, `setError(null)` then `setError(words)` in one handler batch into no change, so the alert stays the same node and is not read out again. Draw the clear first with `flushSync(() => setError(null))` from `react-dom`, then set the words, and pin it with "the second alert is a new node".
@@ -201,6 +322,31 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — A WebMCP read with no admin page shares one contract cut-down with the mock, and pins scope on the real service
+- Lesson: For an agent-only read built on an existing service answer, put the cut-down in a pure `@gogocash/contracts` function that both the API route and the admin mock call, and keep the tool's own redactor an allowlist at every level. In the HTTP spec, run the REAL service over model fakes (not a stubbed service) so a country admin's and a region lead's scope, and "403 before anything is read", are proven on the route.
+- Why: A stubbed service proves only that `access` was passed along; the scope clamp lives inside the service (`insightsCountrySet`), and a mutant that passes `HQ_ACCESS` survives a stub. A hand-copied mock shape drifts from the route the agent reads.
+- Source: #5708 (S18 slice 1, mutants M8 and M14)
+
+### 2026-11-07 — An agent's call budget lives in the API's shared rate-limit store, before the route's own limit
+- Lesson: A budget for a browser agent (or any client that can open several tabs) belongs in the API's rate-limit layer, keyed on the admin and the route, in the same store `RateLimitGuard` uses (Mongo across replicas), and runs after the sign-in and role guards but before the route's `RateLimitGuard`. Pin it with concurrent requests from several "tabs" and with two app instances sharing one store.
+- Why: The in-page WebMCP budget lived in one page load of one tab, so three tabs sent 60 calls to `/user` in a minute; and a refusal placed after the route limit would still spend the page's share of it.
+- Source: #5706 (L1 of #5731)
+
+### 2026-11-07 — Keep a code or link valid when its email may have been delivered
+- Lesson: After a failed send, give up the emailed code or token only when `emailMayHaveBeenDelivered(error)` is false; otherwise keep it, answer `emailUnconfirmedError(...)`, and pin it with `emailServiceWithFakeResend('accepts-then-times-out')` from `src/email/testing/fake-resend.ts`.
+- Why: A send cut off at its time limit (or a 5xx, or a 200 without an id) is often delivered, and deleting the code left the member or admin holding one that no longer worked.
+- Source: #5722 (slice 1.3b, #5747 review L3)
+
+### 2026-11-07 — Derive a provider idempotency key from the ledger key and the payload, and retry on the SDK's error result
+- Lesson: When a ledger `idempotency_key` backs a provider's `Idempotency-Key` (Resend), send a hash of that key together with the whole request (a random seed when there is no ledger row), not the key itself; and decide retries from the SDK's error result, since the Resend SDK never throws on a network failure: it returns `error: { statusCode: null, name: 'application_error' }`.
+- Why: Day-keyed occurrence ids (`ops-daily-report:<day>`) repeat in every environment on the same Resend team, and Resend answers a reused key with another payload with 409 `invalid_idempotent_request`, which drops the second email; a raw key can also hold an address or pass Resend's 256-character limit.
+- Source: #5722 (slice 1.3)
+
+### 2026-11-07 — Retries around a provider call that a request waits on need a per-attempt timeout and an overall deadline
+- Lesson: When you add retries around a provider call that a request awaits (Resend from the sign-in alert, the OTP request, the withdrawal request), pass an `AbortSignal` per attempt, race the call against the same timer so a client that ignores the signal cannot hold it, and skip a retry when the time left after its wait is too short; pin it with a fake `send` that never resolves under fake timers.
+- Why: Without them, a Resend 503 that took 2 s held one send for 7.2 s, and a hung connection would end only at undici's 300-second header timeout on each attempt, about 15 minutes for three.
+- Source: #5722 (slice 1.3, review round 1)
+
 ### 2026-11-07 — Send a member notification's time as an ISO instant; the copy catalog formats it
 - Lesson: Put times in `NotificationEventVars` (`dueAt`, `occurredAt`) as one ISO-8601 instant and let each locale in `notification-copy.catalog.ts` show it on the Bangkok clock; never write a time text or a "UTC" label in the sender. Build member date and time text from `BANGKOK_UTC_OFFSET_MS` and written-out month names, not `toLocaleString` with a time pattern or `timeZoneName`: ICU output differs between Node releases. Pass an OTP email the flow's own lifetime from the constant that sets the stored expiry.
 - Why: Senders wrote "2026-11-06 23:30 UTC" in every language, so a Bangkok or Vietnam member read a 06:30 sign-in on the 7th as the night of the 6th; one fixed "5 minutes" told members their 10-minute codes had died. The first fix used `toLocaleString`: Node 26.13 (ICU 79) printed "06:30 น. GMT+7" in Thai, while Node 26.5.1 (CI and the API image) printed "06:30 GMT+7", so CI went red and the proofs showed text production would not send.
@@ -328,6 +474,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## app
 
+### 2026-11-07 — Deleting a pending entry that asks for a device check moves the check into `proofsBeforeProductionBuild`
+- Lesson: When an alignment change deletes an entry from `pendingBeforeProductionBuild` in `apps/app/expo-sdk-alignment.json` whose reason asks for a device check (as `react-native-screens` did: "device-check tabs and stacks"), add a `proofsBeforeProductionBuild` entry naming both platforms and a matching step under "Native build preconditions" in `docs/store-release-checklist.md` in the same change. The app suite pins the reviewed proof set and fails on a proof the checklist does not name.
+- Why: #5805 round 1 M-1: screens 4.28.0 -> 4.30.1 deleted its pending entry and the check lived only in the PR body, so once the Android-only smoke was recorded, the gate would have let the first iOS 1.0.13 store binary through with no device evidence for the navigation move, and OTA cannot fix native code.
+- Source: #5805 (card #5161, review round 1 M-1)
+
 ### 2026-11-06 — The iOS tracking status has three values in JS, not four
 - Lesson: Model the ATT answer as `granted`, `denied` or `undetermined`; expo-tracking-transparency reports iOS "restricted" as `denied`, so an analytics enum or a test that expects `restricted` describes a value the app never sees.
 - Why: The plan listed allow, deny, restricted and already decided; a `restricted` bucket would always read zero and hide restricted devices inside `denied` without saying so.
@@ -379,6 +530,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #5487
 
 ## money
+
+### 2026-11-07 — A write that copies the row back must guard every field it copies, not only the state it checked
+- Lesson: When a reviewed write spreads the row it read (`...stored`) into the lifecycle, its `onlyIfStoredMatches` must also pin what it copies back that decides money: the original status it restores and the amounts and currency (`releaseWriteGuard`, `claimAttachWriteGuard`). Add equality only for a value of the schema's type, because Mongoose casts the filter value and a legacy string amount would never match. Answer the loser by re-running the same row checks on the row as it is now.
+- Why: The open-hold guard covered status, reason and receipt only. A network rejection that landed during the click-proof read kept the row held and set its original to `rejected`; the stale copy wrote `approved` back and the order was payable again.
+- Source: card #5185 (PR #5746 review round 1, M1)
+
+### 2026-11-07 — A check made before a slow read is only a guess; put it in the write
+- Lesson: When a money write checks the row, then does a slow read (a shop read, a lookup), then writes through the conversion lifecycle, pass the check as `onlyIfStoredMatches` so it becomes a clause of the write (legacy update filter; task-v2 in-transaction read plus compare-and-set), and answer the loser from the row as it is now. Prove it with a real-Mongo probe that lines both calls up at the slow read (`release-quarantined-race.mongo.spec.ts`).
+- Why: The conversion table's Release read the click proof between its checks and its write, so two presses both released: two `released: true` answers and two audit rows on the legacy writer, and a `lifecycle_rejected` stamp on a released row on task-v2. A lock on one route misses the other routes that write the same row.
+- Source: card #5185 (#5740 review L4)
+
+### 2026-11-06 — A new member refusal on a reward writer needs its row code and its key-refusal code
+- Lesson: When a reward credit gains a refusal (a coded 403 from `commitWalletAdjustment` or the single give), also map its code in `notGivenCodeOf` (list rows and later payouts), in `recordRefusedRow`, and in `rewardKeyRefusalCode`, with the contract codes (`ADMIN_V2_REWARD_NOT_GIVEN_CODES`, `..._SCHEDULE_NOT_GIVEN_CODES`, `..._KEY_REFUSAL_CODES`) and the admin's words in the same PR.
+- Why: An unmapped refusal reads as a commit of unknown result, so a list row answers `failed` (send the same key again, forever) and the single give's refused key is never recorded, so a money approver can never release it.
+- Source: #5376
 
 ### 2026-11-07 — A refusal that comes from a read, not from the row, lives in the stored preview
 - Lesson: When Release depends on something the server read at preview time (the held click proof) and not on a field of the row, put the refusal in the stored preview's summary and make the decide refuse what its preview did not offer (`previewedReleaseRefusal`). Run that read on every preview: never let a client flag such as `include_review` decide whether the gate runs.
@@ -487,6 +653,26 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-07 — An exact Alpine `pkg=x.y.z-rN` pin breaks cold builds once Alpine supersedes it
+- Lesson: Before you add or change an exact apk pin in a Dockerfile, check the live branch index (`https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/APKINDEX.tar.gz`) for every pinned package on that line, run `docker build --no-cache` of that stage, and wait for a green `Docker cache (Depot) / Bake Railway images on Depot` on the PR head; `CI / CI gate` does not build images.
+- Why: A branch's APKINDEX keeps only the newest revision. Alpine replaced zlib 1.3.2-r1 with 1.4-r0, so `zlib=1.3.2-r1` failed every cold build with `breaks: world[zlib=1.3.2-r1]` (apk exit 3). A warm cache hid it on main, and the PR that edited the line went build red while its gate stayed green.
+- Source: #5784 review round 1 (H1, card #5783)
+
+### 2026-11-06 — Count a granular web route from Metro's async-import lists
+- Lesson: With Expo granular chunking, a route's first load is the `index.html` scripts plus every chunk in the `"paths":{"<module id>":[...]}` list that loads the route and each layout above it (the list names the module's own chunk first); stop with an error when a granular route or layout chunk has no list.
+- Why: Counting only the chunks whose source map names the route or a layout missed the 130 to 150 `__shared` chunks each route loads, so Home read 318 KB instead of about 1,570 KB and five web budgets had about 1.4 MB of headroom.
+- Source: #3359 review round 2 (H2), after #5668 (`scripts/perf-budgets.mjs`)
+
+### 2026-11-06 — Key a per-push diff workflow on the commit, and fail closed on an empty filter
+- Lesson: A workflow that path-filters each push against its own pre-push commit must use `concurrency: group: <name>-${{ github.head_ref || github.sha }}`, and the step that reads `dorny/paths-filter` outputs must exit 1 when an output is neither `true` nor `false`.
+- Why: Keyed on `github.ref` with `cancel-in-progress`, a newer preview push cancelled the older push's run and measured only its own diff, so the older change went unmeasured; and `${WEB_CHANGED:-false}` turned a renamed filter step into skipped builds that looked green.
+- Source: #3359 review round 1 (`.depot/workflows/perf-budgets.yml`)
+
+### 2026-11-06 — Read Metro web source maps through their sections
+- Lesson: To find which customer web chunk holds a file, read `sources` inside each `sections[].map` of the `.js.map` (Metro writes indexed maps), and size bundles only after removing the `//# sourceMappingURL` and `//# debugId` lines a source-map export adds.
+- Why: A top-level `sources` lookup finds nothing in a Metro map, so every route looked absent; sizing with the comment lines left in overcounts every file against a production build.
+- Source: #3359 (`scripts/perf-budgets.mjs`)
+
 ### 2026-11-06 — Run a whole-tree test suite after the parallel run, not inside it
 - Lesson: When a `node --test` file scans whole trees in child processes, chain it after the shared run (`node --test <others> && node --test <heavy>`) and test the CLI on fixture repos, not the real tree; a ratchet that a rewrite command can grow needs that command to refuse growth over the previous baseline (and a ceiling only a reviewed change can raise), or the first fix leaves a gap the next rewrite fills with new findings and a green check.
 - Why: Adding the token audit's suite to the delivery job's parallel run starved `mongo-r2-backup.test.mjs`, whose child has a 3 s budget, on the 4-vCPU runner, and the CI gate went red on a PR that never touched backups. In round 2 a baseline fixed from 3 to 1 under a ceiling of 194 took 5 new literals through `--write-baseline` with exit 0.
@@ -554,10 +740,45 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-07 — A "who sends this" source scan must parse, and must prove removing the sender goes red
+- Lesson: Scan the API's source with `apps/api/src/test-support/source-scan.ts` (swc, already a devDependency): `valueStrings` skips types, property names, `case` labels and comparisons, and `emailSendSites` ties each send to its method. Add a test that edits the real source in memory to remove the only sender and expects the scan to come back empty.
+- Why: A text regex counted the `withdrawal.*` type union as a sender and checked files, not sends, so removing the only `withdrawal.approved` sender or the admin password reset send left the catalog specs green while the admin page said "Sent".
+- Source: #5723 (review round 1, M1 and L5)
+
+### 2026-11-07 — Run a rate-limit guard's spec on an async store too
+- Lesson: A guard that calls `rateLimitStoreFor(...).tryConsume` must also be tested with a store that answers a tick later (`laterTickMemoryStore`), and with the production `MongoRateLimitHitStore` over a fake collection (`fakeMongoRateLimitStore`). Both are in `src/test-support/async-rate-limit-stores.ts`.
+- Why: `MemoryRateLimitHitStore` answers at once, but production's Mongo store answers with a Promise. So the guard's `isThenable` branch is the one that refuses in production. A mutant that made that branch let every call through passed all 80 WebMCP budget and rate-limit tests. A `RateLimitGuard` mutant that skipped the second bucket (the client ceiling after a member's or login subject's bucket) on the async path passed in the same way.
+- Source: #5706 (review round 1, M1)
+
+### 2026-11-07 — Test a redaction allowlist with a row copied from the route's real projection
+- Lesson: When a tool or export keeps only allowlisted fields of an API row, build its test fixture from the route's own `$project` or schema field names (`conversion_status`, `datetime_conversion`, `amount_total`), not from the names the redactor expects.
+- Why: The Admin MCP conversion redactor read `status`, `amount` and `createdAt`, and the withdrawal one `amount`, fields those rows never carry, so every conversion reached the agent with no status, amount or date and every withdrawal with no amount, while fixtures written with the same wrong names kept the tests green.
+- Source: #5706 (S16)
+
+### 2026-11-07 — Jest stalls at 0% CPU when watchman is overloaded; pass `--no-watchman`
+- Lesson: On a busy machine, run targeted API specs as `npm test -- --no-watchman <specs>`; with fake timers, keep `nextTick` and `queueMicrotask` real (`doNotFake`) when a loop steps the clock with `advanceTimersToNextTimerAsync`.
+- Why: A 6-spec run sat for 7 minutes waiting on watchman and took 9 s without it; a faked `queueMicrotask` job counts in `getTimerCount()` but is never run while no timer is due, so the stepping loop spun until the 5 s test timeout.
+- Source: #5722 (slice 1.3b)
+
+### 2026-11-07 — A spy on `Storage.prototype` does nothing under happy-dom
+- Lesson: To test code with browser storage blocked under happy-dom, replace the global with `Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new DOMException("…", "SecurityError"); } })` (or a `value` whose methods throw) and put the saved descriptor back in `afterEach`; never `vi.spyOn(Storage.prototype, "getItem")`.
+- Why: happy-dom's `localStorage` is a Proxy that binds each method onto the instance, so the prototype spy never runs and the "storage throws" test passed with the unguarded read still in place. Chrome also throws on reading `localStorage` itself, which a method spy cannot reproduce.
+- Source: card #5705 (S5)
+
+### 2026-11-07 — Query by role one role string at a time in happy-dom
+- Lesson: Give Testing Library's `queryAllByRole` a role string, never a function (`(role) => set.has(role)`); loop over the roles you need. Pin any "finds nothing" accessibility check with a planted breach it must find.
+- Why: A function role becomes an invalid CSS selector inside Testing Library; happy-dom rejects it, and the agent-contract check's unnamed-control rule found nothing on 93 pages until a planted unnamed button showed it was blind.
+- Source: #5708 (S19, agent-contract sweep)
+
 ### 2026-11-07 — A second `jest.spyOn` on the same method is the first spy, calls and all
 - Lesson: Before asserting `not.toHaveBeenCalled()` on a spy made mid-test, check whether the test already spied that method (a `failNextRead()` helper, say); if so, assert its count so far and `mockClear()` it, or keep one spy for the whole test.
 - Why: `jest.spyOn` on a method that is already a spy returns that spy, so earlier calls count. The real-Mongo release spec read "2 calls" for a release that made none, and only failed because the count was exact.
 - Source: card #5185 (conversion-table Release)
+
+### 2026-11-07 — happy-dom's matchMedia never reports a window that narrows from a desktop
+- Lesson: To test a component that follows `window.matchMedia(...)` across a resize, stub `matchMedia` with a strict fake that keeps its own width, answers only the query the component uses and notifies listeners whose answer changed (`DataTable.stacked.test.tsx`), instead of `window.happyDOM.setViewport`.
+- Why: happy-dom 21's `MediaQueryList` starts each change listener from "no match" whatever the width, so a listener added while wide never hears the window narrow; desktop-to-phone tests fail on code that works in every browser, and phone-to-desktop tests pass by accident.
+- Source: card #5707 (S11, the DataTable's stacked cards)
 
 ### 2026-11-06 — Pin a Bangkok-day read with a viewer zone east of Bangkok
 - Lesson: A stored deadline at Bangkok midnight (17:00Z) minus 1 ms reads the same day in Bangkok, UTC and Los Angeles, so the three-zone loop never catches a day printed in the viewer's zone. Add a test that stubs `vi.stubEnv("TZ", "Asia/Tokyo")`, asserts the pin took (`new Date(stored).getDate()` is the next day), and expects the Bangkok day.

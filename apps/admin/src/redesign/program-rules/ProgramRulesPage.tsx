@@ -27,6 +27,7 @@ import {
   rowMatchesSearch,
   type ProgramRuleFrameKey,
 } from "./programRulesModel";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Page 37, Program rules (#4225): live programs whose rules say no to
@@ -254,6 +255,15 @@ export default function ProgramRulesPage() {
             rowKey={(row) => row.offer_id}
             density="list"
             minWidth={960}
+            stacked={{
+              title: (row) => row.name || row.offer_id,
+              // One program name on two partners: the partner and its ID.
+              tieBreak: (row) => partnerIdLine(row),
+              facts: ["countries", "recorded", "partner"],
+              action: "open",
+              // The page's h1 is the only heading above the list.
+              headingLevel: 2,
+            }}
           />
         )}
       </>
@@ -261,7 +271,7 @@ export default function ProgramRulesPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <PageHeader
         title="Program rules"
         icon="doc"
@@ -269,6 +279,6 @@ export default function ProgramRulesPage() {
         subtitle="Find live programs whose rules say no to cashback, or whose rules are missing or old. Open a program to decide. Nothing on this page switches a program off."
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

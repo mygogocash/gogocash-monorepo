@@ -9,7 +9,11 @@ import type { DataConversion, ResponseConversion } from "@/types/api";
 
 import { formatMoney } from "../format";
 import PageHeader from "../PageHeader";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
@@ -20,6 +24,8 @@ import {
   createdShopName,
   createdStatusPill,
 } from "./createdModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Created conversions (redesign tab 21, #4206). Behind
@@ -29,14 +35,26 @@ import {
  * adding by hand stays switched off. No summary frames.
  */
 
-const PAGE_SIZE = 10;
+/**
+ * Below 768px a conversion is a card (#5707 S12): headed by its ID, with when,
+ * the shop, the member and the amount, and its status beside the heading. The
+ * note sits under More details. It is read only, so there is no action. No h2
+ * sits between the page's h1 and the list, so the cards are h2.
+ */
+const CREATED_STACKED: DataTableStacked<DataConversion> = {
+  title: (row) => `Created conversion ${row.conversion_id}`,
+  status: "status",
+  facts: ["when", "shop", "member", "amount"],
+  headingLevel: 2,
+};
 
 export default function CreatedConversionsPage() {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const query = useQuery<ResponseConversion>({
-    queryKey: ["conversion", "created", { page, limit: PAGE_SIZE }] as const,
-    queryFn: () => apiClient.getCreatedConversions({ page, limit: PAGE_SIZE }),
+    queryKey: ["conversion", "created", { page, limit: pageSize }] as const,
+    queryFn: () => apiClient.getCreatedConversions({ page, limit: pageSize }),
     placeholderData: keepPreviousData,
     retry: false,
   });
@@ -56,7 +74,8 @@ export default function CreatedConversionsPage() {
     {
       key: "shop",
       header: "Shop",
-      width: "minmax(160px, 1.3fr)",
+      width: "minmax(140px, 1.3fr)",
+      pin: "start",
       cell: (row) => (
         <TextCell
           strong
@@ -72,7 +91,8 @@ export default function CreatedConversionsPage() {
     {
       key: "member",
       header: "Member",
-      width: "minmax(140px, 1fr)",
+      // A user ID and its copy button never wrap (MemberCell's 204px).
+      width: "minmax(204px, 1fr)",
       // D3: the route sends no username (the conversion as stored), so the
       // kit cell shows the user ID alone with "Copy user ID".
       cell: (row) => {
@@ -88,6 +108,7 @@ export default function CreatedConversionsPage() {
       key: "amount",
       header: "Amount",
       width: "minmax(120px, 0.8fr)",
+      type: "money",
       cell: (row) => (
         <TextCell strong>
           {formatMoney(row.payout, row.currency || "THB")}
@@ -97,7 +118,7 @@ export default function CreatedConversionsPage() {
     {
       key: "note",
       header: "Note",
-      width: "minmax(160px, 1.2fr)",
+      width: "minmax(140px, 1.2fr)",
       cell: (row) => <TextCell>{createdNote(row)}</TextCell>,
     },
     {
@@ -150,24 +171,30 @@ export default function CreatedConversionsPage() {
         rows={rows}
         rowKey={(row) => String(row.conversion_id)}
         density="list"
+        stacked={CREATED_STACKED}
         pager={{
           page,
-          pageSize: PAGE_SIZE,
+          pageSize: pageSize,
           total,
           onPageChange: setPage,
+          onPageSizeChange: (size: number) => {
+            setPageSize(size);
+            setPage(1);
+          },
         }}
       />
     );
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
+        timeZoneNote="viewer"
         title="Created conversions"
-        icon="gift"
+        icon="plus"
         subtitle="Look up a conversion an admin added by hand, or an old quest reward paid as a conversion, and see why it was added. Read only — adding by hand is switched off."
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

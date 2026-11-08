@@ -42,6 +42,7 @@ import {
   REJECTED_DONE,
   canDecideClaims,
   claimAge,
+  claimCardTitle,
   claimFrames,
   inviterWord,
   isClaimTab,
@@ -51,11 +52,10 @@ import {
   type ClaimAnswer,
   type ClaimTab,
 } from "./inviteClaimsModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const SUBTITLE =
   "Members who say a friend they invited was not counted. Approving sets the inviter on the friend's account, so the inviter earns from the friend's next approved purchases only.";
-
-const PAGE_SIZE = 10;
 
 /**
  * How long the kept lines' region stays empty after the page mounts: a
@@ -146,10 +146,12 @@ function focusIsFree(claimId: string): boolean {
 
 /**
  * The claim of the list row that holds `active`, read from the row's Review
- * or View button, or null when `active` is in no claim's row.
+ * or View button, or null when `active` is in no claim's row. A table row and
+ * a stacked card below 768px (#5707) both carry `data-row-key`; only the
+ * table row has `role="row"`, so the card is found by its key.
  */
 function rowClaimId(active: Element): string | null {
-  const row = active.closest('[role="row"]');
+  const row = active.closest("[data-row-key]");
   const button = row?.querySelector<HTMLElement>("[data-claim-id]");
   return button?.dataset.claimId ?? null;
 }
@@ -192,7 +194,7 @@ export default function InviteClaimsPage() {
   const [clock, setClock] = useState(() => Date.now());
   const [tab, setTab] = useState<ClaimTab>("pending");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<ReferralClaim | null>(null);
   // The open panel's claim, for an answer that lands after its panel closed
   // or another claim's panel opened.
@@ -507,6 +509,11 @@ export default function InviteClaimsPage() {
         rowKey={(claim) => claim.id}
         selectedKey={selected?.id ?? null}
         minWidth={900}
+        stacked={{
+          title: claimCardTitle,
+          facts: ["filed", "inviter", "named", "friend"],
+          action: "action",
+        }}
         pager={{
           page,
           pageSize,

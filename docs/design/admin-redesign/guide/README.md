@@ -47,7 +47,7 @@ Amber notices (`notice`, `notice-line`, `notice-ink`) carry rules the admin must
 
 Numbers in frames use `stat-large` and `stat`. Use tabular figures wherever digits line up.
 
-**Layout.** The shell is a 64px icon rail (`rail-width`), a section nav, and one `surface` main panel with `radius-2xl`, inset 8px on `page`. Page content is at most `content-max` (1040px) wide inside 24px side padding. Every page follows the same anatomy:
+**Layout.** The shell is a 64px icon rail (`rail-width`), a section nav, and one `surface` main panel with `radius-2xl`, inset 8px on `page`. Inside 24px side padding, every page sits in one page container (`PageContainer`, #5707). A wide page (any page with a list, table, queue, dashboard, report or member detail) fills the main panel. A reading page (a form and nothing else: create, edit, settings, account) stops at `content-max` (1040px), centred. On a window of 1760px or more, an open side panel keeps its 440px clear of the page. Every page follows the same anatomy:
 1. The breadcrumb bar.
 2. The page header: icon tile, H1, "Sample data" chip and one-line subtitle, over a hairline.
 3. The summary frames.
@@ -82,7 +82,7 @@ Numbers in frames use `stat-large` and `stat`. Use tabular figures wherever digi
 
 ## Iconography
 
-Inline SVG line icons on a 24×24 grid, stroke `currentColor` at 1.75–2px, round caps and joins, 16–20px on screen. They are drawn as simple paths (wallet, flag, gift, store, search, copy, download, close, calendar, clock, tick and cross circles). Icon-only buttons always have an `aria-label` and a matching `title`. No emoji, no icon fonts. There is no logo file: the mark is the green "GO" tile in the rail (36px, `radius-lg`, `accent` fill, `on-accent` text). Never redraw a partner's or bank's logo. Use their names in text.
+Inline SVG line icons on a 24×24 grid, stroke `currentColor` at 1.75–2px, round caps and joins, 16–20px on screen. They are drawn as simple paths (wallet, flag, gift, store, search, copy, download, close, calendar, clock, tick and cross circles). Icon-only buttons always have an `aria-label` and a matching `title`. Every name, its sizes and its rules are on the Icons card. No emoji, no icon fonts. There is no logo file: the mark is the green "GO" tile in the rail (36px, `radius-lg`, `accent` fill, `on-accent` text). Never redraw a partner's or bank's logo. Use their names in text.
 
 ## Where to look next
 

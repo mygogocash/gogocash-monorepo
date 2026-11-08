@@ -50,6 +50,7 @@ import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { QuestRevisionService } from './quest-revision.service';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import {
   QUEST_BANNER_UPLOAD_FIELDS,
   QuestBannerFiles,
@@ -378,7 +379,7 @@ export class PointController {
     return this.pointService.closeQuest(closeQuestDto, optionalAdminActor(req));
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, WebMcpBudgetGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')

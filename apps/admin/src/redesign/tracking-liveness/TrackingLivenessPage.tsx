@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState, type ChangeEvent } from "react";
 
@@ -55,9 +60,11 @@ import {
   sourceTone,
   summaryCount,
 } from "./livenessModel";
+import { useDebouncedState } from "../member/useDebounced";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["admin", "tracking-liveness", "redesign"] as const;
-const PAGE_SIZE = 25;
 
 /**
  * Page 42, Tracking liveness (#4230): catch brands whose tracking link no
@@ -79,8 +86,20 @@ export default function TrackingLivenessPage() {
   const [hopClass, setHopClass] = useState<string>(
     searchParams.get("hop_class") ?? "",
   );
-  const [search, setSearch] = useState(searchParams.get("search") ?? "");
+  const [searchInput, setSearchInput] = useState(
+    searchParams.get("search") ?? "",
+  );
+  // GET /admin/tracking-liveness allows 60 reads a minute: the list reads once
+  // typing pauses, not once per key (#5812 review r3, L2).
+  const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const [page, setPage] = useState(1);
+  // A new search starts at page 1.
+  const [searched, setSearched] = useState(search);
+  if (searched !== search) {
+    setSearched(search);
+    setPage(1);
+  }
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [runId, setRunId] = useState<string | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
   const [relinkRow, setRelinkRow] = useState<TrackingLivenessRow | null>(null);
@@ -96,14 +115,18 @@ export default function TrackingLivenessPage() {
   const announcedRuns = useRef(new Set<string>());
 
   const listQuery = useQuery({
-    queryKey: [...QUERY_KEY, hopClass, search, page],
+    queryKey: [...QUERY_KEY, hopClass, search, page, pageSize],
     queryFn: () =>
       getTrackingLivenessList({
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         hop_class: hopClass || undefined,
         search: search || undefined,
       }),
+    // A new frame, search, page or size keeps the frames, the search box and
+    // the table drawn while it loads, so focus stays where the admin was
+    // (#5812 review r2 L2).
+    placeholderData: keepPreviousData,
   });
 
   const runQuery = useQuery({
@@ -292,18 +315,33 @@ export default function TrackingLivenessPage() {
         <FilterBar
           searchLabel="Search brands"
           searchPlaceholder="Brand name or offer id"
-          searchValue={search}
-          onSearchChange={(value) => {
-            setPage(1);
-            setSearch(value);
-          }}
+          searchValue={searchInput}
+          onSearchChange={setSearchInput}
         />
-        {rows.length === 0 ? (
+        {rows.length === 0 && listQuery.isPlaceholderData ? (
+          // The last answer had no brands; it is not this read's answer.
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={5}
+            label="Loading tracking liveness"
+          />
+        ) : rows.length === 0 && (hopClass || search) ? (
           <StateBlock
             variant="empty"
             title="No brands match"
             text="Clear the hop filter or search to see every brand again."
+            onClearFilters={() => {
+              setPage(1);
+              setHopClass("");
+              setSearchInput("");
+              // Settled at once: no read goes out with the old search.
+              settleSearch("");
+            }}
           />
+        ) : rows.length === 0 ? (
+          // Nothing filtered: Clear filters would change nothing (#5812 review M4).
+          <StateBlock variant="empty" title="No brands yet" />
         ) : (
           <DataTable
             title="Tracking liveness"
@@ -312,11 +350,25 @@ export default function TrackingLivenessPage() {
             rowKey={(row) => row._id}
             minWidth={960}
             density="list"
+            stacked={{
+              title: (row) => brandTitle(row),
+              // One brand name on two offers: the offer ID tells them apart.
+              tieBreak: (row) => `offer ${offerIdLine(row)}`,
+              status: "members",
+              facts: ["ids", "lands", "tested"],
+              action: "action",
+              // The page's h1 is the only heading above the list.
+              headingLevel: 2,
+            }}
             pager={{
               page,
-              pageSize: PAGE_SIZE,
+              pageSize: pageSize,
               total,
               onPageChange: setPage,
+              onPageSizeChange: (size: number) => {
+                setPageSize(size);
+                setPage(1);
+              },
             }}
           />
         )}
@@ -330,7 +382,7 @@ export default function TrackingLivenessPage() {
       : null;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Tracking liveness"
         icon="pulse"
@@ -488,7 +540,7 @@ export default function TrackingLivenessPage() {
         onConfirm={() => clearRow && clearOne.mutate(clearRow._id)}
         onCancel={() => setClearRow(null)}
       />
-    </div>
+    </PageContainer>
   );
 }
 

@@ -3,6 +3,8 @@ import type { AdminDesignMixPiece } from "../../src/config/adminDesignMix";
 /**
  * The button that opens a page's side panel: the first button in the page area
  * whose accessible name matches, inside a table when `inTable` is set.
+ * A page whose table becomes cards below 768px (`stacked`, #5707 S12) leaves
+ * `inTable` off: the opener is a card's button at 390 and a row's from 768.
  * `folder` is the `src/redesign` folder that draws the panel, so
  * `adminDesignMix.harnessRoutes.test.ts` can tell a panel no URL opens.
  */
@@ -24,10 +26,20 @@ export type HarnessRoute = {
   /** Opens the page's DetailPanel on the mock data, when the page has one. */
   panel?: PanelOpener;
   /**
-   * Reads the mock has no endpoint for (`GET /brand`), so that part of the
-   * page draws an error in place of its data. The harness fails on any other
-   * failed mock read, and on a gap listed here that the mock now answers; the
-   * baseline lists these pages as partly measured, never as passing.
+   * The name of the page's list when it opts into the kit DataTable's stacked
+   * cards (#5707 S12): below 768 px the mock's rows are cards (a list of that
+   * name, no table), from 768 px they are the table. Set only where the mock
+   * draws rows on load.
+   */
+  stacked?: string;
+  /**
+   * Reads the mock has no endpoint for (a panel's detail read on
+   * `/transactions`), so that part of the page draws an error in place of its
+   * data. The harness fails on any other failed mock read, and on a gap listed
+   * here that the mock now answers; the baseline lists these pages as partly
+   * measured, never as passing. In CI,
+   * `adminDesignMix.harnessRoutes.test.ts` fails on a gap the mock no longer
+   * answers 404, and the agent-contract sweep excuses only these reads.
    */
   mockGaps?: readonly string[];
   /** The HTTP status the page answers when it is not 2xx (the 404 page). */
@@ -36,6 +48,14 @@ export type HarnessRoute = {
   signedOut?: true;
   /** Drawn outside the admin frame (sign-in and full-width error pages). */
   outsideFrame?: true;
+  /**
+   * After the checks: open `start`, then follow each link in turn (a soft
+   * navigation), and after each one the tab title must still start with the
+   * page's h1. Next writes the route's metadata title again on a soft
+   * navigation that keeps the heading, which a test DOM cannot show
+   * (#5705 review round 1, H1).
+   */
+  softNavigation?: { start: string; links: readonly RegExp[] };
 };
 
 /**
@@ -46,7 +66,7 @@ export type HarnessRoute = {
 export const UNTESTED_PANELS: readonly { folder: string; why: string }[] = [
   {
     folder: "brands",
-    why: "Add a program sits on a brand page, and the mock has no endpoint for brand pages.",
+    why: "Add program sits on a brand page (Shopee's, /brands/brand/…b1001/TH), and no opener is set for it yet.",
   },
   {
     folder: "gogopass",
@@ -76,6 +96,7 @@ const MEMBER_SECTIONS: readonly (readonly [string, string])[] = [
   ["activity", "Activity"],
   ["login", "Login and tracking history"],
   ["referrals", "Referrals"],
+  ["messages", "Messages"],
   ["delete", "Delete personal data"],
   ["merge", "Merge two accounts"],
 ];
@@ -86,7 +107,9 @@ const MEMBER_SECTIONS: readonly (readonly [string, string])[] = [
  * `adminDesignMix.harnessRoutes.test.ts` fails when a page starts or stops
  * switching on the design mix without a matching change here, when a URL
  * opens another route than the one it names, and when a redesign panel has
- * neither an opener nor an `UNTESTED_PANELS` entry.
+ * neither an opener nor an `UNTESTED_PANELS` entry. The agent-contract sweep
+ * (`src/redesign/testing/builtPages.ts`, #5708) renders this same list, so a
+ * new page is added here once.
  */
 export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
   // Home
@@ -95,12 +118,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/dashboard",
     heading: "Platform dashboard",
     pieces: ["dashboard"],
+    stacked: "Top brands",
   },
   {
     route: "/executive",
     url: "/executive",
     heading: "Executive overview",
     pieces: ["executive-overview"],
+    stacked: "Top brands by sales",
   },
   {
     route: "/activity",
@@ -120,17 +145,24 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
   {
     route: "/withdraw",
     url: "/withdraw",
-    heading: "Withdrawal requests",
+    heading: "Withdraw requests",
     pieces: ["withdraw"],
+    stacked: "All requests",
     panel: { name: /^Review request from /, folder: "withdraw" },
+    // Withdraw > Pending, then its tabs: only the query changes, the heading
+    // stays "Pending", and the tab once fell back to "Withdraw requests".
+    softNavigation: {
+      start: "/withdraw?view=pending&tab=review",
+      links: [/^Awaiting member details/, /^To review/, /^Back to /],
+    },
   },
   {
     route: "/referral-payouts",
     url: "/referral-payouts",
     heading: "Referral payouts",
     pieces: ["referral-payouts"],
+    stacked: "Paid bonuses",
     panel: { name: /^View bonus for conversion /, folder: "referral-payouts" },
-    mockGaps: ["GET /point/referral-programme"],
   },
   {
     route: "/reward",
@@ -143,12 +175,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/users/mycashback/contested",
     heading: "MyCashback contested",
     pieces: ["contested"],
+    stacked: "MyCashback accounts",
   },
   {
     route: "/transactions",
     url: "/transactions",
     heading: "Transactions",
     pieces: ["transactions"],
+    stacked: "Transactions",
     panel: { name: /^View transaction /, folder: "transactions" },
     // The panel's detail read.
     mockGaps: ["GET /admin/transactions/665f0c0ffee0000000000c01"],
@@ -160,6 +194,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/conversion/held",
     heading: "Held conversions",
     pieces: ["held"],
+    stacked: "Held conversions",
     panel: { name: /^Review held conversion /, folder: "held" },
   },
   {
@@ -167,6 +202,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/missing-orders",
     heading: "Missing conversions",
     pieces: ["missing"],
+    stacked: "Claims",
     panel: { name: /^Review claim for order /, folder: "missing" },
   },
   {
@@ -174,7 +210,6 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/conversion/untagged",
     heading: "Untagged orders",
     pieces: ["untagged"],
-    mockGaps: ["GET /admin/untagged-orders/weekly"],
   },
   {
     route: "/conversion/rejection-notes",
@@ -187,6 +222,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/conversion",
     heading: "Conversion lists",
     pieces: ["conversions"],
+    stacked: "Conversions",
     panel: { name: /^View conversion /, folder: "conversions" },
   },
   {
@@ -194,6 +230,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/conversion?tab=created",
     heading: "Created conversions",
     pieces: ["created-conversions"],
+    stacked: "Created conversions",
   },
   {
     route: "/conversion/refresh",
@@ -209,10 +246,19 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
   },
   // Members
   {
+    // The classic list inside the frame (#5707 stopgap): one H1, no second
+    // breadcrumb or tab row, ggc tokens.
+    route: "/users",
+    url: "/users",
+    heading: "GoGoCash users",
+    pieces: ["frame"],
+  },
+  {
     route: "/users/mycashback",
     url: "/users/mycashback",
     heading: "MyCashback users",
     pieces: ["mycashback-users"],
+    stacked: "MyCashback users",
     panel: { name: /^View MyCashback account of /, folder: "mycashback-users" },
   },
   {
@@ -220,21 +266,21 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/credit-score",
     heading: "Credit score",
     pieces: ["credit-score"],
-    panel: { name: /^View /, folder: "credit-score", inTable: true },
+    panel: { name: /^View /, folder: "credit-score" },
   },
   {
     route: "/membership",
     url: "/membership",
     heading: "Membership",
     pieces: ["membership"],
-    panel: { name: /^View /, folder: "membership", inTable: true },
+    panel: { name: /^View /, folder: "membership" },
   },
   {
     route: "/subscription",
     url: "/subscription",
     heading: "Subscription",
     pieces: ["subscription"],
-    panel: { name: /^View /, folder: "subscription", inTable: true },
+    panel: { name: /^View /, folder: "subscription" },
   },
   {
     route: "/gogopass",
@@ -242,6 +288,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     heading: "GoGoPass",
     pieces: ["gogopass"],
   },
+  // No `stacked`: the mock draws no allowlist rows on load (#5780).
   {
     route: "/product-access",
     url: "/product-access",
@@ -261,14 +308,12 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/brands/grouping",
     heading: "Group links into a brand",
     pieces: ["create-brand"],
-    mockGaps: ["GET /admin/brand-grouping", "GET /brand"],
   },
   {
     route: "/brands/parents",
     url: "/brands/parents",
     heading: "No-offer brands",
     pieces: ["no-offer-brands"],
-    mockGaps: ["GET /brand"],
   },
   {
     route: "/brands",
@@ -304,6 +349,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/brands?tab=commission",
     heading: "Commission",
     pieces: ["commission"],
+    stacked: "Partner networks",
   },
   {
     route: "/brands/programme-rules",
@@ -322,27 +368,27 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/shops",
     heading: "Marketplace shops",
     pieces: ["marketplace-shops"],
-    panel: { name: /^Edit /, folder: "marketplace-shops", inTable: true },
+    panel: { name: /^Edit /, folder: "marketplace-shops" },
   },
   {
     route: "/brands",
     url: "/brands?tab=deeplink",
     heading: "User tracking links",
     pieces: ["tracking-links"],
-    panel: { name: /^View$/, folder: "tracking-links", inTable: true },
+    panel: { name: /^View$/, folder: "tracking-links" },
   },
   {
     route: "/stuck-reservations",
     url: "/stuck-reservations",
     heading: "Stuck tracking links",
     pieces: ["stuck-links"],
+    stacked: "Stuck tracking links",
   },
   {
     route: "/brands/tracking-liveness",
     url: "/brands/tracking-liveness",
     heading: "Tracking liveness",
     pieces: ["tracking-liveness"],
-    mockGaps: ["GET /admin/partner-lists"],
   },
   {
     route: "/brands/bulk-attach-tracking",
@@ -383,14 +429,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/coupon",
     heading: "Coupons",
     pieces: ["coupons"],
-    panel: { name: /^View /, folder: "coupons", inTable: true },
+    panel: { name: /^View /, folder: "coupons" },
   },
   {
     route: "/coupon/withdraw-fee",
     url: "/coupon/withdraw-fee",
     heading: "Withdraw fee coupons",
     pieces: ["fee-coupons"],
-    panel: { name: /^Edit$/, folder: "fee-coupons", inTable: true },
+    panel: { name: /^Edit$/, folder: "fee-coupons" },
   },
   {
     route: "/notifications",
@@ -465,8 +511,6 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     heading: "Quest tasks",
     pieces: ["quest-tasks"],
     panel: { name: /\d+ points/, folder: "quest-tasks" },
-    // The task editor's insights read.
-    mockGaps: ["GET /point/quest-tasks/q_open_2026_06/insights"],
   },
   {
     route: "/quest/winners",
@@ -499,41 +543,45 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/catalog",
     heading: "Store overview",
     pieces: ["store-overview"],
+    stacked: "Orders to do",
   },
   {
     route: "/catalog/banners",
     url: "/catalog/banners",
     heading: "Store banners",
     pieces: ["store-banners"],
-    panel: { name: /^Edit /, folder: "store-banners", inTable: true },
+    panel: { name: /^Edit /, folder: "store-banners" },
+    stacked: "Store banners",
   },
   {
     route: "/catalog/shops",
     url: "/catalog/shops",
     heading: "Shops",
     pieces: ["store-shops"],
-    panel: { name: /^Edit /, folder: "store-shops", inTable: true },
-    // The shop editor's brand list.
-    mockGaps: ["GET /admin/catalog/brands"],
+    panel: { name: /^Edit /, folder: "store-shops" },
+    stacked: "Shops",
   },
   {
     route: "/catalog/products",
     url: "/catalog/products",
     heading: "Products",
     pieces: ["store-products"],
+    stacked: "Products",
   },
   {
     route: "/catalog/inventory",
     url: "/catalog/inventory",
     heading: "Inventory",
     pieces: ["store-inventory"],
+    stacked: "Inventory",
   },
   {
     route: "/catalog/orders",
     url: "/catalog/orders",
     heading: "Store orders",
     pieces: ["store-orders"],
-    panel: { name: /^Open /, folder: "store-orders", inTable: true },
+    panel: { name: /^Open /, folder: "store-orders" },
+    stacked: "Store orders",
   },
   // Settings
   {
@@ -554,7 +602,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/legal",
     heading: "Legal",
     pieces: ["legal"],
-    panel: { name: /^Open$/, folder: "legal", inTable: true },
+    panel: { name: /^Open$/, folder: "legal" },
   },
   {
     route: "/feature-status",
@@ -573,6 +621,9 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/admin-users",
     heading: "Admin users",
     pieces: ["admin-users"],
+    // Below 768 px the harness also opens each card's "More for" menu (#5789
+    // review round 1, M1).
+    stacked: "Admin users",
     panel: { name: /^Invite an admin$/, folder: "admin-users" },
   },
   {
@@ -580,13 +631,17 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/roles",
     heading: "Roles",
     pieces: ["roles"],
-    panel: { name: /^Editor$/, folder: "roles", inTable: true },
+    // A built-in role's "Built in" pill sits in its card's action group and
+    // must not stretch (#5707).
+    stacked: "Roles",
+    panel: { name: /^Editor$/, folder: "roles" },
   },
   {
     route: "/notifications",
     url: "/notifications?tab=ops",
     heading: "Alert routing",
     pieces: ["alert-routing"],
+    stacked: "Alerts",
   },
   {
     route: "/notifications",
@@ -594,6 +649,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     heading: "Transactional emails",
     pieces: ["transactional-emails"],
     panel: { name: /^Payout details needed/, folder: "transactional-emails" },
+    stacked: "Last 30 days",
   },
   {
     route: "/support",
@@ -622,34 +678,32 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
           panel: {
             name: /^(Update|View)$/,
             folder: "member",
-            inTable: true,
           },
         }
       : {}),
+    // #5723 slice 2.4: the mock's u1 has messages, drawn on load.
+    ...(section === "messages" ? { stacked: "Message log" } : {}),
   })),
   {
     route: "/brands/[id]",
     url: "/brands/o1",
     heading: "Banana IT (TH)",
     pieces: ["brands"],
-    mockGaps: ["GET /admin/programme-rules/offer/o1"],
   },
   {
     route: "/brands/brand/[brandId]/[country]",
-    url: "/brands/brand/665f0c0ffee00000000b1003/TH",
-    heading: null,
+    // Shopee, whose brand page the mock serves (mockBrandProgramOrder.ts).
+    url: "/brands/brand/665f0c0ffee00000000b1001/TH",
+    heading: "Shopee",
     pieces: ["brands"],
-    mockGaps: [
-      "GET /admin/brand-pages/665f0c0ffee00000000b1003/TH",
-      "GET /brand/665f0c0ffee00000000b1003",
-    ],
   },
   {
     route: "/brands/parent/[id]",
-    url: "/brands/parent/665f0c0ffee00000000b1003",
+    // Aisle, a brand with no program yet (mockAdminV2BrandsMarketing.ts), so
+    // its Link a program step is open on load.
+    url: "/brands/parent/665f0c0ffee00000000b1007",
     heading: "No-offer brands",
     pieces: ["no-offer-brands"],
-    mockGaps: ["GET /brand"],
   },
   {
     route: "/brands/pending/[id]",

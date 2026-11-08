@@ -34,6 +34,8 @@ import MemberFilters from "./MemberFilters";
 import type { MemberLinks } from "./memberLinks";
 import type { MemberChip } from "./memberModel";
 import MemberScoring from "./MemberScoring";
+import StateBlock from "../ui/StateBlock";
+import PageContainer from "../ui/PageContainer";
 
 const BILLING_COLUMNS: readonly DataTableColumn<BillingLine>[] = [
   {
@@ -52,6 +54,7 @@ const BILLING_COLUMNS: readonly DataTableColumn<BillingLine>[] = [
     key: "amount",
     header: "Amount",
     width: "110px",
+    type: "money",
     cell: (row) => <TextCell>{row.amount}</TextCell>,
   },
   {
@@ -146,14 +149,14 @@ export default function MemberBenefitsPage({
     setFilter((current) => ({ ...current, [key]: value }));
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Benefits and scoring"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <DrillBlock title="Benefits" big>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] items-start gap-4">
             <MemberBenefitCard
@@ -223,9 +226,11 @@ export default function MemberBenefitsPage({
               {BILLING_EMPTY_STATE}
             </p>
           ) : shown.length === 0 ? (
-            <p className="text-ggc-body text-ggc-ink-muted m-0">
-              No rows match these filters.
-            </p>
+            <StateBlock
+              variant="empty"
+              title="No rows match these filters."
+              onClearFilters={() => setFilter(NO_FILTER)}
+            />
           ) : (
             <DataTable
               title="Billing history"
@@ -233,12 +238,26 @@ export default function MemberBenefitsPage({
               rows={shown}
               rowKey={(row) => row.id}
               minWidth={640}
+              stacked={{
+                // A purchase and its refund on one day differ by amount and
+                // status (#5707 S12).
+                title: (row) =>
+                  [
+                    "Billing",
+                    row.date,
+                    row.benefit,
+                    row.amount,
+                    row.status,
+                  ].join(" "),
+                status: "status",
+                facts: ["date", "benefit", "amount", "method"],
+              }}
             />
           )}
         </DrillBlock>
         <hr className="border-ggc-line my-2 w-full border-0 border-t" />
         <MemberScoring userId={userId} />
       </div>
-    </div>
+    </PageContainer>
   );
 }

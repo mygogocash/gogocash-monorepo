@@ -600,9 +600,10 @@ const NO_ANSWER_WORDS =
 
 /**
  * The server's 409 when this same request id is still running (`replay()`,
- * OPERATION_IN_PROGRESS). The code does not reach the browser, only these
- * words, so they are matched; a server that rewords it gets its own words
- * shown instead, and the request id is kept either way.
+ * OPERATION_IN_PROGRESS). The words are matched: the code reaches the browser
+ * only since #5710 (the error kit reads it), and an API from before that
+ * sends the words alone. A server that rewords it gets its own words shown
+ * instead, and the request id is kept either way.
  */
 const STILL_RUNNING = /still running/i;
 
