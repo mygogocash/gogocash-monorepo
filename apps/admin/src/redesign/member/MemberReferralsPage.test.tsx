@@ -567,6 +567,22 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     expect(scrim.classList.contains("bg-ggc-scrim/55")).toBe(true);
   });
 
+  it("the receipt's table drops the window-height scroll bound inside the pop-up, so the pop-up's own scroll is the only one (#5707 review round 2, L1)", async () => {
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    const user = userEvent.setup();
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    await receiptShown(dialog);
+    const table = within(dialog).getByRole("table", {
+      name: "Conversions behind this referral",
+    });
+    const region = table.parentElement as HTMLElement;
+    expect(region.closest("[data-scroll-host]")).toBe(dialog);
+    expect(region.className.split(/\s+/)).toContain(
+      "[[data-scroll-host]_&]:max-h-none",
+    );
+  });
+
   it("each state of the receipt is drawn inside the pop-up: Loading…, the lines, and a friend with no paying purchase yet", async () => {
     const user = userEvent.setup();
     renderPage();

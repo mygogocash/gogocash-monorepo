@@ -829,6 +829,32 @@ describe("frameContentShell > the page area each board draws", () => {
       expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
     }
   });
+
+  it("given each area > then it publishes the room under it at the page's end: its own bottom padding plus the frame card's 8px margin and 1px border, which a DataTable keeps clear (#5707 review round 2, M1)", () => {
+    for (const path of [
+      "/withdraw",
+      "/withdraw/66f1c2a9e4b07d3a1c5e8f20",
+      "/dashboard",
+      "/conversion",
+    ]) {
+      const area = frameContentShell(path).split(/\s+/);
+      const pad = area.find((name) => /^pb-\d+$/.test(name));
+      expect(pad, path).toBeDefined();
+      const rem = Number(pad?.slice(3)) / 4;
+      expect(area, path).toContain(
+        `[--admin-content-foot:calc(${rem}rem+0.5rem+1px)]`,
+      );
+    }
+    // The 0.5rem and 1px are the frame card's own margin and border.
+    const frame = readFileSync(
+      resolve(process.cwd(), "src/redesign/frame/AdminFrame.tsx"),
+      "utf8",
+    );
+    const main = /<main[\s\S]*?className="([^"]*)"/.exec(frame)?.[1] ?? "";
+    expect(main.split(/\s+/)).toEqual(
+      expect.arrayContaining(["m-2", "border"]),
+    );
+  });
 });
 
 describe("dockSections > the phone dock's four sections and More (#5707)", () => {

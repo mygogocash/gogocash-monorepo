@@ -90,7 +90,8 @@ export default function QuestListPage() {
       {
         key: "quest",
         header: "Quest",
-        width: "minmax(0, 1.6fr)",
+        width: "minmax(160px, 1.6fr)",
+        pin: "start",
         cell: (quest) => (
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="text-ggc-ink font-medium">
@@ -105,7 +106,7 @@ export default function QuestListPage() {
       {
         key: "runs",
         header: "Runs",
-        width: "minmax(180px, 1.2fr)",
+        width: "minmax(150px, 1.2fr)",
         cell: (quest) => (
           <span className="text-ggc-caption text-ggc-ink-muted tabular-nums">
             {formatDateTimeLine(quest.start_date)}
@@ -155,6 +156,7 @@ export default function QuestListPage() {
         hideHeader: true,
         width: "140px",
         align: "end",
+        pin: "end",
         cell: (quest) => (
           <span className="inline-flex gap-1">
             <ButtonLink
@@ -267,7 +269,6 @@ export default function QuestListPage() {
             columns={columns}
             rows={paged.rows}
             rowKey={(row) => row._id}
-            minWidth={960}
             stacked={{
               title: questCardTitle,
               // Only the page's h1 is above this list.

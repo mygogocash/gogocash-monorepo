@@ -302,6 +302,9 @@ export default function LegalPage() {
         columns={columns}
         rows={rows}
         rowKey={(row) => row.slug}
+        // The 1000px least width it always had, until this page gets its own
+        // fit pass (#5707 review round 1, L2).
+        minWidth={1000}
         density="list"
         stacked={{
           title: (row) => row.title,

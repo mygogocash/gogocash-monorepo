@@ -70,13 +70,6 @@ const SEARCH_DEBOUNCE_MS = 300;
 const PAGE_SIZE = 10;
 
 /**
- * The table's least width: its 16px sides, six 12px gaps and every column at
- * its least size (192 + 140 + 160 + 64 + 100 + 140 + 108). Below it the table
- * scrolls whole, its edges and the Action column intact.
- */
-const TABLE_MIN_WIDTH = 32 + 6 * 12 + 904;
-
-/**
  * Below 768px a request is a card (#5707 S12): who asked, what is sent, where
  * it goes and when, with the status beside the heading and Review or View as
  * its action. Market sits under More details.
@@ -280,14 +273,17 @@ export default function WithdrawPage() {
 
   // The Withdraw board's columns, in its order. Member, Transfer and Pay to
   // share the room 210:160:180, which at the board's 1440 is exactly its
-  // 210, 160 and 180px; on a narrower screen they shrink to their widest line
-  // (a full member ID and its copy button is 192px), so Action is never cut
-  // off (owner, 25 Oct 2026).
+  // 210, 160 and 180px; on a narrower screen they shrink to their least size
+  // (a full member ID and its copy button is 192px). The table's least width
+  // is the columns' own, so at 1280 the board fits its frame with Market
+  // hidden, and narrower it scrolls with Member and Action pinned (owner,
+  // 25 Oct 2026; UX review, 7 Nov 2026).
   const columns: DataTableColumn<DataWithdrawsList>[] = [
     {
       key: "member",
       header: "Member",
       width: "minmax(192px, 210fr)",
+      pin: "start",
       cell: (row) =>
         row.user_id?._id ? (
           <MemberCell name={memberName(row)} id={row.user_id._id} />
@@ -298,7 +294,8 @@ export default function WithdrawPage() {
     {
       key: "transfer",
       header: "Transfer",
-      width: "minmax(140px, 160fr)",
+      width: "minmax(128px, 160fr)",
+      type: "money",
       cell: (row) => {
         const amounts = amountLines(row);
         return (
@@ -311,12 +308,13 @@ export default function WithdrawPage() {
     {
       key: "payTo",
       header: "Pay to",
-      width: "minmax(160px, 180fr)",
+      width: "minmax(140px, 180fr)",
       cell: (row) => {
         const payTo = payToSummary(row);
         return (
           <span className="flex min-w-0 flex-col items-start gap-0.5">
-            <span className="text-ggc-ink [overflow-wrap:anywhere]">
+            {/* Capped at the cell, so a long name breaks inside it. */}
+            <span className="text-ggc-ink max-w-full break-words">
               {payTo.name}
             </span>
             <span className="font-ggc-mono text-ggc-id text-ggc-ink-muted">
@@ -335,6 +333,8 @@ export default function WithdrawPage() {
       key: "market",
       header: "Market",
       width: "64px",
+      // Mostly a dash: hidden below 1440px, and on the card's More details.
+      priority: "low",
       cell: (row) => <span>{marketCellLabel(row.market)}</span>,
     },
     {
@@ -373,6 +373,7 @@ export default function WithdrawPage() {
       header: "Action",
       align: "end",
       width: "108px",
+      pin: "end",
       cell: (row) => {
         const verb = isOpenRequest(row.status) ? "Review" : "View";
         return (
@@ -675,7 +676,6 @@ export default function WithdrawPage() {
             selectedKey={openRow?._id ?? null}
             density="comfortable"
             radius="lg"
-            minWidth={TABLE_MIN_WIDTH}
             stacked={STACKED}
             pagerPlacement="inside"
             pager={{

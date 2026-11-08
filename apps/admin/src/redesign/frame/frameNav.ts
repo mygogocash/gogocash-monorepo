@@ -772,19 +772,28 @@ export function frameSubPageCrumb(
  * usual 24px, so the list's last column and row actions stay visible
  * (#5707 review round 1, L1). Narrower, the panel covers the list's right
  * edge as before.
+ *
+ * Each area also publishes the room under it at the page's end,
+ * `--admin-content-foot`: its own bottom padding, plus the 8px margin and
+ * 1px border of the frame's card (`main` in AdminFrame). A DataTable takes it
+ * off its scroll region's height bound, so a list that ends the page keeps
+ * its sticky header under the top bar with the page scrolled to its end
+ * (#5707 review round 2, M1). Literal classes, so Tailwind finds them.
  */
 // design-ok: 464px is the side panel's 440px (`panel-width`, DetailPanel's
 // w-[440px]) plus the shell's own 24px padding.
 const CONTENT_SHELL =
   "w-full min-w-0 px-4 sm:px-6 min-[1760px]:group-has-[[data-panel-layer]_[data-detail-panel]]/panel-layer:pr-[464px]";
 const PAGE_AREAS: Readonly<Record<string, string>> = {
-  "/withdraw": "pt-6 pb-10",
+  "/withdraw": "pt-6 pb-10 [--admin-content-foot:calc(2.5rem+0.5rem+1px)]",
 };
 const MEMBER_PAGE = /^\/withdraw\/[^/]+$/;
+const MEMBER_AREA = "pt-5 pb-12 [--admin-content-foot:calc(3rem+0.5rem+1px)]";
+const BOARD_AREA = "pt-6 pb-12 [--admin-content-foot:calc(3rem+0.5rem+1px)]";
 
 export function frameContentShell(pathname: string): string {
   const area =
     PAGE_AREAS[pathname] ??
-    (MEMBER_PAGE.test(pathname) ? "pt-5 pb-12" : "pt-6 pb-12");
+    (MEMBER_PAGE.test(pathname) ? MEMBER_AREA : BOARD_AREA);
   return `${CONTENT_SHELL} ${area}`;
 }

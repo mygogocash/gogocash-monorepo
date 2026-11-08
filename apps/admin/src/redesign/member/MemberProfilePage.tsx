@@ -27,6 +27,7 @@ const BALANCE_COLUMNS: readonly DataTableColumn<BalanceLine>[] = [
     key: "amount",
     header: "Amount",
     width: "minmax(0, 1fr)",
+    type: "money",
     cell: (row) => <TextCell strong>{row.amount}</TextCell>,
   },
   {

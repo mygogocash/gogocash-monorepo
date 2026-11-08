@@ -114,7 +114,7 @@ const LINE_COLUMNS: readonly DataTableColumn<PricedLine>[] = [
     key: "cashback",
     header: "Cashback",
     width: "96px",
-    align: "end",
+    type: "money",
     cell: (line) => (
       <TextCell>{money(line.friend_received, line.code)}</TextCell>
     ),
@@ -123,7 +123,7 @@ const LINE_COLUMNS: readonly DataTableColumn<PricedLine>[] = [
     key: "bonus",
     header: "Bonus",
     width: "88px",
-    align: "end",
+    type: "money",
     cell: (line) => <TextCell strong>{money(line.bonus, line.code)}</TextCell>,
   },
 ];

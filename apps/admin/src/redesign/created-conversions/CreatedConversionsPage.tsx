@@ -74,7 +74,8 @@ export default function CreatedConversionsPage() {
     {
       key: "shop",
       header: "Shop",
-      width: "minmax(160px, 1.3fr)",
+      width: "minmax(140px, 1.3fr)",
+      pin: "start",
       cell: (row) => (
         <TextCell
           strong
@@ -90,7 +91,8 @@ export default function CreatedConversionsPage() {
     {
       key: "member",
       header: "Member",
-      width: "minmax(140px, 1fr)",
+      // A user ID and its copy button never wrap (MemberCell's 204px).
+      width: "minmax(204px, 1fr)",
       // D3: the route sends no username (the conversion as stored), so the
       // kit cell shows the user ID alone with "Copy user ID".
       cell: (row) => {
@@ -106,6 +108,7 @@ export default function CreatedConversionsPage() {
       key: "amount",
       header: "Amount",
       width: "minmax(120px, 0.8fr)",
+      type: "money",
       cell: (row) => (
         <TextCell strong>
           {formatMoney(row.payout, row.currency || "THB")}
@@ -115,7 +118,7 @@ export default function CreatedConversionsPage() {
     {
       key: "note",
       header: "Note",
-      width: "minmax(160px, 1.2fr)",
+      width: "minmax(140px, 1.2fr)",
       cell: (row) => <TextCell>{createdNote(row)}</TextCell>,
     },
     {

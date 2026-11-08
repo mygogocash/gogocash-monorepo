@@ -381,6 +381,7 @@ function columns(
       key: "amount",
       header: "Sale amount",
       width: "110px",
+      type: "money",
       cell: (claim) => (
         <TextCell strong>
           {formatMoney(claim.orderAmount, claim.currency || "THB")}

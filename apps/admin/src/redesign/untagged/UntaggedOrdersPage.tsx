@@ -265,6 +265,9 @@ export default function UntaggedOrdersPage() {
             columns={columns}
             rows={shopRows}
             rowKey={(row) => `${row.week}:${row.network}:${row.offerId}`}
+            // The 1000px least width it always had, until this page gets its
+            // own fit pass (#5707 review round 1, L2).
+            minWidth={1000}
             density="list"
             stacked={shopStacked(shopRows)}
           />
