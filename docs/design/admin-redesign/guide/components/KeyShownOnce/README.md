@@ -16,7 +16,7 @@ Not for:
 - `title` ("New test key for MiniPay") and `description` (one line: "Test key · made 28/10/2026 · 14:05").
 - `secret`: the key as the server sent it, read once when the dialog mounts.
 - `onDone`: called once, after the tick and Done (or Escape after the tick). Drop your own copy of the key there.
-- Mount one per new key: `{newKey ? <KeyShownOnce key={newKey.id} ... /> : null}`.
+- Mount one per new key, in `KitPresence` (`redesign/ui/MotionRoot.tsx`) so Done plays the Dialog's exit in the frame: `<KitPresence>{newKey ? <KeyShownOnce key={newKey.id} ... /> : null}</KitPresence>`. A page that keeps it mounted gets the exit too.
 
 ## Anatomy and sizes
 
@@ -29,7 +29,7 @@ Not for:
 
 ## States
 
-- Open with Done off; ticked with Done on; copied (Copy shows its tick and says "Copied"); closed (the key is gone from the component and from the page).
+- Open with Done off; ticked with Done on; copied (Copy shows its tick and says "Copied"); closed (the key is gone from the component and from the page). In the frame (#5709 M2), focus is back on the opener at once; the leaving dialog still draws the key as it fades, inert and hidden from assistive tech, and the key leaves the page when the fade ends.
 
 ## Keyboard and screen readers
 

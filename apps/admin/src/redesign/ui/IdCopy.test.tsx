@@ -52,6 +52,39 @@ describe("redesign IdCopy", () => {
     expect(button.className).toContain("-my-1");
   });
 
+  it("given a phone below 768px > then both copy buttons are 44px touch targets, and from 768px they keep the 24px and 28px look", () => {
+    for (const [size, desktop] of [
+      ["id", "h-6 w-6"],
+      ["id-body", "h-7 w-7"],
+    ] as const) {
+      const { unmount } = render(
+        <IdCopy id="AGD-90031275" copyLabel="Copy order ID" size={size} />,
+      );
+      const classes = screen
+        .getByRole("button", { name: "Copy order ID" })
+        .className.split(/\s+/);
+      // The 44px comes from the phone variant only (#5707): nothing is added
+      // without `max-md:`, so the desktop box is the one it always was.
+      expect(classes).toEqual(
+        expect.arrayContaining([
+          "max-md:min-h-11",
+          "max-md:min-w-11",
+          ...desktop.split(" "),
+        ]),
+      );
+      expect(classes).not.toContain("min-h-11");
+      expect(classes).not.toContain("min-w-11");
+      unmount();
+    }
+  });
+
+  it("given the table size on a phone > then the button's pull-up margin is off, so the 44px box does not sit on the next line", () => {
+    render(<IdCopy id="AGD-90031275" copyLabel="Copy order ID" />);
+    expect(
+      screen.getByRole("button", { name: "Copy order ID" }).className,
+    ).toContain("max-md:my-0");
+  });
+
   it("given the body size > then 14px mono that wraps, and a 28px button", () => {
     render(
       <IdCopy id="AGD-90031275" copyLabel="Copy order ID" size="id-body" />,
@@ -132,6 +165,34 @@ describe("redesign IdCopy", () => {
     });
     expect(writeText).toHaveBeenCalledWith("1980.00");
     expect(screen.getByRole("status").textContent).toBe("Copied");
+  });
+
+  it("given withText on a phone below 768px > then the boxed Copy is a 44px touch target, and from 768px it keeps the 32px box (#5789 review r1, L1)", () => {
+    render(<CopyButton value="1980.00" label="Copy amount to send" withText />);
+    const classes = screen
+      .getByRole("button", { name: "Copy amount to send" })
+      .className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["h-8", "max-md:min-h-11"]));
+    // The word makes it wider than 44px already; nothing unprefixed changes
+    // the desktop box.
+    expect(classes).not.toContain("min-h-11");
+  });
+
+  it("given the 36px size (the error kit's Ref row) on a phone below 768px > then it is a 44px touch target, and from 768px it keeps the 36px box", () => {
+    render(<CopyButton value="req-1" label="Copy reference" size={36} />);
+    const classes = screen
+      .getByRole("button", { name: "Copy reference" })
+      .className.split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "h-9",
+        "w-9",
+        "max-md:min-h-11",
+        "max-md:min-w-11",
+      ]),
+    );
+    expect(classes).not.toContain("min-h-11");
+    expect(classes).not.toContain("min-w-11");
   });
 
   it("given no clipboard API > then says Not copied", async () => {

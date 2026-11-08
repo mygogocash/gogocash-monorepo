@@ -133,7 +133,7 @@ describe("an unknown address (app/not-found.tsx): the design-mix switch", () => 
   );
 
   it.each(PIECE_OFF)(
-    "given NEXT_PUBLIC_ADMIN_DESIGN_MIX=%j, the piece off > then the template page, unchanged",
+    "given NEXT_PUBLIC_ADMIN_DESIGN_MIX=%j, the piece off > then the classic page, signed GoGoCash",
     (mix) => {
       vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
       const page = NotFound();
@@ -149,7 +149,9 @@ describe("an unknown address (app/not-found.tsx): the design-mix switch", () => 
       expect(
         screen.getByRole("link", { name: "Back to Home Page" }),
       ).toHaveAttribute("href", "/dashboard");
-      expect(screen.getByText(/TailAdmin/)).toBeInTheDocument();
+      // The template's sign-off is gone (#5705 review round 1, L7).
+      expect(screen.queryByText(/TailAdmin/)).toBeNull();
+      expect(screen.getByText(/© \d{4} GoGoCash$/)).toBeInTheDocument();
       expectOneMainHoldingThePage();
     },
   );
@@ -166,7 +168,7 @@ describe("/error-404: the design-mix switch", () => {
   );
 
   it.each(PIECE_OFF)(
-    "given NEXT_PUBLIC_ADMIN_DESIGN_MIX=%j, the piece off > then the template page, unchanged",
+    "given NEXT_PUBLIC_ADMIN_DESIGN_MIX=%j, the piece off > then the classic page, signed GoGoCash",
     async (mix) => {
       vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
       const page = await Error404(props);
@@ -182,7 +184,9 @@ describe("/error-404: the design-mix switch", () => {
       expect(
         screen.getByRole("link", { name: "Back to Home Page" }),
       ).toHaveAttribute("href", "/");
-      expect(screen.getByText(/TailAdmin/)).toBeInTheDocument();
+      // The template's sign-off is gone (#5705 review round 1, L7).
+      expect(screen.queryByText(/TailAdmin/)).toBeNull();
+      expect(screen.getByText(/© \d{4} GoGoCash$/)).toBeInTheDocument();
       expectOneMainHoldingThePage();
     },
   );

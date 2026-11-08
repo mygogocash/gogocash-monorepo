@@ -1,23 +1,29 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import type { Permission } from "@/lib/rbac";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 import type { ResponseWithdraws } from "@/types/api";
 
 const h = vi.hoisted(() => ({
-  search: "",
-  push: vi.fn(),
-  replace: vi.fn(),
   getWithdraws: vi.fn(),
   getWithdrawSummary: vi.fn(),
   markWithdrawPaid: vi.fn(),
@@ -29,10 +35,12 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: h.push, replace: h.replace }),
-  useSearchParams: () => new URLSearchParams(h.search),
-}));
+// The page keeps its view in the address (#5707 S13): history writes and
+// Back re-render it, as Next's router does in the app.
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 vi.mock("@/lib/api", () => ({
   apiClient: {
     getWithdraws: h.getWithdraws,
@@ -60,9 +68,12 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+import { makeQueryClient } from "@/lib/query/queryClient";
+
 import { formatDateTimeLine } from "../format";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import WithdrawPage from "./WithdrawPage";
 import {
   approvedBank,
@@ -84,18 +95,20 @@ function page(
 }
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+  const client = makeQueryClient();
+  client.setDefaultOptions({
+    queries: { ...client.getDefaultOptions().queries, retryDelay: 0 },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <WithdrawPage />
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 beforeEach(() => {
-  h.search = "";
+  startAt("/withdraw");
   h.perms.apiRole = "approver";
   h.perms.role = "admin";
   h.perms.countrySet = "all";
@@ -115,7 +128,8 @@ describe("WithdrawPage: overview", () => {
     h.getWithdraws.mockReturnValue(new Promise(() => {}));
     h.getWithdrawSummary.mockReturnValue(new Promise(() => {}));
     renderPage();
-    expect(screen.getByRole("heading", { name: "Withdrawal requests" }));
+    expect(screen.getByRole("heading", { name: "Withdraw requests" }));
+    expect(document.title).toBe("Withdraw requests | GoGoCash Admin");
     expect(screen.getByRole("status").textContent).toBe("Loading requests…");
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
   });
@@ -238,40 +252,42 @@ describe("WithdrawPage: overview", () => {
     });
   });
 
-  it("a frame opens its view: Pending, and PromptPay on the Transferred page", async () => {
+  it("a frame opens its view as a new history entry: Pending, then, Back on the overview, PromptPay on the Transferred page", async () => {
     renderPage();
+    const before = window.history.length;
     fireEvent.click(
       await screen.findByRole("button", { name: /^Pending: 3 requests/ }),
     );
-    expect(h.push).toHaveBeenCalledWith("/withdraw?view=pending&tab=review", {
-      scroll: false,
-    });
-    fireEvent.click(screen.getByRole("button", { name: /^PromptPay: 8/ }));
-    expect(h.push).toHaveBeenCalledWith(
-      "/withdraw?view=transferred&tab=promptpay",
-      { scroll: false },
+    expect(address()).toBe("/withdraw?view=pending&tab=review");
+    expect(window.history.length).toBe(before + 1);
+    expect(await screen.findByRole("heading", { level: 1, name: "Pending" }));
+    act(() => window.history.back());
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^PromptPay: 8/ }),
     );
+    expect(address()).toBe("/withdraw?view=transferred&tab=promptpay");
   });
 
-  it("the filter row writes the URL, so the view is linkable", async () => {
+  it("the filter row rewrites the address in place, so the view is linkable and Back skips each pick", async () => {
     renderPage();
     await screen.findByRole("table", { name: "All requests" });
+    const before = window.history.length;
     fireEvent.change(screen.getByLabelText("Status"), {
       target: { value: "returned" },
     });
-    expect(h.replace).toHaveBeenCalledWith("/withdraw?status=returned", {
-      scroll: false,
-    });
+    expect(address()).toBe("/withdraw?status=returned");
     fireEvent.change(screen.getByLabelText("Payout method"), {
       target: { value: "promptpay" },
     });
-    expect(h.replace).toHaveBeenCalledWith("/withdraw?method=promptpay", {
-      scroll: false,
-    });
+    expect(address()).toBe("/withdraw?status=returned&method=promptpay");
+    expect(window.history.length).toBe(before);
+    expect(h.getWithdraws).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "returned", method: "promptpay" }),
+    );
   });
 
   it("filters from the URL reach the list and the frames", async () => {
-    h.search = "status=pending&method=crypto&market=TH";
+    startAt("/withdraw?status=pending&method=crypto&market=TH");
     renderPage();
     await screen.findByRole("table", { name: "All requests" });
     expect(h.getWithdraws).toHaveBeenCalledWith(
@@ -346,9 +362,11 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     renderPage();
     const title = screen.getByRole("heading", {
       level: 1,
-      name: "Withdrawal requests",
+      name: "Withdraw requests",
     });
-    const row = title.parentElement;
+    // The title and its chip share a box beside the tile (#5707: below
+    // 768px a long title wraps there instead of under the tile).
+    const row = title.parentElement?.parentElement;
     const tile = row?.firstElementChild;
     expect(classesOf(tile)).toEqual(
       expect.arrayContaining([
@@ -363,7 +381,8 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     const subtitle = screen.getByText(
       "Status and method narrow the list; search matches text in the rows below.",
     );
-    expect(classesOf(subtitle)).toContain("ml-14");
+    // Indented past the tile from 768px; at the page edge below it (#5707).
+    expect(classesOf(subtitle)).toContain("md:ml-14");
   });
 
   it("Pending frame > the THB line under the number, then the oldest wait in warning with a clock", async () => {
@@ -520,7 +539,7 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
 
 describe("WithdrawPage: sub-pages", () => {
   it("Pending › To review lists pending oldest first, with both tab counts", async () => {
-    h.search = "view=pending&tab=review";
+    startAt("/withdraw?view=pending&tab=review");
     h.getWithdraws.mockImplementation(async (query) =>
       query.status === "awaiting_payout_details"
         ? page([awaitingBank], 1)
@@ -551,13 +570,15 @@ describe("WithdrawPage: sub-pages", () => {
     expect(screen.getByText("To transfer:")).toBeTruthy();
     expect(screen.getByText("≈ 7,095.00 THB").tagName).toBe("STRONG");
     expect(
-      screen.getByRole("link", { name: "All withdrawal requests" }),
+      screen.getByRole("link", { name: "Back to Withdraw requests" }),
     ).toHaveAttribute("href", "/withdraw");
     expect(screen.queryByLabelText("Status")).toBeNull();
+    // #5705 review round 1, L1: the tab says which money page this is.
+    expect(document.title).toBe("Pending · Withdraw requests | GoGoCash Admin");
   });
 
   it("Transferred › Crypto excludes the unsettled states and filters crypto", async () => {
-    h.search = "view=transferred&tab=crypto";
+    startAt("/withdraw?view=transferred&tab=crypto");
     renderPage();
     expect(await screen.findByRole("table", { name: "Crypto" }));
     expect(h.getWithdraws).toHaveBeenCalledWith(
@@ -579,6 +600,9 @@ describe("WithdrawPage: sub-pages", () => {
       expect.arrayContaining(["h-11", "w-11", "bg-ggc-accent-soft"]),
     );
     expect(screen.queryByLabelText("Payout method")).toBeNull();
+    expect(document.title).toBe(
+      "Transferred · Withdraw requests | GoGoCash Admin",
+    );
   });
 });
 
@@ -641,6 +665,526 @@ describe("WithdrawPage: the side panel", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByTestId("detail-panel-dock")).toBeNull();
+    expect(address()).toBe("/withdraw");
+  });
+});
+
+describe("WithdrawPage: the view lives in the address (#5707 S13)", () => {
+  const VIEW_KEYS = [
+    "view",
+    "tab",
+    "status",
+    "method",
+    "market",
+    "page",
+    "open",
+  ];
+  const typingPause = () =>
+    act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+  const reviewSomchai = () =>
+    screen.findByRole("button", { name: "Review request from somchai.p" });
+
+  it("a deep link reproduces the view: the sub-page, its filter, the page and the open request", async () => {
+    startAt(
+      "/withdraw?view=pending&tab=review&method=bank&page=2&open=w-pending",
+    );
+    h.getWithdraws.mockImplementation(async (query) =>
+      query.status === "awaiting_payout_details"
+        ? page([awaitingBank], 1)
+        : page([pendingBank], 13),
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Review withdrawal" }),
+    ).toBeTruthy();
+    expect(h.getWithdraws).toHaveBeenCalledWith({
+      status: "pending",
+      method: "bank",
+      market: undefined,
+      sort: "oldest",
+      search: undefined,
+      page: 2,
+      limit: 10,
+    });
+    expect(screen.getByText("Page 2 of 2")).toBeTruthy();
+    expect(screen.getByLabelText("Payout method")).toHaveValue("bank");
+    const row = screen
+      .getAllByRole("row")
+      .find((r) => r.textContent?.includes("somchai.p"));
+    expect(row?.getAttribute("aria-current")).toBe("true");
+    expect(address()).toBe(
+      "/withdraw?view=pending&tab=review&method=bank&page=2&open=w-pending",
+    );
+  });
+
+  it("the pager rewrites the address in place: Next writes page 2 and asks for it, Previous drops it", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    const before = window.history.length;
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(address()).toBe("/withdraw?page=2");
+    expect(h.getWithdraws).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2 }),
+    );
+    expect(screen.getByText("Page 2 of 4")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(address()).toBe("/withdraw");
+    // Page 1 is still in the cache, so it shows again without a new request.
+    expect(screen.getByText("Page 1 of 4")).toBeTruthy();
+    expect(window.history.length).toBe(before);
+  });
+
+  it("a filter drops the page and the open request, so the new list starts at page 1", async () => {
+    startAt("/withdraw?page=3&open=w-pending");
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Review withdrawal" }),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Status"), {
+      target: { value: "returned" },
+    });
+    expect(address()).toBe("/withdraw?status=returned");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.getWithdraws).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "returned", page: 1 }),
+    );
+  });
+
+  it("a new search starts at page 1, and its words never reach the address", async () => {
+    startAt("/withdraw?status=pending&page=3");
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    expect(h.getWithdraws).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 3 }),
+    );
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "Somchai 0812345678" },
+    });
+    await typingPause();
+    expect(address()).toBe("/withdraw?status=pending");
+    expect(h.getWithdraws).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: "Somchai 0812345678", page: 1 }),
+    );
+  });
+
+  it("a search box change that leaves the same words keeps the page", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "somchai" },
+    });
+    await typingPause();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(address()).toBe("/withdraw?page=2");
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "somchai " },
+    });
+    await typingPause();
+    expect(address()).toBe("/withdraw?page=2");
+  });
+
+  it("Forward to a request on a page still loading waits for that page, and does not drop it on the page before", async () => {
+    let answer: (value: ResponseWithdraws) => void = () => {};
+    h.getWithdraws.mockImplementation((query) =>
+      query.page === 2
+        ? new Promise<ResponseWithdraws>((resolve) => {
+            answer = resolve;
+          })
+        : Promise.resolve(page([pendingBank, awaitingBank, approvedBank], 38)),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    act(() =>
+      window.history.pushState(null, "", "/withdraw?page=2&open=w-crypto"),
+    );
+    await act(async () => {});
+    expect(address()).toBe("/withdraw?page=2&open=w-crypto");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => answer(page([manualCrypto], 38)));
+    expect(
+      await screen.findByRole("dialog", { name: "Review withdrawal" }),
+    ).toBeTruthy();
+    expect(address()).toBe("/withdraw?page=2&open=w-crypto");
+  });
+
+  it("Review opens the request as a new history entry; Back closes it and returns focus, and Back again steps to the earlier view", async () => {
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Pending: 3 requests/ }),
+    );
+    const review = await reviewSomchai();
+    const before = window.history.length;
+    review.focus();
+    fireEvent.click(review);
+    expect(address()).toBe("/withdraw?view=pending&tab=review&open=w-pending");
+    expect(window.history.length).toBe(before + 1);
+    expect(screen.getByRole("dialog", { name: "Review withdrawal" }));
+
+    act(() => window.history.back());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(address()).toBe("/withdraw?view=pending&tab=review");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Review request from somchai.p",
+    );
+
+    act(() => window.history.back());
+    expect(address()).toBe("/withdraw");
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Withdraw requests",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("Close steps Back, so the next Back goes to the earlier view, not to the same list again", async () => {
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Pending: 3 requests/ }),
+    );
+    fireEvent.click(await reviewSomchai());
+    fireEvent.click(screen.getByRole("button", { name: "Close withdrawal" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(address()).toBe("/withdraw?view=pending&tab=review");
+    act(() => window.history.back());
+    expect(address()).toBe("/withdraw");
+  });
+
+  it("a deep-linked request: Close keeps the admin on the page, drops it from the address in place, and focuses its row's Review", async () => {
+    startAt("/withdraw?open=w-pending");
+    renderPage();
+    const panel = await screen.findByRole("dialog", {
+      name: "Review withdrawal",
+    });
+    const before = window.history.length;
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Close withdrawal" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(address()).toBe("/withdraw");
+    expect(window.history.length).toBe(before);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Review request from somchai.p",
+    );
+  });
+
+  it("a stale request (not in the list the server sent) opens nothing, leaves the address, and is never asked for", async () => {
+    const stale = "66f1c2a9e4b07d3a1c5e8f99";
+    startAt(`/withdraw?status=pending&open=${stale}`);
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    await vi.waitFor(() => expect(address()).toBe("/withdraw?status=pending"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    for (const [query] of h.getWithdraws.mock.calls) {
+      expect(JSON.stringify(query)).not.toContain(stale);
+    }
+    expect(JSON.stringify(h.getWithdrawSummary.mock.calls)).not.toContain(
+      stale,
+    );
+    expect(h.patch).not.toHaveBeenCalled();
+    expect(h.markWithdrawPaid).not.toHaveBeenCalled();
+  });
+
+  it("bad values in the address fall back to the defaults with no crash: page 1, nothing open", async () => {
+    startAt(
+      `/withdraw?page=abc&open=${encodeURIComponent("somchai@example.com")}`,
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(address()).toBe("/withdraw");
+    expect(h.getWithdraws).toHaveBeenCalled();
+    for (const [query] of h.getWithdraws.mock.calls) {
+      expect(query.page).toBe(1);
+    }
+  });
+
+  it("a page past the end of the list falls back to page 1", async () => {
+    startAt("/withdraw?page=9");
+    h.getWithdraws.mockImplementation(async (query) =>
+      query.page === 9 ? page([], 38) : page([pendingBank], 38),
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "All requests" }),
+    ).toBeTruthy();
+    expect(address()).toBe("/withdraw");
+    expect(h.getWithdraws).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 9 }),
+    );
+    expect(h.getWithdraws).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1 }),
+    );
+  });
+
+  it("changing the page closes the open request, so an address only names a request on its own page", async () => {
+    renderPage();
+    fireEvent.click(await reviewSomchai());
+    expect(screen.getByRole("dialog", { name: "Review withdrawal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(address()).toBe("/withdraw?page=2");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a request that leaves the list on a re-read stays open while the admin reads it", async () => {
+    const { client } = renderPage();
+    fireEvent.click(await reviewSomchai());
+    h.getWithdraws.mockResolvedValue(page([awaitingBank, approvedBank], 37));
+    await act(() => client.refetchQueries());
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("row")
+          .some((r) => r.textContent?.includes("somchai.p")),
+      ).toBe(false),
+    );
+    await act(async () => {});
+    expect(
+      screen.getByRole("dialog", { name: "Review withdrawal" }),
+    ).toBeTruthy();
+    expect(address()).toBe("/withdraw?open=w-pending");
+  });
+
+  it("an admin with no market in scope: an open request in the address asks nothing and opens nothing", () => {
+    h.perms.countrySet = [];
+    startAt("/withdraw?open=w-pending&page=2");
+    renderPage();
+    expect(h.getWithdraws).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Forward after a decision opens nothing: a decided request is never drawn from the row picked before it", async () => {
+    startAt("/withdraw?view=pending&tab=review");
+    let decided = false;
+    h.getWithdraws.mockImplementation(async (query) => {
+      if (query.status === "awaiting_payout_details") return page([], 0);
+      return decided ? page([], 0) : page([pendingBank], 1);
+    });
+    h.patch.mockImplementation(async () => {
+      decided = true;
+      return { data: {} };
+    });
+    renderPage();
+    fireEvent.click(await reviewSomchai());
+    fireEvent.click(screen.getByRole("radio", { name: /^Reject/ }));
+    fireEvent.change(screen.getByLabelText("Reason for rejection"), {
+      target: { value: "Wrong account" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reject withdrawal" }));
+    expect(
+      await screen.findByText("Rejected the request from somchai.p."),
+    ).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
+    expect(address()).toBe("/withdraw?view=pending&tab=review");
+
+    act(() => window.history.forward());
+    await act(async () => {});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+    await vi.waitFor(() =>
+      expect(address()).toBe("/withdraw?view=pending&tab=review"),
+    );
+    expect(h.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it("after the API accepts, the panel closes at once, before the browser answers Back, so a second click cannot send again", async () => {
+    // A browser answers Back a task later, with popstate.
+    const realBack = window.history.back.bind(window.history);
+    const pending: ReturnType<typeof setTimeout>[] = [];
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {
+      pending.push(setTimeout(realBack, 80));
+    });
+    onTestFinished(() => {
+      pending.forEach(clearTimeout);
+      back.mockRestore();
+    });
+    h.patch.mockResolvedValue({ data: {} });
+    renderPage();
+    fireEvent.click(await reviewSomchai());
+    fireEvent.click(screen.getByRole("radio", { name: /^Reject/ }));
+    fireEvent.change(screen.getByLabelText("Reason for rejection"), {
+      target: { value: "Wrong account" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reject withdrawal" }));
+    expect(
+      await screen.findByText("Rejected the request from somchai.p."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Reject withdrawal" }),
+    ).toBeNull();
+    expect(address()).toBe("/withdraw?open=w-pending");
+    expect(document.activeElement).not.toBe(document.body);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+    expect(address()).toBe("/withdraw");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it("a new search closes the open request and drops it from the address with the page", async () => {
+    startAt("/withdraw?page=2");
+    renderPage();
+    fireEvent.click(await reviewSomchai());
+    expect(address()).toBe("/withdraw?page=2&open=w-pending");
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "zzz" },
+    });
+    await typingPause();
+    expect(address()).toBe("/withdraw");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.getWithdraws).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: "zzz", page: 1 }),
+    );
+  });
+
+  it("a stale page that names a request drops both, so the request is not opened on page 1", async () => {
+    startAt("/withdraw?page=9&open=w-pending");
+    h.getWithdraws.mockImplementation(async (query) =>
+      query.page === 9 ? page([], 38) : page([pendingBank], 38),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    await act(async () => {});
+    expect(address()).toBe("/withdraw");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closing a request whose row has left the list moves focus to the list's title", async () => {
+    const { client } = renderPage();
+    fireEvent.click(await reviewSomchai());
+    h.getWithdraws.mockResolvedValue(page([awaitingBank, approvedBank], 37));
+    await act(() => client.refetchQueries());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Review request from somchai.p" }),
+      ).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Close withdrawal" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const title = screen.getByRole("heading", {
+      level: 2,
+      name: "All requests",
+    });
+    expect(title.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(title);
+  });
+
+  it("a filter picked while a deep-linked request is open keeps focus on the filter", async () => {
+    startAt("/withdraw?open=w-pending");
+    renderPage();
+    await screen.findByRole("dialog", { name: "Review withdrawal" });
+    const status = screen.getByLabelText("Status");
+    status.focus();
+    fireEvent.change(status, { target: { value: "returned" } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(status);
+  });
+
+  describe("in the app the address lands a task after the click that wrote it", () => {
+    const landed = () =>
+      act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    it("a request picked before its address lands still stays open when a re-read drops it", async () => {
+      const { client } = renderPage();
+      const review = await reviewSomchai();
+      lagAddress();
+      fireEvent.click(review);
+      await landed();
+      expect(address()).toBe("/withdraw?open=w-pending");
+      expect(screen.getByRole("dialog", { name: "Review withdrawal" }));
+      h.getWithdraws.mockResolvedValue(page([awaitingBank, approvedBank], 37));
+      await act(() => client.refetchQueries());
+      await landed();
+      expect(
+        screen.getByRole("dialog", { name: "Review withdrawal" }),
+      ).toBeTruthy();
+      expect(address()).toBe("/withdraw?open=w-pending");
+    });
+
+    it("Review on another request, while the open one has left the list, opens the new one and keeps it in the address", async () => {
+      const { client } = renderPage();
+      fireEvent.click(await reviewSomchai());
+      h.getWithdraws.mockResolvedValue(page([awaitingBank, approvedBank], 37));
+      await act(() => client.refetchQueries());
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", {
+            name: "Review request from somchai.p",
+          }),
+        ).toBeNull(),
+      );
+      lagAddress();
+      const other = screen
+        .getAllByRole("button", { name: /^(Review|View) request from / })
+        .find((button) => button.dataset.withdrawOpen === awaitingBank._id);
+      expect(other).toBeTruthy();
+      fireEvent.click(other!);
+      await landed();
+      await landed();
+      expect(address()).toBe(`/withdraw?open=${awaitingBank._id}`);
+      const row = screen
+        .getAllByRole("row")
+        .find((r) => r.getAttribute("aria-current") === "true");
+      expect(row?.textContent).not.toContain("somchai.p");
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    });
+
+    it("a decision on a deep-linked request closes the panel at once, before its address lands", async () => {
+      startAt("/withdraw?open=w-pending");
+      h.patch.mockResolvedValue({ data: {} });
+      renderPage();
+      await screen.findByRole("dialog", { name: "Review withdrawal" });
+      lagAddress();
+      fireEvent.click(screen.getByRole("radio", { name: /^Reject/ }));
+      fireEvent.change(screen.getByLabelText("Reason for rejection"), {
+        target: { value: "Wrong account" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reject withdrawal" }),
+      );
+      const done = "Rejected the request from somchai.p.";
+      // Microtasks only: the address lands on a timer, after this.
+      for (let i = 0; i < 10 && !screen.queryByText(done); i += 1) {
+        await act(async () => {});
+      }
+      expect(screen.getByText(done)).toBeTruthy();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Reject withdrawal" }),
+      ).toBeNull();
+      await landed();
+      expect(address()).toBe("/withdraw");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(h.patch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("nothing personal reaches the address: only the view's keys, and the request as its id", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    fireEvent.change(screen.getByLabelText("Status"), {
+      target: { value: "pending" },
+    });
+    fireEvent.change(screen.getByLabelText("Market"), {
+      target: { value: "TH" },
+    });
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "Somchai somchai@example.com 0812345678" },
+    });
+    await typingPause();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(await reviewSomchai());
+    const params = new URLSearchParams(window.location.search);
+    expect([...params.keys()].every((key) => VIEW_KEYS.includes(key))).toBe(
+      true,
+    );
+    expect(params.get("open")).toBe("w-pending");
+    expect(address()).toBe(
+      "/withdraw?status=pending&market=TH&page=2&open=w-pending",
+    );
+    expect(decodeURIComponent(window.location.href)).not.toMatch(
+      /somchai|0812345678|@/i,
+    );
   });
 });
 

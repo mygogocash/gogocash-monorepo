@@ -1,0 +1,5 @@
+# Never scroll a box from a press's focus: gate a reveal on focus with `:focus-visible`
+
+- Lesson: A handler that scrolls a strip or list when an item takes focus (to bring it clear of a fade or into view) must run only for keyboard focus: `if (item.matches(":focus-visible"))`, in a `try` that says no where the selector is unknown. Bring a pressed item into view after the click instead, from the value it set. Pin it with a browser press, by touch and by mouse, on an item that shows only in a fade with room to scroll past it; a `fireEvent.focus` unit test cannot see the bug.
+- Why: Chromium focuses a pressed button on mousedown, and a tap does the same through its mouse events. The round 1 reveal on focus then scrolled the range toggle's track before mouseup, so mouseup landed on the next option or the padding, the click went to the radiogroup, and the first tap on a partly hidden option did nothing (Product access at 360, Executive at 320). A swipe or a narrow screen opened the whole 20px fade as a dead zone.
+- Source: #5707 (PR #5808 review round 2, M1)

@@ -1,0 +1,5 @@
+# Search the founder decisions before changing a kit control's layout: the RangeToggle wraps and never scrolls sideways (R164)
+
+- Lesson: Before a card changes how a shared kit control lays out (wrap, scroll, stack, hide), search `.claude/skills/gogocash-founder-decisions/references/precedents.md` and the control's own doc comment for the control's name; a slice brief or audit item never overrides a recorded decision. The kit RangeToggle wraps to a second row on a narrow screen and never scrolls sideways at any width (R164: WCAG 2.2 Reflow 1.4.10; a sideways scroll is clipped at 320px). A phone strip is fine for a row of stat frames (Withdraw's methods), never for the period toggle.
+- Why: PR #5808 made the toggle a one-row sideways strip below 768px for ux-audit item 23. Three review rounds of fixes (a least-width box, inner focus rings, fades, a reveal that ate the first tap) went into code that reversed R164 without a new decision, and round 3 removed it all.
+- Source: #5707 (PR #5808 round 3; R164, #4274, #4350)

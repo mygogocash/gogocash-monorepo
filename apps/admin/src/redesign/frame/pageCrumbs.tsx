@@ -35,6 +35,16 @@ export function useFramePagePlace(path: string | null): void {
   }, [publish, path]);
 }
 
+/**
+ * `useFramePageCrumbs` for a page that learns its crumbs after an early
+ * return (a loading or error block), where a hook cannot go: render this in
+ * the loaded page's markup.
+ */
+export function FramePageCrumbs({ crumbs }: { crumbs: readonly string[] }) {
+  useFramePageCrumbs(crumbs);
+  return null;
+}
+
 export function useFramePageCrumbs(crumbs: readonly string[]): void {
   const publish = useContext(PageCrumbsContext);
   const key = crumbs.join(JOIN);

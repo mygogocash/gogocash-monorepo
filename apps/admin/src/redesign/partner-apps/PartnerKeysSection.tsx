@@ -16,6 +16,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import KeyShownOnce from "../ui/KeyShownOnce";
+import { KitPresence } from "../ui/MotionRoot";
 import StateBlock from "../ui/StateBlock";
 import {
   activeCredentialsForEnv,
@@ -158,15 +159,18 @@ export default function PartnerKeysSection({
   return (
     <section aria-label="Keys" className="flex flex-col gap-3">
       {body}
-      {issued ? (
-        <KeyShownOnce
-          key={issued.credential_id}
-          title={newKeyTitle(displayName, issued.env)}
-          description={newKeyDescription(issued.env, issued.created_at)}
-          secret={issued.plaintext_secret}
-          onDone={() => setIssued(null)}
-        />
-      ) : null}
+      {/* Leaves with the kit's motion inside the frame (#5709 M2). */}
+      <KitPresence>
+        {issued ? (
+          <KeyShownOnce
+            key={issued.credential_id}
+            title={newKeyTitle(displayName, issued.env)}
+            description={newKeyDescription(issued.env, issued.created_at)}
+            secret={issued.plaintext_secret}
+            onDone={() => setIssued(null)}
+          />
+        ) : null}
+      </KitPresence>
       <ConfirmDialog
         open={revokeTarget != null}
         title={

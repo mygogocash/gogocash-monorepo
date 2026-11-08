@@ -29,10 +29,10 @@ describe("issue #311 missing conversions display labels", () => {
       /name:\s*"Missing conversions",\s*path:\s*"\/missing-orders"/,
     );
     expect(pageSource).toContain(
-      'title: "Missing Conversions | GoGoCash Admin"',
+      'title: "Missing conversions | GoGoCash Admin"',
     );
-    expect(pageSource).toContain('pageTitle="Missing Conversions"');
-    expect(pageSource).toContain('{ label: "Missing Conversions" }');
+    expect(pageSource).toContain('pageTitle="Missing conversions"');
+    expect(pageSource).toContain('{ label: "Missing conversions" }');
     expect(managementSource).toContain(
       'title="Could not load missing conversions"',
     );

@@ -1,0 +1,5 @@
+# Prove a table "fits at 1280" with production-shaped ids, and never `break-all` a cell to make room
+
+- Lesson: Before claiming a table fits at a width, measure it in a browser with the server's real shapes (a 24-hex Mongo `_id`, a wallet of `0x` and 40 hex characters, a long name), not the mock's `u3` and `0xABC125`: Playwright's `page.route` can rewrite only those fields of the mock answer. Win the width back by cutting the long no-wrap values (`min-w-0 max-w-[…] truncate` plus a `title`, with Copy still copying the whole value), and let an address break only where it reads well (a `<wbr>` in front of the `@`). Never use `break-all` or `overflow-wrap:anywhere` on a cell to make room.
+- Why: Auto table layout never shrinks a column below its min-content width. `break-all` drops that width to one character, so the browser squeezed Email to its header word while the no-wrap ID and Wallet lines held 430px: each address broke over 7 lines, rows grew from 85 to 145px, and the table still scrolled 162px at 1280 with Actions off screen. The mock's short ids hid all of it (#5809 review round 1, M1).
+- Source: #5809 (card #5707, review round 1 M1)

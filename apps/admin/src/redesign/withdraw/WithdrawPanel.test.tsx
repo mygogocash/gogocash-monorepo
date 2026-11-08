@@ -25,7 +25,10 @@ vi.mock("@/hooks/useObjectUrl", () => ({
   useObjectUrl: (file: File | null) => (file ? "blob:slip" : null),
 }));
 
+import { EMPTY_VALUE } from "../format";
+
 import WithdrawPanel from "./WithdrawPanel";
+import { PayToList } from "./WithdrawPanelParts";
 import {
   approvedBank,
   awaitingBank,
@@ -90,9 +93,9 @@ const classesOf = (el: Element | null | undefined) =>
   (el?.className ?? "").split(/\s+/);
 
 describe("WithdrawPanel: the frame as the panel board draws it (Panel.dc.html, 2B)", () => {
-  it("is the board's roomy 440px panel", () => {
+  it("is the board's roomy 440px panel from 768px (below it, the kit's full-screen sheet, #5707 S10)", () => {
     renderPanel(pendingBank);
-    expect(classesOf(screen.getByRole("dialog"))).toContain("w-[440px]");
+    expect(classesOf(screen.getByRole("dialog"))).toContain("md:w-[440px]");
   });
 
   it("the header holds the title, the dotted pill, the member and their two links; no Filed line", () => {
@@ -155,6 +158,39 @@ describe("WithdrawPanel: the frame as the panel board draws it (Panel.dc.html, 2
     expect(
       classesOf(within(list).getByText("Bank name").parentElement),
     ).toContain("grid-cols-[140px_minmax(0,1fr)_auto]");
+  });
+
+  it("Pay to: a row with no value to copy keeps a spacer as wide as the copy button, 28px from 768px and 44px below, so the values line up (#5789 review r1, L1)", () => {
+    render(
+      <PayToList
+        lines={[
+          {
+            label: "Bank name",
+            value: "Kasikorn Bank",
+            copyLabel: "Copy bank name",
+          },
+          {
+            label: "Account name (EN)",
+            value: EMPTY_VALUE,
+            copyLabel: "Copy account name (EN)",
+          },
+        ]}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Copy account name (EN)" }),
+    ).toBeNull();
+    const copy = screen.getByRole("button", { name: "Copy bank name" });
+    expect(classesOf(copy)).toEqual(
+      expect.arrayContaining(["h-7", "w-7", "max-md:min-w-11"]),
+    );
+    const empty = screen.getByText("Account name (EN)")
+      .parentElement as HTMLElement;
+    const spacer = empty.lastElementChild;
+    expect(spacer?.getAttribute("aria-hidden")).toBe("true");
+    expect(classesOf(spacer)).toEqual(
+      expect.arrayContaining(["w-7", "max-md:w-11"]),
+    );
   });
 
   it("the footer: Close beside the decision's own button", () => {

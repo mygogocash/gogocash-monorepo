@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useDocumentTitle } from "../frame/documentTitle";
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
 import { ButtonLink, IconButton } from "../ui/Button";
 import Button from "../ui/Button";
@@ -83,7 +84,9 @@ function Stat({ stat }: { stat: HeaderStat }) {
 
 /**
  * The board's card rows: a label column of the card's own width, the value,
- * and a 28px copy column when any row copies.
+ * and a copy column when any row copies. The copy column is as wide as the
+ * copy button, 28px from 768px and 44px below (#5707), and a row with no copy
+ * holds a spacer of the same width, so the values line up.
  */
 function Rows({
   rows,
@@ -93,7 +96,7 @@ function Rows({
   labelWidth: number;
 }) {
   const copyColumn = rows.some((row) => row.copy);
-  const columns = `${labelWidth}px minmax(0, 1fr)${copyColumn ? " 28px" : ""}`;
+  const columns = `${labelWidth}px minmax(0, 1fr)${copyColumn ? " auto" : ""}`;
   return (
     <dl className="m-0 flex min-h-0 flex-col gap-0.5">
       {rows.map((row, index) => {
@@ -140,7 +143,7 @@ function Rows({
                 size={28}
               />
             ) : copyColumn ? (
-              <span aria-hidden="true" />
+              <span aria-hidden="true" className="w-7 max-md:w-11" />
             ) : null}
           </div>
         );
@@ -543,9 +546,13 @@ export default function MemberHub({
   /** More actions › Merge with another account; null leaves the menu shut. */
   mergeHref?: string | null;
 }) {
+  useDocumentTitle(model.heading);
   return (
     <div className="flex flex-col gap-5">
-      <BackLink href={links.origin.href} label={links.origin.label} />
+      <BackLink
+        href={links.origin.href}
+        label={`Back to ${links.origin.label}`}
+      />
       <section
         aria-label="Member"
         className="border-ggc-line rounded-ggc-2xl flex flex-col gap-[18px] border px-6 py-5"

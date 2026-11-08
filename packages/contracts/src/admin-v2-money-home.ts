@@ -734,3 +734,226 @@ export interface AdminV2DashboardInsightsMoney {
    */
   awaitingPayoutDetailsByCurrency: AdminV2AwaitingPayoutDetailsMoney[] | null;
 }
+
+/* ---------- #5708 S18 slice 1: the dashboard numbers an admin agent reads ---------- */
+
+/**
+ * NEW (#5708, S18 slice 1; founder decision Q7 of 7 Nov 2026): the Platform
+ * dashboard's headline numbers in one small answer, for the read tool
+ * `get_dashboard_numbers` that the admin's in-page WebMCP agent and the
+ * remote Admin MCP share. No admin page reads it.
+ *
+ * - `viewer` and up; a custom role is refused (the route has no
+ *   `@RequirePermission`). Readable through the Admin MCP
+ *   (`@AdminMcpRead()`). Reads only: there is no write beside it.
+ * - Held to the admin's countries: a country admin or region lead reads
+ *   their own markets, head office every market. A `market` outside them,
+ *   or an admin whose countries resolve to none, is 403 with
+ *   `ADMIN_V2_OUT_OF_SCOPE_MESSAGE`, never an empty answer.
+ * - 60 calls a minute per client on the route, and 22 a minute per admin's
+ *   agents across tabs (`WebMcpBudgetGuard`); over either is 429.
+ * - Every read writes one admin access-log entry,
+ *   `ADMIN_V2_DASHBOARD_NUMBERS_READ_ACTION`, before the answer is sent: the
+ *   market asked for, and `via: webmcp` when the in-page agent read it. A
+ *   read whose entry cannot be written fails.
+ * - Without the API's country-scope or access-log service the route refuses
+ *   (403) rather than read every country unlogged.
+ *
+ * It is `GET /admin/dashboard/insights` for the same range and market
+ * (`include` never sent), cut down by `adminV2DashboardNumbers` to the
+ * blocks the admin's countries narrow: members, conversions and the
+ * withdrawal queue. MyCashback reach, clicks, catalogue health, rewards,
+ * quests and growth truth have no market and are left out, as are the
+ * alerts, Top brands, By partner and the day chart.
+ */
+export const ADMIN_V2_DASHBOARD_NUMBERS_PATH = "/admin/dashboard/numbers";
+/** The access-log action of one dashboard numbers read. */
+export const ADMIN_V2_DASHBOARD_NUMBERS_READ_ACTION =
+  "dashboard.numbers_viewed";
+export const ADMIN_V2_DASHBOARD_NUMBERS_RANGE_MESSAGE =
+  "range must be 7d, 30d, 90d or all";
+
+/**
+ * `GET /admin/dashboard/numbers` query. Another key is 400 ("property
+ * <name> should not exist").
+ * - `range`: exactly one of `ADMIN_V2_DASHBOARD_RANGE_PRESETS`; left out, the
+ *   API reads `ADMIN_V2_DASHBOARD_DEFAULT_RANGE`. Anything else (a custom
+ *   window, "7D", an unknown word, empty, sent twice) is 400 with
+ *   `ADMIN_V2_DASHBOARD_NUMBERS_RANGE_MESSAGE`: unlike insights, an agent is
+ *   never answered for a window it did not ask for.
+ * - `market`: as on insights. Two letters in any case (read upper case), or
+ *   empty for every market the admin may see; anything else is 400 with
+ *   `ADMIN_V2_DASHBOARD_MARKET_MESSAGE`. TH also counts the members,
+ *   conversions and withdrawals stored without a market.
+ */
+export interface AdminV2DashboardNumbersQuery {
+  range?: AdminV2DashboardRangePreset;
+  market?: string;
+}
+
+/**
+ * One currency's conversion money in a period, in that currency: the
+ * insights line (`AdminV2DashboardCurrencyMoney`) under the tool's names.
+ * `sale_amount` is its `gmv` (the order value) and `payout` the partner's
+ * commission: approved, pending, paid and yet to consume conversions only,
+ * each cut to 2 decimals before the sum. `conversions` counts every status.
+ */
+export interface AdminV2DashboardNumbersMoney {
+  currency: string;
+  conversions: number;
+  sale_amount: number;
+  payout: number;
+}
+
+/** The withdrawal queue now, THB requests only (the insights buckets). */
+export interface AdminV2DashboardNumbersWithdrawals {
+  /** Always "THB": the currency of `pending`, `approved` and `rejected`. */
+  currency: "THB";
+  /** Waiting for review: requests, their `amount_total` before the fee, and the oldest's time. */
+  pending: { count: number; total: number; oldest_at: string | null };
+  /** Approved, paid or completed: requests and their `amount_total`. */
+  approved: { count: number; total: number };
+  /** Rejected or returned: requests only; their money is back with the member. */
+  rejected: { count: number };
+  /** Pending requests older than 48 hours. */
+  pending_over_48h: number;
+  /**
+   * The requests waiting on member bank details, every currency, one line
+   * each (`AdminV2AwaitingPayoutDetailsMoney`); null when the API could not
+   * total them, never 0.
+   */
+  awaiting_bank_details: AdminV2AwaitingPayoutDetailsMoney[] | null;
+}
+
+/**
+ * The `GET /admin/dashboard/numbers` answer: one object, not paged. Money
+ * is in major units of its own currency, already cut (never rounded) to 2
+ * decimals; amounts in different currencies are never added together.
+ * Times are ISO 8601 in UTC; the window is cut on Bangkok days.
+ */
+export interface AdminV2DashboardNumbers {
+  /** The preset read. */
+  range: AdminV2DashboardRangePreset;
+  /**
+   * The window: from 00:00 Bangkok on its first day (the Unix epoch for
+   * `all`) up to the moment of the read.
+   */
+  period: { from: string; to: string };
+  /** The one market asked for, upper case, or null for every market the admin may see. */
+  market: string | null;
+  members: {
+    /** GoGoCash members in scope, all time. */
+    total: number;
+    /** Members who joined in the window. */
+    joined_in_period: number;
+    /** Members who joined in the period before; null for `all`. */
+    joined_in_prior_period: number | null;
+  };
+  conversions: {
+    /** Commercial conversions in the window, every status and currency. */
+    count: number;
+    /** The same for the period before; null for `all`. */
+    prior_count: number | null;
+    /** One line per currency, most conversions first, then by the code. */
+    by_currency: AdminV2DashboardNumbersMoney[];
+    /** The same for the period before; null for `all`. Pair lines by `currency`. */
+    prior_by_currency: AdminV2DashboardNumbersMoney[] | null;
+  };
+  /** The queue now, whatever `range` says. */
+  withdrawals: AdminV2DashboardNumbersWithdrawals;
+  /** When the API read these numbers. */
+  last_updated: string;
+}
+
+/**
+ * The blocks of an insights answer (`GET /admin/dashboard/insights`) that
+ * `adminV2DashboardNumbers` reads. The API's own answer and the admin mock's
+ * both satisfy it, so the two cut the same way.
+ */
+export interface AdminV2DashboardNumbersSource {
+  lastUpdated: string;
+  period: { from: string; to: string };
+  kpis: {
+    current: { gogocashUsers: number; conversionCount: number };
+    prior: { conversionCount: number } | null;
+    newUsersInPeriod: number;
+    priorNewUsersInPeriod?: number | null;
+  };
+  currencyBreakdown: readonly AdminV2DashboardCurrencyMoney[];
+  priorCurrencyBreakdown: readonly AdminV2DashboardCurrencyMoney[] | null;
+  withdrawByStatus: {
+    /** `oldestAt` is null, or left out, when nothing is pending. */
+    pending: { count: number; total: number; oldestAt?: string | null };
+    approved: { count: number; total: number };
+    rejected: { count: number };
+  };
+  withdrawMetrics: { pendingOver48hCount: number };
+  awaitingPayoutDetailsByCurrency?:
+    readonly AdminV2AwaitingPayoutDetailsMoney[] | null;
+}
+
+/** One insights currency line under the tool's names, and only its own fields. */
+function dashboardNumbersMoney(
+  line: AdminV2DashboardCurrencyMoney,
+): AdminV2DashboardNumbersMoney {
+  return {
+    currency: line.currency,
+    conversions: line.conversions,
+    sale_amount: line.gmv,
+    payout: line.payout,
+  };
+}
+
+/**
+ * NEW (#5708): the dashboard numbers of one insights answer, read for
+ * `range` and `market` (upper case, or null for every market the admin may
+ * see). Copies only the fields `AdminV2DashboardNumbers` names, so a block
+ * insights adds later, or GoGoCash's share on a period line, never reaches
+ * an agent. The figures are the answer's own: nothing is added, cut again
+ * or rounded. The API's route and the admin mock both answer with it.
+ */
+export function adminV2DashboardNumbers(
+  source: AdminV2DashboardNumbersSource,
+  range: AdminV2DashboardRangePreset,
+  market: string | null,
+): AdminV2DashboardNumbers {
+  const { kpis, withdrawByStatus } = source;
+  return {
+    range,
+    period: { from: source.period.from, to: source.period.to },
+    market,
+    members: {
+      total: kpis.current.gogocashUsers,
+      joined_in_period: kpis.newUsersInPeriod,
+      joined_in_prior_period: kpis.priorNewUsersInPeriod ?? null,
+    },
+    conversions: {
+      count: kpis.current.conversionCount,
+      prior_count: kpis.prior?.conversionCount ?? null,
+      by_currency: source.currencyBreakdown.map(dashboardNumbersMoney),
+      prior_by_currency:
+        source.priorCurrencyBreakdown?.map(dashboardNumbersMoney) ?? null,
+    },
+    withdrawals: {
+      currency: "THB",
+      pending: {
+        count: withdrawByStatus.pending.count,
+        total: withdrawByStatus.pending.total,
+        oldest_at: withdrawByStatus.pending.oldestAt ?? null,
+      },
+      approved: {
+        count: withdrawByStatus.approved.count,
+        total: withdrawByStatus.approved.total,
+      },
+      rejected: { count: withdrawByStatus.rejected.count },
+      pending_over_48h: source.withdrawMetrics.pendingOver48hCount,
+      awaiting_bank_details:
+        source.awaitingPayoutDetailsByCurrency?.map((line) => ({
+          currency: line.currency,
+          count: line.count,
+          total: line.total,
+        })) ?? null,
+    },
+    last_updated: source.lastUpdated,
+  };
+}

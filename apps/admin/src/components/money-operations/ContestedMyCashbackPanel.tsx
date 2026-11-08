@@ -23,7 +23,7 @@ function yesNo(value: boolean) {
 }
 
 /**
- * Admin → MyCashBack users → Contested (#2889). Funded MyCashback accounts
+ * Admin → MyCashback users → Contested (#2889). Funded MyCashback accounts
  * no member holds a link to, and for each, everyone who could claim it side by
  * side. The admin picks the owner; the server applies the adjudication rules
  * (it refuses when settled withdrawals name someone else) and logs the choice.
@@ -49,7 +49,7 @@ export default function ContestedMyCashbackPanel() {
   const loadError = accountsQuery.error
     ? getApiErrorMessage(
         accountsQuery.error,
-        "Couldn't load MyCashBack accounts.",
+        "Couldn't load MyCashback accounts.",
       )
     : null;
   const load = () => accountsQuery.refetch();
@@ -79,7 +79,7 @@ export default function ContestedMyCashbackPanel() {
   if (!allowed) {
     return (
       <p className="text-head-md-desc text-gray-600 dark:text-gray-400">
-        Deciding MyCashBack ownership needs HQ access and withdrawal approval
+        Deciding MyCashback ownership needs HQ access and withdrawal approval
         permission.
       </p>
     );
@@ -92,9 +92,9 @@ export default function ContestedMyCashbackPanel() {
     <div className="space-y-4">
       <div className="text-head-md-desc rounded-xl border border-gray-200 p-4 dark:border-gray-800">
         <p className="text-gray-800 dark:text-gray-300">
-          MyCashBack accounts with a balance that no member is linked to. Link
+          MyCashback accounts with a balance that no member is linked to. Link
           one only when you have verified who owns it, for example from the
-          MyCashBack registration email.
+          MyCashback registration email.
         </p>
         {accounts ? (
           <p className="mt-2 text-gray-600 dark:text-gray-400">
@@ -238,7 +238,7 @@ export default function ContestedMyCashbackPanel() {
                     <ConfirmMoneyOperation
                       previewToken={preview?.preview_token}
                       confirmLabel="Link account to this member"
-                      effect={`Links this MyCashBack account (THB ${summary.account.balance_thb}) to member ${summary.subject_user_id}. They can then withdraw it; the other claimants cannot.`}
+                      effect={`Links this MyCashback account (THB ${summary.account.balance_thb}) to member ${summary.subject_user_id}. They can then withdraw it; the other claimants cannot.`}
                       disabled={!summary.apply_enabled}
                       disabledReason="Recording ownership decisions is switched off on this server (MYCASHBACK_ADJUDICATION_ENABLED)."
                       onConfirm={(fields) =>

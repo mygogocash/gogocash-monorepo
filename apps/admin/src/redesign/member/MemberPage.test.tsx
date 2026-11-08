@@ -251,7 +251,9 @@ function cardOf(title: string): HTMLElement {
 describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
   it("header > the back arrow, Sample data on the mock API, Edit member and a More actions button that does nothing yet", () => {
     renderHub(ready, true);
-    const back = screen.getByRole("link", { name: "Withdraw requests" });
+    const back = screen.getByRole("link", {
+      name: "Back to GoGoCash users",
+    });
     expect(back.querySelector("path")?.getAttribute("d")).toBe(
       "M19 12H5M11 6l-6 6 6 6",
     );
@@ -303,16 +305,31 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
     );
   });
 
-  it("rows > each card's label column from the board, a copy button in its own 28px column", () => {
+  it("rows > each card's label column from the board, a copy button in its own column", () => {
     renderHub();
     const email = within(cardOf("Profile details"))
       .getByText("Email")
       .closest("div") as HTMLElement;
-    expect(email.style.gridTemplateColumns).toBe("110px minmax(0, 1fr) 28px");
+    expect(email.style.gridTemplateColumns).toBe("110px minmax(0, 1fr) auto");
     const earned = within(cardOf("Wallet and conversions"))
       .getByText("Cashback earned")
       .closest("div") as HTMLElement;
     expect(earned.style.gridTemplateColumns).toBe("150px minmax(0, 1fr)");
+  });
+
+  it("rows > the copy column is as wide as the copy button, 28px from 768px and 44px below, and a row with no copy keeps a spacer of the same width, so values line up (#5789 review r1, L1)", () => {
+    renderHub();
+    const card = cardOf("Profile details");
+    const copy = within(card).getByRole("button", { name: "Copy email" });
+    expect(classesOf(copy)).toEqual(
+      expect.arrayContaining(["h-7", "w-7", "max-md:min-w-11"]),
+    );
+    const linked = within(card).getByText("MyCashback").closest("div");
+    const spacer = linked?.lastElementChild;
+    expect(spacer?.getAttribute("aria-hidden")).toBe("true");
+    expect(classesOf(spacer)).toEqual(
+      expect.arrayContaining(["w-7", "max-md:w-11"]),
+    );
   });
 
   it("activity > a dated timeline with a dot per event and the line between them", () => {
@@ -441,6 +458,32 @@ function renderRoute({ merge }: { merge?: boolean } = {}) {
   );
   return publish;
 }
+
+describe("MemberRoute > the hub's back link names the list it returns to (#5705 review round 1, M1)", () => {
+  it.each([
+    // The panels (Credit score, Conversions, Customer inbox, Transactions,
+    // Subscriptions, Referral payouts), Membership and the search.
+    ["", false, "Back to GoGoCash users", "/users"],
+    ["", true, "Back to MyCashback users", "/users/mycashback"],
+    ["from=withdraw", false, "Back to Withdraw requests", "/withdraw"],
+    ["from=users", false, "Back to GoGoCash users", "/users"],
+    ["from=mycashback", true, "Back to MyCashback users", "/users/mycashback"],
+  ] as const)(
+    'given the query "%s" and MyCashback-only %j > then %s',
+    (search, myCashbackOnly, name, href) => {
+      h.record = { phase: "ready", source: { ...ready, myCashbackOnly } };
+      h.search = search;
+      renderRoute();
+      expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(
+        href,
+      );
+      expect(
+        screen.queryByRole("link", { name: "Back to Withdraw requests" }) !==
+          null,
+      ).toBe(search === "from=withdraw");
+    },
+  );
+});
 
 describe("MemberRoute > where a member lives (owner, 25 Oct 2026)", () => {
   it("given a member opened from Withdraw requests > then the menu and breadcrumb still place them under GoGoCash users", () => {

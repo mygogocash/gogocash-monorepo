@@ -2,11 +2,13 @@ import type {
   AdminEmailCatalogResponse,
   AdminEmailMemberListResponse,
   AdminOpsRoutingResponse,
+  AdminV2EmailPreview,
 } from '@gogocash/contracts';
 import {
   Controller,
   DefaultValuePipe,
   Get,
+  Param,
   ParseIntPipe,
   Query,
   Req,
@@ -15,6 +17,8 @@ import {
 import {
   ApiBearerAuth,
   ApiOperation,
+  ApiParam,
+  ApiQuery,
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
@@ -31,6 +35,7 @@ import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
+import { AdminEmailPreviewService } from './admin-email-preview.service';
 import { AdminEmailsService } from './admin-emails.service';
 
 @ApiTags('Admin emails')
@@ -45,6 +50,7 @@ export class AdminEmailsController {
     // Required, not @Optional: a missing scope must fail loudly, never fall
     // back to reading every market.
     private readonly adminScope: AdminScopeService,
+    private readonly previews: AdminEmailPreviewService,
   ) {}
 
   // #5041: pages through every deliverable member email, so GET /user's rate
@@ -99,5 +105,33 @@ export class AdminEmailsController {
   })
   opsRouting(): Promise<AdminOpsRoutingResponse> {
     return this.emails.opsRouting();
+  }
+
+  // #5723 (email slice 2.2): who may read the catalog may preview a message.
+  // It renders fixed sample values, never a member, so it has no market scope
+  // and writes no access-log row. Rendering costs CPU, so each admin gets 30
+  // a minute (the route's bucket covers every key), and one address 120.
+  @Get('templates/:key/preview')
+  @Roles('viewer')
+  @RequirePermission('notification:view')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({
+    windowMs: 60_000,
+    max: 30,
+    authenticatedPrincipal: { maxPerClient: 120 },
+  })
+  @ApiOperation({
+    summary:
+      'One catalog message rendered exactly as a send renders it, from fixed sample values (never member data): the HTML email or its plain-text part, in English, Thai or Vietnamese. Unknown key 404 EMAIL_TEMPLATE_NOT_FOUND; a language or format outside the lists 400 EMAIL_PREVIEW_LOCALE_INVALID or EMAIL_PREVIEW_FORMAT_INVALID.',
+  })
+  @ApiParam({ name: 'key', description: 'A catalog message key.' })
+  @ApiQuery({ name: 'locale', required: false, enum: ['en', 'th', 'vi'] })
+  @ApiQuery({ name: 'format', required: false, enum: ['html', 'text'] })
+  preview(
+    @Param('key') key: string,
+    @Query('locale') locale?: string,
+    @Query('format') format?: string,
+  ): Promise<AdminV2EmailPreview> {
+    return this.previews.preview(key, locale, format);
   }
 }
