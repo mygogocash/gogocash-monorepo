@@ -1,6 +1,9 @@
+"use client";
+
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { useDocumentTitle } from "./frame/documentTitle";
 import { FrameIcon, type FrameIconName } from "./frame/frameIcons";
 
 export type PageHeaderTab = {
@@ -28,6 +31,11 @@ const TILE_CLASSES: Record<PageHeaderTile, string> = {
 
 type Props = {
   title: string;
+  /**
+   * The record the page is about (a brand's name), added to the browser tab's
+   * title after the heading: `<title> · <record> | GoGoCash Admin`. Never drawn.
+   */
+  record?: string | null;
   icon: FrameIconName;
   /** The tile's colour family. */
   tile?: PageHeaderTile;
@@ -57,6 +65,7 @@ type Props = {
  */
 export default function PageHeader({
   title,
+  record,
   icon,
   tile = "accent",
   subtitle,
@@ -68,6 +77,7 @@ export default function PageHeader({
   tabs,
   tabsLabel,
 }: Props) {
+  useDocumentTitle(title, record);
   const chip = badge ?? (sample ? "Sample data" : undefined);
   const hasTabs = Boolean(tabs && tabs.length > 0);
 

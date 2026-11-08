@@ -16,7 +16,11 @@ import type {
 } from "@/types/adminModules";
 
 import { EMPTY_VALUE, formatDateTimeParts, formatMoney } from "../format";
-import type { StatusTone } from "../ui/statusTones";
+import {
+  ADMIN_ROLE_WORDS,
+  type AdminRoleKey,
+  type StatusTone,
+} from "../ui/statusTones";
 
 export type { ScoreRange };
 export { historyFromScorePoints, scoreHistoryQuery };
@@ -661,7 +665,11 @@ export type AuditLine = {
  */
 const auditBy = (entry: AuditEntry) => {
   const who = entry.adminLabel || entry.adminId || EMPTY_VALUE;
-  const role = capitalise((entry.adminRole ?? "").replace(/_/g, " ").trim());
+  const stored = (entry.adminRole ?? "").trim();
+  // Super Admin has one spelling on every pill (ADMIN_ROLE_WORDS).
+  const role =
+    ADMIN_ROLE_WORDS[stored.replace(/_/g, "") as AdminRoleKey] ??
+    capitalise(stored.replace(/_/g, " "));
   return role ? `${who} · ${role}` : who;
 };
 

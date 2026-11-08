@@ -10,7 +10,7 @@ import AuthLoading from "@/redesign/auth/AuthLoading";
 import SignInPage from "@/redesign/auth/SignInPage";
 
 export const metadata: Metadata = {
-  title: "Sign In | GoGoCash Admin",
+  title: "Sign in | GoGoCash Admin",
   description: "Sign in to the GoGoCash admin dashboard.",
 };
 

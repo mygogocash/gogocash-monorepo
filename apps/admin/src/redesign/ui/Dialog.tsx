@@ -9,9 +9,13 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { useIsPresent } from "motion/react";
+import * as m from "motion/react-m";
 import { createPortal } from "react-dom";
 
 import { IconButton } from "./Button";
+import { useKitMotion } from "./MotionRoot";
+import { surfaceMotionProps, type SurfaceKind } from "./motionTokens";
 import { escapeOwnedWithin } from "./ownsEscape";
 
 /** The widths the boards draw: 520 for a question or a short form, up to 760 for side-by-side content. */
@@ -44,7 +48,15 @@ export type DialogProps = {
   busy?: boolean;
   /** Escape and the close icon, never while busy. The page closes the dialog by unmounting it. */
   onClose: () => void;
-  /** Where focus goes on close when the opener has left the page or cannot take focus, or nothing had focus as the dialog opened. */
+  /**
+   * Where focus goes on close when the opener has left the page or cannot take
+   * focus, or nothing had focus as the dialog opened: a row's More button for
+   * a dialog opened from its menu, else the page's main panel through
+   * `focusablePage` (#5710, WCAG 2.4.3). The Dialog takes no focus of its own
+   * past this: a page that places focus itself once the dialog has closed
+   * (only while focus is on the body) runs its effects after the Dialog's
+   * close, so a fallback here would take that move from it (#5710 review M1).
+   */
   returnFocus?: () => HTMLElement | null;
   /**
    * Asked on close, before the opener: a part it names that is on the page and
@@ -239,12 +251,25 @@ function controlsIn(dialog: HTMLElement): HTMLElement[] {
  * While busy, focus rests on the dialog and Tab keeps it there. A focus move
  * behind it (Cmd/Ctrl+K to the search box, a script) comes back to the control
  * that had it (#5309). On close, focus goes to the part `closeFocus` names,
- * else back to the opener, or to `returnFocus` when the opener has gone. A
+ * else back to the opener, or to `returnFocus` when the opener has gone
+ * (#5710); past that the page places it. A
  * dialog drawn anew while open (a new key) keeps
  * the opener of the one it replaces. With a dialog open over another, only the
  * top one does these things. It is drawn at the body, so a transformed page
  * column cannot pull the scrim down. Mount it while it is open: everything
  * inside starts fresh on each opening.
+ *
+ * Motion (#5709 M2): inside the frame's MotionRoot, once motion has loaded,
+ * the scrim fades in and the dialog grows from 98% to 100% on the kit spring;
+ * a sheet rises on a phone and slides in from its start edge from 768px. With
+ * reduced motion, only the scrim fades. Focus moves in on the first frame,
+ * never after the motion. A page that draws the dialog in KitPresence (or an
+ * AnimatePresence), as ConfirmDialog, KeyShownOnce and the ProofPhoto viewer
+ * do themselves, gets the exit too (key each opening, so one opened while
+ * the last still leaves starts fresh): the moment it is let go, the dialog
+ * hands focus back, stops hearing Tab and Escape and turns inert and hidden
+ * from assistive tech, so nothing, a money answer included, waits for it to
+ * fade.
  */
 export default function Dialog(props: DialogProps) {
   const mounted = useSyncExternalStore(
@@ -275,6 +300,19 @@ function OpenDialog({
   const subtitleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
+  // False once an AnimatePresence around the dialog has let it go and it is
+  // leaving; always true without one.
+  const present = useIsPresent();
+  const { ready, reduced } = useKitMotion();
+  // A sheet rises on a phone; from 768px it is a side sheet at the start
+  // edge, so it slides in from there. Read once, as it opens.
+  const [boxKind] = useState<SurfaceKind>(() =>
+    placement !== "sheet"
+      ? "dialog"
+      : window.matchMedia?.("(min-width: 768px)").matches
+        ? "sheet-side"
+        : "sheet-up",
+  );
   // The latest props, for the listeners that are set up once on open.
   const latest = useRef({
     busy,
@@ -301,10 +339,11 @@ function OpenDialog({
   });
 
   // Opening makes this the top dialog, starts the key and focus listeners and
-  // moves focus in. Closing stops them, then hands focus back.
+  // moves focus in. Closing stops them, then hands focus back: on unmount, or
+  // as an AnimatePresence lets the dialog go, before its exit plays.
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
+    if (!dialog || !present) return;
     // A dialog drawn anew while open (a new key) first renders while focus is
     // still in the dialog it replaces, so it reads a part of that dialog, which
     // has left the page since. That dialog's cleanup ran before this effect and
@@ -426,19 +465,38 @@ function OpenDialog({
       if (document.activeElement !== opener) {
         latest.current.returnFocus?.()?.focus();
       }
+      // With none of them taking it, focus left in a dialog that fades out
+      // (#5709 M2) drops to the page body at once, as it did when the dialog
+      // left at once, so a page that catches that still does.
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && dialog.contains(active)) {
+        active.blur();
+      }
+      // Nothing past this. This cleanup runs before the page's own effects
+      // of the same update, and pages that place focus themselves once a
+      // dialog closes do so only while focus is on the body: a fallback
+      // here would take that move from them (#5710 review M1). A page whose
+      // opener can leave names its fallback in `returnFocus`.
     };
-  }, [firstOpener]);
+  }, [firstOpener, present]);
 
   // A running action turns its controls off, and a browser then drops focus
   // from the one that had it to the page body, outside the dialog. Focus rests
   // on the dialog itself instead.
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (busy && dialog?.isConnected && isTop(dialog)) dialog.focus();
-  }, [busy]);
+    if (busy && present && dialog?.isConnected && isTop(dialog)) {
+      dialog.focus();
+    }
+  }, [busy, present]);
 
   return (
-    <div
+    <m.div
+      {...(ready ? surfaceMotionProps("scrim", reduced) : {})}
+      // Leaving: nothing in it takes focus or a press, and it is gone for
+      // assistive tech, while it fades.
+      inert={!present}
+      aria-hidden={present ? undefined : true}
       // A press on the dimmed page would move focus to the page body, from
       // where Tab reaches the page behind. Keep focus where it is.
       onMouseDown={(event) => {
@@ -460,7 +518,8 @@ function OpenDialog({
       }}
       className={`bg-ggc-scrim/55 fixed inset-0 z-50 flex ${PLACEMENT[placement].scrim}`}
     >
-      <div
+      <m.div
+        {...(ready ? surfaceMotionProps(boxKind, reduced) : {})}
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
@@ -513,7 +572,7 @@ function OpenDialog({
             {footer}
           </div>
         ) : null}
-      </div>
-    </div>
+      </m.div>
+    </m.div>
   );
 }

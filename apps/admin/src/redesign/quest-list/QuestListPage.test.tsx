@@ -67,7 +67,7 @@ import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   expectOnCardFace,
   stubViewport,
-} from "@/redesign/testing/stackedViewport";
+} from "@/redesign/testing/stackedCards";
 import { formatDateTimeLine } from "@/redesign/format";
 
 function renderPage() {

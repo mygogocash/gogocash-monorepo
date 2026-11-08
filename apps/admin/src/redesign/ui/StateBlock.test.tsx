@@ -70,6 +70,98 @@ describe("StateBlock", () => {
     expect(onClearFilters).toHaveBeenCalledTimes(1);
   });
 
+  describe("read: a list's loading and failed states in one place (#5710 UX 17)", () => {
+    const DOWN = { status: 503, data: { message: "Down." }, headers: {} };
+
+    /** The page as the frame draws it: the block inside `main`, the read's error given or not. */
+    function ReadPage({
+      error,
+      onRetry = () => {},
+    }: {
+      error: unknown;
+      onRetry?: () => void;
+    }) {
+      return (
+        <main>
+          <button type="button">Filter</button>
+          <StateBlock
+            variant="read"
+            what="held conversions"
+            shape="rows"
+            count={3}
+            label="Loading held conversions"
+            error={error}
+            onRetry={onRetry}
+          />
+        </main>
+      );
+    }
+
+    it("loading > grey rows read as the label, and the error line's empty status region is already on the page", () => {
+      render(<ReadPage error={null} />);
+      const statuses = screen.getAllByRole("status");
+      expect(statuses.map((status) => status.textContent)).toEqual([
+        "Loading held conversions",
+        "",
+      ]);
+      expect(document.querySelectorAll('[data-block="row"]')).toHaveLength(3);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("failed > the dashed box, one alert that names what failed first, the support code, and one Try again", () => {
+      const onRetry = vi.fn();
+      render(<ReadPage error={DOWN} onRetry={onRetry} />);
+      expect(screen.getByText("Could not load held conversions")).toBeTruthy();
+      const alerts = screen.getAllByRole("alert");
+      expect(alerts.length).toBe(1);
+      // Review L3: the area's name is inside the alert, so it is read out.
+      expect(
+        alerts[0]!.textContent?.startsWith("Could not load held conversions."),
+      ).toBe(true);
+      expect(alerts[0]).toHaveTextContent("The server had a problem.");
+      expect(screen.getByText(/HTTP 503/)).toBeTruthy();
+      expect(document.querySelector('[data-block="row"]')).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(onRetry).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByRole("button", { name: "Try again" }).length).toBe(
+        1,
+      );
+    });
+
+    it("a wait (429) arrives while focus is on a filter > it lands in the status region that was there while the list loaded (review L2, LESSONS #5226)", () => {
+      const view = render(<ReadPage error={null} />);
+      const region = screen.getAllByRole("status")[1]!;
+      screen.getByRole("button", { name: "Filter" }).focus();
+      view.rerender(
+        <ReadPage
+          error={{
+            status: 429,
+            data: { message: "Slow down" },
+            headers: { "retry-after": "3" },
+          }}
+        />,
+      );
+      expect(region.isConnected).toBe(true);
+      expect(region).toHaveTextContent("Too many requests right now.");
+      expect(
+        region.textContent?.startsWith("Could not load held conversions."),
+      ).toBe(true);
+    });
+
+    it("Try again turns the box back into grey rows > focus goes to the page's main panel, not the body; the next failure takes it to the alert (review L2)", () => {
+      const view = render(<ReadPage error={DOWN} />);
+      const retry = screen.getByRole("button", { name: "Try again" });
+      retry.focus();
+      // The read starts again with nothing held: the block loads.
+      view.rerender(<ReadPage error={null} />);
+      expect(document.querySelectorAll('[data-block="row"]')).toHaveLength(3);
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(document.querySelector("main"));
+      view.rerender(<ReadPage error={{ ...DOWN }} />);
+      expect(screen.getByRole("alert")).toHaveFocus();
+    });
+  });
+
   it("could not load > an alert with the API's reason as it came, and Try again", () => {
     const onRetry = vi.fn();
     const reason =

@@ -758,6 +758,69 @@ export interface AdminV2EmailCatalogResponse {
   ops_alert_count: number;
 }
 
+/**
+ * #5723 (email slice 2.2): the two shapes a message's preview comes in: the
+ * HTML email a send puts in the inbox, or its plain-text part.
+ */
+export const ADMIN_V2_EMAIL_PREVIEW_FORMATS = ["html", "text"] as const;
+export type AdminV2EmailPreviewFormat =
+  (typeof ADMIN_V2_EMAIL_PREVIEW_FORMATS)[number];
+
+/**
+ * #5723: `GET /admin/emails/templates/:key/preview?locale=en|th|vi&format=html|text`.
+ * `viewer` + `notification:view`, rate-limited per admin. `:key` is one of the
+ * catalog's message keys (`AdminV2EmailCatalogEvent.key`); the system emails
+ * and ops alerts have no preview yet.
+ */
+export function adminV2EmailPreviewPath(key: string): string {
+  return `/admin/emails/templates/${encodeURIComponent(key)}/preview`;
+}
+
+/** #5723: the preview's query. Leaving one out means `en` and `html`. */
+export interface AdminV2EmailPreviewQuery {
+  locale?: AdminV2EmailWordLocale;
+  format?: AdminV2EmailPreviewFormat;
+}
+
+/**
+ * #5723: an unknown `:key` answers 404 with this code; the message is "There
+ * is no email with that key.".
+ */
+export const ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE = "EMAIL_TEMPLATE_NOT_FOUND";
+/** #5723: a `locale` other than `en`, `th` or `vi` answers 400 with this code. */
+export const ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE =
+  "EMAIL_PREVIEW_LOCALE_INVALID";
+/** #5723: a `format` other than `html` or `text` answers 400 with this code. */
+export const ADMIN_V2_EMAIL_PREVIEW_BAD_FORMAT_CODE =
+  "EMAIL_PREVIEW_FORMAT_INVALID";
+
+/**
+ * #5723: one message as a send renders it, in one language and one shape.
+ * The API renders it with the same copy catalog and `BrandedEmailRenderer`
+ * call a send makes, from the fixed sample values the catalog words use
+ * (an amount, a shop, a reference), never a member's data. Read only.
+ */
+export interface AdminV2EmailPreview {
+  key: string;
+  /** The language asked for. */
+  locale: AdminV2EmailWordLocale;
+  /**
+   * The language the words are really in: "en" for a Thai or Vietnamese
+   * preview means those words are not written yet, and a send to that member
+   * goes out in English too.
+   */
+  rendered_locale: UserLocale;
+  format: AdminV2EmailPreviewFormat;
+  /** The subject line a send uses. */
+  subject: string;
+  /**
+   * `html`: the whole HTML document a send puts in the email, to show in a
+   * sandboxed frame only (no scripts, no same-origin). `text`: the plain-text
+   * part, sign-off included.
+   */
+  body: string;
+}
+
 /* ---------- BE-08 (#4273): Customer inbox (page 12) ---------- */
 
 /**

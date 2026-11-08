@@ -21,8 +21,11 @@ import {
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
 import { gridItemWidthAt, gridRowsAt } from "@/redesign/testing/gridColumns";
-import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
-import { moreDetailsColumns } from "@/redesign/testing/stackedViewport";
+import {
+  cardParts,
+  moreDetailsColumns,
+  stackedCard,
+} from "@/redesign/testing/stackedCards";
 import {
   THB_BEFORE,
   THB_NOW,

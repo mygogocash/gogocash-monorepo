@@ -13,7 +13,7 @@ import {
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
 import { gridRowsAt } from "@/redesign/testing/gridColumns";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
@@ -146,7 +146,9 @@ describe("MemberProfilePage as the MemberC board draws it (2A, owner, 25 Oct 202
       .closest("section") as HTMLElement;
     const address = within(general).getByText("Address")
       .parentElement as HTMLElement;
-    expect(address.style.gridTemplateColumns).toBe("120px minmax(0, 1fr) 28px");
+    expect(classesOf(address)).toContain(
+      "grid-cols-[120px_minmax(0,1fr)_28px]",
+    );
     expect(within(address).getByText(/99\/1 Sukhumvit Rd/).textContent).toBe(
       "99/1 Sukhumvit Rd\nBangkok 10110\nThailand",
     );
@@ -190,6 +192,26 @@ describe("MemberProfilePage as the MemberC board draws it (2A, owner, 25 Oct 202
     },
   );
 
+  it("general information > below 768px the copy column is 44px, the copy button's phone size, so it stays inside its card (#5789 review r1, L1)", () => {
+    renderPage();
+    const general = screen
+      .getByRole("heading", { name: "General information" })
+      .closest("section") as HTMLElement;
+    const copies = within(general).getAllByRole("button", { name: /^Copy / });
+    expect(copies.length).toBeGreaterThan(0);
+    for (const copy of copies) {
+      const row = copy.parentElement as HTMLElement;
+      // An inline grid template cannot change at a breakpoint.
+      expect(row.style.gridTemplateColumns).toBe("");
+      expect(classesOf(row)).toEqual(
+        expect.arrayContaining([
+          "grid-cols-[120px_minmax(0,1fr)_28px]",
+          "max-md:grid-cols-[120px_minmax(0,1fr)_44px]",
+        ]),
+      );
+    }
+  });
+
   it("mycashback profile > a section of three columns with its own heading, then the balances table", () => {
     renderPage();
     expect(
@@ -201,7 +223,16 @@ describe("MemberProfilePage as the MemberC board draws it (2A, owner, 25 Oct 202
     const buyer = screen
       .getAllByText("Buyer ID")
       .map((el) => el.parentElement as HTMLElement)
-      .find((el) => el.style.gridTemplateColumns.startsWith("170px"));
+      .find((el) => el.className.includes("170px"));
+    // The 170px label stacks over the value below 400px, as KeyValueList
+    // does (#5789 review r1, L1).
+    expect(buyer?.style.gridTemplateColumns).toBe("");
+    expect(classesOf(buyer)).toEqual(
+      expect.arrayContaining([
+        "grid-cols-1",
+        "min-[400px]:grid-cols-[170px_minmax(0,1fr)_28px]",
+      ]),
+    );
     expect(buyer?.parentElement?.className).toContain(
       "grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))]",
     );

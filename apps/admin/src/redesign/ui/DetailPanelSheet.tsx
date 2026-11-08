@@ -70,6 +70,16 @@ const isSheetWidth = () =>
 // The server, and the first paint, draw the side panel, so hydration matches.
 const isSheetWidthOnServer = () => false;
 
+/**
+ * Whether a panel opening now is the sheet, read straight from the window
+ * (a panel hydrating open on a phone reads true, though its first paint is
+ * the side panel), for what is decided once as it opens: its motion (#5709
+ * M2). Pass `usePanelSheetAllowed()`.
+ */
+export function opensAsPanelSheet(allowed: boolean): boolean {
+  return allowed && isSheetWidth();
+}
+
 /** How many sheets hold each part they made inert; at 0 it is live again. */
 const holds = new WeakMap<Element, number>();
 
@@ -160,7 +170,9 @@ export function usePanelSheet(
       letGoRef.current = null;
       // Widened past 768px with focus on Back: Back is gone by now, so focus
       // sits on the page's body while the panel is still open, so focus it.
-      // On close the panel is gone too, and its own cleanup hands focus back.
+      // On close the panel is gone too, or inert while it leaves with the
+      // kit's motion (#5709 M2), so it takes no focus, and its own cleanup
+      // hands focus back.
       const panel = panelRef.current;
       if (panel?.isConnected && focusIsLost()) panel.focus();
     };

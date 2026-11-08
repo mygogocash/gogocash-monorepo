@@ -23,7 +23,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 import type { DataAdminUsers, RoleDef } from "@/types/api";
 import {
   SEA_ADMIN_REGION,
@@ -319,6 +319,207 @@ describe("AdminUsersPage boards", () => {
     await waitFor(() => {
       expect(api.resetAdminPassword).toHaveBeenCalledWith("mali.t@gogocash.co");
     });
+  });
+
+  describe.each(["Remove", "Reset password"])(
+    "#5710 UX 16: %s opened from the row's More menu",
+    (item) => {
+      it.each(["Cancel", "Escape"])(
+        "%s > focus goes back to the row's More button, not the page body",
+        async (how) => {
+          const user = userEvent.setup();
+          renderPage();
+          const more = await screen.findByRole("button", {
+            name: "More for mali.t",
+          });
+          await user.click(more);
+          await user.click(screen.getByRole("menuitem", { name: item }));
+          expect(screen.getByRole("dialog")).toBeTruthy();
+          if (how === "Cancel") {
+            await user.click(screen.getByRole("button", { name: "Cancel" }));
+          } else {
+            await user.keyboard("{Escape}");
+          }
+          expect(screen.queryByRole("dialog")).toBeNull();
+          expect(
+            screen.getByRole("button", { name: "More for mali.t" }),
+          ).toHaveFocus();
+        },
+      );
+    },
+  );
+
+  it("#5710 UX 16: Remove confirmed, the row is gone > focus goes to the page's main panel, not the body", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={makeTestQueryClient()}>
+        <main>
+          <AdminUsersPage />
+        </main>
+      </QueryClientProvider>,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "More for mali.t" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Remove admin" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(document.querySelector("main"));
+  });
+
+  describe("#5710 review r1: each confirm names its own focus target when it opens", () => {
+    function renderInMain() {
+      return render(
+        <QueryClientProvider client={makeTestQueryClient()}>
+          <main>
+            <AdminUsersPage />
+          </main>
+        </QueryClientProvider>,
+      );
+    }
+
+    async function resetThenCancel(user: UserEvent, name: string) {
+      await user.click(
+        await screen.findByRole("button", { name: `More for ${name}` }),
+      );
+      await user.click(
+        screen.getByRole("menuitem", { name: "Reset password" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(
+        screen.getByRole("button", { name: `More for ${name}` }),
+      ).toHaveFocus();
+    }
+
+    it("M2: a Reset on krit.s, then Change role for mali.t > focus goes back to mali.t's More button, never krit.s's", async () => {
+      const user = userEvent.setup();
+      renderInMain();
+      await resetThenCancel(user, "krit.s");
+      // A role changes only through its dialog now (#5705), which names its
+      // own row's More button when it closes.
+      await changeRole(user, "mali.t", "viewer");
+      expect(await screen.findByText("mali.t is now Viewer")).toBeTruthy();
+      expect(
+        screen.queryByRole("dialog", { name: "Change role for mali.t" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "More for krit.s" }),
+      ).not.toHaveFocus();
+      expect(
+        screen.getByRole("button", { name: "More for mali.t" }),
+      ).toHaveFocus();
+    });
+
+    it("sibling of UX 16: Change role saved and the re-read drops the row > focus goes to the page's main panel, not the body", async () => {
+      // The list read after the write no longer has mali.t, as when another
+      // admin removed them meanwhile; the read before the write still does.
+      let written = false;
+      api.listAdminUsers.mockImplementation(
+        async (query: { search?: string; limit?: number } = {}) => {
+          const rows =
+            written && !query.search
+              ? USERS.filter((row) => row._id !== "a2")
+              : USERS;
+          return {
+            data: rows,
+            pagination: {
+              page: 1,
+              limit: query.limit ?? 12,
+              total: rows.length,
+              totalPages: 1,
+            },
+          };
+        },
+      );
+      api.updateAdminUser.mockImplementation(
+        async (_id: string, patch: Partial<DataAdminUsers>) => {
+          written = true;
+          return { ...USERS[1]!, ...patch };
+        },
+      );
+      const user = userEvent.setup();
+      renderInMain();
+      await changeRole(user, "mali.t", "viewer");
+      expect(await screen.findByText("mali.t is now Viewer")).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "More for mali.t" }),
+      ).toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(document.querySelector("main"));
+    });
+
+    it("M2: a Reset on mali.t, then the own-countries confirm for krit.s > focus stays in krit.s's panel, never on mali.t's More button", async () => {
+      api.session = { id: "a1", email: "krit.s@gogocash.co" };
+      const user = userEvent.setup();
+      renderInMain();
+      await resetThenCancel(user, "mali.t");
+      const panel = await openCountriesPanel(user, "krit.s");
+      await user.selectOptions(
+        within(panel).getByLabelText("Which countries they see"),
+        "country",
+      );
+      const write = heldAnswer({ ...USERS[0]! });
+      api.updateAdminUser.mockReturnValue(write.promise);
+      await user.click(
+        within(panel).getByRole("button", { name: "Save countries" }),
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Change my countries" }),
+      );
+      await waitFor(() => {
+        expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+      });
+      expect(
+        screen.queryByRole("dialog", {
+          name: "Change your own countries to Thailand?",
+        }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "More for mali.t" }),
+      ).not.toHaveFocus();
+      expect(panel.contains(document.activeElement)).toBe(true);
+      write.release();
+    });
+
+    it("L1: a Remove that went through, then a Reset on another row and Cancel > focus goes back to that row's More button, not the main panel", async () => {
+      const user = userEvent.setup();
+      renderInMain();
+      await user.click(
+        await screen.findByRole("button", { name: "More for mali.t" }),
+      );
+      await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+      await user.click(screen.getByRole("button", { name: "Remove admin" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(document.activeElement).toBe(document.querySelector("main"));
+      await resetThenCancel(user, "krit.s");
+    });
+
+    it.each(["Cancel", "Escape"])(
+      "sibling of UX 16: Change countries opened from the More menu, then %s > focus goes back to the row's More button, not the page body",
+      async (how) => {
+        const user = userEvent.setup();
+        renderInMain();
+        const panel = await openCountriesPanel(user, "mali.t");
+        if (how === "Cancel") {
+          await user.click(
+            within(panel).getByRole("button", { name: "Cancel" }),
+          );
+        } else {
+          await user.keyboard("{Escape}");
+        }
+        expect(
+          screen.queryByRole("dialog", { name: "Change what mali.t sees" }),
+        ).toBeNull();
+        expect(
+          screen.getByRole("button", { name: "More for mali.t" }),
+        ).toHaveFocus();
+      },
+    );
   });
 
   it("1F Remove an admin asks first and cannot be undone", async () => {
@@ -2931,6 +3132,43 @@ describe("AdminUsersPage below 768px (#5707 S12)", () => {
     });
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(document.activeElement).toBe(more);
+  });
+
+  it("opens the More menu from the button's left edge on a card, under the 44px button, so its actions sit inside a 360px screen (#5789 review r1, M1)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Admin users" });
+    const card = stackedCard(list, "Admin mali.t");
+    await user.click(
+      within(card.actions()).getByRole("button", { name: "More for mali.t" }),
+    );
+    const menu = within(card.actions()).getByRole("menu", {
+      name: "Actions for mali.t",
+    });
+    const classes = menu.className.split(/\s+/);
+    // The card's action group grows only direct buttons and links (#5707),
+    // so the More wrapper is the 44px button at the card's left edge. A menu
+    // anchored to that wrapper's right edge opened 200px leftward, at x -123
+    // to 77, with Change countries, Reset password and Remove off-screen.
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "max-md:left-0",
+        "max-md:right-auto",
+        "max-md:top-full",
+        "max-md:mt-1",
+      ]),
+    );
+    // From 768px the table's menu keeps its place under the button's right
+    // edge: no unprefixed class moves it.
+    expect(classes).toEqual(expect.arrayContaining(["right-0", "top-9"]));
+    expect(classes).not.toContain("left-0");
+    // Change role joined this menu with the Change role dialog (#5705).
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Change role", "Change countries", "Reset password", "Remove"]);
   });
 
   it("keeps the table from 768px", async () => {

@@ -41,6 +41,8 @@ const REWARD: BuiltPage = {
   address: "/reward",
   mockGaps: [],
   opensPanel: false,
+  heading: "Rewards and compensation",
+  outsideFrame: false,
 };
 
 /**

@@ -1,5 +1,5 @@
 import type { FrameIconName } from "./frameIcons";
-import { frameBreadcrumbTrail, type FrameNavSection } from "./frameNav";
+import { frameMenuPlace, type FrameNavSection } from "./frameNav";
 
 /**
  * The command palette's rules (#5796, slice 1): the pages it lists, how typed
@@ -29,7 +29,7 @@ export function palettePages(
         icon: item.icon,
         // The breadcrumb's rule: an untitled group, or one named like its
         // section, adds no crumb of its own.
-        place: frameBreadcrumbTrail({ section, group, item }).slice(0, -1),
+        place: frameMenuPlace(section, group),
       })),
     ),
   );

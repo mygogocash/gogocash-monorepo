@@ -193,17 +193,19 @@ export default function MemberProfileEditPage({
           desc="User ID can't be changed from this screen."
         >
           <div className="border-ggc-line rounded-ggc-xl flex flex-col gap-0.5 border py-2.5 pr-2 pl-4">
-            <div
-              className="grid min-h-9 items-center gap-3"
-              style={{ gridTemplateColumns: "170px minmax(0, 1fr) 28px" }}
-            >
+            {/* As KeyValueList draws a row (#5707): the label stacks over
+                the value below 400px, and the copy column is 44px, the copy
+                button's phone size, below 768px. */}
+            <div className="grid min-h-9 grid-cols-1 items-center gap-x-3 gap-y-0.5 min-[400px]:grid-cols-[170px_minmax(0,1fr)]">
               <span className="text-ggc-body text-ggc-ink-muted">User ID</span>
-              <span className="font-ggc-mono text-ggc-id-body text-ggc-ink min-w-0 [overflow-wrap:anywhere]">
-                {userId || "—"}
-              </span>
-              {userId ? (
-                <CopyButton value={userId} label="Copy user ID" size={28} />
-              ) : null}
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_28px] items-center gap-3 max-md:grid-cols-[minmax(0,1fr)_44px]">
+                <span className="font-ggc-mono text-ggc-id-body text-ggc-ink min-w-0 [overflow-wrap:anywhere]">
+                  {userId || "—"}
+                </span>
+                {userId ? (
+                  <CopyButton value={userId} label="Copy user ID" size={28} />
+                ) : null}
+              </div>
             </div>
           </div>
         </DrillBlock>

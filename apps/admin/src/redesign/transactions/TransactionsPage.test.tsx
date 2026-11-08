@@ -104,7 +104,7 @@ import { makeQueryClient } from "@/lib/query/queryClient";
 
 import { memberLinks } from "../member/memberLinks";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import TransactionsPage from "./TransactionsPage";
 
 const MEMBER_A = "665f0c0ffee0000000000001";

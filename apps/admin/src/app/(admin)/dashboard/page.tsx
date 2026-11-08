@@ -11,7 +11,7 @@ import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import PlatformDashboard from "@/redesign/dashboard/PlatformDashboard";
 
 export const metadata: Metadata = {
-  title: "GoGoCash Admin – Management Dashboard",
+  title: "Platform dashboard | GoGoCash Admin",
   description:
     "GoGoCash admin dashboard – users, conversions, payout, withdrawals, and activity",
 };

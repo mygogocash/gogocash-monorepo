@@ -24,6 +24,8 @@ type Props = {
   onChange: (draft: CountriesDraft) => void;
   onClose: () => void;
   onSubmit: () => void;
+  /** Where focus goes on close: the row's More button, whose menu opened the panel (DetailPanel's `returnFocus`). */
+  returnFocus?: () => HTMLElement | null;
 };
 
 /** Board 1C · Change what an admin sees. */
@@ -39,6 +41,7 @@ export default function CountriesPanel({
   onChange,
   onClose,
   onSubmit,
+  returnFocus,
 }: Props) {
   return (
     <DetailPanel
@@ -47,6 +50,7 @@ export default function CountriesPanel({
       density="roomy"
       closeLabel="Close countries"
       onClose={onClose}
+      returnFocus={returnFocus}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>

@@ -10,14 +10,33 @@
  * a focus move behind the dialog (Cmd/Ctrl+K, a script) is pulled back inside,
  * for the top dialog only (#5309 item 1).
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { AnimatePresence } from "motion/react";
 import { useRef, useState, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { MotionReadyProbe, stubMedia, waitForMotion } from "../testing/motion";
 import DetailPanel from "./DetailPanel";
 import Dialog, { type DialogProps } from "./Dialog";
+import MotionRoot from "./MotionRoot";
+import { surfaceMotionProps } from "./motionTokens";
+
+// The real motion props, with the calls recorded: a scrim fades the same way
+// with and without reduced motion, so only its timing tells them apart, and
+// motionTokens.test.ts pins the timing each call returns (review round 3 of
+// PR #5748, L2).
+vi.mock("./motionTokens", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./motionTokens")>();
+  return { ...actual, surfaceMotionProps: vi.fn(actual.surfaceMotionProps) };
+});
 
 afterEach(() => {
   cleanup();
@@ -1438,5 +1457,258 @@ describe("redesign Dialog", () => {
       expect(keep).toHaveFocus();
       expect(blurred).not.toHaveBeenCalled();
     });
+  });
+});
+
+/**
+ * #5709 M2: inside the frame's MotionRoot, once motion has loaded, the scrim
+ * fades in and the dialog scales from 98% to 100% (a sheet rises), with focus
+ * already inside on the first frame. A page that wraps the dialog in
+ * AnimatePresence gets the exit too, and the leaving dialog lets go of focus,
+ * keys and presses at once, so nothing waits on the motion.
+ */
+describe("motion (#5709 M2)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /**
+   * The page with its dialog in AnimatePresence, keyed by opening as the
+   * Dialog asks, and the answer line a save leaves. With `dropOpener`, the
+   * save also takes the Edit tier button off the page.
+   */
+  function PresencePage({
+    onClose,
+    dropOpener = false,
+    ...props
+  }: Partial<Omit<DialogProps, "children" | "onClose">> & {
+    onClose?: () => void;
+    dropOpener?: boolean;
+  }) {
+    const [opening, setOpening] = useState(0);
+    const [open, setOpen] = useState(false);
+    const [answer, setAnswer] = useState("");
+    const close = () => {
+      onClose?.();
+      setOpen(false);
+    };
+    return (
+      <>
+        {dropOpener && answer ? null : (
+          <button
+            type="button"
+            onClick={() => {
+              setOpening((n) => n + 1);
+              setOpen(true);
+            }}
+          >
+            Edit tier
+          </button>
+        )}
+        <input type="search" aria-label="Search linked records" />
+        {answer ? <p role="status">{answer}</p> : null}
+        <AnimatePresence>
+          {open ? (
+            <Dialog
+              key={opening}
+              title={TITLE}
+              {...props}
+              onClose={close}
+              footer={
+                <>
+                  <button type="button" onClick={close}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      setAnswer("Saved GoGoPass Plus.");
+                    }}
+                  >
+                    Save tier
+                  </button>
+                </>
+              }
+            >
+              <label>
+                Tier name
+                <input />
+              </label>
+            </Dialog>
+          ) : null}
+        </AnimatePresence>
+      </>
+    );
+  }
+
+  /**
+   * Renders the page in a loaded MotionRoot and opens the dialog from its
+   * focused button in one go, before any frame of motion has run.
+   */
+  async function openInMotion(page: ReactNode = <Page />) {
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        {page}
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    const opener = screen.getByRole("button", { name: "Edit tier" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = theDialog();
+    return { opener, dialog, scrim: dialog.parentElement as HTMLElement };
+  }
+
+  it("given a dialog opening > then the scrim fades in from nothing and the dialog grows from 98%, with focus on its first field from the first frame", async () => {
+    vi.mocked(surfaceMotionProps).mockClear();
+    const { dialog, scrim } = await openInMotion();
+    // The full fade for the scrim, never the reduced one.
+    expect(vi.mocked(surfaceMotionProps).mock.calls).toContainEqual([
+      "scrim",
+      false,
+    ]);
+    expect(vi.mocked(surfaceMotionProps).mock.calls).not.toContainEqual([
+      "scrim",
+      true,
+    ]);
+    expect(tierName()).toHaveFocus();
+    expect(scrim.style.opacity).toBe("0");
+    expect(dialog.style.transform).toBe("scale(0.98)");
+    await waitFor(
+      () => {
+        expect(scrim.style.opacity).toBe("1");
+        expect(dialog.style.transform).toBe("none");
+      },
+      { timeout: 5000 },
+    );
+    expect(tierName()).toHaveFocus();
+  });
+
+  it("given reduced motion > then a fade only: the scrim fades and the dialog never scales", async () => {
+    stubMedia({ reduced: true });
+    vi.mocked(surfaceMotionProps).mockClear();
+    const { dialog, scrim } = await openInMotion();
+    // The scrim takes the reduced fade (duration-micro, linear), never the
+    // full 280 ms ease-enter one (mutant R5).
+    expect(vi.mocked(surfaceMotionProps).mock.calls).toContainEqual([
+      "scrim",
+      true,
+    ]);
+    expect(vi.mocked(surfaceMotionProps).mock.calls).not.toContainEqual([
+      "scrim",
+      false,
+    ]);
+    expect(scrim.style.opacity).toBe("0");
+    expect(dialog.style.transform).toBe("");
+    await waitFor(() => expect(scrim.style.opacity).toBe("1"), {
+      timeout: 5000,
+    });
+    expect(dialog.style.transform).toBe("");
+  });
+
+  it("given a sheet on a phone > then it rises from the bottom edge", async () => {
+    stubMedia({ wide: false });
+    const { dialog } = await openInMotion(
+      <Page placement="sheet" closeLabel="Close" />,
+    );
+    expect(dialog.style.transform).toBe("translateY(100%)");
+    await waitFor(() => expect(dialog.style.transform).toBe("none"), {
+      timeout: 5000,
+    });
+  });
+
+  it("given a sheet from 768px > then it slides in from its start edge", async () => {
+    stubMedia({ wide: true });
+    const { dialog } = await openInMotion(
+      <Page placement="sheet" closeLabel="Close" />,
+    );
+    expect(dialog.style.transform).toBe("translateX(-100%)");
+  });
+
+  it("given a motion root still loading > then a dialog opened now is drawn in place, never held at a first frame", () => {
+    render(
+      <MotionRoot>
+        <Dialog title={TITLE} onClose={() => {}}>
+          <p>Body</p>
+        </Dialog>
+      </MotionRoot>,
+    );
+    const dialog = theDialog();
+    expect(dialog.getAttribute("style")).toBeNull();
+    expect(dialog.parentElement?.getAttribute("style")).toBeNull();
+  });
+
+  it("given no motion root (a page outside the frame) > then the dialog draws as before, with no motion on it", async () => {
+    const { dialog } = await openPage();
+    expect(dialog.getAttribute("style")).toBeNull();
+    expect(dialog.parentElement?.getAttribute("style")).toBeNull();
+  });
+
+  it("given a dialog in AnimatePresence closed by Cancel > then focus is back on the opener at once, the leaving dialog is inert and hidden from assistive tech, lets focus go elsewhere, ignores Escape, and is gone once it has faded", async () => {
+    const onClose = vi.fn();
+    const { opener, dialog, scrim } = await openInMotion(
+      <PresencePage onClose={onClose} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(opener).toHaveFocus();
+    expect(dialog.isConnected).toBe(true);
+    expect(scrim.hasAttribute("inert")).toBe(true);
+    expect(scrim.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // The leaving dialog no longer pulls focus back, nor hears Escape.
+    searchBox().focus();
+    expect(searchBox()).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(dialog.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+  });
+
+  it("given a save that closes the dialog and leaves an answer > then the answer is on the page while the dialog is still leaving", async () => {
+    const { dialog } = await openInMotion(<PresencePage />);
+    fireEvent.click(screen.getByRole("button", { name: "Save tier" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Saved GoGoPass Plus.",
+    );
+    expect(dialog.isConnected).toBe(true);
+    await waitFor(() => expect(dialog.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+  });
+
+  it("given a save that takes its opener off the page, with no returnFocus > then focus leaves the fading dialog for the page body at once, where the page can take it, as when the dialog left at once", async () => {
+    const { dialog } = await openInMotion(<PresencePage dropOpener />);
+    const save = screen.getByRole("button", { name: "Save tier" });
+    save.focus();
+    fireEvent.click(save);
+    expect(dialog.isConnected).toBe(true);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("given a dialog opened again while the last one leaves > then the new one starts fresh with focus inside and hears Escape, and the leaving one stays inert", async () => {
+    const onClose = vi.fn();
+    const { opener, dialog: leaving } = await openInMotion(
+      <PresencePage onClose={onClose} />,
+    );
+    fireEvent.change(tierName(), { target: { value: "Plus" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(opener).toHaveFocus();
+    fireEvent.click(opener);
+    const dialog = theDialog();
+    expect(dialog).not.toBe(leaving);
+    expect(leaving.isConnected).toBe(true);
+    expect(leaving.parentElement?.hasAttribute("inert")).toBe(true);
+    expect(dialog.parentElement?.hasAttribute("inert")).toBe(false);
+    expect(tierName()).toHaveFocus();
+    expect(tierName()).toHaveValue("");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(opener).toHaveFocus();
   });
 });

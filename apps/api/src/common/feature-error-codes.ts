@@ -174,4 +174,11 @@ export const FEATURE_ERROR_CODES = [
   // different members, which would credit both (#5559,
   // src/admin/wallets/wallets.service.ts). The admin shows the message.
   'CASHBACK_REQUEST_OWNER_CONFLICT',
+  // Transactional emails' preview (#5723 slice 2.2,
+  // src/notification-campaign/admin-email-preview.service.ts): an unknown
+  // message key (404), and a language or format the preview does not render
+  // (400). The admin shows the message as written.
+  'EMAIL_TEMPLATE_NOT_FOUND',
+  'EMAIL_PREVIEW_LOCALE_INVALID',
+  'EMAIL_PREVIEW_FORMAT_INVALID',
 ] as const;

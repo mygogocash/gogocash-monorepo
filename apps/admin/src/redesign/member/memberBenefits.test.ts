@@ -461,7 +461,7 @@ describe("factors, tier and audit", () => {
     };
     expect(auditLines([entry])[0]?.by).toBe("nok.s · Approver");
     expect(auditLines([{ ...entry, adminRole: "super_admin" }])[0]?.by).toBe(
-      "nok.s · Super admin",
+      "nok.s · Super Admin",
     );
   });
 
