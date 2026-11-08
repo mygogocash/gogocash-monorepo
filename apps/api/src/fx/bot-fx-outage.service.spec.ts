@@ -280,6 +280,36 @@ describe('BotFxOutageService (#3097 BOT outage alert)', () => {
     );
   });
 
+  it('given BOT answers with a rate more than 6 Bangkok days old > then the outage row is kept and the alert names the stale feed (#5862 R-L5)', async () => {
+    const { service, model, alerts } = build(healthModel(ago(25 * HOUR_MS)));
+    const fixture: unknown = JSON.parse(
+      readFileSync(
+        join(__dirname, 'fixtures/bot-daily-avg-exg-rate.json'),
+        'utf8',
+      ),
+    );
+    service.onModuleInit();
+
+    // The fixture's newest day is 2026-10-02; Saturday 2026-10-10 is 8 days on.
+    await fetchBotFxRates('MYR', {
+      now: new Date(AT.getTime() + 7 * DAY_MS),
+      fetchImpl: async () =>
+        ({ ok: true, status: 200, json: async () => fixture }) as Response,
+      env: {
+        BOT_FX_ENABLED: '1',
+        BOT_FX_API_KEY: 'test-bot-fx-key-not-a-secret',
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(model.deleteOne).not.toHaveBeenCalled();
+    expect(model.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(alerts.dispatch).toHaveBeenCalledTimes(1);
+    expect(alerts.dispatch.mock.calls[0][0].vars).toEqual(
+      expect.objectContaining({ reason: 'stale_rate' }),
+    );
+  });
+
   it('given no outage row yet > then the first failure stores the start and the last failure, with no alert', async () => {
     const store = outageStore();
     const { service, alerts } = build(store);

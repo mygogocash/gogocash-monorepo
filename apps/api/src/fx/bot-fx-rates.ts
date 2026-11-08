@@ -21,6 +21,11 @@
  *   (IDR per 1,000). A currency is priced from the latest published day on or
  *   before today in Bangkok, at most BOT_FX_LOOKBACK_DAYS back, on which both
  *   its own row and the USD row exist, so a cross never mixes two days.
+ * - #5862 (R-L5): that day is used only while it is at most
+ *   BOT_FX_MAX_AGE_DAYS Bangkok calendar days before today; an older one
+ *   falls back to exchangerate-api.com. An answer whose newest USD row is
+ *   older than that is reported to the outage sink as `stale_rate`, never as
+ *   an answer, so a stale feed keeps the outage count running.
  * - A row is used only when its English name states the quote unit expected
  *   below and its THB rate sits inside a wide sanity band, so a changed label
  *   or a misread unit can never price an order 100 or 1,000 times off: that
@@ -51,6 +56,16 @@ export const BOT_FX_TABLE_TTL_MS = 60 * 60 * 1000;
 export const BOT_FX_RETRY_AFTER_FAILURE_MS = 60 * 1000;
 /** Calendar days back from today in Bangkok: covers weekends and Thai holidays. */
 const BOT_FX_LOOKBACK_DAYS = 10;
+/**
+ * #5862 (R-L5): the oldest published day used, in Bangkok calendar days before
+ * today. Six covers a weekend followed by a three-day holiday run: Songkran
+ * 2026 falls on Monday 13 to Wednesday 15 April, so on Thursday 16 April,
+ * until BOT publishes that day, the newest rate is Friday 10 April's, 6 days
+ * old. The request still looks BOT_FX_LOOKBACK_DAYS back, so an answer
+ * between the two ages is told apart from one with no USD row at all.
+ */
+const BOT_FX_MAX_AGE_DAYS = 6;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 type BotCurrencyRule = {
   /** BOT's figure is THB per this many units; the English name must state the same count. */
@@ -115,7 +130,7 @@ let keyMissingLogged = false;
  * #3097 (D7 follow-up): why a BOT request failed or was not made, as the
  * closed vocabulary the ops alert prints.
  */
-type BotFxFailureReason = 'key_missing' | 'request_failed';
+type BotFxFailureReason = 'key_missing' | 'request_failed' | 'stale_rate';
 
 /**
  * Where each BOT request outcome goes. `BotFxOutageService` registers itself
@@ -182,9 +197,10 @@ export async function fetchBotFxRates(
     tellSink((sink) => sink.failed('key_missing', ctx.now));
     return null;
   }
+  const today = bangkokDayKey(ctx.now);
   let table: BotFxTable | null;
   try {
-    const days = await loadDays(bangkokDayKey(ctx.now), key, ctx);
+    const days = await loadDays(today, key, ctx);
     // Backing off after a failed request: exchangerate-api.com answers.
     if (days === null) return null;
     table = tableFor(days, code);
@@ -196,6 +212,13 @@ export async function fetchBotFxRates(
     noteFailure(
       code,
       `no usable ${code} rate on a day that also has the USD rate in the last ${BOT_FX_LOOKBACK_DAYS} days`,
+    );
+    return null;
+  }
+  if (isStaleDay(table.period, today)) {
+    noteFailure(
+      code,
+      `the newest ${code} rate is from ${table.period}, more than ${BOT_FX_MAX_AGE_DAYS} days before ${today} in Bangkok`,
     );
     return null;
   }
@@ -228,7 +251,13 @@ async function loadDays(
     promise: requestDays(asOf, key, ctx).then(
       (days) => {
         daysCache = { asOf, days, expiresAt: nowMs + BOT_FX_TABLE_TTL_MS };
-        tellSink((sink) => sink.answered(ctx.now));
+        // #5862: only a fresh answer ends an outage; a stale one is another
+        // failure, so the outage row keeps counting toward the alert.
+        if (isStaleDay(newestUsdDay(days), asOf)) {
+          tellSink((sink) => sink.failed('stale_rate', ctx.now));
+        } else {
+          tellSink((sink) => sink.answered(ctx.now));
+        }
         return days;
       },
       (error: unknown) => {
@@ -365,6 +394,31 @@ function describeBotError(error: unknown, key: string): string {
   }
   const text = error instanceof Error ? error.message : String(error);
   return text.split(key).join('[redacted]');
+}
+
+/** The newest published day holding a USD row; `requestDays` ensures one exists. */
+function newestUsdDay(days: BotDays): string {
+  let newest = '';
+  for (const [period, day] of days) {
+    if (day.has('USD') && period > newest) newest = period;
+  }
+  return newest;
+}
+
+/**
+ * #5862 (R-L5): true when `period` is more than BOT_FX_MAX_AGE_DAYS calendar
+ * days before `today` (both Bangkok days, YYYY-MM-DD), or not a day at all.
+ * Pure calendar arithmetic, so the server's time zone never matters.
+ */
+function isStaleDay(period: string, today: string): boolean {
+  if (!ISO_DAY.test(period) || !ISO_DAY.test(today)) return true;
+  const ageDays = (isoDayMs(today) - isoDayMs(period)) / DAY_MS;
+  return !(ageDays <= BOT_FX_MAX_AGE_DAYS);
+}
+
+function isoDayMs(day: string): number {
+  const [year, month, date] = day.split('-').map(Number);
+  return Date.UTC(year, month - 1, date);
 }
 
 function shiftIsoDay(day: string, offsetDays: number): string {
