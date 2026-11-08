@@ -16,8 +16,31 @@ export const FEATURE_ERROR_CODES = [
   // Withdraw replay refused as settled (apps/app/src/withdraw/staleWithdrawCommand.ts).
   'IDEMPOTENCY_KEY_ALREADY_SETTLED',
   // Spend import and bank link (apps/app/src/screens/CustomerSpendImportScreen.tsx).
+  // IN_FLIGHT also answers a durable media write (brand, offer, policy, quest)
+  // whose same request is still running, and an admin invite to an email that
+  // another send is still writing (admin-invite.service.ts): the admin error
+  // kit reads "still running", keeps its request key and checks first
+  // (apps/admin/src/redesign/ui/errorCases.ts, #5710).
   'BANK_LINK_UNAVAILABLE',
   'IN_FLIGHT',
+  // A request key sent again with another payload: a durable media write
+  // (policy-media-write.service.ts, quest-media-write.service.ts) or a member
+  // merge's mergeId (member-merge-write.ts). The admin error kit reads it as
+  // the admin's own earlier try, not someone else's change (#5710).
+  'REQUEST_KEY_REUSED',
+  // A durable media write's replay whose write committed but whose record
+  // could not be read back (policy-media-write.service.ts): the admin error
+  // kit keeps the request key, so a retry never saves it twice (#5710).
+  'REQUEST_ALREADY_SAVED',
+  // Money operations' replay (admin-money-operations.service.ts):
+  // OPERATION_IN_PROGRESS when this request id, or another admin's run on the
+  // same record, is still running, and OPERATION_FAILED_EARLIER when this id's
+  // run stopped or failed. The admin error kit keeps the request key while it
+  // runs, so the operation never runs twice, and reads a failed earlier run as
+  // the admin's own try, not someone else's change (#5710). The refresh and
+  // Held pages still match the words (refreshModel.ts).
+  'OPERATION_IN_PROGRESS',
+  'OPERATION_FAILED_EARLIER',
   // Policy category retire and delete content (apps/admin/src/components/policy/PolicyTable.tsx).
   'POLICY_CATEGORY_REVISION_CONFLICT',
   // Quest referral task rules (apps/admin/src/components/quest/QuestTable.tsx).
@@ -28,6 +51,12 @@ export const FEATURE_ERROR_CODES = [
   'QUEST_CONFIG_REVISION_CONFLICT',
   // Reward grant actor check (apps/admin/src/redesign/rewards/RewardsPage.tsx).
   'ADMIN_ACTOR_PRECONDITION_FAILED',
+  // An admin account save (PATCH /admin/:id) made from an older read: the
+  // role or the countries the page sent as expected are no longer stored, so
+  // nothing was saved (#5705, src/admin/admin-expected-role.ts). A client
+  // reads the admin again and shows the message as written.
+  'ADMIN_ROLE_CHANGED',
+  'ADMIN_SCOPE_CHANGED',
   // Stale stock save on page 69 (adminV2SettingsInboxStoreApi.ts, #4369).
   'CATALOG_PRODUCT_CHANGED',
   // Withdrawal whose own MyCashback void stamp is set (#810), refused on the
@@ -107,6 +136,14 @@ export const FEATURE_ERROR_CODES = [
   // precise reason (a fee record with no referral bonus yet), so a client
   // branches on the code, never the words.
   'GLOBAL_SETTING_COUNTRY_SCOPED',
+  // Transactional emails' 30-day counts (#5723 slice 2.3,
+  // src/notification-campaign/admin-email-counts.service.ts): 403 for anyone
+  // but head office, since the counts cover every country, and 503 until the
+  // count index is built (`migrate:email-count-index`), which trying again
+  // does not change. The admin shows the message as written, with no Try
+  // again on either.
+  'EMAIL_COUNTS_COUNTRY_SCOPED',
+  'EMAIL_COUNTS_INDEX_NOT_READY',
   // A product access grant add or remove for a member outside the admin's
   // countries, or a member id nobody holds: one 404 for both, so it does not
   // reveal the member (#5342, src/product-access/product-access.service.ts).
@@ -145,4 +182,16 @@ export const FEATURE_ERROR_CODES = [
   // different members, which would credit both (#5559,
   // src/admin/wallets/wallets.service.ts). The admin shows the message.
   'CASHBACK_REQUEST_OWNER_CONFLICT',
+  // Transactional emails' preview (#5723 slice 2.2,
+  // src/notification-campaign/admin-email-preview.service.ts): an unknown
+  // message key (404), and a language or format the preview does not render
+  // (400). The admin shows the message as written.
+  'EMAIL_TEMPLATE_NOT_FOUND',
+  'EMAIL_PREVIEW_LOCALE_INVALID',
+  'EMAIL_PREVIEW_FORMAT_INVALID',
+  // A PDPA data export whose email may have been delivered (#5722, founder
+  // decision 7 Nov 2026; src/pdpa/pdpa-export.service.ts): the failed request
+  // (503) and a request within the next 24 hours (429). The app says to check
+  // the inbox, in the member's language (apps/app/src/pdpa/api.ts).
+  'PDPA_EXPORT_EMAIL_UNCONFIRMED',
 ] as const;

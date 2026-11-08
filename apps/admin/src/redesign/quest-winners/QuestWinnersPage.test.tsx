@@ -13,6 +13,7 @@ import {
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -101,6 +102,11 @@ import {
   questListQueryKey,
 } from "@/lib/query/questQueries";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  expectOnCardFace,
+  moreDetailsColumns,
+  stubViewport,
+} from "@/redesign/testing/stackedCards";
 import type { QuestLeaderboardResponse } from "@/types/quest";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
@@ -350,18 +356,37 @@ describe("1A Winners", () => {
     );
   });
 
-  it("pages the list, 10 rows first", async () => {
+  it("pages the list, 25 rows first", async () => {
     const user = userEvent.setup();
     api.fetchQuestLeaderboard.mockResolvedValue(
-      leaderboardFor(FIXTURE_FINAL_QUEST, manyRows(12)),
+      leaderboardFor(FIXTURE_FINAL_QUEST, manyRows(30)),
     );
     renderPage();
     const tableEl = await table();
 
-    expect(screen.getByText("Showing 1 to 10 of 12 results")).toBeTruthy();
-    expect(within(tableEl).queryByText("Member 11")).toBeNull();
+    expect(screen.getByText("Showing 1 to 25 of 30 results")).toBeTruthy();
+    expect(within(tableEl).queryByText("Member 26")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Next" }));
-    expect(within(await table()).getByText("Member 11")).toBeTruthy();
+    expect(within(await table()).getByText("Member 26")).toBeTruthy();
+  });
+
+  it("Show on page 1 draws the rows the size picked says (#5812 review r2, L4)", async () => {
+    api.fetchQuestLeaderboard.mockResolvedValue(
+      leaderboardFor(FIXTURE_FINAL_QUEST, manyRows(30)),
+    );
+    renderPage();
+    await table();
+    const nav = screen.getByRole("navigation", { name: "Winners pages" });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    expect(screen.getByText("Showing 1 to 30 of 30 results")).toBeTruthy();
+    expect(within(await table()).getByText("Member 26")).toBeTruthy();
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    expect(screen.getByText("Showing 1 to 10 of 30 results")).toBeTruthy();
+    expect(within(await table()).queryByText("Member 11")).toBeNull();
   });
 
   it("given page 2 of one quest > then another quest opens on page 1", async () => {
@@ -370,13 +395,13 @@ describe("1A Winners", () => {
     api.fetchQuestLeaderboard.mockImplementation(async (id: string) =>
       leaderboardFor(
         id === AUGUST_QUEST._id ? AUGUST_QUEST : FIXTURE_FINAL_QUEST,
-        manyRows(12),
+        manyRows(30),
       ),
     );
     renderPage();
     await table();
     await user.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("Showing 11 to 12 of 12 results")).toBeTruthy();
+    expect(screen.getByText("Showing 26 to 30 of 30 results")).toBeTruthy();
 
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Quest" }),
@@ -387,7 +412,7 @@ describe("1A Winners", () => {
       expect(api.fetchQuestLeaderboard).toHaveBeenCalledWith(AUGUST_QUEST._id),
     );
     expect(
-      await screen.findByText("Showing 1 to 10 of 12 results"),
+      await screen.findByText("Showing 1 to 25 of 30 results"),
     ).toBeTruthy();
   });
 
@@ -1572,5 +1597,59 @@ describe("D3 (#3667): a winner is named by username, else the user ID", () => {
     expect(done.textContent).toBe(
       "Paid 800.00 THB into Krit's wallet for rank 2.",
     );
+  });
+});
+
+describe("Winners on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each winner is a card with the member, email, points, prize and the same Pay action", async () => {
+    stubViewport(390);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Winners" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    const krit = items.find((item) =>
+      within(item).queryByRole("heading", { name: "Rank 2, Krit" }),
+    ) as HTMLElement;
+    expect(krit).toBeTruthy();
+    expect(within(krit).getByText("krit@example.com")).toBeTruthy();
+    expect(
+      within(krit).getByRole("button", { name: "Copy email of Krit" }),
+    ).toBeTruthy();
+    expect(within(krit).getByText("2,000")).toBeTruthy();
+    expect(within(krit).getByText("800.00 THB")).toBeTruthy();
+    expect(within(krit).getByText("Unpaid")).toBeTruthy();
+    // Every fact on the card's face (#5707 review round 1, L1). The rank is
+    // one of them, so More details holds the member's user ID and its Copy,
+    // never only the heading's rank (L5).
+    expectOnCardFace(krit, {
+      rank: "2",
+      email: "krit@example.com",
+      points: "2,000",
+      prize: "800.00 THB",
+    });
+    expect(moreDetailsColumns(krit)).toEqual(["member"]);
+    const pay = within(krit).getByRole("button", {
+      name: "Pay into wallet for rank 2, Krit",
+    });
+    expect(pay.closest("details")).toBeNull();
+    await user.click(pay);
+    expect(await screen.findByRole("dialog", PAY_PANEL)).toBeTruthy();
+
+    const ploy = items.find((item) =>
+      within(item).queryByText("Ploy"),
+    ) as HTMLElement;
+    expect(within(ploy).getByText("Paid")).toBeTruthy();
+    expect(
+      within(ploy).queryByRole("button", { name: /Pay into wallet/ }),
+    ).toBeNull();
+  });
+
+  it("from 768px it is the table", async () => {
+    stubViewport(768);
+    renderPage();
+    expect(await table()).toBeTruthy();
   });
 });

@@ -41,14 +41,14 @@ afterEach(cleanup);
 
 describe("Quest prizes come from the quest, never from the drawing", () => {
   it("leader > given the quest's prizes > then first place shows the quest's 1,200 baht, and 2nd its 800", () => {
-    mount(createElement(QuestRankingBand, { memoryKey: "k", mine: MINE, onSeeAll: vi.fn(), prizes: LIVE_PRIZES, rows: ROWS }));
+    mount(createElement(QuestRankingBand, { memoryKey: "k", mine: MINE, onRetry: vi.fn(), onSeeAll: vi.fn(), prizes: LIVE_PRIZES, rows: ROWS, status: "ready" }));
     expect(screen.getByText("67,955 points · reward 1,200 baht")).toBeTruthy();
     expect(screen.getByText("800 baht")).toBeTruthy();
     expect(screen.queryByText(/1,500/)).toBeNull();
   });
 
   it("leader > given a quest with no prizes > then no prize is shown at all", () => {
-    mount(createElement(QuestRankingBand, { memoryKey: "k", mine: MINE, onSeeAll: vi.fn(), prizes: [], rows: ROWS }));
+    mount(createElement(QuestRankingBand, { memoryKey: "k", mine: MINE, onRetry: vi.fn(), onSeeAll: vi.fn(), prizes: [], rows: ROWS, status: "ready" }));
     expect(screen.getByText("67,955 points")).toBeTruthy();
     expect(screen.queryByText(/baht/)).toBeNull();
   });

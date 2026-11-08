@@ -1,4 +1,7 @@
-import { InternalServerErrorException } from '@nestjs/common';
+import {
+  ConflictException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
@@ -524,6 +527,77 @@ describe('PolicyMediaWriteService', () => {
     });
     expect(harness.cleanup.compensateMediaWriteCommand).not.toHaveBeenCalled();
   });
+  it('a replay of the same request still uploading > 409 with code IN_FLIGHT, so the admin keeps its request key and checks first', async () => {
+    const harness = makeHarness();
+    harness.setCommand({
+      request_key: REQUEST_KEY,
+      payload_hash: PAYLOAD_HASH,
+      status: 'uploading',
+      planned_assets: [],
+    });
+
+    const refusal = await harness.service.execute(input()).then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    expect(refusal).toBeInstanceOf(ConflictException);
+    expect((refusal as ConflictException).getResponse()).toMatchObject({
+      code: 'IN_FLIGHT',
+      message:
+        'This media write is still running. Refresh in a moment to see the result.',
+    });
+    expect(harness.media.putCommandOwned).not.toHaveBeenCalled();
+  });
+
+  it('a replay of a committed request whose record cannot be read back > 409 with code REQUEST_ALREADY_SAVED, so the admin keeps its request key and never saves it twice (#5710 round 2)', async () => {
+    const harness = makeHarness();
+    harness.setCommand({
+      request_key: REQUEST_KEY,
+      payload_hash: PAYLOAD_HASH,
+      status: 'committed',
+      planned_assets: [],
+    });
+    const readCommittedOwner = jest.fn().mockResolvedValue(null);
+
+    const refusal = await harness.service
+      .execute(input({ readCommittedOwner }))
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+
+    expect(refusal).toBeInstanceOf(ConflictException);
+    expect((refusal as ConflictException).getResponse()).toMatchObject({
+      code: 'REQUEST_ALREADY_SAVED',
+      message:
+        'This media write was already saved, but its record could not be read back. Reload to see it.',
+    });
+    expect(readCommittedOwner).toHaveBeenCalledTimes(1);
+    expect(harness.media.putCommandOwned).not.toHaveBeenCalled();
+  });
+
+  it('the request key sent again with another payload > 409 with code REQUEST_KEY_REUSED, never read as someone else changing it', async () => {
+    const harness = makeHarness();
+    harness.setCommand({
+      request_key: REQUEST_KEY,
+      payload_hash: 'f'.repeat(64),
+      status: 'committed',
+      planned_assets: [],
+    });
+
+    const refusal = await harness.service.execute(input()).then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    expect(refusal).toBeInstanceOf(ConflictException);
+    expect((refusal as ConflictException).getResponse()).toMatchObject({
+      code: 'REQUEST_KEY_REUSED',
+      message: 'request_key was already used for another media payload',
+    });
+  });
+
   it('recoverExpiredCommandsOnSchedule > given CRON_ENABLED=false > then never starts command recovery', async () => {
     const originalCronEnabled = process.env.CRON_ENABLED;
     process.env.CRON_ENABLED = 'false';

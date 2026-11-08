@@ -15,6 +15,7 @@ import {
   isValidWalletFreezeReason,
 } from "@/lib/walletAdjustment";
 
+import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import StatusPill from "../ui/StatusPill";
@@ -113,8 +114,9 @@ export default function MemberFreeze({
           ].map((row) => (
             <div
               key={row.label}
-              className="grid min-h-9 items-center gap-3"
-              style={{ gridTemplateColumns: "170px minmax(0, 1fr) 28px" }}
+              // The label stacks over the value below 400px, as
+              // KeyValueList does (#5707).
+              className="grid min-h-9 grid-cols-1 items-center gap-x-3 gap-y-0.5 min-[400px]:grid-cols-[170px_minmax(0,1fr)_28px]"
             >
               <span className="text-ggc-body text-ggc-ink-muted">
                 {row.label}
@@ -188,6 +190,21 @@ export default function MemberFreeze({
             rows={lines}
             rowKey={(row) => row.id}
             minWidth={720}
+            stacked={{
+              // What happened, when and who: a freeze and an unfreeze in one
+              // minute still read apart (#5707 S12).
+              title: (row) =>
+                [
+                  row.action.label,
+                  row.date,
+                  row.time,
+                  row.by.startsWith(EMPTY_VALUE) ? "" : `by ${row.by}`,
+                ]
+                  .filter(Boolean)
+                  .join(" "),
+              status: "action",
+              facts: ["date", "reason", "by"],
+            }}
           />
         )}
       </DrillBlock>

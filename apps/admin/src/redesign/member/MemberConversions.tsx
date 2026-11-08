@@ -13,6 +13,8 @@ import {
   filterConversions,
   type ConversionLine,
 } from "./memberWallet";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import StateBlock from "../ui/StateBlock";
 
 const Muted = ({ children }: { children: string }) => (
   <span className="text-ggc-body text-ggc-ink-faint">{children}</span>
@@ -66,6 +68,7 @@ const COLUMNS: readonly DataTableColumn<ConversionLine>[] = [
     key: "sale",
     header: "Sale amount",
     width: "110px",
+    type: "money",
     cell: (row) =>
       row.sale === "—" ? (
         <Muted>{row.sale}</Muted>
@@ -77,6 +80,7 @@ const COLUMNS: readonly DataTableColumn<ConversionLine>[] = [
     key: "payout",
     header: "Total payout",
     width: "100px",
+    type: "money",
     cell: (row) =>
       row.payout === "—" ? (
         <Muted>{row.payout}</Muted>
@@ -88,6 +92,7 @@ const COLUMNS: readonly DataTableColumn<ConversionLine>[] = [
     key: "ggc",
     header: "GGC earning",
     width: "100px",
+    type: "money",
     cell: (row) =>
       row.ggc === "—" ? (
         <Muted>{row.ggc}</Muted>
@@ -99,6 +104,7 @@ const COLUMNS: readonly DataTableColumn<ConversionLine>[] = [
     key: "user",
     header: "User earning",
     width: "100px",
+    type: "money",
     cell: (row) => <TextCell strong>{row.user}</TextCell>,
   },
   {
@@ -119,11 +125,17 @@ const COLUMNS: readonly DataTableColumn<ConversionLine>[] = [
 const HEAD_LINK =
   "inline-flex h-9 shrink-0 items-center rounded-ggc-md border border-ggc-line bg-ggc-surface px-3 font-ggc text-ggc-body font-medium text-ggc-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
 
-const PAGE_SIZES = [5, 10, 15, 20] as const;
-
 const unique = (values: readonly string[]) => [...new Set(values)];
 
-/** Board 4A's All conversions: filters, ten rows a page, the reward link. */
+/** The filter the list opens with: every type and status, the last 6 months. */
+const START_FILTER = {
+  type: "",
+  status: "",
+  period: "Last 6 months",
+  search: "",
+};
+
+/** Board 4A's All conversions: filters, the kit's pager, the reward link. */
 export default function MemberConversions({
   lines,
   loading,
@@ -131,14 +143,14 @@ export default function MemberConversions({
   lines: readonly ConversionLine[];
   loading: boolean;
 }) {
-  const [filter, setFilter] = useState({
-    type: "",
-    status: "",
-    period: "Last 6 months",
-    search: "",
-  });
+  const [filter, setFilter] = useState(START_FILTER);
+  const filtered =
+    filter.type !== START_FILTER.type ||
+    filter.status !== START_FILTER.status ||
+    filter.period !== START_FILTER.period ||
+    filter.search !== START_FILTER.search;
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const shown = filterConversions(lines, filter, new Date());
   const pages = Math.max(1, Math.ceil(shown.length / pageSize));
   const current = Math.min(page, pages);
@@ -190,11 +202,28 @@ export default function MemberConversions({
       {loading ? (
         <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
       ) : shown.length === 0 ? (
-        <p className="text-ggc-body text-ggc-ink-muted m-0">
-          {lines.length === 0
-            ? "No conversions yet."
-            : "No conversions match these filters."}
-        </p>
+        lines.length === 0 ? (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            No conversions yet.
+          </p>
+        ) : filtered ? (
+          <StateBlock
+            variant="empty"
+            title="No conversions match these filters."
+            onClearFilters={() => {
+              setFilter(START_FILTER);
+              setPage(1);
+            }}
+          />
+        ) : (
+          // Every conversion is older than the window the list opens with:
+          // Clear filters would change nothing here (#5812 review M4).
+          <StateBlock
+            variant="empty"
+            title="No conversions in the last 6 months."
+            text="Pick a longer period under Date to see older ones."
+          />
+        )
       ) : (
         <DataTable
           title="All conversions"
@@ -202,11 +231,15 @@ export default function MemberConversions({
           rows={shown.slice((current - 1) * pageSize, current * pageSize)}
           rowKey={(row) => row.key}
           minWidth={1340}
+          stacked={{
+            title: (row) => `Conversion ${row.n} ${row.offer}`,
+            status: "status",
+            facts: ["offer", "sale", "user", "date"],
+          }}
           pager={{
             page: current,
             pageSize,
             total: shown.length,
-            pageSizeOptions: PAGE_SIZES,
             onPageChange: setPage,
             onPageSizeChange: (size) => {
               setPageSize(size);

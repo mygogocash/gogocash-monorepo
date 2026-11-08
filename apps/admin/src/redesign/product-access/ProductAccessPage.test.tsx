@@ -16,6 +16,11 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { cardParts, stackedCard } from "@/redesign/testing/stackedCards";
 import type {
   AppChromeView,
   ProductAccessGrantRow,
@@ -199,10 +204,14 @@ function held<T>() {
   return { promise, settle };
 }
 
+// Inside a <main>, as the frame draws every page (AdminFrame.tsx): a focus
+// move to the main panel then shows here as it does live (#5710 r1 M1).
 function renderPage(client = makeTestQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
-      <ProductAccessPage />
+      <main>
+        <ProductAccessPage />
+      </main>
     </QueryClientProvider>,
   );
 }
@@ -2817,5 +2826,92 @@ describe("ProductAccessPage writes outside the admin's countries (#5342)", () =>
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.activeElement).toBe(removeButton);
+  });
+});
+
+describe("ProductAccessPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws the list as one card per member, an h4 under 'Members on the list', with Added and Remove, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const list = await within(spend).findByRole("list", {
+      name: "GoGoSpend list",
+    });
+    expect(within(spend).queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(
+      GRANTS.grants.length,
+    );
+
+    const card = stackedCard(list, "Member nattaya@example.com");
+    expect(card.heading.tagName).toBe("H4");
+    expect(card.fact("added").textContent).toBe("12/10/202610:00");
+    expect(
+      within(card.fact("member")).getByRole("button", {
+        name: "Copy user ID of nattaya@example.com",
+      }),
+    ).toBeTruthy();
+    // A member with no email or phone is told apart by the ID.
+    expect(
+      stackedCard(list, "Member 6498f03c2d7e5a1b9c40e6d3").card,
+    ).toBeTruthy();
+
+    await user.click(
+      within(card.actions()).getByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Remove nattaya@example.com from GoGoSpend?",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("tells two members with one phone apart by their user ID, on the heading and its action group (review round 1, L1)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const twin = { ...GRANTS.grants[1], user_id: "64a8d27f1b9c03e5d6a7f999" };
+    api.getProductAccessGrants.mockResolvedValue({
+      grants: [GRANTS.grants[0], GRANTS.grants[1], twin],
+    });
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const list = await within(spend).findByRole("list", {
+      name: "GoGoSpend list",
+    });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => cardParts(item).heading.textContent),
+    ).toEqual([
+      "Member nattaya@example.com",
+      "Member +66812345678, ID 64a8d27f1b9c03e5d6a7f812",
+      "Member +66812345678, ID 64a8d27f1b9c03e5d6a7f999",
+    ]);
+    const card = stackedCard(
+      list,
+      "Member +66812345678, ID 64a8d27f1b9c03e5d6a7f999",
+    );
+    expect(
+      within(card.actions()).getByRole("button", {
+        name: "Remove +66812345678 from GoGoSpend",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(
+      await within(spend).findByRole("table", { name: "GoGoSpend list" }),
+    ).toBeTruthy();
+    expect(within(spend).queryByRole("list", { name: "GoGoSpend list" })).toBe(
+      null,
+    );
   });
 });

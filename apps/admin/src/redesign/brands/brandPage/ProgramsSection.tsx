@@ -15,6 +15,7 @@ import ConfirmDialog from "../../ui/ConfirmDialog";
 import DataTable, { TextCell, type DataTableColumn } from "../../ui/DataTable";
 import FilterBar from "../../ui/FilterBar";
 import FormField from "../../ui/FormField";
+import { focusFilterRow } from "../../ui/focusFilterRow";
 import Notice from "../../ui/Notice";
 import StatusPill from "../../ui/StatusPill";
 import { countLabel } from "../brandsDisplay";
@@ -283,7 +284,9 @@ export default function ProgramsSection({
     {
       key: "program",
       header: "Program",
-      width: "minmax(0, 1.3fr)",
+      // The offer ID and its copy button never wrap.
+      width: "minmax(204px, 1.3fr)",
+      pin: "start",
       cell: (p) => (
         <TextCell
           strong
@@ -297,7 +300,7 @@ export default function ProgramsSection({
     {
       key: "status",
       header: "Status",
-      width: "170px",
+      width: "minmax(140px, 170px)",
       cell: (p) => {
         const { pill, sub } = programStatus(p.state, p.state_at);
         return <StatusPill status={pill} sub={sub} />;
@@ -306,7 +309,7 @@ export default function ProgramsSection({
     {
       key: "rate",
       header: "Customers see",
-      width: "130px",
+      width: "minmax(120px, 130px)",
       cell: (p) =>
         p.highest_rate == null ? (
           <span className="text-ggc-ink-muted">
@@ -327,7 +330,9 @@ export default function ProgramsSection({
     {
       key: "approval",
       header: "Approval",
-      width: "150px",
+      width: "minmax(120px, 150px)",
+      // Hidden below 1440px so the order and Open stay in the frame at 1280.
+      priority: "low",
       cell: (p) => (
         <TextCell sub={programApprovalSub(p)}>
           {countLabel(p.total_approval_days, "day", "days")}
@@ -337,7 +342,7 @@ export default function ProgramsSection({
     {
       key: "country",
       header: "Country",
-      width: "minmax(0, 1fr)",
+      width: "minmax(120px, 1fr)",
       cell: (p) => {
         // `main_in` is where it is in use; `primary_in` where it is the
         // Primary of the order (absent on an older API: the same list).
@@ -369,6 +374,7 @@ export default function ProgramsSection({
       header: "Actions",
       hideHeader: true,
       width: "236px",
+      pin: "end",
       cell: (p) => (
         <span className="flex flex-wrap items-center gap-2">
           <ButtonLink
@@ -483,6 +489,22 @@ export default function ProgramsSection({
               ? "No programs match these filters"
               : `No programs in ${countryLabel(page.view)}`
           }
+          action={
+            filtered ? (
+              <Button
+                variant="secondary"
+                onClick={(event) => {
+                  setSearch("");
+                  setStatus("");
+                  setPartner("");
+                  // The button goes with the empty box (#5812 review L2).
+                  focusFilterRow(event.currentTarget);
+                }}
+              >
+                Clear filters
+              </Button>
+            ) : undefined
+          }
         >
           {filtered ? "Change the words or filters." : undefined}
         </StateBox>
@@ -492,7 +514,12 @@ export default function ProgramsSection({
           columns={columns}
           rows={shown}
           rowKey={(p) => p.offer_id}
-          minWidth={1000}
+          stacked={{
+            title: (p) => `${p.name}, ${p.partner}`,
+            status: "status",
+            facts: ["rate", "approval", "country"],
+            action: "actions",
+          }}
         />
       )}
       <ConfirmDialog

@@ -3,6 +3,7 @@ import type { Provider, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { AdminEmailsController } from 'src/notification-campaign/admin-emails.controller';
 import { NotificationCampaignAdminController } from 'src/notification-campaign/notification-campaign-admin.controller';
 
@@ -215,13 +216,16 @@ async function readCreditSummary({
 }
 
 describe('#5041 viewer reads carry a rate limit', () => {
-  it('GET /admin/missing-orders runs RateLimitGuard after the class guards, at the GET /user budget, and stays an admin MCP read', () => {
+  // #5706 L1: the list is a WebMCP tool, so the browser agent's budget runs
+  // first, before the shared limit.
+  it('GET /admin/missing-orders runs RateLimitGuard after the class guards and the agent budget, at the GET /user budget, and stays an admin MCP read', () => {
     const handler = handlerOf(MissingOrdersController, 'findAll');
     expect(handler).toBeDefined();
     expect(
       Reflect.getMetadata(GUARDS_METADATA, MissingOrdersController),
     ).toEqual([AuthAdminGuard, RolesGuard]);
     expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      WebMcpBudgetGuard,
       RateLimitGuard,
     ]);
     expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual(

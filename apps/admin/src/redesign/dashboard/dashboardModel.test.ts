@@ -521,13 +521,15 @@ describe("buildTasks", () => {
     }
   });
 
-  it("says the bank-details requests could not be checked when the figure did not come, and nothing when it did", () => {
-    expect(bankDetailsFailure(waiting(null))).toBe(
-      "The server could not total them just now.",
-    );
-    expect(bankDetailsFailure(waiting(undefined))).toBe(
-      "This server does not total them yet.",
-    );
+  it("says the bank-details requests could not be checked when the figure did not come, and nothing when it did; only a null figure can come on a retry", () => {
+    expect(bankDetailsFailure(waiting(null))).toEqual({
+      kind: "failed",
+      message: "The server could not total them just now.",
+    });
+    expect(bankDetailsFailure(waiting(undefined))).toEqual({
+      kind: "notYet",
+      message: "This server does not total them yet.",
+    });
     expect(bankDetailsFailure(waiting([]))).toBeNull();
     expect(
       bankDetailsFailure(waiting([{ currency: "THB", count: 1, total: 800 }])),

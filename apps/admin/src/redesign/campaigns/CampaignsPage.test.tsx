@@ -78,6 +78,15 @@ vi.mock("next/link", () => ({
 }));
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedCards";
 
 import CampaignsPage from "./CampaignsPage";
 
@@ -2196,5 +2205,101 @@ describe("CampaignsPage: a save with no clear answer says it may have been saved
       screen.getByRole("dialog", { name: "Schedule Payday push?" }),
     ).toBeInTheDocument();
     expect(h.create).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("CampaignsPage: on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each campaign is a card with its status, channels, audience, when, and an Open that opens the panel", async () => {
+    stubViewport(390);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Campaigns" });
+    expect(screen.queryByRole("table", { name: "Campaigns" })).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(8);
+    // The heading adds when the campaign was made, so two campaigns with one
+    // name read apart (#5707 review round 1, L4); an h3 under the h2.
+    const waiting = items.find((item) =>
+      within(item).queryByRole("heading", {
+        level: 3,
+        name: /^Campaign Songkran cashback week, created \d{2}\/\d{2}\/\d{4} · \d{2}:\d{2}$/,
+      }),
+    ) as HTMLElement;
+    expect(waiting).toBeTruthy();
+    // The status pill and the three facts are on the card's face (L1).
+    for (const text of [
+      "Waiting for a second admin",
+      "Push · Email",
+      "Thailand",
+    ]) {
+      const part = within(waiting).getByText(text);
+      expect(part).toBeInTheDocument();
+      expect(part.closest("details")).toBeNull();
+    }
+    expectOnCardFace(waiting, {
+      status: "Waiting for a second admin",
+      channels: "Push · Email",
+      audience: "Thailand",
+      when: "Not scheduled",
+    });
+    // The campaign's ID copy button is under More details, not dropped.
+    expect(
+      within(waiting).getByRole("button", {
+        name: "Copy campaign ID cmp-0001-aaaaaaaa",
+      }),
+    ).toBeInTheDocument();
+    const open = within(waiting).getByRole("button", {
+      name: "Open Songkran cashback week",
+    });
+    // The primary action sits on the card's face, not under More details.
+    expect(open.closest("details")).toBeNull();
+    await user.click(open);
+    expect(
+      screen.getByRole("dialog", { name: "Songkran cashback week" }),
+    ).toBeInTheDocument();
+  });
+
+  it("from 768px it is the table", async () => {
+    stubViewport(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Campaigns" }),
+    ).toBeInTheDocument();
+  });
+});
+
+// The list is paged on the page: Show must change how many rows are drawn
+// (#5812 review r3, L5).
+describe("CampaignsPage: the kit pager (#5812 review r3, L5)", () => {
+  it("Show on page 1, where the list opens, draws as many rows as picked", async () => {
+    const many = Array.from({ length: 30 }, (_, index) =>
+      campaign({
+        id: `cmp-${String(index).padStart(4, "0")}-bbbbbbbb`,
+        name: `Campaign ${index + 1}`,
+      }),
+    );
+    h.list.mockResolvedValue(listOf(many));
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Campaigns" });
+    expect(
+      within(table).getAllByRole("button", { name: /^Open Campaign / }),
+    ).toHaveLength(25);
+    expect(pagerRange(pagerNav("Campaigns pages"))).toBe(
+      "Showing 1 to 25 of 30 results",
+    );
+    chooseShow(pagerNav("Campaigns pages"), 10);
+    await waitFor(() =>
+      expect(pagerRange(pagerNav("Campaigns pages"))).toBe(
+        "Showing 1 to 10 of 30 results",
+      ),
+    );
+    expect(
+      within(screen.getByRole("table", { name: "Campaigns" })).getAllByRole(
+        "button",
+        { name: /^Open Campaign / },
+      ),
+    ).toHaveLength(10);
   });
 });

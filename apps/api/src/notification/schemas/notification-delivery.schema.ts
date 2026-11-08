@@ -1,6 +1,8 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
+import type { EmailProviderErrorKind } from '../../email/email-delivery-error';
+import type { EmailUndeliverableReason } from '../../email/email-undeliverable';
 import {
   EmailProviderOutcome,
   EmailProviderOutcomeSchema,
@@ -122,14 +124,43 @@ export class NotificationDelivery {
   @Prop({ type: String, required: true })
   idempotency_key: string;
 
+  /**
+   * `skipped` (#5724 slice 3.2): an email row written instead of a claim when
+   * the member's address is marked undeliverable; nothing was sent, and
+   * `skip_reason` says why.
+   */
   @Prop({ type: String, required: true, default: 'claimed' })
-  status: 'claimed' | 'sent' | 'failed';
+  status: 'claimed' | 'sent' | 'failed' | 'skipped';
+
+  /**
+   * #5724 slice 3.2: why a `skipped` email row was not sent. `undeliverable`:
+   * the member's address had a hard bounce or a complaint
+   * (`undeliverable_reason`). Its key is the occurrence's key plus
+   * `:undeliverable`, so the occurrence's own claim stays free and a retry
+   * after the mark is cleared still sends.
+   */
+  @Prop({ type: String, required: false })
+  skip_reason?: 'undeliverable';
+
+  /** `hard_bounce` or `complaint`, on an `undeliverable` skip. */
+  @Prop({ type: String, required: false })
+  undeliverable_reason?: EmailUndeliverableReason;
 
   @Prop({ type: String, required: false })
   provider_message_id?: string;
 
   @Prop({ type: Date, required: false })
   sent_at?: Date;
+
+  /**
+   * #5722 slice 1.3: why a `failed` email row was not sent, as one plain word
+   * (`rate_limited`, `provider_error`, `network`, `rejected`, ...; see
+   * `EmailProviderErrorKind`). Written with `status: 'failed'` after the
+   * transport's own retries; absent on every other row and on rows written
+   * before this field existed.
+   */
+  @Prop({ type: String, required: false })
+  provider_error_kind?: EmailProviderErrorKind;
 
   /**
    * Set on `in_app` rows so the Activity screen can re-render the copy.

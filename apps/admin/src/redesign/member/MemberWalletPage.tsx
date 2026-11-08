@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import toast from "react-hot-toast";
 
 import { putMissingOrderSubmit } from "@/lib/api/adminModulesApi";
@@ -32,13 +37,24 @@ import {
   memberDetailQuery,
   walletDetailQuery,
 } from "./memberQueries";
+import PageContainer from "../ui/PageContainer";
+
+/** One claim's Submit, shared by its table row and its card (#5707). */
+const submitKey = (claimId: string) => ["admin", "mo", "submit", claimId];
 
 function ClaimAction({ line, userId }: { line: ClaimLine; userId: string }) {
   const queryClient = useQueryClient();
+  // The row and the card are two trees, so crossing 768px remounts this
+  // button. The send is read from the query client by key, not from this
+  // mount, so the new button stays off and a second PUT cannot go out.
+  const sending = useIsMutating({ mutationKey: submitKey(line.id) }) > 0;
   const submit = useMutation({
+    mutationKey: submitKey(line.id),
     mutationFn: () => putMissingOrderSubmit(line.id),
+    // Returned, so the send stays running until the re-read lands and the
+    // claim reads Submitted: no gap in which Submit is on again.
     onSuccess: () =>
-      void queryClient.invalidateQueries({
+      queryClient.invalidateQueries({
         queryKey: ["admin", "mo", "member", userId],
       }),
     // The API's own words: a 409 names the conversion that already tracks it.
@@ -55,8 +71,10 @@ function ClaimAction({ line, userId }: { line: ClaimLine; userId: string }) {
     <Button
       variant="primary"
       size="sm"
-      disabled={submit.isPending}
-      onClick={() => submit.mutate()}
+      disabled={sending}
+      onClick={() => {
+        if (!sending) submit.mutate();
+      }}
     >
       Submit to partner
     </Button>
@@ -87,6 +105,7 @@ function claimColumns(userId: string): readonly DataTableColumn<ClaimLine>[] {
       key: "amount",
       header: "Order amount",
       width: "130px",
+      type: "money",
       cell: (row) => <TextCell>{row.amount}</TextCell>,
     },
     {
@@ -157,14 +176,14 @@ export default function MemberWalletPage({
   );
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Wallet and conversions"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <DrillBlock title="Wallet" big>
           <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-3">
             <MemberStat
@@ -228,6 +247,12 @@ export default function MemberWalletPage({
               rows={claims}
               rowKey={(row) => row.id}
               minWidth={960}
+              stacked={{
+                title: (row) => `Claim ${row.merchant} ${row.order}`,
+                status: "status",
+                facts: ["claimed", "order", "amount", "by"],
+                action: "action",
+              }}
             />
           )}
         </DrillBlock>
@@ -240,6 +265,6 @@ export default function MemberWalletPage({
           log={logQ.data?.data ?? []}
         />
       </div>
-    </div>
+    </PageContainer>
   );
 }

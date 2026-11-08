@@ -134,6 +134,19 @@ export const playIntegrityErrorMessages = {
     "Device verification is temporarily unavailable. Please try again in a few minutes.",
 } as const;
 
+/**
+ * #5722 (founder decision, 7 Nov 2026): a data export whose email may have been
+ * delivered, matched by API error code PDPA_EXPORT_EMAIL_UNCONFIRMED on the 503
+ * that ends the request and on the 429 of a request within 24 hours (see
+ * `pdpaExportErrorMessage`). Outside the Could-not pattern on purpose: the export
+ * may already be in the inbox, and asking again is refused for a day. Mirrors the
+ * API's own words (apps/api/src/pdpa/pdpa-export.service.ts).
+ */
+export const pdpaExportErrorMessages = {
+  emailUnconfirmed:
+    "We could not confirm your export email was sent. Check your inbox and spam folder; you can ask again in 24 hours.",
+} as const;
+
 /** Approved messages that intentionally break the "Could not … Please try again." pattern. */
 export const approvedNonStandardErrorMessages = [
   authSendErrorMessages.rateLimit,
@@ -153,6 +166,7 @@ export const approvedNonStandardErrorMessages = [
   toastErrorMessages.connectionFailed,
   playIntegrityErrorMessages.deviceNotVerified,
   playIntegrityErrorMessages.verificationUnavailable,
+  pdpaExportErrorMessages.emailUnconfirmed,
 ] as const;
 
 /** Validates a user-facing error string follows the house pattern. */

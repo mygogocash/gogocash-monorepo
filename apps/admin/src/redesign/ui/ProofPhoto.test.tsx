@@ -4,12 +4,15 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { MotionReadyProbe, waitForMotion } from "../testing/motion";
 import DetailPanel from "./DetailPanel";
+import MotionRoot from "./MotionRoot";
 import ProofPhoto, { type Proof } from "./ProofPhoto";
 
 afterEach(() => {
@@ -176,6 +179,72 @@ describe("redesign ProofPhoto: the viewer is drawn in the kit Dialog (#5467)", (
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Order page" })).toBeNull();
     expect(closePanel).not.toHaveBeenCalled();
+    expect(view).toHaveFocus();
+  });
+});
+
+/**
+ * #5709 M2 (review round 1, M1): the viewer is the kit's own open state, so
+ * inside the frame's loaded MotionRoot it plays the dialog's exit itself.
+ * Focus is back on the thumbnail at once, and the leaving viewer takes no
+ * focus, keys or presses.
+ */
+describe("redesign ProofPhoto motion (#5709 M2)", () => {
+  async function openInMotion() {
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <ProofPhoto photos={photos} brand="Shopee TH" />
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    const view = screen.getByRole("button", { name: "View order page photo" });
+    view.focus();
+    fireEvent.click(view);
+    const dialog = screen.getByRole("dialog", {
+      name: "Order page · Shopee TH",
+    });
+    return { view, dialog, scrim: dialog.parentElement as HTMLElement };
+  }
+
+  it("given Close in a loaded motion root > then focus is back on the thumbnail at once, and the leaving viewer is inert, hidden from assistive tech, deaf to Escape, and gone once it has faded", async () => {
+    const { view, dialog, scrim } = await openInMotion();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(view).toHaveFocus();
+    expect(dialog.isConnected).toBe(true);
+    expect(scrim.hasAttribute("inert")).toBe(true);
+    expect(scrim.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(dialog.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+    expect(view).toHaveFocus();
+  });
+
+  it("given no motion root (a page outside the frame) > then Close takes the viewer off the page in the same render, as before", () => {
+    render(<ProofPhoto photos={photos} />);
+    const view = screen.getByRole("button", { name: "View order page photo" });
+    fireEvent.click(view);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(dialog.isConnected).toBe(false);
+  });
+
+  it("given the same photo opened again while its viewer leaves > then a new viewer opens with focus inside and hears Escape, and the leaving one stays inert", async () => {
+    const { view, dialog: leaving } = await openInMotion();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(view);
+    const dialog = screen.getByRole("dialog", {
+      name: "Order page · Shopee TH",
+    });
+    expect(dialog).not.toBe(leaving);
+    expect(leaving.isConnected).toBe(true);
+    expect(leaving.parentElement?.hasAttribute("inert")).toBe(true);
+    expect(dialog.parentElement?.hasAttribute("inert")).toBe(false);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(view).toHaveFocus();
   });
 });

@@ -1,0 +1,5 @@
+# An empty Quest board in a new month is the month's switch-on, not a read bug
+
+- Lesson: Before debugging the app or the board query when a new month's GoGoQuest leaderboard is empty, check that month's quest is switched on: its own `provisional_scoring` live, its id in `QUEST_PROVISIONAL_SCORE_QUEST_IDS` beside last month's, and `QUEST_PROVISIONAL_SCORE_MODE=live` (`QuestProvisionalScoreReadService.shouldServeProjection`, runbook `knowledge/rewards/quest-month-rollover.md`); the admin's `QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING` warning and `GET /point/admin-quest/:id/live-scoring` say which is missing.
+- Why: Nothing switches a month on automatically, and without it the quest falls back, silently, to the legacy board, which counts a purchase only once the shop confirms it, so it reads empty for weeks (October in #3490, November on 8 Nov 2026). Those switches are production writes the founder makes, never a code change.
+- Source: founder report 8 Nov 2026 (GoGoQuest tab, "leader points still do not show"); R25 / #3490

@@ -14,6 +14,7 @@ import {
   formatRate,
 } from "@/components/brand/brandPageDisplay";
 import { usePermissions } from "@/hooks/usePermissions";
+import { FramePageCrumbs } from "../../frame/pageCrumbs";
 import { apiClient } from "@/lib/api";
 import {
   getBrandSwitchState,
@@ -137,7 +138,7 @@ export default function BrandPage({
     return (
       <div className="flex flex-col gap-6">
         <StateBox
-          icon="crossCircle"
+          icon="warning"
           title="This brand page could not be loaded"
           alert
           action={
@@ -358,6 +359,7 @@ export default function BrandPage({
 
   return (
     <div className="flex flex-col gap-8">
+      <FramePageCrumbs crumbs={[name]} />
       <div className="flex flex-col gap-6">
         <PageHeader
           title={name}

@@ -1,7 +1,11 @@
-import Link from "next/link";
+"use client";
+
 import type { ReactNode } from "react";
 
+import { timeZoneNoteText, type TimeClock } from "./format";
+import { useDocumentTitle } from "./frame/documentTitle";
 import { FrameIcon, type FrameIconName } from "./frame/frameIcons";
+import Tabs from "./ui/Tabs";
 
 export type PageHeaderTab = {
   label: string;
@@ -28,6 +32,11 @@ const TILE_CLASSES: Record<PageHeaderTile, string> = {
 
 type Props = {
   title: string;
+  /**
+   * The record the page is about (a brand's name), added to the browser tab's
+   * title after the heading: `<title> · <record> | GoGoCash Admin`. Never drawn.
+   */
+  record?: string | null;
   icon: FrameIconName;
   /** The tile's colour family. */
   tile?: PageHeaderTile;
@@ -46,7 +55,34 @@ type Props = {
   /** The page's view tabs; omit for a page without views. */
   tabs?: readonly PageHeaderTab[];
   tabsLabel?: string;
+  /**
+   * Adds the one zone note under the subtitle, on a page that shows times,
+   * set to the clock those times are printed on: `"viewer"` for the kit's
+   * list cells (`DateTimeCell`, `formatDateTimeLine`), `"bangkok"` when every
+   * time on the page is on the Bangkok clock. The line then names that clock
+   * for each viewer (`timeZoneNoteText`).
+   */
+  timeZoneNote?: TimeClock;
 };
+
+/**
+ * The zone note's line, for a header that is not `PageHeader` (Withdraw's
+ * heads): "Times in Bangkok time", or the viewer's own zone when the page's
+ * cells are on a viewer clock that is not Bangkok's.
+ */
+export function TimeZoneNote({
+  clock,
+  className = "",
+}: {
+  clock: TimeClock;
+  className?: string;
+}) {
+  return (
+    <p className={`text-ggc-caption text-ggc-ink-faint m-0 ${className}`}>
+      {timeZoneNoteText(clock)}
+    </p>
+  );
+}
 
 /**
  * The PageHeader card: a 40px tinted icon tile, the one H1, the dashed Sample
@@ -57,6 +93,7 @@ type Props = {
  */
 export default function PageHeader({
   title,
+  record,
   icon,
   tile = "accent",
   subtitle,
@@ -67,14 +104,16 @@ export default function PageHeader({
   pills,
   tabs,
   tabsLabel,
+  timeZoneNote,
 }: Props) {
+  useDocumentTitle(title, record);
   const chip = badge ?? (sample ? "Sample data" : undefined);
   const hasTabs = Boolean(tabs && tabs.length > 0);
 
   return (
     <div className="flex flex-col">
       <div
-        className={`flex flex-wrap items-start gap-3 pb-4 ${
+        className={`flex flex-wrap items-start gap-3 pb-4 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] ${
           hasTabs ? "" : "border-ggc-line border-b"
         }`}
       >
@@ -86,8 +125,8 @@ export default function PageHeader({
             <FrameIcon name={icon} size={20} />
           </span>
         )}
-        <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-0.5">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-0.5 max-md:contents">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 max-md:self-center">
             <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold">
               {title}
             </h1>
@@ -99,35 +138,30 @@ export default function PageHeader({
             ) : null}
           </div>
           {subtitle ? (
-            <p className="text-ggc-body text-ggc-ink-muted m-0">{subtitle}</p>
+            <p className="text-ggc-body text-ggc-ink-muted m-0 max-w-[75ch] max-md:col-span-2">
+              {subtitle}
+            </p>
+          ) : null}
+          {timeZoneNote ? (
+            <TimeZoneNote clock={timeZoneNote} className="max-md:col-span-2" />
           ) : null}
         </div>
         {actions ? (
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2 max-md:col-span-2 max-md:ml-0">
             {actions}
           </div>
         ) : null}
       </div>
       {hasTabs && tabs ? (
-        <nav
-          aria-label={tabsLabel ?? `${title} views`}
-          className="border-ggc-line flex flex-wrap gap-6 border-b"
-        >
-          {tabs.map((tab) => (
-            <Link
-              key={tab.href}
-              href={tab.href}
-              aria-current={tab.current ? "page" : undefined}
-              className={`text-ggc-body focus-visible:outline-ggc-focus -mb-px pb-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 ${
-                tab.current
-                  ? "border-ggc-ink text-ggc-ink border-b-2 font-bold"
-                  : "text-ggc-ink-muted hover:text-ggc-ink"
-              }`}
-            >
-              {tab.label}
-            </Link>
-          ))}
-        </nav>
+        <Tabs
+          label={tabsLabel ?? `${title} views`}
+          items={tabs.map((tab) => ({
+            key: tab.href,
+            label: tab.label,
+            href: tab.href,
+            current: tab.current,
+          }))}
+        />
       ) : null}
     </div>
   );

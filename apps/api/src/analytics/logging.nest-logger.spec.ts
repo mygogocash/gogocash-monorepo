@@ -1,4 +1,6 @@
 import { ConsoleLogger } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { assignRequestId } from '../common/request-id';
 import {
   PostHogNestLogger,
   resolveNestLoggerForPostHog,
@@ -93,5 +95,37 @@ describe('logging.nest-logger', () => {
     });
 
     superLog.mockRestore();
+  });
+
+  it('PostHogNestLogger > given a log line during a request > then carries its request_id attribute (#5710 E2)', () => {
+    process.env.POSTHOG_LOGS_ENABLED = 'true';
+    process.env.POSTHOG_KEY = 'phc_live';
+    startPostHogLogging();
+
+    const dual = new PostHogNestLogger();
+    const superError = jest
+      .spyOn(ConsoleLogger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const id = '3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c';
+    const req = { headers: { 'x-request-id': id } } as unknown as Request;
+    const res = { setHeader: () => undefined } as unknown as Response;
+
+    assignRequestId(req, res, () => dual.error('failed', 'TestContext'));
+    dual.error('after the request', 'TestContext');
+
+    expect(emitPostHogLog).toHaveBeenNthCalledWith(1, {
+      level: 'error',
+      message: 'failed',
+      context: 'TestContext',
+      attributes: { request_id: id },
+    });
+    // Outside a request: no attribute at all.
+    expect(emitPostHogLog).toHaveBeenNthCalledWith(2, {
+      level: 'error',
+      message: 'after the request',
+      context: 'TestContext',
+    });
+
+    superError.mockRestore();
   });
 });

@@ -43,8 +43,8 @@ import {
 } from "./brandsDisplay";
 import CountryPicker from "./CountryPicker";
 import StateBox from "./StateBox";
-
-const PAGE_SIZES = [10, 25, 50] as const;
+import { focusFilterRow } from "../ui/focusFilterRow";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /** The program states with a frame of their own (S7 from #3112, #3971). */
 type FrameState = Extract<
@@ -492,7 +492,7 @@ function CountryBrands({
   const [status, setStatus] = useState<StatusFilter>("");
   const [multi, setMulti] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const query: BrandPagesQuery = {
     country: code,
@@ -732,7 +732,7 @@ function CountryBrands({
           <RefusalLine ref={listRefusalRef} error={list.error} />
         ) : list.isError ? (
           <StateBox
-            icon="crossCircle"
+            icon="warning"
             title="The brands could not be loaded"
             alert
             action={
@@ -748,7 +748,10 @@ function CountryBrands({
           >
             {getApiErrorMessage(list.error)}
           </StateBox>
-        ) : !list.data ? (
+        ) : !list.data ||
+          // The last list's answer stays on screen while this one loads; its
+          // emptiness is not this list's (#5812 review r3, M1).
+          (list.isPlaceholderData && rows.length === 0) ? (
           <div aria-busy="true">
             <DataTable
               title="Loading brands"
@@ -769,9 +772,25 @@ function CountryBrands({
                   : `No brands in ${name} yet`
             }
             action={
-              <ButtonLink href="/brands/create-brand" variant="secondary">
-                Create brand
-              </ButtonLink>
+              filtered ? (
+                <Button
+                  variant="secondary"
+                  onClick={(event) => {
+                    setSearch("");
+                    setStatus("");
+                    setMulti(false);
+                    resetPage();
+                    // The button goes with the empty box (#5812 review L2).
+                    focusFilterRow(event.currentTarget);
+                  }}
+                >
+                  Clear filters
+                </Button>
+              ) : (
+                <ButtonLink href="/brands/create-brand" variant="secondary">
+                  Create brand
+                </ButtonLink>
+              )
             }
           >
             {filtered
@@ -785,11 +804,16 @@ function CountryBrands({
             rows={rows}
             rowKey={(row) => row.brand_id ?? row.offer_id ?? row.name}
             minWidth={880}
+            stacked={{
+              title: (row) => row.name,
+              status: "status",
+              facts: ["programs", "main", "rate"],
+              action: "action",
+            }}
             pager={{
               page,
               pageSize,
               total: shownTotal,
-              pageSizeOptions: PAGE_SIZES,
               onPageChange: setPage,
               onPageSizeChange: (size) => {
                 setPageSize(size);

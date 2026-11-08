@@ -47,7 +47,6 @@ import {
 } from "./membershipApi";
 import {
   LEFT_THIS_MONTH,
-  MEMBERSHIP_PAGE_SIZE,
   MEMBER_STATUS_OPTIONS,
   checkTierDraft,
   emptyTierDraft,
@@ -69,6 +68,7 @@ import {
 } from "./membershipModel";
 import TierDialog from "./TierDialog";
 import TiersTable from "./TiersTable";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const SUBTITLE =
   "Paid membership tiers, what each one gives, and who is on them.";
@@ -149,6 +149,7 @@ export default function MembershipPage() {
   const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const [status, setStatus] = useState<MemberStatusFilter>("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   // Any new search or status starts at page 1 (render-time adjust, no effect).
   const filterKey = `${status}|${search}`;
   const [pagedFor, setPagedFor] = useState(filterKey);
@@ -157,7 +158,7 @@ export default function MembershipPage() {
     setPage(1);
   }
 
-  const listQuery = membersQuery({ search, status, page });
+  const listQuery = membersQuery({ search, status, page, pageSize });
   const membersQ = useQuery({
     queryKey: [...ROOT, "v2", "members", listQuery],
     queryFn: () => getMembershipUsers(listQuery),
@@ -400,7 +401,10 @@ export default function MembershipPage() {
             aria-busy={membersQ.isFetching}
             className="flex min-w-0 flex-col"
           >
-            {membersQ.isPending ? (
+            {membersQ.isPending ||
+            // The last list's answer stays on screen while this one loads;
+            // its emptiness is not this list's (#5812 review r3, M1).
+            (membersQ.isPlaceholderData && membersQ.data.total === 0) ? (
               <RowsLoading />
             ) : membersQ.isError ? (
               <StateBlock
@@ -435,9 +439,13 @@ export default function MembershipPage() {
                 onView={setOpenMember}
                 pager={{
                   page,
-                  pageSize: MEMBERSHIP_PAGE_SIZE,
+                  pageSize: pageSize,
                   total: membersQ.data.total,
                   onPageChange: setPage,
+                  onPageSizeChange: (size: number) => {
+                    setPageSize(size);
+                    setPage(1);
+                  },
                 }}
               />
             )}

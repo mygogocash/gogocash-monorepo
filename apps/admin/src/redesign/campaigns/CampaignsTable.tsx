@@ -8,6 +8,7 @@ import { marketDisplayName } from "@/lib/marketFilter";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import FilterBar from "../ui/FilterBar";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames from "../ui/SummaryFrames";
@@ -16,6 +17,7 @@ import {
   STATUS_FILTER_OPTIONS,
   audienceWords,
   bangkokParts,
+  campaignCardTitle,
   campaignFrames,
   campaignPill,
   channelWords,
@@ -59,7 +61,7 @@ export default function CampaignsTable({
   const [status, setStatus] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const visible = useMemo(
     () => filterCampaigns(campaigns, { frame, status, search, nowMs }),
     [campaigns, frame, status, search, nowMs],
@@ -183,6 +185,12 @@ export default function CampaignsTable({
             rowKey={(row) => row.id}
             selectedKey={selectedId}
             minWidth={960}
+            stacked={{
+              title: campaignCardTitle,
+              status: "status",
+              facts: ["channels", "audience", "when"],
+              action: "open",
+            }}
             pager={{
               page: current,
               pageSize,

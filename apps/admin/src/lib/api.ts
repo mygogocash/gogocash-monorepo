@@ -34,9 +34,14 @@ import type {
   MobileNavDensity,
   QuestFeatureState,
   WithdrawMarket,
+  AdminV2AdminUserUpdateRequest,
   AdminV2BrandProgramOrderRequest,
 } from "@gogocash/contracts";
-import { adminV2BrandProgramOrderPath } from "@gogocash/contracts";
+import {
+  REQUEST_ID_HEADER,
+  adminV2BrandProgramOrderPath,
+  normalizeRequestId,
+} from "@gogocash/contracts";
 import type { AdminGeoScope, AdminRegionRecord } from "@/lib/rbac/geoScope";
 import {
   LoginRequest,
@@ -99,9 +104,10 @@ import {
   refreshAccessToken,
   withAccessToken,
 } from "@/lib/adminSession";
+import { answerMockApiInProcess } from "@/lib/inProcessMockApi";
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { multipartPostConfig } from "@/lib/multipartFormHeaders";
-import { AxiosRequestConfig } from "axios";
+import type { AxiosError, AxiosRequestConfig } from "axios";
 import { isValidRewardIdempotencyKey } from "@/lib/rewardGrantCommand";
 import type {
   CustomerInboxThreadDetail,
@@ -998,6 +1004,63 @@ function decodeDashboardInsights(value: unknown): DashboardInsightsResponse {
   return value as unknown as DashboardInsightsResponse;
 }
 
+/** One response header by its lowercase name: axios's `AxiosHeaders` (`get`) or a plain object. */
+function responseHeader(headers: unknown, name: string): unknown {
+  if (typeof headers !== "object" || headers === null) return undefined;
+  const get = (headers as { get?: unknown }).get;
+  if (typeof get === "function") return get.call(headers, name);
+  return Object.entries(headers).find(
+    ([key]) => key.toLowerCase() === name,
+  )?.[1];
+}
+
+/**
+ * The API's correlation id on an axios answer (#5710 E2): its `x-request-id`
+ * as a lowercase UUID, or null when none came or it is anything else. Every
+ * method here that turns an axios failure into an `ApiError` reads it this
+ * way (`request()` and `multipartFailure`), so each such failure keeps its
+ * "Ref" once the response's headers are gone.
+ */
+function requestIdOfResponse(
+  response: { headers?: unknown } | undefined,
+): string | null {
+  return normalizeRequestId(
+    responseHeader(response?.headers, REQUEST_ID_HEADER),
+  );
+}
+
+const NO_CONNECTION_MESSAGE =
+  "Couldn't reach the server. Check your connection and try again.";
+
+/**
+ * The `ApiError` a FormData write throws when axios fails, for the writes
+ * that call axios themselves instead of `request()`: the server's words,
+ * else plain status-aware copy, else the connection line when no answer
+ * came; the server's field errors when the write reads them; and the API's
+ * correlation id (review round 1 on #5792, M1).
+ */
+function multipartFailure(
+  err: AxiosError,
+  options: { withErrors?: boolean } = {},
+): ApiError {
+  const response = err.response;
+  const data = response?.data as
+    { message?: string; errors?: unknown } | undefined;
+  const requestId = requestIdOfResponse(response);
+  return {
+    message:
+      data?.message ||
+      (response
+        ? friendlyStatusMessage(response.status)
+        : NO_CONNECTION_MESSAGE),
+    status: response?.status ?? 0,
+    ...(options.withErrors
+      ? { errors: data?.errors as ApiError["errors"] }
+      : {}),
+    ...(requestId ? { requestId } : {}),
+  };
+}
+
 class ApiClient {
   private getRuntimeApiUrl(): string | undefined {
     const isBrowser = typeof window !== "undefined";
@@ -1100,7 +1163,6 @@ class ApiClient {
       typeof window !== "undefined" &&
       isStaticHostingClient()
     ) {
-      const { handleMockApiRequest } = await import("@/lib/mockApiCore");
       const u = new URL(url, window.location.origin);
       const prefix = "/api/mock";
       const pathname = u.pathname;
@@ -1108,7 +1170,7 @@ class ApiClient {
         ? pathname.slice(prefix.length).replace(/^\/+/, "")
         : pathname.replace(/^\/+/, "");
       const pathSegments = rest ? rest.split("/").filter(Boolean) : [];
-      const result = await handleMockApiRequest({
+      const result = await answerMockApiInProcess({
         method,
         path: pathSegments,
         searchParams: u.searchParams,
@@ -1203,11 +1265,15 @@ class ApiClient {
           ? rawMessage.filter((part) => typeof part === "string").join(", ") ||
             friendlyStatusMessage(error.response.status)
           : rawMessage || friendlyStatusMessage(error.response.status);
+        // #5710 E2: the API's correlation id, so the error kit can show
+        // "Ref: <id>" once the response's headers are gone.
+        const requestId = requestIdOfResponse(error.response);
         throw Object.assign(new Error(message), {
           status: error.response.status,
           errors: data?.errors,
           ...(typeof data?.code === "string" ? { code: data.code } : {}),
           ...(typeof data?.reason === "string" ? { reason: data.reason } : {}),
+          ...(requestId ? { requestId } : {}),
         } satisfies Partial<ApiError>);
       }
 
@@ -1531,11 +1597,18 @@ class ApiClient {
     });
   }
 
+  /**
+   * PATCH /admin/:id. #5705: `expectedRole` and `expectedScope` are the role
+   * and countries the page read; when one is sent and the stored value
+   * differs, the API saves nothing and answers 409 ADMIN_ROLE_CHANGED or
+   * ADMIN_SCOPE_CHANGED with words to show. Left out, there is no check.
+   */
   async updateAdminUser(
     userId: string,
     userData: Partial<
       Omit<DataAdminUsers, "_id" | "createdAt" | "updatedAt" | "__v">
-    >,
+    > &
+      Pick<AdminV2AdminUserUpdateRequest, "expectedRole" | "expectedScope">,
     token?: string,
   ): Promise<DataAdminUsers> {
     const headers: Record<string, string> = {};
@@ -2393,17 +2466,7 @@ class ApiClient {
         multipartPostConfig({ headers: { Accept: "application/json" } }),
       );
     } catch (err) {
-      if (axios.isAxiosError(err)) {
-        const data = err.response?.data as { message?: string } | undefined;
-        throw {
-          message:
-            data?.message ||
-            (err.response
-              ? friendlyStatusMessage(err.response.status)
-              : "Couldn't reach the server. Check your connection and try again."),
-          status: err.response?.status ?? 0,
-        } satisfies ApiError;
-      }
+      if (axios.isAxiosError(err)) throw multipartFailure(err);
       throw err;
     }
   }
@@ -2427,17 +2490,7 @@ class ApiClient {
         multipartPostConfig({ headers: { Accept: "application/json" } }),
       );
     } catch (err) {
-      if (axios.isAxiosError(err)) {
-        const data = err.response?.data as { message?: string } | undefined;
-        throw {
-          message:
-            data?.message ||
-            (err.response
-              ? friendlyStatusMessage(err.response.status)
-              : "Couldn't reach the server. Check your connection and try again."),
-          status: err.response?.status ?? 0,
-        } satisfies ApiError;
-      }
+      if (axios.isAxiosError(err)) throw multipartFailure(err);
       throw err;
     }
   }
@@ -2898,9 +2951,8 @@ class ApiClient {
     };
 
     if (typeof window !== "undefined" && isStaticHostingClient()) {
-      const { handleMockApiRequest } = await import("@/lib/mockApiCore");
       const body = formDataToMockBody(formData);
-      const result = await handleMockApiRequest({
+      const result = await answerMockApiInProcess({
         method: "POST",
         path: ["offer"],
         searchParams: new URLSearchParams(),
@@ -2930,22 +2982,10 @@ class ApiClient {
       return response.data;
     } catch (err) {
       // Normalize to the same ApiError shape the rest of the client throws,
-      // instead of leaking a raw AxiosError on this one endpoint.
+      // instead of leaking a raw AxiosError on this one endpoint. Never the
+      // raw axios error string ("Request failed with status code 403").
       if (axios.isAxiosError(err)) {
-        const data = err.response?.data as
-          { message?: string; errors?: unknown } | undefined;
-        // Prefer the backend message; otherwise friendly copy — status-aware
-        // when a response arrived, connection copy when none did. Never leak
-        // the raw axios error string ("Request failed with status code 403").
-        const fallback = err.response
-          ? friendlyStatusMessage(err.response.status)
-          : "Couldn't reach the server. Check your connection and try again.";
-        const apiError: ApiError = {
-          message: data?.message || fallback,
-          status: err.response?.status ?? 0,
-          errors: data?.errors as ApiError["errors"],
-        };
-        throw apiError;
+        throw multipartFailure(err, { withErrors: true });
       }
       throw err;
     }
@@ -3042,17 +3082,7 @@ class ApiClient {
       );
       return response.data;
     } catch (err) {
-      if (axios.isAxiosError(err)) {
-        const data = err.response?.data as { message?: string } | undefined;
-        throw {
-          message:
-            data?.message ||
-            (err.response
-              ? friendlyStatusMessage(err.response.status)
-              : "Couldn't reach the server. Check your connection and try again."),
-          status: err.response?.status ?? 0,
-        } satisfies ApiError;
-      }
+      if (axios.isAxiosError(err)) throw multipartFailure(err);
       throw err;
     }
   }

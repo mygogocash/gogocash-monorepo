@@ -19,7 +19,12 @@ import type { ReferralPayoutRow } from "@/types/adminModules";
 import { EMPTY_VALUE } from "../format";
 import PageHeader from "../PageHeader";
 import Button, { ButtonLink } from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
+import { distinctTitles } from "../ui/distinctTitles";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import IdCopy from "../ui/IdCopy";
@@ -58,8 +63,8 @@ import {
   type PayoutView,
 } from "./referralPayoutsModel";
 import { getLiveReferralRules } from "./referralRulesApi";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
-const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
 const SEARCH_LABEL = "Search User ID or conversion ID";
 /** The kit's member column: a 24-character User ID and its copy button fit. */
@@ -137,6 +142,53 @@ function owedBonus(row: AdminV2ReferralUnpaidRow): OpenBonus {
   };
 }
 
+/** The card heading names the bonus as the View button does (D3, #3667). */
+function bonusTitle(bonus: OpenBonus): string {
+  return bonus.conversionId
+    ? `Bonus for conversion ${bonus.conversionId}`
+    : `Bonus for ${memberWords(bonus.friendName, bonus.friendId)}`;
+}
+
+/**
+ * Below 768px a paid or waiting bonus is a card (#5707 S12): headed by its
+ * conversion, with the inviter, the friend, the conversion ID and the bonus,
+ * and View as its action. A bonus with no conversion ID is named by its friend
+ * (D3); two of them for one friend add the bonus ID, so two cards never share
+ * a heading.
+ */
+function ledgerStacked(
+  rows: readonly ReferralPayoutRow[],
+): DataTableStacked<ReferralPayoutRow> {
+  return {
+    title: distinctTitles(
+      rows,
+      (row) => bonusTitle(ledgerBonus(row)),
+      (row) => `ID ${row.id}`,
+    ),
+    facts: ["inviter", "friend", "conversion", "bonus"],
+    action: "action",
+  };
+}
+
+/**
+ * The Not paid list as cards: the inviter, the friend, the bonus owed and the
+ * reason in words. The conversion ID is in the heading and also under More
+ * details. Repeated headings add the bonus ID, as on the paid list.
+ */
+function owedStacked(
+  rows: readonly AdminV2ReferralUnpaidRow[],
+): DataTableStacked<AdminV2ReferralUnpaidRow> {
+  return {
+    title: distinctTitles(
+      rows,
+      (row) => bonusTitle(owedBonus(row)),
+      (row) => `ID ${row._id}`,
+    ),
+    facts: ["inviter", "friend", "owed", "why"],
+    action: "action",
+  };
+}
+
 function ledgerColumns(
   onOpen: (bonus: OpenBonus) => void,
 ): DataTableColumn<ReferralPayoutRow>[] {
@@ -163,6 +215,7 @@ function ledgerColumns(
       key: "bonus",
       header: "Bonus",
       width: "minmax(180px, 1fr)",
+      type: "money",
       cell: (row) => {
         // R119: a paid bonus taken back says so; its amount stays gross.
         const words = bonusWords(row.state, row.takenBack);
@@ -214,6 +267,7 @@ function owedColumns(
       key: "owed",
       header: "Bonus owed",
       width: "120px",
+      type: "money",
       cell: (row) => (
         <TextCell
           strong
@@ -267,7 +321,7 @@ export default function ReferralPayoutsPage() {
   const [search, setSearch] = useState("");
   const [reason, setReason] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<OpenBonus | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportNote, setExportNote] = useState<ExportNote | null>(null);
@@ -513,8 +567,12 @@ export default function ReferralPayoutsPage() {
     },
   };
 
+  // The last list's answer stays on screen while this one loads; its
+  // emptiness is not this list's (#5812 review r3, M1).
+  const listQ = view === "owed" ? owedQ : ledgerQ;
+
   let body;
-  if (total === undefined) {
+  if (total === undefined || (listQ.isPlaceholderData && total === 0)) {
     body = (
       <StateBlock
         variant="loading"
@@ -555,6 +613,7 @@ export default function ReferralPayoutsPage() {
         rowKey={(row) => row._id}
         selectedKey={selected?.key ?? null}
         minWidth={960}
+        stacked={owedStacked(owedQ.data?.data ?? [])}
         pager={pager}
       />
     );
@@ -567,6 +626,7 @@ export default function ReferralPayoutsPage() {
         rowKey={(row) => row.id}
         selectedKey={selected?.key ?? null}
         minWidth={860}
+        stacked={ledgerStacked(ledgerQ.data?.data ?? [])}
         pager={pager}
       />
     );

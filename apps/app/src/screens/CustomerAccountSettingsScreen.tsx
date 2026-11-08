@@ -71,7 +71,7 @@ import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { createCustomerBillingApi } from "@mobile/billing/api";
 import { revenueCatCustomerCenterClient } from "@mobile/billing/revenuecatCustomerCenter";
 import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
-import { createPdpaApi } from "@mobile/pdpa/api";
+import { createPdpaApi, pdpaExportErrorMessage } from "@mobile/pdpa/api";
 import {
   createNotificationsApi,
   notificationPreferencesFallback,
@@ -1203,14 +1203,7 @@ function PdpaDataRightsSection() {
           : tc("Request submitted"),
       );
     } catch (error) {
-      toast.show(
-        tc(
-          userErrorMessageFromUnknown(
-            error,
-            toastErrorMessages.submitRequestFailed,
-          ),
-        ),
-      );
+      toast.show(tc(pdpaExportErrorMessage(error)));
     } finally {
       exportPendingRef.current = false;
       setExportPending(false);

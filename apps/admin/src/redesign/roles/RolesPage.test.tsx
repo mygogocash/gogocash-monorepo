@@ -65,6 +65,11 @@ vi.mock("next/link", () => ({
 }));
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 import { ROLES_QUERY_KEY } from "@/hooks/useRoles";
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { PERMISSION_CATALOG } from "@/lib/rbac";
@@ -1702,5 +1707,59 @@ describe("RolesPage permissions", () => {
     expect(panel.textContent).toContain("Waiting on the server");
     expect(api.createCustomRole).not.toHaveBeenCalled();
     expect(api.deleteCustomRole).not.toHaveBeenCalled();
+  });
+});
+
+describe("RolesPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per role, an h2 under the page's h1, with Edit in its action group, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "Roles" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(ROLES.length);
+
+    const night = stackedCard(list, "Role Night shift");
+    expect(night.heading.tagName).toBe("H2");
+    expect(night.fact("role").textContent).toContain(
+      "Answers members after hours.",
+    );
+    expect(night.fact("actions").textContent).toBe("3 actions");
+    expect(night.fact("admins").textContent).toBe("No admins");
+    expect(
+      within(night.actions()).getByRole("button", { name: "Edit Night shift" }),
+    ).toBeTruthy();
+    // A built-in role keeps its pill and offers no Edit.
+    const superCard = stackedCard(list, "Role Super Admin");
+    expect(within(superCard.actions()).getByText("Built in")).toBeTruthy();
+    expect(
+      within(superCard.card).queryByRole("button", { name: /^Edit/ }),
+    ).toBeNull();
+  });
+
+  it("opens the role's panel from the card's role name, a 44px target on a phone", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const user = userEvent.setup();
+    const list = await screen.findByRole("list", { name: "Roles" });
+    const name = within(
+      stackedCard(list, "Role Content lead").fact("role"),
+    ).getByRole("button", { name: "Content lead" });
+    expect(name.className.split(" ")).toContain("max-md:min-h-11");
+    await user.click(name);
+    expect(
+      await screen.findByRole("dialog", { name: "Content lead" }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Roles" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Roles" })).toBeNull();
   });
 });

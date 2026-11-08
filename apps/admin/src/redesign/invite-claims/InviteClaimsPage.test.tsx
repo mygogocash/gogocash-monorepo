@@ -17,6 +17,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedCards";
 import type { ReferralClaim } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({
@@ -377,7 +381,13 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     ).length;
   }
 
-  it("an approval answered after Escape shows on the page, naming the inviter, and takes focus", async () => {
+  /*
+   * The five focus bodies below run twice: here on the table, and in "on a
+   * phone" at the end of this block, where each claim is a stacked card below
+   * 768px with no `role="row"` (#5707 review round 1, M1). One body per case,
+   * so the two runs cannot drift apart.
+   */
+  async function approvalAfterEscapeTakesFocus() {
     serve({ pending: WAITING });
     const user = userEvent.setup();
     renderOnAppClient();
@@ -393,9 +403,14 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
       screen.getByRole("status", { name: ANSWERS_REGION }),
     ).toBeEmptyDOMElement();
     expect(screen.queryByText(UNKNOWN_LINE)).toBeNull();
-  });
+  }
 
-  it("a refusal answered after Escape shows on the page in words, naming the inviter, and takes focus until a claim is opened", async () => {
+  it(
+    "an approval answered after Escape shows on the page, naming the inviter, and takes focus",
+    approvalAfterEscapeTakesFocus,
+  );
+
+  async function refusalAfterEscapeTakesFocus() {
     serve({ pending: WAITING });
     const user = userEvent.setup();
     renderOnAppClient();
@@ -408,9 +423,14 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     // Opening a claim starts afresh: the line goes.
     await openClaim(user, "Review claim from niran.k");
     expect(screen.queryByText(REFUSED_LINE)).toBeNull();
-  });
+  }
 
-  it("an approval answered after Escape, with focus on the claim's own row's Copy user ID, takes focus on its line when the answer's read drops that row (#5226 L1)", async () => {
+  it(
+    "a refusal answered after Escape shows on the page in words, naming the inviter, and takes focus until a claim is opened",
+    refusalAfterEscapeTakesFocus,
+  );
+
+  async function approvalFromOwnRowCopyTakesFocus() {
     const reads = heldReads([...WAITING]);
     const user = userEvent.setup();
     renderOnAppClient();
@@ -434,7 +454,12 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expect(
       screen.getByRole("status", { name: ANSWERS_REGION }),
     ).toBeEmptyDOMElement();
-  });
+  }
+
+  it(
+    "an approval answered after Escape, with focus on the claim's own row's Copy user ID, takes focus on its line when the answer's read drops that row (#5226 L1)",
+    approvalFromOwnRowCopyTakesFocus,
+  );
 
   it("a 500 in the API's own shape, answered after Escape, says the decision may have been saved, naming the inviter", async () => {
     serve({ pending: WAITING });
@@ -593,9 +618,9 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     });
     let holdPageTwo = false;
     h.getReferralClaims.mockImplementation((params: Params) =>
-      holdPageTwo && params.page === "2" && params.limit === "10"
+      holdPageTwo && params.page === "2" && params.limit === "25"
         ? new Promise(() => undefined)
-        : Promise.resolve(pageOf([aging, ...manyWaiting(10)], params)),
+        : Promise.resolve(pageOf([aging, ...manyWaiting(25)], params)),
     );
     const user = userEvent.setup();
     const { client } = renderOnAppClient();
@@ -623,14 +648,14 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
       expect(h.getReferralClaims).toHaveBeenCalledWith({
         status: "pending",
         page: "2",
-        limit: "10",
+        limit: "25",
       }),
     );
     expect(firstRow().getByText("3 days")).toHaveClass("text-ggc-warning");
   });
 
   it("after a decision moved the list back to page 1, a fuller count lets Next land on page 2", async () => {
-    const server = serveDecided(manyWaiting(11));
+    const server = serveDecided(manyWaiting(26));
     let pageTwo: Promise<void> | null = null;
     h.getReferralClaims.mockImplementation(async (params: Params) => {
       if (params.page === "2" && pageTwo) await pageTwo;
@@ -638,13 +663,13 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     });
     const user = userEvent.setup();
     const { client } = renderOnAppClient();
-    await screen.findByText("invite.10");
+    await screen.findByText("invite.25");
     await user.click(pager().getByRole("button", { name: "Next" }));
-    const dialog = await openClaim(user, "Review claim from invite.11");
+    const dialog = await openClaim(user, "Review claim from invite.26");
     await user.click(within(dialog).getByRole("button", { name: "Approve" }));
-    expect(await screen.findByText("10 of 10")).toBeInTheDocument();
+    expect(await screen.findByText("25 of 25")).toBeInTheDocument();
 
-    // Two claims arrive, and the list is read again: 12 wait.
+    // Two claims arrive, and the list is read again: 27 wait.
     server.waiting = [
       ...server.waiting,
       claim({ id: "66f1c2a9e4b07d3a1c5e9c01", inviterName: "late.1" }),
@@ -655,30 +680,30 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
       release = resolve;
     });
     void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
-    expect(await screen.findByText("10 of 12")).toBeInTheDocument();
+    expect(await screen.findByText("25 of 27")).toBeInTheDocument();
     await user.click(pager().getByRole("button", { name: "Next" }));
     // Page 2 is read again before it is trusted: no move back to page 1,
     // and the loading block while it loads, not the emptied page.
     expect(screen.queryByText("invite.1")).toBeNull();
     expect(screen.getByText("Loading invite claims")).toBeInTheDocument();
     release();
-    expect(await screen.findByText("2 of 12")).toBeInTheDocument();
+    expect(await screen.findByText("2 of 27")).toBeInTheDocument();
     expect(screen.getByText("late.1")).toBeInTheDocument();
   });
 
   it("the loading block, not an empty table, while page 1 loads after a decision moved the list back to it", async () => {
-    const server = serveDecided(manyWaiting(11));
+    const server = serveDecided(manyWaiting(26));
     let holdPageOne = false;
     h.getReferralClaims.mockImplementation((params: Params) =>
-      holdPageOne && params.page === "1" && params.limit === "10"
+      holdPageOne && params.page === "1" && params.limit === "25"
         ? new Promise(() => undefined)
         : Promise.resolve(pageOf(server.waiting, params)),
     );
     const user = userEvent.setup();
     const { client } = renderOnAppClient();
-    await screen.findByText("invite.10");
+    await screen.findByText("invite.25");
     await user.click(pager().getByRole("button", { name: "Next" }));
-    const dialog = await openClaim(user, "Review claim from invite.11");
+    const dialog = await openClaim(user, "Review claim from invite.26");
     // Page 1 has left the cache (its 30 minutes ran out), and its next read is slow.
     client.removeQueries({
       queryKey: [...CLAIMS_QUERY_ROOT, "list", "pending", 1],
@@ -917,6 +942,33 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     );
   });
 
+  it("a bare 409 or 400 with no words > says it for its status, never the generic line (#5710 round 2)", async () => {
+    serve({ pending: WAITING });
+    h.decideReferralClaim
+      .mockRejectedValueOnce({ status: 409, data: "" })
+      .mockRejectedValueOnce({ status: 400, data: "" });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const dialog = await openClaim(user, "Review claim from somchai.j");
+    const approve = within(dialog).getByRole("button", { name: "Approve" });
+    await user.click(approve);
+    const first = await within(dialog).findByRole("alert");
+    expect(first).toHaveTextContent(
+      "Not saved. The claim changed since you opened it. Read it again, then decide.",
+    );
+    expect(first).not.toHaveTextContent(/something went wrong/i);
+    await waitFor(() => expect(approve).toBeEnabled());
+    await user.click(approve);
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "Not saved. The server did not accept this decision. Nothing was changed.",
+      ),
+    );
+    expect(within(dialog).getByRole("alert")).not.toHaveTextContent(
+      /something went wrong/i,
+    );
+  });
+
   it("a step change or a new press hides the last words", async () => {
     serve({ pending: WAITING });
     h.decideReferralClaim
@@ -1003,14 +1055,14 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     const dialog = await openClaim(user, "Review claim from somchai.j");
     await user.click(within(dialog).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(h.decideReferralClaim).toHaveBeenCalledTimes(1));
-    // Show 25 while the decision runs: that read is sent now, and is slow.
+    // Show 50 while the decision runs: that read is sent now, and is slow.
     reads.hold();
-    await user.selectOptions(pager().getByRole("combobox"), "25");
+    await user.selectOptions(pager().getByRole("combobox"), "50");
     await waitFor(() =>
       expect(h.getReferralClaims).toHaveBeenCalledWith({
         status: "pending",
         page: "1",
-        limit: "25",
+        limit: "50",
       }),
     );
     decision.answer();
@@ -1590,7 +1642,7 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expectReadByFocusOnly(line);
   });
 
-  it("a read that closes the open panel while focus is on that claim's own row gives focus to the line, never the page body", async () => {
+  async function panelClosedFromOwnRowGivesLineFocus() {
     const reads = heldReads([...WAITING]);
     const user = userEvent.setup();
     const { client } = renderOnAppClient();
@@ -1613,37 +1665,49 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     expect(document.activeElement).not.toBe(document.body);
     expect(region).toBeEmptyDOMElement();
     expect(touched()).toBe(0);
-  });
+  }
 
-  it.each([
+  it(
+    "a read that closes the open panel while focus is on that claim's own row gives focus to the line, never the page body",
+    panelClosedFromOwnRowGivesLineFocus,
+  );
+
+  const OTHER_ROW_FOCUS: [where: string, name: string][] = [
     ["its Review button", "Review claim from niran.k"],
     ["the friend's Copy user ID button in its row", "Copy user ID of ploy.s"],
-  ])(
+  ];
+
+  async function panelClosedDroppingOtherRowGivesLineFocus(
+    _where: string,
+    name: string,
+  ) {
+    const reads = heldReads([...WAITING]);
+    const user = userEvent.setup();
+    const { client } = renderOnAppClient();
+    await openClaim(user, "Review claim from somchai.j");
+    const other = screen.getByRole("button", { name });
+    act(() => other.focus());
+    expect(other).toHaveFocus();
+    const touched = watchRegion(
+      screen.getByRole("status", { name: LEFT_REGION }),
+    );
+    // The read drops the open claim and the row holding focus.
+    reads.rows = reads.rows.filter(
+      (row) => row.id !== OLDEST.id && row.id !== NEWEST.id,
+    );
+    void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const line = await screen.findByText(LEFT_LINE);
+    await waitFor(() => expect(line).toHaveFocus());
+    expectReadByFocusOnly(line);
+    expect(other).not.toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(touched()).toBe(0);
+  }
+
+  it.each(OTHER_ROW_FOCUS)(
     "a read that closes the open panel and drops another row, with focus on %s, gives focus to the line, never the page body",
-    async (_where, name) => {
-      const reads = heldReads([...WAITING]);
-      const user = userEvent.setup();
-      const { client } = renderOnAppClient();
-      await openClaim(user, "Review claim from somchai.j");
-      const other = screen.getByRole("button", { name });
-      act(() => other.focus());
-      expect(other).toHaveFocus();
-      const touched = watchRegion(
-        screen.getByRole("status", { name: LEFT_REGION }),
-      );
-      // The read drops the open claim and the row holding focus.
-      reads.rows = reads.rows.filter(
-        (row) => row.id !== OLDEST.id && row.id !== NEWEST.id,
-      );
-      void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      const line = await screen.findByText(LEFT_LINE);
-      await waitFor(() => expect(line).toHaveFocus());
-      expectReadByFocusOnly(line);
-      expect(other).not.toBeInTheDocument();
-      expect(document.activeElement).not.toBe(document.body);
-      expect(touched()).toBe(0);
-    },
+    panelClosedDroppingOtherRowGivesLineFocus,
   );
 
   it("a read that closes the open panel while focus is on the page body gives focus to the line, outside the region", async () => {
@@ -1869,7 +1933,7 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
   });
 
   it("a page change that closes the open panel and turns off the focused Next gives focus to the line, never the page body", async () => {
-    serve({ pending: manyWaiting(11) });
+    serve({ pending: manyWaiting(26) });
     const user = userEvent.setup();
     renderOnAppClient();
     await openClaim(user, "Review claim from invite.1");
@@ -1898,7 +1962,7 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
   });
 
   it("a late answer's read that empties page 2 and closes its open panel, with focus on Previous, gives focus to the line once the list goes back to page 1", async () => {
-    const claims = manyWaiting(11);
+    const claims = manyWaiting(26);
     const reads = heldReads([...claims]);
     const answers = holdEveryAnswer();
     const user = userEvent.setup();
@@ -1908,17 +1972,17 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
     await waitFor(() => expect(h.decideReferralClaim).toHaveBeenCalledTimes(1));
     await user.keyboard("{Escape}");
     await user.click(pager().getByRole("button", { name: "Next" }));
-    await openClaim(user, "Review claim from invite.11");
+    await openClaim(user, "Review claim from invite.26");
     const previous = pager().getByRole("button", { name: "Previous" });
     act(() => previous.focus());
     expect(previous).toHaveFocus();
-    // invite.1's answer lands late; the read after it moves invite.11 to page
+    // invite.1's answer lands late; the read after it moves invite.26 to page
     // 1, so page 2 empties and the list goes back to page 1, where Previous
     // is off.
     reads.rows = reads.rows.filter((row) => row.id !== claims[0].id);
     answers.get(claims[0].id)?.answer({ settled: true, status: "approved" });
     const line = await screen.findByText(
-      "Claim from invite.11 is no longer on this page of the list, so its panel closed.",
+      "Claim from invite.26 is no longer on this page of the list, so its panel closed.",
     );
     await waitFor(() => expect(line).toHaveFocus());
     await settleFocus();
@@ -2075,6 +2139,47 @@ describe("Invite claims: a decision's answer and the list after it (#5226)", () 
       UNKNOWN_READ_IN_PANEL,
     );
   });
+
+  describe("on a phone, where each claim is a stacked card below 768px (#5707 review round 1, M1)", () => {
+    beforeEach(() => stubViewport(390));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("the claims are cards with no table and no row role, so the tests below run on the cards", async () => {
+      serve({ pending: WAITING });
+      renderOnAppClient();
+      const list = await screen.findByRole("list", { name: "Invite claims" });
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(screen.queryAllByRole("row")).toHaveLength(0);
+      expect(within(list).getAllByRole("listitem")).toHaveLength(
+        WAITING.length,
+      );
+    });
+
+    it(
+      "an approval answered after Escape, with focus back on the card's Review button, takes focus on its line, never the page body",
+      approvalAfterEscapeTakesFocus,
+    );
+
+    it(
+      "a refusal answered after Escape, with focus back on the card's Review button, takes focus on its words",
+      refusalAfterEscapeTakesFocus,
+    );
+
+    it(
+      "an approval answered after Escape, with focus on the card's Copy user ID, takes focus on its line when the answer's read drops that card",
+      approvalFromOwnRowCopyTakesFocus,
+    );
+
+    it(
+      "a read that closes the open panel while focus is on that claim's own card gives focus to the line, never the page body",
+      panelClosedFromOwnRowGivesLineFocus,
+    );
+
+    it.each(OTHER_ROW_FOCUS)(
+      "a read that closes the open panel and drops another card, with focus on %s, gives focus to the line, never the page body",
+      panelClosedDroppingOtherRowGivesLineFocus,
+    );
+  });
 });
 
 describe("Invite claims (#4236)", () => {
@@ -2133,7 +2238,7 @@ describe("Invite claims (#4236)", () => {
     expect(h.getReferralClaims).toHaveBeenCalledWith({
       status: "pending",
       page: "1",
-      limit: "10",
+      limit: "25",
     });
     for (const status of ["pending", "approved", "rejected"]) {
       expect(h.getReferralClaims).toHaveBeenCalledWith({
@@ -2162,7 +2267,7 @@ describe("Invite claims (#4236)", () => {
     expect(h.getReferralClaims).toHaveBeenCalledWith({
       status: "approved",
       page: "1",
-      limit: "10",
+      limit: "25",
     });
 
     const dialog = await openClaim(user, "View claim from arthit.s");
@@ -2555,7 +2660,7 @@ describe("Invite claims (#4236)", () => {
   });
 
   it("a decision that empties page 2 moves the list back to page 1, never to Nobody is waiting", async () => {
-    let waiting = manyWaiting(11);
+    let waiting = manyWaiting(26);
     h.getReferralClaims.mockImplementation(async (params: Params) =>
       pageOf(waiting, params),
     );
@@ -2565,22 +2670,22 @@ describe("Invite claims (#4236)", () => {
     });
     const user = userEvent.setup();
     renderPage();
-    await screen.findByText("invite.10");
+    await screen.findByText("invite.25");
     await user.click(
       within(
         screen.getByRole("navigation", { name: "Invite claims pages" }),
       ).getByRole("button", { name: "Next" }),
     );
-    const dialog = await openClaim(user, "Review claim from invite.11");
+    const dialog = await openClaim(user, "Review claim from invite.26");
     const before = h.getReferralClaims.mock.calls.length;
     await user.click(within(dialog).getByRole("button", { name: "Approve" }));
     await waitFor(() =>
       expect(
         h.getReferralClaims.mock.calls.slice(before).map(([params]) => params),
-      ).toContainEqual({ status: "pending", page: "1", limit: "10" }),
+      ).toContainEqual({ status: "pending", page: "1", limit: "25" }),
     );
     expect(await screen.findByText("invite.1")).toBeInTheDocument();
-    expect(await screen.findByText("10 of 10")).toBeInTheDocument();
+    expect(await screen.findByText("25 of 25")).toBeInTheDocument();
     expect(screen.queryByText("Nobody is waiting")).toBeNull();
   });
 
@@ -2751,10 +2856,10 @@ describe("Invite claims (#4236)", () => {
   });
 
   it("page 2 asks the server for page 2", async () => {
-    serve({ pending: manyWaiting(11) });
+    serve({ pending: manyWaiting(26) });
     const user = userEvent.setup();
     renderPage();
-    await screen.findByText("invite.10");
+    await screen.findByText("invite.25");
     await user.click(
       within(
         screen.getByRole("navigation", { name: "Invite claims pages" }),
@@ -2764,15 +2869,15 @@ describe("Invite claims (#4236)", () => {
       expect(h.getReferralClaims).toHaveBeenCalledWith({
         status: "pending",
         page: "2",
-        limit: "10",
+        limit: "25",
       }),
     );
-    expect(await screen.findByText("invite.11")).toBeInTheDocument();
+    expect(await screen.findByText("invite.26")).toBeInTheDocument();
   });
 
   it("a tab swap mid-load never shows the previous tab's rows", async () => {
     h.getReferralClaims.mockImplementation((params: Params) =>
-      params.status === "approved" && params.limit === "10"
+      params.status === "approved" && params.limit === "25"
         ? new Promise(() => undefined)
         : Promise.resolve(
             pageOf(params.status === "approved" ? [APPROVED] : WAITING, params),
@@ -2866,5 +2971,73 @@ describe("Invite claims: members without a username (D3, #3667)", () => {
       within(dialog).getAllByRole("button", { name: "Copy user ID" }),
     ).toHaveLength(2);
     expect(within(dialog).queryByText(/username|unknown member/i)).toBeNull();
+  });
+});
+
+describe("Invite claims on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each claim is a card with the same facts and the same Review action as the table row", async () => {
+    stubViewport(390);
+    serve({ pending: WAITING, approved: [APPROVED], rejected: [REJECTED] });
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Invite claims" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    // The heading names the friend too, so two claims by one inviter read
+    // apart (#5707 review round 1, L4); it is an h3 under the h2 "Claims".
+    expect(
+      within(items[0]).getByRole("heading", {
+        level: 3,
+        name: "Claim from somchai.j for mali.t",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(items[1]).getByRole("heading", {
+        level: 3,
+        name: "Claim from wanida.c for noknok•••, no account found",
+      }),
+    ).toBeInTheDocument();
+    expect(within(items[0]).getByText("By User ID")).toBeInTheDocument();
+    expect(within(items[0]).getByText("Strong match")).toBeInTheDocument();
+    expect(within(items[0]).getByText("mali.t")).toBeInTheDocument();
+    expect(within(items[0]).getByText("5 days")).toHaveClass(
+      "text-ggc-warning",
+    );
+    expect(within(items[1]).getByText("No account found")).toBeInTheDocument();
+    // Every fact on the card's face, never under More details (L1).
+    expectOnCardFace(items[0], {
+      filed: "5 days",
+      inviter: "somchai.j",
+      named: "By User ID",
+      friend: "mali.t",
+    });
+    expectOnCardFace(items[1], {
+      named: "By email",
+      friend: "No account found",
+    });
+    const review = within(items[0]).getByRole("button", {
+      name: "Review claim from somchai.j",
+    });
+    expect(review.closest("details")).toBeNull();
+  });
+
+  it("Review on a card opens the same decision panel", async () => {
+    stubViewport(390);
+    serve({ pending: WAITING, approved: [APPROVED], rejected: [REJECTED] });
+    renderPage();
+    const user = userEvent.setup();
+    const panel = await openClaim(user, "Review claim from somchai.j");
+    expect(panel).toBeInTheDocument();
+  });
+
+  it("from 768px it is the table", async () => {
+    stubViewport(768);
+    serve({ pending: WAITING });
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Invite claims" }),
+    ).toBeInTheDocument();
   });
 });

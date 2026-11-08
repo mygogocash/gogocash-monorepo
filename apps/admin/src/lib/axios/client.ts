@@ -1,8 +1,11 @@
+import { answerMockApiInProcess } from "@/lib/inProcessMockApi";
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { resolveAdminApiBaseURL } from "@/lib/backendProxy";
 import { isAdminApiConfigured, normalizeAdminApiUrl } from "@/lib/adminApiMode";
 import { stripDefaultJsonContentTypeForFormData } from "@/lib/multipartFormHeaders";
+import { attachCallLog, problemLogWanted } from "@/lib/diagnostics/problemLog";
 import axios, {
+  AxiosError,
   AxiosRequestConfig,
   type AxiosAdapter,
   type InternalAxiosRequestConfig,
@@ -41,16 +44,13 @@ const firebaseStaticMockAdapter: AxiosAdapter = async (
       /* non-JSON body */
     }
   }
-  // Loaded on demand: the mock API is about 400 KB of source and only static
-  // review builds or mock mode ever call it, so it stays out of every real page.
-  const { handleMockApiRequest } = await import("@/lib/mockApiCore");
-  const result = await handleMockApiRequest({
+  const result = await answerMockApiInProcess({
     method,
     path: pathSegments,
     searchParams: u.searchParams,
     body,
   });
-  return {
+  const response = {
     data: result.body,
     status: result.status,
     statusText: result.status >= 400 ? "Error" : "OK",
@@ -58,6 +58,20 @@ const firebaseStaticMockAdapter: AxiosAdapter = async (
     config,
     request: {},
   };
+  // As axios's own adapters do (core/settle.js): a status `validateStatus`
+  // refuses rejects, so a mock 404 reaches the page as an error, as it does
+  // through `/api/mock` over HTTP, not as a `{ message }` read as data (#5708).
+  const { validateStatus } = config;
+  if (!validateStatus || validateStatus(response.status)) return response;
+  throw new AxiosError(
+    `Request failed with status code ${response.status}`,
+    response.status < 500
+      ? AxiosError.ERR_BAD_REQUEST
+      : AxiosError.ERR_BAD_RESPONSE,
+    config,
+    response.request,
+    response,
+  );
 };
 
 const hybridAdapter: AxiosAdapter = (config) => {
@@ -120,6 +134,12 @@ export {
   signInHrefFor,
 } from "./sessionRedirect";
 import { shouldRedirectToSignInOn401, signInHrefFor } from "./sessionRedirect";
+
+// "Copy for AI" (#5710 E3) keeps each call's method, route template, status
+// and duration, with a redesign piece on. Attached before the handler below,
+// so it sees axios's own error (with its config) before that handler turns it
+// into something else.
+if (problemLogWanted()) attachCallLog(client);
 
 client.interceptors.response.use(
   (response) => response,

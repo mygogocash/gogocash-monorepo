@@ -1301,6 +1301,201 @@ describe('Create Reward refuses a closed account (#3504 S0)', () => {
 });
 
 /**
+ * #5376 (founder, 3 Nov 2026): every admin credit refuses a disabled account
+ * (it cannot sign in) with 403 MEMBER_ACCOUNT_DISABLED, as "Give points now"
+ * (#5325) and "Add extra cashback" do. Switch on or off, read from the member
+ * row locked inside the grant's transaction, after the replay checks, in the
+ * order closed, disabled, frozen. Quest rank prizes keep today's rules.
+ */
+describe('Create Reward refuses a disabled account (#5376)', () => {
+  const saved = {
+    flag: process.env[FLAG_ENV],
+    ready: process.env[READY_ENV],
+  };
+  beforeEach(() => {
+    process.env[READY_ENV] = 'true';
+    delete process.env[FLAG_ENV];
+  });
+  afterAll(() => {
+    for (const [name, value] of [
+      [FLAG_ENV, saved.flag],
+      [READY_ENV, saved.ready],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  const DISABLED_MESSAGE =
+    "This member's account is disabled, so they cannot sign in. Nothing was credited.";
+  const DISABLED = { disabled: true };
+  const ANONYMIZED = { anonymized_at: new Date('2026-10-30T00:00:00.000Z') };
+
+  it.each(['0', '1'])(
+    'switch %s: a disabled account > 403 MEMBER_ACCOUNT_DISABLED, and nothing is written',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({ storedUser: DISABLED, lockedUser: DISABLED });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          grant(h.userId),
+          `key-disabled-${flag}`,
+          ACTOR,
+        ),
+      );
+
+      expectRefusal(refusal, 403, 'MEMBER_ACCOUNT_DISABLED');
+      expect(refusal.getResponse()).toEqual({
+        code: 'MEMBER_ACCOUNT_DISABLED',
+        message: DISABLED_MESSAGE,
+      });
+      expect(h.conversions).toHaveLength(0);
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: disabled after the member lookup > still refused, because it is read under the lock',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({ lockedUser: DISABLED });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          grant(h.userId),
+          `key-disabled-race-${flag}`,
+          ACTOR,
+        ),
+      );
+
+      expectRefusal(refusal, 403, 'MEMBER_ACCOUNT_DISABLED');
+      expect(h.conversions.length + h.adjustments.length).toBe(0);
+      expect(h.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(h.userId), merged_into_user_id: null },
+        { $inc: { withdraw_lock_seq: 1 } },
+        expect.objectContaining({ session: expect.anything() }),
+      );
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: anonymized and disabled > MEMBER_ACCOUNT_CLOSED, because closed is checked first',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({ lockedUser: { ...ANONYMIZED, ...DISABLED } });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          grant(h.userId),
+          `key-closed-disabled-${flag}`,
+          ACTOR,
+        ),
+      );
+
+      expectRefusal(refusal, 403, 'MEMBER_ACCOUNT_CLOSED');
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: disabled and frozen > MEMBER_ACCOUNT_DISABLED, because disabled is checked before frozen',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({
+        lockedUser: { ...DISABLED, wallet_frozen: true },
+      });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          grant(h.userId),
+          `key-disabled-frozen-${flag}`,
+          ACTOR,
+        ),
+      );
+
+      expectRefusal(refusal, 403, 'MEMBER_ACCOUNT_DISABLED');
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: a key granted before the account was disabled > its retry replays the grant, not 403',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness();
+      const first = (await h.service.createConversionReward(
+        grant(h.userId),
+        `key-before-disable-${flag}`,
+        ACTOR,
+      )) as Record<string, unknown>;
+      Object.assign(h.lockedUser, DISABLED);
+      Object.assign(h.storedUser, DISABLED);
+
+      const retried = (await h.service.createConversionReward(
+        grant(h.userId),
+        `key-before-disable-${flag}`,
+        ACTOR,
+      )) as Record<string, unknown>;
+
+      expect(String(retried._id)).toBe(String(first._id));
+      expect(h.conversions.length + h.adjustments.length).toBe(1);
+      expect(h.activityRows).toHaveLength(1);
+    },
+  );
+
+  it.each(['0', '1'])(
+    'switch %s: a quest rank prize to a disabled account is paid as today',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({ storedUser: DISABLED, lockedUser: DISABLED });
+      const questId = new Types.ObjectId().toHexString();
+
+      await h.service.createConversionReward(
+        {
+          reward_type: 'GoGoQuest rank 3',
+          reward_amount: 300,
+          reward_currency: 'THB',
+          user: h.userId,
+        },
+        `key-quest-disabled-${flag}`,
+        ACTOR,
+        undefined,
+        {
+          questId,
+          rank: 3,
+          payoutKey: `quest:payout:disabled-${flag}`,
+          reason: 'Rank 3 prize, paid by hand',
+        },
+      );
+
+      expect(h.conversions).toHaveLength(1);
+      expect(h.adjustments).toHaveLength(0);
+    },
+  );
+
+  it.each<[string, unknown]>([
+    ['0', false],
+    ['1', false],
+    ['0', null],
+    ['1', 'true'],
+  ])(
+    'control: switch %s, disabled %p (not the literal true) > written',
+    async (flag, disabled) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({ lockedUser: { disabled } });
+
+      await h.service.createConversionReward(
+        grant(h.userId),
+        `key-enabled-${flag}-${String(disabled)}`,
+        ACTOR,
+      );
+
+      expect(h.conversions.length + h.adjustments.length).toBe(1);
+    },
+  );
+});
+
+/**
  * #5484 (founder answer 4 Nov 2026, option B). A send refused for a reason
  * that is final for its key is recorded after its transaction aborted: the
  * key, the member, the admin from the session and the refusal, the first one
@@ -1351,6 +1546,13 @@ describe('#5484 Create Reward records a refused key, and a released key never pa
       {},
       403,
       'wallet_frozen',
+    ],
+    [
+      'a disabled account',
+      { lockedUser: { disabled: true } },
+      {},
+      403,
+      'account_disabled',
     ],
     [
       'a merged account',

@@ -17,6 +17,7 @@ import {
   groupsWithHowTos,
   type GuideHowTo,
 } from "./guideHowTos";
+import PageContainer from "../ui/PageContainer";
 
 function stepsForHowTo(howTo: GuideHowTo): NumberedStep[] {
   return howTo.steps.map((title) => ({
@@ -97,7 +98,7 @@ export default function AdminGuidePage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Admin guide"
         icon="doc"
@@ -147,6 +148,6 @@ export default function AdminGuidePage() {
           ) : null}
         </DetailPanel>
       </DetailPanelDock>
-    </div>
+    </PageContainer>
   );
 }

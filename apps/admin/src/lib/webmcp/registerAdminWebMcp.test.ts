@@ -92,7 +92,7 @@ describe("registerAdminWebMcpTools", () => {
       .get("search_users")!
       .tool.execute({ search: "member" }, executeOptions());
 
-    expect(api.paths).toEqual(["/user?page=1&search=member"]);
+    expect(api.paths).toEqual(["/user?page=1&limit=10&search=member"]);
     expect(JSON.stringify(result)).not.toContain("member@example.com");
     expect(JSON.stringify(result)).not.toContain("+66123456789");
   });
@@ -229,7 +229,7 @@ describe("registerAdminWebMcpTools", () => {
       // Another tool keeps its own budget.
       await tools.get("admin_whoami")!.tool.execute({}, executeOptions());
       expect(api.paths).toEqual([
-        ...Array(20).fill("/admin/withdraw-all?page=1"),
+        ...Array(20).fill("/admin/withdraw-all?page=1&limit=10"),
         "/admin/profile",
       ]);
     });

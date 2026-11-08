@@ -6,6 +6,7 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -116,7 +117,18 @@ vi.mock("./conversionListModel", async (importOriginal) => {
   };
 });
 
+// A viewer in Manila (review M1 on #5806): the page's times are on the
+// viewer's clock, so its note must name Manila, never Bangkok time.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import ConversionListsPage from "./ConversionListsPage";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 const MEMBER_A = "66f1c2a9e4b07d3a1c5e8f20";
 const MEMBER_B = "66f1c2a9e4b07d3a1c5e8f21";
@@ -187,7 +199,7 @@ function listOf(
     // `ResponseConversion` says every row has both dates; the real route sends
     // neither (see `asTheApiSendsIt`), so the rows go in as the page reads them.
     data: rows as ResponseConversion["data"],
-    pagination: { page: 1, limit: 10, total, totalPages: 1 },
+    pagination: { page: 1, limit: 25, total, totalPages: 1 },
   };
 }
 
@@ -285,6 +297,9 @@ describe("1A Conversion lists", () => {
         name: "Conversion lists",
       }),
     ).toBeTruthy();
+    // One zone note in the header, naming the clock the cells use.
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     const list = await table();
 
     // Frames by status, from the counts.
@@ -343,7 +358,7 @@ describe("1A Conversion lists", () => {
     expect(b.getByText("Vietnam")).toBeTruthy();
 
     expect(screen.getByText("Showing 1 to 2 of 2 results")).toBeTruthy();
-    expect(lastListQuery()).toEqual({ page: 1, limit: 10 });
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
   });
 
   it("a member is the username over the ID; with none, the ID alone with Copy user ID, as the kit cell does (D3)", async () => {
@@ -387,7 +402,7 @@ describe("1A Conversion lists", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "pending",
       }),
     );
@@ -401,7 +416,7 @@ describe("1A Conversion lists", () => {
 
     await user.click(pending);
     await waitFor(() =>
-      expect(lastListQuery()).toEqual({ page: 1, limit: 10 }),
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25 }),
     );
     expect(pending.getAttribute("aria-pressed")).toBe("false");
   });
@@ -421,7 +436,7 @@ describe("1A Conversion lists", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600100",
         key: "conversion_id",
       }),
@@ -433,7 +448,7 @@ describe("1A Conversion lists", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600100",
         key: "conversion_id",
         market: "VN",
@@ -452,7 +467,7 @@ describe("1A Conversion lists", () => {
     await table();
     expect(lastListQuery()).toEqual({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "600100",
       key: "conversion_id",
     });
@@ -1248,7 +1263,7 @@ describe("1C No match", () => {
     ).toBeTruthy();
     expect(lastListQuery()).toEqual({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "nobody",
       key: "aff_sub1",
       status: "pending",
@@ -1259,7 +1274,7 @@ describe("1C No match", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     // Every filter goes: the search, the Status and the Country.
     await waitFor(() =>
-      expect(lastListQuery()).toEqual({ page: 1, limit: 10 }),
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25 }),
     );
     expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
     const box = screen.getByRole("searchbox", {
@@ -1274,6 +1289,34 @@ describe("1C No match", () => {
       name: "Country",
     }) as HTMLSelectElement;
     expect(country.value).toBe("");
+  });
+
+  // The list keeps the last answer while the next loads. Opened filtered, the
+  // last answer after Clear filters is the filtered, empty one: not the
+  // unfiltered list's, so the page waits (#5812 review r3, M1).
+  it("opened filtered with no match > Clear filters shows the loading rows while the unfiltered read is out, never No conversions yet (#5812 review r3, M1)", async () => {
+    url.params = { search: "nobody" };
+    let unfiltered: (value: ResponseConversion) => void = () => {};
+    api.getConversion.mockImplementation((query: { search?: string }) =>
+      query.search
+        ? Promise.resolve(listOf([]))
+        : new Promise<ResponseConversion>((resolve) => {
+            unfiltered = resolve;
+          }),
+    );
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25 }),
+    );
+    expect(screen.queryByText("No conversions yet")).toBeNull();
+    expect(screen.queryByText("No conversions match these filters")).toBeNull();
+    expect(screen.getByText("Loading conversions")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => unfiltered(listOf([ROW_A])));
+    expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
   });
 
   it("a Country alone with no rows is a filter that matches nothing, not an empty store", async () => {
@@ -1316,7 +1359,7 @@ describe("1C No match", () => {
 describe("paging", () => {
   it("a frame press or a Country change starts again at page 1", async () => {
     const user = userEvent.setup();
-    api.getConversion.mockResolvedValue(listOf([ROW_A, ROW_B], 25));
+    api.getConversion.mockResolvedValue(listOf([ROW_A, ROW_B], 60));
     renderPage();
     await table();
 
@@ -1328,7 +1371,7 @@ describe("paging", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "rejected",
       }),
     );
@@ -1341,7 +1384,7 @@ describe("paging", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "rejected",
         market: "VN",
       }),
@@ -1363,7 +1406,7 @@ describe("paging", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600100",
         key: "aff_sub1",
       }),
@@ -1377,7 +1420,7 @@ describe("paging", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600100",
         key: "conversion_id",
       }),
@@ -1386,12 +1429,12 @@ describe("paging", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(lastListQuery().page).toBe(2));
     fireEvent.change(screen.getByRole("combobox", { name: /^Show/ }), {
-      target: { value: "25" },
+      target: { value: "50" },
     });
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 25,
+        limit: 50,
         search: "600100",
         key: "conversion_id",
       }),
@@ -1400,7 +1443,7 @@ describe("paging", () => {
 
   it("a re-read that empties the last page steps back to the last page with rows, pager and all", async () => {
     const user = userEvent.setup();
-    const pageOne = Array.from({ length: 10 }, (_, index): ConversionRow => ({
+    const pageOne = Array.from({ length: 25 }, (_, index): ConversionRow => ({
       ...ROW_B,
       conversion_id: 600200 + index,
     }));
@@ -1411,9 +1454,9 @@ describe("paging", () => {
           return listOf([{ ...ROW_B, conversion_status: "approved" }]);
         }
         if (query.page === 2) {
-          return reread ? listOf([], 10) : listOf([ROW_B], 11);
+          return reread ? listOf([], 25) : listOf([ROW_B], 26);
         }
-        return listOf(pageOne, reread ? 10 : 11);
+        return listOf(pageOne, reread ? 25 : 26);
       },
     );
     http.patch.mockImplementation(async () => {
@@ -1447,12 +1490,12 @@ describe("paging", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "pending",
       }),
     );
     expect(
-      await screen.findByText("Showing 1 to 10 of 10 results"),
+      await screen.findByText("Showing 1 to 25 of 25 results"),
     ).toBeTruthy();
     expect(screen.queryByText("No conversions match these filters")).toBeNull();
   });
@@ -1487,7 +1530,7 @@ describe("the address follows the filters", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600101",
         key: "conversion_id",
         status: "yet to consume",
@@ -1516,7 +1559,7 @@ describe("the address follows the filters", () => {
 
     expect(lastListQuery()).toEqual({
       page: 1,
-      limit: 10,
+      limit: 25,
       search: "600100",
       key: "conversion_id",
       status: "pending",
@@ -1560,7 +1603,7 @@ describe("the address follows the filters", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600100",
         key: "aff_sub1",
         status: "pending",
@@ -1570,7 +1613,7 @@ describe("the address follows the filters", () => {
 
   it("a link while open takes its Country and Status too, from page 1", async () => {
     const user = userEvent.setup();
-    api.getConversion.mockResolvedValue(listOf([ROW_A, ROW_B], 25));
+    api.getConversion.mockResolvedValue(listOf([ROW_A, ROW_B], 60));
     const page = renderPage();
     await table();
     await user.click(screen.getByRole("button", { name: "Next" }));
@@ -1582,7 +1625,7 @@ describe("the address follows the filters", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "pending",
         market: "VN",
       }),
@@ -1600,7 +1643,7 @@ describe("the address follows the filters", () => {
   it("a link to this page while it is open (the global search) takes its filters", async () => {
     const page = renderPage();
     await table();
-    expect(lastListQuery()).toEqual({ page: 1, limit: 10 });
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
 
     url.params = { key: "conversion_id", search: "600101" };
     page.navigate();
@@ -1608,7 +1651,7 @@ describe("the address follows the filters", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600101",
         key: "conversion_id",
       }),
@@ -1639,7 +1682,7 @@ describe("the address follows the filters", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "600101",
         key: "conversion_id",
       }),
@@ -1742,7 +1785,7 @@ describe("on a real API (#4361 counts on, #4364 Export waits)", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "pending",
       }),
     );
@@ -1985,5 +2028,51 @@ describe("permissions", () => {
         all.length,
       );
     }
+  });
+});
+
+describe("Conversion lists: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each conversion is a card headed by its ID, with its status beside the heading, shop, member, order and commission as its facts, and View in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Conversions" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Conversions")).toEqual([
+      "Conversion 600100",
+      "Conversion 600101",
+    ]);
+    const first = cardParts(
+      cardNamed(container, "Conversions", "Conversion 600100"),
+    );
+    // No h2 sits between the page's h1 and the list, so the cards are h2.
+    expect(first.level).toBe(2);
+    expect(first.status?.textContent).toMatch(/\S/);
+    expect(first.facts).toEqual(["Shop", "Member", "Order", "Commission"]);
+    // When is not a card fact, so it sits under More details.
+    expect(first.more).toEqual(["When"]);
+    expect(first.action("View conversion 600100")).toBeTruthy();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await table()).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Conversions" })).toBeNull();
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Shop and View while it scrolls, Order and Commission are money, and its least width is the columns' own, not 1000px", async () => {
+    renderPage();
+    // Member (a user ID that never wraps) and the order ID keep it a little
+    // wider than the 1280 frame: it scrolls there with Shop and View pinned.
+    expectTableFit(await table(), {
+      pinStart: "Shop",
+      pinEnd: "Action",
+      money: ["Order", "Commission"],
+      fitsAt1280: false,
+    });
   });
 });

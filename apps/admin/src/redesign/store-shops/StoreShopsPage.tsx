@@ -314,6 +314,16 @@ export default function StoreShopsPage() {
           selectedKey={panel?.kind === "edit" ? panel.id : null}
           density="list"
           minWidth={880}
+          stacked={{
+            title: (row) => `Shop ${row.brand_name}`,
+            // Brand names repeat; every listed shop has its own slug.
+            tieBreak: (row) => row.shop_slug?.trim() || row.brand_slug,
+            // The page has no h2: the cards sit straight under its h1.
+            headingLevel: 2,
+            status: "status",
+            facts: ["shown", "help"],
+            action: "actions",
+          }}
         />
       ) : null}
 

@@ -20,7 +20,7 @@ import {
 } from "@/lib/api/trackingTestOrdersApi";
 import { formatDateTime } from "@/lib/dateFormat";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import { opsSearchHref } from "@/lib/globalDashboardSearch";
+import { opsSearchIdHref } from "@/lib/globalDashboardSearch";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 const QUERY_KEY = ["conversion", "test-orders"] as const;
@@ -411,7 +411,7 @@ export default function TrackingTestOrdersPanel() {
                         {TRACKING_TEST_ORDER_RESULT_LABEL[row.result]}
                         {row.conversionId ? (
                           <Link
-                            href={opsSearchHref(row.conversionId)}
+                            href={opsSearchIdHref(row.conversionId)}
                             className="text-brand-500 dark:text-brand-400 font-mono underline"
                           >
                             {row.conversionId}

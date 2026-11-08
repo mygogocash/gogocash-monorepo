@@ -260,7 +260,7 @@ export default function WhoOwnsItDialog({
               {"No member matches this account's phone or email."}
             </p>
           ) : (
-            <ul className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4 p-0">
+            <ul className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4 p-0">
               {members.map((member, index) => {
                 const preview = previews[index];
                 return (

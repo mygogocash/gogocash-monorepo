@@ -6,7 +6,7 @@ import CouponHistoryTable from "@/components/coupon/CouponHistoryTable";
 import type { DefaultAppPageProps } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Coupon Insight | GoGoCash Admin",
+  title: "Coupon insight | GoGoCash Admin",
 };
 
 export function generateStaticParams() {

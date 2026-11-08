@@ -38,6 +38,7 @@ import {
   questHomeStatusWord,
   shouldWarnNextMonthMissing,
 } from "./questHomeModel";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Page 57, Quest home (#4247): this month's quest at a glance. Behind
@@ -352,7 +353,7 @@ export default function QuestHomePage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Quest home"
         icon="trophy"
@@ -361,7 +362,7 @@ export default function QuestHomePage() {
         sample
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }
 

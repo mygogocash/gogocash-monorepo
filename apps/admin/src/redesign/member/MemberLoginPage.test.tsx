@@ -14,6 +14,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCards";
+
+import { formatDateTimeParts } from "../format";
 
 import MemberLoginPage from "./MemberLoginPage";
 import { memberLinks } from "./memberLinks";
@@ -66,11 +73,11 @@ const ROWS = [
 /** Page 1 of 3: the read answers 20 a page by default. */
 const PAGE_ONE = {
   data: ROWS,
-  meta: { total: 45, page: 1, limit: 20, totalPages: 3 },
+  meta: { total: 45, page: 1, limit: 25, totalPages: 2 },
 };
 const EMPTY = {
   data: [],
-  meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+  meta: { total: 0, page: 1, limit: 25, totalPages: 0 },
 };
 
 /** The admin client rejects with the response itself (`lib/axios/client.ts`). */
@@ -159,7 +166,7 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
     expect(h.getMemberSignIns).toHaveBeenCalledWith("u1", {
       from: "2026-09-29",
       page: 1,
-      limit: 20,
+      limit: 25,
     });
     expect(
       within(table)
@@ -204,12 +211,12 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
     await screen.findByRole("table", { name: "User log" });
     fireEvent.click(within(logPager()).getByRole("button", { name: "Next" }));
     await waitFor(() =>
-      expect(lastQuery()).toEqual({ from: "2026-09-29", page: 2, limit: 20 }),
+      expect(lastQuery()).toEqual({ from: "2026-09-29", page: 2, limit: 25 }),
     );
     fireEvent.change(screen.getByRole("combobox", { name: "Date" }), {
       target: { value: "All time" },
     });
-    await waitFor(() => expect(lastQuery()).toEqual({ page: 1, limit: 20 }));
+    await waitFor(() => expect(lastQuery()).toEqual({ page: 1, limit: 25 }));
   });
 
   it("pages > a round trip back to an earlier date starts again at page 1, read again (#3478)", async () => {
@@ -221,13 +228,13 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Date" }), {
       target: { value: "All time" },
     });
-    await waitFor(() => expect(lastQuery()).toEqual({ page: 1, limit: 20 }));
+    await waitFor(() => expect(lastQuery()).toEqual({ page: 1, limit: 25 }));
     await screen.findByRole("table", { name: "User log" });
     fireEvent.change(screen.getByRole("combobox", { name: "Date" }), {
       target: { value: "Last 30 days" },
     });
     await waitFor(() =>
-      expect(lastQuery()).toEqual({ from: "2026-09-29", page: 1, limit: 20 }),
+      expect(lastQuery()).toEqual({ from: "2026-09-29", page: 1, limit: 25 }),
     );
     await screen.findByRole("table", { name: "User log" });
     expect(currentPage()).toBe("1");
@@ -261,7 +268,7 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
         from: "2026-09-29",
         ip: "203.0.113.",
         page: 1,
-        limit: 20,
+        limit: 25,
       }),
     );
   });
@@ -278,12 +285,12 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
         from: "2026-09-29",
         ip: "203.",
         page: 1,
-        limit: 20,
+        limit: 25,
       }),
     );
     fireEvent.change(box, { target: { value: "" } });
     await waitFor(() =>
-      expect(lastQuery()).toEqual({ from: "2026-09-29", page: 1, limit: 20 }),
+      expect(lastQuery()).toEqual({ from: "2026-09-29", page: 1, limit: 25 }),
     );
     await screen.findByRole("table", { name: "User log" });
     expect(currentPage()).toBe("1");
@@ -423,7 +430,7 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
     expect(screen.queryByRole("table", { name: "User log" })).toBeNull();
   });
 
-  it("tracking > the links this member opened, five to a page", async () => {
+  it("tracking > the links this member opened, 25 to a page", async () => {
     renderPage();
     const table = await screen.findByRole("table", {
       name: "Tracking links from offers, shops & brands",
@@ -433,7 +440,7 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
     expect(h.getTrackingLinks).toHaveBeenCalledWith({
       userId: "u1",
       page: 1,
-      limit: 5,
+      limit: 25,
     });
   });
 
@@ -482,5 +489,197 @@ describe("MemberLoginPage as board 7A draws it (owner, 25 Oct 2026)", () => {
     );
     expect(alert).toHaveAttribute("tabindex", "-1");
     expect(document.activeElement).toBe(alert);
+  });
+});
+
+describe("MemberLoginPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const LINK = {
+    id: "t1",
+    userId: "u1",
+    email: "s@example.com",
+    source: "involve_xtra_click",
+    offerId: 7,
+    offerName: "Lazada",
+    deeplink: "https://invl.me/cl000002",
+    clicks: 2,
+    lastClickAt: "2026-10-09T12:44:00.000Z",
+    createDate: "2026-10-09T12:40:00.000Z",
+    updateDate: "2026-10-09T12:44:00.000Z",
+  };
+
+  /** "Tracking link <source> [shop] <date> <time>", in the viewer's zone. */
+  const linkTitle = (shop: string, createDate: string) => {
+    const when = formatDateTimeParts(createDate);
+    return ["Tracking link Involve Xtra (tap)", shop, when.date, when.time]
+      .filter(Boolean)
+      .join(" ");
+  };
+
+  it("user log > a card per sign-in headed by what, when (Bangkok) and from where, with the IP and app", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "User log" });
+    expect(screen.queryByRole("table", { name: "User log" })).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+    const line = stackedCard(
+      list,
+      "Sign in · LINE at 28/10/2026 09:15 from 203.0.113.24",
+    );
+    expect(line.fact("ip").textContent).toBe("203.0.113.24");
+    expect(line.fact("app").textContent).toBe("iOS · 3.12.0");
+    const web = stackedCard(
+      list,
+      "Sign in · Firebase at 28/10/2026 00:05 from 198.51.100.7",
+    );
+    expect(within(web.fact("ip")).getByText("Unverified")).toBeTruthy();
+  });
+
+  it("tracking > two links for one shop on one day and a link with no shop each get their own title", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    h.getTrackingLinks.mockResolvedValue({
+      data: [
+        LINK,
+        { ...LINK, id: "t2", createDate: "2026-10-09T12:52:00.000Z" },
+        {
+          ...LINK,
+          id: "t3",
+          offerName: "  ",
+          createDate: "2026-10-09T13:05:00.000Z",
+        },
+      ],
+      page: 1,
+      limit: 5,
+      total: 3,
+      totalPages: 1,
+    });
+    renderPage();
+    const list = await screen.findByRole("list", {
+      name: "Tracking links from offers, shops & brands",
+    });
+    expect(
+      screen.queryByRole("table", {
+        name: "Tracking links from offers, shops & brands",
+      }),
+    ).toBeNull();
+    const first = stackedCard(list, linkTitle("Lazada", LINK.createDate));
+    const second = stackedCard(
+      list,
+      linkTitle("Lazada", "2026-10-09T12:52:00.000Z"),
+    );
+    expect(first.card).not.toBe(second.card);
+    expect(
+      stackedCard(list, linkTitle("", "2026-10-09T13:05:00.000Z")).heading
+        .textContent,
+    ).not.toContain("  ");
+    expect(first.fact("source").textContent).toContain("Involve Xtra (tap)");
+  });
+
+  it("tracking > the card's link wraps to show all of it, as a phone has no hover for its title", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", {
+      name: "Tracking links from offers, shops & brands",
+    });
+    const link = stackedCard(list, linkTitle("Lazada", LINK.createDate))
+      .fact("link")
+      .querySelector("span") as HTMLElement;
+    expect(link.textContent).toBe("https://invl.me/cl000002");
+    expect(link.className.split(" ")).toEqual(
+      expect.arrayContaining([
+        "max-md:whitespace-normal",
+        "max-md:[overflow-wrap:anywhere]",
+      ]),
+    );
+  });
+
+  it("keeps the tables from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "User log" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "User log" })).toBeNull();
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("MemberLoginPage: a page or size change never drops focus to the page body (#5812 review r2, L2)", () => {
+  // Each read swaps its table, pager too, for "Loading…" (the user log is
+  // read once per page and never kept), so focus goes to the block's heading.
+  it("user log > Next and Show move focus to the User log heading, which keeps it after the read lands", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "User log" });
+    const heading = screen.getByRole("heading", { name: "User log" });
+    const later = deferred<typeof PAGE_ONE>();
+    h.getMemberSignIns.mockReturnValueOnce(later.promise);
+    const next = within(logPager()).getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() => expect(lastQuery()?.page).toBe(2));
+    expect(document.activeElement).toBe(heading);
+    await act(async () => later.resolve(PAGE_ONE));
+    await screen.findByRole("table", { name: "User log" });
+    expect(document.activeElement).toBe(heading);
+
+    const show = within(logPager()).getByLabelText("Show");
+    show.focus();
+    fireEvent.change(show, { target: { value: "50" } });
+    await waitFor(() => expect(lastQuery()?.limit).toBe(50));
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it("tracking > Show and Next move focus to the block's heading", async () => {
+    const links = (await h.getTrackingLinks()) as { data: unknown[] };
+    h.getTrackingLinks.mockResolvedValue({
+      ...links,
+      page: 1,
+      limit: 25,
+      total: 80,
+      totalPages: 4,
+    });
+    renderPage();
+    await screen.findByRole("table", {
+      name: "Tracking links from offers, shops & brands",
+    });
+    const heading = screen.getByRole("heading", {
+      name: "Tracking links from offers, shops & brands",
+    });
+    const pager = screen.getByRole("navigation", {
+      name: "Tracking links from offers, shops & brands pages",
+    });
+    const show = within(pager).getByLabelText("Show");
+    show.focus();
+    fireEvent.change(show, { target: { value: "50" } });
+    await waitFor(() =>
+      expect(h.getTrackingLinks).toHaveBeenLastCalledWith({
+        userId: "u1",
+        page: 1,
+        limit: 50,
+      }),
+    );
+    expect(document.activeElement).toBe(heading);
+    const again = await screen.findByRole("navigation", {
+      name: "Tracking links from offers, shops & brands pages",
+    });
+    const next = within(again).getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() =>
+      expect(h.getTrackingLinks).toHaveBeenLastCalledWith({
+        userId: "u1",
+        page: 2,
+        limit: 50,
+      }),
+    );
+    expect(document.activeElement).toBe(heading);
   });
 });

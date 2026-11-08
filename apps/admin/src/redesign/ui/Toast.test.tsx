@@ -269,3 +269,103 @@ describe("Toast", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Toast: focus never falls to the body when it closes (#5710 round 3)", () => {
+  /** A page in the frame's main panel; Close message sets the message to null. */
+  function FramedPage() {
+    const [message, setMessage] = useState<ToastMessage | null>(SAVED);
+    return (
+      <main>
+        <h1 tabIndex={-1}>Brands</h1>
+        <Toast message={message} onClose={() => setMessage(null)} />
+      </main>
+    );
+  }
+
+  it("Close message with focus on it > focus moves to the page's main panel, never the body", () => {
+    render(<FramedPage />);
+    const close = screen.getByRole("button", { name: "Close message" });
+    act(() => {
+      close.focus();
+    });
+    fireEvent.click(close);
+    expect(screen.getByRole("status").textContent).toBe("");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
+  it("closed while focus is elsewhere > focus stays where it is", () => {
+    render(<FramedPage />);
+    const heading = screen.getByRole("heading", { name: "Brands" });
+    act(() => {
+      heading.focus();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Close message" }));
+    expect(document.activeElement).toBe(heading);
+  });
+});
+
+describe("Toast: an action that reverses what it reports (#5705)", () => {
+  const CHANGED: ToastMessage = {
+    title: "mali.t is now Viewer",
+    text: "Was Editor. Applies from their next request.",
+  };
+
+  it("no action > the only button is Close message", () => {
+    render(<Toast message={CHANGED} onClose={() => {}} />);
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual([""]);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("an action > a text button before Close message, inside the live region", () => {
+    render(
+      <Toast
+        message={{ ...CHANGED, action: { label: "Undo", onAction: () => {} } }}
+        onClose={() => {}}
+      />,
+    );
+    const status = screen.getByRole("status");
+    const buttons = Array.from(status.querySelectorAll("button"));
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      null,
+      "Close message",
+    ]);
+    expect(buttons[0]).toHaveTextContent("Undo");
+    expect(buttons[0]).toHaveAttribute("type", "button");
+    expect(buttons[0]!.className).toContain("underline");
+  });
+
+  it("pressing it closes the message first, then runs the action once", () => {
+    const calls: string[] = [];
+    render(
+      <Toast
+        message={{
+          ...CHANGED,
+          action: { label: "Undo", onAction: () => calls.push("action") },
+        }}
+        onClose={() => calls.push("close")}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(calls).toEqual(["close", "action"]);
+  });
+
+  it("a message the action sets itself is the one shown, not cleared by the close", () => {
+    function UndoPage() {
+      const [message, setMessage] = useState<ToastMessage | null>({
+        ...CHANGED,
+        action: {
+          label: "Undo",
+          onAction: () => setMessage({ title: "Undone" }),
+        },
+      });
+      return <Toast message={message} onClose={() => setMessage(null)} />;
+    }
+    render(<UndoPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("status").textContent).toContain("Undone");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+});

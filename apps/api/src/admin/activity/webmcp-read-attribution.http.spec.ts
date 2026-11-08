@@ -200,8 +200,10 @@ describe('GET /admin/missing-orders rate limit: the header buys no budget (#5706
   it('counts agent and page reads in one bucket: 60 a minute between them, the 61st is 429 either way', async () => {
     const from = (headers: Record<string, string>) =>
       get(h, { ...headers, 'CF-Connecting-IP': '203.0.113.41' });
+    // Every third call is the agent's: 20, its own budget's whole minute
+    // (#5706 L1, `webmcp-budget.http.spec.ts`), and 40 from the page.
     for (let attempt = 1; attempt <= 60; attempt += 1) {
-      const response = await from(attempt % 2 === 0 ? AGENT : {});
+      const response = await from(attempt % 3 === 0 ? AGENT : {});
       expect({ attempt, status: response.status }).toEqual({
         attempt,
         status: 200,
@@ -214,7 +216,7 @@ describe('GET /admin/missing-orders rate limit: the header buys no budget (#5706
   });
 });
 
-describe('the agent header is read only by the read log (#5706 S17)', () => {
+describe('the agent header is read only by the read log and the agent budget (#5706 S17, L1)', () => {
   const SRC = join(__dirname, '..', '..');
 
   function sources(dir: string): string[] {
@@ -227,7 +229,9 @@ describe('the agent header is read only by the read log (#5706 S17)', () => {
     });
   }
 
-  it('names the header in admin-activity-read.ts and nowhere else, so no guard, scope or limit can branch on it', () => {
+  // The budget guard only refuses (`webmcp-budget.guard.spec.ts`); no role,
+  // scope or other limit can branch on the header.
+  it('names the header in admin-activity-read.ts and the WebMCP budget guard, nowhere else', () => {
     const readers = sources(SRC)
       .filter((path) => {
         const text = readFileSync(path, 'utf8');
@@ -238,6 +242,9 @@ describe('the agent header is read only by the read log (#5706 S17)', () => {
       .map((path) => relative(SRC, path).split('\\').join('/'))
       .sort();
 
-    expect(readers).toEqual(['admin/activity/admin-activity-read.ts']);
+    expect(readers).toEqual([
+      'admin/activity/admin-activity-read.ts',
+      'auth/webmcp-budget.guard.ts',
+    ]);
   });
 });

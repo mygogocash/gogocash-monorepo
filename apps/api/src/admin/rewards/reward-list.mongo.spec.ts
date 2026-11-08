@@ -207,7 +207,7 @@ describeLocalMongo(
     const count = (collection: string, filter: Row) =>
       connection.collection(collection).countDocuments(filter);
 
-    it('pays each open member once, refuses the frozen, closed, merged and unknown rows, and balance before + paid = after', async () => {
+    it('pays each open member once, refuses the frozen, closed, merged, disabled and unknown rows, and balance before + paid = after', async () => {
       const a = await member();
       const b = await member();
       const frozen = await member({ wallet_frozen: true });
@@ -217,6 +217,8 @@ describeLocalMongo(
       const merged = await member({
         merged_into_user_id: new Types.ObjectId(),
       });
+      // #5376: a disabled account (it cannot sign in) takes no credit either.
+      const disabled = await member({ disabled: true });
       const unknown = new Types.ObjectId().toHexString();
       const listsBefore = await count('admin_activity_events', {
         action: 'reward.list_given',
@@ -229,6 +231,7 @@ describeLocalMongo(
           row(frozen),
           row(closed),
           row(merged),
+          row(disabled),
           row(unknown),
         ],
         ACTOR,
@@ -242,12 +245,13 @@ describeLocalMongo(
         ['not_given', 'wallet_frozen'],
         ['not_given', 'account_closed'],
         ['not_given', 'account_closed'],
+        ['not_given', 'account_disabled'],
         ['not_given', 'member_not_found'],
       ]);
-      expect(answer.counts).toEqual({ paid: 2, scheduled: 0, not_given: 4 });
+      expect(answer.counts).toEqual({ paid: 2, scheduled: 0, not_given: 5 });
       expect(await ledgerMinor(a)).toBe(10_000);
       expect(await ledgerMinor(b)).toBe(5_050);
-      for (const user of [frozen, closed, merged]) {
+      for (const user of [frozen, closed, merged, disabled]) {
         expect(await ledgerMinor(user)).toBe(0);
       }
       const granted = await connection

@@ -42,6 +42,7 @@ import {
   type ReferralSaveBody,
   type ReferralTicks,
 } from "./referralOfferModel";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["admin", "referral-programme"] as const;
 
@@ -223,7 +224,7 @@ export default function ReferralOfferPage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1200px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Referral offer"
         icon="tag"
@@ -232,7 +233,7 @@ export default function ReferralOfferPage() {
       />
       {body}
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }
 

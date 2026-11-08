@@ -209,7 +209,7 @@ export default function CategoryPage() {
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
         title="Category"
-        icon="tag"
+        icon="grid"
         tile="accent"
         subtitle={subtitle}
         sample
@@ -283,7 +283,26 @@ export default function CategoryPage() {
         />
       ) : null}
 
-      {!listQ.isLoading && !listQ.isError && categories.length === 0 ? (
+      {!listQ.isLoading &&
+      !listQ.isError &&
+      categories.length === 0 &&
+      searching ? (
+        // A search with no match is not an empty list (#5812 review r3, L7).
+        <StateBlock
+          variant="empty"
+          title="No category matches"
+          text={`No category is named like "${search.trim()}". Check the spelling, or clear the search to see every category.`}
+          onClearFilters={() => {
+            setDraftOrder(null);
+            setSearch("");
+          }}
+        />
+      ) : null}
+
+      {!listQ.isLoading &&
+      !listQ.isError &&
+      categories.length === 0 &&
+      !searching ? (
         <StateBlock
           variant="empty"
           title="No categories yet"

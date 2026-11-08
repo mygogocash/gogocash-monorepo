@@ -20,7 +20,18 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+// A viewer in Manila (review M1 on #5806): the page's times are on the
+// viewer's clock, so its note must name Manila, never Bangkok time.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import CreatedConversionsPage from "./CreatedConversionsPage";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 const SAMPLE: ResponseConversion = {
   status: "success",
@@ -114,6 +125,8 @@ describe("CreatedConversionsPage boards", () => {
       await screen.findByRole("heading", { name: "Created conversions" }),
     ).toBeTruthy();
     expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     expect(screen.getByText("Adidas TH - CPS")).toBeTruthy();
     expect(screen.getByText("75.00 THB")).toBeTruthy();
     expect(screen.getByText("84.00 THB")).toBeTruthy();
@@ -181,6 +194,87 @@ describe("CreatedConversionsPage boards", () => {
     await userEvent.click(screen.getByRole("button", { name: /try again/i }));
     await waitFor(() =>
       expect(screen.getByText("Banana IT TH - CPS")).toBeTruthy(),
+    );
+  });
+
+  it("1A Show on page 1 reads page 1 again at the size picked, and from page 2 goes back to page 1 (#5812 review M2)", async () => {
+    api.getCreatedConversions.mockResolvedValue({
+      ...SAMPLE,
+      pagination: { page: 1, limit: 25, total: 120, totalPages: 5 },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Banana IT TH - CPS");
+    expect(api.getCreatedConversions).toHaveBeenLastCalledWith({
+      page: 1,
+      limit: 25,
+    });
+    await user.selectOptions(screen.getByLabelText("Show"), "50");
+    await waitFor(() =>
+      expect(api.getCreatedConversions).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 50,
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.getCreatedConversions).toHaveBeenLastCalledWith({
+        page: 2,
+        limit: 50,
+      }),
+    );
+    await user.selectOptions(screen.getByLabelText("Show"), "10");
+    await waitFor(() =>
+      expect(api.getCreatedConversions).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 10,
+      }),
+    );
+  });
+});
+
+describe("CreatedConversionsPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each conversion is a card headed by its ID, with its status beside the heading and when, shop, member and amount as its facts, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Created conversions" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Created conversions")).toEqual([
+      "Created conversion 600100",
+      "Created conversion 600101",
+    ]);
+    const first = cardParts(
+      cardNamed(container, "Created conversions", "Created conversion 600100"),
+    );
+    // No h2 sits between the page's h1 and the list, so the cards are h2.
+    expect(first.level).toBe(2);
+    expect(first.status?.textContent).toMatch(/\S/);
+    expect(first.facts).toEqual(["When", "Shop", "Member", "Amount"]);
+    expect(first.more).toEqual(["Note"]);
+    // Read only: no card has an action group.
+    expect(first.actions).toBeNull();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Created conversions" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("list", { name: "Created conversions" }),
+    ).toBeNull();
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Shop, Amount is money, and at 1280 it fits with no forced 1000px", async () => {
+    renderPage();
+    expectTableFit(
+      await screen.findByRole("table", { name: "Created conversions" }),
+      { pinStart: "Shop", money: ["Amount"], fitsAt1280: true },
     );
   });
 });

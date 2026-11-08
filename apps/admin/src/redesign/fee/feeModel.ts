@@ -677,7 +677,7 @@ export function describeFeeChange(change: FeeRateChange): {
 }
 
 const ROLE_LABELS: Record<string, string> = {
-  superadmin: "Super admin",
+  superadmin: "Super Admin",
   admin: "Admin",
   approver: "Approver",
   support: "Support",

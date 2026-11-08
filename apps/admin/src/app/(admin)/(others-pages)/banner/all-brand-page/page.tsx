@@ -11,7 +11,7 @@ import {
 import PageBannersPage from "@/redesign/page-banners/PageBannersPage";
 
 export const metadata: Metadata = {
-  title: "Page Banners | GoGoCash Admin",
+  title: "Page banners | GoGoCash Admin",
   description: "Manage page-targeted carousel banners for customer sub-pages.",
 };
 

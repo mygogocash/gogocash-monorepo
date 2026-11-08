@@ -1,18 +1,28 @@
 "use client";
-import Input from "@/components/form/input/InputField";
-import Label from "@/components/form/Label";
-import Link from "next/link";
 import React, { useState } from "react";
-import AdminBrandMark from "@/components/common/AdminBrandMark";
+import { useUserInvalid } from "@/hooks/useUserInvalid";
 import { apiClient } from "@/lib/api";
 import { devError } from "@/lib/devConsole";
+import AuthAlert from "@/redesign/auth/AuthAlert";
+import AuthShell from "@/redesign/auth/AuthShell";
+import Button, { ButtonLink } from "@/redesign/ui/Button";
+import FormField from "@/redesign/ui/FormField";
+import Notice from "@/redesign/ui/Notice";
 
+/**
+ * The classic Forgot password page, which production serves while the `auth`
+ * piece is off. It draws the redesigned auth pages' parts (shell, kit field
+ * and buttons, the alert line and the green notice), so it sits on the ggc
+ * page the shared auth layout paints in both themes (#5807 review round 1,
+ * F2).
+ */
 export default function ForgotPasswordForm() {
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [sent, setSent] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const emailCheck = useUserInvalid();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,88 +50,40 @@ export default function ForgotPasswordForm() {
       subtitle="Enter your email and we'll send you a reset link."
     >
       {sent ? (
-        <div className="text-left">
-          <div className="mb-4 rounded-lg border border-green-300 bg-green-50 p-3 text-sm text-green-700 dark:border-green-700 dark:bg-green-900/20 dark:text-green-400">
-            {message}
-          </div>
-          <Link
-            href="/signin"
-            className="text-brand-500 hover:text-brand-600 dark:text-brand-400 text-sm"
-          >
+        <div className="flex flex-col gap-4 text-left">
+          <Notice tone="confirmation">{message}</Notice>
+          <ButtonLink href="/signin" variant="text" className="self-start">
             ← Back to sign in
-          </Link>
+          </ButtonLink>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="text-left">
-          {error && (
-            <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-sm text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
-              {error}
-            </div>
-          )}
-          <div className="space-y-6">
-            <div>
-              <Label>
-                Email <span className="text-error-500">*</span>
-              </Label>
-              <Input
-                placeholder="you@gogocash.co"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={isLoading || !email.trim()}
-              className="w-full rounded-lg bg-blue-600 px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isLoading ? "Sending..." : "Send reset link"}
-            </button>
-            <Link
-              href="/signin"
-              className="text-brand-500 hover:text-brand-600 dark:text-brand-400 block text-center text-sm"
-            >
-              Back to sign in
-            </Link>
-          </div>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-6 text-left">
+          {error ? <AuthAlert>{error}</AuthAlert> : null}
+          <FormField
+            label="Email"
+            placeholder="you@gogocash.co"
+            type="email"
+            value={email}
+            state={emailCheck.invalid ? "invalid" : "default"}
+            onBlur={emailCheck.onBlur}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              emailCheck.onChange(e);
+            }}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            className="w-full"
+            disabled={isLoading || !email.trim()}
+          >
+            {isLoading ? "Sending..." : "Send reset link"}
+          </Button>
+          <ButtonLink href="/signin" variant="text" className="self-center">
+            Back to sign in
+          </ButtonLink>
         </form>
       )}
     </AuthShell>
-  );
-}
-
-/** Shared centered auth card (logo + heading), reused by the auth forms. */
-export function AuthShell({
-  title,
-  subtitle,
-  children,
-}: {
-  title: string;
-  subtitle: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex w-full flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
-      <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center pt-6 sm:pt-8">
-        <div className="w-full text-center">
-          <div className="mb-6 flex justify-center sm:mb-8">
-            <AdminBrandMark
-              showLabel={false}
-              markAlt="GoGoCash"
-              markClassName="h-12 w-12 sm:h-14 sm:w-14"
-            />
-          </div>
-          <div className="mb-6 sm:mb-8">
-            <h1 className="text-title-sm sm:text-title-md mb-2 font-semibold text-gray-800 dark:text-white/90">
-              {title}
-            </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              {subtitle}
-            </p>
-          </div>
-          {children}
-        </div>
-      </div>
-    </div>
   );
 }

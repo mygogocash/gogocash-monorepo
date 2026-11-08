@@ -98,6 +98,19 @@ export function formatFlashSaleWhen(
   return `${day}/${month}/${year} · ${wall.time}`;
 }
 
+/**
+ * A sale's card heading below 768px (#5707): its title and its start in the
+ * market zone, so two sales with one title read apart and a sale with no
+ * title is never an empty heading. It also names the card's action group.
+ */
+export function flashSaleCardTitle(
+  campaign: Pick<FlashSaleAdminCampaign, "title" | "startsAt">,
+  clock: FlashSaleMarketClock,
+): string {
+  const title = campaign.title?.trim() || "with no title";
+  return `Flash sale ${title}, starts ${formatFlashSaleWhen(campaign.startsAt, clock)}`;
+}
+
 export function flashSaleFrameCounts(
   campaigns: readonly FlashSaleAdminCampaign[],
   nowMs: number,

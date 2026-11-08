@@ -13,6 +13,7 @@ import PageHeader from "../PageHeader";
 import { ButtonLink } from "../ui/Button";
 import KeyValueList from "../ui/KeyValueList";
 import Notice from "../ui/Notice";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Page 83, board 1A · Profile (#4335). The signed-in admin's own identity:
@@ -61,7 +62,7 @@ export default function ProfilePage() {
   });
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="reading">
       <PageHeader
         title="Profile"
         icon="user"
@@ -102,6 +103,6 @@ export default function ProfilePage() {
         Email, role, and markets are assigned on Admin Users. Use Account
         settings to change your display name, password, or appearance.
       </p>
-    </div>
+    </PageContainer>
   );
 }

@@ -21,7 +21,12 @@ import { EMPTY_VALUE } from "../format";
 import { FrameIcon } from "../frame/frameIcons";
 import PageHeader from "../PageHeader";
 import Button, { ButtonLink } from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
+import { distinctTitles } from "../ui/distinctTitles";
 import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import { NumberedSteps, type NumberedStep } from "../ui/ProgressSteps";
@@ -45,6 +50,8 @@ import {
   type PreviewView,
 } from "./bulkAttachModel";
 import LiveAddressDialog from "./LiveAddressDialog";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Create brand, opened with the file's name (Decision 2). The form does not
@@ -52,7 +59,6 @@ import LiveAddressDialog from "./LiveAddressDialog";
  */
 const createBrandHref = (name: string) =>
   `/brands/create-brand?name=${encodeURIComponent(name)}`;
-const PAGE_SIZES = [25, 50, 100] as const;
 
 /** Said after a failed apply that was not refused: the server may have saved part of it. */
 const APPLY_LOST =
@@ -366,7 +372,7 @@ export default function BulkAttachPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Bulk attach Impact links"
         icon="layers"
@@ -422,7 +428,7 @@ export default function BulkAttachPage() {
           setApplyError(null);
         }}
       />
-    </div>
+    </PageContainer>
   );
 }
 
@@ -551,8 +557,8 @@ function LinesTable({
   lines: readonly PreviewLine[];
 }) {
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
-  const paged = lines.length > PAGE_SIZES[0];
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const paged = lines.length > DEFAULT_PAGE_SIZE;
   const visible = paged
     ? lines.slice((page - 1) * pageSize, page * pageSize)
     : lines;
@@ -565,13 +571,13 @@ function LinesTable({
         rowKey={(line) => String(line.rowIndex)}
         minWidth={880}
         density="list"
+        stacked={lineStacked(lines)}
         pager={
           paged
             ? {
                 page,
                 pageSize,
                 total: lines.length,
-                pageSizeOptions: PAGE_SIZES,
                 onPageChange: setPage,
                 onPageSizeChange: (size) => {
                   setPageSize(size);
@@ -591,6 +597,27 @@ function LinesTable({
       </div>
     </div>
   );
+}
+
+/**
+ * Below 768px a dry-run row is a card (#5707 S12): headed by the name in the
+ * file, with whether a brand was found, the campaign, the rate and what
+ * happens (Create brand stays in that cell). Nothing on a row is a button, so
+ * no card action. A name the file has on more than one row also gives the
+ * row's place among the rows sent ("Zalora, entry 3 in the file"), so two
+ * cards never share a heading.
+ */
+function lineStacked(
+  lines: readonly PreviewLine[],
+): DataTableStacked<PreviewLine> {
+  return {
+    title: distinctTitles(
+      lines,
+      (line) => line.name,
+      (line) => `entry ${line.rowIndex + 1} in the file`,
+    ),
+    facts: ["brand", "campaign", "rate", "what"],
+  };
 }
 
 const COLUMNS: DataTableColumn<PreviewLine>[] = [

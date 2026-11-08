@@ -58,6 +58,8 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import CommissionPage from "./CommissionPage";
 
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
@@ -1518,5 +1520,48 @@ describe("CommissionPage > what members get follows Fee Structure (#5538)", () =
         "No partner rate is a plain percent. Check the partner terms by hand.",
       ),
     ).toBeTruthy();
+  });
+});
+
+describe("CommissionPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each partner network is a card headed by its name, with its connection beside the heading and programs sent, live count and last sync as its facts, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Partner networks" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const headings = cardHeadings(container, "Partner networks");
+    expect(headings).toContain("Involve Asia");
+    expect(headings).toHaveLength(2);
+    const involve = cardParts(
+      cardNamed(container, "Partner networks", "Involve Asia"),
+    );
+    // Under the tab's h2 title.
+    expect(involve.level).toBe(3);
+    expect(involve.status?.textContent).toMatch(/Connected|Keys missing/);
+    expect(involve.facts).toEqual([
+      "Programs sent",
+      "Live in GoGoCash",
+      "Last synced",
+    ]);
+    expect(involve.more).toEqual(["Partner"]);
+    // Read only: no card has an action group.
+    expect(involve.actions).toBeNull();
+    const pills = headings.map(
+      (name) =>
+        cardParts(cardNamed(container, "Partner networks", name)).status
+          ?.textContent,
+    );
+    expect(pills.sort()).toEqual(["Connected", "Keys missing"]);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Partner networks" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Partner networks" })).toBeNull();
   });
 });

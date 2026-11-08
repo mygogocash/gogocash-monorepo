@@ -22,10 +22,13 @@ export const PANEL_SECONDARY = `${PANEL_BUTTON} border-ggc-line bg-ggc-surface-r
 // Dark mixes the danger ink into the button instead (#5705).
 export const PANEL_RETURNED = `${PANEL_BUTTON} self-start border-[#F3C2AE] dark:border-[color-mix(in_srgb,var(--color-ggc-danger)_60%,var(--color-ggc-surface-raised))] bg-ggc-surface-raised text-ggc-danger font-bold`;
 
-/** The board's text boxes: line-strong border, 10px by 12px inside. */
-// design-ok: #757575 is the browser placeholder grey the board draws.
+/**
+ * The board's text boxes: line-strong border, 10px by 12px inside. The
+ * placeholder is `ink-faint`, not the board's #757575 (3.85:1 on the dark
+ * field; #5705).
+ */
 const PANEL_TEXTAREA =
-  "font-ggc text-ggc-body text-ggc-ink rounded-ggc-md border-ggc-line-strong bg-ggc-field resize-y border px-3 py-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ggc-focus placeholder:text-[#757575] disabled:text-ggc-ink-disabled";
+  "font-ggc text-ggc-body text-ggc-ink rounded-ggc-md border-ggc-line-strong bg-ggc-field resize-y border px-3 py-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ggc-focus placeholder:text-ggc-ink-faint disabled:text-ggc-ink-disabled";
 
 /** The red star after a required field's label. */
 function Required() {
@@ -454,7 +457,7 @@ export function TxHashStep({
           aria-describedby={txError ? `${id}-error` : undefined}
           onChange={(event) => onTxHash(event.target.value)}
           // control-ok: the board's 36px input.
-          className="font-ggc-mono text-ggc-id-body text-ggc-ink rounded-ggc-md border-ggc-line-strong bg-ggc-field focus-visible:outline-ggc-focus h-9 border px-3 focus-visible:outline-2 focus-visible:outline-offset-1"
+          className="font-ggc-mono text-ggc-id-body text-ggc-ink placeholder:text-ggc-ink-faint rounded-ggc-md border-ggc-line-strong bg-ggc-field focus-visible:outline-ggc-focus h-9 border px-3 focus-visible:outline-2 focus-visible:outline-offset-1"
         />
         {txError ? (
           <span id={`${id}-error`} className="text-ggc-caption text-ggc-danger">
@@ -652,7 +655,8 @@ export function PayToList({ lines }: { lines: readonly PayToLine[] }) {
             {line.value && line.value !== EMPTY_VALUE ? (
               <CopyButton value={line.value} label={line.copyLabel} size={28} />
             ) : (
-              <span className="w-7" aria-hidden="true" />
+              // As wide as the copy button: 28px, 44px below 768px (#5707).
+              <span className="w-7 max-md:w-11" aria-hidden="true" />
             )}
           </div>
         ))}

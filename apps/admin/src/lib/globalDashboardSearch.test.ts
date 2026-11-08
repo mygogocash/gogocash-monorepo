@@ -11,9 +11,12 @@ import {
   conversionSearchHref,
   createSearchGenerationGate,
   memberSearchHref,
+  opsSearchHref,
+  opsSearchIdHref,
   resolveGlobalSearchHref,
   searchGlobalAdminCatalog,
 } from "./globalDashboardSearch";
+import { readLinkedSearch } from "./linkedSearchHandoff";
 
 function linkedResult(query: string): UniversalSearchResult {
   return {
@@ -193,16 +196,46 @@ describe("resolveGlobalSearchHref", () => {
     ).toBe("/users?search=nobody");
   });
 
-  it("given a universal order hit > then opens the linked ops-search page", () => {
-    expect(
-      resolveGlobalSearchHref("LZD-1", {
+  it("given a universal order hit > then opens the linked ops-search page, the search kept in memory (#5796 L4)", () => {
+    vi.stubGlobal("window", {});
+    try {
+      const href = resolveGlobalSearchHref("LZD-1", {
         users: [],
         mycashbackUsers: [],
         offers: [],
         withdraws: [],
         universal: linkedResult("LZD-1"),
-      }),
-    ).toBe("/ops-search?q=LZD-1");
+      });
+      expect(href).toMatch(/^\/ops-search\?ref=[0-9a-f]{16}$/);
+      expect(
+        readLinkedSearch(new URL(href, "http://admin.test").searchParams),
+      ).toEqual({ q: "LZD-1", lost: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("Find linked records addresses (#5796 L4)", () => {
+  it("opsSearchIdHref keeps a known record ID in the address, digits included", () => {
+    expect(opsSearchIdHref(" 763322654 ")).toBe("/ops-search?q=763322654");
+    expect(opsSearchIdHref("66f1c2a9e4b07d3a1c5e8f20")).toBe(
+      "/ops-search?q=66f1c2a9e4b07d3a1c5e8f20",
+    );
+  });
+
+  it("opsSearchHref keeps an exact ID in the address and parks anything else", () => {
+    vi.stubGlobal("window", {});
+    try {
+      expect(opsSearchHref("66f1c2a9e4b07d3a1c5e8f20")).toBe(
+        "/ops-search?q=66f1c2a9e4b07d3a1c5e8f20",
+      );
+      expect(opsSearchHref("nok@example.com")).toMatch(
+        /^\/ops-search\?ref=[0-9a-f]{16}$/,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

@@ -11,7 +11,9 @@
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -64,6 +66,11 @@ vi.mock("next/link", () => ({
 import MembershipPage from "./MembershipPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 
 const PLUS_ID = "64f2a1c9e3b07d5a1c2e9f99";
 const MAX_ID = "64f2a1c9e3b07d5a1c2e9f98";
@@ -451,6 +458,30 @@ describe("1A Membership", () => {
     expect(screen.queryByText("96")).toBeNull();
     // Another country's counts are never read for this admin.
     expect(callsTo("/admin/membership/stats")).toHaveLength(0);
+  });
+
+  it("Show on page 1 reads page 1 again at the size picked, and from page 2 goes back to page 1 (#5812 review M2)", async () => {
+    routes.members = ok(membersPage([apiMember(), PLOY_ROW], 60));
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    const lastRead = () =>
+      paramsOf(callsTo("/admin/membership/users").at(-1)?.[1]);
+    expect(lastRead()).toMatchObject({ page: "1", limit: "25" });
+    await user.selectOptions(screen.getByLabelText("Show"), "50");
+    await waitFor(() =>
+      expect(lastRead()).toMatchObject({ page: "1", limit: "50" }),
+    );
+    await membersTable();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(lastRead()).toMatchObject({ page: "2", limit: "50" }),
+    );
+    await membersTable();
+    await user.selectOptions(screen.getByLabelText("Show"), "10");
+    await waitFor(() =>
+      expect(lastRead()).toMatchObject({ page: "1", limit: "10" }),
+    );
   });
 
   it("goes back to page 1 when the status changes", async () => {
@@ -1634,6 +1665,60 @@ describe("1E No members yet", () => {
   });
 });
 
+// The list keeps the last answer while the next loads. Once the app's cache
+// has let the unfiltered list go (30 minutes on, or another size), the last
+// answer after Clear filters is the filtered, empty one: not this list's
+// (#5812 review r3, M1).
+describe("1E after Clear filters, while the unfiltered read is out (#5812 review r3, M1)", () => {
+  it("draws the loading rows, never No member is on a paid tier yet", async () => {
+    let held = false;
+    let unfiltered: (value: unknown) => void = () => {};
+    h.get.mockImplementation((url: string, config?: unknown) => {
+      if (url === "/admin/membership/users") {
+        if (paramsOf(config).status) {
+          return Promise.resolve({ data: membersPage([], 0) });
+        }
+        if (held) {
+          return new Promise((resolve) => {
+            unfiltered = resolve;
+          });
+        }
+      }
+      return answer(route(url));
+    });
+    const client = newClient();
+    renderPage(client);
+    await membersTable();
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "expired" },
+    });
+    await screen.findByText("No members match this search");
+    client.removeQueries({
+      predicate: (query) => {
+        const key = JSON.stringify(query.queryKey);
+        return key.includes('"members"') && !key.includes("expired");
+      },
+    });
+    held = true;
+    const before = callsTo("/admin/membership/users").length;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(callsTo("/admin/membership/users").length).toBeGreaterThan(before),
+    );
+    expect(
+      paramsOf(callsTo("/admin/membership/users").at(-1)?.[1]).status,
+    ).toBeUndefined();
+    expect(screen.queryByText("No member is on a paid tier yet")).toBeNull();
+    expect(screen.queryByText("No members match this search")).toBeNull();
+    expect(screen.getByText("Loading members")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () =>
+      unfiltered({ data: membersPage([apiMember(), PLOY_ROW], 2) }),
+    );
+    expect(await membersTable()).toBeTruthy();
+  });
+});
+
 describe("1F Loading", () => {
   it("draws grey blocks in the shape of the frames, the tiers and the rows", () => {
     routes = {
@@ -1959,4 +2044,118 @@ describe("the tier save's refusals (#5535)", () => {
       );
     },
   );
+});
+
+describe("Membership below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws a card per tier, On or Off on its face, with Edit and Delete in its action group, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    routes.tiers = ok([TIERS[0], { ...TIERS[1], is_active: false }]);
+    renderPage();
+
+    const tiers = await screen.findByRole("list", { name: "Tiers" });
+    expect(screen.queryByRole("table", { name: "Tiers" })).toBeNull();
+    expect(within(tiers).getAllByRole("listitem")).toHaveLength(TIERS.length);
+
+    const plus = stackedCard(tiers, "Tier GoGoPass Plus");
+    expect(within(plus.fact("tier")).getByText("On")).toBeTruthy();
+    expect(plus.fact("month").textContent).toBe("49.00 THB a month");
+    expect(plus.fact("cashback").textContent).toBe("+20%");
+    expect(
+      within(plus.actions()).getByRole("button", {
+        name: "Edit GoGoPass Plus",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(plus.actions()).getByRole("button", {
+        name: "Delete GoGoPass Plus",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(stackedCard(tiers, "Tier GoGoPass Max").fact("tier")).getByText(
+        "Off",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("draws a card per member with the status in its head and View in its action group", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const members = await screen.findByRole("list", {
+      name: "Members on a paid tier",
+    });
+    expect(
+      screen.queryByRole("table", { name: "Members on a paid tier" }),
+    ).toBeNull();
+    expect(within(members).getAllByRole("listitem")).toHaveLength(2);
+
+    const somchai = stackedCard(members, "Membership of somchai.j");
+    expect(somchai.status().textContent).toBe("Active");
+    expect(somchai.fact("tier").textContent).toContain("GoGoPass Plus");
+    expect(
+      within(somchai.actions()).getByRole("button", { name: "View somchai.j" }),
+    ).toBeTruthy();
+    expect(
+      stackedCard(members, "Membership of ploy.k").status().textContent,
+    ).toBe("Cancelled");
+  });
+
+  it("heads a membership whose account is gone by its place in the list, with no View", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    routes.members = ok(
+      membersPage([apiMember(), apiMember({ _id: "m-gone-1", user_id: null })]),
+    );
+    renderPage();
+    const members = await screen.findByRole("list", {
+      name: "Members on a paid tier",
+    });
+    const gone = stackedCard(members, "Membership 2 (account removed)");
+    expect(gone.status().textContent).toBe("Active");
+    expect(
+      within(gone.card).queryByRole("button", { name: /^View/ }),
+    ).toBeNull();
+  });
+
+  it("gives a viewer no tier actions on the cards, as on the table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    h.perms.apiRole = "viewer";
+    h.perms.canMutateGlobal = false;
+    h.perms.canMutateThbList = false;
+    renderPage();
+    const tiers = await screen.findByRole("list", { name: "Tiers" });
+    expect(within(tiers).getAllByRole("listitem")).toHaveLength(TIERS.length);
+    expect(within(tiers).queryByRole("button")).toBeNull();
+    expect(
+      within(tiers).queryByRole("group", { name: /^Actions for / }),
+    ).toBeNull();
+  });
+
+  it("opens the member's panel from the card's View", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    const members = await screen.findByRole("list", {
+      name: "Members on a paid tier",
+    });
+    await user.click(
+      within(
+        stackedCard(members, "Membership of somchai.j").actions(),
+      ).getByRole("button", { name: "View somchai.j" }),
+    );
+    expect(screen.getByRole("dialog", { name: "somchai.j" })).toBeTruthy();
+  });
+
+  it("keeps both tables from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    await tiersTable();
+    await membersTable();
+    expect(screen.queryByRole("list", { name: "Tiers" })).toBeNull();
+    expect(
+      screen.queryByRole("list", { name: "Members on a paid tier" }),
+    ).toBeNull();
+  });
 });

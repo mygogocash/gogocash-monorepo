@@ -12,6 +12,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import MissingConversionsRoute from "./MissingConversionsPage";
 
 const api = vi.hoisted(() => ({
@@ -31,14 +35,20 @@ vi.mock("next/navigation", () => ({
 // `can` answers from the real static role matrix, so a test per role pins
 // the one permission the page gates on (`brands:manage`), not any `:manage`.
 type TestRole = "admin" | "viewer" | "editor" | "accountant";
-const perms = vi.hoisted(() => ({ role: "admin" as TestRole }));
+const perms = vi.hoisted(() => ({
+  role: "admin" as TestRole,
+  countrySet: "all" as "all" | string[],
+}));
 const SESSION_USER: Record<TestRole, { name: string; email: string }> = {
   admin: { name: "admin.ad", email: "admin@gogocash.co" },
   viewer: { name: "analyst", email: "analyst@gogocash.co" },
   editor: { name: "editor.ed", email: "editor@gogocash.co" },
   accountant: { name: "accounts.ac", email: "accounts@gogocash.co" },
 };
-vi.mock("next-auth/react", () => ({
+// The real module stays under `useSession`: every error line draws "Report
+// this problem", which reads the session from its `SessionContext` (#5790).
+vi.mock("next-auth/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-auth/react")>()),
   useSession: () => ({
     data: { user: { ...SESSION_USER[perms.role], role: perms.role } },
   }),
@@ -47,7 +57,7 @@ vi.mock("@/hooks/usePermissions", async () => {
   const { can } = await import("@/lib/rbac/permissions");
   return {
     usePermissions: () => ({
-      countrySet: "all",
+      countrySet: perms.countrySet,
       can: (permission: Parameters<typeof can>[1]) =>
         can(perms.role, permission),
       isHq: true,
@@ -301,6 +311,7 @@ beforeEach(() => {
   navigation.search = "";
   evidence.enabled = true;
   perms.role = "admin";
+  perms.countrySet = "all";
   api.getMissingOrderStats.mockResolvedValue(STATS);
   api.getMissingOrders.mockResolvedValue(page([NEW, NONE, SENT, REJECTED], 41));
   api.getMissingOrderDetail.mockResolvedValue(NEW);
@@ -314,11 +325,53 @@ afterEach(() => {
 });
 
 describe("Missing conversions (redesign Page 5): list states", () => {
-  it("given the list is loading > then a loading line, no table", () => {
+  it("given the list is loading > then skeleton rows and a dash in the count badge, no table (#5710 UX 17)", () => {
     api.getMissingOrders.mockReturnValue(new Promise(() => {}));
-    renderPage();
-    expect(screen.getByText("Loading claims…")).toBeTruthy();
+    const { container } = renderPage();
+    expect(screen.getByText("Loading claims")).toBeTruthy();
+    expect(container.querySelectorAll('[data-block="row"]').length).toBe(5);
+    expect(screen.queryByText("Loading claims…")).toBeNull();
+    expect(
+      within(
+        screen.getByRole("heading", { name: "Claims" }).parentElement!,
+      ).getByText("—"),
+    ).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("given a re-read fails while the old page is held > then the count badge shows a dash, not the old count", async () => {
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MissingConversionsRoute />
+      </QueryClientProvider>,
+    );
+    const heading = await screen.findByRole("heading", { name: "Claims" });
+    expect(
+      await within(heading.parentElement!).findByText("4 of 41"),
+    ).toBeTruthy();
+    api.getMissingOrders.mockRejectedValue(axiosError(503, "Down"));
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await screen.findByText("Could not load claims");
+    expect(within(heading.parentElement!).getByText("—")).toBeTruthy();
+    expect(within(heading.parentElement!).queryByText("4 of 41")).toBeNull();
+  });
+
+  it("given a new range is loading while the old page is held > then the count badge shows a dash, not the old range's count (#5710 review L5)", async () => {
+    renderPage();
+    const heading = await screen.findByRole("heading", { name: "Claims" });
+    expect(
+      await within(heading.parentElement!).findByText("4 of 41"),
+    ).toBeTruthy();
+    api.getMissingOrders.mockImplementation(() => new Promise(() => {}));
+    fireEvent.click(screen.getByRole("radio", { name: "30D" }));
+    await waitFor(() =>
+      expect(lastListCall()?.from).toMatch(/^\d{4}-\d{2}-\d{2}$/),
+    );
+    expect(await within(heading.parentElement!).findByText("—")).toBeTruthy();
+    expect(within(heading.parentElement!).queryByText("4 of 41")).toBeNull();
   });
 
   it("given the list fails > then the API's reason and a retry that reads again", async () => {
@@ -326,10 +379,52 @@ describe("Missing conversions (redesign Page 5): list states", () => {
       axiosError(500, "Claims store is down"),
     );
     renderPage();
-    const alert = await screen.findByText(/Could not load claims\./);
-    expect(alert.textContent).toContain("Claims store is down");
+    expect(await screen.findByText("Could not load claims")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Claims store is down",
+    );
+    // One error block for the area, and the count says it does not know.
+    expect(screen.getAllByRole("alert").length).toBe(1);
+    expect(
+      within(
+        screen.getByRole("heading", { name: "Claims" }).parentElement!,
+      ).getByText("—"),
+    ).toBeTruthy();
     api.getMissingOrders.mockResolvedValue(page([NEW]));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+  });
+
+  it("given an admin with no country in scope > then no read, and the page says why the list is empty, never that no claims exist (#5812 review r3, L1 sibling)", () => {
+    perms.countrySet = [];
+    renderPage();
+    expect(api.getMissingOrders).not.toHaveBeenCalled();
+    expect(screen.getByText("No country to show")).toBeTruthy();
+    expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
+    expect(screen.queryByText("Loading claims")).toBeNull();
+  });
+
+  it("given it opened on a search with no match > then Clear filters says it is loading while the unfiltered read is out, never 'No missing conversion claims yet.' (#5812 review r3, M1)", async () => {
+    navigation.search = "search=nobody";
+    let answer: (value: ReturnType<typeof page>) => void = () => {};
+    api.getMissingOrders.mockImplementation((query: { search?: string }) =>
+      query.search
+        ? Promise.resolve(page([]))
+        : new Promise((resolve) => {
+            answer = resolve;
+          }),
+    );
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    await waitFor(() => expect(lastListCall()?.search).toBeUndefined());
+    expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
+    expect(screen.queryByText("No claims match these filters.")).toBeNull();
+    expect(screen.getByText("Loading claims")).toBeTruthy();
+    expect(document.querySelectorAll('[data-block="row"]').length).toBe(5);
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => answer(page([NEW])));
     expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
   });
 
@@ -409,7 +504,7 @@ describe("Missing conversions: the claims list", () => {
     ).toBeTruthy();
 
     expect(screen.getByText("4 of 41")).toBeTruthy();
-    expect(screen.getByText("Showing 1 to 10 of 41 results")).toBeTruthy();
+    expect(screen.getByText("Showing 1 to 25 of 41 results")).toBeTruthy();
     // No assignment anywhere (owner, 15 Oct 2026).
     expect(screen.queryByText(/Assign/)).toBeNull();
     expect(screen.queryByRole("columnheader", { name: "Assigned" })).toBeNull();
@@ -737,6 +832,133 @@ describe("Missing conversions: the claims list", () => {
       await screen.findByText("No claims match these filters."),
     ).toBeTruthy();
     expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
+  });
+
+  // One filter at a time: each one makes the list filtered, so the no-match
+  // line and Clear filters show, never "no claims yet" (#5812 review r2, M1).
+  it.each([
+    [
+      "only a Status picked",
+      () =>
+        fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+          target: { value: "rejected" },
+        }),
+    ],
+    [
+      "only a Filed range picked",
+      () => fireEvent.click(screen.getByRole("radio", { name: "30D" })),
+    ],
+  ])(
+    "given %s and no claims for it > then the no-match line and Clear filters",
+    async (_label, pick) => {
+      renderPage();
+      await screen.findByRole("table", { name: "Claims" });
+      api.getMissingOrders.mockResolvedValue(page([]));
+      pick();
+      expect(
+        await screen.findByText("No claims match these filters."),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText("No missing conversion claims yet."),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("given every filter set and no match > then Clear filters puts the search, Status, Partner and Filed range back, and the read after it carries none of them (#5812 review r2, M1)", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    api.getMissingOrders.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search claims" }), {
+      target: { value: "nothing" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "submitted" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "impact" },
+    });
+    fireEvent.click(screen.getByRole("radio", { name: "30D" }));
+    await waitFor(() =>
+      expect(lastListCall()).toMatchObject({
+        search: "nothing",
+        stage: "submitted",
+        partner: "impact",
+        from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      }),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    api.getMissingOrders.mockResolvedValue(
+      page([NEW, NONE, SENT, REJECTED], 41),
+    );
+    const readsBefore = api.getMissingOrders.mock.calls.length;
+    fireEvent.click(clear);
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search claims",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Partner" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(
+      screen.getByRole("radio", { name: "All" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    expect(api.getMissingOrders.mock.calls.length).toBeGreaterThan(readsBefore);
+    for (const [query] of api.getMissingOrders.mock.calls.slice(readsBefore)) {
+      expect(query).toEqual({ page: 1, limit: 25 });
+    }
+  });
+
+  it("given filters that match nothing > then Clear filters empties the search and the Partner and lists again", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    api.getMissingOrders.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search claims" }), {
+      target: { value: "nothing" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "impact" },
+    });
+    await waitFor(() =>
+      expect(api.getMissingOrders.mock.calls.at(-1)?.[0]).toMatchObject({
+        search: "nothing",
+      }),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    api.getMissingOrders.mockResolvedValue(
+      page([NEW, NONE, SENT, REJECTED], 41),
+    );
+    const readsBefore = api.getMissingOrders.mock.calls.length;
+    fireEvent.click(clear);
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search claims",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Partner" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    // No read after the click carries the old search, not even for a typing
+    // pause (#5812 review M3).
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    for (const [query] of api.getMissingOrders.mock.calls.slice(readsBefore)) {
+      expect((query as { search?: string }).search).toBeUndefined();
+    }
   });
 });
 
@@ -1292,9 +1514,10 @@ describe("Missing conversions: permissions and keyboard", () => {
       ),
     );
     renderPage();
-    expect(
-      (await screen.findByText(/Could not load claims\./)).textContent,
-    ).toContain("You don't have permission for this action.");
+    expect(await screen.findByText("Could not load claims")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "You don't have permission for this action.",
+    );
   });
 
   it("given Esc in the claim panel > then it closes and focus returns to the row's button", async () => {
@@ -1356,5 +1579,66 @@ describe("Missing conversions: a claimant with no username (D3, #3667)", () => {
     expect(
       within(panel).getByRole("button", { name: "Copy user ID" }),
     ).toBeTruthy();
+  });
+});
+
+describe("Missing conversions: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each claim is a card headed by its brand and order, with its status beside the heading, filed, member, order and sale amount as its facts, and Review in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Claims" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Claims")).toEqual([
+      "Shopee TH order 1234567890120001",
+      "Agoda order AGD-90031275",
+      "Lazada TH order LZ-5502987110",
+      "Lazada TH order LZ-5502011873",
+    ]);
+    const first = cardParts(
+      cardNamed(container, "Claims", "Shopee TH order 1234567890120001"),
+    );
+    // Under the list's h2 title.
+    expect(first.level).toBe(3);
+    expect(first.status?.textContent).toMatch(/\S/);
+    expect(first.facts).toEqual([
+      "Filed",
+      "Member",
+      "Brand and order",
+      "Sale amount",
+    ]);
+    expect(first.fact("Sale amount").textContent).toContain("1,290");
+    expect(first.more).toEqual([]);
+    expect(
+      first.action("Review claim for order 1234567890120001"),
+    ).toBeTruthy();
+  });
+
+  it("at 390px > two claims for one brand and order (a claim filed again after a rejection) get headings no other card has", async () => {
+    stubPhoneWidth(390);
+    api.getMissingOrders.mockResolvedValue(
+      page([
+        NEW,
+        claim({
+          id: REJECTED_ID,
+          status: "rejected",
+          rejectionReason: "Not match with advertiser report",
+        }),
+      ]),
+    );
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Claims" });
+    expect(cardHeadings(container, "Claims")).toEqual([
+      `Shopee TH order 1234567890120001, claim ${NEW_ID}`,
+      `Shopee TH order 1234567890120001, claim ${REJECTED_ID}`,
+    ]);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Claims" })).toBeNull();
   });
 });

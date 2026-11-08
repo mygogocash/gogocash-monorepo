@@ -86,6 +86,8 @@ vi.mock("./CashbackTermsHistory", () => ({
     ),
 }));
 
+import { FRAME_ICON_PATHS } from "../../frame/frameIcons";
+import { PageCrumbsProvider } from "../../frame/pageCrumbs";
 import ProgramPage from "./ProgramPage";
 
 function offer(over: Partial<Offer> = {}): Offer {
@@ -265,6 +267,27 @@ describe("ProgramPage", () => {
     expect(await screen.findByText("Primary")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open Shopee TH" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /edit /i })).toBeNull();
+  });
+
+  // #5705 review round 1, L2: the program's name ends the frame's breadcrumb.
+  it("adds the program's name to the breadcrumb and the tab title (#5705 P2-13, P1-8)", async () => {
+    const crumbs = vi.fn();
+    render(
+      createElement(
+        PageCrumbsProvider,
+        { value: crumbs },
+        createElement(
+          QueryClientProvider,
+          { client: makeTestQueryClient() },
+          createElement(ProgramPage, {
+            offerId: "66f1c2a9e4b07d3a1c5e8f20",
+          }),
+        ),
+      ),
+    );
+    await screen.findByRole("heading", { name: "Shopee TH - CPS", level: 1 });
+    expect(crumbs).toHaveBeenLastCalledWith(["Shopee TH - CPS"]);
+    expect(document.title).toBe("Shopee TH - CPS | GoGoCash Admin");
   });
 
   it("labels a program that took over while the Primary cannot serve as In use, not Primary (#4537 review)", async () => {
@@ -507,9 +530,11 @@ describe("ProgramPage", () => {
   it("says when the program cannot be loaded", async () => {
     mocks.fetcher.mockRejectedValue(new Error("missing"));
     renderPage();
+    const title = await screen.findByText("This program could not be loaded");
+    // Could not load draws the warning triangle (#5739 I2).
     expect(
-      await screen.findByText("This program could not be loaded"),
-    ).toBeTruthy();
+      title.parentElement?.querySelector("svg path")?.getAttribute("d"),
+    ).toBe(FRAME_ICON_PATHS.warning);
   });
 
   it("shows the cashback terms history with the program's id and stored terms, and no currency of the program's: each version carries its own (#3106, #5438)", async () => {

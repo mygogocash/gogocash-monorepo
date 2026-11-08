@@ -5,7 +5,9 @@
 import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -13,6 +15,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 const api = vi.hoisted(() => ({
   getTrackingLivenessList: vi.fn(),
@@ -31,6 +38,8 @@ const perms = vi.hoisted(() => ({
   canMutateGlobal: true,
 }));
 
+const nav = vi.hoisted(() => ({ search: "" }));
+
 vi.mock("@/lib/api/adminModulesApi", () => ({
   getTrackingLivenessList: api.getTrackingLivenessList,
   getTrackingLivenessRun: api.getTrackingLivenessRun,
@@ -48,7 +57,7 @@ vi.mock("@/components/offer/PartnerListGuardPanel", () => ({
 }));
 
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(nav.search),
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
@@ -68,6 +77,11 @@ import {
 } from "./livenessFixtures";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  chooseShow,
+  findPagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -79,6 +93,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  nav.search = "";
   perms.role = "super_admin";
   perms.canMutateGlobal = true;
   api.getTrackingLivenessList.mockResolvedValue(FIXTURE_LIST);
@@ -393,5 +408,307 @@ describe("TrackingLivenessPage: the classic page's three actions (#5474)", () =>
     expect(
       screen.queryByRole("button", { name: /Override unhide|Clear override/ }),
     ).toBeNull();
+  });
+});
+
+describe("TrackingLivenessPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each brand as an h2 card with where it lands, when it was tested and its row actions", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Tracking liveness" });
+    const cards = expectCards("Tracking liveness", "Double A", 2);
+    // Whether members see the brand is the card's status pill, not a fold.
+    expectCardParts(cards[0], {
+      status: "Hidden",
+      facts: ["Offer", "Where it lands", "Last tested"],
+      folded: ["Brand"],
+      action: "Test again Double A",
+    });
+    const text = cards.map((card) => card.textContent ?? "");
+    expect(text.some((t) => t.includes("Trip.com"))).toBe(true);
+    expect(text.some((t) => t.includes("AccessTrade"))).toBe(true);
+  });
+
+  it("given one brand name on two offers > then each card adds its offer ID", async () => {
+    const [trip] = FIXTURE_LIST.data;
+    api.getTrackingLivenessList.mockResolvedValue({
+      ...FIXTURE_LIST,
+      data: [
+        trip,
+        {
+          ...trip,
+          _id: "tl-merchant-involve-2",
+          offer_id: 4999,
+          provider_offer_id: null,
+        },
+      ],
+      total: 2,
+    });
+    renderPage();
+    await screen.findByRole("list", { name: "Tracking liveness" });
+    const cards = expectCards(
+      "Tracking liveness",
+      "Trip.com, offer 4216 → 5103",
+      2,
+    );
+    expect(within(cards[1]).getByRole("heading").textContent).toBe(
+      "Trip.com, offer 4999",
+    );
+  });
+});
+
+describe("TrackingLivenessPage: an empty list and Clear filters (#5812 review M3, M4)", () => {
+  it("empty with no hop filter or search > says there are no brands yet, with no Clear filters that would change nothing", async () => {
+    api.getTrackingLivenessList.mockResolvedValue({
+      ...FIXTURE_LIST,
+      data: [],
+      total: 0,
+      totalPages: 0,
+    });
+    renderPage();
+    expect(await screen.findByText("No brands yet")).toBeTruthy();
+    expect(screen.queryByText("No brands match")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1).
+  it.each([
+    [
+      "the hop frame",
+      () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: /Lands on the shop/i }),
+        ),
+    ],
+    [
+      "the search",
+      () =>
+        fireEvent.change(
+          screen.getByRole("searchbox", { name: "Search brands" }),
+          { target: { value: "zz" } },
+        ),
+    ],
+  ])(
+    "empty with only %s set > No brands match, with Clear filters",
+    async (_label, pick) => {
+      api.getTrackingLivenessList.mockImplementation(
+        async (query: { hop_class?: string; search?: string }) =>
+          query.hop_class || query.search
+            ? { ...FIXTURE_LIST, data: [], total: 0, totalPages: 0 }
+            : FIXTURE_LIST,
+      );
+      renderPage();
+      await screen.findByRole("table", { name: "Tracking liveness" });
+      pick();
+      expect(await screen.findByText("No brands match")).toBeTruthy();
+      expect(screen.queryByText("No brands yet")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  // GET /admin/tracking-liveness allows 60 reads a minute per admin. The list
+  // reads once typing pauses, never once per key (#5812 review r3, L2).
+  it("search > reads once typing pauses, never once per key", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Tracking liveness" });
+    const box = screen.getByRole("searchbox", { name: "Search brands" });
+    for (const value of ["s", "sh", "sho", "shop"]) {
+      fireEvent.change(box, { target: { value } });
+    }
+    expect(box).toHaveValue("shop");
+    await waitFor(() =>
+      expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "shop", page: 1 }),
+      ),
+    );
+    const searches = api.getTrackingLivenessList.mock.calls
+      .map(([query]) => (query as { search?: string }).search)
+      .filter(Boolean);
+    expect(searches).toEqual(["shop"]);
+  });
+
+  it("Clear filters > lets go of the hop frame, empties the search, reads every brand again and keeps focus off the page body", async () => {
+    api.getTrackingLivenessList.mockImplementation(
+      async (query: { hop_class?: string; search?: string }) =>
+        query.hop_class || query.search
+          ? { ...FIXTURE_LIST, data: [], total: 0, totalPages: 0 }
+          : FIXTURE_LIST,
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Tracking liveness" });
+    await user.click(
+      screen.getByRole("button", { name: /Lands on the shop/i }),
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: /Lands on the shop/i,
+        pressed: true,
+      }),
+    ).toBeTruthy();
+    await user.clear(screen.getByRole("searchbox", { name: "Search brands" }));
+    await user.paste("zz");
+    // The search reads once typing pauses (#5812 review r3, L2), so its own
+    // empty answer comes after the frame's.
+    await waitFor(() =>
+      expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ hop_class: "merchant", search: "zz" }),
+      ),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    const readsBefore = api.getTrackingLivenessList.mock.calls.length;
+    await user.click(clear);
+    expect(
+      await screen.findByRole("table", { name: "Tracking liveness" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("searchbox", { name: "Search brands" }),
+    ).toHaveValue("");
+    expect(
+      screen.getByRole("button", { name: /Lands on the shop/i }),
+    ).toHaveAttribute("aria-pressed", "false");
+    for (const [query] of api.getTrackingLivenessList.mock.calls.slice(
+      readsBefore,
+    )) {
+      expect(query).toEqual({
+        page: 1,
+        limit: 25,
+        hop_class: undefined,
+        search: undefined,
+      });
+    }
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe("TrackingLivenessPage: Show on page 1 (#5707)", () => {
+  it("reads again at the size picked, without pressing Next first", async () => {
+    api.getTrackingLivenessList.mockResolvedValue({
+      ...FIXTURE_LIST,
+      total: 80,
+      totalPages: 4,
+    });
+    renderPage();
+    const nav = await findPagerNav("Tracking liveness pages");
+    await waitFor(() =>
+      expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 25 }),
+      ),
+    );
+    chooseShow(nav, 50);
+    await waitFor(() =>
+      expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    // A new size is a new read, so the pager is drawn again once it lands.
+    const after = await findPagerNav("Tracking liveness pages");
+    expect(pagerRange(after)).toBe("Showing 1 to 50 of 80 results");
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("TrackingLivenessPage: the list keeps its controls while the next read is out (#5812 review r2, L2)", () => {
+  const list80 = { ...FIXTURE_LIST, total: 80, totalPages: 4 };
+
+  it("Show stays focused, and the rows stay drawn, while the new size loads and after it lands", async () => {
+    api.getTrackingLivenessList.mockResolvedValue(list80);
+    renderPage();
+    const pager = await findPagerNav("Tracking liveness pages");
+    const later = deferred<typeof list80>();
+    api.getTrackingLivenessList.mockReturnValueOnce(later.promise);
+    const show = within(pager).getByLabelText("Show");
+    show.focus();
+    chooseShow(pager, 50);
+    await waitFor(() =>
+      expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    expect(show.isConnected).toBe(true);
+    expect(document.activeElement).toBe(show);
+    expect(
+      screen.getByRole("table", { name: "Tracking liveness" }),
+    ).toBeTruthy();
+    await act(async () => later.resolve(list80));
+    expect(pagerRange(pager)).toBe("Showing 1 to 50 of 80 results");
+    expect(document.activeElement).toBe(show);
+  });
+
+  it("Next stays focused while the next page loads", async () => {
+    api.getTrackingLivenessList.mockResolvedValue(list80);
+    renderPage();
+    const pager = await findPagerNav("Tracking liveness pages");
+    const later = deferred<typeof list80>();
+    api.getTrackingLivenessList.mockReturnValueOnce(later.promise);
+    const next = within(pager).getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() =>
+      expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, limit: 25 }),
+      ),
+    );
+    expect(document.activeElement).toBe(next);
+    await act(async () => later.resolve(list80));
+    expect(document.activeElement).toBe(next);
+  });
+
+  it("typing a search keeps the search box, and focus in it, while the read is out", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Tracking liveness" });
+    const later = deferred<typeof FIXTURE_LIST>();
+    api.getTrackingLivenessList.mockReturnValueOnce(later.promise);
+    const box = screen.getByRole("searchbox", { name: "Search brands" });
+    box.focus();
+    fireEvent.change(box, { target: { value: "sho" } });
+    await waitFor(() =>
+      expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "sho" }),
+      ),
+    );
+    expect(box.isConnected).toBe(true);
+    expect(document.activeElement).toBe(box);
+    await act(async () => later.resolve(FIXTURE_LIST));
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("Clear filters on a list opened filtered never says there are no brands while every brand loads", async () => {
+    nav.search = "search=zz";
+    api.getTrackingLivenessList.mockResolvedValue({
+      ...FIXTURE_LIST,
+      data: [],
+      total: 0,
+      totalPages: 0,
+    });
+    renderPage();
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    const later = deferred<typeof FIXTURE_LIST>();
+    api.getTrackingLivenessList.mockReturnValueOnce(later.promise);
+    fireEvent.click(clear);
+    await waitFor(() =>
+      expect(api.getTrackingLivenessList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: undefined }),
+      ),
+    );
+    expect(screen.queryByText("No brands yet")).toBeNull();
+    expect(screen.queryByText("No brands match")).toBeNull();
+    expect(screen.getByText("Loading tracking liveness")).toBeTruthy();
+    await act(async () => later.resolve(FIXTURE_LIST));
+    expect(
+      await screen.findByRole("table", { name: "Tracking liveness" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("No brands yet")).toBeNull();
   });
 });

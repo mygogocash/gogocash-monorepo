@@ -173,7 +173,7 @@ describe("sidebar > MyCashBack Contested follows the API's approver floor", () =
       permissionState.apiRole = apiRole;
       permissionState.can = withoutApprove;
       renderSidebar();
-      expect(screen.queryByText("MyCashBack Contested")).not.toBeNull();
+      expect(screen.queryByText("MyCashback contested")).not.toBeNull();
     },
   );
 
@@ -181,17 +181,17 @@ describe("sidebar > MyCashBack Contested follows the API's approver floor", () =
     permissionState.apiRole = "accountant";
     permissionState.can = () => true;
     renderSidebar();
-    expect(screen.queryByText("MyCashBack Contested")).toBeNull();
+    expect(screen.queryByText("MyCashback contested")).toBeNull();
   });
 
   it("shows it to a custom role only with withdraw:approve", () => {
     permissionState.apiRole = "finance_ops";
     permissionState.can = withoutApprove;
     renderSidebar();
-    expect(screen.queryByText("MyCashBack Contested")).toBeNull();
+    expect(screen.queryByText("MyCashback contested")).toBeNull();
     cleanup();
     permissionState.can = () => true;
     renderSidebar();
-    expect(screen.queryByText("MyCashBack Contested")).not.toBeNull();
+    expect(screen.queryByText("MyCashback contested")).not.toBeNull();
   });
 });

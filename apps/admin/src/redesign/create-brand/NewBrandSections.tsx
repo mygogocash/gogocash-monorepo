@@ -165,6 +165,7 @@ export default function NewBrandSections({
               maxLength={120}
               onChange={(event) => onName(event.target.value)}
               state={name.trim() ? "default" : "invalid"}
+              showInvalid="after-touch"
               help={
                 name.trim() ? "The name members see." : "Type the brand name."
               }

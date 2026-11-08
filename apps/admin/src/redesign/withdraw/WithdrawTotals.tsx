@@ -1,6 +1,15 @@
+"use client";
+
 import type { ReactNode } from "react";
 
 import { FrameIcon } from "../frame/frameIcons";
+import {
+  focusedByKeyboard,
+  revealInStrip,
+  STRIP_ITEM_FOCUS,
+  STRIP_SCROLL,
+  useStripEdges,
+} from "../ui/phoneStrip";
 import type { PayoutKind } from "./withdrawModel";
 
 /**
@@ -8,6 +17,7 @@ import type { PayoutKind } from "./withdrawModel";
  * ink, PromptPay in info blue, crypto in the brand green.
  */
 // design-ok: #00AA80 is the board's crypto swatch; no token carries it.
+// dark-ok: #00AA80 reads 5.6:1 on the dark surface, above the 3:1 a swatch needs.
 const METHOD_FILL: Record<PayoutKind, string> = {
   bank: "bg-ggc-ink",
   promptpay: "bg-ggc-info",
@@ -49,8 +59,10 @@ function NumberLine({
   unit: string;
   large: boolean;
 }) {
+  // flex-wrap: in a half-width phone frame a long count puts its unit on the
+  // next line instead of running past the frame (#5707 round 1, L3).
   return (
-    <span className="flex items-baseline gap-1.5">
+    <span className="flex flex-wrap items-baseline gap-1.5">
       <span
         className={`${large ? "text-ggc-stat-large" : "text-ggc-stat"} font-bold`}
       >
@@ -69,26 +81,33 @@ function TotalLine({ text }: { text?: string }) {
 
 /**
  * The Withdraw board's frames: Pending and Transferred, two to a row, then
- * one frame per payout method. Every frame opens its filtered view.
+ * one frame per payout method. Every frame opens its filtered view. Below
+ * 768px the frames are compact: Pending and Transferred side by side and the
+ * methods one sideways-scrolling strip, so the list starts in the first
+ * screen (#5707, ux-audit item 23). The strip fades only an end that hides
+ * more frames, a frame's focus ring sits inside it there, since the strip
+ * clips its content at the top and bottom, and a frame that takes keyboard
+ * focus scrolls clear of the fades (`ui/phoneStrip.ts`).
  */
 export default function WithdrawTotals({
   pending,
   transferred,
   methods,
 }: Props) {
+  const { stripRef, measure, edges } = useStripEdges<HTMLDivElement>();
   const sum = transferred.segments.reduce(
     (total, segment) => total + Math.max(0, segment.value),
     0,
   );
   return (
-    <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4">
+    <div className="flex flex-col gap-4 max-md:gap-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4 max-md:grid-cols-2 max-md:gap-2">
         <button
           type="button"
           aria-label={pending.label}
           title={pending.label}
           onClick={pending.onOpen}
-          className={`${FRAME} flex-col gap-1.5 px-6 py-5`}
+          className={`${FRAME} flex-col gap-1.5 px-6 py-5 max-md:gap-1 max-md:px-3 max-md:py-3`}
         >
           <span className="text-ggc-ink-muted">{pending.title}</span>
           <NumberLine value={pending.value} unit={pending.unit} large />
@@ -105,7 +124,7 @@ export default function WithdrawTotals({
           aria-label={transferred.label}
           title={transferred.label}
           onClick={transferred.onOpen}
-          className={`${FRAME} flex-col gap-1.5 px-6 py-5`}
+          className={`${FRAME} flex-col gap-1.5 px-6 py-5 max-md:gap-1 max-md:px-3 max-md:py-3`}
         >
           <span className="text-ggc-ink-muted">{transferred.title}</span>
           <NumberLine value={transferred.value} unit={transferred.unit} large />
@@ -129,7 +148,12 @@ export default function WithdrawTotals({
           </span>
         </button>
       </div>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
+      <div
+        ref={stripRef}
+        data-edges={edges}
+        onScroll={measure}
+        className={`grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4 max-md:flex max-md:gap-2 ${STRIP_SCROLL}`}
+      >
         {methods.map((method) => (
           <button
             key={method.key}
@@ -137,7 +161,18 @@ export default function WithdrawTotals({
             aria-label={method.label}
             title={method.label}
             onClick={method.onOpen}
-            className={`${FRAME} items-start gap-3 px-5 py-4`}
+            onFocus={(event) => {
+              // Keyboard focus only: a press focuses on mousedown, and a
+              // scroll before mouseup would move the frame from under the
+              // finger (PR #5808 review round 2, M1). Tab to a frame past
+              // either end brings it clear of the fades (round 3, L2).
+              const strip = stripRef.current;
+              const frame = event.currentTarget;
+              if (strip && focusedByKeyboard(frame)) {
+                revealInStrip(strip, frame);
+              }
+            }}
+            className={`${FRAME} items-start gap-3 px-5 py-4 max-md:min-w-44 max-md:shrink-0 max-md:gap-2 max-md:px-3 max-md:py-3 ${STRIP_ITEM_FOCUS}`}
           >
             <span
               aria-hidden="true"

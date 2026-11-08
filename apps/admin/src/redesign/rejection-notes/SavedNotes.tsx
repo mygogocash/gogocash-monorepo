@@ -63,6 +63,15 @@ export default function SavedNotes({
         rows={rows}
         rowKey={(row) => row.note_key}
         minWidth={canMap ? 960 : 720}
+        stacked={{
+          title: (row) => `Saved note ${quotedNote(savedNoteText(row))}`,
+          // Only the page's h1 is above this list.
+          headingLevel: 2,
+          facts: canMap
+            ? (["note", "saved-by"] as const)
+            : (["note", "saved-by", "type"] as const),
+          action: canMap ? "type" : undefined,
+        }}
         density="list"
       />
       {capLine ? (
@@ -120,7 +129,9 @@ export function savedNoteColumns(input: {
         // One change at a time: the other rows' Change is grey until it is answered.
         const waitingOnOther = input.savingKey !== null && !saving;
         return (
-          <span className="flex w-full min-w-0 items-start gap-2">
+          // Below 768px the box has its label above it: Save or Change lines
+          // up with the box, not the label.
+          <span className="flex w-full min-w-0 items-end gap-2 md:items-start">
             <ReasonTypeSelect
               label={`Reason type for ${note}`}
               value={choice}

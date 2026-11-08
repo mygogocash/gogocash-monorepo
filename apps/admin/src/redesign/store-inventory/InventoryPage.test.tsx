@@ -5,7 +5,15 @@
  */
 import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -65,6 +73,16 @@ import {
 } from "./inventoryFixtures";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCards";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -223,5 +241,101 @@ describe("InventoryPage: discard", () => {
       expect(field).toHaveValue(42);
     });
     expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
+  });
+});
+
+describe("InventoryPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per stock row under the page's h1, told apart by SKU, with in stock, held and available", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Inventory" });
+    expect(screen.queryByRole("table")).toBeNull();
+
+    const card = stackedCard(list, "Wireless earbuds · Black (GH-EAR-001)");
+    expect(card.heading.tagName).toBe("H2");
+    expect(
+      within(card.fact("in_stock")).getByLabelText(
+        /In stock for Wireless earbuds/,
+      ),
+    ).toHaveValue(42);
+    expect(card.fact("held").textContent).toBe("3");
+    expect(card.fact("available").textContent).toBeTruthy();
+    // Nothing on an inventory card is an action: the field is a fact.
+    expect(() => card.actions()).toThrow();
+  });
+
+  it("keeps an unsaved stock change when the window crosses 768px", async () => {
+    const viewport = stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Inventory" });
+    const field = within(
+      stackedCard(list, "Wireless earbuds · Black (GH-EAR-001)").fact(
+        "in_stock",
+      ),
+    ).getByLabelText(/In stock for Wireless earbuds/);
+    await user.clear(field);
+    await user.type(field, "50");
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+
+    act(() => viewport.resize(1024));
+    expect(
+      await screen.findByRole("table", { name: "Inventory" }),
+    ).toBeTruthy();
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    expect(screen.getByLabelText(/In stock for Wireless earbuds/)).toHaveValue(
+      50,
+    );
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Inventory" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Inventory" })).toBeNull();
+  });
+});
+
+describe("InventoryPage: Show on page 1 (#5707)", () => {
+  it("draws the rows the chosen size says, also with a stock change not saved yet", async () => {
+    const first = FIXTURE_INVENTORY[0]!;
+    api.getCatalogProducts.mockResolvedValue(
+      Array.from({ length: 60 }, (_, i) => {
+        const sku = `SKU-${String(i).padStart(2, "0")}`;
+        return {
+          ...first,
+          _id: `inv${String(i).padStart(4, "0")}`,
+          title: `Stock item ${String(i).padStart(2, "0")}`,
+          slug: `stock-item-${i}`,
+          default_sku: sku,
+          variants: [{ ...first.variants[0]!, sku }],
+        };
+      }),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Inventory" });
+    // An unsaved change keeps the draft, so only the size can redraw the page.
+    fireEvent.change(
+      await screen.findByLabelText(/In stock for Stock item 00/),
+      {
+        target: { value: "7" },
+      },
+    );
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    const bodyRows = () => within(table).getAllByRole("row").length - 1;
+    const nav = pagerNav();
+    expect(bodyRows()).toBe(25);
+    chooseShow(nav, 10);
+    expect(pagerRange(nav)).toBe("Showing 1 to 10 of 60 results");
+    expect(bodyRows()).toBe(10);
+    chooseShow(nav, 50);
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 60 results");
+    expect(bodyRows()).toBe(50);
   });
 });

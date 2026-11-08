@@ -9,7 +9,7 @@ import {
 import FeeCouponsPage from "@/redesign/fee-coupons/FeeCouponsPage";
 
 export const metadata: Metadata = {
-  title: "Withdraw Fee Coupons | GoGoCash Admin",
+  title: "Withdraw fee coupons | GoGoCash Admin",
 };
 
 export default async function WithdrawFeeCouponPage(

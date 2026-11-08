@@ -9,7 +9,13 @@ import { createElement } from "react";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
+import { formatDateTimeLine } from "@/redesign/format";
 import { renderWithAppQueryClient } from "@/redesign/testing/appQueryClient";
 import type {
   BrandGroupingPreview,
@@ -630,6 +636,9 @@ describe("GroupLinksPage: parity with BrandGroupingClient", () => {
     mocks.permissions.countrySet = ["TH", "MY"];
     renderPage();
 
+    // The tool's country is a choice on this page, not a navigation landmark
+    // (#5812 review L5).
+    expect(screen.queryByRole("navigation", { name: "Country" })).toBeNull();
     const tabs = screen.getByRole("group", { name: "Country" });
     expect(
       within(tabs)
@@ -639,6 +648,9 @@ describe("GroupLinksPage: parity with BrandGroupingClient", () => {
     expect(
       within(tabs).getByRole("button", { name: "Thailand" }),
     ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(tabs).getByRole("button", { name: "Thailand" }),
+    ).not.toHaveAttribute("aria-current");
     await screen.findByRole("checkbox", { name: /Shopee TH - CPS/ });
   });
 
@@ -1112,5 +1124,61 @@ describe("GroupLinksPage: Apply never groups twice", () => {
     );
     expect(mocks.getBrandPages.mock.calls.length).toBeGreaterThan(linkReads);
     expect(client.getQueryData(cachedBrandPage)).toBeUndefined();
+  });
+});
+
+describe("GroupLinksPage Recent groupings below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each grouping as a card named for its brand, links and time, with who, and Undo or Undone", async () => {
+    // Local noon, so the day reads the same in every zone; the time line is
+    // the viewer's own zone, so the names are built with the same formatter.
+    const times = [new Date(2026, 8, 28, 12, 0), new Date(2026, 8, 27, 12, 0)];
+    const records = (["applied", "undone"] as const).map((status, index) => ({
+      ...RECORD,
+      _id: `g-${index}`,
+      status,
+      applied_at: times[index].toISOString(),
+    }));
+    mocks.listBrandGroupings.mockResolvedValue({ data: records });
+    renderPage();
+    await screen.findByRole("list", { name: "Recent groupings in Thailand" });
+    const names = times.map(
+      (time) => `Shopee · 2 links, ${formatDateTimeLine(time)}`,
+    );
+    const cards = expectCards("Recent groupings in Thailand", names[0]);
+    expect(cards).toHaveLength(2);
+    expect(within(cards[1]).getByRole("heading").textContent).toBe(names[1]);
+    // The grouping column says only what the name says: no More details.
+    expectCardParts(cards[0], {
+      facts: ["When", "By"],
+      folded: [],
+      action: "Undo",
+    });
+    expectCardParts(cards[1], { facts: ["When", "By"], folded: [] });
+    expect(within(cards[0]).getByText("ops@gogocash.co")).toBeInTheDocument();
+    expect(
+      within(cards[0]).getByRole("button", { name: "Undo" }),
+    ).toBeEnabled();
+    expect(within(cards[1]).getByText("Undone")).toBeInTheDocument();
+    expect(within(cards[1]).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("given two groupings with one brand, link count and time > then their cards still have different names", async () => {
+    const records = ["applied", "applied"].map((status, index) => ({
+      ...RECORD,
+      _id: `g-${index}`,
+      status: status as "applied",
+    }));
+    mocks.listBrandGroupings.mockResolvedValue({ data: records });
+    renderPage();
+    await screen.findByRole("list", { name: "Recent groupings in Thailand" });
+    const cards = expectCards(
+      "Recent groupings in Thailand",
+      /^Shopee · 2 links, .+ \(1\)$/,
+    );
+    expect(within(cards[1]).getByRole("heading").textContent).toMatch(
+      /^Shopee · 2 links, .+ \(2\)$/,
+    );
   });
 });

@@ -577,6 +577,33 @@ describe('PdpaGatherService', () => {
     );
   });
 
+  // #5724 slice 3.2: the undeliverable mark is the member's data, so its time,
+  // reason and clear time are exported; the address fingerprint is a hash and
+  // never leaves the API.
+  it('gatherForUser > given an undeliverable mark > then its time, reason and clear time are exported, never the fingerprint', async () => {
+    const at = new Date('2026-11-07T01:02:00.000Z');
+    const clearedAt = new Date('2026-11-01T00:00:00.000Z');
+    const { service } = makeService({
+      userOverrides: {
+        email_undeliverable_at: at,
+        email_undeliverable_reason: 'hard_bounce',
+        email_undeliverable_fingerprint: 'f'.repeat(64),
+        email_undeliverable_cleared_at: clearedAt,
+      },
+    });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.profile).toMatchObject({
+      email_undeliverable_at: at,
+      email_undeliverable_reason: 'hard_bounce',
+      email_undeliverable_cleared_at: clearedAt,
+    });
+    expect(bundle.profile).not.toHaveProperty(
+      'email_undeliverable_fingerprint',
+    );
+  });
+
   it('gatherForUser > given unknown user > throws NotFoundException', async () => {
     const { service, userModel } = makeService();
     userModel.lean.mockResolvedValueOnce(null);

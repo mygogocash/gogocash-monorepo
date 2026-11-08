@@ -1,4 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
+import { EmailDeliveryError } from 'src/email/email-delivery-error';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
 
 describe('ClosedBetaInviteService', () => {
@@ -133,5 +134,36 @@ describe('ClosedBetaInviteService', () => {
     expect(emailService.sendBetaInvite).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'manual-chip-id' }),
     );
+  });
+
+  // #5722 slice 1.3: the failure log printed the tester's address. The
+  // operator still sees each address in the response; the log says only what
+  // kind of failure it was.
+  it('sendInvites > given a send that fails > then the log names the failure kind and never the address', async () => {
+    const error = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    emailService.sendBetaInvite.mockRejectedValueOnce(
+      new EmailDeliveryError('rate_limited'),
+    );
+
+    const result = await service.sendInvites({
+      url: 'https://play.google.com/apps/testing/co.gogocash.app',
+      appVersion: '0.3.1',
+      recipients: [{ email: 'Private.Tester@Example.com', locale: 'en' }],
+    });
+
+    expect(result.failed).toBe(1);
+    expect(result.results[0]).toEqual(
+      expect.objectContaining({
+        email: 'private.tester@example.com',
+        status: 'failed',
+      }),
+    );
+    const logged = error.mock.calls.flat().join('\n');
+    expect(logged).toContain('rate_limited');
+    expect(logged.toLowerCase()).not.toContain('private.tester@example.com');
+    expect(logged.toLowerCase()).not.toContain('private.tester');
+    error.mockRestore();
   });
 });

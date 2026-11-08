@@ -313,6 +313,30 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
     expect(nextBilling({})).toMatch(/ · 49\.00 THB$/);
   });
 
+  it("cards > a Super Admin's hub adds Messages after Login history (#5723 slice 2.4)", () => {
+    expect(
+      buildMemberHub(source(), { messages: true }).cards.map(
+        (card) => card.kind,
+      ),
+    ).toEqual([
+      "attention",
+      "profile",
+      "benefits",
+      "wallet",
+      "withdrawals",
+      "activity",
+      "login",
+      "messages",
+      "referrals",
+      "delete",
+    ]);
+    expect(
+      buildMemberHub(source(), { messages: false }).cards.map(
+        (card) => card.kind,
+      ),
+    ).not.toContain("messages");
+  });
+
   it("cards > the board's order: Activity and Login history after Withdrawals", () => {
     expect(buildMemberHub(source()).cards.map((card) => card.kind)).toEqual([
       "attention",
@@ -1023,14 +1047,36 @@ describe("member links", () => {
 
   it("drops the benefits link when that tab is hidden", () => {
     expect(memberLinks("user-1", null, false).benefits).toBeNull();
-    expect(memberLinks("user-1", null, false).origin).toEqual({
-      href: "/withdraw",
-      label: "Withdraw requests",
-    });
     expect(memberLinks("user-1", "mycashback", false).origin.label).toBe(
       "MyCashback users",
     );
   });
+
+  it("given the Withdraw requests list opened the member > then the back link returns there", () => {
+    expect(memberLinks("user-1", "withdraw", false).origin).toEqual({
+      href: "/withdraw",
+      label: "Withdraw requests",
+    });
+  });
+
+  // #5705 review round 1, M1: Credit score, Conversions, Customer inbox,
+  // Transactions, Subscriptions, Referral payouts, Membership and the search
+  // open the member with no list to return to. The back link then names where
+  // the member lives, as the breadcrumb does, never Withdraw requests.
+  it.each([
+    [null, null, "/users", "GoGoCash users"],
+    [null, false, "/users", "GoGoCash users"],
+    [null, true, "/users/mycashback", "MyCashback users"],
+    ["somewhere-else", false, "/users", "GoGoCash users"],
+    ["constructor", false, "/users", "GoGoCash users"],
+  ] as const)(
+    "given from=%j and MyCashback-only %j > then the back link goes to %s",
+    (from, myCashbackOnly, href, label) => {
+      expect(memberLinks("user-1", from, false, myCashbackOnly).origin).toEqual(
+        { href, label },
+      );
+    },
+  );
 });
 
 describe("deleted member (#4066)", () => {

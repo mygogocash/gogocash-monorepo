@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
+import { emailFailureKind } from 'src/email/email-delivery-error';
 import type { EmailLocale } from 'src/email/theme';
 import { User } from 'src/user/schemas/user.schema';
 
@@ -118,7 +119,11 @@ export class ClosedBetaInviteService {
       } catch (error) {
         failed += 1;
         const message = error instanceof Error ? error.message : 'send failed';
-        this.logger.error(`closed-beta invite failed for ${email}: ${message}`);
+        // The operator gets the address back in `results`; the log never
+        // carries it (#5722 slice 1.3), only what kind of failure it was.
+        this.logger.error(
+          `Closed-beta invite send failed: ${emailFailureKind(error)}.`,
+        );
         results.push({
           email,
           status: 'failed',

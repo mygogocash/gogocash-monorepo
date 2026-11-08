@@ -1,8 +1,9 @@
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef } from "react";
-import { Image, ScrollView, StyleSheet, View, type GestureResponderEvent } from "react-native";
+import { Image, StyleSheet, View, type GestureResponderEvent } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { SideScrollRow } from "@mobile/components/SideScrollRow";
 import { motion } from "@mobile/theme/motion";
 import { useCustomerAccountResource, type CustomerAccountResourceStatus } from "@mobile/account/customerAccountResource";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
@@ -153,10 +154,10 @@ export function GuideLogoTile({ brand }: { brand: TopBrandCard }) {
 /** A sideways row of logo tiles that runs off the right edge (12 apart). */
 export function GuideLogoRow({ brands }: { brands: readonly TopBrandCard[] }) {
   return (
-    <ScrollView contentContainerStyle={{ gap: 12, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
+    <SideScrollRow gap={12}>
       {brands.map((brand) => (
         <GuideLogoTile brand={brand} key={brand.id ?? brand.brand} />
       ))}
-    </ScrollView>
+    </SideScrollRow>
   );
 }

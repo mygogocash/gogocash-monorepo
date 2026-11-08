@@ -203,20 +203,7 @@ export class RateLimitGuard implements CanActivate {
       this.logger.warn(
         `rate-limit hit ${blocked.key} (${blocked.recent.length}/${blocked.max}) bucket=${blocked.kind}`,
       );
-      const res = context.switchToHttp().getResponse?.<{
-        setHeader?: (name: string, value: string | number) => void;
-      }>();
-      res?.setHeader?.('Retry-After', retryAfterSeconds);
-      throw new HttpException(
-        {
-          code: 'RATE_LIMITED',
-          message:
-            "You're making requests too quickly. Please wait a moment and try again.",
-          retry_after_seconds: retryAfterSeconds,
-          bucket: blocked.kind,
-        },
-        429,
-      );
+      throwRateLimited(context, retryAfterSeconds, blocked.kind);
     };
 
     // Sequential tryConsume: a principal reject must not consume the client
@@ -300,6 +287,32 @@ export class RateLimitGuard implements CanActivate {
   private hashPrincipal(principal: string): string {
     return createHash('sha256').update(principal).digest('hex').slice(0, 24);
   }
+}
+
+/**
+ * The 429 every budget in this layer answers with: `Retry-After` and the
+ * `RATE_LIMITED` body, whose `bucket` says which budget refused. Shared by
+ * RateLimitGuard and WebMcpBudgetGuard so the two cannot drift.
+ */
+export function throwRateLimited(
+  context: ExecutionContext,
+  retryAfterSeconds: number,
+  bucket: string,
+): never {
+  const res = context.switchToHttp().getResponse?.<{
+    setHeader?: (name: string, value: string | number) => void;
+  }>();
+  res?.setHeader?.('Retry-After', retryAfterSeconds);
+  throw new HttpException(
+    {
+      code: 'RATE_LIMITED',
+      message:
+        "You're making requests too quickly. Please wait a moment and try again.",
+      retry_after_seconds: retryAfterSeconds,
+      bucket,
+    },
+    429,
+  );
 }
 
 type ClientKeyRequest = {

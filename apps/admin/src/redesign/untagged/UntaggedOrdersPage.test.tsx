@@ -24,6 +24,8 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => api.permissions,
 }));
 
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import UntaggedOrdersPage from "./UntaggedOrdersPage";
 
 const SAMPLE: UntaggedOrdersReport = {
@@ -144,7 +146,16 @@ describe("UntaggedOrdersPage boards", () => {
 
     expect(screen.getByLabelText("Week")).toBeTruthy();
     expect(screen.getAllByText("Waiting on the server").length).toBe(2);
-    expect(screen.getAllByText("Open brand").length).toBe(2);
+    expect(
+      screen.getAllByText("Open brand", { selector: "button" }).length,
+    ).toBe(2);
+    // #5705 review round 1, L3: the column is named for screen readers, so
+    // no header cell is empty; the name is not drawn.
+    const header = screen.getByRole("columnheader", { name: "Open brand" });
+    expect(header.querySelector(".sr-only")?.textContent).toBe("Open brand");
+    for (const cell of screen.getAllByRole("columnheader")) {
+      expect(cell.textContent?.trim()).not.toBe("");
+    }
   });
 
   it("1B An older week > first frame names the week, shops update", async () => {
@@ -221,5 +232,76 @@ describe("UntaggedOrdersPage boards", () => {
     ).toBeTruthy();
     expect(api.getUntaggedOrdersWeekly).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Week")).toBeNull();
+  });
+});
+
+describe("UntaggedOrdersPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each shop is a card headed by its shop and partner, with the partner, count, week-on-week change and alert as its facts, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Shops" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Shops")).toEqual([
+      "Lazada Talent, Involve Asia",
+      "Shopee TH, Involve Asia",
+    ]);
+    const lazada = cardParts(
+      cardNamed(container, "Shops", "Lazada Talent, Involve Asia"),
+    );
+    // No h2 sits between the page's h1 and the list, so the cards are h2.
+    expect(lazada.level).toBe(2);
+    expect(lazada.status).toBeNull();
+    expect(lazada.facts).toEqual([
+      "Partner",
+      "Untagged orders",
+      "Against the week before",
+      "Alert",
+    ]);
+    expect(lazada.fact("Untagged orders").textContent).toBe("6");
+    expect(lazada.fact("Against the week before").textContent).toBe(
+      "Up 5 on the week before",
+    );
+    expect(lazada.fact("Alert").textContent).toBe("Over the alert level");
+    // The greyed Open brand waits on the server, under More details, named
+    // by its column (#5705 review round 1, L3).
+    expect(lazada.more).toEqual(["Shop", "Open brand"]);
+    expect(lazada.actions).toBeNull();
+  });
+
+  it("at 390px > two offers with one shop name and partner, and a shop with no name, still get headings no other card has", async () => {
+    stubPhoneWidth(390);
+    const row = SAMPLE.rows[0]!;
+    api.getUntaggedOrdersWeekly.mockResolvedValue({
+      ...SAMPLE,
+      rows: [
+        row,
+        { ...row, offerId: 5031, count: 5 },
+        { ...row, offerId: 88, shop: "", count: 1 },
+      ],
+    });
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Shops" });
+    const headings = cardHeadings(container, "Shops");
+    expect(headings).toEqual([
+      "Lazada Talent, Involve Asia, offer 5030",
+      "Lazada Talent, Involve Asia, offer 5031",
+      "Offer 88, Involve Asia",
+    ]);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Shops" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Shops" })).toBeNull();
+  });
+
+  it("keeps the 1000px least width it had, until the page gets its own fit pass (#5707 review round 1, L2)", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Shops" });
+    expect(table.style.minWidth).toBe("1000px");
   });
 });

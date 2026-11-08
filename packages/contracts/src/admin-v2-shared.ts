@@ -503,9 +503,12 @@ export interface AdminV2ActivityQuery {
 /**
  * #5706 S17: the header the admin's in-page WebMCP client sends on every
  * request it makes through the admin's same-origin proxy. The API reads it
- * only to write `via` on the read entry; it grants nothing (no role, country
- * scope, rate-limit bucket or guard reads it). A page can send it too, which
- * only marks that page's own read as the agent's.
+ * to write `via` on the read entry and, on the WebMCP read routes, to spend
+ * the agent's per-admin budget of 22 calls a minute per route (#5706 L1;
+ * any non-empty value is budgeted; a remote Admin MCP session spends the
+ * same budget without it). It grants nothing: no role or country
+ * scope reads it, and the budget can only refuse. A page can send it too,
+ * which only marks that page's own read as the agent's and spends that budget.
  */
 export const ADMIN_AGENT_HEADER = "x-admin-agent";
 
@@ -673,6 +676,137 @@ export interface AdminV2MemberLookupHit {
 export interface AdminV2MemberLookupResponse {
   member: AdminV2MemberLookupHit | null;
   ambiguous: boolean;
+}
+
+/* ---------- #5796 slice 2: the command palette's member and record lookup ---------- */
+
+/**
+ * NEW route `POST /admin/lookup` with the body `{ q }`: what the command
+ * palette searches as the admin types. A POST, so a typed name, email or
+ * phone number travels in the body and never sits in a request address.
+ *
+ * `viewer` and up. A custom role needs `conversion:view`, `users:view`,
+ * `withdraw:view` and `brands:view`, the read permissions of every screen a
+ * result opens, as the universal search asks. 60 lookups a minute per
+ * signed-in admin (240 per client address). Country admins and region leads
+ * find only their own markets' members and records; an assignment with no
+ * country finds nothing. Every lookup writes one access-log row
+ * (`admin_lookup.viewed`) with the kind and length of the search, the number
+ * of results and the members shown, never the search itself.
+ *
+ * `q` is trimmed, then must be 3 to 120 characters with no control character
+ * (`ADMIN_V2_LOOKUP_QUERY_PATTERN`); anything else, a missing `q` or another
+ * key answers 400 with `ADMIN_V2_LOOKUP_INVALID_MESSAGE` (another key: the
+ * validation words for that key).
+ */
+export const ADMIN_V2_LOOKUP_PATH = "/admin/lookup";
+export const ADMIN_V2_LOOKUP_MIN_QUERY_LENGTH = 3;
+export const ADMIN_V2_LOOKUP_MAX_QUERY_LENGTH = 120;
+/** Characters counted as code points, so one emoji is one character. */
+export const ADMIN_V2_LOOKUP_QUERY_PATTERN = /^\P{Cc}{3,120}$/u;
+/** At most this many members and this many records come back. */
+export const ADMIN_V2_LOOKUP_PAGE_SIZE = 10;
+export const ADMIN_V2_LOOKUP_INVALID_MESSAGE =
+  "Type 3 to 120 characters: a name, email, phone number, order number or ID.";
+
+/**
+ * How a member was found:
+ * - `user_id`: 24 hex characters, the member ID (case ignored).
+ * - `email`: text with "@", an email that starts with it (as typed, or in
+ *   lower case); a name search also tries the email this way.
+ * - `phone`: an optional +, then digits with spaces, dashes or brackets (3 or
+ *   more digits), a stored phone number that starts with it; a Thai number is
+ *   also tried in its other stored form (0 or +66).
+ * - `name`: any other text, a username that holds it (case ignored).
+ */
+export const ADMIN_V2_LOOKUP_MEMBER_MATCHES = [
+  "user_id",
+  "email",
+  "phone",
+  "name",
+] as const;
+export type AdminV2LookupMemberMatch =
+  (typeof ADMIN_V2_LOOKUP_MEMBER_MATCHES)[number];
+
+/** The record's own screen: Conversions, Withdrawals or Missing conversions. */
+export const ADMIN_V2_LOOKUP_RECORD_KINDS = [
+  "partner_record",
+  "payout",
+  "claim",
+] as const;
+export type AdminV2LookupRecordKind =
+  (typeof ADMIN_V2_LOOKUP_RECORD_KINDS)[number];
+
+/**
+ * How a record was found:
+ * - `record_id`: the partner record ID (digits, no leading zero), or the
+ *   payout or claim ID (24 hex characters).
+ * - `order_number`: 4 to 64 letters, digits and `. _ / -` with at least one
+ *   digit, a partner record with that order number. A claim's order number
+ *   is found by Find linked records, not here.
+ */
+export const ADMIN_V2_LOOKUP_RECORD_MATCHES = [
+  "record_id",
+  "order_number",
+] as const;
+export type AdminV2LookupRecordMatch =
+  (typeof ADMIN_V2_LOOKUP_RECORD_MATCHES)[number];
+
+export interface AdminV2LookupRequest {
+  q: string;
+}
+
+/**
+ * A member who matched. Erased accounts are never found. The email and the
+ * phone are masked by the API and the full values never leave it; a username
+ * that would give them away (an email, a phone number, or the email's own
+ * first part) is masked the same way (`s***`).
+ */
+export interface AdminV2LookupMember {
+  userId: string;
+  name: AdminV2MemberName;
+  /** `a***@example.com`; null when the account has no email. */
+  maskedEmail: string | null;
+  /** `***5678`, the last 4 digits; null when the account has no phone. */
+  maskedPhone: string | null;
+  /** The member's market code; null when none is stored. */
+  market: string | null;
+  status: AdminV2MemberStatus;
+  matchedBy: AdminV2LookupMemberMatch;
+}
+
+/** A record that matched, with what its row in the palette shows. */
+export interface AdminV2LookupRecord {
+  kind: AdminV2LookupRecordKind;
+  /** The ID its screen opens it by: the partner record, payout or claim ID. */
+  id: string;
+  /** The member it belongs to; null when it has none (an untagged order). */
+  userId: string | null;
+  orderNumber: string | null;
+  /** The shop or brand name stored on the record; null when none is stored. */
+  shopName: string | null;
+  /** The status as stored (a partner record's in its canonical words). */
+  status: string | null;
+  /** The record's market (a claim: its member's); null when none is known. */
+  market: string | null;
+  /** The conversion time, or when the payout or claim was made, as ISO; null when not stored. */
+  occurredAt: string | null;
+  matchedBy: AdminV2LookupRecordMatch;
+}
+
+/**
+ * Members newest account first, records newest first. `membersMore` and
+ * `recordsMore` say there were more than `ADMIN_V2_LOOKUP_PAGE_SIZE`: type
+ * more to narrow it. `orderNumbersUnavailable` is true when the order-number
+ * read could not run here (its index is not built yet), so an order number
+ * found nothing even if a record holds it.
+ */
+export interface AdminV2LookupResponse {
+  members: AdminV2LookupMember[];
+  membersMore: boolean;
+  records: AdminV2LookupRecord[];
+  recordsMore: boolean;
+  orderNumbersUnavailable: boolean;
 }
 
 /* ---------- BE-14 (#4246): quest live scoring ---------- */

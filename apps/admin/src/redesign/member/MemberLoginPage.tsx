@@ -1,8 +1,7 @@
 "use client";
 
-import { ADMIN_V2_SIGN_INS_DEFAULT_LIMIT } from "@gogocash/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { getTrackingLinks } from "@/lib/api/adminModulesApi";
 import { getMemberSignIns } from "@/lib/api/adminV2MembersQuestApi";
@@ -27,6 +26,8 @@ import type { MemberLinks } from "./memberLinks";
 import { trackingLines, type TrackingLine } from "./memberLogin";
 import type { MemberChip } from "./memberModel";
 import { useDebounced } from "./useDebounced";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 const Mono = ({ children }: { children: string }) => (
   <span className="font-ggc-mono text-ggc-id-body text-ggc-ink [overflow-wrap:anywhere]">
@@ -95,9 +96,12 @@ const TRACKING_COLUMNS: readonly DataTableColumn<TrackingLine>[] = [
     header: "Tracking link",
     width: "minmax(0, 1.6fr)",
     cell: (row) => (
+      // The table cuts a long link to one line (its title has the rest). A
+      // phone has no hover, so on a card (below 768px) it wraps instead
+      // (#5707 S12).
       <span
         title={row.link}
-        className="font-ggc-mono text-ggc-id-body text-ggc-ink block min-w-0 truncate"
+        className="font-ggc-mono text-ggc-id-body text-ggc-ink block min-w-0 truncate max-md:[overflow-wrap:anywhere] max-md:whitespace-normal"
       >
         {row.link}
       </span>
@@ -124,10 +128,6 @@ const TRACKING_COLUMNS: readonly DataTableColumn<TrackingLine>[] = [
     ),
   },
 ];
-
-const PAGE_SIZES = [5, 10, 15, 20] as const;
-/** The sign-in read takes up to 100 a page; 20 is its default. */
-const SIGN_IN_PAGE_SIZES = [10, 20, 50] as const;
 
 const Note = ({ children }: { children: string }) => (
   <p className="text-ggc-body text-ggc-ink-muted m-0">{children}</p>
@@ -182,9 +182,12 @@ export default function MemberLoginPage({
   const [paging, setPaging] = useState({ filters, page: 1 });
   if (paging.filters !== filters) setPaging({ filters, page: 1 });
   const logPage = paging.page;
-  const [logSize, setLogSize] = useState<number>(
-    ADMIN_V2_SIGN_INS_DEFAULT_LIMIT,
-  );
+  const [logSize, setLogSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  // A page or size read swaps its table, pager too, for "Loading…" (the user
+  // log is read once per page and never kept), so focus goes to the block's
+  // heading, never the page body (#5812 review r2 L2).
+  const logTitleRef = useRef<HTMLHeadingElement>(null);
+  const trackingTitleRef = useRef<HTMLHeadingElement>(null);
   const logQuery = signInsQuery({
     from: periodStartDay(period, new Date()),
     ip,
@@ -203,7 +206,7 @@ export default function MemberLoginPage({
     retry: false,
   });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const trackingQ = useQuery({
     queryKey: ["admin", "tracking-links", "user", userId, page, pageSize],
     queryFn: () => getTrackingLinks({ userId, page, limit: pageSize }),
@@ -243,15 +246,27 @@ export default function MemberLoginPage({
         rows={signInLines(signInsQ.data.data)}
         rowKey={(row) => row.id}
         minWidth={720}
+        stacked={{
+          // What, when and from where: two sign-ins in one minute still read
+          // apart (#5707 S12).
+          title: (row) =>
+            [row.action, "at", row.date, row.time, "from", row.ip]
+              .filter(Boolean)
+              .join(" "),
+          facts: ["when", "action", "ip", "app"],
+        }}
         pager={{
           page: logPage,
           pageSize: logSize,
           total,
-          pageSizeOptions: SIGN_IN_PAGE_SIZES,
-          onPageChange: (next) => setPaging({ filters, page: next }),
+          onPageChange: (next) => {
+            setPaging({ filters, page: next });
+            logTitleRef.current?.focus();
+          },
           onPageSizeChange: (size) => {
             setLogSize(size);
             setPaging({ filters, page: 1 });
+            logTitleRef.current?.focus();
           },
         }}
       />
@@ -279,15 +294,33 @@ export default function MemberLoginPage({
         rows={tracking}
         rowKey={(row) => row.id}
         minWidth={880}
+        stacked={{
+          // With the minute it was made, so two links for one shop on one
+          // day read apart; a link with no shop leaves no double space.
+          title: (row) =>
+            [
+              "Tracking link",
+              row.source,
+              row.shop,
+              row.created.date,
+              row.created.time,
+            ]
+              .filter(Boolean)
+              .join(" "),
+          facts: ["source", "clicks", "link", "created"],
+        }}
         pager={{
           page,
           pageSize,
           total: trackingQ.data?.total ?? tracking.length,
-          pageSizeOptions: PAGE_SIZES,
-          onPageChange: setPage,
+          onPageChange: (next) => {
+            setPage(next);
+            trackingTitleRef.current?.focus();
+          },
           onPageSizeChange: (size) => {
             setPageSize(size);
             setPage(1);
+            trackingTitleRef.current?.focus();
           },
         }}
       />
@@ -295,16 +328,17 @@ export default function MemberLoginPage({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Login and tracking history"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <DrillBlock
           title="User log"
+          titleRef={logTitleRef}
           chip={
             total > 0
               ? `${total} ${total === 1 ? "sign-in" : "sign-ins"}, newest first`
@@ -332,12 +366,13 @@ export default function MemberLoginPage({
         <hr className="border-ggc-line my-2 w-full border-0 border-t" />
         <DrillBlock
           title="Tracking links from offers, shops & brands"
+          titleRef={trackingTitleRef}
           big
           desc="Links this member opened from Shop Now, newest first."
         >
           {trackingBody}
         </DrillBlock>
       </div>
-    </div>
+    </PageContainer>
   );
 }

@@ -17,6 +17,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { cardParts, stackedCard } from "@/redesign/testing/stackedCards";
 import type { CatalogBanner } from "@/types/catalog";
 
 const api = vi.hoisted(() => ({
@@ -300,5 +305,95 @@ describe("StoreBannersPage: permissions", () => {
     expect(within(panel).getByLabelText("Title")).toHaveValue("");
     // emptyDraft sanity for the form
     expect(emptyDraft().placement).toBe("home_hero");
+  });
+});
+
+describe("StoreBannersPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per banner under the page's h1, with its status, facts and Edit and Archive", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Store banners" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(
+      FIXTURE_LIST.length,
+    );
+
+    const card = stackedCard(list, "Banner Songkran double cashback");
+    expect(card.heading.tagName).toBe("H2");
+    expect(within(card.status()).getByText("Live")).toBeTruthy();
+    expect(card.fact("place").textContent).toBe("Home, top");
+    expect(card.fact("device").textContent).toBeTruthy();
+    expect(card.fact("priority").textContent).toBeTruthy();
+    expect(card.fact("opens").textContent).toBeTruthy();
+    expect(
+      within(card.actions()).getByRole("button", {
+        name: "Archive Songkran double cashback",
+      }),
+    ).toBeTruthy();
+
+    await user.click(
+      within(card.actions()).getByRole("button", {
+        name: "Edit Songkran double cashback",
+      }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Songkran double cashback" }),
+    ).toBeTruthy();
+  });
+
+  it("gives a viewer cards with no action group", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    perms.denied.add("catalog:manage");
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Store banners" });
+    const card = stackedCard(list, "Banner Songkran double cashback");
+    expect(() => card.actions()).toThrow();
+    expect(within(list).queryByRole("button", { name: /^Edit / })).toBeNull();
+  });
+
+  it("tells two banners with one title apart by place, device and language, on the heading and its action group (review round 1, L1)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    api.listStoreBanners.mockResolvedValue([
+      { ...FIXTURE_LIST[0], _id: "cb1m", device: "mobile" },
+      { ...FIXTURE_LIST[0], _id: "cb1d", device: "desktop" },
+      { ...FIXTURE_LIST[0], _id: "cb1e", device: "desktop", locale: "en" },
+      FIXTURE_LIST[1],
+    ]);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Store banners" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => cardParts(item).heading.textContent),
+    ).toEqual([
+      "Banner Songkran double cashback, Home, top, Mobile, Thai",
+      "Banner Songkran double cashback, Home, top, Desktop, Thai",
+      "Banner Songkran double cashback, Home, top, Desktop, English",
+      // A title no other banner has keeps its plain heading.
+      "Banner New arrivals",
+    ]);
+    const desktop = stackedCard(
+      list,
+      "Banner Songkran double cashback, Home, top, Desktop, Thai",
+    );
+    expect(
+      within(desktop.actions()).getByRole("button", {
+        name: "Edit Songkran double cashback",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Store banners" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Store banners" })).toBeNull();
   });
 });

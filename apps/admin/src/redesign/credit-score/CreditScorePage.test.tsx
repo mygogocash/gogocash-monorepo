@@ -68,6 +68,13 @@ vi.mock("@/lib/csvExport", async (importOriginal) => ({
   downloadCsv: h.downloadCsv,
 }));
 
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCards";
+import { chooseShow, pagerNav } from "@/redesign/testing/pagerControls";
+
 import CreditScorePage from "./CreditScorePage";
 import { memberTitle } from "./MemberScorePanel";
 import {
@@ -366,7 +373,7 @@ describe("Credit score (#4211)", () => {
     expect(screen.getByText("Highest score first.")).toBeInTheDocument();
     expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
       page: 1,
-      limit: 20,
+      limit: 25,
     });
     expect(h.getCreditScoresSummary).toHaveBeenLastCalledWith({});
     // No member is open, so no member read goes out.
@@ -826,7 +833,7 @@ describe("Credit score (#4211)", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await membersTable()).toBeInTheDocument();
     expect(screen.getByLabelText("Score from")).toHaveValue(null);
-    expect(lastListQuery()).toEqual({ page: 1, limit: 20 });
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
   });
 
   it("1D: a score range that ends below its start is not read", async () => {
@@ -839,7 +846,7 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
         minScore: 800,
       }),
     );
@@ -848,12 +855,48 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
       }),
     );
     for (const [query] of h.getCreditScorePage.mock.calls) {
       expect(query).not.toHaveProperty("maxScore");
     }
+  });
+
+  it("Show on page 1 reads page 1 again at the size picked (#5707)", async () => {
+    renderPage();
+    await membersTable();
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
+    chooseShow(pagerNav("Members by score pages"), 10);
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 10 }),
+    );
+  });
+
+  it("Show from page 2 reads page 1 at the size picked, never a page past the end (#5812 review r3, L6)", async () => {
+    h.getCreditScorePage.mockImplementation(async () => ({
+      rows: ROWS,
+      total: 80,
+      updatedSent: false,
+    }));
+    renderPage();
+    await membersTable();
+    fireEvent.click(
+      within(pagerNav("Members by score pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 2, limit: 25 }),
+    );
+    chooseShow(pagerNav("Members by score pages"), 50);
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 50 }),
+    );
+    expect(h.getCreditScorePage).not.toHaveBeenCalledWith({
+      page: 2,
+      limit: 50,
+    });
   });
 
   it("1E Loading: grey blocks for the frames, the set-up and the list", async () => {
@@ -1012,7 +1055,7 @@ describe("Credit score (#4211)", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await membersTable()).toBeInTheDocument();
     await waitFor(() =>
-      expect(lastListQuery()).toEqual({ page: 1, limit: 20 }),
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25 }),
     );
     for (const [query] of h.getCreditScorePage.mock.calls.slice(before)) {
       expect(query).not.toHaveProperty("minScore");
@@ -1031,9 +1074,9 @@ describe("Credit score (#4211)", () => {
     );
     h.getCreditScorePage.mockImplementation(async (query: ListQuery) => {
       const picked = many.filter((item) => matches(item, query));
-      const start = (Number(query.page) - 1) * 20;
+      const start = (Number(query.page) - 1) * 25;
       return {
-        rows: picked.slice(start, start + 20),
+        rows: picked.slice(start, start + 25),
         total: picked.length,
         updatedSent: false,
       };
@@ -1048,14 +1091,14 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
         tier: "Gold",
       }),
     );
     for (const [query] of h.getCreditScorePage.mock.calls) {
       expect(query, "page 2 of the new filter was asked for").not.toEqual({
         page: 2,
-        limit: 20,
+        limit: 25,
         tier: "Gold",
       });
     }
@@ -1089,7 +1132,7 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
       }),
     );
   });
@@ -1678,5 +1721,51 @@ describe("D3 (#3667): a member is named by username, else the user ID", () => {
     expect(memberTitle(row({ userId: "", email: "suda.r@example.com" }))).toBe(
       "the member",
     );
+  });
+});
+
+describe("Credit score below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per member with the email, score and tier, and View in its action group", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "Members by score" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(ROWS.length);
+
+    const card = stackedCard(list, "Score of nattaya.s");
+    expect(card.fact("email").textContent).toContain("nattaya@example.com");
+    expect(card.fact("score").textContent).toContain("912");
+    expect(card.fact("tier").textContent).toContain("Platinum");
+    expect(
+      within(card.actions()).getByRole("button", { name: "View nattaya.s" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the member's panel from the card's View", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const user = userEvent.setup();
+    const list = await screen.findByRole("list", { name: "Members by score" });
+    await user.click(
+      within(stackedCard(list, "Score of jaruwat.t").actions()).getByRole(
+        "button",
+        { name: "View jaruwat.t" },
+      ),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "jaruwat.t" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await membersTable()).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Members by score" })).toBeNull();
   });
 });

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { FrameIcon } from "../frame/frameIcons";
+
 /** The five fixed step titles of a claim, in order. */
 export const CLAIM_STEP_TITLES = [
   "Member filed the claim",
@@ -62,11 +64,13 @@ export default function ProgressSteps({ steps, label = "Progress" }: Props) {
       {steps.map((step, index) => {
         const next = steps[index + 1];
         const mark =
-          step.state === "done"
-            ? "✓"
-            : step.state === "failed"
-              ? "✕"
-              : index + 1;
+          step.state === "done" ? (
+            <FrameIcon name="check" size={14} strokeWidth={2.25} />
+          ) : step.state === "failed" ? (
+            <FrameIcon name="close" size={14} strokeWidth={2.25} />
+          ) : (
+            index + 1
+          );
         const connector =
           step.state === "done" && next?.state === "done"
             ? "bg-ggc-accent"
@@ -161,7 +165,11 @@ function StepDot({
       aria-hidden="true"
       className={`rounded-ggc-pill text-ggc-caption flex h-6 w-6 shrink-0 items-center justify-center font-bold ${DOT[state]}`}
     >
-      {state === "done" ? "✓" : number}
+      {state === "done" ? (
+        <FrameIcon name="check" size={14} strokeWidth={2.25} />
+      ) : (
+        number
+      )}
     </span>
   );
 }

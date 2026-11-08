@@ -2,6 +2,9 @@
 
 import {
   useId,
+  useState,
+  type ChangeEvent,
+  type FocusEvent,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -27,8 +30,10 @@ type FieldProps = {
   /**
    * Keeps the label for screen readers only, for a control in a table cell
    * whose column header already names it on screen ("Withdrawal fee").
+   * `"from-md"`: only from 768px, for a cell of a DataTable that draws its
+   * rows as stacked cards below 768px, where no column header names it.
    */
-  hideLabel?: boolean;
+  hideLabel?: boolean | "from-md";
   /** The helper line: what is allowed, or the Member ID check result. */
   help?: ReactNode;
   /** A pill before the helper text, e.g. `<StatusPill status="Freeze" />`. */
@@ -38,6 +43,16 @@ type FieldProps = {
   /** Announces helper changes as a status (the Member ID check). */
   live?: boolean;
   state?: FormFieldState;
+  /**
+   * `"after-touch"` draws `state="invalid"` as the default look until the
+   * field has been changed or left (blur) or `attempted` is true, so a form
+   * whose boxes start empty is not red on first load (#5705 P2-15, WCAG 3.3.1
+   * wants an error to follow an entry, not precede it). The helper text stays.
+   * Default `"always"`: the page decides when to say invalid.
+   */
+  showInvalid?: "always" | "after-touch";
+  /** A submit was tried: an untouched invalid field shows red at once. */
+  attempted?: boolean;
   /** IDs: the value uses `id-body` mono. */
   mono?: boolean;
   /** A 20px icon inside the input on the right (calendar, clock, a Member ID state). Inputs only. */
@@ -59,6 +74,9 @@ type TextareaControl = { as: "textarea" } & Omit<
   "className" | "children"
 >;
 
+type ControlElement =
+  HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
 export type FormFieldProps = FieldProps &
   (InputControl | SelectControl | TextareaControl);
 
@@ -71,6 +89,8 @@ const FIELD_KEYS = [
   "helpTone",
   "live",
   "state",
+  "showInvalid",
+  "attempted",
   "mono",
   "icon",
   "className",
@@ -114,6 +134,12 @@ const INPUT_BOX = "h-9";
 const SELECT_BOX = "h-9 px-2.5";
 const TEXTAREA_BOX = "px-3 py-2.5 resize-y";
 
+/** The label's class: shown, for screen readers only, or only from 768px. */
+function labelHidden(hideLabel: boolean | "from-md"): string {
+  if (hideLabel === "from-md") return "md:sr-only";
+  return hideLabel ? "sr-only" : "";
+}
+
 /**
  * The FormField card: a visible label 6px above a 36px input, select or
  * textarea, an optional 20px icon, and a helper line. Invalid is a `danger`
@@ -129,11 +155,39 @@ export default function FormField(props: FormFieldProps) {
     helpPill,
     helpTone = "muted",
     live = false,
-    state = "default",
+    state: askedState = "default",
+    showInvalid = "always",
+    attempted = false,
     mono = false,
     icon,
     className,
   } = props;
+
+  const [touched, setTouched] = useState(false);
+  const state: FormFieldState =
+    askedState === "invalid" &&
+    showInvalid === "after-touch" &&
+    !touched &&
+    !attempted
+      ? "default"
+      : askedState;
+  // The page's own handlers still run; a change or a blur is a touch. Only
+  // "after-touch" wraps them: on "always" the control gets the page's own
+  // handlers untouched, so a `value` with no `onChange` keeps React's
+  // read-only warning (review r1 L6).
+  const touch =
+    showInvalid === "after-touch"
+      ? {
+          onChange: (event: ChangeEvent<ControlElement>) => {
+            setTouched(true);
+            props.onChange?.(event as never);
+          },
+          onBlur: (event: FocusEvent<ControlElement>) => {
+            setTouched(true);
+            props.onBlur?.(event as never);
+          },
+        }
+      : {};
 
   const autoId = useId();
   const id = props.id ?? autoId;
@@ -160,7 +214,12 @@ export default function FormField(props: FormFieldProps) {
   if (props.as === "select") {
     const { options, ...rest } = nativeProps(props);
     control = (
-      <select {...rest} {...shared} className={`${base} ${SELECT_BOX}`}>
+      <select
+        {...rest}
+        {...shared}
+        {...touch}
+        className={`${base} ${SELECT_BOX}`}
+      >
         {options.map((option) => (
           <option
             key={option.value}
@@ -178,6 +237,7 @@ export default function FormField(props: FormFieldProps) {
       <textarea
         {...rest}
         {...shared}
+        {...touch}
         rows={rows}
         className={`${base} ${TEXTAREA_BOX}`}
       />
@@ -189,6 +249,7 @@ export default function FormField(props: FormFieldProps) {
         type="text"
         {...rest}
         {...shared}
+        {...touch}
         className={`${base} ${INPUT_BOX} ${icon ? "pr-10 pl-3" : "px-3"}`}
       />
     );
@@ -223,7 +284,7 @@ export default function FormField(props: FormFieldProps) {
     >
       <label
         htmlFor={id}
-        className={`font-ggc text-ggc-body text-ggc-ink font-medium ${hideLabel ? "sr-only" : ""}`}
+        className={`font-ggc text-ggc-body text-ggc-ink font-medium ${labelHidden(hideLabel)}`}
       >
         {optional ? `${label} (optional)` : label}
       </label>

@@ -9,7 +9,7 @@ import CouponsPage from "@/redesign/coupons/CouponsPage";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Coupon History | GoGoCash Admin",
+  title: "Coupon history | GoGoCash Admin",
 };
 
 export default async function CouponPage(props: DefaultAppPageProps) {
