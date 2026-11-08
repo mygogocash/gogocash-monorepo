@@ -20,7 +20,7 @@ const DELTA_INK: Record<Delta["direction"], string> = {
 };
 
 const FRAME =
-  "rounded-ggc-2xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col gap-1.5 border px-6 py-5";
+  "rounded-ggc-2xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col gap-1.5 border px-6 py-5 max-md:gap-1 max-md:px-3 max-md:py-3";
 
 /**
  * The board's four number frames: one row of four, each at least as wide as

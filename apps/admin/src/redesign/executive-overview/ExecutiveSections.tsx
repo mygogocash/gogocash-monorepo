@@ -40,11 +40,14 @@ const CARD_GRID =
 
 const CARD =
   "rounded-ggc-2xl font-ggc text-ggc-body text-ggc-ink flex min-w-0 flex-col gap-1.5 text-left";
-const CARD_PLAIN = "border-ggc-line bg-ggc-surface border px-6 py-5";
+const CARD_PLAIN =
+  "border-ggc-line bg-ggc-surface border px-6 py-5 max-md:px-3 max-md:py-3";
 // The board's picked card: a 2px accent line on the accent tint, 1px less
-// padding so it keeps its size.
+// padding so it keeps its size (11px is 12px of the compact card, less that
+// line).
+// design-ok: the compact card's 12px padding minus the picked card's extra 1px line.
 const CARD_PICKED =
-  "border-ggc-accent bg-ggc-accent-tint border-2 px-[23px] py-[19px]";
+  "border-ggc-accent bg-ggc-accent-tint border-2 px-[23px] py-[19px] max-md:px-[11px] max-md:py-[11px]";
 
 const DELTA_INK: Record<Delta["direction"], string> = {
   up: "text-ggc-accent-strong",
@@ -85,7 +88,7 @@ function TrendLine({ values }: { values: readonly number[] }) {
     )
     .join(" ");
   return (
-    <span className="block pt-1.5">
+    <span className="block pt-1.5 max-md:hidden">
       <svg
         viewBox="0 0 120 32"
         preserveAspectRatio="none"
@@ -113,11 +116,13 @@ const TREND_ONE_DAY = "Trend line · One day so far";
  * A window of one day has a series but no line to draw: a flat grey line in
  * its place, decorative like the trend line, and the reason under it, never a
  * made-up line. A series the server does not send yet draws nothing (#5705:
- * no "Waiting on the server" noise until the feature exists).
+ * no "Waiting on the server" noise until the feature exists). Below 768px no
+ * card draws a trend line (#5707), so the grey line and its words are hidden
+ * together: a phone says nothing about a line it never draws.
  */
 function TrendGap() {
   return (
-    <span className="flex flex-col gap-1 pt-1.5">
+    <span className="flex flex-col gap-1 pt-1.5 max-md:hidden">
       <svg
         viewBox="0 0 120 32"
         preserveAspectRatio="none"

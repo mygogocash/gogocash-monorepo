@@ -34,7 +34,7 @@ const BASE_URL = process.env.WIDTH_HARNESS_URL || `http://localhost:${PORT}`;
 
 export default defineConfig<WidthHarnessOptions>({
   testDir: "./e2e/width-harness",
-  testMatch: /width-harness\.spec\.ts$/,
+  testMatch: /(width-harness|phone-top)\.spec\.ts$/,
   outputDir: "test-results/width-harness",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
