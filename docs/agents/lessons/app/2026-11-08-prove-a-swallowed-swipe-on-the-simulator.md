@@ -1,0 +1,5 @@
+# Prove a "row will not swipe" report on the iOS simulator before changing gesture code
+
+- Lesson: Before changing gesture code for a horizontal row that "will not swipe", build the simulator app and swipe the row with Maestro (`maestro --device <udid> test` with a `swipe:` step). On the same page, also swipe a row known to work. Then check three things before blaming a gesture: whether the content is wider than the scroller (`maestro hierarchy` bounds), whether the floating dock covers the row at rest, and whether the dev-tools gear sits under the swipe's start point.
+- Why: The Profile "Recommended for you" row swiped on iOS 27 with both the 1.0.13 and the 1.0.12-era native builds. Preview data gave it only 4 brands, which fit inside its 374 pt scroller, and on a 390x844 phone the guide dock (y 748-810) covered the bottom 35 pt of its 88 pt tiles. Nothing in the code swallowed the pan, so a gesture "fix" would have changed nothing.
+- Source: #3571 (where the Profile row was added); founder report 2026-11-08, branch fix/app-home-profile-swipe-rows
