@@ -3,6 +3,7 @@ import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { resolveAdminApiBaseURL } from "@/lib/backendProxy";
 import { isAdminApiConfigured, normalizeAdminApiUrl } from "@/lib/adminApiMode";
 import { stripDefaultJsonContentTypeForFormData } from "@/lib/multipartFormHeaders";
+import { attachCallLog, problemLogWanted } from "@/lib/diagnostics/problemLog";
 import axios, {
   AxiosError,
   AxiosRequestConfig,
@@ -133,6 +134,12 @@ export {
   signInHrefFor,
 } from "./sessionRedirect";
 import { shouldRedirectToSignInOn401, signInHrefFor } from "./sessionRedirect";
+
+// "Copy for AI" (#5710 E3) keeps each call's method, route template, status
+// and duration, with a redesign piece on. Attached before the handler below,
+// so it sees axios's own error (with its config) before that handler turns it
+// into something else.
+if (problemLogWanted()) attachCallLog(client);
 
 client.interceptors.response.use(
   (response) => response,

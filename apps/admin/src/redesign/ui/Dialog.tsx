@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { IconButton } from "./Button";
 import { useKitMotion } from "./MotionRoot";
 import { surfaceMotionProps, type SurfaceKind } from "./motionTokens";
+import { escapeOwnedWithin } from "./ownsEscape";
 
 /** The widths the boards draw: 520 for a question or a short form, up to 760 for side-by-side content. */
 export type DialogWidth = 520 | 560 | 600 | 640 | 760;
@@ -379,7 +380,9 @@ function OpenDialog({
 
     // Capture phase: this runs before the page's own handlers, such as a side
     // panel's Escape behind the dialog, and the prevented default keeps them
-    // shut.
+    // shut. An open part inside the dialog that closes on Escape (marked with
+    // `data-owns-escape`, `ownsEscape.ts`) takes that Escape; the next one is
+    // the dialog's.
     function onKeyDown(event: KeyboardEvent) {
       if (!dialog || !isTop(dialog)) return;
       if (event.key === "Tab") {
@@ -394,6 +397,7 @@ function OpenDialog({
         return;
       }
       if (event.key !== "Escape") return;
+      if (escapeOwnedWithin(event.target, dialog)) return;
       event.preventDefault();
       if (!latest.current.busy) latest.current.onClose();
     }
