@@ -137,7 +137,7 @@ describe("UsersTable inside the redesigned frame", () => {
     try {
       await renderTable();
       const region = await screen.findByRole("region", {
-        name: "GoGoCash Users, scrolls sideways",
+        name: "GoGoCash users, scrolls sideways",
       });
       expect(region.getAttribute("tabindex")).toBe("0");
       expect(region.querySelector("table")).toBeTruthy();
@@ -304,7 +304,7 @@ describe("UsersTable inside the redesigned frame", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
     await renderTable();
     expect(
-      screen.getByRole("heading", { level: 2, name: "GoGoCash Users" }),
+      screen.getByRole("heading", { level: 2, name: "GoGoCash users" }),
     ).toBeTruthy();
   });
 });
@@ -345,7 +345,7 @@ describe("UsersTable with the frame off", () => {
     expect(table.parentElement?.getAttribute("role")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Search users" })).toBeNull();
     expect(
-      screen.getByRole("heading", { level: 3, name: "GoGoCash Users" }),
+      screen.getByRole("heading", { level: 3, name: "GoGoCash users" }),
     ).toBeTruthy();
   });
 

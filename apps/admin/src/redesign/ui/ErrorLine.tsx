@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -14,6 +15,7 @@ import {
 import { SIGN_IN_PATH, signInHrefFor } from "@/lib/axios/sessionRedirect";
 
 import Button, { ButtonLink, buttonClasses } from "./Button";
+import { CopyButton } from "./IdCopy";
 import KeepFocus from "./KeepFocus";
 import Notice from "./Notice";
 import RefusalLine from "./RefusalLine";
@@ -200,6 +202,52 @@ function CaseWords({
 }
 
 /**
+ * "Ref: <id>" under the support code (#5710 E2): the API's correlation id for
+ * the failed request, which support finds on the server's log lines for it,
+ * and a 36px copy button, "Copy reference", described by the Ref, that copies
+ * exactly the id. Drawn only when the answer carried a valid id
+ * (`ErrorCase.requestId`).
+ *
+ * A live region never reads the id aloud (review round 1, L1): a decision
+ * line draws the Ref outside its alert, and inside a toast or a wait line
+ * (`live`) its text is hidden from screen readers, which reach it as the copy
+ * button's description instead. Copying answers nothing about the failure:
+ * it never closes a toast. The id wraps anywhere, so a phone never scrolls
+ * sideways.
+ */
+function RefLine({
+  shown,
+  place,
+  live,
+}: {
+  shown: ErrorCase;
+  place: "line" | "toast";
+  /** The row sits inside a live region (a toast, a wait line). */
+  live: boolean;
+}) {
+  const textId = useId();
+  const id = shown.requestId;
+  if (!id) return null;
+  return (
+    <div className="flex min-w-0 items-center gap-0.5">
+      <p
+        id={textId}
+        aria-hidden={live ? true : undefined}
+        className={`${lookOf(shown, place).code} min-w-0 [overflow-wrap:anywhere]`}
+      >
+        {`Ref: ${id}`}
+      </p>
+      <CopyButton
+        value={id}
+        label="Copy reference"
+        describedBy={textId}
+        size={36}
+      />
+    </div>
+  );
+}
+
+/**
  * The buttons a case offers. `after` runs after each press (a toast closes
  * itself), so the page's handler stays the page's.
  */
@@ -344,6 +392,7 @@ export function ErrorCaseView({
   return (
     <>
       <CaseWait key={round} {...props} />
+      <RefLine shown={props.shown} place={props.place} live />
       <CaseActions
         shown={props.shown}
         actions={props.actions}
@@ -466,6 +515,7 @@ function DecisionLine({
         <p className="text-ggc-caption text-ggc-ink-faint font-ggc-mono m-0">
           {shown.code}
         </p>
+        <RefLine shown={shown} place="line" live={false} />
         <ReportProblem error={error} shown={shown} op={op} />
       </div>
     );
@@ -473,14 +523,17 @@ function DecisionLine({
 
   return (
     <div className="flex flex-col gap-2">
-      <div
-        role="alert"
-        tabIndex={-1}
-        ref={messageRef as Ref<HTMLDivElement>}
-        className={`flex flex-col gap-0.5 ${FOCUS_RING}`}
-      >
-        <AboutWords about={about} />
-        <CaseWords shown={shown} left={null} canRetry={false} place="line" />
+      <div className="flex flex-col gap-0.5">
+        <div
+          role="alert"
+          tabIndex={-1}
+          ref={messageRef as Ref<HTMLDivElement>}
+          className={`flex flex-col gap-0.5 ${FOCUS_RING}`}
+        >
+          <AboutWords about={about} />
+          <CaseWords shown={shown} left={null} canRetry={false} place="line" />
+        </div>
+        <RefLine shown={shown} place="line" live={false} />
       </div>
       <CaseActions shown={shown} actions={actions} />
       <ReportProblem error={error} shown={shown} op={op} />

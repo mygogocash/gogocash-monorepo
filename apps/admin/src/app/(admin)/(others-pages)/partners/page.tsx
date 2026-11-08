@@ -9,7 +9,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Partner Program | GoGoCash Admin",
+  title: "Partner program | GoGoCash Admin",
 };
 
 export default async function PartnersPage(props: DefaultAppPageProps) {

@@ -13,7 +13,7 @@ import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import CreditScoreRedesignPage from "@/redesign/credit-score/CreditScorePage";
 
 export const metadata: Metadata = {
-  title: "Credit Score | GoGoCash Admin",
+  title: "Credit score | GoGoCash Admin",
 };
 
 export default async function CreditScorePage(props: DefaultAppPageProps) {

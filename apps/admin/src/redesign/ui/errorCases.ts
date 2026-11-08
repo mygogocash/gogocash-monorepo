@@ -1,3 +1,5 @@
+import { REQUEST_ID_HEADER, normalizeRequestId } from "@gogocash/contracts";
+
 import { isResourceNotFoundUnauthorized } from "@/lib/axios/sessionRedirect";
 import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
 
@@ -103,6 +105,12 @@ export type ErrorCase = {
   detail: string | null;
   /** For support, drawn under the words: "HTTP 409 · OFFER_CHANGED", "No answer · timed out". */
   code: string;
+  /**
+   * The API's correlation id for the failed request (`x-request-id`, #5710
+   * E2), drawn as "Ref: <id>" under the support code; null when no answer
+   * came or it carried no valid id.
+   */
+  requestId: string | null;
   /** Validation only: the server's name for the field to fix, when the page draws it. */
   field: string | null;
   /** Rate limited only: whole seconds to wait before the retry, 1 to 300. */
@@ -132,12 +140,21 @@ export type ErrorCase = {
 /**
  * A 200 that came back empty where the page needed an answer: the server may
  * have done it, so the kit reads it as no answer. The page throws it from its
- * own request function: `if (!res.data) throw new EmptyAnswerError();`.
+ * own request function with the response it got:
+ * `if (!res.data) throw new EmptyAnswerError(res);`. The response's
+ * `x-request-id` stays on it as `requestId` (#5710 E2), so "It may have been
+ * saved" shows the Ref support needs to find the request in the server's log.
  */
 export class EmptyAnswerError extends Error {
-  constructor() {
+  /** The API's correlation id from the empty answer; null when it carried none. */
+  readonly requestId: string | null;
+
+  constructor(answer?: { headers?: unknown } | null) {
     super("The server sent an empty answer.");
     this.name = "EmptyAnswerError";
+    this.requestId = normalizeRequestId(
+      headerValue(answer?.headers, REQUEST_ID_HEADER),
+    );
   }
 }
 
@@ -210,7 +227,12 @@ type HttpAnswer = {
   body: unknown;
   headers: unknown;
   /** `apiClient`'s Error: its message and field errors stand in for the body. */
-  thrown: { message?: unknown; errors?: unknown; code?: unknown } | null;
+  thrown: {
+    message?: unknown;
+    errors?: unknown;
+    code?: unknown;
+    requestId?: unknown;
+  } | null;
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -313,6 +335,22 @@ function headerValue(headers: unknown, name: string): string | null {
         )?.[1];
   if (typeof read === "number") return String(read);
   return typeof read === "string" ? read : null;
+}
+
+/**
+ * The API's correlation id for this answer (#5710 E2): its `x-request-id`
+ * header, or the `requestId` `apiClient` or `EmptyAnswerError` kept from it.
+ * Only a UUID is drawn (`normalizeRequestId`), so a header from an edge or a
+ * proxy can never put free text on the screen.
+ */
+function requestIdOf(error: unknown, answer: HttpAnswer | null): string | null {
+  if (error instanceof EmptyAnswerError) return error.requestId;
+  if (!answer) return null;
+  return normalizeRequestId(
+    answer.thrown
+      ? answer.thrown.requestId
+      : headerValue(answer.headers, REQUEST_ID_HEADER),
+  );
 }
 
 function clampWait(seconds: number): number {
@@ -517,7 +555,7 @@ function finish(
     Partial<Pick<ErrorCase, "field" | "retryAfterSeconds">> & {
       offersTryAgain?: false;
     },
-): ErrorCase {
+): Omit<ErrorCase, "requestId"> {
   return {
     kind,
     field: null,
@@ -529,13 +567,28 @@ function finish(
   };
 }
 
-/** Read any failure into one of the nine cases, with its words (see the table above). */
+/**
+ * Read any failure into one of the nine cases, with its words (see the table
+ * above) and the API's correlation id, drawn as "Ref: <id>" under the support
+ * code.
+ */
 export function describeError(
   error: unknown,
   options: DescribeOptions = {},
 ): ErrorCase {
-  const op = options.op ?? "write";
   const answer = httpAnswer(error);
+  return {
+    ...caseOf(error, answer, options),
+    requestId: requestIdOf(error, answer),
+  };
+}
+
+function caseOf(
+  error: unknown,
+  answer: HttpAnswer | null,
+  options: DescribeOptions,
+): Omit<ErrorCase, "requestId"> {
+  const op = options.op ?? "write";
 
   if (!answer) {
     if (!isOnline(options.online)) {
@@ -674,18 +727,38 @@ export type ErrorFacts = {
 };
 
 /**
+ * The correlation id as the failure carries it, before the shape check: the
+ * answer's `x-request-id` header, else the `requestId` `apiClient`'s Error or
+ * `EmptyAnswerError` kept from it once the headers were gone (#5710 E2), so
+ * the report carries the same id the line shows as "Ref".
+ */
+function rawRequestIdOf(
+  error: unknown,
+  answer: HttpAnswer | null,
+): string | null {
+  if (error instanceof EmptyAnswerError) return error.requestId;
+  if (!answer) return null;
+  if (answer.thrown) {
+    const kept = answer.thrown.requestId;
+    return typeof kept === "string" ? kept : null;
+  }
+  return headerValue(answer.headers, REQUEST_ID_HEADER);
+}
+
+/**
  * The plain facts of a failure for a problem report (#5710 E3), read from any
  * of the three shapes `describeError` reads: the status, the API's code and
  * the correlation id. Never the server's words or the body.
  */
 export function errorFacts(error: unknown): ErrorFacts {
   const answer = httpAnswer(error);
-  if (!answer) return { status: null, code: null, requestId: null };
-  const id = headerValue(answer.headers, "x-request-id")?.trim() ?? null;
+  const id = rawRequestIdOf(error, answer)?.trim() ?? null;
+  const requestId = id !== null && REQUEST_ID.test(id) ? id : null;
+  if (!answer) return { status: null, code: null, requestId };
   return {
     status: answer.status,
     code: serverCode(answer),
-    requestId: id !== null && REQUEST_ID.test(id) ? id : null,
+    requestId,
   };
 }
 

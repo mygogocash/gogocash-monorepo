@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useDocumentTitle } from "../frame/documentTitle";
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
 import { ButtonLink, IconButton } from "../ui/Button";
 import Button from "../ui/Button";
@@ -525,9 +526,13 @@ export default function MemberHub({
   /** More actions › Merge with another account; null leaves the menu shut. */
   mergeHref?: string | null;
 }) {
+  useDocumentTitle(model.heading);
   return (
     <div className="flex flex-col gap-5">
-      <BackLink href={links.origin.href} label={links.origin.label} />
+      <BackLink
+        href={links.origin.href}
+        label={`Back to ${links.origin.label}`}
+      />
       <section
         aria-label="Member"
         className="border-ggc-line rounded-ggc-2xl flex flex-col gap-[18px] border px-6 py-5"

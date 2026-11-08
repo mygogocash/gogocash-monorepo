@@ -20,6 +20,7 @@ import { offerTermsHistoryKey } from "@/lib/offerTermsHistory";
 import { isSuperadminApiRole, meetsApiRoleFloor } from "@/lib/rbac/roles";
 import type { Offer } from "@/types/api";
 
+import { FramePageCrumbs } from "../../frame/pageCrumbs";
 import PageHeader from "../../PageHeader";
 import { ButtonLink } from "../../ui/Button";
 import StatusPill from "../../ui/StatusPill";
@@ -267,6 +268,7 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
 
   return (
     <div className="flex flex-col gap-8">
+      <FramePageCrumbs crumbs={[name]} />
       <PageHeader
         title={name}
         icon="store"

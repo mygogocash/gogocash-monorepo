@@ -1681,3 +1681,9 @@ export type {
   AdminEmailSystemAudience,
   AdminEmailSystemEmail,
 } from "./notification-campaign.ts";
+// #5710 E2: the correlation id the API sets on every response, and its format.
+export {
+  REQUEST_ID_HEADER,
+  REQUEST_ID_LENGTH,
+  normalizeRequestId,
+} from "./request-id.ts";

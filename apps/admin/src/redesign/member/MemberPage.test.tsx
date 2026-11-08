@@ -251,7 +251,9 @@ function cardOf(title: string): HTMLElement {
 describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
   it("header > the back arrow, Sample data on the mock API, Edit member and a More actions button that does nothing yet", () => {
     renderHub(ready, true);
-    const back = screen.getByRole("link", { name: "Withdraw requests" });
+    const back = screen.getByRole("link", {
+      name: "Back to GoGoCash users",
+    });
     expect(back.querySelector("path")?.getAttribute("d")).toBe(
       "M19 12H5M11 6l-6 6 6 6",
     );
@@ -441,6 +443,32 @@ function renderRoute({ merge }: { merge?: boolean } = {}) {
   );
   return publish;
 }
+
+describe("MemberRoute > the hub's back link names the list it returns to (#5705 review round 1, M1)", () => {
+  it.each([
+    // The panels (Credit score, Conversions, Customer inbox, Transactions,
+    // Subscriptions, Referral payouts), Membership and the search.
+    ["", false, "Back to GoGoCash users", "/users"],
+    ["", true, "Back to MyCashback users", "/users/mycashback"],
+    ["from=withdraw", false, "Back to Withdraw requests", "/withdraw"],
+    ["from=users", false, "Back to GoGoCash users", "/users"],
+    ["from=mycashback", true, "Back to MyCashback users", "/users/mycashback"],
+  ] as const)(
+    'given the query "%s" and MyCashback-only %j > then %s',
+    (search, myCashbackOnly, name, href) => {
+      h.record = { phase: "ready", source: { ...ready, myCashbackOnly } };
+      h.search = search;
+      renderRoute();
+      expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(
+        href,
+      );
+      expect(
+        screen.queryByRole("link", { name: "Back to Withdraw requests" }) !==
+          null,
+      ).toBe(search === "from=withdraw");
+    },
+  );
+});
 
 describe("MemberRoute > where a member lives (owner, 25 Oct 2026)", () => {
   it("given a member opened from Withdraw requests > then the menu and breadcrumb still place them under GoGoCash users", () => {
