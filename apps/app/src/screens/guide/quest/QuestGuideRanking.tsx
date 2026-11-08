@@ -8,6 +8,7 @@ import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ON_BAND, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { QuestPrize } from "@mobile/quest/questRankMapper";
+import type { QuestResourceStatus } from "@mobile/quest/questRankResource";
 import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { Crown, ShoppingCartSimple } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
@@ -107,19 +108,49 @@ function QuestMyCard({ leader, memoryKey, mine }: { leader: QuestRankDisplayRow 
   );
 }
 
+/**
+ * Where the leader stands when the board has no rows (founder report, 8 Nov 2026: a new month's empty
+ * board drew nothing at all). A settled empty board says so; a board that did not load says that instead
+ * and offers a retry, because an outage is not an empty month. While loading it claims neither. Same
+ * words as the older Quest page (#1864), so Thai and Vietnamese already read them.
+ */
+function QuestBoardState({ onRetry, status }: { onRetry: () => void; status: QuestResourceStatus }) {
+  const g = useGuide();
+  const tc = useCopy();
+  if (status !== "ready" && status !== "error") return null;
+  const failed = status === "error";
+  return (
+    <View
+      style={{ alignItems: "center", backgroundColor: g.card, borderRadius: 20, gap: 12, padding: 16 }}
+      testID={failed ? "guide-quest-board-error" : "guide-quest-board-empty"}
+    >
+      <GText accessibilityLiveRegion="polite" color={g.ink2} size={14} style={{ textAlign: "center" }}>
+        {failed ? tc("We couldn’t load the live Quest ranking.") : tc("No points recorded in this Quest yet.")}
+      </GText>
+      {failed ? <GuideButton kind="outline" label={tc("Try again")} onPress={onRetry} style={{ alignSelf: "stretch" }} /> : null}
+    </View>
+  );
+}
+
 /** Leaderboard tab, the band half (drawing "Quest board"). `memoryKey` keeps my figures from recounting on a tab switch. */
 export function QuestRankingBand({
   memoryKey,
   mine,
+  onRetry,
   onSeeAll,
   prizes,
   rows,
+  status,
 }: {
   memoryKey: string;
   mine: QuestGuideMine;
+  /** Asks for the board again after it failed to load. */
+  onRetry: () => void;
   onSeeAll: () => void;
   prizes: readonly QuestPrize[];
   rows: readonly QuestRankDisplayRow[];
+  /** The board's own state, so an empty board and a failed one are told apart from one still loading. */
+  status: QuestResourceStatus;
 }) {
   const g = useGuide();
   const tc = useCopy();
@@ -128,7 +159,7 @@ export function QuestRankingBand({
   const next = rows.slice(1, 5);
   return (
     <>
-      {leader ? <QuestLeader prizes={prizes} row={leader} /> : null}
+      {leader ? <QuestLeader prizes={prizes} row={leader} /> : <QuestBoardState onRetry={onRetry} status={status} />}
       {next.length > 0 ? (
         <View style={{ backgroundColor: g.card, borderRadius: 20, padding: 8 }}>
           {next.map((row, index) => (

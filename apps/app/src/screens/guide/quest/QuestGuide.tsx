@@ -141,7 +141,17 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
         <GuideSegmented onChange={pickTab} options={tabs} tone="onBand" value={tab} />
         {/* The band's own 16 between its pieces, kept inside the fade. */}
         <GuideFadeIn animate={switched} gap={16} key={`band-${tab}`} testID="guide-quest-tab-band">
-          {tab === "leaderboard" ? <QuestRankingBand memoryKey={countKey} mine={mine} onSeeAll={() => setAllRanks(true)} prizes={prizes} rows={leaderboard.rows} /> : null}
+          {tab === "leaderboard" ? (
+            <QuestRankingBand
+              memoryKey={countKey}
+              mine={mine}
+              onRetry={() => void leaderboard.retry()}
+              onSeeAll={() => setAllRanks(true)}
+              prizes={prizes}
+              rows={leaderboard.rows}
+              status={leaderboard.status}
+            />
+          ) : null}
           {/* Until my rank settles the total is a placeholder 0; holding it keeps the first real total from popping "+N". */}
           {tab === "tasks" ? <QuestTasksBand memoryKey={countKey} points={rankSettled ? mine.pointsValue : null} /> : null}
           {tab === "how-to-win" ? (
