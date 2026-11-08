@@ -160,6 +160,7 @@ import {
   type HoldKeepNoteChange,
   type HoldKeepRecord,
   type LegacyHoldKeep,
+  withoutLegacyKeepStamp,
 } from './hold-keep-record';
 import { PROVIDER_SHOP_FIELDS, stampProviderShop } from './involve-shopee-shop';
 import {
@@ -683,6 +684,18 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // account has since moved market, violating the per-row immutability the
   // stamp promises.
 ] as const;
+
+/**
+ * #5862 W-1: the lifecycle adapters that replay a row we stored ourselves (the
+ * admin re-approval sweep, a manual admin row), never a partner's payload.
+ * Every other adapter, and none, is a partner lane: its `raw` loses the Keep
+ * stamp (`withoutLegacyKeepStamp`), so a new partner lane is covered too.
+ */
+const INTERNAL_REPLAY_ADAPTERS: ReadonlySet<string> = new Set([
+  'admin',
+  'break_glass',
+  'reconciliation',
+] satisfies ConversionLifecycleOptions['adapter'][]);
 
 /**
  * Removes every field a feed must not set: the internal attribution list above,
@@ -3029,7 +3042,14 @@ export class ConversionIngestService {
     partner: PartnerStatusReceipt | null,
     writeReceipt?: ConversionWriteReceipt,
   ): Promise<Record<string, unknown> | null> {
-    const providerConversion = { ...conversion };
+    // #5862 W-1: a partner's `raw` never carries the Keep stamp, which still
+    // counts as kept (hold-keep-record.ts). Only our own replay of a row we
+    // stored keeps it, as the forensic copy a real Keep wrote.
+    const providerConversion = INTERNAL_REPLAY_ADAPTERS.has(
+      lifecycleOptions.adapter ?? '',
+    )
+      ? { ...conversion }
+      : withoutLegacyKeepStamp({ ...conversion });
     stripInternalAttributionFields(providerConversion);
     if (holdRelease) {
       providerConversion[HOLD_RELEASE_FIELD] = holdRelease;
