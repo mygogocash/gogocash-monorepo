@@ -15,9 +15,17 @@ import {
 import type { DateInput } from "@/lib/dateFormat";
 
 import { formatDateTimeLine } from "../format";
+import {
+  handFocusBack,
+  opensAsPanelSheet,
+  pressedControl,
+  SheetBack,
+  usePanelSheet,
+  usePanelSheetAllowed,
+} from "./DetailPanelSheet";
 import { IconButton } from "./Button";
 import { KitPresence, useKitMotion } from "./MotionRoot";
-import { surfaceMotionProps } from "./motionTokens";
+import { surfaceMotionProps, type SurfaceKind } from "./motionTokens";
 
 type Props = {
   /** Closed renders nothing, and the list takes the full width. */
@@ -50,8 +58,20 @@ type Props = {
   footer?: ReactNode;
 };
 
-/** One width on every page and in both densities (28 Oct 2026, #4194 / #4350). */
-const PANEL_WIDTH = "w-[440px]";
+/**
+ * One width from 768px on every page and in both densities (28 Oct 2026,
+ * #4194 / #4350). Below 768px, in the frame, the panel is a full-screen
+ * sheet (#5707 S10): the window's width, with the home bar's space under its
+ * footer.
+ */
+const PANEL_WIDTH =
+  "w-full md:w-[440px] max-md:pb-[env(safe-area-inset-bottom,0px)]";
+
+/**
+ * Outside the frame (NoPanelSheet) the panel never turns into the sheet, so
+ * it keeps the 440px it always had at every width (#5707 review round 2 L2).
+ */
+const SIDE_PANEL_WIDTH = "w-[440px]";
 
 /**
  * The CSS slide (#5709 M1) for a panel the kit's motion does not move: one on
@@ -60,6 +80,14 @@ const PANEL_WIDTH = "w-[440px]";
  */
 const CSS_SLIDE =
   "duration-ggc-small ease-ggc-enter transition-transform motion-reduce:transition-none starting:translate-x-full";
+
+/**
+ * The same for the full-screen sheet below 768px (#5707 S10): it rises from
+ * the bottom edge, as it does under the kit's motion. Off under reduced
+ * motion.
+ */
+const CSS_RISE =
+  "duration-ggc-small ease-ggc-enter transition-transform motion-reduce:transition-none starting:translate-y-full";
 
 const LOOKS = {
   compact: {
@@ -79,16 +107,22 @@ const LOOKS = {
 /**
  * The DetailPanel card: the 440px side panel (in both densities) that
  * slides in from the right over a list to show one record, with
- * `shadow-ggc-panel` and no scrim. Place it in a DetailPanelDock, which docks
+ * `shadow-ggc-panel` and no scrim. Below 768px, in the frame, it is a modal
+ * full-screen sheet with Back instead, the page behind it inert (#5707 S10, see
+ * DetailPanelSheet.tsx). Place it in a DetailPanelDock, which docks
  * it under the frame's top bar. A non-modal dialog named
  * by its title: focus moves in on open and back to the opener on close, and
  * Escape closes it. The slide is off under reduced motion.
  *
  * Motion (#5709 M2): inside the frame's MotionRoot, once motion has loaded,
  * the panel slides and fades in from its right edge and slides out on close
- * (a fade only with reduced motion); elsewhere it keeps M1's CSS slide. Focus
+ * (a fade only with reduced motion); elsewhere it keeps M1's CSS slide. Below
+ * 768px the sheet rises from the bottom edge and drops away instead, as the
+ * kit's sheets do on a phone (simply in place with reduced motion). Focus
  * moves in and back at once, never after the motion, and the leaving panel is
- * inert and hidden from assistive tech while it slides away.
+ * inert and hidden from assistive tech while it leaves. A sheet lets go at
+ * its close: the page around it is live again and it is no longer modal
+ * while it drops away.
  */
 export default function DetailPanel({
   open,
@@ -127,22 +161,25 @@ export default function DetailPanel({
     };
   }, []);
 
-  // Closing (or unmounting) hands focus back to whatever opened the panel.
+  // Closing (or unmounting) hands focus back to whatever opened the panel,
+  // or to another sheet still open over it (#5707 review L1).
   useEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
     return () => {
       const opener = openerRef.current;
       openerRef.current = null;
-      if (opener?.isConnected) opener.focus();
-      // With the opener gone (a re-read dropped its row), focus left in a
-      // panel that slides out (#5709 M2) drops to the page body at once, as
-      // it did when the panel left at once, so a page that catches that
+      // Focus left in a panel that slides out (#5709 M2) leaves it first, as
+      // it did when the panel left at once: the leaving panel is inert and
+      // can never keep it. Then it goes back to the opener, or to another
+      // sheet still open (#5707 review L1); with neither (a re-read dropped
+      // the row) it stays on the page body, where a page that catches that
       // (Held conversions' outcome, #5218) still does.
       const active = document.activeElement;
       if (active instanceof HTMLElement && panel?.contains(active)) {
         active.blur();
       }
+      handFocusBack(opener);
     };
   }, [open]);
 
@@ -150,7 +187,10 @@ export default function DetailPanel({
   useEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
-    const active = document.activeElement;
+    // A tap in Safari never focuses the row it presses (#5707 S10).
+    const focused = document.activeElement;
+    const active =
+      focused && focused !== document.body ? focused : pressedControl();
     if (
       active instanceof HTMLElement &&
       active !== document.body &&
@@ -161,6 +201,11 @@ export default function DetailPanel({
     panel?.focus();
   }, [open, recordId]);
 
+  // Below 768px a modal full-screen sheet with Back (#5707 S10). It must come
+  // after the two focus effects above: it takes hold once focus is in.
+  const sheet = usePanelSheet(panelRef, open);
+  const width = usePanelSheetAllowed() ? PANEL_WIDTH : SIDE_PANEL_WIDTH;
+
   useEffect(() => {
     if (!open) return;
     function onKeyDown(event: KeyboardEvent) {
@@ -170,11 +215,18 @@ export default function DetailPanel({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
-  // Closed draws nothing; under the kit's motion the panel slides away first.
+  // Closed draws nothing; under the kit's motion the panel leaves first.
   return (
     <KitPresence>
       {open ? (
-        <PanelSurface key={seen.opening} panelRef={setPanel} titleId={titleId}>
+        <PanelSurface
+          key={seen.opening}
+          panelRef={setPanel}
+          titleId={titleId}
+          sheet={sheet}
+          width={width}
+        >
+          {sheet ? <SheetBack onBack={onClose} /> : null}
           <div
             className={`border-ggc-line flex items-start gap-3 border-b px-5 ${look.header}`}
           >
@@ -195,14 +247,16 @@ export default function DetailPanel({
               ) : null}
               {meta}
             </div>
-            <IconButton
-              label={closeLabel}
-              icon="close"
-              size={36}
-              onClick={onClose}
-              bordered={density === "roomy"}
-              muted
-            />
+            {sheet ? null : (
+              <IconButton
+                label={closeLabel}
+                icon="close"
+                size={36}
+                onClick={onClose}
+                bordered={density === "roomy"}
+                muted
+              />
+            )}
           </div>
           <div
             className={`flex min-h-0 flex-auto flex-col overflow-y-auto ${look.body}`}
@@ -224,31 +278,49 @@ export default function DetailPanel({
 
 /**
  * The panel itself, inside KitPresence. Under the kit's motion it slides and
- * fades from its right edge, and once let go it is inert and hidden from
- * assistive tech while it slides out, so nothing in it, a field's own focus
- * move included, takes focus or a press any more.
+ * fades from its right edge (below 768px, as the sheet, it rises from the
+ * bottom edge), and once let go it is inert and hidden from assistive tech
+ * while it leaves, so nothing in it, a field's own focus move included, takes
+ * focus or a press any more.
  */
 function PanelSurface({
   panelRef,
   titleId,
+  sheet,
+  width,
   children,
 }: {
   panelRef: Ref<HTMLDivElement>;
   titleId: string;
+  /** Drawn as the phone sheet now (#5707 S10). */
+  sheet: boolean;
+  width: string;
   children: ReactNode;
 }) {
   const present = useIsPresent();
   const { ready, reduced } = useKitMotion();
+  // Which way it moves is read once, as it opens, as Dialog reads its
+  // sheet's: from the window's width, not the server's first paint, so a
+  // sheet hydrated open by a deep link still leaves as a sheet, and crossing
+  // 768px while open keeps the motion it opened with.
+  const sheetAllowed = usePanelSheetAllowed();
+  const [kind] = useState<SurfaceKind>(() =>
+    opensAsPanelSheet(sheetAllowed) ? "sheet-up" : "panel",
+  );
   return (
     <m.div
-      {...(ready ? surfaceMotionProps("panel", reduced) : {})}
+      {...(ready ? surfaceMotionProps(kind, reduced) : {})}
       ref={panelRef}
       role="dialog"
       aria-labelledby={titleId}
       aria-hidden={present ? undefined : true}
       inert={!present}
+      // SHEET_MARK: set as it renders, so a second sheet open in the same
+      // commit never makes this one inert (#5707 review L1). A leaving panel
+      // drops it at its close, so it is never taken for a sheet still open.
+      data-panel-sheet={sheet && present ? "" : undefined}
       tabIndex={-1}
-      className={`border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex ${PANEL_WIDTH} max-w-full flex-col border-l tabular-nums outline-none ${ready ? "" : CSS_SLIDE}`}
+      className={`border-ggc-line bg-ggc-surface shadow-ggc-panel font-ggc text-ggc-body text-ggc-ink absolute top-0 right-0 bottom-0 z-10 flex ${width} max-w-full flex-col border-l tabular-nums outline-none ${ready ? "" : sheet ? CSS_RISE : CSS_SLIDE}`}
     >
       {children}
     </m.div>

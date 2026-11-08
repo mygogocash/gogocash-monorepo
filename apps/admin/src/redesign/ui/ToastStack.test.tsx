@@ -469,6 +469,130 @@ describe("ToastStack: how long a toast stays", () => {
   });
 });
 
+/**
+ * What a screen reader reads out of a live region as it changes: its text and
+ * each control's name, never a part marked `aria-hidden`.
+ */
+function announced(region: Element): string {
+  const parts: string[] = [];
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      parts.push(node.textContent ?? "");
+      return;
+    }
+    if (!(node instanceof Element)) return;
+    if (node.getAttribute("aria-hidden") === "true") return;
+    const label = node.getAttribute("aria-label");
+    if (label) {
+      parts.push(` ${label} `);
+      return;
+    }
+    node.childNodes.forEach(walk);
+  };
+  walk(region);
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
+describe("ToastStack: Ref, the correlation id under the support code (#5710 E2)", () => {
+  const ID = "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c";
+  const writeText = vi.fn<(text: string) => Promise<void>>();
+
+  beforeEach(() => {
+    writeText.mockReset();
+    writeText.mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      onLine: true,
+      clipboard: { writeText },
+    });
+  });
+
+  it("an error toast whose answer carries x-request-id > 'Ref: <id>' under the code; copying copies the id and keeps the toast", async () => {
+    const onDismissed = vi.fn();
+    render(
+      <Page
+        initial={[
+          {
+            id: "e",
+            tone: "error",
+            subject: "Brands list refresh",
+            error: answer(
+              500,
+              { statusCode: 500, message: "Internal server error" },
+              { "x-request-id": ID },
+            ),
+            onRetry: () => {},
+          },
+        ]}
+        onDismissed={onDismissed}
+      />,
+    );
+    const toast = within(alerts());
+    const code = toast.getByText("HTTP 500");
+    const row = toast.getByText(`Ref: ${ID}`);
+    expect(
+      code.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Review round 1, L1: the alert reads the failure, never the 36-character id.
+    expect(announced(alerts())).toContain("HTTP 500");
+    expect(announced(alerts())).not.toContain(ID);
+    const copy = toast.getByRole("button", { name: "Copy reference" });
+    expect(copy).toHaveAccessibleDescription(`Ref: ${ID}`);
+    // Review round 1, L4: the kit's 36px control, as Close message beside it.
+    expect(copy.className).toContain("h-9");
+    expect(copy.className).toContain("w-9");
+    await act(async () => {
+      fireEvent.click(copy);
+    });
+    expect(writeText).toHaveBeenCalledWith(ID);
+    // Unlike the case's buttons, copying is no answer to it: the toast stays.
+    expect(onDismissed).not.toHaveBeenCalled();
+    expect(toast.getByText(`Ref: ${ID}`)).toBeInTheDocument();
+  });
+
+  it("a wait toast > Ref under the code in the status region", () => {
+    render(
+      <ToastStack
+        toasts={[
+          {
+            id: "w",
+            tone: "error",
+            subject: "Offer sync",
+            error: answer(
+              429,
+              { statusCode: 429, message: "Slow down" },
+              { "retry-after": "5", "x-request-id": ID },
+            ),
+          },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    const status = document.body.querySelector(
+      '[role="status"]',
+    ) as HTMLElement;
+    expect(within(status).getByText(`Ref: ${ID}`)).toBeInTheDocument();
+    expect(announced(status)).toContain("HTTP 429");
+    expect(announced(status)).not.toContain(ID);
+    expect(
+      within(status).getByRole("button", { name: "Copy reference" }),
+    ).toHaveAccessibleDescription(`Ref: ${ID}`);
+  });
+
+  it("an error toast with no id, or an info toast > no Ref", () => {
+    render(
+      <ToastStack
+        toasts={[
+          { id: "i", tone: "info", title: "Export ready" },
+          { id: "e", tone: "error", subject: "Offer sync", error: SERVER_500 },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(document.body.textContent).not.toContain("Ref:");
+  });
+});
+
 describe("ToastStack: an error toast names what failed (#5710 round 2)", () => {
   it("two background failures with the same answer > each names its own subject, first, so they read differently", () => {
     render(
