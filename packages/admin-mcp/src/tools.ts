@@ -9,11 +9,14 @@ import {
   classifySearchQuery,
   redactActivityPage,
   redactConversionPage,
+  redactDashboardNumbers,
   redactMissingOrderPage,
   redactUserRow,
   redactWithdrawPage,
 } from "./redact.ts";
 import {
+  DASHBOARD_DEFAULT_RANGE,
+  DASHBOARD_RANGES,
   INPUT_LIMITS,
   MARKET_CODE,
   READ_PAGE_SIZES,
@@ -103,6 +106,8 @@ const READ_TOOLS = [
   "list_markets",
   "get_fee_rate",
   "list_activity",
+  // #5708 S18 slice 1 (founder decision Q7, 7 Nov 2026): reads only.
+  "get_dashboard_numbers",
 ] as const;
 
 type ToolHandler = (
@@ -240,6 +245,22 @@ const handlers: Record<string, ToolHandler> = {
     return jsonResult(
       redactActivityPage(await ctx.client.request(`/admin/activity?${query}`)),
     );
+  },
+
+  // #5708 S18 slice 1: the dashboard numbers for one window and market.
+  get_dashboard_numbers: async (ctx, input) => {
+    const { range, market } = z
+      .object({
+        range: z.enum(DASHBOARD_RANGES).optional(),
+        market: marketInput,
+      })
+      .parse(input ?? {});
+    const params = new URLSearchParams({
+      range: range ?? DASHBOARD_DEFAULT_RANGE,
+    });
+    if (market) params.set("market", market);
+    const body = await ctx.client.request(`/admin/dashboard/numbers?${params}`);
+    return jsonResult(redactDashboardNumbers(body));
   },
 
   update_offer_tracking: async (ctx, input) => {

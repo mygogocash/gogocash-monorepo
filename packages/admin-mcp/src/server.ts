@@ -3,6 +3,7 @@ import type { AnySchema } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import type { AdminMcpClient } from "./client.js";
 import {
   advertisedApproveOfferSchema,
+  advertisedDashboardNumbersSchema,
   advertisedEmptySchema,
   advertisedIdSchema,
   advertisedListConversionsSchema,
@@ -38,6 +39,7 @@ const ADVERTISED_SCHEMAS: Record<string, unknown> = {
   list_markets: advertisedEmptySchema,
   get_fee_rate: advertisedEmptySchema,
   list_activity: advertisedPageSchema,
+  get_dashboard_numbers: advertisedDashboardNumbersSchema,
   update_offer_tracking: advertisedUpdateTrackingSchema,
   set_offer_country: advertisedSetCountrySchema,
   approve_offer: advertisedApproveOfferSchema,

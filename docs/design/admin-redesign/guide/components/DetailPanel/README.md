@@ -17,7 +17,7 @@ The side panel that slides in over a list at 440px to show one record: a header 
 
 ## Anatomy and sizes
 
-- Panel: absolute, pinned to the top, right and bottom of the main panel. Width 440px (`panel-width`) on every page and in both densities (28 Oct 2026), `max-width: 100%`, so a narrow window gets the full width. `surface` fill, 1px `line` left border, `shadow-panel`. A column.
+- Panel: absolute, pinned to the top, right and bottom of the main panel. Width 440px (`panel-width`) from 768px on every page and in both densities (28 Oct 2026), `max-width: 100%`. Below 768px, inside the frame, it is a full-screen sheet (see "Below 768px"); outside the frame it stays 440px at every width. `surface` fill, 1px `line` left border, `shadow-panel`. A column.
 - Densities: `compact` is the spacing below (the Missing conversions board). `roomy` is the Withdraw board's: 20px above the title and 16px below it, a 20px body with 20px between sections, and a boxed close button. Only the spacing differs; the width is the same.
 - Header: padding 16px 20px, 12px gap, 1px `line` bottom border.
   - Title row: wrapping, centred, 8px gap. Title is `section-title` (20/28, 700), margin 0.
@@ -38,6 +38,19 @@ The side panel that slides in over a list at 440px to show one record: a header 
 - The action block appears only when the admin can act on the claim.
 - Partner's answer appears only after the partner has answered.
 - A claim already sent shows the green "Submitted by" banner (Notice). A claim with no tracking shows the amber notice (Notice).
+
+## Below 768px (#5707 S10)
+
+- The panel opens as a full-screen sheet: DetailPanelDock fixes its box to the whole window, under the mock banner's inset and over the top bar and the phone dock (z 45; a Dialog, at 50, still opens over it). The panel takes the window's width, and its footer stays pinned under the scrolling body, clear of the home bar.
+- Back, a 44px text button with the left arrow, sits top left above the header, in place of the close icon. It reads "Back to the list" to a screen reader (the visible word first), so it is never confused with a panel step's own "Back", such as Withdraw's confirm step. Back and Escape close the sheet.
+- The sheet is modal (`aria-modal`): everything around it in the frame, the list, the top bar, the rail, the Skip link and the dock, is `inert`, so focus stays in the sheet and a screen reader reads only the sheet. Parts drawn at the body (a Dialog, a Toast, Create brand's carried toast, Markets' waiting line) stay live, so each draws over the sheet at z 50: a live part under it would take Tab while hidden (`redesignPortalsGate.test.ts` checks every one).
+- An outcome line a page draws in its own column (a claim's answer that lands after its panel closed, a Held decision alert) is inert and hidden under an open sheet until Back, so a screen reader never announces it. Show an answer for another record in the open panel or at the body, not only in the list.
+- On close, focus returns to the control that opened it (a row button, a link, a `role="button"` row or a focusable card). A tap in Safari never focuses the control it presses, so the panel takes the control pressed in the same task as its opener.
+- Crossing 768px while open swaps the two looks in place: the sheet takes hold (focus moves into the panel, unless it is already in it, such as in a field being typed in) or lets go (the list is live again; focus on Back moves into the panel).
+- One panel at a time per page: opening one closes the other, and the closed one keeps what was typed (and the answer it showed) until it opens again; its own close, or a write that went through, drops it. If a page still has two open, in one dock or two, the kit keeps both sheets live, and the list stays inert until the last closes, whichever closes first and however often the window crosses 768px, so they can never lock each other out.
+- Only inside the frame. A page drawn outside it (the classic layout with the frame piece off) keeps the sticky 440px side panel at every width, because the classic page column keeps a transform that would trap a window-fixed sheet.
+- The system Back gesture (Android Back, an iOS edge swipe) leaves the page rather than closing the sheet, until the open record lives in the address (S13).
+- From 768px nothing changes: the 440px side panel, the close icon, not modal, and the list stays live.
 
 ## Do / Don't
 

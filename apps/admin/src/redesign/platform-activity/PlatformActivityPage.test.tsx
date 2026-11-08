@@ -455,6 +455,19 @@ describe("PlatformActivityPage: drawn states", () => {
   });
 });
 
+describe("PlatformActivityPage: placeholders (#5705)", () => {
+  it("draws no line about change types that do not exist yet", async () => {
+    api.getPlatformActivity.mockResolvedValue(reply([FIXTURE_WAITING_CHANGES]));
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /Open Category created/i }),
+      ).toBeTruthy();
+    });
+    expect(screen.queryByText(/Extra change types/)).toBeNull();
+  });
+});
+
 describe("PlatformActivityPage: permissions", () => {
   it("viewer (analyst@gogocash.co) loads with no Export, and personal tab follows users:view", async () => {
     perms.role = "viewer";

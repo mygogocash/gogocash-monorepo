@@ -1,4 +1,3 @@
-import ThemeTogglerTwo from "@/components/common/ThemeTogglerTwo";
 import React from "react";
 
 export default function AuthLayout({
@@ -11,11 +10,13 @@ export default function AuthLayout({
     // minimum; re-asserting `min-h-screen` on nested children here stacked a
     // second viewport height on top of the body's padding, so the page always
     // overflowed by that padding no matter how short the form was.
-    <div className="relative z-1 flex min-h-[calc(100dvh-var(--app-top-inset,0px))] w-full flex-col items-center justify-center bg-white p-4 sm:p-6 dark:bg-gray-900">
+    //
+    // The page colour is the ggc one, which follows the day and night choice
+    // (the computer's, or the saved one). The floating blue theme button is
+    // gone (#5705, ux-audit P3-24): sign in sits outside the frame, and the
+    // choice is made there once signed in.
+    <div className="bg-ggc-page relative z-1 flex min-h-[calc(100dvh-var(--app-top-inset,0px))] w-full flex-col items-center justify-center p-4 sm:p-6">
       {children}
-      <div className="fixed right-4 bottom-4 z-50 p-2 sm:right-6 sm:bottom-6">
-        <ThemeTogglerTwo />
-      </div>
     </div>
   );
 }

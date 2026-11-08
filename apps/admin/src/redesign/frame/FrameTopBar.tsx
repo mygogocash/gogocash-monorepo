@@ -1,28 +1,29 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
 
 import { publishAdminHeaderBottom } from "@/lib/adminResponsive";
-import { opsSearchHref } from "@/lib/globalDashboardSearch";
 
 import FrameProfileMenu from "./FrameProfileMenu";
+import { IconButton } from "../ui/Button";
 import { FrameIcon } from "./frameIcons";
 
 /**
- * The search box opens Find linked records (page 23, `/ops-search?q=`) with
- * what was typed (#4354); it no longer searches in place. Its look follows the
+ * The search box is the command palette's door (#5796): a click, Enter, the
+ * down arrow or the first typed character opens the palette, with what was
+ * typed, and the box itself stays empty. In the palette, Enter on an ID still
+ * opens Find linked records (page 23, `/ops-search?q=`, #4354), below the
+ * pages whose names match; nothing searches in place. Its look follows the
  * board to the pixel: 36px with a hairline border, the 16px icon 12px inside
  * the border, the text 2px after the icon's 8px gap, and "⌘K" as one word 8px
- * inside the border. Placeholder "Search members, orders" (owner's pick on the
- * AdminShell card), in `ink-faint`: the board drew the browser's #757575, which
- * is 3.85:1 on the dark field, and ink-faint reads 5.44:1 and 6.03:1 (#5705).
+ * inside the border. The placeholder, in `ink-faint`: the board drew the
+ * browser's #757575, which is 3.85:1 on the dark field, and ink-faint reads
+ * 5.44:1 and 6.03:1 (#5705). It says what the box finds, since "Search members,
+ * orders" promised a name search it does not do: the server matches a whole
+ * ID, email, phone number or order number (#5707, UX review P1-4). The
+ * name-and-email search is the Cmd+K palette's later slice (#5796). The box is
+ * drawn from 640px only: below that the bar's search icon is the palette's
+ * door, so the ⌘K hint never shows on a phone, which has no ⌘ key.
  */
 const SEARCH_CLASSES = {
   // design-ok: pl-[38px] is the board's text start, past the 16px icon at 13px and its gap.
@@ -33,7 +34,14 @@ const SEARCH_CLASSES = {
   icon: "pointer-events-none absolute top-1/2 left-[13px] flex -translate-y-1/2 text-ggc-ink-faint",
 };
 
-const SEARCH_PLACEHOLDER = "Search members, orders";
+/**
+ * The box's name, with "order number" in full: a screen reader reads "no." as
+ * the word "no" (#5707 review round 1 L5).
+ */
+const SEARCH_NAME = "Find by ID, email, phone or order number";
+
+/** The placeholder from 640px, where the box is 180 to 300px wide. */
+const SEARCH_PLACEHOLDER = "Find by ID, email, phone or order no.";
 
 type Props = {
   breadcrumb: ReactNode;
@@ -44,6 +52,8 @@ type Props = {
    * day and night switch below 768px (#5705 S5b review L1).
    */
   phoneThemeSwitch?: boolean;
+  /** Opens the command palette with what was typed in the box (#5796). */
+  onOpenPalette: (query: string) => void;
 };
 
 /**
@@ -51,35 +61,27 @@ type Props = {
  * the bar (owner's pick A, 25 Oct 2026: no market label, no alerts bell).
  * There is no menu button: below 768px the dock and from 768px the rail
  * reach every section (#5707).
+ *
+ * Below 640px the bar is one row 69px tall (#5707, UX review P1-5): the last
+ * crumb, a 44px search icon and the 44px avatar, with 12px above and below
+ * and the 1px rule. It used to wrap to three rows (about 141px, sticky). The
+ * icon opens the command palette, which fills the window there (#5796); its
+ * Escape, Close or a press beside it put focus back on the icon, and a new
+ * page closes it. From 640px the bar is as drawn.
  */
 export default function FrameTopBar({
   breadcrumb,
   showSearch,
   phoneThemeSwitch = false,
+  onOpenPalette,
 }: Props) {
-  const router = useRouter();
-  const [query, setQuery] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLElement>(null);
+  // Enter on the empty box opens the palette; Cmd+K and Ctrl+K are the
+  // frame's own (AdminFrame), with or without this box, at every width.
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const trimmed = query.trim();
-    if (!trimmed) return;
-    router.push(opsSearchHref(trimmed));
+    onOpenPalette("");
   };
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === "k") {
-        // Without a search box (no conversion:view) the browser keeps Cmd+K.
-        if (!inputRef.current) return;
-        event.preventDefault();
-        inputRef.current.focus();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   // Overlays that sit under the header (the coupon editor) read this edge,
   // exactly as they do under the old header.
@@ -103,11 +105,26 @@ export default function FrameTopBar({
   return (
     <header
       ref={barRef}
-      className="border-ggc-line bg-ggc-surface sticky top-0 z-40 flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:px-6"
+      className="border-ggc-line bg-ggc-surface sticky top-0 z-40 flex items-center gap-3 border-b px-4 py-3 max-sm:flex-nowrap sm:flex-wrap sm:px-6"
     >
       <div className="min-w-0 flex-[1_1_220px]">{breadcrumb}</div>
       {showSearch ? (
-        <div className="w-full min-w-45 sm:w-auto sm:flex-[0_1_300px]">
+        <IconButton
+          label="Open search"
+          icon="search"
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            // The palette hands focus back to what had it as it opened. A tap
+            // does not focus a button in Safari, so the icon takes focus
+            // first and Escape or Close return to it, never the page body.
+            event.currentTarget.focus();
+            onOpenPalette("");
+          }}
+          className="max-sm:h-11 max-sm:w-11 sm:hidden"
+        />
+      ) : null}
+      {showSearch ? (
+        <div className="min-w-0 max-sm:hidden sm:w-auto sm:min-w-45 sm:flex-[0_1_300px]">
           <form
             role="search"
             aria-label="Find linked records"
@@ -118,15 +135,21 @@ export default function FrameTopBar({
                 <FrameIcon name="search" size={16} strokeWidth={2} />
               </span>
               <input
-                ref={inputRef}
                 type="search"
                 name="q"
                 enterKeyHint="search"
                 autoComplete="off"
-                aria-label="Search linked records"
+                aria-label={SEARCH_NAME}
                 placeholder={SEARCH_PLACEHOLDER}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                // Empty for good: what is typed goes to the palette.
+                value=""
+                onChange={(event) => onOpenPalette(event.target.value)}
+                onClick={() => onOpenPalette("")}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowDown") return;
+                  event.preventDefault();
+                  onOpenPalette("");
+                }}
                 className={SEARCH_CLASSES.input}
               />
               <span className={SEARCH_CLASSES.shortcut}>
@@ -159,14 +182,15 @@ export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
         return (
           <span
             key={`${index}-${crumb}`}
-            className="flex min-w-0 items-center gap-1.5"
+            // One crumb on a phone: the page's own, under its name (#5707).
+            className={`flex min-w-0 items-center gap-1.5 ${last ? "" : "max-sm:hidden"}`}
           >
             {index > 0 ? (
               <FrameIcon
                 name="chevronRight"
                 size={14}
                 strokeWidth={2}
-                className="shrink-0"
+                className="shrink-0 max-sm:hidden"
               />
             ) : null}
             {last ? (

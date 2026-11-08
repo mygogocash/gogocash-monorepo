@@ -126,7 +126,7 @@ describe("DetailPanel", () => {
     ["compact", "compact"],
     ["roomy", "roomy"],
   ] as const)(
-    "%s density > one width, 440px, on every page (28 Oct, #4194), never wider than its column",
+    "%s density > one width from 768px, 440px, on every page (28 Oct, #4194), never wider than its column; below 768px the window's width (#5707 S10)",
     (_name, density) => {
       render(
         <DetailPanel
@@ -140,11 +140,18 @@ describe("DetailPanel", () => {
       );
 
       // Every class that sets a width, breakpoint variants included
-      // (`sm:w-…`, `lg:min-w-…`): only 440px, capped at the column.
+      // (`sm:w-…`, `lg:min-w-…`): 440px from 768px, the full width below,
+      // capped at the column.
       const classes = screen.getByRole("dialog").className.split(/\s+/);
       expect(classes.filter((c) => /(^|:)(min-|max-)?w-/.test(c))).toEqual([
-        "w-[440px]",
+        "w-full",
+        "md:w-[440px]",
         "max-w-full",
+      ]);
+      // The full-screen sheet keeps its footer clear of the home bar.
+      expect(classes).toContain("max-md:pb-[env(safe-area-inset-bottom,0px)]");
+      expect(classes.filter((c) => /(^|:)p[by]?-/.test(c))).toEqual([
+        "max-md:pb-[env(safe-area-inset-bottom,0px)]",
       ]);
     },
   );
@@ -331,8 +338,8 @@ describe("DetailPanel", () => {
     const classes = (el: Element | null | undefined) =>
       (el?.className ?? "").split(/\s+/);
     const dialog = screen.getByRole("dialog");
-    expect(classes(dialog)).toContain("w-[440px]");
-    expect(classes(dialog)).not.toContain("w-[460px]");
+    expect(classes(dialog)).toContain("md:w-[440px]");
+    expect(classes(dialog)).not.toContain("md:w-[460px]");
     const heading = screen.getByRole("heading", { name: "Review withdrawal" });
     const header = heading.closest(".border-b");
     expect(classes(header)).toEqual(
