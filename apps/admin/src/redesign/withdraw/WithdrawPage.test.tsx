@@ -69,6 +69,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { makeQueryClient } from "@/lib/query/queryClient";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 import { formatDateTimeLine } from "../format";
 import { address, lagAddress, startAt } from "../testing/addressHistory";
@@ -125,14 +126,206 @@ afterEach(() => {
 });
 
 describe("WithdrawPage: overview", () => {
-  it("loading > the frames show dashes and the list says it is loading", () => {
+  it("loading > the frames and the count badge show dashes, and the list is skeleton rows (#5710 UX 17)", () => {
     h.getWithdraws.mockReturnValue(new Promise(() => {}));
     h.getWithdrawSummary.mockReturnValue(new Promise(() => {}));
-    renderPage();
+    const { container } = renderPage();
     expect(screen.getByRole("heading", { name: "Withdraw requests" }));
     expect(document.title).toBe("Withdraw requests | GoGoCash Admin");
-    expect(screen.getByRole("status").textContent).toBe("Loading requests…");
+    expect(screen.getByText("Loading withdrawal requests")).toBeTruthy();
+    expect(container.querySelectorAll('[data-block="row"]').length).toBe(5);
+    expect(screen.queryByText("Loading requests…")).toBeNull();
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("— total")).toBeTruthy();
+    expect(screen.queryByText("0 total")).toBeNull();
+  });
+
+  describe("#5710 UX 17: a failed read shows a dash and one error block per area", () => {
+    const down = {
+      status: 503,
+      data: { message: "Withdraw service is down." },
+      headers: {},
+    };
+
+    it("both reads fail > the badge says '— total' and exactly one error block is drawn", async () => {
+      h.getWithdraws.mockRejectedValue(down);
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      expect(screen.getAllByRole("alert").length).toBe(1);
+      expect(screen.getByText("— total")).toBeTruthy();
+      expect(screen.queryByText("0 total")).toBeNull();
+      expect(screen.queryByText("Loading requests…")).toBeNull();
+    });
+
+    it("only the list fails > one error block, a dash in the badge, the frames keep their numbers", async () => {
+      h.getWithdraws.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      expect(screen.getAllByRole("alert").length).toBe(1);
+      expect(screen.getByText("— total")).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: /^Pending: 3 requests/ }),
+      ).toBeTruthy();
+    });
+
+    it("only the totals fail > one error block, and the list shows its real count", async () => {
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      expect(screen.getAllByRole("alert").length).toBe(1);
+      expect(await screen.findByText("38 total")).toBeTruthy();
+    });
+
+    it("a re-read fails while the old page is still held > the badge drops the old count for a dash", async () => {
+      const client = makeTestQueryClient();
+      render(
+        <QueryClientProvider client={client}>
+          <WithdrawPage />
+        </QueryClientProvider>,
+      );
+      expect(await screen.findByText("38 total")).toBeTruthy();
+      h.getWithdraws.mockRejectedValue(down);
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      await screen.findByRole("alert");
+      expect(screen.getByText("— total")).toBeTruthy();
+      expect(screen.queryByText("38 total")).toBeNull();
+    });
+
+    it("Try again after both failed > asks both reads again", async () => {
+      h.getWithdraws.mockRejectedValue(down);
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      const lists = h.getWithdraws.mock.calls.length;
+      const totals = h.getWithdrawSummary.mock.calls.length;
+      h.getWithdraws.mockResolvedValue(page([pendingBank], 1));
+      h.getWithdrawSummary.mockResolvedValue(summary);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("1 total")).toBeTruthy();
+      expect(h.getWithdraws.mock.calls.length).toBeGreaterThan(lists);
+      expect(h.getWithdrawSummary.mock.calls.length).toBeGreaterThan(totals);
+    });
+
+    it("a sub-page's chip and tab counts are dashes while the totals load or failed, never 0", async () => {
+      startAt("/withdraw?view=pending&tab=review");
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await waitFor(() => expect(h.getWithdrawSummary).toHaveBeenCalled());
+      await act(async () => {});
+      const nav = screen.getByRole("navigation", { name: "Pending views" });
+      expect(
+        within(nav).getByRole("link", { name: /To review/ }),
+      ).toHaveTextContent("To review —");
+      expect(screen.getByText("— to review")).toBeTruthy();
+      expect(screen.queryByText(/^0 to review$/)).toBeNull();
+    });
+
+    it("review L1: the Transferred sub-page's chip and every tab count are dashes while the totals failed, never 0 or blank", async () => {
+      startAt("/withdraw?view=transferred&tab=all");
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      await screen.findByRole("alert");
+      const nav = screen.getByRole("navigation", { name: "Transferred views" });
+      for (const label of [
+        "All methods",
+        "Bank transfer",
+        "PromptPay",
+        "Crypto",
+      ]) {
+        expect(
+          within(nav).getByRole("link", { name: new RegExp(`^${label}`) }),
+        ).toHaveTextContent(`${label} —`);
+      }
+      const heading = screen.getByRole("heading", {
+        level: 1,
+        name: /Transferred/,
+      });
+      expect(within(heading.parentElement!).getByText("—")).toBeTruthy();
+      expect(screen.queryByText(/^0 requests?$/)).toBeNull();
+    });
+
+    it("review L1: the totals failed on the overview > no frame is drawn, so none reads '0 requests' for a number the server did not give", async () => {
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      expect(await screen.findByText("38 total")).toBeTruthy();
+      await screen.findByRole("alert");
+      expect(screen.queryByRole("button", { name: /^Pending/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Transferred/ })).toBeNull();
+      expect(screen.queryByText(/^0$/)).toBeNull();
+    });
+
+    it("review L3: the totals' line and the requests' line each say what failed, inside the alert", async () => {
+      h.getWithdrawSummary.mockRejectedValue(down);
+      const first = renderPage();
+      const totals = await screen.findByRole("alert");
+      expect(totals).toHaveTextContent(
+        /^Could not load the withdrawal totals\./,
+      );
+      first.unmount();
+      h.getWithdrawSummary.mockResolvedValue(summary);
+      h.getWithdraws.mockRejectedValue(down);
+      renderPage();
+      const requests = await screen.findByRole("alert");
+      expect(requests).toHaveTextContent(
+        /^Could not load the withdrawal requests\./,
+      );
+    });
+
+    it("review L4: the totals failed on a sub-page > one line under the tabs says so and offers Try again, which reads them again", async () => {
+      startAt("/withdraw?view=pending&tab=review");
+      h.getWithdrawSummary.mockRejectedValue(down);
+      renderPage();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(
+        /^Could not load the withdrawal totals\./,
+      );
+      const reads = h.getWithdrawSummary.mock.calls.length;
+      h.getWithdrawSummary.mockResolvedValue(summary);
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("3 to review")).toBeTruthy();
+      expect(h.getWithdrawSummary.mock.calls.length).toBeGreaterThan(reads);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("review L4: the Awaiting member details count failed on the Pending sub-page > the totals' line says so and Try again reads it again", async () => {
+      startAt("/withdraw?view=pending&tab=review");
+      h.getWithdraws.mockImplementation(async (query: { status?: string }) => {
+        if (query.status === "awaiting_payout_details") throw down;
+        return page([pendingBank], 1);
+      });
+      renderPage();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(
+        /^Could not load the withdrawal totals\./,
+      );
+      h.getWithdraws.mockResolvedValue(page([awaitingBank], 4));
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      const nav = screen.getByRole("navigation", { name: "Pending views" });
+      await waitFor(() => {
+        expect(
+          within(nav).getByRole("link", { name: /Awaiting member details/ }),
+        ).toHaveTextContent("Awaiting member details 4");
+      });
+    });
+
+    it("review L5: a search is loading while the previous page is held > the badge shows a dash, not the previous list's count", async () => {
+      renderPage();
+      expect(await screen.findByText("38 total")).toBeTruthy();
+      h.getWithdraws.mockReturnValue(new Promise(() => {}));
+      fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: "somchai" },
+      });
+      await waitFor(() => {
+        expect(h.getWithdraws).toHaveBeenCalledWith(
+          expect.objectContaining({ search: "somchai" }),
+        );
+      });
+      expect(await screen.findByText("— total")).toBeTruthy();
+      expect(screen.queryByText("38 total")).toBeNull();
+    });
   });
 
   it("data > Pending and Transferred frames carry the one THB line, the oldest wait and the method shares", async () => {
@@ -325,7 +518,9 @@ describe("WithdrawPage: overview", () => {
 
   it("error > the API's reason, and Try again asks again", async () => {
     h.getWithdraws.mockRejectedValue({
-      response: { data: { message: "Withdraw service is unavailable." } },
+      status: 503,
+      data: { message: "Withdraw service is unavailable." },
+      headers: {},
     });
     renderPage();
     const alert = await screen.findByText("Withdraw service is unavailable.");

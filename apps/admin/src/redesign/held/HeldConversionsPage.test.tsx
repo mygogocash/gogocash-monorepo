@@ -251,9 +251,11 @@ describe("Held conversions, page 17 (#4202)", () => {
   it("1D · loading draws grey rows, not the list", () => {
     answer({ isPending: true });
     renderPage();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Loading held conversions",
-    );
+    // The grey rows' status, and the error line's region, empty until a
+    // failure arrives in it (#5710 review L2).
+    expect(
+      screen.getAllByRole("status").map((status) => status.textContent),
+    ).toEqual(["Loading held conversions", ""]);
     expect(screen.queryByRole("table")).toBeNull();
   });
 
@@ -280,10 +282,15 @@ describe("Held conversions, page 17 (#4202)", () => {
     });
     const user = userEvent.setup();
     renderPage();
+    // The E1 error kit draws it (#5710 UX 17): one block, the support code under.
+    expect(
+      screen.getByText("Could not load held conversions"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Could not load held conversions");
-    expect(alert).toHaveTextContent("Internal server error");
-    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(alert).toHaveTextContent("The server had a problem.");
+    expect(alert).toHaveTextContent("HTTP 500");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
@@ -299,11 +306,12 @@ describe("Held conversions, page 17 (#4202)", () => {
       },
     });
     renderPage();
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Could not load held conversions");
-    expect(alert).toHaveTextContent(
-      "Money and attribution decisions are HQ-only.",
-    );
+    expect(
+      screen.getByText("Could not load held conversions"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Money and attribution decisions are HQ-only\./),
+    ).toBeInTheDocument();
   });
 
   it("Permission · only a head-office approver gets Review, Release and Keep; a viewer (analyst@gogocash.co) loads the page and sees none", async () => {

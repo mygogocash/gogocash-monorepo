@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -107,6 +108,58 @@ describe("PageBannersPage board states", () => {
     fetchMock.fetcher.mockReset();
     fetchMock.post.mockReset();
     navMock.push.mockReset();
+  });
+
+  it("loading > skeleton rows with a status label, not a bare line (#5710 UX 17)", async () => {
+    fetchMock.fetcher.mockImplementation(() => new Promise(() => {}));
+    let view!: ReturnType<typeof renderPage>;
+    await act(async () => {
+      view = renderPage();
+    });
+    expect(screen.getByText("Loading page banners")).toBeInTheDocument();
+    expect(view.container.querySelectorAll('[data-block="row"]').length).toBe(
+      5,
+    );
+    expect(screen.queryByText("Loading page banners…")).toBeNull();
+  });
+
+  it("failed > one error block in place of the table, not an alert above an empty one (#5710 UX 17)", async () => {
+    fetchMock.fetcher.mockRejectedValue({
+      status: 503,
+      data: { message: "Banners are down." },
+      headers: {},
+    });
+    await act(async () => {
+      renderPage();
+    });
+    expect(
+      await screen.findByText("Could not load page banners"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("alert").length).toBe(1);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("failed, then Try again > reads the failed targets again and draws the table once they answer (#5710 review L1)", async () => {
+    fetchMock.fetcher.mockRejectedValue({
+      status: 503,
+      data: { message: "Banners are down." },
+      headers: {},
+    });
+    await act(async () => {
+      renderPage();
+    });
+    await screen.findByText("Could not load page banners");
+    const reads = fetchMock.fetcher.mock.calls.length;
+    fetchMock.fetcher.mockImplementation(async (path: string) => {
+      if (String(path).includes("all-brands")) return filledBanner();
+      return emptyBanner();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(fetchMock.fetcher.mock.calls.length).toBeGreaterThan(reads);
+    expect(screen.queryByText("Could not load page banners")).toBeNull();
   });
 
   it("1A Page banners > lists the three pages' slides with Edit", async () => {

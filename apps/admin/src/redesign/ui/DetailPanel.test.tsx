@@ -755,4 +755,72 @@ describe("DetailPanel motion (#5709 M2)", () => {
     });
     expect(panel.style.transform).toBe("");
   });
+
+  /**
+   * A row whose More menu opens the panel; the menu item is gone by the
+   * close, so the page names the row's More button in `returnFocus` (#5710).
+   */
+  function MenuRowPage() {
+    const moreRef = useRef<HTMLButtonElement>(null);
+    const [menu, setMenu] = useState(false);
+    const [open, setOpen] = useState(false);
+    return (
+      <div className="relative">
+        <button ref={moreRef} type="button" onClick={() => setMenu(true)}>
+          More for mali
+        </button>
+        {menu ? (
+          <div role="menu">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenu(false);
+                setOpen(true);
+              }}
+            >
+              Countries
+            </button>
+          </div>
+        ) : null}
+        <DetailPanel
+          open={open}
+          title="Countries for mali"
+          closeLabel="Close countries"
+          onClose={() => setOpen(false)}
+          returnFocus={() => moreRef.current}
+        >
+          <p>Thailand, Vietnam</p>
+        </DetailPanel>
+      </div>
+    );
+  }
+
+  it.each(["Close countries", "Escape"])(
+    "given a panel opened from a menu item that is gone by %s, and returnFocus naming the row's More button > then focus lands on the More button at once, never in the leaving panel (#5710)",
+    async (how) => {
+      render(
+        <MotionRoot>
+          <MotionReadyProbe />
+          <MenuRowPage />
+        </MotionRoot>,
+      );
+      await waitForMotion();
+      press(screen.getByRole("button", { name: "More for mali" }));
+      press(screen.getByRole("menuitem", { name: "Countries" }));
+      const panel = screen.getByRole("dialog", { name: "Countries for mali" });
+      expect(panel).toHaveFocus();
+      if (how === "Escape") {
+        fireEvent.keyDown(document, { key: "Escape" });
+      } else {
+        fireEvent.click(screen.getByRole("button", { name: how }));
+      }
+      expect(panel.isConnected).toBe(true);
+      expect(panel.hasAttribute("inert")).toBe(true);
+      expect(panel.contains(document.activeElement)).toBe(false);
+      expect(
+        screen.getByRole("button", { name: "More for mali" }),
+      ).toHaveFocus();
+    },
+  );
 });
