@@ -60,6 +60,7 @@ const PAGE_WIDTHS: Readonly<Record<string, readonly PageWidth[]>> = {
   "member/MemberBenefitsPage.tsx": ["wide"],
   "member/MemberDeletePage.tsx": ["reading"],
   "member/MemberLoginPage.tsx": ["wide"],
+  "member/MemberMessagesPage.tsx": ["wide"],
   "member/MemberProfileEditPage.tsx": ["reading"],
   "member/MemberProfilePage.tsx": ["wide"],
   "member/MemberReferralsPage.tsx": ["wide"],
