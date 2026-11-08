@@ -2,6 +2,7 @@ import 'reflect-metadata';
 
 import { AdminActivityController } from 'src/admin/activity/admin-activity.controller';
 import { AdminController } from 'src/admin/admin.controller';
+import { DashboardController } from 'src/admin/dashboard/dashboard.controller';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { MissingOrdersController } from 'src/admin/missing-orders/missing-orders.controller';
 import { RolesGuard } from 'src/admin/roles.guard';
@@ -37,6 +38,8 @@ const WEBMCP_ROUTES: Array<[tool: string, Controller, handler: string]> = [
   ['list_markets', AdminMarketAvailabilityController, 'read'],
   ['get_fee_rate', AdminController, 'getFeeRate'],
   ['list_activity', AdminActivityController, 'list'],
+  // #5708 S18 slice 1: the dashboard numbers.
+  ['get_dashboard_numbers', DashboardController, 'getNumbers'],
 ];
 
 /** The guards Nest runs for one handler, in order: the class's, then its own. */
@@ -51,8 +54,8 @@ function guardsOf(controller: Controller, handler: string): unknown[] {
 }
 
 describe('WebMcpBudgetGuard on every WebMCP read route (#5706 L1)', () => {
-  it('names the 12 read tools', () => {
-    expect(WEBMCP_ROUTES).toHaveLength(12);
+  it('names the 13 read tools', () => {
+    expect(WEBMCP_ROUTES).toHaveLength(13);
   });
 
   it.each(WEBMCP_ROUTES)(

@@ -232,6 +232,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
   },
   // Members
   {
+    // The classic list inside the frame (#5707 stopgap): one H1, no second
+    // breadcrumb or tab row, ggc tokens.
+    route: "/users",
+    url: "/users",
+    heading: "GoGoCash Users",
+    pieces: ["frame"],
+  },
+  {
     route: "/users/mycashback",
     url: "/users/mycashback",
     heading: "MyCashback users",

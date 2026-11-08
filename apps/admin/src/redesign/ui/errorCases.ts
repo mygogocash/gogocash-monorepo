@@ -655,6 +655,40 @@ export function describeError(
   }
 }
 
+/**
+ * A correlation id's shape, narrow on purpose because the report prints it
+ * unredacted: a UUID (what E2's server sends), or `req_` and 16 to 52
+ * characters of base32 (A to Z and 2 to 7). Neither fits a phone, an
+ * ObjectId or a name, which the old "any letters and digits" shape let through.
+ */
+const REQUEST_ID =
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|req_[a-z2-7]{16,52})$/i;
+
+export type ErrorFacts = {
+  /** The HTTP status, or null when no answer came. */
+  status: number | null;
+  /** The API's own error code (`OFFER_CHANGED`), or null when it sent none. */
+  code: string | null;
+  /** The answer's `x-request-id` (#5710 E2), or null when it carried none in that shape. */
+  requestId: string | null;
+};
+
+/**
+ * The plain facts of a failure for a problem report (#5710 E3), read from any
+ * of the three shapes `describeError` reads: the status, the API's code and
+ * the correlation id. Never the server's words or the body.
+ */
+export function errorFacts(error: unknown): ErrorFacts {
+  const answer = httpAnswer(error);
+  if (!answer) return { status: null, code: null, requestId: null };
+  const id = headerValue(answer.headers, "x-request-id")?.trim() ?? null;
+  return {
+    status: answer.status,
+    code: serverCode(answer),
+    requestId: id !== null && REQUEST_ID.test(id) ? id : null,
+  };
+}
+
 function noAnswerWords(
   op: ErrorOp,
   code: string,
