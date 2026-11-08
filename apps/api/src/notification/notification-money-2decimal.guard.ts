@@ -333,7 +333,7 @@ export const NOTIFICATION_MONEY_AMOUNT_EVENTS: readonly NotificationEventKey[] =
  * Paths the lane must not edit. Offenders here are reported as known gaps
  * instead of failing the live scan red until a separate, authorized change.
  */
-export const NOTIFICATION_MONEY_AMOUNT_KNOWN_GAP_PATHS = [
+const NOTIFICATION_MONEY_AMOUNT_KNOWN_GAP_PATHS = [
   'withdraw/',
   'point/referral',
   'point/referral-bonus',
