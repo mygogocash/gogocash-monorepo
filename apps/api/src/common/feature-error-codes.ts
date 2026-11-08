@@ -194,4 +194,9 @@ export const FEATURE_ERROR_CODES = [
   // (503) and a request within the next 24 hours (429). The app says to check
   // the inbox, in the member's language (apps/app/src/pdpa/api.ts).
   'PDPA_EXPORT_EMAIL_UNCONFIRMED',
+  // Attach member on a held order nobody claimed, asked by anyone but a
+  // Super Admin (#5862 R-L2,
+  // src/admin/money-operations/admin-money-operations.service.ts): the
+  // Unclaimed panel shows the message as written, with no Try again.
+  'CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN',
 ] as const;

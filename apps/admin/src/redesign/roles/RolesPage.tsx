@@ -21,6 +21,7 @@ import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import RoleEditorPanel, {
@@ -42,6 +43,10 @@ const ROLES_V2_KEY = ["admin", "v2", "roles"] as const;
 
 const DELETE_CONSEQUENCE =
   "This cannot be undone. A role an admin still has is not deleted: move them to another role first.";
+
+/** Why a Super Admin outside head office has no Make a role, Edit or Delete (#5862). */
+const HEAD_OFFICE_NOTE =
+  "Roles apply to admins in every country, so head office makes and changes them. They are read only here.";
 
 /**
  * Where the page goes when the open editor closes for something else. An
@@ -68,18 +73,26 @@ function focusedControl(): HTMLElement | null {
  * Boards: 1A the role list, 1B a role opened (read only), 1C make a role,
  * 1D delete a role (asks first), 1E could not load. Built-in roles never
  * change here. Only a Super Admin holding `adminUsers:manage` makes, edits or
- * deletes a custom role, as the server requires; everyone else reads. Until
- * the server takes role writes (`isRoleMutationEnabled`), those controls are
- * drawn greyed with "Waiting on the server". Closing an editor that holds
- * typed words or ticks asks first.
+ * deletes a custom role, as the server requires; everyone else reads. A
+ * role holds in every country, so a Super Admin who is a region lead or
+ * assigned to countries reads too, with a note (#5862, the server's
+ * `requireGlobalSettingWrite`). Until the server takes role writes
+ * (`isRoleMutationEnabled`), those controls are drawn greyed with "Waiting
+ * on the server". Closing an editor that holds typed words or ticks asks
+ * first.
  */
 export default function RolesPage() {
   const queryClient = useQueryClient();
-  const { can, apiRole } = usePermissions();
+  const { can, apiRole, canChangeGlobalSetting } = usePermissions();
   // POST, PUT and DELETE /admin/roles take `@Roles('superadmin')` with
   // `@RequirePermission('adminUsers:manage')`, and a custom role is capped
   // below Super Admin: one that holds the permission would only get a 403.
-  const canManage = can("adminUsers:manage") && isSuperadminApiRole(apiRole);
+  const roleCanManage =
+    can("adminUsers:manage") && isSuperadminApiRole(apiRole);
+  // #5862: and head office only, as the server refuses anyone else with 403
+  // GLOBAL_SETTING_COUNTRY_SCOPED.
+  const canManage = roleCanManage && canChangeGlobalSetting;
+  const headOfficeOnly = roleCanManage && !canChangeGlobalSetting;
   const writesLive = isRoleMutationEnabled();
   const canWrite = canManage && writesLive;
 
@@ -418,6 +431,8 @@ export default function RolesPage() {
           ) : null
         }
       />
+
+      {headOfficeOnly ? <Notice tone="rule">{HEAD_OFFICE_NOTE}</Notice> : null}
 
       {deleteRefusal ? (
         <p role="alert" className="text-ggc-body text-ggc-danger-strong m-0">

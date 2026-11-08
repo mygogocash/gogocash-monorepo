@@ -1,5 +1,6 @@
 import {
   Controller,
+  ForbiddenException,
   Get,
   Optional,
   Put,
@@ -29,6 +30,10 @@ import { AdminActivityService } from '../activity/admin-activity.service';
 import { recordAdminRead } from '../activity/admin-activity-read';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { requireObjectIdHex } from 'src/common/mongo-query';
+
+/** #5862 review L-a: the list's and the tier counts' refusal with no scope service. */
+const LIST_UNAVAILABLE = 'Credit scores are unavailable right now.';
 
 @ApiTags('Admin Credit Scores')
 @Controller('admin/credit-scores')
@@ -49,6 +54,50 @@ export class CreditScoresController {
   }
 
   /**
+   * #5862 R-L7: one member's credit score is personal data, so its reads
+   * never fall back to head office: with no scope service they refuse.
+   * Review round 1 (L-a): the list and its tier counts too, with their own
+   * `message`.
+   */
+  private requireAccess(
+    req?: Request,
+    message = "A member's credit score is unavailable right now.",
+  ) {
+    if (!this.adminScope) {
+      throw new ForbiddenException(message);
+    }
+    return this.adminScope.resolveFromRequest(req ?? {});
+  }
+
+  /**
+   * #5862 R-L7: one access-log entry per read of one member's credit score,
+   * as the member page's other reads write: the member as the entity and
+   * the number of rows shown, never the email, username or a score. Written
+   * after the read, so a failed read writes nothing; a failed entry fails
+   * the read.
+   */
+  private recordMemberRead(
+    req: Request | undefined,
+    userId: string,
+    details: {
+      action:
+        | 'credit_score.detail_viewed'
+        | 'credit_score.audit_viewed'
+        | 'credit_score.history_viewed';
+      summary: string;
+      shown: number;
+    },
+  ) {
+    return recordAdminRead(this.adminActivity, req, {
+      action: details.action,
+      entity_type: 'user',
+      entity_id: requireObjectIdHex(userId, 'user id'),
+      summary: details.summary,
+      result: { data: [], pagination: { total: details.shown } },
+    });
+  }
+
+  /**
    * #4703: every member's email, up to 100 a page, to the viewer tier. GET
    * /user's rate limit, and each read writes one admin access-log entry (the
    * count, page and member ids; never the search). If that write fails, the
@@ -61,7 +110,7 @@ export class CreditScoresController {
   async findAll(@Query() query: CreditScoreQueryDto, @Req() req?: Request) {
     const result = await this.creditScoresService.findAll(
       query,
-      await this.resolveAccess(req),
+      await this.requireAccess(req, LIST_UNAVAILABLE),
     );
     await recordAdminRead(this.adminActivity, req, {
       action: 'credit_score.list_viewed',
@@ -86,7 +135,7 @@ export class CreditScoresController {
   @RateLimit({ windowMs: 60_000, max: 60 })
   @Get('summary')
   async summary(@Query() query: CreditScoreQueryDto, @Req() req?: Request) {
-    const access = await this.resolveAccess(req);
+    const access = await this.requireAccess(req, LIST_UNAVAILABLE);
     // Either read failing fails the view, so no entry is written short.
     const [result, matchedIds] = await Promise.all([
       this.creditScoresService.summary(query, access),
@@ -137,41 +186,74 @@ export class CreditScoresController {
     return this.creditScoresService.updateConfig(dto, actor);
   }
 
+  /**
+   * One member's score, its breakdown, email and username. #5862 R-L7: the
+   * list's rate limit and one access-log entry per read.
+   */
   @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @Get(':userId')
   async getUserDetail(@Param('userId') userId: string, @Req() req?: Request) {
-    return this.creditScoresService.getUserDetail(
+    const result = await this.creditScoresService.getUserDetail(
       userId,
-      await this.resolveAccess(req),
+      await this.requireAccess(req),
     );
+    await this.recordMemberRead(req, userId, {
+      action: 'credit_score.detail_viewed',
+      summary: "Viewed a member's credit score",
+      shown: 1,
+    });
+    return result;
   }
 
+  /**
+   * One member's score changes, newest first. #5862 R-L7: the list's rate
+   * limit and one access-log entry per read.
+   */
   @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @Get(':userId/audit')
   async getAudit(@Param('userId') userId: string, @Req() req?: Request) {
-    return this.creditScoresService.getAudit(
+    const rows = await this.creditScoresService.getAudit(
       userId,
-      await this.resolveAccess(req),
+      await this.requireAccess(req),
     );
+    await this.recordMemberRead(req, userId, {
+      action: 'credit_score.audit_viewed',
+      summary: "Viewed a member's credit score changes",
+      shown: rows.length,
+    });
+    return rows;
   }
 
   /**
    * #3480 (BE-25, board 3A): the member's credit score by Bangkok month, for
    * the Score history range filter. The audit route's guards, lookup and
-   * market scope. Read only.
+   * market scope. Read only. #5862 R-L7: the audit route's rate limit and
+   * access-log entry too.
    */
   @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @Get(':userId/history')
   async getScoreHistory(
     @Param('userId') userId: string,
     @Query() query: CreditScoreHistoryQueryDto,
     @Req() req?: Request,
   ) {
-    return this.creditScoresService.getScoreHistory(
+    const result = await this.creditScoresService.getScoreHistory(
       userId,
       query,
-      await this.resolveAccess(req),
+      await this.requireAccess(req),
     );
+    await this.recordMemberRead(req, userId, {
+      action: 'credit_score.history_viewed',
+      summary: "Viewed a member's credit score history",
+      shown: result.points.length,
+    });
+    return result;
   }
 
   @Roles('approver')

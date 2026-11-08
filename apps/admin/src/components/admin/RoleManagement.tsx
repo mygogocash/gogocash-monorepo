@@ -29,15 +29,24 @@ const SUPER_ADMIN = "super_admin";
 
 export default function RoleManagement() {
   const { createRole, updateRole, deleteRole, error, clearError } = useApi();
-  const { can } = usePermissions();
+  const { can, canChangeGlobalSetting } = usePermissions();
   /**
    * Permission alone is not enough: the API exposes only `GET /admin/roles`, so
    * offering create / edit / delete would advertise actions with no endpoint to
    * call. Gated here rather than at each button so no control can be missed.
+   * #5862: a role holds in every country, so the API takes role writes from
+   * head office only (403 GLOBAL_SETTING_COUNTRY_SCOPED for anyone else).
    */
-  const canManage = can("adminUsers:manage") && isRoleMutationEnabled();
+  const canManage =
+    can("adminUsers:manage") &&
+    canChangeGlobalSetting &&
+    isRoleMutationEnabled();
   const mutationUnavailable =
     can("adminUsers:manage") && !isRoleMutationEnabled();
+  const headOfficeOnly =
+    can("adminUsers:manage") &&
+    isRoleMutationEnabled() &&
+    !canChangeGlobalSetting;
   const qc = useQueryClient();
 
   const { data, isLoading, isError } = useRolesQuery();
@@ -167,6 +176,12 @@ export default function RoleManagement() {
         {mutationUnavailable && (
           <p className="max-w-xs shrink-0 text-xs leading-snug text-gray-500 dark:text-gray-400">
             {ROLE_MUTATION_DISABLED_NOTE}
+          </p>
+        )}
+        {headOfficeOnly && (
+          <p className="text-head-sm-desc max-w-xs shrink-0 leading-snug text-gray-600 dark:text-gray-400">
+            Roles apply to admins in every country, so head office makes and
+            changes them. They are read only here.
           </p>
         )}
         {canManage && (
