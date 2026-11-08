@@ -194,7 +194,10 @@ function Legacy({
   );
 }
 
-/** General information: cards of 120px labels, a 28px copy column. */
+/**
+ * General information: cards of 120px labels, a 28px copy column (44px below
+ * 768px, the copy button's phone size, #5707).
+ */
 function InfoCards({ cards }: { cards: MemberProfileModel["cards"] }) {
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-stretch gap-3">
@@ -206,8 +209,7 @@ function InfoCards({ cards }: { cards: MemberProfileModel["cards"] }) {
           {card.fields.map((field) => (
             <div
               key={field.label}
-              className="grid min-h-[30px] items-start gap-3"
-              style={{ gridTemplateColumns: "120px minmax(0, 1fr) 28px" }}
+              className="grid min-h-[30px] grid-cols-[120px_minmax(0,1fr)_28px] items-start gap-3 max-md:grid-cols-[120px_minmax(0,1fr)_44px]"
             >
               <span className="text-ggc-body text-ggc-ink-muted pt-1">
                 {field.label}
@@ -252,8 +254,9 @@ function Lines({
             {part.fields.map((field) => (
               <div
                 key={field.label}
-                className="grid min-h-8 items-center gap-2"
-                style={{ gridTemplateColumns: "170px minmax(0, 1fr) 28px" }}
+                // The label stacks over the value below 400px, as
+                // KeyValueList does (#5707).
+                className="grid min-h-8 grid-cols-1 items-center gap-2 min-[400px]:grid-cols-[170px_minmax(0,1fr)_28px]"
               >
                 <span className="text-ggc-body text-ggc-ink-muted">
                   {field.label}

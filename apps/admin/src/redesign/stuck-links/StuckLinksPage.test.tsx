@@ -54,7 +54,7 @@ vi.mock("next/link", () => ({
 }));
 
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import StuckLinksPage from "./StuckLinksPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";

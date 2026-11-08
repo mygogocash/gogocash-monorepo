@@ -20,8 +20,11 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
-import { moreDetailsColumns } from "@/redesign/testing/stackedViewport";
+import {
+  cardParts,
+  moreDetailsColumns,
+  stackedCard,
+} from "@/redesign/testing/stackedCards";
 import {
   THB_BEFORE,
   THB_NOW,

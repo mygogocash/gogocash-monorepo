@@ -81,7 +81,7 @@ import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   expectOnCardFace,
   stubViewport,
-} from "@/redesign/testing/stackedViewport";
+} from "@/redesign/testing/stackedCards";
 import { makeQueryClient } from "@/lib/query/queryClient";
 import {
   questEffectiveTasksQueryKey,

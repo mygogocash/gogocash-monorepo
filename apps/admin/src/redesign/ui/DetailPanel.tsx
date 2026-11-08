@@ -66,6 +66,13 @@ type Props = {
    * Back / confirm buttons (Page 2's "Back / Yes, approve").
    */
   footer?: ReactNode;
+  /**
+   * Where focus goes on close when the opener has left the page or cannot
+   * take focus, and focus has fallen to the body: a row's More button for a
+   * panel opened from its menu, whose item is gone by then (#5710, WCAG
+   * 2.4.3). Focus the admin moved to a control on the page stays there.
+   */
+  returnFocus?: () => HTMLElement | null;
 };
 
 /**
@@ -147,11 +154,16 @@ export default function DetailPanel({
   recordId,
   children,
   footer,
+  returnFocus,
 }: Props) {
   const look = LOOKS[density];
   const baseId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const returnFocusRef = useRef(returnFocus);
+  useEffect(() => {
+    returnFocusRef.current = returnFocus;
+  }, [returnFocus]);
   // Each opening is numbered during render, so a panel opened while the last
   // still slides out is a new one that starts fresh, never the leaving one
   // with what was typed before the close (review round 1, L3).
@@ -173,7 +185,8 @@ export default function DetailPanel({
   }, []);
 
   // Closing (or unmounting) hands focus back to whatever opened the panel,
-  // or to another sheet still open over it (#5707 review L1).
+  // or to another sheet still open over it (#5707 review L1), else, once
+  // focus has fallen to the body, to the page's `returnFocus` (#5710).
   useEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
@@ -184,13 +197,20 @@ export default function DetailPanel({
       // it did when the panel left at once: the leaving panel is inert and
       // can never keep it. Then it goes back to the opener, or to another
       // sheet still open (#5707 review L1); with neither (a re-read dropped
-      // the row) it stays on the page body, where a page that catches that
-      // (Held conversions' outcome, #5218) still does.
+      // the row, or the menu item that opened it is gone) to the page's
+      // `returnFocus` (#5710), else it stays on the page body, where a page
+      // that catches that (Held conversions' outcome, #5218) still does.
       const active = document.activeElement;
       if (active instanceof HTMLElement && panel?.contains(active)) {
         active.blur();
       }
       handFocusBack(opener);
+      // Focus the admin moved to a control on the page stays there. The
+      // leaving panel is inert from this same commit, so nothing in it holds
+      // focus here or takes it back.
+      const now = document.activeElement;
+      if (now && now !== document.body && now.isConnected) return;
+      returnFocusRef.current?.()?.focus();
     };
   }, [open]);
 

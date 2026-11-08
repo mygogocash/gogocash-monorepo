@@ -13,10 +13,13 @@ import { refusalWords } from "./refusal";
  */
 export default function RefusalLine({
   error,
+  about,
   ref,
 }: {
   /** What the read failed with: a 403 in either shape `isRefusal` reads. */
   error: unknown;
+  /** What was refused, read first and not drawn: "Could not load the withdrawal totals." (#5710). */
+  about?: string;
   ref?: Ref<HTMLParagraphElement>;
 }) {
   return (
@@ -26,6 +29,7 @@ export default function RefusalLine({
       tabIndex={-1}
       className="text-ggc-body text-ggc-ink-muted m-0"
     >
+      {about ? <span className="sr-only">{`${about} `}</span> : null}
       {refusalWords(error)}
     </p>
   );

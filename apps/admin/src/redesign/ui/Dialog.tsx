@@ -48,7 +48,15 @@ export type DialogProps = {
   busy?: boolean;
   /** Escape and the close icon, never while busy. The page closes the dialog by unmounting it. */
   onClose: () => void;
-  /** Where focus goes on close when the opener has left the page or cannot take focus, or nothing had focus as the dialog opened. */
+  /**
+   * Where focus goes on close when the opener has left the page or cannot take
+   * focus, or nothing had focus as the dialog opened: a row's More button for
+   * a dialog opened from its menu, else the page's main panel through
+   * `focusablePage` (#5710, WCAG 2.4.3). The Dialog takes no focus of its own
+   * past this: a page that places focus itself once the dialog has closed
+   * (only while focus is on the body) runs its effects after the Dialog's
+   * close, so a fallback here would take that move from it (#5710 review M1).
+   */
   returnFocus?: () => HTMLElement | null;
   /**
    * Asked on close, before the opener: a part it names that is on the page and
@@ -243,7 +251,8 @@ function controlsIn(dialog: HTMLElement): HTMLElement[] {
  * While busy, focus rests on the dialog and Tab keeps it there. A focus move
  * behind it (Cmd/Ctrl+K to the search box, a script) comes back to the control
  * that had it (#5309). On close, focus goes to the part `closeFocus` names,
- * else back to the opener, or to `returnFocus` when the opener has gone. A
+ * else back to the opener, or to `returnFocus` when the opener has gone
+ * (#5710); past that the page places it. A
  * dialog drawn anew while open (a new key) keeps
  * the opener of the one it replaces. With a dialog open over another, only the
  * top one does these things. It is drawn at the body, so a transformed page
@@ -463,6 +472,11 @@ function OpenDialog({
       if (active instanceof HTMLElement && dialog.contains(active)) {
         active.blur();
       }
+      // Nothing past this. This cleanup runs before the page's own effects
+      // of the same update, and pages that place focus themselves once a
+      // dialog closes do so only while focus is on the body: a fallback
+      // here would take that move from them (#5710 review M1). A page whose
+      // opener can leave names its fallback in `returnFocus`.
     };
   }, [firstOpener, present]);
 

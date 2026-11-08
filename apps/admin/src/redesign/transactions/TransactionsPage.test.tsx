@@ -111,7 +111,7 @@ vi.mock("../viewerClock", () => ({
 
 import { BANGKOK_TIME_NOTE } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import { MANILA_NOTE } from "../testing/viewerZone";
 import TransactionsPage from "./TransactionsPage";
 

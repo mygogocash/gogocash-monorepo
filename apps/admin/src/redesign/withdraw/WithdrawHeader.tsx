@@ -70,7 +70,8 @@ const SUB_LOOK = {
 
 export type WithdrawSubTab = {
   label: string;
-  count?: number;
+  /** The count, or "—" while the totals load or failed: never 0 for a number the server has not given. */
+  count?: number | string;
   href: string;
   current: boolean;
 };
