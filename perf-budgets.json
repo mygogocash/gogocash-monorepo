@@ -12,7 +12,7 @@
       "note": "The first build of main with Expo granular chunking (#4148, #5668). Each route now loads __shared chunks that only its async-import list names, so the web numbers were measured again and the web budgets reset in #3359 review round 2."
     },
     "admin": {
-      "commit": "pending-admin-frame-defer",
+      "commit": "9ec186285749aacd760712f20cb25d9ccc8e0a16",
       "date": "2026-11-08",
       "note": "AdminFrame and CarriedToast load through next/dynamic from the (admin) layout. Production and the Perf budgets check build with NEXT_PUBLIC_ADMIN_DESIGN_MIX empty (classic); a static import had still shipped the redesign frame (motion, command palette, kit Dialog) on every page's first load. Measured locally on this PR's head after next build; admin budgets lowered by the gzip bytes won versus the prior main measure (580f60e1d / 328.4 / 375.6 / 547.6 KB)."
     },
