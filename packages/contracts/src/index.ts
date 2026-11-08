@@ -1054,6 +1054,9 @@ export {
   ADMIN_V2_DASHBOARD_INCLUDE_SHARE,
   ADMIN_V2_DASHBOARD_INSIGHTS_PATH,
   ADMIN_V2_DASHBOARD_MARKET_MESSAGE,
+  ADMIN_V2_DASHBOARD_NUMBERS_PATH,
+  ADMIN_V2_DASHBOARD_NUMBERS_RANGE_MESSAGE,
+  ADMIN_V2_DASHBOARD_NUMBERS_READ_ACTION,
   ADMIN_V2_DASHBOARD_RANGE_PRESETS,
   ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT,
   ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY,
@@ -1082,6 +1085,7 @@ export {
   ADMIN_V2_TRANSACTIONS_DEFAULT_LIMIT,
   ADMIN_V2_TRANSACTIONS_MAX_LIMIT,
   ADMIN_V2_TRANSACTIONS_PATH,
+  adminV2DashboardNumbers,
 } from "./admin-v2-money-home.ts";
 export type {
   AdminV2AwaitingPayoutDetailsMoney,
@@ -1090,6 +1094,11 @@ export type {
   AdminV2DashboardInsightsMoney,
   AdminV2DashboardInsightsQuery,
   AdminV2DashboardNetwork,
+  AdminV2DashboardNumbers,
+  AdminV2DashboardNumbersMoney,
+  AdminV2DashboardNumbersQuery,
+  AdminV2DashboardNumbersSource,
+  AdminV2DashboardNumbersWithdrawals,
   AdminV2DashboardPeriodMoney,
   AdminV2DashboardRange,
   AdminV2DashboardRangePreset,
@@ -1116,6 +1125,10 @@ export type {
   AdminV2TransactionType,
 } from "./admin-v2-money-home.ts";
 export {
+  ADMIN_V2_ADMIN_ROLE_CHANGED_CODE,
+  ADMIN_V2_ADMIN_ROLE_CHANGED_MESSAGE,
+  ADMIN_V2_ADMIN_SCOPE_CHANGED_CODE,
+  ADMIN_V2_ADMIN_SCOPE_CHANGED_MESSAGE,
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_CODE,
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_MESSAGE,
   ADMIN_V2_CATALOG_PRODUCT_STATUSES,
@@ -1153,11 +1166,15 @@ export {
   ADMIN_V2_SHOP_SLUG_CHECK_PATH,
   ADMIN_V2_SHOP_SLUG_MAX_LENGTH,
   ADMIN_V2_SHOP_SLUG_REFUSALS,
+  adminV2AdminUpdateConflict,
   adminV2CatalogProductPath,
   adminV2CommerceOrderStatusPath,
   adminV2RolePath,
 } from "./admin-v2-settings-inbox-store.ts";
 export type {
+  AdminV2AdminGeoScope,
+  AdminV2AdminUpdateConflictCode,
+  AdminV2AdminUserUpdateRequest,
   AdminV2CatalogProduct,
   AdminV2CatalogProductCurrentStock,
   AdminV2CatalogProductsQuery,
@@ -1664,3 +1681,23 @@ export type {
   AdminEmailSystemAudience,
   AdminEmailSystemEmail,
 } from "./notification-campaign.ts";
+// #5723 (email slice 2.2): a message's real preview, in one language and as
+// HTML or plain text.
+export {
+  ADMIN_V2_EMAIL_PREVIEW_BAD_FORMAT_CODE,
+  ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE,
+  ADMIN_V2_EMAIL_PREVIEW_FORMATS,
+  ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE,
+  adminV2EmailPreviewPath,
+} from "./admin-v2-settings-inbox-store.ts";
+export type {
+  AdminV2EmailPreview,
+  AdminV2EmailPreviewFormat,
+  AdminV2EmailPreviewQuery,
+} from "./admin-v2-settings-inbox-store.ts";
+// #5710 E2: the correlation id the API sets on every response, and its format.
+export {
+  REQUEST_ID_HEADER,
+  REQUEST_ID_LENGTH,
+  normalizeRequestId,
+} from "./request-id.ts";

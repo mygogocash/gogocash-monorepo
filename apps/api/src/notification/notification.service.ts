@@ -4,6 +4,11 @@ import { Model, Types } from 'mongoose';
 
 import { EmailService } from 'src/email/email.service';
 import { emailFailureKind } from 'src/email/email-delivery-error';
+import {
+  activeUndeliverableMark,
+  type EmailUndeliverableReason,
+  undeliverableSkipEnabled,
+} from 'src/email/email-undeliverable';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { User } from 'src/user/schemas/user.schema';
 import {
@@ -30,6 +35,11 @@ export type NotificationDispatchStatus =
   | 'skipped_duplicate'
   | 'skipped_opted_out'
   | 'skipped_no_verified_email'
+  /**
+   * #5724 slice 3.2: the member's address had a hard bounce or a complaint
+   * (`activeUndeliverableMark`), so no provider call was made.
+   */
+  | 'skipped_undeliverable'
   | 'skipped_unknown_user'
   | 'failed';
 
@@ -450,6 +460,9 @@ export class NotificationService {
       email?: string;
       email_verified?: boolean;
       locale?: string;
+      email_undeliverable_at?: Date;
+      email_undeliverable_reason?: string;
+      email_undeliverable_fingerprint?: string;
     } | null;
     if (!user) {
       return { status: 'skipped_unknown_user' };
@@ -471,6 +484,25 @@ export class NotificationService {
     }
 
     const idempotencyKey = `${input.event}:email:${occurrenceId}`;
+
+    // #5724 slice 3.2: after consent, so only an email we would otherwise
+    // have sent is recorded as skipped. `alwaysSend` does not bypass it: a
+    // hard-bounced address cannot receive the email, and a complaint means
+    // the member asked us to stop. EMAIL_UNDELIVERABLE_SKIP_ENABLED=0 stops
+    // marks already written from applying, without a deploy (review round 1,
+    // L1); the marks stay on the documents.
+    const undeliverable = undeliverableSkipEnabled()
+      ? activeUndeliverableMark(user)
+      : null;
+    if (undeliverable) {
+      await this.recordUndeliverableSkip(
+        input,
+        userObjectId,
+        idempotencyKey,
+        undeliverable.reason,
+      );
+      return { status: 'skipped_undeliverable' };
+    }
     try {
       await this.deliveryModel.create({
         user_id: userObjectId,
@@ -560,5 +592,42 @@ export class NotificationService {
       );
     }
     return { status: 'sent' };
+  }
+
+  /**
+   * #5724 slice 3.2: records that a member email was not sent because the
+   * address is marked undeliverable. The row's key is the occurrence's key
+   * plus `:undeliverable`, so the occurrence's own claim stays free: once the
+   * mark is cleared, a retry of the same occurrence still sends. A second skip
+   * of the same occurrence finds the row already there and writes nothing.
+   *
+   * Never throws: the caller resolves `skipped_undeliverable` either way, and
+   * a `failed` status would read as the manual-replay signal. A failed write
+   * logs the event key and the error name, never an address.
+   */
+  private async recordUndeliverableSkip(
+    input: NotificationDispatchInput,
+    userObjectId: Types.ObjectId,
+    idempotencyKey: string,
+    reason: EmailUndeliverableReason,
+  ): Promise<void> {
+    try {
+      await this.deliveryModel.create({
+        user_id: userObjectId,
+        event_key: input.event,
+        channel: 'email',
+        idempotency_key: `${idempotencyKey}:undeliverable`,
+        status: 'skipped',
+        skip_reason: 'undeliverable',
+        undeliverable_reason: reason,
+      });
+    } catch (error) {
+      if (isDuplicateKeyError(error)) return;
+      this.logger.error(
+        `Notification skipped for event ${input.event} (undeliverable address) but not recorded: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }.`,
+      );
+    }
   }
 }

@@ -447,6 +447,16 @@ The customer web budgets were set again from `main` at `ab84aa605` (the merge of
 | Sign-in first load, Brotli | 1,623.6 KB | 1,507.0 KB | 1,585.0 KB |
 | All JavaScript in the export, raw | 12,372.0 KB | 12,933.3 KB | 13,580.0 KB |
 
+#### The motion library in the admin (#5709 M2)
+
+On 7 Nov 2026 the founder approved the `motion` library for the admin redesign, at a cost of about 30 KB, loaded lazily where possible. PR #5748 adds it: the kit's light `m` parts, `AnimatePresence` and `MotionConfig` go into each admin page's first load, about 19 KB gzip, and motion's animation features are a chunk of their own (17.2 KB gzip) that loads after the page draws. The admin budgets were set again from the Perf budgets check on that pull request's head (`9391d856a`), rounded to 0.1 KB as the check prints them. `main`'s last measured build before it (the head of #5728) read 299.3, 342.3 and 512.5 KB.
+
+| Admin, gzip | `2f0a3a4f7` | `9391d856a`, with motion | Budget |
+| --- | ---: | ---: | ---: |
+| Files shared by every page | 295.1 KB | 318.1 KB | 335.0 KB |
+| Median page first load | 334.9 KB | 361.2 KB | 380.0 KB |
+| Heaviest page first load (`/withdraw/[id]`) | 504.6 KB | 531.8 KB | 560.0 KB |
+
 ### For #3343, epic metrics
 
 The metric "customer web bundle and admin per-route first-load JS" starts from the tables above. The admin's MUI and chart-library work, first planned as #3355 and #3356, now belongs to the admin redesign (#4393); the MUI, Data Grid and chart columns above are its starting point. #4392 plans to retire the classic admin frame and the design flag after the production switch.

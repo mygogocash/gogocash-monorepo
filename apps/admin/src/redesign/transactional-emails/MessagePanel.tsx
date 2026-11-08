@@ -1,7 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import type { AdminV2EmailCatalogEvent } from "@gogocash/contracts";
 
+import Button from "../ui/Button";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import KeyValueList from "../ui/KeyValueList";
 import StateBlock from "../ui/StateBlock";
@@ -16,6 +18,7 @@ import {
   wordsMissing,
   wordsNotWritten,
 } from "./catalogModel";
+import EmailPreviewDialog from "./EmailPreviewDialog";
 
 type Props = {
   event: AdminV2EmailCatalogEvent | null;
@@ -54,9 +57,12 @@ function MissingWords({ text }: { text: string }) {
  * Board 1B · A message opened: when it sends, channels, whether the server
  * sends it at all (#5723), and its English, Thai and Vietnamese words (read
  * only). Words wait on #4262; a slot still in English says so, and a slot the
- * server did not send says it is not available yet.
+ * server did not send says it is not available yet. Preview email (#5723
+ * slice 2.2) opens the email the server renders for a send.
  */
 export default function MessagePanel({ event, onClose }: Props) {
+  // The message whose preview is open: opening another message closes it.
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
   const open = Boolean(event);
   const waiting = event ? wordsMissing(event) : false;
   const en = event ? englishWords(event.words) : null;
@@ -101,6 +107,27 @@ export default function MessagePanel({ event, onClose }: Props) {
                 },
               ]}
             />
+          </DetailPanelSection>
+          <DetailPanelSection title="Preview">
+            <div className="flex flex-col items-start gap-2">
+              <p className="text-ggc-body text-ggc-ink-muted m-0">
+                The email as a send renders it, in English, Thai or Vietnamese,
+                at 375 px or 600 px wide, with sample values.
+              </p>
+              <Button
+                variant="secondary"
+                icon="eye"
+                onClick={() => setPreviewKey(event.key)}
+              >
+                Preview email
+              </Button>
+            </div>
+            {previewKey === event.key ? (
+              <EmailPreviewDialog
+                event={event}
+                onClose={() => setPreviewKey(null)}
+              />
+            ) : null}
           </DetailPanelSection>
           <DetailPanelSection title="Words">
             {waiting ? (

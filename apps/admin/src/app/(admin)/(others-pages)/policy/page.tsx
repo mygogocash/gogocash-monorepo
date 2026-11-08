@@ -6,7 +6,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Policy Management | GoGoCash Admin",
+  title: "Policy management | GoGoCash Admin",
   description: "Manage terms and conditions per category",
 };
 

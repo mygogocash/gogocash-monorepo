@@ -10,6 +10,12 @@
  *   GET /admin/referral-unpaid                       key referral-unpaid
  *   GET /admin/transactions                          key transactions
  *   GET /admin/dashboard/insights                    key dashboard-insights
+ *   GET /admin/dashboard/numbers                     key dashboard-numbers
+ * The dashboard numbers (#5708, the WebMCP tool `get_dashboard_numbers`)
+ * are this file's insights answer for the same range and market, cut down
+ * by the contract's `adminV2DashboardNumbers`, as the API's route does; a
+ * range that is not exactly a preset is its 400. Its `empty` and
+ * `no-bank-details` states come through that insights answer.
  * Transactions also carry the admin's flag note and find a whole User ID
  * (#4195 BE-31b), and say who set each flag (#5305, `flag_source` on a
  * flagged row only; the seed holds no note the flag has moved past, which
@@ -31,7 +37,8 @@
  *            (the drawn "Could not load");
  *   refused  403, the API's envelope with the route's own words: head office
  *            only (stranded accounts), outside your markets (unpaid
- *            bonuses, dashboard insights), no permission (transactions);
+ *            bonuses, dashboard insights and numbers), no permission
+ *            (transactions);
  *   no-share dashboard insights only: the success answer with no
  *            `memberCashback` or `gogocashShare` on any period line even
  *            for `include=share`, as the API answers when it cannot work
@@ -75,6 +82,7 @@ import {
   ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE,
   ADMIN_V2_DASHBOARD_INCLUDE_SHARE,
   ADMIN_V2_DASHBOARD_MARKET_MESSAGE,
+  ADMIN_V2_DASHBOARD_NUMBERS_RANGE_MESSAGE,
   ADMIN_V2_DASHBOARD_RANGE_PRESETS,
   ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT,
   ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY,
@@ -95,6 +103,7 @@ import {
   ADMIN_V2_TRANSACTION_TYPES,
   ADMIN_V2_TRANSACTIONS_DEFAULT_LIMIT,
   ADMIN_V2_TRANSACTIONS_MAX_LIMIT,
+  adminV2DashboardNumbers,
   cutMoneyToMinor,
   nextBangkokMidnight,
   parseIso2,
@@ -139,7 +148,8 @@ type RouteKey =
   | "stranded-accounts"
   | "referral-unpaid"
   | "transactions"
-  | "dashboard-insights";
+  | "dashboard-insights"
+  | "dashboard-numbers";
 
 const MOCK_STATES: readonly MockState[] = [
   "empty",
@@ -169,6 +179,7 @@ const REFUSED_MESSAGE: Record<RouteKey, string> = {
   "referral-unpaid": ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   transactions: FORBIDDEN_MESSAGE,
   "dashboard-insights": ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+  "dashboard-numbers": ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
 };
 
 /* ---------- Fixtures ---------- */
@@ -1944,6 +1955,47 @@ function dashboardInsights(
   return ok(body);
 }
 
+/**
+ * #5708 S18 slice 1: GET /admin/dashboard/numbers, the read behind the
+ * WebMCP tool `get_dashboard_numbers`. This file's insights answer for the
+ * same range and market (never with the share), cut down by the contract's
+ * `adminV2DashboardNumbers`, which the API's route calls too. A range that
+ * is not exactly a preset, or is sent twice, is the DTO's 400; a market that
+ * is not two letters is its 400.
+ */
+function dashboardNumbers(
+  searchParams: URLSearchParams,
+  state: MockState | null,
+  path: string,
+): MockApiResult {
+  const ranges = searchParams.getAll("range");
+  const preset = ADMIN_V2_DASHBOARD_RANGE_PRESETS.find(
+    (value) => ranges.length === 1 && value === ranges[0],
+  );
+  if (ranges.length > 0 && !preset) {
+    return apiError(400, ADMIN_V2_DASHBOARD_NUMBERS_RANGE_MESSAGE, path);
+  }
+  const rawMarket = searchParams.get("market");
+  if (rawMarket !== null && !MARKET_SHAPE.test(rawMarket)) {
+    return apiError(400, ADMIN_V2_DASHBOARD_MARKET_MESSAGE, path);
+  }
+  const range = preset ?? ADMIN_V2_DASHBOARD_DEFAULT_RANGE;
+  const market = rawMarket ? rawMarket.toUpperCase() : null;
+  const insights = dashboardInsights(
+    new URLSearchParams(market ? { range, market } : { range }),
+    state,
+    path,
+  );
+  if (insights.status !== 200) return insights;
+  return ok(
+    adminV2DashboardNumbers(
+      insights.body as DashboardInsightsAnswer,
+      range,
+      market,
+    ),
+  );
+}
+
 /* ---------- Routing ---------- */
 
 /** The mock key of a route this module owns, or null for every other route. */
@@ -1956,6 +2008,7 @@ function routeKey(method: string, path: string[]): RouteKey | null {
   if (joined === "admin/referral-unpaid") return "referral-unpaid";
   if (joined === "admin/transactions") return "transactions";
   if (joined === "admin/dashboard/insights") return "dashboard-insights";
+  if (joined === "admin/dashboard/numbers") return "dashboard-numbers";
   return null;
 }
 
@@ -1995,6 +2048,9 @@ export function tryMockAdminV2MoneyHomeRequest(
   }
   if (key === "dashboard-insights") {
     return dashboardInsights(input.searchParams, state, path);
+  }
+  if (key === "dashboard-numbers") {
+    return dashboardNumbers(input.searchParams, state, path);
   }
   return listTransactions(input.searchParams, state, path);
 }

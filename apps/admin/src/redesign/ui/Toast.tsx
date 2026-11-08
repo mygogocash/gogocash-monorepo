@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import { FrameIcon } from "../frame/frameIcons";
-import { IconButton } from "./Button";
+import Button, { IconButton } from "./Button";
 import KeepFocus from "./KeepFocus";
 
 /** "Saved", "Export done", or what was saved: "Shopee TH - CPS saved". */
@@ -12,6 +12,14 @@ export type ToastMessage = {
   title: string;
   /** One more line: what, by whom, when. "Max cap · admin.ad (you) · 15/10/2026 · 09:30". */
   text?: string;
+  /**
+   * One text button before Close message that reverses what the message
+   * reports: "Undo", as on the Create brand board's toast (Fee.dc.html, board
+   * 4C). Pressing it closes the message, then calls `onAction`, so a message
+   * `onAction` sets itself is the one shown. Anything else the admin may do
+   * next belongs on the page, not here.
+   */
+  action?: { label: string; onAction: () => void };
 };
 
 export type ToastProps = {
@@ -129,6 +137,19 @@ export default function Toast({ message, onClose }: ToastProps) {
               </span>
             ) : null}
           </span>
+          {message.action ? (
+            <Button
+              variant="text"
+              className="shrink-0 underline underline-offset-2"
+              onClick={() => {
+                const action = message.action;
+                onClose();
+                action?.onAction();
+              }}
+            >
+              {message.action.label}
+            </Button>
+          ) : null}
           <IconButton
             label="Close message"
             icon="close"

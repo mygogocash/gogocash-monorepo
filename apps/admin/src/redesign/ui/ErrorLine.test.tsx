@@ -11,6 +11,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
@@ -32,6 +33,13 @@ const answer = (
   data: unknown = "",
   headers: Record<string, string> = {},
 ) => ({ status, data, headers });
+
+/** The buttons the case offers: "Report this problem" is on every line (#5710 E3). */
+const caseButtons = () =>
+  screen
+    .getAllByRole("button")
+    .map((b) => b.textContent)
+    .filter((name) => name !== "Report this problem");
 
 const holders: HTMLElement[] = [];
 
@@ -112,7 +120,7 @@ describe("ErrorLine: one line per case", () => {
     );
     expect(alert).toHaveTextContent("HTTP 500");
     expect(alert).not.toHaveTextContent(/nothing was saved/i);
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    const buttons = caseButtons();
     expect(buttons).toEqual(["Check if it was saved", "Try again"]);
     fireEvent.click(
       screen.getByRole("button", { name: "Check if it was saved" }),
@@ -146,7 +154,7 @@ describe("ErrorLine: one line per case", () => {
       expect(screen.getByRole("alert")).not.toHaveTextContent(
         "Someone changed it",
       );
-      const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+      const buttons = caseButtons();
       expect(buttons).toEqual(["Check if it was saved", "Try again"]);
     },
   );
@@ -169,7 +177,7 @@ describe("ErrorLine: one line per case", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       `It was already saved.${words}HTTP 409 · REQUEST_ALREADY_SAVED`,
     );
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    const buttons = caseButtons();
     expect(buttons).toEqual(["Check if it was saved"]);
     fireEvent.click(
       screen.getByRole("button", { name: "Check if it was saved" }),
@@ -191,7 +199,7 @@ describe("ErrorLine: one line per case", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Could not load yet. The server is still working on it.",
     );
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    const buttons = caseButtons();
     expect(buttons).toEqual(["Try again"]);
   });
 
@@ -218,7 +226,7 @@ describe("ErrorLine: one line per case", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent(
       /nothing was saved/i,
     );
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    const buttons = caseButtons();
     expect(buttons).toEqual(["Check if it was saved", "Try again"]);
     settleRequestKey(scope);
   });
@@ -241,7 +249,7 @@ describe("ErrorLine: one line per case", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent(
       "Someone changed it",
     );
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    const buttons = caseButtons();
     expect(buttons).toEqual(["Check if it was saved", "Try again"]);
   });
 
@@ -258,7 +266,10 @@ describe("ErrorLine: one line per case", () => {
     expect(line).toHaveClass("text-ggc-ink-muted");
     expect(line).not.toHaveClass("text-ggc-danger");
     expect(screen.getByText("HTTP 403")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
+    // Only the report: nothing that acts on the refusal.
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Report this problem",
+    ]);
     expect(screen.queryByRole("link")).toBeNull();
   });
 
@@ -314,7 +325,7 @@ describe("ErrorLine: one line per case", () => {
       "No answer came back. It may have been saved.",
     );
     expect(alert).toHaveTextContent("No answer · empty reply");
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    const buttons = caseButtons();
     expect(buttons).toEqual(["Check if it was saved", "Try again"]);
     fireEvent.click(
       screen.getByRole("button", { name: "Check if it was saved" }),
@@ -975,5 +986,272 @@ describe("ErrorLine: focus never falls to the body when the line goes (#5710 rou
     });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(document.activeElement).toBe(heading);
+  });
+});
+
+describe("ErrorLine: `about` names what failed (#5710 review L3)", () => {
+  const ABOUT = "Could not load the withdrawal totals.";
+
+  it("a failure that needs a decision > the alert reads what failed first", () => {
+    render(
+      <ErrorLine
+        error={answer(503, envelope(503, "Down."))}
+        op="read"
+        about={ABOUT}
+        onRetry={() => {}}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(alert).toHaveTextContent("The server had a problem.");
+  });
+
+  it("a refusal > the grey refusal line reads what failed first", () => {
+    render(
+      <ErrorLine
+        error={answer(403, envelope(403, "Head office only."))}
+        op="read"
+        about={ABOUT}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(alert).toHaveTextContent("Head office only.");
+  });
+
+  it("a wait the kit ends itself > its status reads what failed first", () => {
+    holdFocus();
+    render(
+      <ErrorLine
+        error={answer(429, envelope(429, "Slow down"), { "retry-after": "3" })}
+        op="read"
+        about={ABOUT}
+        onRetry={() => {}}
+      />,
+    );
+    const status = screen.getByRole("status");
+    expect(status.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(status).toHaveTextContent("Too many requests right now.");
+  });
+
+  it("no error > nothing is drawn or read, `about` included", () => {
+    render(<ErrorLine error={null} about={ABOUT} />);
+    expect(screen.queryByText(ABOUT)).toBeNull();
+  });
+});
+
+/**
+ * What a screen reader reads out of a live region as it changes: its text and
+ * each control's name, never a part marked `aria-hidden`.
+ */
+function announced(region: Element): string {
+  const parts: string[] = [];
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      parts.push(node.textContent ?? "");
+      return;
+    }
+    if (!(node instanceof Element)) return;
+    if (node.getAttribute("aria-hidden") === "true") return;
+    const label = node.getAttribute("aria-label");
+    if (label) {
+      parts.push(` ${label} `);
+      return;
+    }
+    node.childNodes.forEach(walk);
+  };
+  walk(region);
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
+describe("ErrorLine: Ref, the correlation id under the support code (#5710 E2)", () => {
+  const ID = "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c";
+  const writeText = vi.fn<(text: string) => Promise<void>>();
+
+  beforeEach(() => {
+    writeText.mockReset();
+    writeText.mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      onLine: true,
+      clipboard: { writeText },
+    });
+  });
+
+  /** The line's own "Ref: <id>" row, and its place after the support code. */
+  function refRow(code: string) {
+    const row = screen.getByText(`Ref: ${ID}`);
+    const codeLine = screen.getByText(code);
+    expect(
+      codeLine.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    return row;
+  }
+
+  it("a failure with x-request-id > 'Ref: <id>' under the code, and its copy button copies exactly the id", async () => {
+    render(
+      <ErrorLine
+        error={answer(500, envelope(500, "Internal server error"), {
+          "x-request-id": ID,
+        })}
+        onRetry={() => {}}
+      />,
+    );
+    refRow("HTTP 500");
+    const copy = screen.getByRole("button", { name: "Copy reference" });
+    expect(copy).toHaveAccessibleDescription(`Ref: ${ID}`);
+    await act(async () => {
+      fireEvent.click(copy);
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(ID);
+    expect(screen.getByText("Copied")).toBeInTheDocument();
+    // Copying is not an answer to the failure: the line and Try again stay.
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  it("the alert reads the words and the code, not the copy button", () => {
+    render(
+      <ErrorLine
+        error={answer(409, envelope(409, "Changed"), { "x-request-id": ID })}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("HTTP 409");
+    expect(
+      within(alert).queryByRole("button", { name: "Copy reference" }),
+    ).toBeNull();
+    expect(announced(alert)).not.toContain(ID);
+    expect(
+      screen.getByRole("button", { name: "Copy reference" }),
+    ).toBeInTheDocument();
+    // Outside the alert, the Ref reads as text when the admin moves to it.
+    expect(screen.getByText(`Ref: ${ID}`)).not.toHaveAttribute("aria-hidden");
+  });
+
+  it("a refusal > Ref under the code, then Report this problem (#5710 E3): the copy button is its only other button, still no Try again", () => {
+    render(
+      <ErrorLine
+        error={answer(403, envelope(403, "Only Super Admins can pay out."), {
+          "X-Request-Id": ID,
+        })}
+        onRetry={() => {}}
+      />,
+    );
+    refRow("HTTP 403");
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toHaveAccessibleName("Copy reference");
+    expect(buttons[0]).toHaveAccessibleDescription(`Ref: ${ID}`);
+    expect(buttons[1]).toHaveTextContent("Report this problem");
+  });
+
+  it("a wait (429) > Ref under the code inside the wait line", () => {
+    holdFocus();
+    render(
+      <ErrorLine
+        error={answer(
+          429,
+          envelope(429, "Slow down", { code: "RATE_LIMITED" }),
+          {
+            "retry-after": "3",
+            "x-request-id": ID,
+          },
+        )}
+        onRetry={() => {}}
+      />,
+    );
+    // The line's own status region; the copy button's "Copied" status sits inside it.
+    const [status] = screen.getAllByRole("status");
+    expect(within(status).getByText(`Ref: ${ID}`)).toBeInTheDocument();
+    refRow("HTTP 429 · RATE_LIMITED");
+    // Review round 1, L1: the status reads the wait, never the 36-character id.
+    expect(announced(status)).toContain("HTTP 429 · RATE_LIMITED");
+    expect(announced(status)).not.toContain(ID);
+    const copy = within(status).getByRole("button", { name: "Copy reference" });
+    expect(copy).toHaveAccessibleDescription(`Ref: ${ID}`);
+  });
+
+  it("a wait that takes focus > focus reads the wait, not the id; the copy button still names it", () => {
+    render(
+      <ErrorLine
+        error={answer(
+          429,
+          envelope(429, "Slow down", { code: "RATE_LIMITED" }),
+          { "retry-after": "3", "x-request-id": ID },
+        )}
+        onRetry={() => {}}
+      />,
+    );
+    const focused = document.activeElement as HTMLElement;
+    expect(focused).not.toBe(document.body);
+    expect(within(focused).getByText(`Ref: ${ID}`)).toBeVisible();
+    expect(announced(focused)).toContain("HTTP 429 · RATE_LIMITED");
+    expect(announced(focused)).not.toContain(ID);
+    expect(
+      within(focused).getByRole("button", { name: "Copy reference" }),
+    ).toHaveAccessibleDescription(`Ref: ${ID}`);
+  });
+
+  it.each<[string, () => unknown, boolean]>([
+    [
+      "a failure",
+      () => answer(500, envelope(500, "x"), { "x-request-id": ID }),
+      true,
+    ],
+    [
+      "a refusal",
+      () => answer(403, envelope(403, "No."), { "x-request-id": ID }),
+      true,
+    ],
+    [
+      "a wait",
+      () =>
+        answer(429, envelope(429, "Slow down"), {
+          "retry-after": "3",
+          "x-request-id": ID,
+        }),
+      false,
+    ],
+  ])(
+    "%s > the copy button is the kit's 36px control (review round 1, L4)",
+    (_label, error, hold) => {
+      if (hold) holdFocus();
+      render(<ErrorLine error={error()} onRetry={() => {}} />);
+      const copy = screen.getByRole("button", { name: "Copy reference" });
+      expect(copy.className).toContain("h-9");
+      expect(copy.className).toContain("w-9");
+      expect(copy.className).not.toContain("h-6");
+    },
+  );
+
+  it("the id wraps anywhere on a phone, so the line never scrolls sideways", () => {
+    render(
+      <ErrorLine
+        error={answer(500, envelope(500, "x"), { "x-request-id": ID })}
+      />,
+    );
+    const row = screen.getByText(`Ref: ${ID}`);
+    expect(row.className).toContain("[overflow-wrap:anywhere]");
+    expect(row.className).toContain("font-ggc-mono");
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ["no x-request-id", {}],
+    ["an x-request-id that is not a UUID", { "x-request-id": "a@b.co" }],
+  ])("an answer with %s > no Ref and no copy button", (_label, headers) => {
+    const { container } = render(
+      <ErrorLine error={answer(500, envelope(500, "x"), headers)} />,
+    );
+    expect(container.textContent).not.toContain("Ref:");
+    expect(screen.queryByRole("button", { name: /Copy reference/ })).toBeNull();
+  });
+
+  it("no answer at all > no Ref", () => {
+    const { container } = render(<ErrorLine error={new EmptyAnswerError()} />);
+    expect(container.textContent).not.toContain("Ref:");
   });
 });

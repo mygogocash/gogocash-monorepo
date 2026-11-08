@@ -13,7 +13,7 @@ import {
  * The admin redesign width harness (#5705 S8): `npm run test:e2e:width`.
  *
  * It starts the admin in MOCK mode with every redesign piece on, signs in to
- * the mock, and visits every built redesign route at 4 widths in 2 themes.
+ * the mock, and visits every built redesign route at 5 widths in 2 themes.
  * Both API URLs are set empty, which an `.env.local` cannot override:
  * `NEXT_PUBLIC_API_URL` (the browser's, and the mock-mode switch) and
  * `API_URL` (the server's, which `resolveAdminRuntimeApiUrl` prefers on the
@@ -34,7 +34,7 @@ const BASE_URL = process.env.WIDTH_HARNESS_URL || `http://localhost:${PORT}`;
 
 export default defineConfig<WidthHarnessOptions>({
   testDir: "./e2e/width-harness",
-  testMatch: /width-harness\.spec\.ts$/,
+  testMatch: /(width-harness|phone-top)\.spec\.ts$/,
   outputDir: "test-results/width-harness",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,

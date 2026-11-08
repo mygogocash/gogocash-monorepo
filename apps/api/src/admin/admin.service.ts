@@ -120,6 +120,7 @@ import {
   ROLE_GRANT_FORBIDDEN_MESSAGE,
   assertCanGrantAdminRole,
 } from './admin-role-grant';
+import { assertAdminSaveNotStale } from './admin-expected-role';
 import {
   assertNotOwnMemberContact,
   assertTwoPersonApproval,
@@ -1074,6 +1075,12 @@ export class AdminService {
           { id: String(previous._id), scope: previous.scope },
           scopeUnchanged ? undefined : nextScope,
         );
+        // #5705: a save made from an older read (another Super Admin changed
+        // the role or the countries after the page read them) writes nothing.
+        // After the country gate, so an admin outside the target's countries
+        // learns nothing about the role; before the no-op and the
+        // last-Super-Admin check, so a stale Undo is refused, not replayed.
+        assertAdminSaveNotStale(previous, updateAdminDto);
         const previousRole = storedAdminRole(previous.role);
         const roleUnchanged = previousRole === role;
         if (roleUnchanged && scopeUnchanged) {

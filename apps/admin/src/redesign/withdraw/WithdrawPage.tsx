@@ -1,12 +1,10 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { canFetchForCountrySet } from "@/lib/rbac";
 import {
   parseWithdrawStatusFilter,
@@ -16,7 +14,9 @@ import { marketCellLabel } from "@/lib/marketFilter";
 import type { DataWithdrawsList, WithdrawSummary } from "@/types/api";
 
 import { formatDateTimeLine, formatMoney } from "../format";
+import { frameLabel } from "../frame/frameNav";
 import Button from "../ui/Button";
+import CountBadge, { COUNT_BADGE_CLASS } from "../ui/CountBadge";
 import DataTable, {
   TextCell,
   type DataTableColumn,
@@ -24,13 +24,16 @@ import DataTable, {
 } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import FilterBar, {
   type FilterBarSelect,
   type FilterBarSelects,
 } from "../ui/FilterBar";
 import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import { useAddressView } from "../ui/useAddressView";
 import { WithdrawLeadHeader, WithdrawSubHeader } from "./WithdrawHeader";
 import WithdrawPanel from "./WithdrawPanel";
 import WithdrawTotals from "./WithdrawTotals";
@@ -62,6 +65,9 @@ import {
 } from "./useWithdrawData";
 
 const SEARCH_DEBOUNCE_MS = 300;
+
+/** The board's pager has no size picker: every list shows 10 a page. */
+const PAGE_SIZE = 10;
 
 /**
  * The table's least width: its 16px sides, six 12px gaps and every column at
@@ -106,30 +112,6 @@ function thbLine(amount: number, approx: boolean) {
   return `${approx ? "≈ " : ""}${formatMoney(amount)}`;
 }
 
-function ErrorLine({
-  error,
-  fallback,
-  onRetry,
-}: {
-  error: unknown;
-  fallback: string;
-  onRetry: () => void;
-}) {
-  return (
-    <div
-      role="alert"
-      className="rounded-ggc-xl border-ggc-line text-ggc-body flex flex-wrap items-center gap-3 border px-4 py-3"
-    >
-      <span className="text-ggc-danger flex-auto">
-        {getApiErrorMessage(error, fallback)}
-      </span>
-      <Button variant="secondary" size="sm" onClick={onRetry}>
-        Try again
-      </Button>
-    </div>
-  );
-}
-
 function methodBucket(summary: WithdrawSummary | undefined, key: PayoutKind) {
   return summary?.byMethod.find((bucket) => bucket.key === key);
 }
@@ -139,12 +121,16 @@ function methodBucket(summary: WithdrawSummary | undefined, key: PayoutKind) {
  * and Panel, approved 14-15 Oct 2026): summary frames, then All requests,
  * with the Pending and Transferred sub-pages and the side panel for one
  * request. Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=withdraw.
+ *
+ * The view lives in the address (#5707 S13): the sub-page, the filters, the
+ * page and the open request, so a link reproduces it and Back steps through
+ * views. Search words stay out of it: they can be a name, an account or a
+ * phone.
  */
 export default function WithdrawPage() {
-  const router = useRouter();
-  const params = useSearchParams();
-  const view = parseWithdrawView(params);
-  const filters = parseWithdrawFilters(params);
+  const address = useAddressView();
+  const view = parseWithdrawView(address.params);
+  const filters = parseWithdrawFilters(address.params);
   const viewHref = withdrawHref(view, filters);
 
   const { countrySet = "all", apiRole, can } = usePermissions();
@@ -155,6 +141,7 @@ export default function WithdrawPage() {
 
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
+  const appliedRef = useRef("");
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -165,23 +152,24 @@ export default function WithdrawPage() {
   const onSearchChange = (value: string) => {
     setSearch(value);
     if (searchTimer.current) clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(
-      () => setAppliedSearch(value.trim()),
-      SEARCH_DEBOUNCE_MS,
-    );
+    searchTimer.current = setTimeout(() => {
+      const next = value.trim();
+      if (next === appliedRef.current) return;
+      appliedRef.current = next;
+      setAppliedSearch(next);
+      // A new search is a new list: page 1, and the open request closes, as
+      // on a page or filter change.
+      address.replace({ page: null, open: null });
+    }, SEARCH_DEBOUNCE_MS);
   };
 
-  // Paging belongs to one list: a new view, filter or search starts at page 1.
-  const listKey = `${viewHref}|${appliedSearch}`;
-  const [paging, setPaging] = useState({ key: listKey, page: 1, size: 10 });
-  const page = paging.key === listKey ? paging.page : 1;
-  const pageSize = paging.size;
-
+  // A new view or filter is a new address with no page, so page 1.
+  const page = address.page;
   const query = {
     ...listQueryFor(view, filters),
     search: appliedSearch || undefined,
     page,
-    limit: pageSize,
+    limit: PAGE_SIZE,
   };
   const list = useWithdrawList(query, inScope);
   const summary = useWithdrawSummary(filters.market, inScope);
@@ -201,24 +189,66 @@ export default function WithdrawPage() {
     : [];
   const total = inScope ? (list.data?.pagination.total ?? 0) : 0;
 
-  // The panel belongs to the view it was opened on.
-  const [selected, setSelected] = useState<{
-    row: DataWithdrawsList;
-    on: string;
-  } | null>(null);
-  const openRow =
-    selected && selected.on === viewHref
-      ? (rows.find((row) => row._id === selected.row._id) ?? selected.row)
-      : null;
+  // The open request is `open=<id>` in the address. It opens only from a row
+  // the server sent this admin (the list, or the row they picked if a re-read
+  // dropped it), so an id in a link is never fetched on its own. A new view,
+  // filter, search or page drops it: an address only names a request on its
+  // page.
+  const [picked, setPicked] = useState<DataWithdrawsList | null>(null);
+  const openId = address.openId;
+  // The picked row belongs to the panel it opened. Once the address names
+  // another request or none (Close, a decision, Back), it is forgotten, so
+  // Forward never draws a request as it was before a decision. It is checked
+  // when the address changes, not on every render: in the app the click that
+  // picks a row renders once before its address lands.
+  const [shownOpenId, setShownOpenId] = useState(openId);
+  if (openId !== shownOpenId) {
+    setShownOpenId(openId);
+    if (picked !== null && picked._id !== openId) setPicked(null);
+  }
+  const openRow = openId
+    ? (rows.find((row) => row._id === openId) ??
+      (picked?._id === openId ? picked : null))
+    : null;
   const [done, setDone] = useState<{ text: string; on: string } | null>(null);
   const refresh = useRefreshWithdraw();
 
+  // A stale page or request in the address falls back to the default once
+  // this list's own answer is in.
+  const settled = inScope && list.isSuccess && !list.isPlaceholderData;
+  const stalePage = settled && page > 1 && rows.length === 0;
+  const staleOpen = settled && openId !== null && openRow === null;
+  const staleId = staleOpen ? openId : null;
+  const { replace, dropRecord } = address;
+  useEffect(() => {
+    if (stalePage) replace({ page: null, open: null });
+    // Only while the address still names it: a request opened since stays.
+    else if (staleId !== null) dropRecord(staleId);
+  }, [stalePage, staleId, replace, dropRecord]);
+
+  // Closing hands focus back to the opener; a deep-linked request has none,
+  // so focus goes to its row's button, or to the list's title.
+  const listRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const shownId = useRef<string | null>(null);
+  const openRowId = openRow?._id ?? null;
+  useEffect(() => {
+    const closed = shownId.current;
+    shownId.current = openRowId;
+    if (closed === null || openRowId !== null) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const button = Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>("[data-withdraw-open]") ??
+        [],
+    ).find((el) => el.dataset.withdrawOpen === closed);
+    (button ?? titleRef.current)?.focus();
+  }, [openRowId]);
+
   const go = (nextView: WithdrawView, nextFilters: WithdrawFilters = filters) =>
-    router.push(withdrawHref(nextView, nextFilters), { scroll: false });
+    address.push(withdrawHref(nextView, nextFilters));
   const setFilter = (patch: WithdrawFilters) =>
-    router.replace(withdrawHref(view, { ...filters, ...patch }), {
-      scroll: false,
-    });
+    address.replace(withdrawHref(view, { ...filters, ...patch }));
 
   const data = summary.data;
   const statusSelect: FilterBarSelect = {
@@ -350,7 +380,11 @@ export default function WithdrawPage() {
             variant="secondary"
             size="sm"
             aria-label={`${verb} request from ${memberWords(row)}`}
-            onClick={() => setSelected({ row, on: viewHref })}
+            data-withdraw-open={row._id}
+            onClick={() => {
+              setPicked(row);
+              address.openRecord(row._id);
+            }}
           >
             {verb}
           </Button>
@@ -359,6 +393,40 @@ export default function WithdrawPage() {
     },
   ];
 
+  // On the overview a down API fails both reads at once. One error block is
+  // drawn for them (#5710 UX 17), not two identical ones.
+  const bothFailed =
+    view.view === "overview" && summary.isError && list.isError;
+  // The totals' line, on every view (#5710 review L4): on a sub-page the
+  // chip and tab counts are dashes while the totals load or after they
+  // failed, so the line tells the two apart and offers Try again. On the
+  // Pending sub-page the Awaiting member details count is its own read and
+  // fails into the same line.
+  const awaitingFailed = view.view === "pending" && awaiting.isError;
+  const totalsError = summary.isError
+    ? summary.error
+    : awaitingFailed
+      ? awaiting.error
+      : null;
+  const totalsLine = (
+    <ErrorLine
+      error={totalsError}
+      op="read"
+      // What failed, read first in the line, so the totals and the list
+      // never read the same words (review L3).
+      about={
+        bothFailed
+          ? "Could not load the withdrawal totals or the requests."
+          : "Could not load the withdrawal totals."
+      }
+      onRetry={() => {
+        if (summary.isError) void summary.refetch();
+        if (awaitingFailed) void awaiting.refetch();
+        // One block speaks for both reads when both failed.
+        if (bothFailed) void list.refetch();
+      }}
+    />
+  );
   const overviewHref = withdrawHref(
     { view: "overview" },
     { market: filters.market },
@@ -394,17 +462,11 @@ export default function WithdrawPage() {
     header = (
       <>
         <WithdrawLeadHeader
-          title="Withdrawal requests"
+          title={frameLabel("/withdraw")}
           subtitle="Status and method narrow the list; search matches text in the rows below."
           sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
         />
-        {summary.isError ? (
-          <ErrorLine
-            error={summary.error}
-            fallback="Couldn't load the withdrawal totals."
-            onRetry={() => void summary.refetch()}
-          />
-        ) : (
+        {summary.isError ? null : (
           <WithdrawTotals
             pending={{
               title: "Pending",
@@ -465,7 +527,7 @@ export default function WithdrawPage() {
         look="pending"
         title="Pending"
         backHref={overviewHref}
-        chip={pending ? `${pending.count} to review` : undefined}
+        chip={pending ? `${pending.count} to review` : "— to review"}
         total={
           pending
             ? {
@@ -477,13 +539,13 @@ export default function WithdrawPage() {
         tabs={[
           {
             label: "To review",
-            count: reviewCount,
+            count: reviewCount ?? "—",
             href: withdrawHref({ view: "pending", tab: "review" }, filters),
             current: view.tab === "review",
           },
           {
             label: "Awaiting member details",
-            count: awaitingCount,
+            count: awaitingCount ?? "—",
             href: withdrawHref({ view: "pending", tab: "awaiting" }, filters),
             current: view.tab === "awaiting",
           },
@@ -504,7 +566,9 @@ export default function WithdrawPage() {
       (tab) => ({
         label: tab === "all" ? "All methods" : METHOD_LABELS[tab],
         count:
-          tab === "all" ? transferred?.count : methodBucket(data, tab)?.count,
+          (tab === "all"
+            ? transferred?.count
+            : methodBucket(data, tab)?.count) ?? "—",
         href: withdrawHref({ view: "transferred", tab }, filters),
         current: view.tab === tab,
       }),
@@ -517,7 +581,7 @@ export default function WithdrawPage() {
         chip={
           transferred
             ? `${transferred.count} ${requestsUnit(transferred.count)}`
-            : undefined
+            : "—"
         }
         total={
           current
@@ -535,6 +599,9 @@ export default function WithdrawPage() {
   return (
     <div className="font-ggc text-ggc-body text-ggc-ink relative flex w-full flex-col gap-6">
       {header}
+      {/* Under the overview's header, where the frames are while the totals
+          failed, and under a sub-page's tabs. */}
+      {totalsLine}
       {view.view === "overview" ? (
         <div className="bg-ggc-line h-px" aria-hidden="true" />
       ) : null}
@@ -544,19 +611,31 @@ export default function WithdrawPage() {
       ) : null}
 
       <section
+        ref={listRef}
         aria-labelledby="withdraw-list-title"
         className="flex flex-col gap-3"
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h2
+            ref={titleRef}
             id="withdraw-list-title"
-            className="text-ggc-section-title text-ggc-ink m-0 font-bold"
+            tabIndex={-1}
+            className="text-ggc-section-title text-ggc-ink m-0 font-bold outline-none"
           >
             {tableTitle}
           </h2>
-          <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2 py-0.5 tabular-nums">
-            {tableNote ?? `${total} total`}
-          </span>
+          {tableNote ? (
+            <span className={COUNT_BADGE_CLASS}>{tableNote}</span>
+          ) : (
+            <CountBadge
+              value={inScope ? list.data?.pagination.total : 0}
+              unit="total"
+              // The previous filter's page is held while the next one loads
+              // (keepPreviousData): its count is not this list's (review L5).
+              loading={list.isPlaceholderData}
+              failed={list.isError}
+            />
+          )}
         </div>
         <FilterBar
           searchLabel="Search requests"
@@ -566,19 +645,23 @@ export default function WithdrawPage() {
           filters={selects}
           height={36}
         />
-        {list.isError ? (
-          <ErrorLine
-            error={list.error}
-            fallback="Couldn't load the withdrawal requests."
-            onRetry={() => void list.refetch()}
-          />
-        ) : inScope && list.isPending ? (
-          <p
-            role="status"
-            className="rounded-ggc-xl border-ggc-line text-ggc-ink-muted m-0 border px-4 py-6 text-center"
-          >
-            Loading requests…
+        <ErrorLine
+          error={list.isError && !bothFailed ? list.error : null}
+          op="read"
+          about="Could not load the withdrawal requests."
+          onRetry={() => void list.refetch()}
+        />
+        {bothFailed ? (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            The requests did not load either. Try again above.
           </p>
+        ) : list.isError ? null : inScope && list.isPending ? (
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={5}
+            label="Loading withdrawal requests"
+          />
         ) : rows.length === 0 ? (
           <p className="rounded-ggc-xl border-ggc-line text-ggc-ink-muted m-0 border border-dashed px-4 py-6 text-center">
             {emptyText}
@@ -597,12 +680,10 @@ export default function WithdrawPage() {
             pagerPlacement="inside"
             pager={{
               page,
-              pageSize,
+              pageSize: PAGE_SIZE,
               total,
               onPageChange: (next) =>
-                setPaging({ key: listKey, page: next, size: pageSize }),
-              onPageSizeChange: (size) =>
-                setPaging({ key: listKey, page: 1, size }),
+                address.replace({ page: next, open: null }),
             }}
           />
         )}
@@ -615,9 +696,9 @@ export default function WithdrawPage() {
             row={openRow}
             canDecide={canDecide}
             canMarkPaid={canMarkPaid}
-            onClose={() => setSelected(null)}
+            onClose={address.closeRecord}
             onDone={(text) => {
-              setSelected(null);
+              address.closeRecord();
               setDone({ text, on: viewHref });
               void refresh();
             }}

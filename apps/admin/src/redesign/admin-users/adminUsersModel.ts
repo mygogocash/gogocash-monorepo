@@ -245,7 +245,7 @@ export function adminRowActions(
   };
 }
 
-/** The confirm a role change needs first (#5159 L1), or null to send it at once. */
+/** A ConfirmDialog's words: the own-countries ask uses it. */
 export type RoleChangeAsk = {
   title: string;
   consequence: string;
@@ -256,58 +256,193 @@ const ACCOUNTANT_WORDS =
   "Accountants approve withdrawals and money grants. Everywhere else they can only view.";
 
 /**
- * Giving Super Admin, taking it away, any change on your own row, and giving
- * Accountant ask first. Any other change goes on the select's change event.
- * `fromRoleId` is the UI tier the row shows (`fromApiRole`). A role change
- * keeps the admin's countries, so the Super Admin ask names them:
- * `countriesLabel` is the row's (`countriesSeenLabel`) and `everywhere` is
- * true for a head-office admin.
+ * The built-in tiers that rank one above the other at the API (`@Roles`
+ * floors), by UI id. Accountant ranks as viewer there but approves money, and
+ * a custom role carries its own permissions, so neither is on this ladder.
  */
-export function roleChangeAsk(input: {
-  name: string;
+const TIER_RANK: Record<string, number> = {
+  viewer: 1,
+  editor: 2,
+  admin: 3,
+  super_admin: 4,
+};
+
+/** What the Change role dialog says about a pick (#5705). */
+export type RoleChangeWords = {
+  /** "From Editor to Viewer." */
+  change: string;
+  /** What changes for the admin, from their next request (the guard reads the role on every request). */
+  consequence: string;
+};
+
+/**
+ * The words for a role change, for every pair (#5705, UX review item 3).
+ * `fromRoleId` is the UI tier the row shows (`fromApiRole`). Giving Super
+ * Admin names the countries a role change keeps (`countriesLabel` is the
+ * row's, `everywhere` true for a head-office admin); taking it away, a change
+ * on your own row and giving Accountant say what that means; any other change
+ * says whether they gain or lose access.
+ */
+export function roleChangeWords(input: {
   fromRoleId: string;
+  fromLabel: string;
   toRoleId: string;
   toLabel: string;
   ownRow: boolean;
   everywhere: boolean;
   countriesLabel: string;
-}): RoleChangeAsk | null {
-  const { name, fromRoleId, toRoleId, toLabel, ownRow } = input;
+}): RoleChangeWords {
+  const { fromRoleId, toRoleId, ownRow } = input;
+  const change = `From ${input.fromLabel} to ${input.toLabel}.`;
   const fromSuper = isSuperAdminRole(fromRoleId);
   const toSuper = isSuperAdminRole(toRoleId);
-  const toAccountant = toRoleId === ACCOUNTANT_ROLE_ID;
+  const extra = toRoleId === ACCOUNTANT_ROLE_ID ? ` ${ACCOUNTANT_WORDS}` : "";
   if (toSuper && !fromSuper) {
     return {
-      title: `Make ${name} a Super Admin?`,
+      change,
       consequence: input.everywhere
-        ? "Their countries stay Everywhere, so they will manage every admin and role."
-        : `Their countries stay ${input.countriesLabel}, so they will manage only the admins inside those countries.`,
-      confirmLabel: "Give Super Admin",
+        ? "Their countries stay Everywhere, so from their next request they manage every admin and role."
+        : `Their countries stay ${input.countriesLabel}, so from their next request they manage only the admins inside those countries.`,
     };
   }
-  const extra = toAccountant ? ` ${ACCOUNTANT_WORDS}` : "";
   if (ownRow) {
     return {
-      title: `Change your own role to ${toLabel}?`,
+      change,
       consequence: `This is your own account. The new role applies from your next request, and you cannot give yourself back a role you lose.${extra}`,
-      confirmLabel: `Change my role to ${toLabel}`,
     };
   }
-  if (fromSuper && !toSuper) {
+  if (fromSuper) {
     return {
-      title: `Change ${name} from Super Admin to ${toLabel}?`,
+      change,
       consequence: `They stop managing admins and roles from their next request.${extra}`,
-      confirmLabel: `Change to ${toLabel}`,
     };
   }
-  if (toAccountant) {
-    return {
-      title: `Make ${name} an Accountant?`,
-      consequence: ACCOUNTANT_WORDS,
-      confirmLabel: "Make Accountant",
-    };
+  const from = TIER_RANK[fromRoleId];
+  const to = TIER_RANK[toRoleId];
+  const access =
+    from === undefined || to === undefined
+      ? "Their access changes from their next request."
+      : to > from
+        ? "They get more access from their next request."
+        : "They lose access from their next request.";
+  return { change, consequence: `${access}${extra}` };
+}
+
+/**
+ * The built-in roles PATCH /admin/:id takes in either vocabulary
+ * (`ADMIN_ASSIGNABLE_ROLES` in apps/api/src/admin/dto/update-admin.dto.ts).
+ * Any other id is a custom role, which the server takes only while it still
+ * exists in the role catalog (400 "Unknown admin role.").
+ */
+const ASSIGNABLE_BUILT_IN_ROLES = new Set([
+  "viewer",
+  "support",
+  "approver",
+  "superadmin",
+  "super_admin",
+  "admin",
+  "editor",
+  "accountant",
+]);
+
+/**
+ * The role Undo sends back after a change (#5705): the role stored before it,
+ * as the server stored it (`approver`, not its UI tier Admin), through the
+ * same PATCH. A missing role goes back as viewer, which it ranks as. Null
+ * when the server must refuse it: a blank role (400), a custom role no longer
+ * in the catalog (400 "Unknown admin role.", #5705 review L4), or any change
+ * on your own row, which takes Super Admin away while PATCH /admin/:id is
+ * `@Roles('superadmin')` (403).
+ */
+export function undoRoleFor(
+  storedRole: string | null | undefined,
+  ownRow: boolean,
+  roles: readonly RoleDef[],
+): string | null {
+  if (ownRow) return null;
+  if (storedRole === undefined || storedRole === null) return "viewer";
+  if (storedRole.trim() === "") return null;
+  if (ASSIGNABLE_BUILT_IN_ROLES.has(storedRole)) return storedRole;
+  return roles.some((role) => role.id === storedRole) ? storedRole : null;
+}
+
+/** Why the toast after a role change offers no Undo (`undoRoleFor` gave null). */
+export function noUndoWhy(
+  storedRole: string | null | undefined,
+  ownRow: boolean,
+  fromLabel: string,
+): string {
+  if (ownRow) {
+    return "This is your own account, so only another Super Admin can give your old role back.";
   }
-  return null;
+  if (typeof storedRole === "string" && storedRole.trim() === "") {
+    return "They had no role before, so there is nothing to put back.";
+  }
+  return `Their old role, ${fromLabel}, is no longer in the role list, so it cannot be put back.`;
+}
+
+/** True when two stored roles are the same at the API: a missing role is null. */
+export function sameStoredRole(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  return (a ?? null) === (b ?? null);
+}
+
+/** The countries a scope covers, as one comparable key (order does not count). */
+function scopeKey(scope: unknown): string {
+  const parsed = parseAdminGeoScope(scope);
+  if (parsed.kind === "hq") return "hq";
+  const ids =
+    parsed.kind === "region"
+      ? (parsed.regionIds ?? [])
+      : (parsed.countryCodes ?? []);
+  return `${parsed.kind}:${[...ids].sort().join(",")}`;
+}
+
+/** True when two stored scopes give the same countries. */
+export function sameAdminScope(a: unknown, b: unknown): boolean {
+  return scopeKey(a) === scopeKey(b);
+}
+
+/**
+ * The words when a role write found the admin changed since its words were
+ * drawn, so nothing was sent (#5705 review M1). `undo` is the toast's Undo;
+ * otherwise Save role, whose dialog now shows the admin as they are.
+ */
+export function changedSinceWords(input: {
+  name: string;
+  undo: boolean;
+  roleChanged: boolean;
+  nowRoleLabel: string;
+  nowCountriesLabel: string;
+}): string {
+  const what = input.roleChanged
+    ? `${input.name}'s role was changed`
+    : `${input.name}'s countries were changed`;
+  const now = input.roleChanged ? input.nowRoleLabel : input.nowCountriesLabel;
+  if (input.undo) {
+    // "again": Undo came after this page's own role change.
+    const since = input.roleChanged ? "again since" : "since";
+    return `${what} ${since} (now ${now}), so nothing was undone. Use Change role in their More menu.`;
+  }
+  return `${what} since this list was read (now ${now}), so nothing was saved. The dialog shows them as they are now: check it before you save.`;
+}
+
+/**
+ * Why Save role is off for a row the viewer may not manage, or null when they
+ * may. A re-read while the dialog is open can move the row out of a country
+ * Super Admin's markets (#5705 review L1).
+ */
+export function changeRoleBlockedWhy(
+  viewer: AdminUsersViewer,
+  row: DataAdminUsers,
+  name: string,
+): string | null {
+  if (adminRowActions(viewer, row).changeRole) return null;
+  if (!viewer.canManage)
+    return "Only a Super Admin can change an admin's role.";
+  return `${name}'s countries are no longer all inside yours, so you cannot change their role.`;
 }
 
 /**
@@ -370,3 +505,9 @@ export const CHECK_THE_LIST =
  * page never reads it as an unknown outcome.
  */
 export class NothingWrittenError extends Error {}
+
+/**
+ * Thrown before a role write when the admin's stored role or countries differ
+ * from what the write was worded from: another admin changed them since.
+ */
+export class ChangedSinceError extends NothingWrittenError {}

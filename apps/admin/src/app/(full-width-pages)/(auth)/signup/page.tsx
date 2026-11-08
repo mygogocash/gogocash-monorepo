@@ -6,7 +6,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Sign In | GoGoCash Admin",
+  title: "Sign in | GoGoCash Admin",
   description: "Admins join by invite only. Sign in to GoGoCash Admin.",
 };
 

@@ -43,9 +43,10 @@ const MAX_LIMIT = 100;
 /**
  * Fixed sample vars for BE-21 catalog words (#4262). Matches the admin mock's
  * 1,290.00 THB sample so page 79 practice data and the live catalog agree.
- * Never member data.
+ * Never member data. #5723 (slice 2.2): the message preview renders from the
+ * same values, so the words and the preview of one message agree.
  */
-const CATALOG_SAMPLE_VARS: NotificationEventVars = {
+export const CATALOG_SAMPLE_VARS: NotificationEventVars = {
   amount: '1,290.00',
   currency: 'THB',
   merchant: 'Shopee',
