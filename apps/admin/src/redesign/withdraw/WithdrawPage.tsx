@@ -53,10 +53,13 @@ import {
 } from "./withdrawModel";
 import {
   listQueryFor,
+  PAGE_SIZE_KEY,
   parseWithdrawFilters,
+  parseWithdrawPageSize,
   parseWithdrawView,
   viewFilters,
   withdrawHref,
+  withdrawPageSizeParam,
   type WithdrawFilters,
   type WithdrawView,
 } from "./withdrawView";
@@ -115,14 +118,18 @@ function methodBucket(summary: WithdrawSummary | undefined, key: PayoutKind) {
  * request. Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=withdraw.
  *
  * The view lives in the address (#5707 S13): the sub-page, the filters, the
- * page and the open request, so a link reproduces it and Back steps through
- * views. Search words stay out of it: they can be a name, an account or a
- * phone.
+ * Show size, the page and the open request, so a link reproduces it and Back
+ * steps through views. Search words stay out of it: they can be a name, an
+ * account or a phone.
  */
 export default function WithdrawPage() {
   const address = useAddressView();
   const view = parseWithdrawView(address.params);
   const filters = parseWithdrawFilters(address.params);
+  // The page size ("Show") is `size` in the address, beside the page it
+  // gives a meaning to (#5812 review round 5, M1): a reload, a copied link or
+  // Back from another page reads the same rows, so `open` still names one.
+  const pageSize = parseWithdrawPageSize(address.params);
   const viewHref = withdrawHref(view, filters);
 
   const { countrySet = "all", apiRole, can } = usePermissions();
@@ -156,10 +163,9 @@ export default function WithdrawPage() {
   };
 
   // A new view or filter is a new address with no page, so page 1. The
-  // page-size choice ("Show") is the admin's for this visit: it is kept
-  // across views and filters, and a new size starts at page 1.
+  // page-size choice ("Show") is kept across views and filters, and a new
+  // size starts at page 1.
   const page = address.page;
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const query = {
     ...listQueryFor(view, filters),
     search: appliedSearch || undefined,
@@ -221,6 +227,15 @@ export default function WithdrawPage() {
     else if (staleId !== null) dropRecord(staleId);
   }, [stalePage, staleId, replace, dropRecord]);
 
+  // A `size` that is not one of Show's reads as 25 and leaves the address,
+  // as a bad page does; so does 25 itself, which is never written.
+  const badSize =
+    address.params.get(PAGE_SIZE_KEY) !== null &&
+    pageSize === DEFAULT_PAGE_SIZE;
+  useEffect(() => {
+    if (badSize) replace({ [PAGE_SIZE_KEY]: null });
+  }, [badSize, replace]);
+
   // Closing hands focus back to the opener; a deep-linked request has none,
   // so focus goes to its row's button, or to the list's title.
   const listRef = useRef<HTMLElement>(null);
@@ -240,10 +255,11 @@ export default function WithdrawPage() {
     (button ?? titleRef.current)?.focus();
   }, [openRowId]);
 
+  // A new view or filter keeps the Show size; the page and the open request go.
   const go = (nextView: WithdrawView, nextFilters: WithdrawFilters = filters) =>
-    address.push(withdrawHref(nextView, nextFilters));
+    address.push(withdrawHref(nextView, nextFilters, pageSize));
   const setFilter = (patch: WithdrawFilters) =>
-    address.replace(withdrawHref(view, { ...filters, ...patch }));
+    address.replace(withdrawHref(view, { ...filters, ...patch }, pageSize));
 
   // Clear filters: Status, Payout method and Market in the address, and the
   // search box, so the list is the view's own again. Only the filters this
@@ -258,8 +274,8 @@ export default function WithdrawPage() {
     setAppliedSearch("");
     // The same words typed again are a new search after this.
     appliedRef.current = "";
-    // The view's own address: no filter, page 1, nothing open.
-    address.replace(withdrawHref(view, {}));
+    // The view's own address: no filter, page 1, nothing open, the same size.
+    address.replace(withdrawHref(view, {}, pageSize));
   };
 
   const data = summary.data;
@@ -450,6 +466,7 @@ export default function WithdrawPage() {
   const overviewHref = withdrawHref(
     { view: "overview" },
     { market: filters.market },
+    pageSize,
   );
   let header: ReactNode;
   let tableTitle = "All requests";
@@ -561,13 +578,21 @@ export default function WithdrawPage() {
           {
             label: "To review",
             count: reviewCount ?? "—",
-            href: withdrawHref({ view: "pending", tab: "review" }, filters),
+            href: withdrawHref(
+              { view: "pending", tab: "review" },
+              filters,
+              pageSize,
+            ),
             current: view.tab === "review",
           },
           {
             label: "Awaiting member details",
             count: awaitingCount ?? "—",
-            href: withdrawHref({ view: "pending", tab: "awaiting" }, filters),
+            href: withdrawHref(
+              { view: "pending", tab: "awaiting" },
+              filters,
+              pageSize,
+            ),
             current: view.tab === "awaiting",
           },
         ]}
@@ -590,7 +615,7 @@ export default function WithdrawPage() {
           (tab === "all"
             ? transferred?.count
             : methodBucket(data, tab)?.count) ?? "—",
-        href: withdrawHref({ view: "transferred", tab }, filters),
+        href: withdrawHref({ view: "transferred", tab }, filters, pageSize),
         current: view.tab === tab,
       }),
     );
@@ -728,11 +753,13 @@ export default function WithdrawPage() {
               onPageChange: (next) =>
                 address.replace({ page: next, open: null }),
               // A new size is a new set of pages: page 1, and the open
-              // request closes, as on a page change.
-              onPageSizeChange: (size) => {
-                setPageSize(size);
-                address.replace({ page: null, open: null });
-              },
+              // request closes, as on a page change. In place, as a filter.
+              onPageSizeChange: (size) =>
+                address.replace({
+                  [PAGE_SIZE_KEY]: withdrawPageSizeParam(size),
+                  page: null,
+                  open: null,
+                }),
             }}
           />
         )}

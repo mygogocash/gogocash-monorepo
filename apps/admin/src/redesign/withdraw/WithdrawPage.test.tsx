@@ -1027,7 +1027,8 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
       expect(listReads().at(-1)).toMatchObject({ page: 1, limit: 10 }),
     );
     fireEvent.click(await within(frame).findByRole("button", { name: "Next" }));
-    expect(address()).toBe("/withdraw?page=2");
+    // The page goes beside the size it counts in (#5812 review round 5, M1).
+    expect(address()).toBe("/withdraw?size=10&page=2");
     await waitFor(() =>
       expect(listReads().at(-1)).toMatchObject({ page: 2, limit: 10 }),
     );
@@ -1056,7 +1057,8 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     fireEvent.change(screen.getByLabelText("Show"), {
       target: { value: "50" },
     });
-    expect(address()).toBe("/withdraw");
+    // The new size takes the page's place (#5812 review round 5, M1).
+    expect(address()).toBe("/withdraw?size=50");
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() =>
       expect(h.getWithdraws).toHaveBeenLastCalledWith(
@@ -1208,6 +1210,7 @@ describe("WithdrawPage: the view lives in the address (#5707 S13)", () => {
     "status",
     "method",
     "market",
+    "size",
     "page",
     "open",
   ];
@@ -1716,6 +1719,243 @@ describe("WithdrawPage: the view lives in the address (#5707 S13)", () => {
     );
     expect(decodeURIComponent(window.location.href)).not.toMatch(
       /somchai|0812345678|@/i,
+    );
+  });
+});
+
+describe("WithdrawPage: the Show size lives in the address (#5812 review round 5, M1)", () => {
+  const listReads = () =>
+    h.getWithdraws.mock.calls
+      .map(
+        ([query]) =>
+          query as { page?: number; limit?: number; status?: string },
+      )
+      .filter((query) => query.limit !== 1);
+  const showValue = () =>
+    (screen.getByLabelText("Show") as HTMLSelectElement).value;
+
+  // 60 requests, r1 to r60, sliced by the page and limit asked: r30 is on
+  // page 1 at 50 rows and on page 2 at 25.
+  function sixtyRequests() {
+    const all = Array.from({ length: 60 }, (_, index) => ({
+      ...pendingBank,
+      _id: `r${index + 1}`,
+    }));
+    h.getWithdraws.mockImplementation(
+      async (query: { page?: number; limit?: number }) => {
+        const at = query.page ?? 1;
+        const limit = query.limit ?? 25;
+        return {
+          data: all.slice((at - 1) * limit, at * limit),
+          pagination: {
+            page: at,
+            limit,
+            total: all.length,
+            totalPages: Math.ceil(all.length / limit),
+          },
+        };
+      },
+    );
+  }
+
+  it("a link with size=50 reads 50 rows a page from the first read, and Show has 50 picked", async () => {
+    startAt("/withdraw?view=pending&size=50");
+    renderPage();
+    await screen.findByRole("table", { name: "To review" });
+    expect(showValue()).toBe("50");
+    expect(listReads().length).toBeGreaterThan(0);
+    for (const query of listReads()) {
+      expect(query).toMatchObject({ status: "pending", page: 1, limit: 50 });
+    }
+    expect(screen.getByText("Showing 1 to 38 of 38 results")).toBeTruthy();
+    expect(address()).toBe("/withdraw?view=pending&size=50");
+  });
+
+  it("Show 50 writes size=50 into the address in place, drops the page and closes the open request", async () => {
+    startAt("/withdraw?page=2&open=w-pending");
+    renderPage();
+    await screen.findByRole("dialog", { name: "Review withdrawal" });
+    const before = window.history.length;
+    fireEvent.change(screen.getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    expect(address()).toBe("/withdraw?size=50");
+    expect(window.history.length).toBe(before);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({ page: 1, limit: 50 }),
+    );
+    expect(showValue()).toBe("50");
+  });
+
+  it("after Show 50 and Review on r30 (page 2 at 25 rows), Back keeps size=50 and the list, and a reload of size=50&open=r30 opens that request again", async () => {
+    sixtyRequests();
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    fireEvent.change(screen.getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    expect(address()).toBe("/withdraw?size=50");
+    const review = await waitFor(() => {
+      const button = document.querySelector<HTMLElement>(
+        '[data-withdraw-open="r30"]',
+      );
+      expect(button).not.toBeNull();
+      return button as HTMLElement;
+    });
+    const before = window.history.length;
+    fireEvent.click(review);
+    expect(address()).toBe("/withdraw?size=50&open=r30");
+    expect(window.history.length).toBe(before + 1);
+    expect(screen.getByRole("dialog", { name: "Review withdrawal" }));
+
+    // Back closes the request and keeps the list at 50 rows.
+    act(() => window.history.back());
+    expect(address()).toBe("/withdraw?size=50");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(showValue()).toBe("50");
+    expect(screen.getByText("Showing 1 to 50 of 60 results")).toBeTruthy();
+    expect(listReads().at(-1)).toMatchObject({ page: 1, limit: 50 });
+
+    // Forward to the open request, then a reload (or Back from the member's
+    // page, which mounts the page again) on that address.
+    act(() => window.history.forward());
+    expect(address()).toBe("/withdraw?size=50&open=r30");
+    cleanup();
+    h.getWithdraws.mockClear();
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Review withdrawal" }),
+    ).toBeTruthy();
+    expect(listReads().length).toBeGreaterThan(0);
+    for (const query of listReads()) {
+      expect(query).toMatchObject({ page: 1, limit: 50 });
+    }
+    expect(showValue()).toBe("50");
+    expect(address()).toBe("/withdraw?size=50&open=r30");
+  });
+
+  it.each(["7", "abc", "1000"])(
+    "size=%s is not a Show size: the list reads 25, Show has 25, and the address drops it and never writes it back",
+    async (bad) => {
+      startAt(`/withdraw?status=pending&size=${bad}`);
+      renderPage();
+      await screen.findByRole("table", { name: "All requests" });
+      await vi.waitFor(() =>
+        expect(address()).toBe("/withdraw?status=pending"),
+      );
+      expect(showValue()).toBe("25");
+      expect(listReads().length).toBeGreaterThan(0);
+      for (const query of listReads()) expect(query.limit).toBe(25);
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      expect(address()).toBe("/withdraw?status=pending&page=2");
+      fireEvent.change(screen.getByLabelText("Market"), {
+        target: { value: "TH" },
+      });
+      expect(address()).toBe("/withdraw?status=pending&market=TH");
+    },
+  );
+
+  it("the default 25 never appears in the address: a typed size=25 leaves, and no write at 25 adds it", async () => {
+    startAt("/withdraw?size=25");
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    await vi.waitFor(() => expect(address()).toBe("/withdraw"));
+    for (const query of listReads()) expect(query.limit).toBe(25);
+    // Every history write from here on: none carries 25, even for a moment.
+    const writes = [
+      vi.spyOn(window.history, "replaceState"),
+      vi.spyOn(window.history, "pushState"),
+    ];
+    onTestFinished(() => writes.forEach((spy) => spy.mockRestore()));
+
+    fireEvent.change(screen.getByLabelText("Status"), {
+      target: { value: "pending" },
+    });
+    expect(address()).toBe("/withdraw?status=pending");
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    expect(address()).toBe("/withdraw?status=pending&page=2");
+    fireEvent.change(screen.getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    expect(address()).toBe("/withdraw?status=pending&size=50");
+    fireEvent.change(screen.getByLabelText("Show"), {
+      target: { value: "25" },
+    });
+    expect(address()).toBe("/withdraw?status=pending");
+    // Page 1 at 25 is still fresh in the cache, so it is drawn with no read.
+    expect(
+      await screen.findByText("Showing 1 to 25 of 38 results"),
+    ).toBeTruthy();
+    expect(showValue()).toBe("25");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Pending: 3 requests/ }),
+    );
+    expect(address()).toBe("/withdraw?view=pending&tab=review");
+    await screen.findByRole("table", { name: "To review" });
+    for (const link of screen.getAllByRole("link")) {
+      expect(link.getAttribute("href") ?? "").not.toContain("size");
+    }
+    expect(window.location.search).not.toContain("size");
+    const written = writes.flatMap((spy) =>
+      spy.mock.calls.map((call) => String(call[2])),
+    );
+    expect(written).toContain("/withdraw?status=pending&size=50");
+    for (const href of written) expect(href).not.toMatch(/size=25/);
+  });
+
+  it("size=50 is kept by Next, a filter, Clear filters, the frames, the tabs and the Back link", async () => {
+    startAt("/withdraw?size=50");
+    h.getWithdraws.mockResolvedValue(
+      page([pendingBank, awaitingBank, approvedBank], 120),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "All requests" });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(address()).toBe("/withdraw?size=50&page=2");
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({ page: 2, limit: 50 }),
+    );
+
+    // A filter drops the page and keeps the size.
+    h.getWithdraws.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByLabelText("Status"), {
+      target: { value: "returned" },
+    });
+    expect(address()).toBe("/withdraw?status=returned&size=50");
+    await waitFor(() =>
+      expect(listReads().at(-1)).toMatchObject({
+        status: "returned",
+        page: 1,
+        limit: 50,
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    expect(address()).toBe("/withdraw?size=50");
+
+    h.getWithdraws.mockResolvedValue(
+      page([pendingBank, awaitingBank, approvedBank], 120),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Pending: 3 requests/ }),
+    );
+    expect(address()).toBe("/withdraw?view=pending&tab=review&size=50");
+    await screen.findByRole("table", { name: "To review" });
+    expect(showValue()).toBe("50");
+    expect(
+      screen.getByRole("link", { name: "Back to Withdraw requests" }),
+    ).toHaveAttribute("href", "/withdraw?size=50");
+    expect(
+      screen.getByRole("link", { name: /^Awaiting member details/ }),
+    ).toHaveAttribute("href", "/withdraw?view=pending&tab=awaiting&size=50");
+    fireEvent.change(screen.getByLabelText("Payout method"), {
+      target: { value: "bank" },
+    });
+    expect(address()).toBe(
+      "/withdraw?view=pending&tab=review&method=bank&size=50",
     );
   });
 });
