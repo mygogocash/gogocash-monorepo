@@ -36,8 +36,11 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
-import { moreDetailsColumns } from "@/redesign/testing/stackedViewport";
+import {
+  cardParts,
+  moreDetailsColumns,
+  stackedCard,
+} from "@/redesign/testing/stackedCards";
 
 const SAMPLE = {
   shared_mailbox_configured: true,
@@ -96,11 +99,11 @@ describe("AlertRoutingPage boards", () => {
       screen.getByRole("heading", { name: "Admins who get copies" }),
     ).toBeTruthy();
     expect(screen.getByText("admin@gogocash.co")).toBeTruthy();
-    expect(screen.getAllByText("Super admin").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Super Admin").length).toBeGreaterThan(0);
 
     expect(screen.getByText("Daily ops report")).toBeTruthy();
     expect(screen.getByText("Offers awaiting review")).toBeTruthy();
-    expect(screen.getByText("Super admin, Approver, Accountant")).toBeTruthy();
+    expect(screen.getByText("Super Admin, Approver, Accountant")).toBeTruthy();
 
     // Read only: no Save / Edit / switch.
     expect(
@@ -179,7 +182,7 @@ describe("AlertRoutingPage below 768px (#5707 S12)", () => {
     );
     const card = stackedCard(list, "Withdrawal requested");
     expect(card.fact("roles").textContent).toBe(
-      "Super admin, Approver, Accountant",
+      "Super Admin, Approver, Accountant",
     );
     expect(
       within(card.fact("about")).getByRole("button", {

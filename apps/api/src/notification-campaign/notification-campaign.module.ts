@@ -31,6 +31,7 @@ import {
 } from 'src/notification/schemas/push-device.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { AdminEmailPreviewService } from './admin-email-preview.service';
 import { AdminEmailsController } from './admin-emails.controller';
 import { AdminEmailsService } from './admin-emails.service';
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
@@ -109,6 +110,7 @@ import {
   providers: [
     NotificationCampaignService,
     AdminEmailsService,
+    AdminEmailPreviewService,
     // Writes inbox items during fan-out and serves every member read of them.
     CampaignUpdatesService,
     // Drains `campaign_outbox` on an @Interval. Gated by CRON_ENABLED (which

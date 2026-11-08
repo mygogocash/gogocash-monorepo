@@ -10,6 +10,7 @@
  * - BE-20 (#4369): a stock save made from an older read is refused.
  * - BE-32 (#4370): the country of each legal document.
  * - BE-11 (#4262): how many admins hold each role, and custom role writes.
+ * - #5705: an admin account save made from an older read is refused.
  * - BE-21 (#4262): each transactional message's English and Thai words.
  * - BE-08 (#4273): the Customer inbox: names, the last message and the topic
  *   in the list, search, unread, following, alerts off, block with a reason,
@@ -586,6 +587,89 @@ export interface AdminV2RoleDeleteResponse {
   id: string;
 }
 
+/* ---------- #5705: an admin account save made from an older read ---------- */
+
+/** An admin's countries as `GET /admin` lists them (`scope` on each row). */
+export interface AdminV2AdminGeoScope {
+  kind: "hq" | "region" | "country";
+  regionIds?: string[];
+  countryCodes?: string[];
+}
+
+export const ADMIN_V2_ADMIN_ROLE_CHANGED_CODE = "ADMIN_ROLE_CHANGED";
+export const ADMIN_V2_ADMIN_ROLE_CHANGED_MESSAGE =
+  "This admin's role changed after you opened it, so nothing was saved. Check their role now, then choose again.";
+export const ADMIN_V2_ADMIN_SCOPE_CHANGED_CODE = "ADMIN_SCOPE_CHANGED";
+export const ADMIN_V2_ADMIN_SCOPE_CHANGED_MESSAGE =
+  "This admin's countries changed after you opened it, so nothing was saved. Check their countries now, then choose again.";
+
+export type AdminV2AdminUpdateConflictCode =
+  | typeof ADMIN_V2_ADMIN_ROLE_CHANGED_CODE
+  | typeof ADMIN_V2_ADMIN_SCOPE_CHANGED_CODE;
+
+/**
+ * `PATCH /admin/:id` body (`superadmin`; the target must be inside the
+ * admin's countries). `role` and `scope` are today's fields.
+ *
+ * NEW (founder decision, 7 Nov 2026): `expectedRole` and `expectedScope`,
+ * the role and countries the page read. When one is sent and the stored
+ * value differs, nothing is written (no role, no countries, no activity row)
+ * and the route answers 409 with `ADMIN_V2_ADMIN_ROLE_CHANGED_CODE` or
+ * `ADMIN_V2_ADMIN_SCOPE_CHANGED_CODE` and its message; the role is checked
+ * first. The checks run after the 404, the body checks and the country gate,
+ * so an admin outside the target's countries still gets 403. Left out or
+ * null, the route behaves as before, so older callers keep working.
+ */
+export interface AdminV2AdminUserUpdateRequest {
+  role: string;
+  scope?: AdminV2AdminGeoScope;
+  /** The stored role the page read, exactly as `GET /admin` lists it; "" for an admin with no role. */
+  expectedRole?: string | null;
+  /** The countries the page read: the same kind and the same regions or countries, in any order. */
+  expectedScope?: AdminV2AdminGeoScope | null;
+}
+
+function sameStringSet(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): boolean {
+  const a = new Set(left ?? []);
+  const b = new Set(right ?? []);
+  return a.size === b.size && [...a].every((item) => b.has(item));
+}
+
+/**
+ * The refusal an admin account save gets for an older read, or null when the
+ * save may go ahead. `stored.scope` and `expected.expectedScope` are already
+ * normalized by the caller (the API's `parseAdminGeoScope`). A stored role
+ * that is not a non-empty string reads as "" (no role).
+ */
+export function adminV2AdminUpdateConflict(
+  stored: { role: unknown; scope: AdminV2AdminGeoScope },
+  expected: {
+    expectedRole?: string | null;
+    expectedScope?: AdminV2AdminGeoScope | null;
+  },
+): AdminV2AdminUpdateConflictCode | null {
+  if (expected.expectedRole != null) {
+    const storedRole = typeof stored.role === "string" ? stored.role : "";
+    if (storedRole !== expected.expectedRole) {
+      return ADMIN_V2_ADMIN_ROLE_CHANGED_CODE;
+    }
+  }
+  const scope = expected.expectedScope;
+  if (scope != null) {
+    const same =
+      stored.scope.kind === scope.kind &&
+      (scope.kind === "hq" ||
+        (scope.kind === "region"
+          ? sameStringSet(stored.scope.regionIds, scope.regionIds)
+          : sameStringSet(stored.scope.countryCodes, scope.countryCodes)));
+    if (!same) return ADMIN_V2_ADMIN_SCOPE_CHANGED_CODE;
+  }
+  return null;
+}
+
 /* ---------- BE-21 (#4262): transactional message words (page 79) ---------- */
 
 /** Today's route: `viewer` + `notification:view`. NEW: `words` on every event. */
@@ -672,6 +756,69 @@ export interface AdminV2EmailCatalogResponse {
   system_emails: AdminV2EmailSystemEmail[];
   /** #5723: how many kinds of ops alert email exist; Alert routing lists them. */
   ops_alert_count: number;
+}
+
+/**
+ * #5723 (email slice 2.2): the two shapes a message's preview comes in: the
+ * HTML email a send puts in the inbox, or its plain-text part.
+ */
+export const ADMIN_V2_EMAIL_PREVIEW_FORMATS = ["html", "text"] as const;
+export type AdminV2EmailPreviewFormat =
+  (typeof ADMIN_V2_EMAIL_PREVIEW_FORMATS)[number];
+
+/**
+ * #5723: `GET /admin/emails/templates/:key/preview?locale=en|th|vi&format=html|text`.
+ * `viewer` + `notification:view`, rate-limited per admin. `:key` is one of the
+ * catalog's message keys (`AdminV2EmailCatalogEvent.key`); the system emails
+ * and ops alerts have no preview yet.
+ */
+export function adminV2EmailPreviewPath(key: string): string {
+  return `/admin/emails/templates/${encodeURIComponent(key)}/preview`;
+}
+
+/** #5723: the preview's query. Leaving one out means `en` and `html`. */
+export interface AdminV2EmailPreviewQuery {
+  locale?: AdminV2EmailWordLocale;
+  format?: AdminV2EmailPreviewFormat;
+}
+
+/**
+ * #5723: an unknown `:key` answers 404 with this code; the message is "There
+ * is no email with that key.".
+ */
+export const ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE = "EMAIL_TEMPLATE_NOT_FOUND";
+/** #5723: a `locale` other than `en`, `th` or `vi` answers 400 with this code. */
+export const ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE =
+  "EMAIL_PREVIEW_LOCALE_INVALID";
+/** #5723: a `format` other than `html` or `text` answers 400 with this code. */
+export const ADMIN_V2_EMAIL_PREVIEW_BAD_FORMAT_CODE =
+  "EMAIL_PREVIEW_FORMAT_INVALID";
+
+/**
+ * #5723: one message as a send renders it, in one language and one shape.
+ * The API renders it with the same copy catalog and `BrandedEmailRenderer`
+ * call a send makes, from the fixed sample values the catalog words use
+ * (an amount, a shop, a reference), never a member's data. Read only.
+ */
+export interface AdminV2EmailPreview {
+  key: string;
+  /** The language asked for. */
+  locale: AdminV2EmailWordLocale;
+  /**
+   * The language the words are really in: "en" for a Thai or Vietnamese
+   * preview means those words are not written yet, and a send to that member
+   * goes out in English too.
+   */
+  rendered_locale: UserLocale;
+  format: AdminV2EmailPreviewFormat;
+  /** The subject line a send uses. */
+  subject: string;
+  /**
+   * `html`: the whole HTML document a send puts in the email, to show in a
+   * sandboxed frame only (no scripts, no same-origin). `text`: the plain-text
+   * part, sign-off included.
+   */
+  body: string;
 }
 
 /* ---------- BE-08 (#4273): Customer inbox (page 12) ---------- */

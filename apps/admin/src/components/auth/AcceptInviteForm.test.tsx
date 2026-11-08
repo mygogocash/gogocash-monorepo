@@ -81,13 +81,13 @@ describe("AcceptInviteForm link email check (#5109)", () => {
       screen.getByText("Set up your admin account for new@gogocash.co."),
     ).toBeInTheDocument();
     expect(screen.getByPlaceholderText("new")).toBeInTheDocument();
-    // The classic password fields carry no label association.
+    // The password fields are the redesign's, each named by its label.
     const passwords = document.querySelectorAll<HTMLInputElement>(
       'input[type="password"]',
     );
     expect(passwords).toHaveLength(2);
-    await user.type(passwords[0], "password1");
-    await user.type(passwords[1], "password1");
+    await user.type(screen.getByLabelText("Password"), "password1");
+    await user.type(screen.getByLabelText("Confirm password"), "password1");
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(
       await screen.findByRole("heading", { name: "Account created" }),

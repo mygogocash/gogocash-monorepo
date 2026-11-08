@@ -47,6 +47,14 @@ export type HarnessRoute = {
   signedOut?: true;
   /** Drawn outside the admin frame (sign-in and full-width error pages). */
   outsideFrame?: true;
+  /**
+   * After the checks: open `start`, then follow each link in turn (a soft
+   * navigation), and after each one the tab title must still start with the
+   * page's h1. Next writes the route's metadata title again on a soft
+   * navigation that keeps the heading, which a test DOM cannot show
+   * (#5705 review round 1, H1).
+   */
+  softNavigation?: { start: string; links: readonly RegExp[] };
 };
 
 /**
@@ -135,10 +143,16 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
   {
     route: "/withdraw",
     url: "/withdraw",
-    heading: "Withdrawal requests",
+    heading: "Withdraw requests",
     pieces: ["withdraw"],
     stacked: "All requests",
     panel: { name: /^Review request from /, folder: "withdraw" },
+    // Withdraw > Pending, then its tabs: only the query changes, the heading
+    // stays "Pending", and the tab once fell back to "Withdraw requests".
+    softNavigation: {
+      start: "/withdraw?view=pending&tab=review",
+      links: [/^Awaiting member details/, /^To review/, /^Back to /],
+    },
   },
   {
     route: "/referral-payouts",
@@ -231,6 +245,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     pieces: ["linked-records"],
   },
   // Members
+  {
+    // The classic list inside the frame (#5707 stopgap): one H1, no second
+    // breadcrumb or tab row, ggc tokens.
+    route: "/users",
+    url: "/users",
+    heading: "GoGoCash users",
+    pieces: ["frame"],
+  },
   {
     route: "/users/mycashback",
     url: "/users/mycashback",
@@ -603,6 +625,9 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/admin-users",
     heading: "Admin users",
     pieces: ["admin-users"],
+    // Below 768 px the harness also opens each card's "More for" menu (#5789
+    // review round 1, M1).
+    stacked: "Admin users",
     panel: { name: /^Invite an admin$/, folder: "admin-users" },
   },
   {
@@ -610,6 +635,9 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/roles",
     heading: "Roles",
     pieces: ["roles"],
+    // A built-in role's "Built in" pill sits in its card's action group and
+    // must not stretch (#5707).
+    stacked: "Roles",
     panel: { name: /^Editor$/, folder: "roles" },
   },
   {

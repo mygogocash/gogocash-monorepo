@@ -29,9 +29,11 @@ Do not use it for:
 - Block title: `card-title` (16/24, 700) as an `h3`, 10px above the block (`space-10`).
 - Group: padding 12px top and bottom, a 6px gap inside. A 1px `line` border sits above every group after the first. The group title, if any, is `body-strong`.
 - Row: label column (128px on Page 5, 170px in the MyCashback profile), value column, 28px copy column, 8px gaps, 32px minimum height, centred vertically. Rows stack 2px apart.
+- Below 400px the label stacks over the value, and the value keeps its copy column, so a 170px label no longer leaves a value about 98px wide at 360px (#5707).
+- Below 768px the copy column is 44px, the copy button's phone size.
 - Label: `body` in `ink-muted`.
 - Value: `body` in `ink`. IDs, order numbers, conversion IDs and account numbers use `id-body` (14/20, mono). Phone numbers and names are never mono.
-- Copy button: 28px square, `radius-sm` (6px), transparent, 14px icon in `ink-muted`. It has an `aria-label` and a matching `title`.
+- Copy button: 28px square, `radius-sm` (6px), transparent, 14px icon in `ink-muted`; a 44px square touch target below 768px. It has an `aria-label` and a matching `title`.
 - Pill: the StatusPill spec (`caption-strong`, padding 2px 8px, `radius-pill`). The draft's detail pill uses 1px 7px. This card uses the one pill spec.
 - Columns: one column in the side panel. From about 632px wide, the rows flow into two columns.
 - Not in this card: the photo thumbnails for proof of purchase (the draft's `photos` option).

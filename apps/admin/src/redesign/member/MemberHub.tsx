@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useDocumentTitle } from "../frame/documentTitle";
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
 import { ButtonLink, IconButton } from "../ui/Button";
 import Button from "../ui/Button";
@@ -84,10 +85,11 @@ function Stat({ stat }: { stat: HeaderStat }) {
 /**
  * The board's card rows: a label column of the card's own width and the
  * value cell. A copy button sits at the end of the value cell, inside the dd
- * (#5707, axe definition-list). When any row in the card copies, a row with no
- * copy ends its value cell with a 28px spacer instead, so the values line up.
- * A one-line value cell centres its contents, so the value stays level with
- * its label beside the 28px button (#5797 review r1, M1).
+ * (#5707, axe definition-list). It is 28px from 768px and 44px below (#5707).
+ * When any row in the card copies, a row with no copy ends its value cell with
+ * a spacer of the same width instead, so the values line up. A one-line value
+ * cell centres its contents, so the value stays level with its label beside
+ * the button (#5797 review r1, M1).
  */
 function Rows({
   rows,
@@ -143,8 +145,9 @@ function Rows({
                 ) : null}
               </span>
               {/* #5707: the copy button lives in the dd, never loose in the
-                  dl. In a card that copies, a row with none keeps a 28px
-                  spacer so values stay aligned. */}
+                  dl. In a card that copies, a row with none keeps a spacer
+                  as wide as Copy (28px, 44px below 768px) so values stay
+                  aligned. */}
               {row.copy ? (
                 <CopyButton
                   value={row.copy.text}
@@ -152,7 +155,10 @@ function Rows({
                   size={28}
                 />
               ) : copyColumn ? (
-                <span aria-hidden="true" className="h-7 w-7 shrink-0" />
+                <span
+                  aria-hidden="true"
+                  className="h-7 w-7 shrink-0 max-md:w-11"
+                />
               ) : null}
             </dd>
           </div>
@@ -538,9 +544,13 @@ export default function MemberHub({
   /** More actions › Merge with another account; null leaves the menu shut. */
   mergeHref?: string | null;
 }) {
+  useDocumentTitle(model.heading);
   return (
     <div className="flex flex-col gap-5">
-      <BackLink href={links.origin.href} label={links.origin.label} />
+      <BackLink
+        href={links.origin.href}
+        label={`Back to ${links.origin.label}`}
+      />
       <section
         aria-label="Member"
         className="border-ggc-line rounded-ggc-2xl flex flex-col gap-[18px] border px-6 py-5"

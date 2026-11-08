@@ -655,13 +655,24 @@ test('perf-budgets.json is valid and every baseline matches the #3346 baseline t
 });
 
 // The budget rule (#3359 review r2 H2): each budget is the bytes measured on a
-// named main commit plus 5%, rounded up to the next 5 KB. After #4148 the
+// named commit (on main, or the head of the pull request that reset it) plus
+// 5%, rounded up to the next 5 KB. After #4148 the
 // customer web was measured again on its granular build, so the web budgets
 // sit on that build and not on the single-file #3346 numbers.
 test('perf-budgets.json: every budget is its measured bytes plus 5%, rounded up to the next 5 KB, on a named commit', () => {
   const config = JSON.parse(readFileSync(join(repoRoot, 'perf-budgets.json'), 'utf8'));
   for (const app of ['web', 'admin']) {
-    assert.match(config.measured?.[app]?.commit ?? '', /^[0-9a-f]{40}$/, `measured.${app}.commit names the main commit its numbers come from`);
+    assert.match(
+      config.measured?.[app]?.commit ?? '',
+      /^[0-9a-f]{40}$/,
+      `measured.${app}.commit names the commit its numbers come from: on main, or the head of the pull request that reset them`,
+    );
+    // A squash merge never puts a pull request's head on main, so numbers
+    // taken there say which pull request (#5748 review round 3, L5).
+    const note = config.measured[app].note ?? '';
+    if (/pull request/i.test(note)) {
+      assert.match(note, /\bPR #\d+/, `measured.${app}.note names the pull request whose head it measured`);
+    }
   }
   for (const budget of config.budgets) {
     assert.ok(Number.isInteger(budget.measuredBytes) && budget.measuredBytes > 0, `${budget.id}: measuredBytes`);

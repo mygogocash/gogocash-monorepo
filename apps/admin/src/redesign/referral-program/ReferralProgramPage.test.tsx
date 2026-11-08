@@ -83,7 +83,7 @@ import { renderWithAppQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   expectOnCardFace,
   stubViewport,
-} from "@/redesign/testing/stackedViewport";
+} from "@/redesign/testing/stackedCards";
 
 import ReferralProgramPage from "./ReferralProgramPage";
 import { periodBoundaryLine } from "./referralProgramModel";

@@ -9,7 +9,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Offers | TailAdmin - Next.js Dashboard Template",
+  title: "Fee structure | GoGoCash Admin",
 };
 
 export default async function FeePage(props: DefaultAppPageProps) {

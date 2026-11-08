@@ -47,7 +47,7 @@ name and PASS/FAIL counts.
 
 ## Lessons learned
 
-<!-- One line pointing at a new docs/agents/LESSONS.md entry, or `none`. -->
+<!-- One line pointing at a new docs/agents/lessons/<area>/ file, or `none`. -->
 
 - none
 

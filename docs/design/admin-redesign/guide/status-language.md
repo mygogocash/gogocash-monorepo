@@ -113,3 +113,11 @@ Added with #4350 for the v2 pages (campaigns, banners, pop-ups, quests, GoGoPass
 | Blocked | `danger-strong` on `danger-soft` | The member is blocked from writing in the in-app chat. | Not drawn as a pill on the Inbox boards. |
 
 People on a pill are labelled by role word, then their name ("Admin · krit.s", `personRoleLabel`), never by the raw API rank (D4).
+
+## Could not check (#5705)
+
+A state the page could not read is not a state of any record, so it has no registered word. It is the `unknown` tone in `statusTones.ts`, drawn with `StatusPill tone="unknown" label="…"`.
+
+| Pill | Colours (kit) | Meaning | Where |
+|---|---|---|---|
+| Could not check N of M | `warning` on `warning-soft` (the `unknown` tone) | N of the M sources the admin may read did not answer, or answered without the figure the page needs. It is the warning pair, so it never reads as the green all clear. | Platform dashboard, Needs you today heading (UX audit 7 Nov 2026, item 2). M counts only the sources the admin may read; a source the server refused (a 403) is left out of both numbers and shows the server's words instead. |

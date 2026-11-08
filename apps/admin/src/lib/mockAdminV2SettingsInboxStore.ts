@@ -18,6 +18,8 @@
  *   PUT    /admin/roles/:id                    key role-update
  *   DELETE /admin/roles/:id                    key role-delete
  *   GET    /admin/emails/catalog               key email-catalog
+ *   GET    /admin/emails/templates/:key/preview
+ *                                               key email-preview
  * Customer inbox (BE-08, #4273), under /admin/customer-inbox:
  *   GET    ?paged=1                            key inbox-list
  *   GET    /:threadId?paged=1                  key inbox-thread
@@ -65,7 +67,8 @@
  * legal list support and up with no permission path, so a viewer, an
  * accountant and a custom role are refused. The orders, products, shop name
  * and roles reads are viewer and up, so a custom role is refused them; the
- * message catalog is viewer and up, or a custom role with notification:view.
+ * message catalog and a message's preview are viewer and up, or a custom
+ * role with notification:view.
  *
  * Fixture-only differences from the API: `brand_id` on the name check is not
  * checked as an ObjectId (the mock shops are cs1 and cs2); a product save
@@ -73,7 +76,10 @@
  * unknown query keys are ignored (the API answers 400); an archived legal
  * document leaves the list (the API keeps it with `archivedAt`). A role is
  * deleted only when no admin holds it; the classic handler moved holders to
- * Viewer.
+ * Viewer. A message's preview (#5723) answers the API's shape, codes and
+ * words, but its HTML is a plain practice page built from the catalog's
+ * words, not the server's branded email, and its plain text ends with a
+ * practice sign-off; it ignores "empty".
  *
  * The inbox (#4273) wraps the classic inbox store (mockCustomerInbox.ts): its
  * chats, messages, read and send. The list and a chat without `paged=1`,
@@ -101,6 +107,11 @@ import {
   ADMIN_V2_COMMERCE_ORDERS_DEFAULT_LIMIT,
   ADMIN_V2_COMMERCE_ORDERS_MAX_LIMIT,
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
+  ADMIN_V2_EMAIL_PREVIEW_BAD_FORMAT_CODE,
+  ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE,
+  ADMIN_V2_EMAIL_PREVIEW_FORMATS,
+  ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE,
+  ADMIN_V2_EMAIL_WORD_LOCALES,
   ADMIN_V2_INBOX_BLOCK_FORBIDDEN_CODE,
   ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
   ADMIN_V2_INBOX_BLOCK_REASON_MAX_LENGTH,
@@ -147,7 +158,10 @@ import {
   type AdminV2EmailCatalogResponse,
   type AdminV2EmailCategory,
   type AdminV2EmailChannel,
+  type AdminV2EmailPreview,
+  type AdminV2EmailPreviewFormat,
   type AdminV2EmailSystemEmail,
+  type AdminV2EmailWordLocale,
   type AdminV2EmailWords,
   type AdminV2InboxAlertsResponse,
   type AdminV2InboxAttachment,
@@ -1732,6 +1746,112 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
   ),
 ];
 
+/* ---------- #5723 slice 2.2: a message's preview ---------- */
+
+/** The API's refusal words (`admin-email-preview.service.ts`); the parity test pins them. */
+const EMAIL_PREVIEW_NOT_FOUND_MESSAGE = "There is no email with that key.";
+const EMAIL_PREVIEW_BAD_LOCALE_MESSAGE = "Choose a language: en, th or vi.";
+const EMAIL_PREVIEW_BAD_FORMAT_MESSAGE = "Choose a format: html or text.";
+
+/** The practice sign-off under the mock's plain text, per language. */
+const PRACTICE_SIGN_OFF: Record<UserLocale, string> = {
+  en: "The GoGoCash team",
+  th: "ทีมงาน GoGoCash",
+  vi: "Đội ngũ GoGoCash",
+};
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+/**
+ * The query value the API reads: absent is the default, one known value is
+ * itself, anything else (an empty or unknown value, or the name twice) is
+ * null, which the API refuses with 400.
+ */
+function oneOf<T extends string>(
+  searchParams: URLSearchParams,
+  name: string,
+  known: readonly T[],
+  fallback: T,
+): T | null {
+  const values = searchParams.getAll(name);
+  if (values.length === 0) return fallback;
+  if (values.length > 1) return null;
+  return known.find((value) => value === values[0]) ?? null;
+}
+
+/** A plain practice page with the catalog's words: never the server's branded email. */
+function practiceEmailHtml(words: AdminV2EmailWords): string {
+  // Unstyled on purpose: the branded look is the server's to draw, and a
+  // practice page that copied it could be mistaken for the real email.
+  const lines = words.lines.map((line) => `<p>${escapeHtml(line)}</p>`);
+  return [
+    "<!DOCTYPE html>",
+    `<html lang="${words.locale}"><head><meta charset="utf-8">`,
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<title>${escapeHtml(words.subject)}</title></head><body>`,
+    "<p><strong>GoGoCash</strong></p>",
+    `<h1>${escapeHtml(words.subject)}</h1>`,
+    ...lines,
+    "<p><small>Practice data from the admin mock. The server renders the real email.</small></p>",
+    "</body></html>",
+  ].join("");
+}
+
+/** `GET /admin/emails/templates/:key/preview`, refused in the API's order: key, language, format. */
+function emailPreview(
+  key: string,
+  searchParams: URLSearchParams,
+  path: string,
+): MockApiResult {
+  const event = EMAIL_EVENTS.find((candidate) => candidate.key === key);
+  if (!event) {
+    return apiError(404, EMAIL_PREVIEW_NOT_FOUND_MESSAGE, path, {
+      code: ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE,
+    });
+  }
+  const locale = oneOf<AdminV2EmailWordLocale>(
+    searchParams,
+    "locale",
+    ADMIN_V2_EMAIL_WORD_LOCALES,
+    "en",
+  );
+  if (locale === null) {
+    return apiError(400, EMAIL_PREVIEW_BAD_LOCALE_MESSAGE, path, {
+      code: ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE,
+    });
+  }
+  const format = oneOf<AdminV2EmailPreviewFormat>(
+    searchParams,
+    "format",
+    ADMIN_V2_EMAIL_PREVIEW_FORMATS,
+    "html",
+  );
+  if (format === null) {
+    return apiError(400, EMAIL_PREVIEW_BAD_FORMAT_MESSAGE, path, {
+      code: ADMIN_V2_EMAIL_PREVIEW_BAD_FORMAT_CODE,
+    });
+  }
+  const words = event.words[locale];
+  const answer: AdminV2EmailPreview = {
+    key: event.key,
+    locale,
+    rendered_locale: words.locale,
+    format,
+    subject: words.subject,
+    body:
+      format === "html"
+        ? practiceEmailHtml(words)
+        : [...words.lines, PRACTICE_SIGN_OFF[words.locale]].join("\n\n"),
+  };
+  return ok(answer);
+}
+
 /* ---------- Customer inbox (BE-08, #4273) ---------- */
 
 // The NEW routes' 404 words, as the contract exports them for #4273.
@@ -2378,6 +2498,14 @@ function routeKey(
   if (area === "emails" && second === "catalog" && path.length === 3) {
     return method === "GET" ? "email-catalog" : null;
   }
+  if (
+    area === "emails" &&
+    second === "templates" &&
+    path.length === 5 &&
+    path[4] === "preview"
+  ) {
+    return method === "GET" ? "email-preview" : null;
+  }
   if (area === "customer-inbox") {
     return inboxRouteKey(method, path, searchParams);
   }
@@ -2406,6 +2534,7 @@ function allowed(key: string, role: string): boolean {
     case "roles":
       return meetsApiRoleFloor(role, "viewer");
     case "email-catalog":
+    case "email-preview":
       return meetsApiRoleFloor(role, "viewer", () =>
         roleCan(role, "notification:view"),
       );
@@ -2499,6 +2628,8 @@ export function tryMockAdminV2SettingsInboxStoreRequest(
       };
       return ok(answer);
     }
+    case "email-preview":
+      return emailPreview(decodeId(input.path[3] ?? ""), searchParams, path);
     case "inbox-list":
       return inboxList(searchParams, empty, path);
     case "inbox-thread":

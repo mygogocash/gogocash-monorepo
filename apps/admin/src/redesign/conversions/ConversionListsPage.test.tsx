@@ -117,7 +117,7 @@ vi.mock("./conversionListModel", async (importOriginal) => {
 });
 
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import ConversionListsPage from "./ConversionListsPage";
 
 const MEMBER_A = "66f1c2a9e4b07d3a1c5e8f20";

@@ -36,7 +36,13 @@ afterEach(() => {
 function tilePath(ui: ReactElement, title: string) {
   render(ui);
   const heading = screen.getByRole("heading", { level: 1, name: title });
-  const tile = heading.parentElement?.querySelector('span[aria-hidden="true"]');
+  // The tile opens the head's row: the title's own row on a sub-page, the
+  // row around the title box on the request list (#5707).
+  let row = heading.parentElement;
+  while (row && !row.firstElementChild?.matches('span[aria-hidden="true"]')) {
+    row = row.parentElement;
+  }
+  const tile = row?.firstElementChild;
   expect(tile, `${title} tile`).toBeTruthy();
   const paths = tile?.querySelectorAll("svg path") ?? [];
   expect(paths).toHaveLength(1);
