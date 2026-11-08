@@ -127,7 +127,7 @@ export default function UsersTable() {
   // position across renders.
   const scrollRegion = (children: React.ReactNode) =>
     framed ? (
-      <UsersScrollRegion label="GoGoCash Users" className={c.scroll}>
+      <UsersScrollRegion label="GoGoCash users" className={c.scroll}>
         {children}
       </UsersScrollRegion>
     ) : (
@@ -343,9 +343,9 @@ export default function UsersTable() {
       <div className="flex flex-col gap-3 px-4 py-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
         <div className="shrink-0">
           {framed ? (
-            <h2 className={c.title}>GoGoCash Users</h2>
+            <h2 className={c.title}>GoGoCash users</h2>
           ) : (
-            <h3 className={c.title}>GoGoCash Users</h3>
+            <h3 className={c.title}>GoGoCash users</h3>
           )}
           <p className={c.sub}>Total: {pagination.total} users</p>
         </div>

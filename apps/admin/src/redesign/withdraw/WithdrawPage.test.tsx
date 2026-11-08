@@ -128,7 +128,8 @@ describe("WithdrawPage: overview", () => {
     h.getWithdraws.mockReturnValue(new Promise(() => {}));
     h.getWithdrawSummary.mockReturnValue(new Promise(() => {}));
     renderPage();
-    expect(screen.getByRole("heading", { name: "Withdrawal requests" }));
+    expect(screen.getByRole("heading", { name: "Withdraw requests" }));
+    expect(document.title).toBe("Withdraw requests | GoGoCash Admin");
     expect(screen.getByRole("status").textContent).toBe("Loading requests…");
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
   });
@@ -361,7 +362,7 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     renderPage();
     const title = screen.getByRole("heading", {
       level: 1,
-      name: "Withdrawal requests",
+      name: "Withdraw requests",
     });
     // The title and its chip share a box beside the tile (#5707: below
     // 768px a long title wraps there instead of under the tile).
@@ -569,9 +570,11 @@ describe("WithdrawPage: sub-pages", () => {
     expect(screen.getByText("To transfer:")).toBeTruthy();
     expect(screen.getByText("≈ 7,095.00 THB").tagName).toBe("STRONG");
     expect(
-      screen.getByRole("link", { name: "All withdrawal requests" }),
+      screen.getByRole("link", { name: "Back to Withdraw requests" }),
     ).toHaveAttribute("href", "/withdraw");
     expect(screen.queryByLabelText("Status")).toBeNull();
+    // #5705 review round 1, L1: the tab says which money page this is.
+    expect(document.title).toBe("Pending · Withdraw requests | GoGoCash Admin");
   });
 
   it("Transferred › Crypto excludes the unsettled states and filters crypto", async () => {
@@ -597,6 +600,9 @@ describe("WithdrawPage: sub-pages", () => {
       expect.arrayContaining(["h-11", "w-11", "bg-ggc-accent-soft"]),
     );
     expect(screen.queryByLabelText("Payout method")).toBeNull();
+    expect(document.title).toBe(
+      "Transferred · Withdraw requests | GoGoCash Admin",
+    );
   });
 });
 
@@ -826,7 +832,7 @@ describe("WithdrawPage: the view lives in the address (#5707 S13)", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "Withdrawal requests",
+        name: "Withdraw requests",
       }),
     ).toBeTruthy();
   });

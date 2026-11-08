@@ -79,6 +79,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { FRAME_ICON_PATHS } from "../../frame/frameIcons";
+import { PageCrumbsProvider } from "../../frame/pageCrumbs";
 import BrandPage from "./BrandPage";
 
 const program = (over: Partial<BrandProgramme>): BrandProgramme => ({
@@ -300,6 +301,25 @@ describe("redesign brand page", () => {
     expect(
       within(alert).getByRole("link", { name: "Back to brands" }),
     ).toHaveAttribute("href", "/brands");
+  });
+
+  it("adds the brand's name to the breadcrumb and the tab title (#5705 P2-13, P1-8)", async () => {
+    const crumbs = vi.fn();
+    const client = makeTestQueryClient();
+    render(
+      createElement(
+        PageCrumbsProvider,
+        { value: crumbs },
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(BrandPage, { brandId: "brand-1", country: "TH" }),
+        ),
+      ),
+    );
+    await screen.findByRole("heading", { name: "Shopee TH", level: 1 });
+    expect(crumbs).toHaveBeenLastCalledWith(["Shopee TH"]);
+    expect(document.title).toBe("Shopee TH | GoGoCash Admin");
   });
 
   it("heads the page with the brand, its tabs and frames", async () => {

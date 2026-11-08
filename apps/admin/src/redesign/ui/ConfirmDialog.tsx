@@ -5,6 +5,7 @@ import { useId, useState, type ChangeEvent } from "react";
 import Button from "./Button";
 import Dialog from "./Dialog";
 import FormField from "./FormField";
+import { KitPresence } from "./MotionRoot";
 
 export type ConfirmDialogProps = {
   /** Open draws the dialog over a dimmed page; closed draws nothing. */
@@ -46,12 +47,28 @@ const CHECKBOX =
  * open (the reason, else the tick, else Cancel), Tab stays inside, Escape
  * cancels before the page sees it, a focus move behind the dialog comes back
  * (#5309), and focus goes back to the opener on close.
+ *
+ * Motion (#5709 M2): inside the frame's loaded MotionRoot it leaves with the
+ * Dialog's exit (KitPresence). Focus is back on the opener at once, and the
+ * leaving dialog is inert and hidden from assistive tech while it fades.
  */
 export default function ConfirmDialog(props: ConfirmDialogProps) {
-  if (!props.open) return null;
+  // Each opening is numbered during render, so one made while the last still
+  // fades is a new dialog, never the leaving one again.
+  const [seen, setSeen] = useState({ open: props.open, opening: 0 });
+  if (seen.open !== props.open) {
+    setSeen({
+      open: props.open,
+      opening: props.open ? seen.opening + 1 : seen.opening,
+    });
+  }
   // Mounted only while open, so every opening starts with an empty reason and
   // an unticked box.
-  return <OpenConfirmDialog {...props} />;
+  return (
+    <KitPresence>
+      {props.open ? <OpenConfirmDialog key={seen.opening} {...props} /> : null}
+    </KitPresence>
+  );
 }
 
 function OpenConfirmDialog({

@@ -1,12 +1,20 @@
 "use client";
 
 import {
+  keepPreviousData,
   useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from "react";
 
 import {
   decideHeldConversion,
@@ -20,6 +28,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import Button from "../ui/Button";
 import { DetailPanelSection } from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
+import { useKitPartOpen } from "../ui/MotionRoot";
 import StateBlock from "../ui/StateBlock";
 import TickConfirm from "../ui/TickConfirm";
 import {
@@ -61,17 +70,49 @@ function previewKey(id: string) {
  * panel's facts (#5185, `include_review`). The panel's facts and the cards
  * read this one answer, so the click proof the tick confirms is the proof the
  * decision acts on (#5218). Kept only while the panel shows the row.
+ *
+ * A closed panel stays on the page while it slides out (#5709 M2). From its
+ * close it lets go of the row's preview (review round 3 of PR #5748, M1): it
+ * never reads it again and keeps drawing what it showed, and the preview,
+ * with the member's facts, leaves memory at once. So a panel opened on the row
+ * again within the exit reads its own preview, and a "read it again" after a
+ * late answer reads it for that panel only, never for the one closing.
  */
 export function useHeldPreview(id: string) {
-  return useQuery({
+  const queryClient = useQueryClient();
+  const open = useKitPartOpen();
+  const query = useQuery({
     queryKey: previewKey(id),
     queryFn: () => previewHeldConversion(id, { includeReview: true }),
+    enabled: open,
+    placeholderData: open ? undefined : keepPreviousData,
     retry: false,
     staleTime: Infinity,
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+  // Dropped once no open panel reads it: at the close, before the slide out
+  // ends, and when the panel goes, before the cache's own sweep. An open
+  // panel on the row keeps it (`inactive` only).
+  useEffect(() => {
+    if (open) return;
+    queryClient.removeQueries({
+      queryKey: previewKey(id),
+      exact: true,
+      type: "inactive",
+    });
+  }, [open, id, queryClient]);
+  useEffect(
+    () => () =>
+      queryClient.removeQueries({
+        queryKey: previewKey(id),
+        exact: true,
+        type: "inactive",
+      }),
+    [id, queryClient],
+  );
+  return query;
 }
 
 type Props = {
@@ -142,16 +183,23 @@ export default function HeldDecision({
   /** The decide sent with no answer yet; the next press sends it again. */
   const [unanswered, setUnanswered] = useState<DecideBody | null>(null);
   const problemRef = useRef<HTMLParagraphElement>(null);
-  /** False once this panel closed: its outcome then shows on the page. */
-  const mounted = useRef(false);
+  const partOpen = useKitPartOpen();
+  /**
+   * False once this panel closed: its outcome then shows on the page. Closed
+   * from the moment it is closed, not when it leaves the page: a closed panel
+   * slides out for a while still mounted (#5709 M2), and an answer that lands
+   * then must not count as said in it (review round 3 of PR #5748, M1). Set in
+   * the commit, so no answer reads an old value.
+   */
+  const open = useRef(false);
   const running = useIsMutating({ mutationKey: DECIDE_KEY }) > 0;
 
-  useEffect(() => {
-    mounted.current = true;
+  useLayoutEffect(() => {
+    open.current = partOpen;
     return () => {
-      mounted.current = false;
+      open.current = false;
     };
-  }, []);
+  }, [partOpen]);
 
   const preview = useHeldPreview(id);
   const previewAgain = () => {
@@ -193,11 +241,11 @@ export default function HeldDecision({
   function noAnswer(body: DecideBody) {
     setUnanswered(body);
     setProblem(DECISION_UNKNOWN);
-    onUnknown(DECISION_UNKNOWN_CLOSED, mounted.current, {
+    onUnknown(DECISION_UNKNOWN_CLOSED, open.current, {
       decision: body.decision,
       note: body.reason,
     });
-    if (!mounted.current) previewAgain();
+    if (!open.current) previewAgain();
     setRound((count) => count + 1);
   }
 
@@ -219,7 +267,7 @@ export default function HeldDecision({
       }
       const words = `Not done: ${decisionRefusalWords(result.reason)}.`;
       setProblem(words);
-      onProblem(words, mounted.current);
+      onProblem(words, open.current);
       setRound((count) => count + 1);
       previewAgain();
     },
@@ -234,7 +282,7 @@ export default function HeldDecision({
         "The decision was not saved. Nothing was written.",
       );
       setProblem(words);
-      onProblem(words, mounted.current);
+      onProblem(words, open.current);
       previewAgain();
       setRound((count) => count + 1);
     },

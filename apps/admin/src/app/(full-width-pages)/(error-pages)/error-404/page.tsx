@@ -11,9 +11,8 @@ import Link from "next/link";
 import React from "react";
 
 export const metadata: Metadata = {
-  title: "Next.js Error 404 | TailAdmin - Next.js Dashboard Template",
-  description:
-    "This is Next.js Error 404 page for TailAdmin - Next.js Tailwind CSS Admin Dashboard Template",
+  title: "Page not found | GoGoCash Admin",
+  description: "The address may be wrong, or the page may have moved.",
 };
 
 export default async function Error404(props: DefaultAppPageProps) {
@@ -58,7 +57,7 @@ export default async function Error404(props: DefaultAppPageProps) {
       </div>
       {/* <!-- Footer --> */}
       <p className="absolute bottom-6 left-1/2 -translate-x-1/2 text-center text-sm text-gray-500 dark:text-gray-400">
-        &copy; {new Date().getFullYear()} - TailAdmin
+        &copy; {new Date().getFullYear()} GoGoCash
       </p>
     </main>
   );

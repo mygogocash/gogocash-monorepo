@@ -29,7 +29,7 @@ describe("/users page chrome", () => {
     render(await UsersPage(props));
 
     expect(
-      screen.getByRole("heading", { level: 2, name: "GoGoCash Users" }),
+      screen.getByRole("heading", { level: 2, name: "GoGoCash users" }),
     ).toBeTruthy();
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
     expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toBeTruthy();
@@ -45,7 +45,7 @@ describe("/users page chrome", () => {
 
     expect(
       screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent),
-    ).toEqual(["GoGoCash Users"]);
+    ).toEqual(["GoGoCash users"]);
     expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
     expect(screen.queryByRole("tablist")).toBeNull();
