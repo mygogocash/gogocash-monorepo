@@ -3464,8 +3464,9 @@ export class UserService {
       // hold the rendered notice text), whatever their status. `quarantined`
       // rows are never pruned by the consumer, and `completed` ones wait out
       // its 7-day retention; an erased member needs none of them. Same retry
-      // rule as the ledger. NotificationService.dispatch also stops before
-      // every channel for an erased member.
+      // rule as the ledger, and like it a second, best-effort pass follows
+      // the anonymizing write. NotificationService.dispatch also stops
+      // before every channel for an erased member.
       const pushChannelSteps: ReadonlyArray<{
         what: string;
         purge: () => Promise<{ deletedCount?: number } | undefined>;
@@ -3671,6 +3672,28 @@ export class UserService {
           `Second notification ledger purge failed for anonymized userRef=${memberLogRef(userIdHex)}`,
           error instanceof Error ? error.stack : String(error),
         );
+      }
+
+      // #5862 review round 2, R2-L2: a device registration, a preference
+      // save or a push retry from a notice that read this account before the
+      // anonymizing write can land after the purge above. The account is now
+      // disabled, so later registrations and saves are refused: delete once
+      // more. Best effort, as the second ledger purge: each step is tried,
+      // and a failure is only logged.
+      for (const step of pushChannelSteps) {
+        try {
+          const late = await step.purge();
+          if ((late?.deletedCount ?? 0) > 0) {
+            this.deletionLogger.log(
+              `Purged ${late?.deletedCount} late ${step.what} row(s) for anonymized userRef=${memberLogRef(userIdHex)}`,
+            );
+          }
+        } catch (error) {
+          this.deletionLogger.error(
+            `The second ${step.what} purge failed for anonymized userRef=${memberLogRef(userIdHex)}`,
+            error instanceof Error ? error.stack : String(error),
+          );
+        }
       }
 
       // #4273 review round 1, M1: an admin note written while this account

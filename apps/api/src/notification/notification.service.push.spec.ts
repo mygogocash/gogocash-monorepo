@@ -2,6 +2,8 @@ import { Logger } from '@nestjs/common';
 import { resolveNotificationActivityPath } from '@gogocash/contracts';
 import { Types } from 'mongoose';
 
+import { projectFields } from 'src/test-support/project-fields';
+
 import {
   NOTIFICATION_EVENT_CATALOG,
   NOTIFICATION_EVENT_KEYS,
@@ -52,15 +54,14 @@ function buildHarness(
     omitDispatcher?: boolean;
   } = {},
 ) {
+  const user = args.user === undefined ? { market: 'TH' } : args.user;
+  // Answers with only the fields the projection asks for, as Mongo does, so
+  // a field dropped from it reaches push as `undefined` (#5862 R2-M1).
   const userModel = {
     findById: jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        lean: jest
-          .fn()
-          .mockResolvedValue(
-            args.user === undefined ? { market: 'TH' } : args.user,
-          ),
-      }),
+      select: jest.fn((fields: unknown) => ({
+        lean: jest.fn().mockResolvedValue(projectFields(user, fields)),
+      })),
     }),
   };
   const deliveryModel = {

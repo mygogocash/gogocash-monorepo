@@ -67,7 +67,8 @@ const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
  * read once per dispatch by `_id`. `anonymized_at` stops every channel for an
  * erased account; the rest are the email channel's address, verification,
  * language and undeliverable mark, push's rollout market and LINE's id. A
- * field a channel starts to read must be added here.
+ * field a channel starts to read must be added here: `DispatchMember` is
+ * built from these keys, so reading any other field does not compile.
  */
 const DISPATCH_MEMBER_FIELDS = {
   anonymized_at: 1,
@@ -81,17 +82,8 @@ const DISPATCH_MEMBER_FIELDS = {
   id_line: 1,
 } as const;
 
-type DispatchMember = {
-  anonymized_at?: Date | null;
-  email?: string;
-  email_verified?: boolean;
-  locale?: string;
-  email_undeliverable_at?: Date;
-  email_undeliverable_reason?: string;
-  email_undeliverable_fingerprint?: string;
-  market?: string;
-  id_line?: string;
-};
+/** The member as the projection returns it: only those fields, each optional. */
+type DispatchMember = Partial<Pick<User, keyof typeof DISPATCH_MEMBER_FIELDS>>;
 
 /**
  * The member as dispatch read it: `read: false` when it did not (no read was
@@ -190,7 +182,7 @@ export class NotificationService {
     // FIRST, and before every consent gate: the member's own record of the
     // occurrence must exist even when we are not allowed to contact them about
     // it. Like push, it cannot change the email result and cannot throw.
-    await this.runActivityChannel(input);
+    await this.runActivityChannel(input, memberRead);
     const email = await this.runEmailChannel(input, memberRead);
     // Push runs AFTER email and cannot change its result. The two channels have
     // separate ledger claims, separate opt-ins, and separate failure handling,
@@ -275,9 +267,10 @@ export class NotificationService {
 
   private async runActivityChannel(
     input: NotificationDispatchInput,
+    memberRead: DispatchMemberRead,
   ): Promise<void> {
     try {
-      await this.dispatchActivity(input);
+      await this.dispatchActivity(input, memberRead);
     } catch (err) {
       // Same contract as push: a ledger write must never roll back the money
       // transition that caused it. A missing Activity row is a missing list
@@ -305,6 +298,7 @@ export class NotificationService {
    */
   private async dispatchActivity(
     input: NotificationDispatchInput,
+    memberRead: DispatchMemberRead,
   ): Promise<void> {
     const definition = NOTIFICATION_EVENT_CATALOG[input.event];
     if (!definition) return;
@@ -314,6 +308,16 @@ export class NotificationService {
 
     const userId = String(input.userId ?? '').trim();
     if (!EXACT_OBJECT_ID_HEX.test(userId)) return;
+
+    // #5862 review round 2, R2-L3: the first read failed, so read again
+    // before writing. An erased account gets no row, which nothing would
+    // purge later.
+    if (
+      !memberRead.read &&
+      (await this.erasedOnSecondRead(input, new Types.ObjectId(userId)))
+    ) {
+      return;
+    }
 
     try {
       await this.deliveryModel.create({
@@ -332,6 +336,33 @@ export class NotificationService {
       // A retried occurrence loses the insert. The member already has the row.
       if (isDuplicateKeyError(err)) return;
       throw err;
+    }
+  }
+
+  /**
+   * The in-app channel's own read of the member, made only when the first
+   * read failed. True only when the read finds the account erased. Never
+   * throws: a second failure answers false and the row is written, so a read
+   * error never drops a live member's record.
+   */
+  private async erasedOnSecondRead(
+    input: NotificationDispatchInput,
+    userObjectId: Types.ObjectId,
+  ): Promise<boolean> {
+    try {
+      const member = await this.findDispatchMember(userObjectId);
+      if (!member?.anonymized_at) return false;
+      this.logger.log(
+        `In-app row for ${input.event} not written: the account is erased (userRef=${memberLogRef(input.userId)})`,
+      );
+      return true;
+    } catch (err) {
+      this.logger.error(
+        `Member read failed again for event ${input.event}; the in-app row is written: ${
+          err instanceof Error ? err.name : 'unknown error'
+        }`,
+      );
+      return false;
     }
   }
 

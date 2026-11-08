@@ -163,18 +163,18 @@ function wholeMemberIds(text: string): string[] {
 }
 
 /**
- * Whether `offset` sits in a comment: after a `//` on its line that is not
- * inside a quote, or inside an unclosed block comment. A commented-out call
- * logs nothing (`// console.log('payload', data.id);` in auth.service.ts).
+ * What `pos` sits in, read along its own line from the line start: `quote`
+ * inside a quoted string, `comment` after a `//` or inside a `/*` that opened
+ * on the line and is still open, else `code`. Quotes are read per line, so a
+ * quote on an earlier line never shifts a later one.
  */
-function inComment(source: string, offset: number): boolean {
-  const blockOpen = source.lastIndexOf('/*', offset);
-  if (blockOpen !== -1 && source.lastIndexOf('*/', offset) < blockOpen) {
-    return true;
-  }
-  const lineStart = source.lastIndexOf('\n', offset - 1) + 1;
+function lineContextAt(
+  source: string,
+  pos: number,
+): 'code' | 'quote' | 'comment' {
+  const lineStart = source.lastIndexOf('\n', pos - 1) + 1;
   let quote: string | null = null;
-  for (let i = lineStart; i < offset; i += 1) {
+  for (let i = lineStart; i < pos; i += 1) {
     const c = source[i];
     if (quote) {
       if (c === '\\') i += 1;
@@ -182,8 +182,33 @@ function inComment(source: string, offset: number): boolean {
     } else if (c === "'" || c === '"' || c === '`') {
       quote = c;
     } else if (c === '/' && source[i + 1] === '/') {
-      return true;
+      return 'comment';
+    } else if (c === '/' && source[i + 1] === '*') {
+      const close = source.indexOf('*/', i + 2);
+      if (close === -1 || close + 2 > pos) return 'comment';
+      i = close + 1;
     }
+  }
+  return quote ? 'quote' : 'code';
+}
+
+/**
+ * Whether `offset` sits in a comment: after a `//` on its line that is not
+ * inside a quote, or inside an unclosed block comment. A commented-out call
+ * logs nothing (`// console.log('payload', data.id);` in auth.service.ts).
+ * A `/*` inside a quote or after `//` opens nothing (a `'src/**'` glob), the
+ * same way a `//` inside a quote does not (#5862 review round 2, R2-L4).
+ */
+function inComment(source: string, offset: number): boolean {
+  if (lineContextAt(source, offset) === 'comment') return true;
+  for (
+    let open = source.lastIndexOf('/*', offset - 1);
+    open !== -1;
+    open = open > 0 ? source.lastIndexOf('/*', open - 1) : -1
+  ) {
+    if (lineContextAt(source, open) !== 'code') continue;
+    const close = source.indexOf('*/', open + 2);
+    return close === -1 || close + 2 > offset;
   }
   return false;
 }
@@ -257,6 +282,15 @@ describe('member ids in log lines (P-L3, #5862)', () => {
     ['/* this.logger.warn(`${user.id}`); */', 0],
     ["const url = 'https://x'; this.logger.warn(`${user.id}`);", 1],
     ['foo(); // this.logger.warn(`${user.id}`);', 0],
+    // Review round 2 (R2-L4): a `/*` inside a quote or after `//` opens no
+    // block comment, so the log calls after it are still read.
+    ["const glob = 'src/**'; this.logger.warn(`${user.id}`);", 1],
+    ['const glob = "src/**";\nthis.logger.warn(`${user.id}`);', 1],
+    ['// every file under src/**\nthis.logger.warn(`${user.id}`);', 1],
+    ["/* it's src/** */ this.logger.warn(`${user.id}`);", 1],
+    ["/* it's\n this.logger.warn(`${user.id}`); */", 0],
+    ["/* don't */ const g = 'src/**'; this.logger.warn(`${user.id}`);", 1],
+    ['/** doc */\nthis.logger.warn(`${user.id}`);', 1],
     ['this.logger.warn(`ok for userRef=${memberLogRef(userExist._id)}`);', 0],
     ['this.logger.warn({ member: memberLogRef(result.member_id) });', 0],
     ['this.logger.warn({ conversion: String(conversion._id) });', 0],

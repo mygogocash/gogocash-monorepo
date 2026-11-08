@@ -4,6 +4,8 @@ import path from 'node:path';
 
 import { Types } from 'mongoose';
 
+import { projectFields } from 'src/test-support/project-fields';
+
 import { renderNotificationCopy } from './notification-copy.catalog';
 import {
   NOTIFICATION_EVENT_CATALOG,
@@ -40,11 +42,13 @@ function buildHarness(
 ) {
   const user =
     args.user === undefined ? { id_line: LINE_ID, locale: 'th' } : args.user;
+  // Answers with only the fields the projection asks for, as Mongo does, so
+  // a field dropped from it reaches LINE as `undefined` (#5862 R2-M1).
   const userModel = {
     findById: jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        lean: jest.fn().mockResolvedValue(user),
-      }),
+      select: jest.fn((fields: unknown) => ({
+        lean: jest.fn().mockResolvedValue(projectFields(user, fields)),
+      })),
     }),
   };
   const preferenceModel = {

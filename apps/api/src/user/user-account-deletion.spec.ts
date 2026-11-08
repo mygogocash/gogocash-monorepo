@@ -1487,7 +1487,6 @@ describe('UserService account deletion', () => {
         deleteManyPreferences,
         deleteManyOutbox,
       ]) {
-        expect(deleteMany).toHaveBeenCalledTimes(1);
         // Stored as ObjectIds; a hex string would match nothing.
         const [filter] = deleteMany.mock.calls[0] as [Row];
         expect(filter._id ?? filter.user_id).toBeInstanceOf(Types.ObjectId);
@@ -1495,6 +1494,8 @@ describe('UserService account deletion', () => {
           updateOne.mock.invocationCallOrder[0],
         );
       }
+      // The claim once; the channel rows once more after the write (R2-L2).
+      expect(deleteManyClaims).toHaveBeenCalledTimes(1);
       expect(first).toBe(1);
 
       // The same account again, as when a later night picks it back up.
@@ -1530,6 +1531,95 @@ describe('UserService account deletion', () => {
           );
           expect(updateOne).not.toHaveBeenCalled();
           expect(purged).toBe(0);
+        } finally {
+          errors.mockRestore();
+        }
+      },
+    );
+
+    /**
+     * #5862 review round 2, R2-L2: a device registration, a preference save
+     * or a push retry from a dispatch that read the member before the
+     * anonymizing write can land between the purge above and that write. The
+     * account is disabled once written, so one more pass after the write
+     * catches the row. Best effort, as the second ledger purge.
+     */
+    it('given a device, a preference and a push retry land during the erasure > then each is purged again after the anonymizing write', async () => {
+      const dueUser = dueAccount('late-channels');
+      const other = new Types.ObjectId();
+      const otherDevice = { user_id: other, token: 'ExponentPushToken[other]' };
+      const otherRetry = { user_id: other, status: 'retryable' };
+      devices = [otherDevice];
+      outbox = [otherRetry];
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      updateOne.mockImplementationOnce(async () => {
+        // After the first purge, while the anonymizing write runs.
+        devices.push({
+          user_id: sameId(dueUser._id),
+          token: 'ExponentPushToken[late]',
+        });
+        preferences.push({ user_id: sameId(dueUser._id), push_enabled: true });
+        outbox.push({
+          user_id: sameId(dueUser._id),
+          status: 'retryable',
+          payload: { title: 'Withdrawal paid', body: '120.00 THB' },
+        });
+        return { modifiedCount: 1 };
+      });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(devices).toEqual([otherDevice]);
+      expect(preferences).toEqual([]);
+      expect(outbox).toEqual([otherRetry]);
+      for (const deleteMany of [
+        deleteManyDevices,
+        deleteManyPreferences,
+        deleteManyOutbox,
+      ]) {
+        expect(deleteMany).toHaveBeenCalledTimes(2);
+        const [filter] = deleteMany.mock.calls[1] as [Row];
+        expect(filter).toEqual({ user_id: dueUser._id });
+        expect(filter.user_id).toBeInstanceOf(Types.ObjectId);
+        expect(deleteMany.mock.invocationCallOrder[1]).toBeGreaterThan(
+          updateOne.mock.invocationCallOrder[0],
+        );
+      }
+      expect(purged).toBe(1);
+    });
+
+    it.each([
+      ['push device', () => deleteManyDevices],
+      ['notification preference', () => deleteManyPreferences],
+      ['push retry', () => deleteManyOutbox],
+    ] as const)(
+      'given the second %s delete fails > then the account still counts as erased, and the other second deletes still run',
+      async (_label, failing) => {
+        find.mockReturnValue({
+          exec: jest.fn().mockResolvedValue([dueAccount('late-fail')]),
+        });
+        failing()
+          .mockResolvedValueOnce({ deletedCount: 0 })
+          .mockRejectedValueOnce(new Error('mongo blip'));
+        const errors = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+
+        try {
+          const purged = await service.purgeDueAccountDeletions(
+            new Date('2026-08-11T00:00:00Z'),
+          );
+          expect(updateOne).toHaveBeenCalled();
+          expect(purged).toBe(1);
+          for (const deleteMany of [
+            deleteManyDevices,
+            deleteManyPreferences,
+            deleteManyOutbox,
+          ]) {
+            expect(deleteMany).toHaveBeenCalledTimes(2);
+          }
         } finally {
           errors.mockRestore();
         }
@@ -1607,6 +1697,10 @@ describe('UserService account deletion', () => {
       ['the push device delete', () => deleteManyDevices, 'first'],
       ['the preference delete', () => deleteManyPreferences, 'first'],
       ['the push retry delete', () => deleteManyOutbox, 'first'],
+      // R2-L2: the deletes repeated after the anonymizing write.
+      ['the late push device delete', () => deleteManyDevices, 'second'],
+      ['the late preference delete', () => deleteManyPreferences, 'second'],
+      ['the late push retry delete', () => deleteManyOutbox, 'second'],
     ] as const)(
       'given %s fails > then its error line names the member by the last 6 characters, never the whole id (R1-L4)',
       async (_label, deleteMany, which) => {
