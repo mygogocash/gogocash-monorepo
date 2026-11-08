@@ -688,11 +688,6 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Round 3 fixed the fix path, but two agreed growths each changed the ceiling from N to N+1, git merged the identical edit once, and main ended over its ceiling; a ceiling lowered in the same change also counted as agreement, and a raise committed before the rewrite was refused for good.
 - Source: #3357 (PR #5662 review round 4: M2, L2)
 
-### 2026-11-08 — A stamp test must use a wrong stamp, and the CI half of a ratchet needs its own test
-- Lesson: When a ratchet agrees to growth only with a stamp, test a well-formed stamp for a different baseline (the one an earlier refusal printed, then one more finding) and expect a refusal with the file unchanged; a test that only replays each change's own printed stamp passes when any stamp agrees. Also run the check mode that CI calls against a fixture baseline with the ceiling one below and equal to its total, since the rewrite tests never reach it.
-- Why: On the design-set ratchet, `raisedFor === stamp` changed to `raisedFor !== null` and a disabled check-mode ceiling both left every test green, so two growths could write the same stamp, merge with no conflict and leave main over its ceiling.
-- Source: #5735 (PR #5751 review round 1: M-1, M-2)
-
 ### 2026-11-07 — A source scan treats every token definition as a token, not only the ones in `@theme`
 - Lesson: When a literal scan skips token definitions, list every place tokens are defined (in the admin, `@theme` and the `.dark` rule that `ggcTokens.css.test.ts` pins to tokens.json) and skip custom properties set there, with a test both ways (`--color-x: #123` in `.dark` does not count, `.dark .foo { color: #123 }` does).
 - Why: The `.dark` block counted as 44 findings "to migrate" that never could be, and #5729's new dark scrim token turned the ratchet PR's CI gate red on the merge ref.

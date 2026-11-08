@@ -403,7 +403,9 @@ describe("check-design-set --update-baseline growth refusal", () => {
   });
 
   it("given --root without --baseline > then it exits 2", () => {
-    const run = runGate("--update-baseline", "--root", adminRoot);
+    // No --update-baseline here: the guard fires without it, so a regressed
+    // guard can never rewrite the real baseline from this test.
+    const run = runGate("--root", adminRoot);
     expect(run.status).toBe(2);
     expect(run.stderr).toMatch(/--root needs --baseline/);
   });
