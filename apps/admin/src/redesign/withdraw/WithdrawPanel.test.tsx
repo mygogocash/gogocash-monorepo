@@ -25,7 +25,10 @@ vi.mock("@/hooks/useObjectUrl", () => ({
   useObjectUrl: (file: File | null) => (file ? "blob:slip" : null),
 }));
 
+import { EMPTY_VALUE } from "../format";
+
 import WithdrawPanel from "./WithdrawPanel";
+import { PayToList } from "./WithdrawPanelParts";
 import {
   approvedBank,
   awaitingBank,
@@ -170,6 +173,39 @@ describe("WithdrawPanel: the frame as the panel board draws it (Panel.dc.html, 2
     expect(
       classesOf(within(list).getByText("Bank name").parentElement),
     ).toContain("grid-cols-[140px_minmax(0,1fr)_auto]");
+  });
+
+  it("Pay to: a row with no value to copy keeps a spacer as wide as the copy button, 28px from 768px and 44px below, so the values line up (#5789 review r1, L1)", () => {
+    render(
+      <PayToList
+        lines={[
+          {
+            label: "Bank name",
+            value: "Kasikorn Bank",
+            copyLabel: "Copy bank name",
+          },
+          {
+            label: "Account name (EN)",
+            value: EMPTY_VALUE,
+            copyLabel: "Copy account name (EN)",
+          },
+        ]}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Copy account name (EN)" }),
+    ).toBeNull();
+    const copy = screen.getByRole("button", { name: "Copy bank name" });
+    expect(classesOf(copy)).toEqual(
+      expect.arrayContaining(["h-7", "w-7", "max-md:min-w-11"]),
+    );
+    const empty = screen.getByText("Account name (EN)")
+      .parentElement as HTMLElement;
+    const spacer = empty.lastElementChild;
+    expect(spacer?.getAttribute("aria-hidden")).toBe("true");
+    expect(classesOf(spacer)).toEqual(
+      expect.arrayContaining(["w-7", "max-md:w-11"]),
+    );
   });
 
   it("the footer: Close beside the decision's own button", () => {

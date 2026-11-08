@@ -6,7 +6,14 @@
  */
 import type { ComponentProps } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -41,6 +48,8 @@ vi.mock("next/link", () => ({
 import PartnerAppsPage from "./PartnerAppsPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { MotionReadyProbe, waitForMotion } from "@/redesign/testing/motion";
+import MotionRoot from "@/redesign/ui/MotionRoot";
 
 const MINIPAY = {
   partner_key: "minipay",
@@ -208,5 +217,47 @@ describe("PartnerAppsPage (#4267)", () => {
       within(card).queryByRole("button", { name: "Make a live key" }),
     ).toBeNull();
     expect(within(card).queryByRole("button", { name: "Revoke" })).toBeNull();
+  });
+});
+
+describe("PartnerAppsPage in the frame's motion (#5709 M2)", () => {
+  it("1C in a loaded motion root > Done plays the key dialog's exit: focus is back on Make a test key at once, the leaving dialog is inert and hidden, and the secret leaves the page once it has faded", async () => {
+    const user = userEvent.setup();
+    api.issuePartnerCredential.mockResolvedValue({
+      ...TEST_KEY,
+      credential_id: "pk_mock_newkey99",
+      plaintext_secret: SECRET,
+    });
+    render(
+      <QueryClientProvider client={makeTestQueryClient()}>
+        <MotionRoot>
+          <MotionReadyProbe />
+          <PartnerAppsPage />
+        </MotionRoot>
+      </QueryClientProvider>,
+    );
+    await waitForMotion();
+    const make = await screen.findByRole("button", { name: "Make a test key" });
+    await user.click(make);
+    const dialog = await screen.findByRole("dialog", {
+      name: "New test key for MiniPay",
+    });
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: /I copied the key and kept it somewhere safe/,
+      }),
+    );
+    // A press with no frame of motion between it and the checks below.
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(make).toHaveFocus();
+    expect(dialog.isConnected).toBe(true);
+    expect(dialog.parentElement?.hasAttribute("inert")).toBe(true);
+    expect(dialog.parentElement?.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(dialog.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+    expect(screen.queryByText(SECRET)).toBeNull();
+    expect(document.body.textContent).not.toContain(SECRET);
   });
 });

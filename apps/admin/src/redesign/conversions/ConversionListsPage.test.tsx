@@ -117,7 +117,7 @@ vi.mock("./conversionListModel", async (importOriginal) => {
 });
 
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import ConversionListsPage from "./ConversionListsPage";
 import { expectTableFit } from "@/redesign/testing/tableFit";
 

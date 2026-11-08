@@ -63,7 +63,7 @@ describe("/users/mycashback: the design-mix switch for MyCashback users (#4210)"
     const crumb = findElement(page, PageBreadcrumb);
     expect(
       (crumb?.props as { pageTitle?: string } | undefined)?.pageTitle,
-    ).toBe("MyCashBack Users");
+    ).toBe("MyCashback users");
   });
 
   it("given the flag unset > then today's page (fails closed)", async () => {

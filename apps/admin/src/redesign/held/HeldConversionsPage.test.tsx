@@ -40,7 +40,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 import { formatDateTimeLine } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import HeldConversionsPage from "./HeldConversionsPage";
 import {
   BOARD_ROWS,

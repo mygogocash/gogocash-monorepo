@@ -57,7 +57,7 @@ type FitRoute = {
 const ROUTES: readonly FitRoute[] = [
   {
     url: "/withdraw",
-    heading: "Withdrawal requests",
+    heading: "Withdraw requests",
     table: "All requests",
     pinStart: "Member",
     pinEnd: "Action",

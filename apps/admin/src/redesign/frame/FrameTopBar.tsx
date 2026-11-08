@@ -169,21 +169,41 @@ type BreadcrumbProps = {
   trail: readonly string[];
 };
 
-/** "Money › Payouts › Withdraw": section, group, then the open page. */
+/** Each crumb's box and text, by where it sits in the trail. */
+const CRUMB_LOOK = {
+  // The section you are in: short menu words that never give way.
+  first: { box: "shrink-0", text: "" },
+  // Between: truncated where room runs out, the full name on hover.
+  middle: { box: "min-w-0", text: "max-w-[10rem] truncate" },
+  // The page you are on: it may shrink, and its words wrap inside the bar,
+  // so a long record name never runs under the search box or off the bar
+  // (#5705 review round 1, M2).
+  last: { box: "min-w-0", text: "min-w-0 [overflow-wrap:anywhere]" },
+} as const;
+
+/**
+ * "Money › Money out › Withdraw requests": section, group, then the open page.
+ * Where room runs out (768px), only the crumbs between the first and the last
+ * truncate, and their full name stays on hover (#5705 P2-13): the section you
+ * are in and the page you are on never lose their words; the page you are on
+ * wraps instead.
+ */
 export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
   if (trail.length === 0) return null;
   return (
     <nav
       aria-label="Breadcrumb"
-      className="text-ggc-body text-ggc-ink-faint flex min-w-0 items-center gap-1.5"
+      className="text-ggc-body text-ggc-ink-faint flex min-w-0 flex-wrap items-center gap-x-1.5"
     >
       {trail.map((crumb, index) => {
         const last = index === trail.length - 1;
+        const middle = index > 0 && !last;
+        const look = CRUMB_LOOK[last ? "last" : middle ? "middle" : "first"];
         return (
           <span
             key={`${index}-${crumb}`}
             // One crumb on a phone: the page's own, under its name (#5707).
-            className={`flex min-w-0 items-center gap-1.5 ${last ? "" : "max-sm:hidden"}`}
+            className={`flex items-center gap-1.5 ${look.box} ${last ? "" : "max-sm:hidden"}`}
           >
             {index > 0 ? (
               <FrameIcon
@@ -193,16 +213,13 @@ export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
                 className="shrink-0 max-sm:hidden"
               />
             ) : null}
-            {last ? (
-              <span
-                aria-current="page"
-                className="text-ggc-ink truncate font-medium"
-              >
-                {crumb}
-              </span>
-            ) : (
-              <span className="truncate">{crumb}</span>
-            )}
+            <span
+              aria-current={last ? "page" : undefined}
+              title={middle ? crumb : undefined}
+              className={`${last ? "text-ggc-ink font-medium" : ""} ${look.text}`.trim()}
+            >
+              {crumb}
+            </span>
           </span>
         );
       })}

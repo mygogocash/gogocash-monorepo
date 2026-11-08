@@ -1360,7 +1360,9 @@ function StackedCard<Row>({
           // hidden, so no screen reader hears an empty "Actions for" group.
           // An icon-only control (a 32px More) is 44px wide as well (#5758).
           // A select in the group (a row's type box) is lifted to 44px too.
-          className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden [&_a]:min-h-11 [&_a]:min-w-11 [&_button]:min-h-11 [&_button]:min-w-11 [&_select]:min-h-11 [&>*]:flex-auto"
+          // Only a button or a link grows to share the line; a status pill
+          // (Roles' "Built in") keeps its own size (#5707).
+          className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden [&_a]:min-h-11 [&_a]:min-w-11 [&_button]:min-h-11 [&_button]:min-w-11 [&_select]:min-h-11 [&>a]:flex-auto [&>button]:flex-auto"
         >
           {action.node}
         </div>
