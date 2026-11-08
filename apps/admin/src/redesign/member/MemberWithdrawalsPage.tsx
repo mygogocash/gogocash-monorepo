@@ -145,12 +145,14 @@ function requestColumns(
       key: "requested",
       header: "Requested amount",
       width: "120px",
+      type: "money",
       cell: (row) => <TextCell>{row.requested}</TextCell>,
     },
     {
       key: "net",
       header: "Net amount",
       width: "120px",
+      type: "money",
       cell: (row) => <TextCell strong>{row.net}</TextCell>,
     },
     {

@@ -408,6 +408,7 @@ export default function TransactionsPage() {
       key: "amount",
       header: "Amount",
       width: "150px",
+      type: "money",
       cell: (row) => (
         <TextCell
           strong

@@ -279,6 +279,7 @@ export default function FeeCouponsPage() {
       key: "waived",
       header: "THB waived",
       width: "120px",
+      type: "money",
       cell: (row) => {
         const item = summary?.items[row._id];
         if (!summaryQ.isSuccess) {

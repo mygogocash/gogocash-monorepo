@@ -104,6 +104,7 @@ function claimColumns(userId: string): readonly DataTableColumn<ClaimLine>[] {
       key: "amount",
       header: "Order amount",
       width: "130px",
+      type: "money",
       cell: (row) => <TextCell>{row.amount}</TextCell>,
     },
     {

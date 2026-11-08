@@ -346,6 +346,7 @@ export default function GivenRewards({
       key: "amount",
       header: "Amount",
       width: "88px",
+      type: "money",
       cell: (row) => {
         const tag = rewardStatusTag(row);
         return (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type RefObject } from "react";
 
 /** Every paged list starts at 25 rows. */
 export const DEFAULT_PAGE_SIZE = 25;
@@ -92,6 +92,7 @@ export default function Pager({
   title,
   placement = "below",
   touch = false,
+  navRef,
   pageSizeOptions,
   onPageSizeChange,
   ...range
@@ -100,6 +101,8 @@ export default function Pager({
   title: string;
   placement?: "below" | "inside";
   touch?: boolean;
+  /** The `nav`, which the table's region measures to leave it room (#5804). */
+  navRef?: RefObject<HTMLElement | null>;
 }) {
   const { pages, current, first, last } = pageWindow(range);
   const inside = placement === "inside";
@@ -110,6 +113,7 @@ export default function Pager({
 
   return (
     <nav
+      ref={navRef}
       aria-label={`${title} pages`}
       className={
         inside

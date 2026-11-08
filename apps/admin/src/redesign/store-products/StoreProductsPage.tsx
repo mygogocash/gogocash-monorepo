@@ -212,6 +212,7 @@ export default function StoreProductsPage() {
         key: "price",
         header: "Price",
         width: "120px",
+        type: "money",
         cell: (row) => formatSatangMoney(row.price_amount, row.currency),
       },
       {

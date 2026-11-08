@@ -371,7 +371,8 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     expect(table.style.minWidth).toBe("1000px");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     // The dock's scroll margin is the cards' alone; the table keeps main's.
-    expect(table.closest('[class*="--admin-dock-height"]')).toBeNull();
+    // (The table's scroll region reads the dock height for its own height.)
+    expect(table.closest('[class*="scroll-mb-"]')).toBeNull();
   });
 
   it("given the 768px line > then 767px draws cards and 768px draws the table", () => {

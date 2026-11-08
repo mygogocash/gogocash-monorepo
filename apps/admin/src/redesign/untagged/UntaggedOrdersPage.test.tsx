@@ -287,4 +287,11 @@ describe("UntaggedOrdersPage: stacked cards below 768px (#5707 S12)", () => {
     expect(await screen.findByRole("table", { name: "Shops" })).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Shops" })).toBeNull();
   });
+
+  it("keeps the 1000px least width it had, until the page gets its own fit pass (#5707 review round 1, L2)", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Shops" });
+    expect(table.style.minWidth).toBe("1000px");
+  });
 });

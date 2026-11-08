@@ -215,6 +215,7 @@ function ledgerColumns(
       key: "bonus",
       header: "Bonus",
       width: "minmax(180px, 1fr)",
+      type: "money",
       cell: (row) => {
         // R119: a paid bonus taken back says so; its amount stays gross.
         const words = bonusWords(row.state, row.takenBack);
@@ -266,6 +267,7 @@ function owedColumns(
       key: "owed",
       header: "Bonus owed",
       width: "120px",
+      type: "money",
       cell: (row) => (
         <TextCell
           strong

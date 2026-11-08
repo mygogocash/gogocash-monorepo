@@ -374,7 +374,9 @@ export default function ConversionListsPage() {
     {
       key: "shop",
       header: "Shop",
-      width: "minmax(0, 1.4fr)",
+      width: "minmax(120px, 1.4fr)",
+      // The conversion's name and ID: kept in view while the table scrolls.
+      pin: "start",
       cell: (row) => (
         <TextCell
           strong
@@ -403,7 +405,9 @@ export default function ConversionListsPage() {
     {
       key: "order",
       header: "Order",
-      width: "minmax(0, 1fr)",
+      // The order ID and its copy button never wrap.
+      width: "minmax(144px, 1fr)",
+      type: "money",
       cell: (row) => {
         const orderId = conversionFirstOrderId(row);
         return (
@@ -426,7 +430,8 @@ export default function ConversionListsPage() {
     {
       key: "commission",
       header: "Commission",
-      width: "120px",
+      width: "minmax(100px, 120px)",
+      type: "money",
       cell: (row) => (
         <TextCell
           strong
@@ -439,7 +444,7 @@ export default function ConversionListsPage() {
     {
       key: "status",
       header: "Status",
-      width: "minmax(0, 0.9fr)",
+      width: "minmax(96px, 0.9fr)",
       // A Held row links to the page that lists its hold: Held conversions,
       // where release lives (founder, 2 Nov 2026), or Unclaimed for an
       // untagged-link order. Both pages are head office only, so a country
@@ -463,6 +468,7 @@ export default function ConversionListsPage() {
       header: "Action",
       hideHeader: true,
       width: "72px",
+      pin: "end",
       cell: (row) => (
         <Button
           size="sm"

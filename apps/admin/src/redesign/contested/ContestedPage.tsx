@@ -496,6 +496,7 @@ function accountColumns(
       key: "balance",
       header: "Balance",
       width: "150px",
+      type: "money",
       cell: (row) => <TextCell strong>{thbText(row.balance_thb)}</TextCell>,
     },
   ];

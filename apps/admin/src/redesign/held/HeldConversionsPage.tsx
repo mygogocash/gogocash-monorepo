@@ -280,7 +280,6 @@ export default function HeldConversionsPage() {
               rows={pageRows}
               rowKey={(row) => String(row.conversion_id)}
               selectedKey={selectedId}
-              minWidth={960}
               stacked={HELD_STACKED}
               pager={{
                 page: current,
@@ -394,6 +393,7 @@ function heldColumns(
       key: "conversion",
       header: "Conversion ID",
       width: "200px",
+      pin: "start",
       cell: (row) => {
         const id = String(row.conversion_id);
         return (
@@ -408,7 +408,7 @@ function heldColumns(
     {
       key: "shop",
       header: "Shop",
-      width: "minmax(0, 1fr)",
+      width: "minmax(120px, 1fr)",
       cell: (row) => (
         <TextCell strong sub={row.market ?? undefined}>
           {shopName(row)}
@@ -418,7 +418,7 @@ function heldColumns(
     {
       key: "why",
       header: "Why held",
-      width: "minmax(0, 1.4fr)",
+      width: "minmax(140px, 1.4fr)",
       cell: (row) => (
         <TextCell
           sub={`Click proof: ${evidenceWords(row.evidence)}`}
@@ -432,12 +432,13 @@ function heldColumns(
       key: "payout",
       header: "Payout",
       width: "130px",
+      type: "money",
       cell: (row) => <TextCell strong>{payoutText(row)}</TextCell>,
     },
     {
       key: "release",
       header: "If released",
-      width: "minmax(0, 1.2fr)",
+      width: "minmax(120px, 1.2fr)",
       cell: (row) => {
         const line = releaseLine(row);
         return <TextCell sub={line.sub}>{line.text}</TextCell>;
@@ -449,6 +450,7 @@ function heldColumns(
       hideHeader: true,
       width: "96px",
       align: "end",
+      pin: "end",
       cell: (row) => {
         const id = String(row.conversion_id);
         // Review an open hold this admin may decide; View the rest.
