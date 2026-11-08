@@ -160,21 +160,6 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: `sticky bottom-4` is measured from the viewport, not the page column, so a frame-level bottom padding does not move it; UnsavedBar, Create brand's bar and the Sign-in options bar would sit under a 64px dock with Save hidden. A toast portalled to the body sits outside the frame and cannot read a variable set only on the frame (review L1), and dropping the frame's bottom space while typing shrinks the page under the caret (review L4).
 - Source: card #5707 (Dock slice, review round 1 L1, L4)
 
-### 2026-11-07 — Lift `inert` in a layout effect's cleanup when a passive cleanup returns focus
-- Lesson: When a part makes the page around it inert and another effect's cleanup hands focus back to a control in that page, lift the inert in a `useLayoutEffect` cleanup: React runs layout cleanups in the commit, before any passive cleanup, so the control is live when `focus()` runs. Take hold in a passive effect called after the effect that records the opener, so the opener is read before its subtree goes inert. happy-dom 21 refuses `focus()` inside `[inert]`, so a test that checks focus lands on the row after close goes red when the order is wrong.
-- Why: The phone sheet (#5707 S10) makes the list inert while the DetailPanel's passive cleanup focuses the row that opened it; with both in passive cleanups the row stayed inert at focus time and focus fell to the body (mutant M2).
-- Source: card #5707 (S10)
-
-### 2026-11-07 — Render an inert-walk fixture as a fragment so the test container plays the app's root
-- Lesson: A test that checks what a walk "up to the body's child" makes inert must render its fixture as a fragment, so RTL's container (itself a body child) stands where the app's root stands. A fixture with its own root `div` adds a level, and a walk that stops one level early still passes. Likewise, a capture-phase listener that must run before React's handler needs a test where the handler renders inside the click (`flushSync`), because `fireEvent` runs every listener before React renders, so a bubble-phase listener also passes there.
-- Why: Review round 1 of the phone sheet (#5777) had a walk mutant (dock, rail and Skip link left live in the real frame) and a bubble-phase mutant (no opener after a Safari tap in a real browser) both survive the sheet tests.
-- Source: card #5707 (S10, review round 1 M1)
-
-### 2026-11-07 — Test a shared hold count in every closing order, layout and resize cycle
-- Lesson: A kit part that several instances share through a count (here, sheets holding the list `inert`) needs a test for each way the count can go wrong, not one happy path: the first holder closing first, two instances in two containers, a resize that lets go and takes hold again before one closes, and focus already inside when it takes hold. And when a page turns "two panels open at once" into "one at a time", keep what the closed panel held (draft and answer) until it opens again, or the change throws typed work away.
-- Why: Round 2 of #5777 found four guards in the sheet's hold that no test reached; one of them moved focus out of a field being typed in on every panel when a window narrowed past 768px. The same round found Admin users' Change countries wiping a typed invite.
-- Source: card #5707 (S10, review round 2 M1, L4)
-
 ### 2026-11-07 — A refusal of a resent key settles the earlier send only if it answers after the key lookup
 - Lesson: When a keyed write is sent again after a send that got no answer, free the key and its "sent with no answer" mark only on a refusal the server answers after it looked the key up (here a 404, a 409 or a coded 403). Keep both on any refusal that can answer before the lookup (the switch, the role, the body, its size), and say the first send may still have gone through, inside the `role="alert"` box that takes focus (a sibling `Notice` has no role and is never read out). A coded "it went through, result withheld" answer is drawn like the success page, with the members' cached reads dropped.
 - Why: After #5694 the merge page read the switch-off 403 on Try again as "nothing moved" and dropped the mark, though the first send may have merged; and the coded replay 403 left the pre-merge "After the merge" box, Merge accounts and stale wallet reads on screen.
