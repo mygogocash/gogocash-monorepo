@@ -1094,3 +1094,111 @@ describe("requestKey: one key per action until the server's answer settles it", 
     expect(requestKey("test:save:400")).not.toBe(first);
   });
 });
+
+describe("the correlation id (#5710 E2)", () => {
+  const ID = "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c";
+
+  it("the admin client's rejection > the id from its x-request-id header, in any case", () => {
+    expect(
+      describeError(
+        clientAnswer(500, envelope(500, "Internal server error"), {
+          "X-Request-Id": ID.toUpperCase(),
+        }),
+      ).requestId,
+    ).toBe(ID);
+  });
+
+  it("a raw axios error > the id from its response headers", async () => {
+    const error = await axiosAnswer(409, envelope(409, "Changed"), {
+      "x-request-id": ID,
+    });
+    expect(describeError(error).requestId).toBe(ID);
+  });
+
+  it("apiClient's Error > the id it carries", () => {
+    expect(
+      describeError(apiClientError(403, "Not for this role", { requestId: ID }))
+        .requestId,
+    ).toBe(ID);
+  });
+
+  it("the id rides with every case that has an answer", () => {
+    for (const status of [400, 401, 403, 404, 409, 429, 500, 502]) {
+      const shown = describeError(
+        clientAnswer(status, envelope(status, "x"), { "x-request-id": ID }),
+      );
+      expect([status, shown.requestId]).toEqual([status, ID]);
+    }
+  });
+
+  it.each<[string, unknown]>([
+    ["free text", "hello-world"],
+    ["markup", "<img src=x onerror=alert(1)>"],
+    ["an email address", "somchai.jaidee@example.com"],
+    ["a phone number", "+66812345678"],
+    ["one character too many", `${ID}0`],
+    ["two ids joined", `${ID}, ${ID}`],
+    ["a number", 42],
+  ])(
+    "an x-request-id that is %s > no id, so nothing odd is drawn",
+    (_label, value) => {
+      expect(
+        describeError(
+          clientAnswer(500, envelope(500, "x"), {
+            "x-request-id": value as string,
+          }),
+        ).requestId,
+      ).toBeNull();
+      expect(
+        describeError(apiClientError(500, "x", { requestId: value })).requestId,
+      ).toBeNull();
+    },
+  );
+
+  it("an empty 200 > the id the API sent with it, so 'It may have been saved' has a Ref (review round 1, L2)", async () => {
+    // The 200 as the admin client resolves it: the response, AxiosHeaders included.
+    const ok = await axios
+      .create({
+        adapter: "fetch",
+        env: {
+          fetch: async () =>
+            new Response("", {
+              status: 200,
+              headers: { "X-Request-Id": ID.toUpperCase() },
+            }),
+        },
+      })
+      .get("https://api.example.test/admin/offer/o1");
+
+    const shown = describeError(new EmptyAnswerError(ok));
+
+    expect(shown.kind).toBe("noAnswer");
+    expect(shown.requestId).toBe(ID);
+    expect(
+      describeError(new EmptyAnswerError({ headers: { "x-request-id": ID } }))
+        .requestId,
+    ).toBe(ID);
+  });
+
+  it.each<[string, EmptyAnswerError]>([
+    ["no response given", new EmptyAnswerError()],
+    ["a response with no header", new EmptyAnswerError({ headers: {} })],
+    [
+      "a header that is not a UUID",
+      new EmptyAnswerError({ headers: { "x-request-id": "a@b.co" } }),
+    ],
+  ])("an empty 200 with %s > no id", (_label, error) => {
+    expect(describeError(error).requestId).toBeNull();
+    expect(describeError(error).kind).toBe("noAnswer");
+  });
+
+  it("no answer, offline, or an answer with no header > no id", () => {
+    expect(describeError(new Error("Network Error")).requestId).toBeNull();
+    expect(
+      describeError(new Error("Network Error"), { online: false }).requestId,
+    ).toBeNull();
+    expect(
+      describeError(clientAnswer(500, envelope(500, "x"))).requestId,
+    ).toBeNull();
+  });
+});

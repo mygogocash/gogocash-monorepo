@@ -138,6 +138,32 @@ describe("SignInOptionsPage boards", () => {
     ).toBeEnabled();
   });
 
+  it("1B the bar clears the focused field and is one row on a phone > it sets the root's clearance while it shows, does not wrap below 768px, and shows only 'Save' there while the full name stays for screen readers (#5705 P1-6, review r1 L1)", async () => {
+    const user = userEvent.setup();
+    const clearance = () =>
+      document.documentElement.style.getPropertyValue("--admin-bar-clearance");
+    renderPage();
+
+    await user.click(await screen.findByLabelText("Google on Website"));
+    const bar = await screen.findByRole("region", { name: "Unsaved changes" });
+    expect(clearance()).toMatch(
+      /^calc\(var\(--admin-dock-height, 0px\) \+ \d+px\)$/,
+    );
+    expect(bar.className).toContain("max-md:flex-nowrap");
+    const save = within(bar).getByRole("button", {
+      name: "Save sign-in options",
+    });
+    expect(save.querySelector(".max-md\\:sr-only")?.textContent).toBe(
+      " sign-in options",
+    );
+
+    await user.click(within(bar).getByRole("button", { name: "Undo changes" }));
+    expect(
+      screen.queryByRole("region", { name: "Unsaved changes" }),
+    ).toBeNull();
+    expect(clearance()).toBe("");
+  });
+
   it("1C The Apple rule blocks Save > red line and Save off", async () => {
     const user = userEvent.setup();
     api.getAuthProviderAvailability.mockResolvedValue({

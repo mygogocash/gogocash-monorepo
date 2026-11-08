@@ -321,6 +321,12 @@
     var(--font-ggc-face), system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
+/* A focused field scrolls clear of a sticky save bar (#5705 P1-6, WCAG 2.4.11).
+   redesign/ui/stickyBar.ts sets the variable while a bar shows. */
+html {
+  scroll-padding-bottom: var(--admin-bar-clearance, 0px);
+}
+
 /* The ggc dark values (D2, #4348; #4358): tokens.json's `dark` value for every
    colour and shadow, on the `dark` class ThemeProvider sets on <html>. The base
    layer comes after the theme layer, so these replace the light values there

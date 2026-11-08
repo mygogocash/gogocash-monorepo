@@ -51,6 +51,12 @@ export const FEATURE_ERROR_CODES = [
   'QUEST_CONFIG_REVISION_CONFLICT',
   // Reward grant actor check (apps/admin/src/redesign/rewards/RewardsPage.tsx).
   'ADMIN_ACTOR_PRECONDITION_FAILED',
+  // An admin account save (PATCH /admin/:id) made from an older read: the
+  // role or the countries the page sent as expected are no longer stored, so
+  // nothing was saved (#5705, src/admin/admin-expected-role.ts). A client
+  // reads the admin again and shows the message as written.
+  'ADMIN_ROLE_CHANGED',
+  'ADMIN_SCOPE_CHANGED',
   // Stale stock save on page 69 (adminV2SettingsInboxStoreApi.ts, #4369).
   'CATALOG_PRODUCT_CHANGED',
   // Withdrawal whose own MyCashback void stamp is set (#810), refused on the

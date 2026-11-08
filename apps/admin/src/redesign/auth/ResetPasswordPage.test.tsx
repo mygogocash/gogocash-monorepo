@@ -33,10 +33,10 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { PASSWORDS_DONT_MATCH, TYPE_PASSWORD_AGAIN } from "./passwordPair";
 import ResetPasswordPage, {
   LINK_EXPIRED_OR_USED,
   PASSWORD_SAVED,
-  PASSWORDS_DONT_MATCH,
 } from "./ResetPasswordPage";
 
 describe("ResetPasswordPage board states", () => {
@@ -51,7 +51,7 @@ describe("ResetPasswordPage board states", () => {
     apiMock.resetPassword.mockReset();
   });
 
-  it("3A Reset password > new and confirm password, Save password off until filled", async () => {
+  it("3A Reset password > new and confirm password, and Save password on from the start (#5705 P2-18, review r1 L3)", async () => {
     await act(async () => {
       render(<ResetPasswordPage />);
     });
@@ -60,12 +60,11 @@ describe("ResetPasswordPage board states", () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/^new password$/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/^confirm password$/i)).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Save password" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save password" })).toBeEnabled();
+    expect(document.querySelector("[aria-invalid='true']")).toBeNull();
   });
 
-  it("3B Passwords don't match > helper under confirm", async () => {
+  it("3B Passwords don't match > helper under confirm, which takes focus, and no request goes out", async () => {
     const user = userEvent.setup();
     await act(async () => {
       render(<ResetPasswordPage />);
@@ -74,6 +73,84 @@ describe("ResetPasswordPage board states", () => {
     await user.type(screen.getByLabelText(/^confirm password$/i), "password2");
     await user.click(screen.getByRole("button", { name: "Save password" }));
     expect(screen.getByText(PASSWORDS_DONT_MATCH)).toBeInTheDocument();
+    const confirm = screen.getByLabelText(/^confirm password$/i);
+    expect(confirm).toHaveAttribute("aria-invalid", "true");
+    expect(document.activeElement).toBe(confirm);
+    expect(apiMock.resetPassword).not.toHaveBeenCalled();
+  });
+
+  it("an empty form submitted > no request goes out, New password says it needs 8 characters and takes focus, and typing 8 clears it (review r1 L3)", async () => {
+    const user = userEvent.setup();
+    await act(async () => {
+      render(<ResetPasswordPage />);
+    });
+    const password = screen.getByLabelText(/^new password$/i);
+    await user.click(screen.getByRole("button", { name: "Save password" }));
+
+    expect(apiMock.resetPassword).not.toHaveBeenCalled();
+    expect(password).toHaveAttribute("aria-invalid", "true");
+    expect(password).toHaveAccessibleDescription("At least 8 characters.");
+    expect(screen.getByText("At least 8 characters.").className).toContain(
+      "text-ggc-danger",
+    );
+    expect(document.activeElement).toBe(password);
+    expect(screen.getByRole("button", { name: "Save password" })).toBeEnabled();
+
+    await user.type(password, "1234567");
+    await user.click(screen.getByRole("button", { name: "Save password" }));
+    expect(apiMock.resetPassword).not.toHaveBeenCalled();
+    expect(password).toHaveAttribute("aria-invalid", "true");
+
+    await user.type(password, "8");
+    expect(password).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("a long enough password and an empty confirm > confirm asks for the password again and takes focus (review r1 L3)", async () => {
+    const user = userEvent.setup();
+    await act(async () => {
+      render(<ResetPasswordPage />);
+    });
+    await user.type(screen.getByLabelText(/^new password$/i), "password1");
+    await user.click(screen.getByRole("button", { name: "Save password" }));
+
+    const confirm = screen.getByLabelText(/^confirm password$/i);
+    expect(apiMock.resetPassword).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/^new password$/i)).not.toHaveAttribute(
+      "aria-invalid",
+    );
+    expect(confirm).toHaveAttribute("aria-invalid", "true");
+    expect(confirm).toHaveAccessibleDescription(TYPE_PASSWORD_AGAIN);
+    expect(document.activeElement).toBe(confirm);
+    await user.type(confirm, "p");
+    expect(confirm).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("a password manager fills both boxes without an input event > Save password still saves those values (review r1 L3)", async () => {
+    const user = userEvent.setup();
+    apiMock.resetPassword.mockResolvedValue({});
+    await act(async () => {
+      render(<ResetPasswordPage />);
+    });
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    setter?.call(screen.getByLabelText(/^new password$/i), "from-manager-1");
+    setter?.call(
+      screen.getByLabelText(/^confirm password$/i),
+      "from-manager-1",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Save password" }));
+
+    expect(apiMock.resetPassword).toHaveBeenCalledWith({
+      email: "admin@gogocash.co",
+      token: "reset-token",
+      password: "from-manager-1",
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: PASSWORD_SAVED }),
+    ).toBeInTheDocument();
   });
 
   it("3C Link expired or used > when the token is missing or the server refuses", async () => {
