@@ -33,10 +33,11 @@ export type HarnessRoute = {
    */
   stacked?: string;
   /**
-   * Reads the mock has no endpoint for (`GET /brand`), so that part of the
-   * page draws an error in place of its data. The harness fails on any other
-   * failed mock read, and on a gap listed here that the mock now answers; the
-   * baseline lists these pages as partly measured, never as passing. In CI,
+   * Reads the mock has no endpoint for (a panel's detail read on
+   * `/transactions`), so that part of the page draws an error in place of its
+   * data. The harness fails on any other failed mock read, and on a gap listed
+   * here that the mock now answers; the baseline lists these pages as partly
+   * measured, never as passing. In CI,
    * `adminDesignMix.harnessRoutes.test.ts` fails on a gap the mock no longer
    * answers 404, and the agent-contract sweep excuses only these reads.
    */
@@ -209,8 +210,6 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/conversion/untagged",
     heading: "Untagged orders",
     pieces: ["untagged"],
-    // The weekly report, whose weeks follow the Bangkok calendar from today.
-    mockGaps: ["GET /admin/untagged-orders/weekly"],
   },
   {
     route: "/conversion/rejection-notes",
@@ -309,16 +308,12 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/brands/grouping",
     heading: "Group links into a brand",
     pieces: ["create-brand"],
-    // Recent groupings, and the canonical brand list (BrandController.list).
-    mockGaps: ["GET /admin/brand-grouping", "GET /brand"],
   },
   {
     route: "/brands/parents",
     url: "/brands/parents",
     heading: "No-offer brands",
     pieces: ["no-offer-brands"],
-    // The canonical brand list (BrandController.list).
-    mockGaps: ["GET /brand"],
   },
   {
     route: "/brands",
@@ -694,8 +689,6 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/brands/o1",
     heading: "Banana IT (TH)",
     pieces: ["brands"],
-    // One programme's rules; the mock serves only the rules report.
-    mockGaps: ["GET /admin/programme-rules/offer/o1"],
   },
   {
     route: "/brands/brand/[brandId]/[country]",
@@ -703,16 +696,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/brands/brand/665f0c0ffee00000000b1001/TH",
     heading: "Shopee",
     pieces: ["brands"],
-    // The canonical brand read behind "Switch off brand".
-    mockGaps: ["GET /brand/665f0c0ffee00000000b1001"],
   },
   {
     route: "/brands/parent/[id]",
-    url: "/brands/parent/665f0c0ffee00000000b1003",
+    // Aisle, a brand with no program yet (mockAdminV2BrandsMarketing.ts), so
+    // its Link a program step is open on load.
+    url: "/brands/parent/665f0c0ffee00000000b1007",
     heading: "No-offer brands",
     pieces: ["no-offer-brands"],
-    // The canonical brand list, so the parent link step is never drawn.
-    mockGaps: ["GET /brand"],
   },
   {
     route: "/brands/pending/[id]",

@@ -113,6 +113,8 @@ import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
 import { tryMockBulkAttachTrackingRequest } from "@/lib/mockBulkAttachTracking";
 import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
 import { tryMockBrandProgramOrderRequest } from "@/lib/mockBrandProgramOrder";
+import { tryMockBrandGroupingRequest } from "@/lib/mockBrandGrouping";
+import { tryMockUntaggedOrdersRequest } from "@/lib/mockUntaggedOrders";
 import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
 import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
@@ -7256,6 +7258,17 @@ function requiredWritePermission(
   // (Super Admin, no permission, as brand grouping). Skipping the fail-closed
   // adminUsers:manage check keeps every other role on that module's envelope.
   if (m === "POST" && p0 === "admin" && p1 === "brand-join") return null;
+  // #5705 review round 1, L2: mockBrandGrouping checks a grouping's Undo the
+  // same way (Super Admin, no permission).
+  if (
+    m === "POST" &&
+    p0 === "admin" &&
+    p1 === "brand-grouping" &&
+    path.length === 4 &&
+    path[3] === "undo"
+  ) {
+    return null;
+  }
   // #4377: search clash dry-run and brand country list write.
   if (
     p0 === "admin" &&
@@ -7803,6 +7816,14 @@ export async function handleMockApiRequest(
   // fixture brands only; null for everything else.
   const brandProgramOrderHit = tryMockBrandProgramOrderRequest(input);
   if (brandProgramOrderHit) return brandProgramOrderHit;
+
+  // #5705: Group links into a brand's recent groupings and Untagged orders'
+  // weekly report. One route each that no other module answers, so this
+  // order does not matter.
+  const brandGroupingHit = tryMockBrandGroupingRequest(input);
+  if (brandGroupingHit) return brandGroupingHit;
+  const untaggedOrdersHit = tryMockUntaggedOrdersRequest(input);
+  if (untaggedOrdersHit) return untaggedOrdersHit;
 
   // #4225: Program rules report for the redesign page (empty / error / refused
   // via NEXT_PUBLIC_ADMIN_V2_MOCK=program-rules:<state>).

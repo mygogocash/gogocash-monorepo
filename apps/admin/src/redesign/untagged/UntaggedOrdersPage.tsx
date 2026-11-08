@@ -176,7 +176,10 @@ export default function UntaggedOrdersPage() {
     },
     {
       key: "open",
-      header: "",
+      // Named for screen readers only: a header cell with no name reads as
+      // an unnamed column (#5705 review round 1, L3).
+      header: "Open brand",
+      hideHeader: true,
       width: "140px",
       cell: () => (
         <StateBlock variant="waiting">

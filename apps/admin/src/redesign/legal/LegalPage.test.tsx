@@ -192,6 +192,19 @@ describe("LegalPage boards", () => {
     expect(table.style.minWidth).toBe("1000px");
   });
 
+  it("names every column, the Open column for screen readers only (#5705 review round 1, L3, a sibling of Untagged orders' column)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Legal documents" });
+    for (const cell of within(table).getAllByRole("columnheader")) {
+      expect(cell.textContent?.trim()).not.toBe("");
+    }
+    expect(
+      within(table)
+        .getByRole("columnheader", { name: "Open" })
+        .querySelector(".sr-only"),
+    ).toBeTruthy();
+  });
+
   it("1A Legal > list with country All countries, status words, Add greyed", async () => {
     renderPage();
     expect(await screen.findByRole("heading", { name: "Legal" })).toBeTruthy();
