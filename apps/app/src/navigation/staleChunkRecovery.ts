@@ -4,24 +4,34 @@
  * After a deploy, an open tab still runs the previous entry. Navigating to a
  * route whose chunk names changed asks nginx for a missing
  * `/_expo/static/js/*.js` file (404, no shell fallback). Expo rejects with
- * `AsyncRequireError`. One automatic `location.reload()` pulls the new entry;
- * a sessionStorage guard keyed by the failed module URL stops a reload loop
- * when the failure is not cured by a refresh (offline, 500, etc.).
+ * `AsyncRequireError`. One automatic `location.reload()` pulls the new entry.
  *
- * Web-only. Native OTA / store binaries are out of scope.
+ * The reload is allowed only when it cannot loop: a sessionStorage list of the
+ * chunk URLs already retried must be readable and writable, and each chunk URL
+ * gets at most one reload per tab session. If storage is blocked, a write is
+ * lost, the browser is offline, or the same chunk is still missing after its
+ * one reload, the caller shows its fallback instead.
+ *
+ * Web-only: the root boundary that calls this is exported on web only (see
+ * RootErrorBoundary.tsx), and `isWeb: false` never reloads.
  */
 
-export const STALE_CHUNK_RELOAD_STORAGE_KEY =
-  "gogocash.web.stale_chunk_reload_v1";
+export const STALE_CHUNK_RELOAD_STORAGE_KEY = "gogocash.web.stale_chunk_reload_v1";
 
-export type StaleChunkReloadStorage = Pick<
-  Storage,
-  "getItem" | "setItem" | "removeItem"
->;
+/** Bound on the retried-chunk list, so a long session cannot grow it without limit. */
+const MAX_REMEMBERED_CHUNKS = 20;
+
+export type StaleChunkReloadStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export type StaleChunkReloadResult =
+  /** A reload is in progress. */
   | "reloaded"
+  /** This chunk already had its one reload this session and is still missing. */
   | "already-tried"
+  /** sessionStorage is unavailable or lost the write: a reload could loop. */
+  | "no-guard"
+  /** The browser is offline: a reload would land on the browser's offline page. */
+  | "offline"
   | "not-stale"
   | "not-web";
 
@@ -76,34 +86,62 @@ export function isStaleChunkLoadError(error: unknown): boolean {
 
 type TryReloadInput = {
   readonly error: unknown;
+  readonly isOffline: boolean;
   readonly isWeb: boolean;
   readonly reload: () => void;
   readonly storage: StaleChunkReloadStorage | null;
 };
 
+function readRetriedChunks(storage: StaleChunkReloadStorage): string[] {
+  const raw = storage.getItem(STALE_CHUNK_RELOAD_STORAGE_KEY);
+  if (raw === null) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((entry): entry is string => typeof entry === "string")
+      : [];
+  } catch {
+    // An unreadable value is treated as no history; the write below replaces it.
+    return [];
+  }
+}
+
 /**
- * One-shot hard reload for stale web chunks. Never loops for the same failed
- * module URL: the guard is written before `reload()`, and a second hit for
- * that URL returns `already-tried` so the route ErrorBoundary can show the
- * normal fallback. Non-chunk errors never reload.
+ * Records `requestKey` as retried. True only when the record reads back, so a
+ * storage that drops writes without throwing cannot open a reload loop.
  */
-export function tryOneShotReloadForStaleChunk(
-  input: TryReloadInput,
-): StaleChunkReloadResult {
+function recordRetriedChunk(
+  storage: StaleChunkReloadStorage,
+  retried: readonly string[],
+  requestKey: string,
+): boolean {
+  const next = [...retried, requestKey].slice(-MAX_REMEMBERED_CHUNKS);
+  storage.setItem(STALE_CHUNK_RELOAD_STORAGE_KEY, JSON.stringify(next));
+  return readRetriedChunks(storage).includes(requestKey);
+}
+
+/**
+ * At most one hard reload per stale chunk URL per tab session. Reloads only
+ * when the guard is known to hold; every other path returns a result the
+ * caller turns into its fallback UI. Non-chunk errors never reload.
+ */
+export function tryOneShotReloadForStaleChunk(input: TryReloadInput): StaleChunkReloadResult {
   if (!input.isWeb) return "not-web";
   if (!isStaleChunkLoadError(input.error)) return "not-stale";
+  // Offline navigation fails the same way. Leave the chunk's one reload unused.
+  if (input.isOffline) return "offline";
+
+  const storage = input.storage;
+  if (!storage) return "no-guard";
 
   const requestKey = staleChunkRequestKey(input.error);
-  const storage = input.storage;
-  if (storage) {
-    try {
-      if (storage.getItem(STALE_CHUNK_RELOAD_STORAGE_KEY) === requestKey) {
-        return "already-tried";
-      }
-      storage.setItem(STALE_CHUNK_RELOAD_STORAGE_KEY, requestKey);
-    } catch {
-      // Storage blocked: still attempt one reload; a second failure shows UI.
-    }
+  try {
+    const retried = readRetriedChunks(storage);
+    if (retried.includes(requestKey)) return "already-tried";
+    if (!recordRetriedChunk(storage, retried, requestKey)) return "no-guard";
+  } catch {
+    // Blocked site data (SecurityError) or a full quota: nothing would stop a loop.
+    return "no-guard";
   }
 
   input.reload();
@@ -118,7 +156,19 @@ export function readWebSessionStorage(): StaleChunkReloadStorage | null {
   }
 }
 
+/** True only when the browser says it is offline; unknown counts as online. */
+export function readBrowserOffline(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
+/** Full page reload: a rejected `React.lazy` load stays cached until the page reloads. */
 export function reloadWebLocation(): void {
   if (typeof window === "undefined") return;
   window.location.reload();
+}
+
+/** Full navigation to Home, for the same reason as `reloadWebLocation`. */
+export function goHomeWebLocation(): void {
+  if (typeof window === "undefined") return;
+  window.location.assign("/");
 }
