@@ -357,12 +357,14 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
     });
   });
 
-  it('includes today in Bangkok and the first day of the lookback window', async () => {
+  it('includes today in Bangkok, and reads the first day of the lookback window but never prices from it, since it is more than 6 days old (#5862 R-L5)', async () => {
     const fetchImpl = botFetch(async () =>
       jsonResponse(
         botPayload([
           ['2026-09-22', 'USD', '30.0000000'],
           ['2026-09-22', 'SGD', '25.0000000'],
+          ['2026-09-26', 'USD', '33.0000000'],
+          ['2026-09-26', 'PHP', '0.5500000', 'PHILIPPINES : PESO (PHP)'],
           ['2026-10-01', 'USD', '34.5000000'],
           ['2026-10-01', 'MYR', '6.9000000'],
           ['2026-10-02', 'USD', '35.0000000'],
@@ -377,10 +379,21 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
       period: '2026-10-02',
       rates: { THB: 7, USD: 0.2 },
     });
-    await expect(fetchBotFxRates('SGD', friday)).resolves.toEqual({
-      period: '2026-09-22',
-      rates: { THB: 25, USD: Number('0.833333333333333333') },
+    // Ten days old: inside the lookback, so the request covers it, but stale.
+    await expect(fetchBotFxRates('SGD', friday)).resolves.toBeNull();
+    // Exactly six days old: still priced.
+    await expect(fetchBotFxRates('PHP', friday)).resolves.toEqual({
+      period: '2026-09-26',
+      rates: { THB: 0.55, USD: Number('0.016666666666666666') },
     });
+    expect(
+      new URL(fetchImpl.mock.calls[0][0]).searchParams.get('start_period'),
+    ).toBe('2026-09-22');
+    expect(warnings()).toEqual([
+      expect.stringContaining(
+        'FX rates for SGD: the Bank of Thailand rate failed (the newest SGD rate is from 2026-09-22, more than 6 days before 2026-10-02 in Bangkok)',
+      ),
+    ]);
   });
 
   it('keeps the first row when BOT lists one currency twice on a day', async () => {
@@ -787,6 +800,100 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
 
       expect(sink.failed).not.toHaveBeenCalled();
       expect(sink.answered.mock.calls).toEqual([[SATURDAY_BANGKOK_NOON]]);
+    });
+
+    it('reports a whole answer more than 6 Bangkok days old as stale_rate, never as answered, and prices nothing from it (#5862 R-L5)', async () => {
+      const sink = recordingSink();
+      const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+      // Friday 12:00 in Bangkok: the fixture's newest day, Friday 2026-10-02, is 7 days back.
+      const friday = new Date('2026-10-09T05:00:00.000Z');
+
+      await expect(
+        fetchBotFxRates('MYR', ctx(fetchImpl, friday)),
+      ).resolves.toBeNull();
+      await expect(
+        fetchBotFxRates('USD', ctx(fetchImpl, friday)),
+      ).resolves.toBeNull();
+      await expect(
+        fetchBotFxRates('THB', ctx(fetchImpl, friday)),
+      ).resolves.toBeNull();
+
+      // One request, reported once; the cached answer is not reported again.
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(sink.failed.mock.calls).toEqual([['stale_rate', friday]]);
+      expect(sink.answered).not.toHaveBeenCalled();
+      expect(warnings()).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining(
+            'FX rates for MYR: the Bank of Thailand rate failed (the newest MYR rate is from 2026-10-02, more than 6 days before 2026-10-09 in Bangkok)',
+          ),
+        ]),
+      );
+    });
+
+    it('given an answer exactly 6 Bangkok days old > then it prices and reports answered, as before (#5862 R-L5)', async () => {
+      const sink = recordingSink();
+      const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+      // Thursday 12:00 in Bangkok, 6 days after Friday 2026-10-02: the day
+      // after a Monday-to-Wednesday holiday run such as Songkran 2026, before
+      // BOT publishes that Thursday.
+      const thursday = new Date('2026-10-08T05:00:00.000Z');
+
+      await expect(
+        fetchBotFxRates('MYR', ctx(fetchImpl, thursday)),
+      ).resolves.toEqual({ period: '2026-10-02', rates: { THB: 7, USD: 0.2 } });
+
+      expect(sink.answered.mock.calls).toEqual([[thursday]]);
+      expect(sink.failed).not.toHaveBeenCalled();
+    });
+
+    it('turns stale at Bangkok midnight, not at the server clock midnight (#5862 R-L5)', async () => {
+      const sink = recordingSink();
+      const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+      // 23:59:59.999 on Thursday 2026-10-08 in Bangkok: 6 days after 2026-10-02.
+      const lastMoment = new Date('2026-10-08T16:59:59.999Z');
+      // 00:00 on Friday 2026-10-09 in Bangkok: 7 days after.
+      const midnight = new Date('2026-10-08T17:00:00.000Z');
+
+      await expect(
+        fetchBotFxRates('MYR', ctx(fetchImpl, lastMoment)),
+      ).resolves.toEqual({ period: '2026-10-02', rates: { THB: 7, USD: 0.2 } });
+      await expect(
+        fetchBotFxRates('MYR', ctx(fetchImpl, midnight)),
+      ).resolves.toBeNull();
+
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(
+        fetchImpl.mock.calls.map(([url]) =>
+          new URL(url).searchParams.get('end_period'),
+        ),
+      ).toEqual(['2026-10-08', '2026-10-09']);
+      expect(sink.answered.mock.calls).toEqual([[lastMoment]]);
+      expect(sink.failed.mock.calls).toEqual([['stale_rate', midnight]]);
+    });
+
+    it('given a fresh USD row and a currency whose newest row is stale > then that currency falls back, unreported, and the answer still counts (#5862 R-L5)', async () => {
+      const sink = recordingSink();
+      const fetchImpl = botFetch(async () =>
+        jsonResponse(
+          botPayload([
+            // 7 days before today, Saturday 2026-10-03 in Bangkok.
+            ['2026-09-26', 'USD', '34.0000000'],
+            ['2026-09-26', 'SGD', '26.0000000'],
+            ['2026-10-02', 'USD', '35.0000000'],
+            ['2026-10-02', 'MYR', '7.0000000'],
+          ]),
+        ),
+      );
+
+      await expect(fetchBotFxRates('SGD', ctx(fetchImpl))).resolves.toBeNull();
+      await expect(fetchBotFxRates('MYR', ctx(fetchImpl))).resolves.toEqual({
+        period: '2026-10-02',
+        rates: { THB: 7, USD: 0.2 },
+      });
+
+      expect(sink.answered.mock.calls).toEqual([[SATURDAY_BANGKOK_NOON]]);
+      expect(sink.failed).not.toHaveBeenCalled();
     });
 
     it('never lets a throwing sink change a rate or a fallback', async () => {
