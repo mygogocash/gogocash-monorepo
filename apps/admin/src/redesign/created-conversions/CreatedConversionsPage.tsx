@@ -185,6 +185,7 @@ export default function CreatedConversionsPage() {
   return (
     <PageContainer width="wide">
       <PageHeader
+        timeZoneNote="viewer"
         title="Created conversions"
         icon="plus"
         subtitle="Look up a conversion an admin added by hand, or an old quest reward paid as a conversion, and see why it was added. Read only — adding by hand is switched off."

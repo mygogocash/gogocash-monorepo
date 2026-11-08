@@ -1202,6 +1202,64 @@ describe('BE-25 member sign-ins carry the billing read guards (#3478)', () => {
 });
 
 /**
+ * #5723 slice 2.4: the member's Messages tab is Super Admin only, as the
+ * member emails on Campaigns are (#4232 decision 2): `superadmin` on the
+ * handler, AuthAdminGuard and RolesGuard from the class, no permission (so no
+ * custom role is admitted), no rate limit and no MCP key, like the sign-ins
+ * read beside it. Checked with the REAL RolesGuard on the REAL route metadata.
+ */
+describe('Member Messages tab is Super Admin only (#5723 slice 2.4)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const handler = (
+    MemberActivityController.prototype as unknown as Record<string, object>
+  ).messages;
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => MemberActivityController,
+    } as unknown as ExecutionContext);
+
+  it('GET /admin/members/:userId/messages declares superadmin, the class guards and nothing else', () => {
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
+    for (const key of [
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handler)).toBeUndefined();
+    }
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, MemberActivityController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  it('lets a Super Admin read', () => {
+    expect(run({ sub: 'superadmin-1', role: 'superadmin' })).toBe(true);
+  });
+
+  it('refuses every built-in role below Super Admin, the Accountant and a missing role', () => {
+    for (const role of ['viewer', 'support', 'approver', 'accountant']) {
+      expect(() => run({ sub: `${role}-1`, role })).toThrow(ForbiddenException);
+    }
+    expect(() => run({ sub: 'nobody-1' })).toThrow(ForbiddenException);
+  });
+
+  it('refuses a custom role, whatever it holds', () => {
+    expect(() =>
+      run({
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['users:view', 'notification:view', 'notification:manage'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+});
+
+/**
  * #3890: Find campaign takes Create brand's bar (`support` + brands:manage).
  * Checked with the REAL RolesGuard on the REAL route metadata.
  */

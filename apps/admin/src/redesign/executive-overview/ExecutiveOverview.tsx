@@ -34,7 +34,7 @@ import { EXECUTIVE_OVERVIEW_TITLE } from "./executiveTitle";
 import {
   EXEC_PERIODS,
   asksForShare,
-  bangkokStamp,
+  bangkokDateTime,
   buildBrands,
   buildCards,
   buildChart,
@@ -203,14 +203,16 @@ export default function ExecutiveOverview() {
     );
   }
 
-  // On Bangkok's clock, like the window's days the sentence names, and said.
+  // On Bangkok's clock, like the window's days the sentence names; the
+  // header's zone note says so once, so the stamp carries no suffix.
   // An unreadable time is left out, as page 7 does, never "Updated —.".
-  const made = bangkokStamp(data?.lastUpdated);
+  const made = bangkokDateTime(data?.lastUpdated);
   const updated = made === EMPTY_VALUE ? "" : ` Updated ${made}.`;
 
   return (
     <PageContainer width="wide" className="font-ggc text-ggc-body text-ggc-ink">
       <PageHeader
+        timeZoneNote="bangkok"
         title={EXECUTIVE_OVERVIEW_TITLE}
         icon="grid"
         subtitle={`${PURPOSE}${updated}`}

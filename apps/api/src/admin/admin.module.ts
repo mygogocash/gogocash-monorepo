@@ -142,6 +142,7 @@ import { UniversalSearchController } from './universal-search/universal-search.c
 import { UniversalSearchService } from './universal-search/universal-search.service';
 import { MemberActivityController } from './member-activity/member-activity.controller';
 import { MemberActivityService } from './member-activity/member-activity.service';
+import { MemberMessagesService } from './member-activity/member-messages.service';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { MemberLookupService } from './member-lookup/member-lookup.service';
 import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
@@ -337,6 +338,10 @@ import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
+import {
+  NotificationDelivery,
+  NotificationDeliverySchema,
+} from 'src/notification/schemas/notification-delivery.schema';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-billing-ledger-data.module';
@@ -490,6 +495,10 @@ import {
         name: GoGoPassBenefitRedemption.name,
         schema: GoGoPassBenefitRedemptionSchema,
       },
+      // #5723 slice 2.4: read only, by the member page's Messages tab
+      // (MemberMessagesService). Its indexes are declared on the schema and
+      // already registered by NotificationModule; nothing new is built.
+      { name: NotificationDelivery.name, schema: NotificationDeliverySchema },
       // #2889: previewed, idempotent admin money operations.
       { name: AdminMoneyOperation.name, schema: AdminMoneyOperationSchema },
       {
@@ -630,6 +639,8 @@ import {
     AdminMoneyOperationsService,
     UniversalSearchService,
     MemberActivityService,
+    // #5723 slice 2.4: the member's delivery ledger rows (MemberActivityService).
+    MemberMessagesService,
     MemberLookupService,
     AdminGoGoPassService,
     MemberMergePreviewService,

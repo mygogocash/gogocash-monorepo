@@ -1241,6 +1241,93 @@ describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
   });
 });
 
+/**
+ * #5723 slice 2.4: the Messages tab is Super Admin only, as the API's
+ * `@Roles('superadmin')` read is (#4232 decision 2). The hub offers its card
+ * to a Super Admin alone and reads nothing for it; anyone else who opens
+ * `?section=messages` gets Access denied, as the merge page does.
+ */
+describe("MemberRoute > Messages (#5723 slice 2.4)", () => {
+  const messagesCard = () =>
+    screen.queryByRole("heading", { level: 2, name: "Messages" });
+
+  it.each(["superadmin", "super_admin"])(
+    "given the %s role on the hub > then a Messages card links to the section, after Login and tracking history",
+    (role) => {
+      h.apiRole = role;
+      h.record = { phase: "ready", source: ready };
+      renderRoute();
+      const card = messagesCard()?.closest("section") as HTMLElement;
+      expect(card).toBeTruthy();
+      expect(
+        within(card)
+          .getByRole("link", { name: "View all Messages" })
+          .getAttribute("href"),
+      ).toBe("/withdraw/user-1?section=messages");
+      const titles = screen
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent);
+      expect(titles.indexOf("Messages")).toBe(
+        titles.indexOf("Login and tracking history") + 1,
+      );
+    },
+  );
+
+  it.each(["approver", "admin", "support", "viewer", "accountant"])(
+    "given the %s role on the hub > then no Messages card",
+    (role) => {
+      h.apiRole = role;
+      h.record = { phase: "ready", source: ready };
+      renderRoute();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Somchai Jaidee" }),
+      ).toBeTruthy();
+      expect(messagesCard()).toBeNull();
+    },
+  );
+
+  it.each(["approver", "admin", "support", "viewer", "accountant"])(
+    "given the %s role on section=messages > then Access denied names the member page (/403?from=)",
+    (role) => {
+      h.apiRole = role;
+      h.record = { phase: "ready", source: ready };
+      h.search = "section=messages";
+      renderRoute();
+      expect(h.replace).toHaveBeenCalledWith("/403?from=%2Fwithdraw%2Fuser-1");
+      expect(
+        screen.queryByRole("heading", { level: 1, name: "Messages" }),
+      ).toBeNull();
+    },
+  );
+
+  it("given the session still loading on section=messages > then it waits and sends nobody to Access denied", () => {
+    h.apiRole = undefined;
+    h.ready = false;
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=messages";
+    renderRoute();
+    expect(h.replace).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "Messages" }),
+    ).toBeNull();
+  });
+
+  it("given a Super Admin on section=messages > then the Messages page, and the breadcrumb ends Messages", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=messages";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Messages" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Somchai Jaidee" }).getAttribute("href"),
+    ).toBe("/withdraw/user-1");
+    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee", "Messages"]);
+    expect(h.replace).not.toHaveBeenCalled();
+  });
+});
+
 describe("MemberRoute > the merge page gets the member's username (D3, #3667; review L4 on #5328)", () => {
   // MemberRoute passes the merge page the member's username, or null when the
   // account has none. Only the sheet that waits on the server (a real API

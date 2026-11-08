@@ -68,14 +68,21 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+// A viewer in Manila (review M1 on #5806): Withdraw's times are on the
+// viewer's clock, so its note must name Manila, never Bangkok time.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
-import { formatDateTimeLine } from "../format";
+import { BANGKOK_TIME_NOTE, formatDateTimeLine } from "../format";
 import { address, lagAddress, startAt } from "../testing/addressHistory";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import { expectTableFit } from "../testing/tableFit";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import WithdrawPage from "./WithdrawPage";
 import {
   approvedBank,
@@ -132,6 +139,8 @@ describe("WithdrawPage: overview", () => {
     const { container } = renderPage();
     expect(screen.getByRole("heading", { name: "Withdraw requests" }));
     expect(document.title).toBe("Withdraw requests | GoGoCash Admin");
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     expect(screen.getByText("Loading withdrawal requests")).toBeTruthy();
     expect(container.querySelectorAll('[data-block="row"]').length).toBe(5);
     expect(screen.queryByText("Loading requests…")).toBeNull();
@@ -696,7 +705,7 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     expect(classesOf(headers[6])).toContain("text-right");
   });
 
-  it("rows > order line, seconds on the time, a dotted pill, and pay-to with no copy button", async () => {
+  it("rows > order line, no seconds on the time, a dotted pill, and pay-to with no copy button", async () => {
     h.getWithdraws.mockResolvedValue(
       page([{ ...approvedBank, conversion_id: [48211, 48230] }], 38),
     );
@@ -706,7 +715,8 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     expect(
       within(row).getByText("Order: GGC · Conversion IDs: 48211, 48230"),
     ).toBeTruthy();
-    expect(within(row).getByText(/^\d{2}:\d{2}:\d{2}$/)).toBeTruthy();
+    expect(within(row).getByText(/^\d{2}:\d{2}$/)).toBeTruthy();
+    expect(within(row).queryByText(/^\d{2}:\d{2}:\d{2}$/)).toBeNull();
     const pill = within(row).getByText("Approved");
     expect(pill.querySelector("[aria-hidden='true']")).toBeTruthy();
     expect(
@@ -792,6 +802,9 @@ describe("WithdrawPage: sub-pages", () => {
       expect.arrayContaining(["h-11", "w-11", "bg-ggc-warning-soft"]),
     );
     expect(screen.getByText("3 to review")).toBeTruthy();
+    // The Pending head carries the one zone note too, on the viewer's clock.
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     expect(screen.getByText("To transfer:")).toBeTruthy();
     expect(screen.getByText("≈ 7,095.00 THB").tagName).toBe("STRONG");
     expect(

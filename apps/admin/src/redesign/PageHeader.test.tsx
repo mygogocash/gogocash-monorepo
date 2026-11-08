@@ -1,8 +1,15 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import PageHeader from "./PageHeader";
+import { BANGKOK_TIME_NOTE } from "./format";
+import PageHeader, { TimeZoneNote } from "./PageHeader";
+import { MANILA_NOTE } from "./testing/viewerZone";
+
+// A viewer in Manila: the note must name the clock the cells really use.
+vi.mock("./viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
 
 afterEach(() => {
   cleanup();
@@ -128,5 +135,40 @@ describe("redesign page header", () => {
     expect(container.querySelector(".bg-ggc-accent-soft")).toBeNull();
     const titleRow = screen.getByRole("heading", { level: 1 }).parentElement;
     expect(titleRow?.textContent).toBe("Shopee THLiveSample data");
+  });
+
+  it("given timeZoneNote='bangkok' > then one 'Times in Bangkok time' line for a viewer in Manila, and none without it", () => {
+    const { rerender } = render(
+      <PageHeader
+        title="Executive overview"
+        icon="grid"
+        subtitle="Rule"
+        timeZoneNote="bangkok"
+      />,
+    );
+    expect(screen.getAllByText(BANGKOK_TIME_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(MANILA_NOTE)).toBeNull();
+    rerender(<PageHeader title="Withdraw" icon="wallet" subtitle="Rule" />);
+    expect(screen.queryByText(/^Times in/)).toBeNull();
+  });
+
+  it("given timeZoneNote='viewer' and a viewer in Manila > then the line names Manila, never Bangkok time (review M1 on #5806)", () => {
+    render(
+      <PageHeader
+        title="Withdraw"
+        icon="wallet"
+        subtitle="Rule"
+        timeZoneNote="viewer"
+      />,
+    );
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
+  });
+
+  it("the lone TimeZoneNote line follows the same clock rule", () => {
+    const { rerender } = render(<TimeZoneNote clock="viewer" />);
+    expect(screen.getByText(MANILA_NOTE)).toBeTruthy();
+    rerender(<TimeZoneNote clock="bangkok" />);
+    expect(screen.getByText(BANGKOK_TIME_NOTE)).toBeTruthy();
   });
 });
