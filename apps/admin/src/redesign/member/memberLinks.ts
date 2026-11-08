@@ -22,6 +22,8 @@ export type MemberLinks = {
   activity: string;
   login: string;
   referrals: string;
+  /** The Messages tab (#5723 slice 2.4), offered to a Super Admin only. */
+  messages: string;
   deleteData: string;
   /** Merge two accounts (#4337), behind the `merge` piece. */
   merge: string;
@@ -100,6 +102,7 @@ export function memberLinks(
     activity: withQuery(userId, { ...kept, section: "activity" }),
     login: withQuery(userId, { ...kept, section: "login" }),
     referrals: withQuery(userId, { ...kept, section: "referrals" }),
+    messages: withQuery(userId, { ...kept, section: "messages" }),
     deleteData: withQuery(userId, { ...kept, section: "delete" }),
     merge: withQuery(userId, { ...kept, section: "merge" }),
   };

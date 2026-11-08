@@ -621,6 +621,7 @@ export default function ConversionListsPage() {
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
+        timeZoneNote="viewer"
         title="Conversion lists"
         icon="grid"
         subtitle="Find any order a partner reported and check its status, commission and member. No admin sets a status by hand."

@@ -8,7 +8,6 @@ import {
   WAITING,
   asksForShare,
   bangkokDateTime,
-  bangkokStamp,
   buildBrands,
   buildCards,
   buildChart,
@@ -2917,19 +2916,6 @@ describe("bangkokDateTime", () => {
     expect(bangkokDateTime("not a date")).toBe("—");
     expect(bangkokDateTime(null)).toBe("—");
     expect(bangkokDateTime(undefined)).toBe("—");
-  });
-
-  it("names its clock, since page 7 prints the viewer's own: an unreadable time is only the kit's dash", () => {
-    for (const zone of VIEWER_ZONES) {
-      inZone(zone, () => {
-        expect([zone, bangkokStamp("2026-11-01T14:00:00.000Z")]).toEqual([
-          zone,
-          "01/11/2026 · 21:00 (Bangkok time)",
-        ]);
-      });
-    }
-    expect(bangkokStamp("not a date")).toBe("—");
-    expect(bangkokStamp(null)).toBe("—");
   });
 });
 

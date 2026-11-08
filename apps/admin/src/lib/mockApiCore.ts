@@ -94,6 +94,7 @@ import {
   tryMockAdminV2MembersQuestRequest,
 } from "@/lib/mockAdminV2MembersQuest";
 import { tryMockAdminV2MemberMergeRequest } from "@/lib/mockAdminV2MemberMerge";
+import { tryMockMemberMessagesRequest } from "@/lib/mockMemberMessages";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
 import {
@@ -7756,6 +7757,11 @@ export async function handleMockApiRequest(
   // members-quest mock. No shared routes, so this order does not matter.
   const adminV2MemberMergeHit = tryMockAdminV2MemberMergeRequest(input);
   if (adminV2MemberMergeHit) return adminV2MemberMergeHit;
+
+  // #5723 slice 2.4: the member page's Messages tab. Its own module, one
+  // route no other module answers, so this order does not matter.
+  const memberMessagesHit = tryMockMemberMessagesRequest(input);
+  if (memberMessagesHit) return memberMessagesHit;
 
   // Admin redesign v2 Phase 2 contracts (#4376). Before the older modules,
   // because it owns routes they also answer; it returns null for everything

@@ -2,10 +2,14 @@ import { cutMoney2 } from "@gogocash/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
+  BANGKOK_TIME_NOTE,
   EMPTY_VALUE,
+  formatBangkokDateTimeLine,
+  formatBangkokTime,
   formatDateTimeLine,
   formatDateTimeParts,
   formatMoney,
+  timeZoneNoteText,
 } from "./format";
 
 // Local-time Dates keep these tests independent of the machine's time zone,
@@ -62,6 +66,81 @@ describe("formatDateTimeParts", () => {
 
   it("given unreadable input > then one em dash and no time", () => {
     expect(formatDateTimeParts("nope")).toEqual({ date: "—", time: "" });
+  });
+});
+
+// Instants in UTC: the Bangkok forms read the same in every viewer zone, and
+// the three-zone runs (UTC, Asia/Bangkok, America/Los_Angeles) prove it.
+describe("formatBangkokTime and formatBangkokDateTimeLine", () => {
+  it("print the Bangkok clock, whatever the viewer's zone", () => {
+    expect(formatBangkokTime("2026-11-01T14:05:09.000Z")).toBe("21:05");
+    expect(formatBangkokDateTimeLine("2026-11-01T14:05:09.000Z")).toBe(
+      "01/11/2026 · 21:05",
+    );
+    // Midnight in Bangkok is 00:00 on the new day, never 24:00.
+    expect(formatBangkokTime("2026-10-31T17:00:00.000Z")).toBe("00:00");
+    expect(formatBangkokDateTimeLine("2026-10-31T17:00:00.000Z")).toBe(
+      "01/11/2026 · 00:00",
+    );
+    expect(
+      formatBangkokDateTimeLine(Date.parse("2026-10-31T16:59:00.000Z")),
+    ).toBe("31/10/2026 · 23:59");
+  });
+
+  it("given a date-only string > then the date alone, unshifted, and no time", () => {
+    expect(formatBangkokDateTimeLine("2026-10-14")).toBe("14/10/2026");
+    expect(formatBangkokTime("2026-10-14")).toBe(EMPTY_VALUE);
+  });
+
+  it("given missing or unreadable input > then one em dash, never 07:00 for the epoch", () => {
+    for (const value of [null, undefined, "", "not a date", Number.NaN]) {
+      expect([value, formatBangkokTime(value)]).toEqual([value, EMPTY_VALUE]);
+      expect([value, formatBangkokDateTimeLine(value)]).toEqual([
+        value,
+        EMPTY_VALUE,
+      ]);
+    }
+  });
+});
+
+describe("timeZoneNoteText (review M1 on #5806)", () => {
+  const manila = { zone: "Asia/Manila", offsetMinutes: -480 };
+  const bangkok = { zone: "Asia/Bangkok", offsetMinutes: -420 };
+  const saigon = { zone: "Asia/Ho_Chi_Minh", offsetMinutes: -420 };
+
+  it("a Bangkok-clock page says Bangkok time for every viewer", () => {
+    expect(timeZoneNoteText("bangkok", manila)).toBe("Times in Bangkok time");
+    expect(timeZoneNoteText("bangkok", bangkok)).toBe("Times in Bangkok time");
+  });
+
+  it("a viewer-clock page says Bangkok time only when the viewer's clock is Bangkok's", () => {
+    expect(timeZoneNoteText("viewer", bangkok)).toBe("Times in Bangkok time");
+    // Same offset, no daylight saving: the cells read as Bangkok's.
+    expect(timeZoneNoteText("viewer", saigon)).toBe("Times in Bangkok time");
+  });
+
+  it("a viewer-clock page names the viewer's own zone when it is not Bangkok's", () => {
+    expect(timeZoneNoteText("viewer", manila)).toBe(
+      "Times in your device's time zone (Asia/Manila)",
+    );
+    expect(timeZoneNoteText("viewer", { zone: "UTC", offsetMinutes: 0 })).toBe(
+      "Times in your device's time zone (UTC)",
+    );
+    expect(timeZoneNoteText("viewer", { zone: "", offsetMinutes: 0 })).toBe(
+      "Times in your device's time zone",
+    );
+  });
+
+  it("on this run's own clock, the note says Bangkok time only when a viewer-clock cell reads as Bangkok's", () => {
+    // The run's TZ is the viewer here (UTC in CI, Bangkok on a dev Mac, Los
+    // Angeles for a reviewer): the claim must match what the cells print.
+    const at = "2026-11-01T14:15:00.000Z";
+    const cellsReadAsBangkok =
+      formatDateTimeLine(at) === formatBangkokDateTimeLine(at);
+    expect(timeZoneNoteText("viewer") === BANGKOK_TIME_NOTE).toBe(
+      cellsReadAsBangkok,
+    );
+    expect(timeZoneNoteText("bangkok")).toBe(BANGKOK_TIME_NOTE);
   });
 });
 

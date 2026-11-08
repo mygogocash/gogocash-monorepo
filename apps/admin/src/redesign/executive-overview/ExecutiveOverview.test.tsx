@@ -72,6 +72,14 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+// A viewer in Manila (review M1 on #5806): every time on this page is on the
+// Bangkok clock, so its note says Bangkok time for this viewer too.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import ExecutiveOverview from "./ExecutiveOverview";
 
 function newClient() {
@@ -178,9 +186,10 @@ describe("ExecutiveOverview", () => {
       screen.getByRole("heading", { level: 1, name: "Executive overview" }),
     ).toBeTruthy();
     // Made at 02:30 UTC: 09:30 in Bangkok, the clock the window's days are on.
-    expect(document.body.textContent).toContain(
-      "Updated 15/10/2026 · 09:30 (Bangkok time).",
-    );
+    expect(document.body.textContent).toContain("Updated 15/10/2026 · 09:30.");
+    expect(screen.getAllByText(BANGKOK_TIME_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(MANILA_NOTE)).toBeNull();
+    expect(document.body.textContent).not.toContain("(Bangkok time)");
 
     expect(cardText("Sales through GoGoCash")).toContain(
       "2,480,320.00THBUp 8.2%",
@@ -1304,9 +1313,7 @@ describe("ExecutiveOverview", () => {
     expect(within(brands).queryByText(/^Ranked by/)).toBeNull();
     expect(within(brands).queryByRole("link")).toBeNull();
     expect(screen.getByText("No risks right now")).toBeTruthy();
-    expect(
-      screen.getByText("Last checked 08/10/2026 · 12:00 (Bangkok time)."),
-    ).toBeTruthy();
+    expect(screen.getByText("Last checked 08/10/2026 · 12:00.")).toBeTruthy();
     // No count pill over no risks: never "0 active".
     const risks = screen.getByRole("region", { name: "Risks to look at" });
     expect(within(risks).queryByText(/active$/)).toBeNull();
@@ -1344,7 +1351,7 @@ describe("ExecutiveOverview", () => {
       // Made at 16:30 UTC: 23:30 on 01/11 in Bangkok, never the viewer's
       // 00:30 on 02/11.
       expect(document.body.textContent).toContain(
-        "Updated 01/11/2026 · 23:30 (Bangkok time).",
+        "Updated 01/11/2026 · 23:30.",
       );
       const [name, csv] = api.downloadCsv.mock.calls[0] as [string, string];
       expect(name).toBe("executive-overview-03-10-2026-to-01-11-2026.csv");

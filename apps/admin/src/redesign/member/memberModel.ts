@@ -309,6 +309,8 @@ export type HubCard =
       note: string | null;
     }
   | { kind: "referrals"; rows: readonly HubRow[] }
+  /** #5723 slice 2.4: a Super Admin's way to the Messages tab; reads nothing. */
+  | { kind: "messages" }
   | { kind: "delete" };
 
 export type MemberHubModel = {
@@ -1086,7 +1088,14 @@ function countLabel(count: number, word: string): string {
   return `${count} ${word}`;
 }
 
-export function buildMemberHub(source: MemberSource): MemberHubModel {
+export function buildMemberHub(
+  source: MemberSource,
+  /**
+   * `messages`: the Messages card (#5723 slice 2.4), for a Super Admin only,
+   * since the API's Messages read is `@Roles('superadmin')`.
+   */
+  options: { messages?: boolean } = {},
+): MemberHubModel {
   const user = source.user;
   const heading = memberHeading(user, source.routeUserId);
   const subtitle = [user?.username?.trim(), emailsOf(user)[0]]
@@ -1121,6 +1130,7 @@ export function buildMemberHub(source: MemberSource): MemberHubModel {
   });
   cards.push(activityCard(source.activity));
   cards.push(loginCard(source.tracking, source.signIns));
+  if (options.messages) cards.push({ kind: "messages" });
   cards.push({ kind: "referrals", rows: referralRows(source.referral) });
   cards.push({ kind: "delete" });
   return {
