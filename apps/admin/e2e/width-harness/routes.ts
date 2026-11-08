@@ -95,6 +95,7 @@ const MEMBER_SECTIONS: readonly (readonly [string, string])[] = [
   ["activity", "Activity"],
   ["login", "Login and tracking history"],
   ["referrals", "Referrals"],
+  ["messages", "Messages"],
   ["delete", "Delete personal data"],
   ["merge", "Merge two accounts"],
 ];
@@ -684,6 +685,8 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
           },
         }
       : {}),
+    // #5723 slice 2.4: the mock's u1 has messages, drawn on load.
+    ...(section === "messages" ? { stacked: "Message log" } : {}),
   })),
   {
     route: "/brands/[id]",

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useDocumentTitle } from "../frame/documentTitle";
 import { frameLabel } from "../frame/frameNav";
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
+import { TimeZoneNote } from "../PageHeader";
 import Tabs from "../ui/Tabs";
 
 type LeadProps = {
@@ -46,6 +47,7 @@ export function WithdrawLeadHeader({ title, subtitle, sample }: LeadProps) {
         </div>
       </div>
       <p className="text-ggc-ink-muted m-0 md:ml-14">{subtitle}</p>
+      <TimeZoneNote clock="viewer" className="md:ml-14" />
     </div>
   );
 }
@@ -138,6 +140,7 @@ export function WithdrawSubHeader({
           </span>
         ) : null}
       </div>
+      <TimeZoneNote clock="viewer" />
       <Tabs
         label={`${title} views`}
         items={tabs.map((tab) => ({

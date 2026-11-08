@@ -266,6 +266,12 @@ const SIGN_INS_PAGE = {
   meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
 };
 
+/** What the messages reader answers in these tests; the service passes it on. */
+const MESSAGES_PAGE = {
+  data: [],
+  meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+};
+
 function fixtures() {
   const users = new FakeModel([
     {
@@ -480,6 +486,9 @@ function fixtures() {
   const signInsData = {
     pageForMember: jest.fn().mockResolvedValue(SIGN_INS_PAGE),
   };
+  const messagesData = {
+    pageForMember: jest.fn().mockResolvedValue(MESSAGES_PAGE),
+  };
   const service = new MemberActivityService(
     users as never,
     myCashback as never,
@@ -490,6 +499,7 @@ function fixtures() {
     feeRates as never,
     billingData as never,
     signInsData as never,
+    messagesData as never,
   );
   return {
     service,
@@ -502,6 +512,7 @@ function fixtures() {
     feeRates,
     billingData,
     signInsData,
+    messagesData,
   };
 }
 
@@ -1109,6 +1120,124 @@ describe('MemberActivityService.signIns (#3478)', () => {
       BadRequestException,
     );
     expect(signInsData.pageForMember).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #5723 slice 2.4: the member's Messages tab reads the member the timeline
+ * resolves, inside the admin's markets, before any delivery row is read.
+ * Delivery rows carry no market, so the scope is the member's (one record).
+ */
+describe('MemberActivityService.messages (#5723 slice 2.4)', () => {
+  const TH_ONLY: AdminGeoAccess = {
+    scope: { kind: 'country', countryCodes: ['TH'] },
+    countrySet: ['TH'],
+  } as AdminGeoAccess;
+  const NO_COUNTRY: AdminGeoAccess = {
+    scope: { kind: 'country', countryCodes: [] },
+    countrySet: [],
+  } as AdminGeoAccess;
+
+  it('reads the messages of the member the timeline resolves, with the channel and the page asked for', async () => {
+    const { service, messagesData } = fixtures();
+
+    await expect(
+      service.messages(
+        MEMBER.toHexString(),
+        { channel: 'email', page: 2, limit: 50 },
+        HQ_ACCESS,
+      ),
+    ).resolves.toBe(MESSAGES_PAGE);
+
+    expect(messagesData.pageForMember).toHaveBeenCalledTimes(1);
+    const [memberId, query] = messagesData.pageForMember.mock.calls[0];
+    expect(String(memberId)).toBe(MEMBER.toHexString());
+    expect(query).toEqual({ channel: 'email', page: 2, limit: 50 });
+  });
+
+  it('lets a country Super Admin read a member of their own market', async () => {
+    const { service, messagesData } = fixtures();
+
+    await service.messages(MEMBER.toHexString(), {}, TH_ONLY);
+
+    expect(String(messagesData.pageForMember.mock.calls[0][0])).toBe(
+      MEMBER.toHexString(),
+    );
+  });
+
+  it('refuses a country Super Admin a member of another market, with the scope words, before any delivery row is read', async () => {
+    const { service, users, messagesData } = fixtures();
+    users.docs[0].market = 'VN';
+
+    const error: unknown = await service
+      .messages(MEMBER.toHexString(), {}, TH_ONLY)
+      .then(
+        () => undefined,
+        (rejected: unknown) => rejected,
+      );
+
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as ForbiddenException).message).toBe(
+      'This record is outside your assigned markets.',
+    );
+    expect(messagesData.pageForMember).not.toHaveBeenCalled();
+  });
+
+  it('refuses an assignment with no country, and a member with no market to a country admin', async () => {
+    const { service, users, messagesData } = fixtures();
+
+    await expect(
+      service.messages(MEMBER.toHexString(), {}, NO_COUNTRY),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    delete users.docs[0].market;
+    await expect(
+      service.messages(MEMBER.toHexString(), {}, COUNTRY),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(messagesData.pageForMember).not.toHaveBeenCalled();
+  });
+
+  it('reads a linked MyCashback id as the member who holds the link', async () => {
+    const { service, users, messagesData } = fixtures();
+    users.docs[0].mycashback_linked_ids = MCB_UNLINKED;
+
+    await service.messages(MCB_UNLINKED.toHexString(), {}, HQ_ACCESS);
+
+    expect(String(messagesData.pageForMember.mock.calls[0][0])).toBe(
+      MEMBER.toHexString(),
+    );
+  });
+
+  it('gives head office the empty page for an unlinked MyCashback id, and refuses it to a country admin', async () => {
+    const { service, messagesData } = fixtures();
+
+    await service.messages(
+      MCB_UNLINKED.toHexString(),
+      { page: 1, limit: 10 },
+      HQ_ACCESS,
+    );
+    expect(messagesData.pageForMember).toHaveBeenCalledWith(null, {
+      channel: undefined,
+      page: 1,
+      limit: 10,
+    });
+
+    messagesData.pageForMember.mockClear();
+    await expect(
+      service.messages(MCB_UNLINKED.toHexString(), {}, TH_ONLY),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(messagesData.pageForMember).not.toHaveBeenCalled();
+  });
+
+  it('answers an unknown member 404 and a malformed id 400 before any delivery row is read', async () => {
+    const { service, messagesData } = fixtures();
+
+    await expect(
+      service.messages('665f0c0ffee00000000000ff', {}, HQ_ACCESS),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.messages('nope', {}, HQ_ACCESS)).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(messagesData.pageForMember).not.toHaveBeenCalled();
   });
 });
 
