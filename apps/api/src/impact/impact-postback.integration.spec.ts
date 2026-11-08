@@ -74,6 +74,8 @@ describe('GET and POST /impact/postback (#3111 slice 2)', () => {
   });
 
   it('given no IMPACT_POSTBACK_SECRET > then refuses with the generic answer and stores nothing', async () => {
+    openRoute();
+    delete process.env.IMPACT_POSTBACK_SECRET;
     const res = await request(app.getHttpServer()).get(
       `/impact/postback?token=anything&${notice()}`,
     );
@@ -112,6 +114,30 @@ describe('GET and POST /impact/postback (#3111 slice 2)', () => {
     );
     expect(off.status).toBe(503);
     expect(gated.status).toBe(503);
+    expect(
+      conversionIngestService.upsertFromNetworkPostback,
+    ).not.toHaveBeenCalled();
+  });
+
+  // #5862 W-2: the switch runs before the token guard, so a closed route
+  // answers as closed whatever token, or none, a caller sends.
+  it('given the route switched off > then answers 503 for a wrong or missing token too, and stores nothing', async () => {
+    openRoute();
+    delete process.env.ENABLE_IMPACT_CONVERSION_INGESTION;
+    const wrong = await request(app.getHttpServer()).get(
+      `/impact/postback?token=wrong-token&${notice()}`,
+    );
+    const none = await request(app.getHttpServer())
+      .post(`/impact/postback?${notice()}`)
+      .send({});
+    delete process.env.IMPACT_POSTBACK_SECRET;
+    const unset = await request(app.getHttpServer()).get(
+      `/impact/postback?token=anything&${notice()}`,
+    );
+    for (const res of [wrong, none, unset]) {
+      expect(res.status).toBe(503);
+      expect(res.body.message).toMatch(/temporarily unavailable/i);
+    }
     expect(
       conversionIngestService.upsertFromNetworkPostback,
     ).not.toHaveBeenCalled();

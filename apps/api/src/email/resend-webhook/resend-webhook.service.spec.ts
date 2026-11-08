@@ -614,6 +614,168 @@ describe('ResendWebhookService (#5724 slice 3.1)', () => {
     });
   });
 
+  /*
+   * #5862 W-3: a bounce or complaint can arrive before the send's ledger row
+   * is written (a few milliseconds after the send, or for good if that write
+   * failed). Recorded as unmatched, its retry would answer duplicate, so the
+   * address would never be marked. While the event is under ten minutes old
+   * it is answered 503 and nothing is recorded, so Svix sends it again.
+   */
+  describe('a bounce or complaint that arrives before its send is recorded (#5862 W-3)', () => {
+    /** The clock every test here runs at (see beforeEach). */
+    const now = NOW_SECONDS * 1000 + 30_000;
+    const minutesAgo = (minutes: number) =>
+      new Date(now - minutes * 60_000).toISOString();
+
+    it.each([
+      ['a hard bounce', 'email.bounced', { bounce: { type: 'Permanent' } }],
+      ['a soft bounce', 'email.bounced', { bounce: { type: 'Transient' } }],
+      ['a complaint', 'email.complained', {}],
+    ] as const)(
+      '%s under ten minutes old that matches no row > 503 and nothing recorded',
+      async (_label, type, data) => {
+        const h = build();
+
+        await expect(
+          handleSigned(
+            h.service,
+            signedEvent(type, { createdAt: minutesAgo(9), data }),
+          ),
+        ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+        expect(h.inbox.create).not.toHaveBeenCalled();
+        expect(h.users.updateOne).not.toHaveBeenCalled();
+        expect(logged.join('\n')).toContain('resend_webhook_early_unmatched');
+        expect(logged.join('\n')).not.toContain(FIXTURE_ADDRESS);
+      },
+    );
+
+    it('its retry once the send is recorded > stored and the address marked', async () => {
+      const early = signedEvent('email.bounced', {
+        createdAt: minutesAgo(1),
+        data: { bounce: { type: 'Permanent' } },
+      });
+      const before = build();
+      expect(await statusOf(handleSigned(before.service, early))).toBe(503);
+
+      const after = build({ notificationMatches: true });
+      await expect(handleSigned(after.service, early)).resolves.toEqual({
+        received: true,
+        outcome: 'notification',
+      });
+      expect(after.inbox.create).toHaveBeenCalledTimes(1);
+      expect(after.users.updateOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('ten minutes old or more > recorded as unmatched, as before', async () => {
+      const h = build();
+
+      await expect(
+        handleSigned(
+          h.service,
+          signedEvent('email.bounced', { createdAt: minutesAgo(10) }),
+        ),
+      ).resolves.toEqual({ received: true, outcome: 'unmatched' });
+      expect(h.inbox.create).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'unmatched' }),
+      );
+    });
+
+    it('an event time that does not parse > recorded as unmatched, never retried for ever', async () => {
+      const h = build();
+
+      await expect(
+        handleSigned(
+          h.service,
+          signedEvent('email.complained', { createdAt: 'not a date' }),
+        ),
+      ).resolves.toEqual({ received: true, outcome: 'unmatched' });
+    });
+
+    it('an event time far in the future > recorded as unmatched', async () => {
+      const h = build();
+
+      await expect(
+        handleSigned(
+          h.service,
+          signedEvent('email.complained', { createdAt: minutesAgo(-60) }),
+        ),
+      ).resolves.toEqual({ received: true, outcome: 'unmatched' });
+    });
+
+    it('a recent bounce with no message id (it can never match) > recorded as unmatched', async () => {
+      const h = build();
+
+      await expect(
+        handleSigned(
+          h.service,
+          signedEvent('email.bounced', {
+            createdAt: minutesAgo(1),
+            emailId: null,
+          }),
+        ),
+      ).resolves.toEqual({ received: true, outcome: 'unmatched' });
+    });
+
+    it.each(['email.delivered', 'email.failed', 'email.suppressed'])(
+      'a recent %s that matches no row > recorded as unmatched, as before',
+      async (type) => {
+        const h = build();
+
+        await expect(
+          handleSigned(
+            h.service,
+            signedEvent(type, { createdAt: minutesAgo(1) }),
+          ),
+        ).resolves.toEqual({ received: true, outcome: 'unmatched' });
+      },
+    );
+
+    it('a recent bounce that matches a member row > unchanged: stored and marked', async () => {
+      const h = build({ notificationMatches: true });
+
+      await expect(
+        handleSigned(
+          h.service,
+          signedEvent('email.bounced', {
+            createdAt: minutesAgo(1),
+            data: { bounce: { type: 'Permanent' } },
+          }),
+        ),
+      ).resolves.toEqual({ received: true, outcome: 'notification' });
+      expect(h.users.updateOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('a recent complaint that matches an ops alert > unchanged: stored there', async () => {
+      const h = build({ opsMatches: true });
+
+      await expect(
+        handleSigned(
+          h.service,
+          signedEvent('email.complained', { createdAt: minutesAgo(1) }),
+        ),
+      ).resolves.toEqual({ received: true, outcome: 'ops_alert' });
+    });
+
+    it('a recent bounce already recorded (same svix-id) > still answers duplicate', async () => {
+      const h = build({
+        existing: { webhook_id: 'msg_email_bounced', outcome: 'notification' },
+      });
+
+      await expect(
+        handleSigned(
+          h.service,
+          signedEvent('email.bounced', { createdAt: minutesAgo(1) }),
+        ),
+      ).resolves.toEqual({
+        received: true,
+        duplicate: true,
+        outcome: 'notification',
+      });
+      expect(h.notification.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
   describe('a replayed event', () => {
     it('one already recorded (same svix-id) > answers duplicate and writes nothing again', async () => {
       const h = build({

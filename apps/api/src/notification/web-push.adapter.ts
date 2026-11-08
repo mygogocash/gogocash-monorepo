@@ -12,6 +12,7 @@ import type {
   PushTarget,
   PushTransportAdapter,
 } from './push-transport';
+import { isAllowedWebPushEndpoint } from './web-push-endpoint';
 
 /** The one `web-push` call this adapter makes, so a spec can substitute it. */
 export type WebPushSender = (args: {
@@ -145,6 +146,21 @@ export class WebPushAdapter implements PushTransportAdapter {
         transport: this.transport,
         outcome: 'prune',
         reason: 'subscription_incomplete',
+      };
+    }
+
+    if (!isAllowedWebPushEndpoint(subscription.endpoint)) {
+      // #5862 W-5: never post to a host that is not a browser push service
+      // (a row stored before registration checked it). Kept, not pruned, so
+      // a host added to the list later reaches it; never retried.
+      this.logger.warn(
+        `Web push device ${maskPushToken(target.token)} has an endpoint outside the push services; skipped.`,
+      );
+      return {
+        deviceId: target.deviceId,
+        transport: this.transport,
+        outcome: 'permanent',
+        reason: 'endpoint_not_allowed',
       };
     }
 

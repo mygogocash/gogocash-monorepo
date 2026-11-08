@@ -29,7 +29,8 @@
  * that stamp, as a forensic copy a revert of this code still sees, and a row
  * kept before #5218 has only the stamp, so both count as kept. The Involve
  * postback mapper drops the stamp's keys from the query it copies into `raw`,
- * so a partner cannot plant one.
+ * and since #5862 (W-1) the shared ingest write drops them from every
+ * partner payload (`withoutLegacyKeepStamp`), so no partner can plant one.
  */
 export const HOLD_KEEP_FIELD = 'hold_keep';
 
@@ -39,6 +40,25 @@ export const LEGACY_KEEP_STAMP_FIELDS = [
   'hold_kept_by',
   'hold_kept_note',
 ] as const;
+
+/**
+ * #5862 W-1: the payload with a `raw` that carries none of the stamp's keys.
+ * The AccessTrade and Optimise mappers copy every field a notice sends into
+ * `raw`, so without this a notice could plant a Keep on a held order. A new
+ * `raw` object is returned; the caller's payload is not changed. A payload
+ * whose `raw` has none of the keys is returned as it is.
+ */
+export function withoutLegacyKeepStamp<T extends Record<string, unknown>>(
+  payload: T,
+): T {
+  const raw = objectOf(payload.raw);
+  if (!raw || !LEGACY_KEEP_STAMP_FIELDS.some((field) => field in raw)) {
+    return payload;
+  }
+  const kept = { ...raw };
+  for (const field of LEGACY_KEEP_STAMP_FIELDS) delete kept[field];
+  return { ...payload, raw: kept };
+}
 
 /** The latest note change on a kept row (#5218 round 3). */
 export type HoldKeepNoteChange = { note: string; by: string; at: Date };

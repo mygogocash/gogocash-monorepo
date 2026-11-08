@@ -36,6 +36,12 @@ export type ResendDeliveryEvent = {
   emailId: string | null;
   /** The event's own time; the receipt time when it does not parse. */
   occurredAt: Date;
+  /**
+   * #5862 W-3: true when `occurredAt` is the event's own `created_at`, false
+   * when it is the receipt time. Only an event's own time can say how long
+   * ago it happened.
+   */
+  occurredAtFromEvent: boolean;
   bounceType?: string;
   bounceSubType?: string;
   failedReason?: string;
@@ -127,6 +133,7 @@ export function parseResendWebhook(
     type,
     emailId: matching(data.email_id, EMAIL_ID) ?? null,
     occurredAt: Number.isFinite(at) ? new Date(at) : receivedAt,
+    occurredAtFromEvent: Number.isFinite(at),
   };
   const optional: Array<[keyof ResendDeliveryEvent, string | undefined]> = [
     ['bounceType', matching(bounce.type, PLAIN_WORD)],
