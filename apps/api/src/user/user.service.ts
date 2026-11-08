@@ -3460,12 +3460,12 @@ export class UserService {
       // #5862 review round 1, follow-up B: what lets a notice still reach
       // the member: the push devices (`pushdevices`, the push tokens), the
       // notification preferences (`notificationpreferences`, the push, email
-      // and LINE opt-ins) and the pending push retries (`push_outbox` rows
-      // still `retryable` or `leased`, which hold the rendered notice text).
-      // Settled retries go with the consumer's 7-day retention; `quarantined`
-      // ones are the operator's record and are left. Same retry rule as the
-      // ledger. NotificationService.dispatch also stops before every channel
-      // for an erased member.
+      // and LINE opt-ins) and the member's push retries (`push_outbox`, which
+      // hold the rendered notice text), whatever their status. `quarantined`
+      // rows are never pruned by the consumer, and `completed` ones wait out
+      // its 7-day retention; an erased member needs none of them. Same retry
+      // rule as the ledger. NotificationService.dispatch also stops before
+      // every channel for an erased member.
       const pushChannelSteps: ReadonlyArray<{
         what: string;
         purge: () => Promise<{ deletedCount?: number } | undefined>;
@@ -3483,12 +3483,9 @@ export class UserService {
             }),
         },
         {
-          what: 'pending push retry',
+          what: 'push retry',
           purge: async () =>
-            this.pushOutboxModel?.deleteMany({
-              user_id: user._id,
-              status: { $in: ['retryable', 'leased'] },
-            }),
+            this.pushOutboxModel?.deleteMany({ user_id: user._id }),
         },
       ];
       let pushChannelsPurged = true;

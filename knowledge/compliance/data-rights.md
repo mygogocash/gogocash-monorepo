@@ -106,11 +106,10 @@ rule (#5862 review round 1):
 
 - `pushdevices`: the member's push tokens and web push subscriptions;
 - `notificationpreferences`: the member's push, email and LINE opt-ins;
-- `push_outbox` rows still `retryable` or `leased`: pending push retries,
-  which hold the rendered notice text. `completed` rows go with the
-  consumer's 7-day retention. `quarantined` rows are the operator's record of
-  a device that stopped accepting pushes and are left; they keep the member id
-  and the rendered notice text until someone removes them;
+- `push_outbox`: every push retry of the member, whatever its status. The
+  rows hold the rendered notice text. The consumer never prunes `quarantined`
+  rows (the operator's record of a device that stopped accepting pushes) and
+  keeps `completed` ones for 7 days; an erased member needs none of them;
 - `data-export-claim`: a data export slot a crash left.
 
 `NotificationService.dispatch` reads the member once (by `_id`, the fields its

@@ -1420,19 +1420,13 @@ describe('UserService account deletion', () => {
     // Separate instances of the same id, as reads from Mongo would give.
     const sameId = (id: Types.ObjectId) => new Types.ObjectId(id.toHexString());
 
-    it("given the member's export claim, push devices, preferences and push retries beside other members' rows > then only the member's claim, devices, preferences and pending retries go, each before the anonymizing write, and a rerun deletes nothing more", async () => {
+    it("given the member's export claim, push devices, preferences and push retries beside other members' rows > then only the member's claim, devices, preferences and push retries of every status go, each before the anonymizing write, and a rerun deletes nothing more", async () => {
       const dueUser = dueAccount('channels');
       const other = new Types.ObjectId();
       const otherClaim = { _id: other, claimedAt: new Date(), token: 't2' };
       const otherDevice = { user_id: other, token: 'ExponentPushToken[other]' };
       const otherPreference = { user_id: other, push_enabled: true };
       const otherRetry = { user_id: other, status: 'retryable' };
-      // Settled: the consumer's 7-day retention removes it.
-      const settledRetry = {
-        user_id: sameId(dueUser._id),
-        status: 'completed',
-        completed_at: new Date('2026-08-10T00:00:00Z'),
-      };
       claims = [
         // Left by a crash 3 days before the erasure.
         {
@@ -1462,7 +1456,19 @@ describe('UserService account deletion', () => {
           payload: { title: 'Withdrawal paid', body: '120.00 THB' },
         },
         { user_id: sameId(dueUser._id), status: 'leased' },
-        settledRetry,
+        // Settled: would wait out the consumer's 7-day retention.
+        {
+          user_id: sameId(dueUser._id),
+          status: 'completed',
+          completed_at: new Date('2026-08-10T00:00:00Z'),
+        },
+        // Gave up: the consumer never prunes it, and it keeps the notice text.
+        {
+          user_id: sameId(dueUser._id),
+          status: 'quarantined',
+          payload: { title: 'Cashback confirmed', body: '45.00 THB at Shop' },
+          error_class: 'http_410',
+        },
         otherRetry,
       ];
       find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
@@ -1474,7 +1480,7 @@ describe('UserService account deletion', () => {
       expect(claims).toEqual([otherClaim]);
       expect(devices).toEqual([otherDevice]);
       expect(preferences).toEqual([otherPreference]);
-      expect(outbox).toEqual([settledRetry, otherRetry]);
+      expect(outbox).toEqual([otherRetry]);
       for (const deleteMany of [
         deleteManyClaims,
         deleteManyDevices,
@@ -1498,7 +1504,7 @@ describe('UserService account deletion', () => {
       expect(claims).toEqual([otherClaim]);
       expect(devices).toEqual([otherDevice]);
       expect(preferences).toEqual([otherPreference]);
-      expect(outbox).toEqual([settledRetry, otherRetry]);
+      expect(outbox).toEqual([otherRetry]);
       expect(second).toBe(1);
     });
 
