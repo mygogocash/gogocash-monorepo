@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'crypto';
+import { sharedSecretMatches } from '../common/shared-secret-token';
 
 /** The parts of a request the client IP is read from. */
 export type ClientIpRequest = {
@@ -61,16 +61,9 @@ export function resolveClientIp(req: ClientIpRequest | undefined): ClientIp {
   return {
     ip,
     edgeSecretSet: true,
-    trusted: Boolean(presented) && secretsMatch(presented, edgeSecret),
+    // #5862 W-2: compared as SHA-256 digests, so no length check tells a
+    // caller the edge secret's length.
+    trusted: sharedSecretMatches(presented ?? '', edgeSecret),
     fromCfConnectingIp,
   };
-}
-
-function secretsMatch(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) {
-    return false;
-  }
-  return timingSafeEqual(bufA, bufB);
 }

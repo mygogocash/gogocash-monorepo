@@ -104,6 +104,16 @@ export class PushDevice {
    */
   @Prop({ type: Date, required: true })
   last_seen_at: Date;
+
+  /**
+   * #5862 L5: when the web adapter first refused this row because its
+   * endpoint is not on a browser push service host (a row stored before
+   * registration checked the host). The row is kept, and the dispatcher no
+   * longer sends to it or logs it while the host stays off the list; if the
+   * host is added later, the row is sent to again. Unset on every other row.
+   */
+  @Prop({ type: Date, required: false })
+  endpoint_refused_at?: Date;
 }
 
 export const PushDeviceSchema = SchemaFactory.createForClass(PushDevice);
