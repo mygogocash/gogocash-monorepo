@@ -90,6 +90,10 @@ import {
   ReferralProgramme,
   ReferralProgrammeSchema,
 } from 'src/point/schemas/referral-programme.schema';
+import {
+  NotificationDelivery,
+  NotificationDeliverySchema,
+} from 'src/notification/schemas/notification-delivery.schema';
 
 @Module({
   imports: [
@@ -135,6 +139,10 @@ import {
       // here as PointModule and QuestTaskEngineModule do, rather than
       // importing PointModule into UserModule.
       { name: ReferralProgramme.name, schema: ReferralProgrammeSchema },
+      // P-L2 (#5862): account erasure deletes the member's notification
+      // ledger rows. Registered here, as AdminModule does, rather than
+      // importing NotificationModule into UserModule.
+      { name: NotificationDelivery.name, schema: NotificationDeliverySchema },
     ]),
     MediaModule,
     EmailModule,

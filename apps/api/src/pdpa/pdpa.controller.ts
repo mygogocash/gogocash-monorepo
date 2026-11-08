@@ -80,8 +80,14 @@ export class PdpaController {
   /**
    * Session-bound data export. Subject is always req.user.sub — any body id
    * fields are ignored (DTO only allows locale).
+   *
+   * P-M1 (#5862): each export builds a zip of up to 25 MB in memory and sends
+   * an email. The service holds one export per member a day, with requests
+   * sent together included; this budget, spent after sign-in, stops one
+   * client from flooding the route.
    */
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 2 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('data-export')

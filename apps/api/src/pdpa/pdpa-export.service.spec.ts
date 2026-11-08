@@ -124,6 +124,57 @@ function exportRequestStore(seed: Array<Record<string, unknown>> = []) {
   };
 }
 
+/**
+ * P-M1 (#5862): the `data-export-claim` collection held in memory. Its
+ * `updateOne` with `upsert` answers as MongoDB does for a filter on `_id`
+ * plus a range: a document that matches is updated, a missing one is
+ * inserted, and one that exists but does not match refuses the insert with
+ * a duplicate key error (E11000), because `_id` is unique. Each call runs
+ * with no await inside, so two requests can never both see it missing.
+ * `pdpa-export-claim.mongo.spec.ts` checks the same answers on a real server.
+ */
+function exportClaimStore(seed: Array<Record<string, unknown>> = []) {
+  const rows = new Map<string, Record<string, unknown>>(
+    seed.map((row) => [String(row._id), { ...row }]),
+  );
+  return {
+    rows,
+    updateOne: jest.fn(
+      async (
+        filter: Record<string, unknown>,
+        update: { $set: Record<string, unknown> },
+        options?: { upsert?: boolean },
+      ) => {
+        const key = String(filter._id);
+        const existing = rows.get(key);
+        if (existing && mongoFilterMatches(existing, filter)) {
+          Object.assign(existing, update.$set);
+          return { matchedCount: 1, modifiedCount: 1, upsertedCount: 0 };
+        }
+        if (!options?.upsert) {
+          return { matchedCount: 0, modifiedCount: 0, upsertedCount: 0 };
+        }
+        if (existing) {
+          throw Object.assign(new Error('E11000 duplicate key error'), {
+            code: 11000,
+          });
+        }
+        rows.set(key, { _id: filter._id, ...update.$set });
+        return { matchedCount: 0, modifiedCount: 0, upsertedCount: 1 };
+      },
+    ),
+    deleteOne: jest.fn(async (filter: Record<string, unknown>) => {
+      const key = String(filter._id);
+      const existing = rows.get(key);
+      if (existing && mongoFilterMatches(existing, filter)) {
+        rows.delete(key);
+        return { deletedCount: 1 };
+      }
+      return { deletedCount: 0 };
+    }),
+  };
+}
+
 function makeExportService(
   opts: {
     recentRequest?: { _id: Types.ObjectId } | null;
@@ -131,6 +182,8 @@ function makeExportService(
     bundleEmail?: string | null;
     /** An in-memory request collection, in place of the stubbed one. */
     requestModel?: ReturnType<typeof exportRequestStore>;
+    /** P-M1: the in-memory claim collection; a fresh empty one by default. */
+    claimModel?: ReturnType<typeof exportClaimStore>;
     sendEmail?: jest.Mock;
   } = {},
 ) {
@@ -145,6 +198,7 @@ function makeExportService(
     }),
   });
   const requestModel = opts.requestModel ?? { create, findOne };
+  const claimModel = opts.claimModel ?? exportClaimStore();
   const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
 
   const gatherForUser = jest.fn().mockResolvedValue({
@@ -178,6 +232,7 @@ function makeExportService(
   // Override the real ZIP builder when a delivery test needs a controlled size.
   const service = new PdpaExportService(
     requestModel as never,
+    claimModel as never,
     { gatherForUser } as never,
     { sendEmail } as never,
     { uploadBuffer, getSignedDownloadUrl } as never,
@@ -198,6 +253,7 @@ function makeExportService(
     service,
     create,
     findOne,
+    claimModel,
     gatherForUser,
     sendEmail,
     uploadBuffer,
@@ -570,6 +626,290 @@ describe('PdpaExportService', () => {
       await expect(
         service.requestDataExport(USER_ID, 'en'),
       ).resolves.toMatchObject({ status: 'sent' });
+    });
+  });
+
+  /**
+   * P-M1 (#5862): the 24-hour check used to read the request rows, and the
+   * row was written only after the gather, the zip (up to 25 MB in memory)
+   * and the email. Requests sent together all passed the check. Now each
+   * request first claims the member's one export slot (`data-export-claim`,
+   * keyed by the member id), and gives it back when it ends, however it
+   * ends. A slot left by a request that never finished frees itself after 15
+   * minutes.
+   */
+  describe('requestDataExport > requests sent together (P-M1, #5862)', () => {
+    const MINUTE_MS = 60 * 1000;
+    const ALREADY_REQUESTED =
+      'You already requested a data export in the last 24 hours. Please try again tomorrow.';
+    const refusalOf = (promise: Promise<unknown>) =>
+      promise.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    const answerOf = (error: unknown) => ({
+      status: (error as HttpException).getStatus(),
+      body: (error as HttpException).getResponse(),
+    });
+    /** Every request is let in up to its own await, then the next macrotask. */
+    const nextMacrotask = () =>
+      new Promise<void>((resolve) => setImmediate(resolve));
+
+    it('given ten requests from one member at once > then exactly one gathers, zips and emails, the other nine get the 24-hour refusal, and a request later that day gets it too', async () => {
+      const store = exportRequestStore();
+      const claims = exportClaimStore();
+      const { service, gatherForUser, sendEmail } = makeExportService({
+        requestModel: store,
+        claimModel: claims,
+      });
+      const zip = jest.spyOn(service, 'buildZipArchive');
+      // The gather waits until every request has started, so none of them
+      // can finish (and write its row) before the others are checked.
+      let openGather!: () => void;
+      const gatherGate = new Promise<void>((resolve) => {
+        openGather = resolve;
+      });
+      gatherForUser.mockImplementation(async () => {
+        await gatherGate;
+        return minimalBundle();
+      });
+
+      const all = Promise.allSettled(
+        Array.from({ length: 10 }, () =>
+          service.requestDataExport(USER_ID, 'en'),
+        ),
+      );
+      await nextMacrotask();
+      openGather();
+      const results = await all;
+
+      const sent = results.filter((r) => r.status === 'fulfilled');
+      const refused = results.filter(
+        (r): r is PromiseRejectedResult => r.status === 'rejected',
+      );
+      expect(sent).toHaveLength(1);
+      expect(refused).toHaveLength(9);
+      for (const { reason } of refused) {
+        expect(answerOf(reason)).toEqual({
+          status: 429,
+          body: ALREADY_REQUESTED,
+        });
+      }
+      expect(gatherForUser).toHaveBeenCalledTimes(1);
+      expect(zip).toHaveBeenCalledTimes(1);
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+      expect(store.rows).toEqual([expect.objectContaining({ status: 'sent' })]);
+      // The slot is given back once the export is recorded.
+      expect(claims.rows.size).toBe(0);
+
+      const later = await refusalOf(service.requestDataExport(USER_ID, 'en'));
+      expect(answerOf(later)).toEqual({
+        status: 429,
+        body: ALREADY_REQUESTED,
+      });
+      expect(gatherForUser).toHaveBeenCalledTimes(1);
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('given requests from two members at once > then both exports go ahead', async () => {
+      const OTHER_ID = '507f1f77bcf86cd799439022';
+      const claims = exportClaimStore();
+      const { service, sendEmail } = makeExportService({
+        requestModel: exportRequestStore(),
+        claimModel: claims,
+      });
+
+      const results = await Promise.allSettled([
+        service.requestDataExport(USER_ID, 'en'),
+        service.requestDataExport(OTHER_ID, 'en'),
+      ]);
+
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+      expect(sendEmail).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      [
+        'the gather fails',
+        (m: ReturnType<typeof makeExportService>) =>
+          m.gatherForUser.mockRejectedValueOnce(new Error('read broke')),
+      ],
+      [
+        'the zip fails',
+        (m: ReturnType<typeof makeExportService>) =>
+          jest
+            .spyOn(m.service, 'buildZipArchive')
+            .mockRejectedValueOnce(new Error('zip broke')),
+      ],
+      [
+        'the profile has no email',
+        (m: ReturnType<typeof makeExportService>) =>
+          m.gatherForUser.mockResolvedValueOnce({
+            ...minimalBundle(),
+            profile: { email: '' },
+          }),
+      ],
+    ])(
+      'given %s > then the slot is given back and the member can ask again at once',
+      async (_label, breakIt) => {
+        const store = exportRequestStore();
+        const claims = exportClaimStore();
+        const made = makeExportService({
+          requestModel: store,
+          claimModel: claims,
+        });
+        breakIt(made);
+
+        await expect(
+          made.service.requestDataExport(USER_ID, 'en'),
+        ).rejects.toBeInstanceOf(Error);
+        expect(claims.rows.size).toBe(0);
+        expect(made.sendEmail).not.toHaveBeenCalled();
+
+        await expect(
+          made.service.requestDataExport(USER_ID, 'en'),
+        ).resolves.toMatchObject({ status: 'sent' });
+        expect(made.gatherForUser).toHaveBeenCalledTimes(2);
+        expect(made.sendEmail).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('given an export sent earlier today > then the refusal gives the slot back too', async () => {
+      const store = exportRequestStore([
+        {
+          userId: new Types.ObjectId(USER_ID),
+          requestedAt: new Date(Date.now() - 60 * MINUTE_MS),
+          delivery: 'attachment',
+          status: 'sent',
+        },
+      ]);
+      const claims = exportClaimStore();
+      const { service, gatherForUser } = makeExportService({
+        requestModel: store,
+        claimModel: claims,
+      });
+
+      const error = await refusalOf(service.requestDataExport(USER_ID, 'en'));
+
+      expect(answerOf(error)).toEqual({
+        status: 429,
+        body: ALREADY_REQUESTED,
+      });
+      expect(gatherForUser).not.toHaveBeenCalled();
+      expect(claims.rows.size).toBe(0);
+    });
+
+    it("given another request's slot taken a minute ago > then this request is refused with the 24-hour words, gathers nothing and leaves that slot alone", async () => {
+      const claims = exportClaimStore([
+        {
+          _id: new Types.ObjectId(USER_ID),
+          claimedAt: new Date(Date.now() - MINUTE_MS),
+          token: 'in-flight',
+        },
+      ]);
+      const { service, gatherForUser, sendEmail } = makeExportService({
+        requestModel: exportRequestStore(),
+        claimModel: claims,
+      });
+
+      const error = await refusalOf(service.requestDataExport(USER_ID, 'en'));
+
+      expect(answerOf(error)).toEqual({
+        status: 429,
+        body: ALREADY_REQUESTED,
+      });
+      expect(gatherForUser).not.toHaveBeenCalled();
+      expect(sendEmail).not.toHaveBeenCalled();
+      expect(claims.rows.get(USER_ID)).toMatchObject({ token: 'in-flight' });
+    });
+
+    it('given a slot left 16 minutes ago by a request that never finished > then a new request takes it over and goes ahead', async () => {
+      const claims = exportClaimStore([
+        {
+          _id: new Types.ObjectId(USER_ID),
+          claimedAt: new Date(Date.now() - 16 * MINUTE_MS),
+          token: 'crashed',
+        },
+      ]);
+      const { service, sendEmail } = makeExportService({
+        requestModel: exportRequestStore(),
+        claimModel: claims,
+      });
+
+      await expect(
+        service.requestDataExport(USER_ID, 'en'),
+      ).resolves.toMatchObject({ status: 'sent' });
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+      expect(claims.rows.size).toBe(0);
+    });
+
+    it('given a slot left 14 minutes ago > then it still holds', async () => {
+      const claims = exportClaimStore([
+        {
+          _id: new Types.ObjectId(USER_ID),
+          claimedAt: new Date(Date.now() - 14 * MINUTE_MS),
+          token: 'slow',
+        },
+      ]);
+      const { service, gatherForUser } = makeExportService({
+        requestModel: exportRequestStore(),
+        claimModel: claims,
+      });
+
+      await expect(
+        service.requestDataExport(USER_ID, 'en'),
+      ).rejects.toBeInstanceOf(HttpException);
+      expect(gatherForUser).not.toHaveBeenCalled();
+    });
+
+    it('given its slot was taken over while it ran > then finishing does not give back the newer request’s slot', async () => {
+      const claims = exportClaimStore();
+      const made = makeExportService({
+        requestModel: exportRequestStore(),
+        claimModel: claims,
+      });
+      made.gatherForUser.mockImplementationOnce(async () => {
+        claims.rows.set(USER_ID, {
+          _id: new Types.ObjectId(USER_ID),
+          claimedAt: new Date(),
+          token: 'newer',
+        });
+        return minimalBundle();
+      });
+
+      await expect(
+        made.service.requestDataExport(USER_ID, 'en'),
+      ).resolves.toMatchObject({ status: 'sent' });
+      expect(claims.rows.get(USER_ID)).toMatchObject({ token: 'newer' });
+    });
+
+    it('given the slot cannot be given back > then the sent export is still answered as sent, and the log names no member', async () => {
+      const claims = exportClaimStore();
+      claims.deleteOne.mockRejectedValueOnce(
+        Object.assign(new Error(`timed out for ${USER_ID}`), {
+          name: 'MongoNetworkTimeoutError',
+        }),
+      );
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const { service } = makeExportService({
+          requestModel: exportRequestStore(),
+          claimModel: claims,
+        });
+
+        await expect(
+          service.requestDataExport(USER_ID, 'en'),
+        ).resolves.toMatchObject({ status: 'sent' });
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(warn.mock.calls)).toContain(
+          'MongoNetworkTimeoutError',
+        );
+        expect(JSON.stringify(warn.mock.calls)).not.toContain(USER_ID);
+      } finally {
+        warn.mockRestore();
+      }
     });
   });
 

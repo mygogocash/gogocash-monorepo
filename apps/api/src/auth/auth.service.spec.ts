@@ -522,6 +522,41 @@ describe('AuthService', () => {
       expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
     });
 
+    // P-L3 (#5862): logs leave the API (Railway, the PostHog log export) and
+    // outlive the account, so a refusal names the account by the last 6
+    // characters of its id, never the whole id.
+    it('signInFirebase > given a phone login whose number is not the verified phone > then the refusal is logged with the last 6 characters of the account id, never the whole id (P-L3)', async () => {
+      const phoneAccount = {
+        ...makeUser({ id_firebase: 'phone-uid-main', provider: 'phone' }),
+        verified_phone_e164: '+66899999999',
+        mobile: '+66899999999',
+      };
+      const findOne = jest.fn(async (query: Record<string, unknown>) =>
+        query.id_firebase === 'phone-uid-main' ? phoneAccount : null,
+      );
+      const { service } = makeService({ userService: { findOne } });
+      const warn = jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-main',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', { country: 'TH' } as any, {
+          allowPhoneRegistration: true,
+        }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      const logged = JSON.stringify(warn.mock.calls);
+      expect(logged).toContain(
+        `Phone sign-in refused for userRef=${USER_ID.slice(-6)}:`,
+      );
+      expect(logged).not.toContain(USER_ID);
+    });
+
     it('signInFirebase > given the new number of a member who moved off their sign-up number > then it still signs in through the phone lookup (#2816)', async () => {
       const phoneAccount = {
         ...makeUser({ id_firebase: 'phone-uid-main', provider: 'phone' }),
@@ -7542,9 +7577,11 @@ describe('AuthService', () => {
         expect(revokeRefreshTokens).toHaveBeenCalledTimes(5);
         expect(logError).toHaveBeenCalledTimes(1);
         const [message] = logError.mock.calls[0] as [string];
-        expect(message).toContain(USER_ID);
+        // P-L3 (#5862): the account by the last 6 characters of its id.
+        expect(message).toContain(`userRef=${USER_ID.slice(-6)}`);
+        expect(message).not.toContain(USER_ID);
         expect(message).toContain('auth/internal-error');
-        // The Firebase uid is an identifier; the account id is enough.
+        // The Firebase uid is an identifier; the account reference is enough.
         expect(message).not.toContain('fb-google');
       });
 

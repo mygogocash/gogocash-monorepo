@@ -112,6 +112,7 @@ import {
   clearEmailUndeliverable as clearUndeliverableMark,
 } from 'src/email/email-undeliverable';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
+import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
@@ -491,6 +492,14 @@ export class UserService {
      */
     @Optional()
     private readonly memberSignIns?: MemberSignInService,
+    /**
+     * P-L2 (#5862): the member's notification ledger rows
+     * (`notificationdeliveries`), erased with the account. Optional like the
+     * rest; UserModule registers the schema.
+     */
+    @Optional()
+    @InjectModel(NotificationDelivery.name)
+    private readonly notificationDeliveryModel?: Model<NotificationDelivery>,
   ) {}
 
   /**
@@ -3373,6 +3382,30 @@ export class UserService {
         continue;
       }
 
+      // P-L2 (#5862): the member's notification ledger
+      // (`notificationdeliveries`): which notices went out and when, the
+      // in-app rows' amounts and shop names (`vars`), and keys that can hold
+      // an address (`security.email_changed` is keyed on the new one). The
+      // admin Messages tab lists these rows. Deleted, not redacted, so the
+      // tab lists nothing for an erased member. Same retry rule as every step
+      // above; a second, best-effort purge follows the anonymizing write.
+      try {
+        const wiped = await this.notificationDeliveryModel?.deleteMany({
+          user_id: user._id,
+        });
+        if ((wiped?.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped?.deletedCount} notification ledger row(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Notification ledger purge failed for user ${userIdHex}, retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
       try {
         await this.userModel.updateOne(
           { _id: user._id },
@@ -3514,6 +3547,26 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Second sign-in log purge failed for anonymized user ${userIdHex}; its rows expire within 90 days`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+
+      // P-L2 (#5862): a notice that read this account before the anonymizing
+      // write can land its ledger row after the purge above. Best effort, as
+      // the second sign-in log purge: the account is already erased, so a
+      // failure is only logged.
+      try {
+        const late = await this.notificationDeliveryModel?.deleteMany({
+          user_id: user._id,
+        });
+        if ((late?.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${late?.deletedCount} late notification ledger row(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Second notification ledger purge failed for anonymized user ${userIdHex}`,
           error instanceof Error ? error.stack : String(error),
         );
       }

@@ -1,4 +1,5 @@
 import { Logger, Provider } from '@nestjs/common';
+import { MODULE_METADATA } from '@nestjs/common/constants';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import mongoose, { Types } from 'mongoose';
@@ -6,6 +7,7 @@ import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
 import { UserService } from './user.service';
+import { UserModule } from './user.module';
 import { User, UserSchema } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
@@ -25,6 +27,7 @@ import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-m
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
 import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
+import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
 import { rowMatches } from 'src/test-support/row-matches';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
@@ -1168,6 +1171,163 @@ describe('UserService account deletion', () => {
 
       expect(deleteManyReferralVisits).not.toHaveBeenCalled();
       expect(updateOne).toHaveBeenCalledTimes(1);
+      expect(purged).toBe(1);
+    });
+  });
+
+  /**
+   * P-L2 (#5862): the notification ledger (`notificationdeliveries`) held
+   * the member's notice history after erasure: which notices went out and
+   * when, the in-app rows' amounts and shop names (`vars`), and keys that
+   * can hold an email address (`security.email_changed` is keyed on the new
+   * address). The admin Messages tab still listed it. The rows now go with
+   * the account, before the anonymizing write, and once more after it.
+   */
+  describe('purgeDueAccountDeletions > notification ledger (P-L2, #5862)', () => {
+    let deleteManyDeliveries: jest.Mock;
+
+    beforeEach(async () => {
+      deleteManyDeliveries = jest.fn().mockResolvedValue({ deletedCount: 0 });
+      service = await compileService([
+        {
+          provide: getModelToken(NotificationDelivery.name),
+          useValue: { deleteMany: deleteManyDeliveries },
+        },
+      ]);
+    });
+
+    it("given a member's notice rows, other members' rows and the address in a key > then only the member's rows go, before the anonymizing write, and a rerun deletes nothing more", async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-deliveries',
+      };
+      // Separate instances of the same id, as reads from Mongo would give.
+      const emailChange = {
+        user_id: new Types.ObjectId(dueUser._id.toHexString()),
+        event_key: 'security.email_changed',
+        channel: 'email',
+        idempotency_key: `security.email_changed:email:email:${dueUser._id.toHexString()}:seeker@example.com`,
+        status: 'sent',
+      };
+      const inApp = {
+        user_id: new Types.ObjectId(dueUser._id.toHexString()),
+        event_key: 'withdraw.completed',
+        channel: 'in_app',
+        idempotency_key: 'withdraw.completed:in_app:w-1',
+        status: 'sent',
+        vars: { amount: '120.00', currency: 'THB', merchant: 'Shop' },
+      };
+      const someoneElses = {
+        user_id: new Types.ObjectId(),
+        event_key: 'withdraw.completed',
+        channel: 'in_app',
+        idempotency_key: 'withdraw.completed:in_app:w-2',
+        status: 'sent',
+      };
+      let rows: Record<string, unknown>[] = [emailChange, inApp, someoneElses];
+      deleteManyDeliveries.mockImplementation(
+        async (filter: Record<string, unknown>) => {
+          const before = rows.length;
+          rows = rows.filter((row) => !matchesMongoFilter(filter, row));
+          return { deletedCount: before - rows.length };
+        },
+      );
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const first = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(rows).toEqual([someoneElses]);
+      expect(JSON.stringify(rows)).not.toContain('seeker@example.com');
+      expect(deleteManyDeliveries).toHaveBeenNthCalledWith(1, {
+        user_id: dueUser._id,
+      });
+      // `user_id` is stored as an ObjectId; a hex string would match nothing
+      // (it is a Mixed path, so Mongoose does not cast the filter).
+      expect(deleteManyDeliveries.mock.calls[0][0].user_id).toBeInstanceOf(
+        Types.ObjectId,
+      );
+      expect(deleteManyDeliveries.mock.invocationCallOrder[0]).toBeLessThan(
+        updateOne.mock.invocationCallOrder[0],
+      );
+      expect(first).toBe(1);
+
+      // The same account again, as when a later night picks it back up.
+      const second = await service.purgeDueAccountDeletions(
+        new Date('2026-08-12T00:00:00Z'),
+      );
+      expect(rows).toEqual([someoneElses]);
+      expect(second).toBe(1);
+    });
+
+    it('given due accounts > then the ledger is purged again after the anonymizing write, for a notice that landed during the erasure', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-deliveries-late',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(deleteManyDeliveries).toHaveBeenCalledTimes(2);
+      expect(deleteManyDeliveries).toHaveBeenNthCalledWith(2, {
+        user_id: dueUser._id,
+      });
+      expect(deleteManyDeliveries.mock.invocationCallOrder[1]).toBeGreaterThan(
+        updateOne.mock.invocationCallOrder[0],
+      );
+      expect(purged).toBe(1);
+    });
+
+    it('given the ledger purge fails > then the account is retried next run, not half-anonymized', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-deliveries-fail',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      deleteManyDeliveries.mockRejectedValue(new Error('mongo unreachable'));
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(updateOne).not.toHaveBeenCalled();
+      expect(purged).toBe(0);
+    });
+
+    it('UserModule registers the ledger model, so the optional injection is never silently empty', () => {
+      // By metadata: compiling the real module needs a live Mongo connection.
+      const imports =
+        (Reflect.getMetadata(MODULE_METADATA.IMPORTS, UserModule) as
+          unknown[] | undefined) ?? [];
+      const tokens = imports.flatMap(
+        (imported) =>
+          (imported as { providers?: { provide?: unknown }[] })?.providers?.map(
+            (provider) => provider.provide,
+          ) ?? [],
+      );
+      expect(tokens).toContain(getModelToken(NotificationDelivery.name));
+    });
+
+    it('given the second ledger purge fails > then the account still counts as erased', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-deliveries-late-fail',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      deleteManyDeliveries
+        .mockResolvedValueOnce({ deletedCount: 2 })
+        .mockRejectedValueOnce(new Error('mongo blip'));
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(deleteManyDeliveries).toHaveBeenCalledTimes(2);
+      expect(updateOne).toHaveBeenCalled();
       expect(purged).toBe(1);
     });
   });

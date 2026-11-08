@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { PdpaController } from './pdpa.controller';
@@ -109,6 +109,48 @@ describe('PdpaController', () => {
     expect(res.status).toBe(201);
     expect(res.body).toEqual({ linked: false });
     expect(consentService.linkConsentToUser).not.toHaveBeenCalled();
+  });
+
+  /**
+   * P-M1 (#5862): the export route builds a zip of up to 25 MB in memory and
+   * sends an email. The service holds one export per member a day; this
+   * budget stops one client from flooding the route.
+   */
+  it('POST /pdpa/data-export > authenticates, then spends a budget of 2 a minute', () => {
+    const guards = Reflect.getMetadata(
+      '__guards__',
+      PdpaController.prototype.requestDataExport,
+    ) as Array<new (...args: never[]) => unknown>;
+    expect(guards.map((guard) => guard.name)).toEqual([
+      'FirebaseAuthGuard',
+      'TermsAcceptanceGuard',
+      'RateLimitGuard',
+    ]);
+    expect(
+      Reflect.getMetadata(
+        RATE_LIMIT_KEY,
+        PdpaController.prototype.requestDataExport,
+      ),
+    ).toEqual({ windowMs: 60_000, max: 2 });
+  });
+
+  it('POST /pdpa/data-export > exports the signed-in member, never a body id', async () => {
+    exportService.requestDataExport.mockResolvedValue({
+      requestId: 'r1',
+      status: 'sent',
+      delivery: 'attachment',
+    });
+
+    const res = await request(app.getHttpServer())
+      .post('/pdpa/data-export')
+      .set('Authorization', 'Bearer backend-session')
+      .send({ locale: 'th' });
+
+    expect(res.status).toBe(201);
+    expect(exportService.requestDataExport).toHaveBeenCalledWith(
+      '665f1c2e9b3a7d0012345678',
+      'th',
+    );
   });
 
   it('POST /pdpa/consent/account-link > authenticates before consuming the rate-limit budget', () => {

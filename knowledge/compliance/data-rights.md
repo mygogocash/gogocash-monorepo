@@ -78,6 +78,18 @@ money history keeps its own copy (`withdraws`, partner event receipts).
 Accounts erased before #4644 can still hold rows; the read-only count is on
 the ticket.
 
+## Notification ledger purge (account deletion)
+
+`notificationdeliveries` records every notice sent to a member, by email,
+push, LINE and the in-app Activity list: which notice, when, and how it went.
+In-app rows keep the notice's amounts and shop names (`vars`), and some keys
+hold an email address (`security.email_changed` is keyed on the new address).
+The admin Messages tab lists these rows. The anonymizing purge deletes every
+row of the member before it blanks PII, and once more, best effort, after the
+anonymizing write, for a notice that landed during the erasure (P-L2, #5862).
+A failed first delete skips the anonymize so the next cron retries. The
+member's push devices and notification preferences are not purged yet.
+
 ## Terms acceptance and decision history
 
 PDPA data exports include the subject's minimized `termsAcceptances` evidence
