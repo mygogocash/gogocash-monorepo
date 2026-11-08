@@ -2465,9 +2465,10 @@ describe('API route inventory', () => {
       roles: [],
     });
     // #5724 slice 3.1: signature-checked in the service, switch first.
+    // #5862 W-4: a per-client budget runs before it.
     expect(findRoute(inventory, 'POST', '/webhooks/resend')).toMatchObject({
       classification: 'public',
-      guards: [],
+      guards: ['RateLimitGuard'],
       roles: [],
     });
     expect(findRoute(inventory, 'GET', '/admin/customer-inbox')).toMatchObject({

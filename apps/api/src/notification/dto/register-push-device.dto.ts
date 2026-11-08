@@ -41,11 +41,13 @@ export class WebPushSubscriptionKeysDto {
 
 export class WebPushSubscriptionDto {
   @ApiProperty({
-    description: 'Push service endpoint. Must be https.',
+    description:
+      "Push service endpoint: https on the browser's push service (FCM, Mozilla, Apple or Windows push).",
     example: 'https://fcm.googleapis.com/fcm/send/EXAMPLE',
   })
-  // `require_tld: false` so a local/staging push service host is accepted; the
-  // https requirement is what actually matters, and the service re-checks it.
+  // A shape check only. The host allowlist (#5862 W-5, web-push-endpoint.ts)
+  // is enforced by PushDeviceService at registration and by WebPushAdapter at
+  // send time.
   @IsUrl({ protocols: ['https'], require_protocol: true, require_tld: false })
   @MaxLength(2048)
   endpoint: string;

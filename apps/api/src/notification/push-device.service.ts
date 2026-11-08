@@ -18,6 +18,7 @@ import { Model, Types } from 'mongoose';
 import { refuseIfMerged } from 'src/user/merged-account-lock';
 import { User } from 'src/user/schemas/user.schema';
 import { PushDevice } from './schemas/push-device.schema';
+import { isAllowedWebPushEndpoint } from './web-push-endpoint';
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
@@ -190,6 +191,12 @@ export class PushDeviceService {
     if (!/^https:\/\//i.test(endpoint)) {
       throw new BadRequestException(
         'A web push endpoint must be an https URL.',
+      );
+    }
+    // #5862 W-5: only a browser push service; the adapter re-checks at send.
+    if (!isAllowedWebPushEndpoint(endpoint)) {
+      throw new BadRequestException(
+        "A web push endpoint must be on the browser's push service.",
       );
     }
     return {

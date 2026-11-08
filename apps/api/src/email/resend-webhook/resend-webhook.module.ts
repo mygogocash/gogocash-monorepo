@@ -9,6 +9,7 @@ import {
   OpsAlertDelivery,
   OpsAlertDeliverySchema,
 } from '../../ops-alert/schemas/ops-alert-delivery.schema';
+import { RateLimitGuard } from '../../auth/rate-limit.guard';
 import { User, UserSchema } from '../../user/schemas/user.schema';
 import { EmailModule } from '../email.module';
 import { ResendWebhookController } from './resend-webhook.controller';
@@ -35,6 +36,6 @@ import {
     ]),
   ],
   controllers: [ResendWebhookController],
-  providers: [ResendWebhookService],
+  providers: [ResendWebhookService, RateLimitGuard],
 })
 export class ResendWebhookModule {}
