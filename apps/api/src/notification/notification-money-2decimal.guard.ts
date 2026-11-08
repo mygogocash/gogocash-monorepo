@@ -222,13 +222,16 @@ function isSafeAmountValue(value: string): boolean {
   }
   // Shared helper or cutMoney2(...).toFixed(2), including inside a ternary.
   if (CUT_AMOUNT_VALUE.test(compact)) return true;
-  if (/cutMoney2\s*\(/.test(compact) && /\.toFixed\s*\(\s*2\s*\)/.test(compact)) {
+  if (
+    /cutMoney2\s*\(/.test(compact) &&
+    /\.toFixed\s*\(\s*2\s*\)/.test(compact)
+  ) {
     return true;
   }
   // Unsafe top-level number→string shapes (nested String(id) inside another
   // call is fine; String(amount) as the whole value is not).
   if (/^String\s*\(/.test(compact)) return false;
-  if (/^`/.test(compact)) return false;
+  if (compact.startsWith('`')) return false;
   if (
     /\.toFixed\s*\(/.test(compact) &&
     !/cutMoney2\s*\(/.test(compact) &&
