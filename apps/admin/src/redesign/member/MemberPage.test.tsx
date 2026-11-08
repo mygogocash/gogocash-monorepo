@@ -305,16 +305,31 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
     );
   });
 
-  it("rows > each card's label column from the board, a copy button in its own 28px column", () => {
+  it("rows > each card's label column from the board, a copy button in its own column", () => {
     renderHub();
     const email = within(cardOf("Profile details"))
       .getByText("Email")
       .closest("div") as HTMLElement;
-    expect(email.style.gridTemplateColumns).toBe("110px minmax(0, 1fr) 28px");
+    expect(email.style.gridTemplateColumns).toBe("110px minmax(0, 1fr) auto");
     const earned = within(cardOf("Wallet and conversions"))
       .getByText("Cashback earned")
       .closest("div") as HTMLElement;
     expect(earned.style.gridTemplateColumns).toBe("150px minmax(0, 1fr)");
+  });
+
+  it("rows > the copy column is as wide as the copy button, 28px from 768px and 44px below, and a row with no copy keeps a spacer of the same width, so values line up (#5789 review r1, L1)", () => {
+    renderHub();
+    const card = cardOf("Profile details");
+    const copy = within(card).getByRole("button", { name: "Copy email" });
+    expect(classesOf(copy)).toEqual(
+      expect.arrayContaining(["h-7", "w-7", "max-md:min-w-11"]),
+    );
+    const linked = within(card).getByText("MyCashback").closest("div");
+    const spacer = linked?.lastElementChild;
+    expect(spacer?.getAttribute("aria-hidden")).toBe("true");
+    expect(classesOf(spacer)).toEqual(
+      expect.arrayContaining(["w-7", "max-md:w-11"]),
+    );
   });
 
   it("activity > a dated timeline with a dot per event and the line between them", () => {

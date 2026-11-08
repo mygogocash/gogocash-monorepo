@@ -107,7 +107,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 
 import SubscriptionPage from "./SubscriptionPage";
 

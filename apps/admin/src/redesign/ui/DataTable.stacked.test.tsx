@@ -727,6 +727,8 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
         "[&_select]:min-h-11",
       ]),
     );
+    // A pill in the group (Roles' "Built in") is not stretched into a bar.
+    expect(classes(actions)).not.toContain("[&>*]:flex-auto");
     const clear = screen
       .getByRole("list", { name: "Claims" })
       .closest<HTMLElement>('[class*="--admin-dock-height"]');
@@ -995,7 +997,9 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
         "[&_button]:min-h-11",
         "[&_button]:min-w-11",
         "[&_select]:min-h-11",
-        "[&>*]:flex-auto",
+        // Only a button or a link grows; a status pill keeps its size (#5707).
+        "[&>button]:flex-auto",
+        "[&>a]:flex-auto",
         "empty:hidden",
       ].sort(),
     );

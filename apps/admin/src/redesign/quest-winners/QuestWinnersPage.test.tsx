@@ -105,7 +105,7 @@ import {
   expectOnCardFace,
   moreDetailsColumns,
   stubViewport,
-} from "@/redesign/testing/stackedViewport";
+} from "@/redesign/testing/stackedCards";
 import type { QuestLeaderboardResponse } from "@/types/quest";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
