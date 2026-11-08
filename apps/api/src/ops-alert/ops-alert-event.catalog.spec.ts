@@ -1267,6 +1267,22 @@ describe('ops.fx.bot_rate_unavailable', () => {
     );
   });
 
+  it('given a stale feed > then the cause says BOT answered with a rate more than 5 days old (#5862 R-L5)', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.bot_rate_unavailable', {
+      reason: 'stale_rate',
+    });
+
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Cause',
+          value:
+            'The Bank of Thailand answered, but its newest rate is more than 5 days old',
+        }),
+      ]),
+    );
+  });
+
   it('given a cause that is not one of the codes > then no cause row, so free text never reaches the email', () => {
     // The times are always sent (BotFxOutageService sends them); without them
     // the render has no rows at all and `rows` is undefined.

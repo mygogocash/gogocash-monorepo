@@ -73,7 +73,9 @@ function outageAfterFailure(at: Date): PipelineStage[] {
  * (`fx_source_health`, one row while BOT is failing), so neither a deploy nor
  * a second server restarts the count: a failure keeps the earliest start while
  * the previous failure is within the gap, starts a new count after a longer
- * silence, and any BOT answer, on any server, deletes the row. One email per
+ * silence, and any fresh BOT answer, on any server, deletes the row (an
+ * answer whose newest rate is more than BOT_FX_MAX_AGE_DAYS old arrives as a
+ * `stale_rate` failure instead, #5862). One email per
  * Bangkok day: the delivery ledger is the at-most-once fence across servers,
  * and this process remembers the day it alerted so a sustained outage does
  * not try a duplicate ledger insert on every failure. Fail-soft: nothing here
@@ -106,7 +108,7 @@ export class BotFxOutageService implements OnModuleInit, OnModuleDestroy {
     configureBotFxOutcomeSink(null);
   }
 
-  /** BOT answered: an outage, if one was recorded, is over on every server. */
+  /** BOT answered with a fresh rate: an outage, if one was recorded, is over on every server. */
   async recordAnswer(at: Date): Promise<void> {
     try {
       await this.healthModel.deleteOne({ _id: BOT_FX_SOURCE }).exec();

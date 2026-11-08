@@ -459,6 +459,12 @@ const BOT_FX_OUTAGE_CAUSES: ReadonlyMap<string, string> = new Map([
     'request_failed',
     'The Bank of Thailand did not answer, or refused the request',
   ],
+  // #5862 (R-L5): BOT answered, but its newest rate is older than
+  // BOT_FX_MAX_AGE_DAYS, so it was not used.
+  [
+    'stale_rate',
+    'The Bank of Thailand answered, but its newest rate is more than 5 days old',
+  ],
 ]);
 
 function optionalRow(
