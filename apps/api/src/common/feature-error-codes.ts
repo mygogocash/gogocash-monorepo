@@ -136,6 +136,14 @@ export const FEATURE_ERROR_CODES = [
   // precise reason (a fee record with no referral bonus yet), so a client
   // branches on the code, never the words.
   'GLOBAL_SETTING_COUNTRY_SCOPED',
+  // Transactional emails' 30-day counts (#5723 slice 2.3,
+  // src/notification-campaign/admin-email-counts.service.ts): 403 for anyone
+  // but head office, since the counts cover every country, and 503 until the
+  // count index is built (`migrate:email-count-index`), which trying again
+  // does not change. The admin shows the message as written, with no Try
+  // again on either.
+  'EMAIL_COUNTS_COUNTRY_SCOPED',
+  'EMAIL_COUNTS_INDEX_NOT_READY',
   // A product access grant add or remove for a member outside the admin's
   // countries, or a member id nobody holds: one 404 for both, so it does not
   // reveal the member (#5342, src/product-access/product-access.service.ts).

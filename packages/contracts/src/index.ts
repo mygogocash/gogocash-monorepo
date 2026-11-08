@@ -788,6 +788,25 @@ export type {
   BangkokDayKeyFormat,
   BangkokDayKeyOptions,
 } from "./bangkok-day.ts";
+// #5723 (email slice 2.3): 30-day send counts per message from the two
+// delivery ledgers, head office only.
+export {
+  ADMIN_V2_EMAIL_COUNT_CHANNELS,
+  ADMIN_V2_EMAIL_COUNTS_COUNTRY_SCOPED_CODE,
+  ADMIN_V2_EMAIL_COUNTS_DAYS,
+  ADMIN_V2_EMAIL_COUNTS_INDEX_NOT_READY_CODE,
+  ADMIN_V2_EMAIL_COUNTS_LEDGERS,
+  ADMIN_V2_EMAIL_COUNTS_PATH,
+  adminV2EmailCountsWindowStart,
+} from "./admin-v2-email-counts.ts";
+export type {
+  AdminV2EmailCountChannel,
+  AdminV2EmailCountFailure,
+  AdminV2EmailCountRow,
+  AdminV2EmailCountsLedger,
+  AdminV2EmailCountsResponse,
+  AdminV2EmailCountsWindow,
+} from "./admin-v2-email-counts.ts";
 export {
   cutMoney2,
   cutMoneyToMicro,
