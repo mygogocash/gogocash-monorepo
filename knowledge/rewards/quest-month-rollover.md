@@ -144,10 +144,15 @@ constant stopped Sep.
 
 | Month | `window_start_at` | `window_end_exclusive_at` | `arrival_grace_end_at` |
 | --- | --- | --- | --- |
-| Sep 2026 (live pin) | `2026-08-31T17:00:00.000Z` | `2026-09-30T17:00:00.000Z` | `2026-10-06T17:00:00.000Z` |
-| Oct 2026 (after quest exists) | `2026-09-30T17:00:00.000Z` | `2026-10-31T17:00:00.000Z` | `2026-11-06T17:00:00.000Z` |
+| Sep 2026 | `2026-08-31T17:00:00.000Z` | `2026-09-30T17:00:00.000Z` | `2026-10-06T17:00:00.000Z` |
+| Oct 2026 | `2026-09-30T17:00:00.000Z` | `2026-10-31T17:00:00.000Z` | `2026-11-06T17:00:00.000Z` |
+| Nov 2026 (live pin, quest `5723351f3844748653028b40`) | `2026-10-31T17:00:00.000Z` | `2026-11-30T17:00:00.000Z` | `2026-12-06T17:00:00.000Z` |
 
-Legacy preimage is +1 minute on start, −1 minute on end exclusive.
+Legacy preimage is the quest document's own `start_date` / `end_date` as read
+from production, not a fixed rule. Sep used +1 minute on start and −1 minute on
+end exclusive; Nov 2026 starts exactly on the window start
+(`2026-10-31T17:00:00.000Z`) and ends at `2026-11-30T16:59:00.000Z`. Read the
+new quest's dates before pinning.
 
 The quest document's own `start_date` / `end_date` may use that inset (Sep
 live end is `2026-09-30T16:59:00.000Z`). The **scope constant** uses the
