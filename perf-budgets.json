@@ -12,11 +12,10 @@
       "note": "The first build of main with Expo granular chunking (#4148, #5668). Each route now loads __shared chunks that only its async-import list names, so the web numbers were measured again and the web budgets reset in #3359 review round 2."
     },
     "admin": {
-      "commit": "9ec186285749aacd760712f20cb25d9ccc8e0a16",
+      "commit": "6b7381991a3c66f3b789202abe7f94716b6033e1",
       "date": "2026-11-08",
-      "note": "AdminFrame and CarriedToast load through next/dynamic from the (admin) layout. Production and the Perf budgets check build with NEXT_PUBLIC_ADMIN_DESIGN_MIX empty (classic); a static import had still shipped the redesign frame (motion, command palette, kit Dialog) on every page's first load. Measured on commit 9ec186285 after next build. Shared measured/budget reset by budgetRule (296318 → 315000). Median measured updated (358752); budgetRule still lands on 380000. Heaviest also shrank on that build (535.1 KB) but its measured/budget stay on the prior #5748 reset (531800 / 560000) so the budget does not go up under budgetRule."
+      "note": "PR #5841: AdminFrame and CarriedToast load through next/dynamic from the (admin) layout, so a classic build (NEXT_PUBLIC_ADMIN_DESIGN_MIX empty, as in production and in this check) no longer ships the redesign frame (motion, the command palette, the kit Dialog) on every page's first load. The Perf budgets admin check on that pull request's head 6b7381991 measured shared 296.4, median 368.6 and heaviest 546.1 KB, rounded to 0.1 KB as the check prints them. Only the shared row was reset on that build (296400, budget 315000 by budgetRule). The median and heaviest rows keep the #5748 reset measured on 9391d856a (361200 and 531800, budgets 380000 and 560000), so no budget goes up here; both numbers measured on 6b7381991 sit inside those budgets."
     },
-
     "note": "measuredBytes: the same metric at measured.<app>.commit, built with the flags in .depot/workflows/perf-budgets.yml. That commit is on main, or it is the head of the pull request that reset the app's budgets, which the app's note names (PR #N): a squash merge never puts a pull request's head on main."
   },
   "budgetRule": "budgetBytes = measuredBytes plus 5%, rounded up to the next 5 KB. baselineBytes keeps the #3346 number for comparison: the customer web went below it with #4148, so its budgets came down to the split build, except all JavaScript (raw), which the split build raised by 561 KB over 2f0a3a4f7.",
@@ -99,7 +98,7 @@
       "label": "Admin, files shared by every page",
       "baselineRow": "Admin, files shared by every page, gzip",
       "baselineBytes": 290000,
-      "measuredBytes": 296318,
+      "measuredBytes": 296400,
       "budgetBytes": 315000
     },
     {
@@ -110,7 +109,7 @@
       "label": "Admin, median page first load",
       "baselineRow": "Admin, median page first load, gzip",
       "baselineBytes": 312000,
-      "measuredBytes": 358752,
+      "measuredBytes": 361200,
       "budgetBytes": 380000
     },
     {

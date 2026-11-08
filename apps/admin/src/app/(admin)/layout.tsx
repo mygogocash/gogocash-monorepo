@@ -23,6 +23,13 @@ import React, { Suspense, use } from "react";
  * loads these chunks as soon as the piece is on.
  */
 const AdminFrame = dynamic(() => import("@/redesign/frame/AdminFrame"));
+// With the frame on, fetch its chunk while AuthGuard waits on the session,
+// not after it, so a hard load goes from "Loading…" straight to the frame
+// (#5841 review round 1, L-2). A failed fetch is left to the render's own
+// import above to report; this call only must not reject unhandled.
+if (isAdminDesignMixOn("frame")) {
+  void import("@/redesign/frame/AdminFrame").catch(() => undefined);
+}
 const CarriedToast = dynamic(
   () => import("@/redesign/create-brand/CarriedToast"),
 );
