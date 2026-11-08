@@ -1491,6 +1491,19 @@ describe('API route inventory', () => {
     });
   });
 
+  // #5862 P-L1: the catalog picture upload. `approver` + catalog:manage,
+  // rate limited at 10 a minute; head office and region leads only (the
+  // banner writes' worldwide check) and PNG, JPEG or WebP bytes only.
+  it('classifies the admin catalog picture upload (#5862)', () => {
+    expect(
+      findRoute(inventory, 'POST', '/admin/catalog/media/uploads'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['approver'],
+    });
+  });
+
   // #3960: the Platform activity CSV export. `support` and up (a bulk export,
   // like the transactions export), not MCP-allowlisted, rate limited.
   it('classifies the Platform activity export (#3960)', () => {

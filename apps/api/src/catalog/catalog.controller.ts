@@ -262,16 +262,26 @@ export class AdminCatalogController {
    * #4255: store banner/product picture upload. Multipart `file` + optional
    * `folder` (banner|brand|shop|product), same R2 path other admin pages use.
    * The old signed-URL stub never landed bytes; nothing in-repo consumed it.
+   *
+   * #5862 P-L1: 10 a minute; head office and region leads only, like the
+   * banner writes; PNG, JPEG or WebP bytes only (CatalogMediaService).
    */
   @Post('media/uploads')
   @Roles('approver')
   @RequirePermission('catalog:manage')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
   @UseInterceptors(FileInterceptor('file', CATALOG_UPLOAD_LIMITS))
   createMediaUpload(
     @UploadedFile() file: Express.Multer.File | undefined,
-    @Body('folder') folder?: string,
+    @Body('folder') folder: string | undefined,
+    @Req() req: { user?: RequestUser },
   ) {
-    return this.mediaService.uploadCatalogMedia(file, folder);
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.mediaService.uploadCatalogMedia(file, folder, access),
+      );
   }
 }
 
