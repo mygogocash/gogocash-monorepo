@@ -1354,6 +1354,210 @@ describe('AuthService', () => {
       expect(jwtService.sign).not.toHaveBeenCalled();
     });
 
+    // #2816 (founder decision 15): Firebase keeps one login per number. A
+    // member who once held the number can keep a session for its login and
+    // mint new ID tokens with no SMS; auth_time stays at the old sign-in. A
+    // phone registration therefore needs a sign-in made in the last 5 minutes.
+    const PHONE_SIGN_IN_STALE_RESPONSE = {
+      code: 'PHONE_SIGN_IN_STALE',
+      message:
+        'Your phone sign-in has expired. Request a new code and try again.',
+    };
+
+    function makePhoneRegistration() {
+      const created = {
+        ...makeUser({ id_firebase: 'recycled-phone-login', provider: 'phone' }),
+        verified_phone_e164: '+66812345678',
+      };
+      const accountRegistration = {
+        registerVerified: jest
+          .fn()
+          .mockResolvedValue({ user: created, created: true }),
+      };
+      const made = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+          update: jest.fn(),
+          claimVerifiedPhone: jest.fn(),
+        },
+        accountRegistration,
+      });
+      jest
+        .spyOn((made.service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      const register = () =>
+        made.service.signInFirebase(
+          'id-token',
+          { country: 'TH', age_attested: true } as any,
+          { allowPhoneRegistration: true },
+        );
+      const refusal = () =>
+        register().then(
+          () => null,
+          (rejection: unknown) => rejection,
+        );
+      return { ...made, accountRegistration, created, register, refusal };
+    }
+
+    it('signInFirebase > given a phone registration whose sign-in was made 6 minutes ago > then refuses it with PHONE_SIGN_IN_STALE and creates no account (#2816)', async () => {
+      const { refusal, accountRegistration, userService, jwtService } =
+        makePhoneRegistration();
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'recycled-phone-login',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+        auth_time: Math.floor(Date.now() / 1000) - 6 * 60,
+      });
+
+      const error = await refusal();
+
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect((error as UnauthorizedException).getStatus()).toBe(401);
+      expect((error as UnauthorizedException).getResponse()).toEqual(
+        PHONE_SIGN_IN_STALE_RESPONSE,
+      );
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a phone registration with a missing, null, NaN or string auth_time > then refuses it with PHONE_SIGN_IN_STALE and creates no account (#2816)', async () => {
+      const { refusal, accountRegistration, userService, jwtService } =
+        makePhoneRegistration();
+      const freshSeconds = Math.floor(Date.now() / 1000) - 30;
+      const unreadable: Array<{ auth_time?: unknown }> = [
+        {},
+        { auth_time: undefined },
+        { auth_time: null },
+        { auth_time: Number.NaN },
+        { auth_time: String(freshSeconds) },
+      ];
+      for (const authTime of unreadable) {
+        verifyIdTokenMock.mockResolvedValueOnce({
+          uid: 'recycled-phone-login',
+          phone_number: '+66812345678',
+          firebase: { sign_in_provider: 'phone' },
+          ...authTime,
+        });
+
+        const error = await refusal();
+
+        expect(error).toBeInstanceOf(UnauthorizedException);
+        expect((error as UnauthorizedException).getResponse()).toEqual(
+          PHONE_SIGN_IN_STALE_RESPONSE,
+        );
+      }
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a phone registration whose sign-in was made 30 seconds ago > then still registers and stamps sessions_revoked_at (#2816)', async () => {
+      const { register, accountRegistration, jwtService } =
+        makePhoneRegistration();
+      const AUTH_TIME = Math.floor(Date.now() / 1000) - 30;
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'recycled-phone-login',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+        auth_time: AUTH_TIME,
+      });
+
+      await expect(register()).resolves.toMatchObject({
+        is_new_user: true,
+        auth_flow: 'register',
+      });
+      expect(accountRegistration.registerVerified).toHaveBeenCalledTimes(1);
+      const written =
+        accountRegistration.registerVerified.mock.calls[0][0].user;
+      expect(written).toMatchObject({
+        id_firebase: 'recycled-phone-login',
+        verified_phone_e164: '+66812345678',
+        sessions_revoked_at: new Date(AUTH_TIME * 1000),
+      });
+      expect(jwtService.sign).toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a password or Google registration whose sign-in was made an hour ago > then it still registers (#2816)', async () => {
+      // Only a phone login can be a recycled number's old login.
+      for (const provider of ['password', 'google.com']) {
+        const created = makeUser({
+          id_firebase: `${provider}-uid-new`,
+          provider,
+        });
+        const accountRegistration = {
+          registerVerified: jest
+            .fn()
+            .mockResolvedValue({ user: created, created: true }),
+        };
+        const { service } = makeService({
+          userService: { findOne: jest.fn().mockResolvedValue(null) },
+          accountRegistration,
+        });
+        verifyIdTokenMock.mockResolvedValueOnce({
+          uid: `${provider}-uid-new`,
+          email: 'new.member@example.com',
+          email_verified: true,
+          firebase: { sign_in_provider: provider },
+          auth_time: Math.floor(Date.now() / 1000) - 60 * 60,
+        });
+
+        await expect(
+          service.signInFirebase(
+            'id-token',
+            { country: 'TH', age_attested: true } as any,
+            { allowPhoneRegistration: true, allowPasswordRegistration: true },
+          ),
+        ).resolves.toMatchObject({ is_new_user: true, auth_flow: 'register' });
+        expect(accountRegistration.registerVerified).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it('signInFirebase > given an existing phone account found by its own login, on the register path, signed in an hour ago > then it still signs in and registers nothing (#2816)', async () => {
+      // Only a registration is gated. An account found by its own uid keeps
+      // the SEC-7 floor its sign-up stamped.
+      const signUp = {
+        ...makeUser({ id_firebase: 'phone-uid-signup', provider: 'phone' }),
+        verified_phone_e164: '+66812345678',
+        mobile: '+66812345678',
+      };
+      const findOne = jest.fn(async (query: Record<string, unknown>) =>
+        query.id_firebase === 'phone-uid-signup' ? signUp : null,
+      );
+      const accountRegistration = { registerVerified: jest.fn() };
+      const { service, jwtService } = makeService({
+        userService: {
+          findOne,
+          claimVerifiedPhone: jest.fn().mockResolvedValue(signUp),
+          update: jest.fn().mockResolvedValue(signUp),
+        },
+        accountRegistration,
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-signup',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+        auth_time: Math.floor(Date.now() / 1000) - 60 * 60,
+      });
+
+      await expect(
+        service.signInFirebase(
+          'id-token',
+          { country: 'TH', age_attested: true } as any,
+          { allowPhoneRegistration: true },
+        ),
+      ).resolves.toMatchObject({
+        user: signUp,
+        is_new_user: false,
+        auth_flow: 'login',
+      });
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+      expect(jwtService.sign).toHaveBeenCalled();
+    });
+
     it('signInFirebase > given the holder of the number signed out everywhere after this sign-in > then refuses it and issues no session (#2816)', async () => {
       // The sign-in is fresh (a minute old) but older than the holder's own
       // sign out everywhere, 30 seconds ago.
@@ -1524,6 +1728,8 @@ describe('AuthService', () => {
         uid: 'phone-new',
         phone_number: '+66812345678',
         firebase: { sign_in_provider: 'phone' },
+        // #2816: a phone registration needs a sign-in from the last 5 minutes.
+        auth_time: Math.floor(Date.now() / 1000) - 10,
       });
 
       const result = await service.signInFirebase(

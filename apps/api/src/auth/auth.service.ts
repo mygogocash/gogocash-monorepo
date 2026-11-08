@@ -250,9 +250,9 @@ export const PHONE_ADD_SIGN_IN_MAX_AGE_MS = 5 * 60_000;
 /**
  * #2816: whether a Firebase sign-in is recent enough to prove the signer holds
  * the phone number now. `auth_time` is in seconds and survives token refreshes.
- * A missing or unreadable `auth_time` is never fresh. Both phone sign-in paths
- * that need proof of the number (the holder of a number and a match by phone
- * number) use this one test.
+ * A missing or unreadable `auth_time` is never fresh. Every phone sign-in path
+ * that needs proof of the number (the holder of a number, a match by phone
+ * number, and a phone registration) uses this one test.
  */
 function freshFirebaseSignIn(authTime: unknown, nowMs: number): boolean {
   const authTimeMs =
@@ -1448,6 +1448,22 @@ export class AuthService {
           message:
             'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
         });
+      }
+
+      // #2816 (founder decision 15): Firebase keeps one login per phone
+      // number. A member who once held this number can keep a session for its
+      // login after moving to another number and mint new ID tokens for it
+      // with no SMS; auth_time stays at that old sign-in. A new account made
+      // from such a token would hold the login as id_firebase, and the
+      // number's next holder, whose SMS sign-in Firebase returns as the same
+      // login, would land in it. So a phone registration needs a sign-in made
+      // in the last few minutes, checked before any write. The app asks for a
+      // new code; anyone still refused goes to support.
+      if (isPhoneSignIn && !freshFirebaseSignIn(data.auth_time, Date.now())) {
+        this.logger.warn(
+          'Phone registration refused: a new account needs a fresh phone sign-in (#2816)',
+        );
+        throw phoneSignInStale();
       }
 
       // Thai majority (Terms §3.1): new accounts only. Existing users above

@@ -98,6 +98,14 @@ stores its own `auth_time` as `sessions_revoked_at`, so SEC-7 refuses older
 sessions of a recycled login, and its own login reaches it only through phone
 sign-ins.
 
+A phone sign-up itself needs `auth_time` within five minutes too
+(`PHONE_SIGN_IN_STALE` otherwise, before any write). Firebase keeps one login
+per number, so a member who once held the number can keep a session for its
+login and mint new tokens with no SMS; without this rule they could create an
+account for that number that its next holder's SMS sign-in would land in.
+Other providers and every existing account are unchanged, and anyone still
+refused goes to support (founder decision 15).
+
 ## Changing a verified email (#3664)
 
 Three steps, all with the GoGoCash session in `Authorization`:
