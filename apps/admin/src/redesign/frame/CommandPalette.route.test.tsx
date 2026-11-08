@@ -113,7 +113,13 @@ describe("command palette: redesigned pages only", () => {
   it("given the frame piece on > then Ctrl+K and Cmd+K open the palette over the page", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
     await renderLayout();
-    await screen.findByRole("heading", { name: "Withdraw requests" });
+    // The frame is a next/dynamic chunk (#5841), first imported here; on a
+    // loaded machine that takes longer than findByRole's 1 s default.
+    await screen.findByRole(
+      "heading",
+      { name: "Withdraw requests" },
+      { timeout: 15_000 },
+    );
     act(() => {
       fireEvent.keyDown(document, { key: "k", ctrlKey: true });
     });
