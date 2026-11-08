@@ -18,6 +18,7 @@ import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ROLES_KEY } from './roles.decorator';
 import { RolesGuard } from './roles.guard';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
+import { AdminScopeService } from './scope/admin-scope.service';
 
 /*
  * #5041 (follow-up to #4703): the admin reads that show member contact
@@ -210,6 +211,11 @@ async function readCreditSummary({
   else summary.mockResolvedValue(answer as never);
   const controller = await controllerWith(CreditScoresController, [
     { provide: CreditScoresService, useValue: service },
+    // #5862 L-a: without the scope service the counts are refused; this admin is head office.
+    {
+      provide: AdminScopeService,
+      useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+    },
   ]);
   const result = await controller.summary(query as never, ADMIN_REQ as never);
   return { service, userModel, result };

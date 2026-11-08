@@ -3158,7 +3158,8 @@ describe('API route inventory', () => {
   });
 
   // #3480 (BE-25): the score history carries the audit route's guards and
-  // role; the service applies the same lookup and market scope.
+  // role; the service applies the same lookup and market scope. #5862 R-L7:
+  // both take the credit score list's rate limit, as does the detail read.
   it('classifies the score history read exactly like the audit read (#3480)', () => {
     const audit = findRoute(
       inventory,
@@ -3178,7 +3179,15 @@ describe('API route inventory', () => {
     expect(history).toMatchObject({
       classification: 'role-gated',
       controller: 'CreditScoresController',
-      guards: ['AuthAdminGuard', 'RolesGuard'],
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/admin/credit-scores/{userId}'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      handler: 'getUserDetail',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
       roles: ['viewer'],
     });
   });

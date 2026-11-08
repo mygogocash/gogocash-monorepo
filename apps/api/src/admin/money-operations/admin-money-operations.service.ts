@@ -98,6 +98,7 @@ import type { AdminActor } from '../activity/admin-activity.actor';
 import { AdminService } from '../admin.service';
 import { assertInvolveReconciliationEnabled } from '../involve-reconciliation-gate';
 import { isHqCountrySet, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { roleHasAccess } from '../user-admin/schemas/user-admin.schema';
 import {
   decimalText,
   sumDecimals,
@@ -150,6 +151,35 @@ const OPERATION_LOCK_STALE_MS = 30 * 60 * 1000;
  * page reads, so its lock is not taken over before that could finish.
  */
 const REFRESH_LOCK_STALE_MS = 90 * 60 * 1000;
+
+/**
+ * How long a `running` run of `operation` holds its lock before it counts as
+ * crashed: a month re-read and partner refresh (every mode) 90 minutes, the
+ * rest 30. #5862 R-L4: routes share a partner re-read's lock, so the run
+ * that holds it decides, never the route that asks to take it over.
+ */
+function lockStaleMsOf(operation: AdminMoneyOperationKind): number {
+  return operation === 'involve.refresh' || operation === 'partner.refresh'
+    ? REFRESH_LOCK_STALE_MS
+    : OPERATION_LOCK_STALE_MS;
+}
+
+/**
+ * #5862 R-L4: the "one run per target" lock of a partner re-read. The month
+ * Apply, the IDs box and partner refresh re-read the same targets, so all
+ * three build their key here: one per partner and month, and one per
+ * sorted, de-duplicated ID set, whichever route asks and in whatever order
+ * the IDs were typed. A partner refresh of a month filtered to one offer
+ * still re-reads the whole month, so the offer is not part of the key.
+ */
+export function partnerRereadLockKey(
+  partner: string,
+  target: { cohort: string } | { conversion_ids: readonly string[] },
+): string {
+  if ('cohort' in target) return `reread:${partner}:month:${target.cohort}`;
+  const ids = [...new Set(target.conversion_ids)].sort();
+  return `reread:${partner}:ids:${ids.join(',')}`;
+}
 /**
  * Pages of 100 partner rows the "Refresh from partner" preview reads (5,000
  * rows). The preview runs inside one admin request; the apply keeps the
@@ -533,6 +563,27 @@ function claimAttachState(
 /** `member_claim` when a member claimed the order, otherwise `no_claim`. */
 function evidenceKindOf(match: ClaimMatch): 'member_claim' | 'no_claim' {
   return match.claimant_ids.length === 0 ? 'no_claim' : 'member_claim';
+}
+
+/** #5862 R-L2: on the client allowlist (`feature-error-codes.ts`). */
+const CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN = 'CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN';
+
+/**
+ * #5862 R-L2: with no member's claim behind it, an attach rests on one
+ * admin's reading of the click log alone, so it is a Super Admin's to make.
+ * Any other rank (Admin, a custom role holding conversion:manage, the
+ * Accountant) gets 403 with its own code; the claimed cases are unchanged.
+ * Checked on the fence the preview read and again on the one the apply
+ * reads, before anything is written.
+ */
+function assertNoClaimAttachAllowed(match: ClaimMatch, actor: AdminActor) {
+  if (evidenceKindOf(match) !== 'no_claim') return;
+  if (roleHasAccess(actor.role, 'superadmin')) return;
+  throw new ForbiddenException({
+    code: CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN,
+    message:
+      'No missing-order claim names this order, so only a Super Admin can attach a member to it. Nothing was attached.',
+  });
 }
 
 /** #5211: which per-row reason an Involve re-read failure gets. */
@@ -1470,6 +1521,7 @@ export class AdminMoneyOperationsService {
         },
       };
     }
+    assertNoClaimAttachAllowed(fence.match, actor);
     return this.savePreview(
       'conversion.claim_attach',
       actor,
@@ -1557,6 +1609,7 @@ export class AdminMoneyOperationsService {
             result: { attached: false, reason: fence.refusal },
           };
         }
+        assertNoClaimAttachAllowed(fence.match, actor);
         let applied: ClaimAttachChange | undefined;
         const result =
           await this.conversionIngest.attachClaimMemberToUnattributedConversion(
@@ -1868,7 +1921,7 @@ export class AdminMoneyOperationsService {
     const params = { cohort: input.cohort };
     // #5211 M1: head office, the switch and the month are checked before
     // runApply, which ends a cut run once its lock's 90 minutes are past.
-    const lockKey = `involve:${input.cohort}`;
+    const lockKey = partnerRereadLockKey('involve', { cohort: input.cohort });
     // Partner data moves on its own, so the preview is not re-diffed here: it
     // proves the operator saw this month's effect minutes ago, and the re-read
     // re-decides every row against current data anyway.
@@ -1876,7 +1929,6 @@ export class AdminMoneyOperationsService {
       {
         operation: 'involve.refresh',
         lockKey,
-        lockStaleMs: REFRESH_LOCK_STALE_MS,
         params,
         actor,
         input,
@@ -2008,8 +2060,9 @@ export class AdminMoneyOperationsService {
     // #5211 review M1: a batch whose server stopped part-way keeps its run
     // `running`; runApply ends it once its lock's stale time is past, so the
     // same request id answers "failed earlier" instead of "still running".
-    // The same IDs in any order are the same target.
-    const lockKey = `involve-ids:${[...ids].sort().join(',')}`;
+    // The same IDs in any order are the same target, and partner refresh's
+    // ID batch of the same IDs too (#5862 R-L4).
+    const lockKey = partnerRereadLockKey('involve', { conversion_ids: ids });
     return this.runApply(
       {
         operation: 'involve.reread_ids',
@@ -2331,7 +2384,14 @@ export class AdminMoneyOperationsService {
           };
     // #5211 M1: head office, both switches and the mode are checked before
     // runApply, which ends a cut run once its lock's 90 minutes are past.
-    const lockKey = `partner-refresh:${input.partner}:${mode.kind === 'ids' ? mode.conversion_ids.join(',') : mode.cohort}`;
+    // #5862 R-L4: the month Apply's and the IDs box's lock for the same
+    // partner target, so two routes never re-read it at once.
+    const lockKey = partnerRereadLockKey(
+      input.partner,
+      mode.kind === 'ids'
+        ? { conversion_ids: mode.conversion_ids }
+        : { cohort: mode.cohort },
+    );
     // Every entry of one run names the actor, its request id and the trimmed
     // reason the run stores. #5211 M1: in every mode the start entry is
     // written before the partner is read, and the finish entry after.
@@ -2344,7 +2404,6 @@ export class AdminMoneyOperationsService {
       {
         operation: 'partner.refresh',
         lockKey,
-        lockStaleMs: REFRESH_LOCK_STALE_MS,
         params,
         actor,
         input,
@@ -3383,8 +3442,9 @@ export class AdminMoneyOperationsService {
    * - Same `idempotency_key` again → the stored answer, never a second run.
    *   Reusing a key for a different operation/target/admin is refused.
    * - Same target while a run is in flight → 409 (unique `lock_key` while
-   *   `running`). A run that crashed frees its lock after 30 minutes (or
-   *   `lockStaleMs`), and its own request id then answers "failed earlier".
+   *   `running`). A run that crashed frees its lock after its operation's
+   *   stale time (`lockStaleMsOf`), and its own request id then answers
+   *   "failed earlier".
    * - A run that finishes after it was ended as stale stays `abandoned`
    *   (#5211 review L2, `finishRun`), and its request id answers that late
    *   outcome (#5211 follow-up L1, `replay`).
@@ -3394,8 +3454,6 @@ export class AdminMoneyOperationsService {
     spec: {
       operation: AdminMoneyOperationKind;
       lockKey: string;
-      /** A `running` lock older than this is a crashed run (default 30 min). */
-      lockStaleMs?: number;
       params: Record<string, unknown>;
       actor: AdminActor;
       input: ConfirmFields;
@@ -3417,7 +3475,7 @@ export class AdminMoneyOperationsService {
       );
     }
     const paramsKey = canonical(spec.params);
-    const staleMs = spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS;
+    const staleMs = lockStaleMsOf(spec.operation);
     // The idempotency and one-run-per-target fences are unique indexes.
     // Nothing runs until they exist.
     await this.ensureIndexReady();
@@ -3446,7 +3504,7 @@ export class AdminMoneyOperationsService {
     // office and its switches, confirm and the reason are checked above, and
     // this admin's own preview of this target just now, so a refused request
     // ends nothing, its own run or another admin's.
-    await this.abandonStaleRuns({ lock_key: spec.lockKey }, staleMs);
+    await this.abandonStaleLock(spec.lockKey);
 
     const now = new Date();
     try {
@@ -3541,14 +3599,32 @@ export class AdminMoneyOperationsService {
   }
 
   /**
+   * #5862 R-L4: ends the run holding `lockKey` once it is older than its own
+   * operation's stale time, so a route with a shorter one (the IDs box) never
+   * takes over a partner refresh still inside its 90 minutes.
+   */
+  private async abandonStaleLock(lockKey: string, now: Date = new Date()) {
+    const holder = (await this.operationModel
+      .findOne({ lock_key: lockKey, status: 'running' } as never)
+      .lean()
+      .exec()) as unknown as AdminMoneyOperation | null;
+    if (!holder) return;
+    await this.abandonStaleRuns(
+      { idempotency_key: holder.idempotency_key },
+      lockStaleMsOf(holder.operation),
+      now,
+    );
+  }
+
+  /**
    * A `running` run older than `staleMs` is a crashed run: it becomes
-   * `abandoned`, which frees its lock. `target` is a lock (a new request id
-   * taking the target over) or one request id (its own run, `replay`). Only
-   * a run still `running` is ended, so one that finished meanwhile keeps its
-   * outcome.
+   * `abandoned`, which frees its lock. `target` is one request id: the run
+   * holding a lock a new request id takes over (`abandonStaleLock`), or the
+   * id's own run (`replay`). Only a run still `running` is ended, so one
+   * that finished meanwhile keeps its outcome.
    */
   private async abandonStaleRuns(
-    target: { lock_key: string } | { idempotency_key: string },
+    target: { idempotency_key: string },
     staleMs: number,
     now: Date = new Date(),
   ) {

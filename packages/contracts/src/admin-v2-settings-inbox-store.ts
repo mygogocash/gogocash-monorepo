@@ -558,7 +558,9 @@ export interface AdminV2RolesResponse {
  * compared without case, or whose id is in `ADMIN_V2_RESERVED_ROLE_IDS` (409
  * `ADMIN_V2_ROLE_NAME_TAKEN_MESSAGE`). The id is the label in lower case with
  * every run of other characters as "_" (`_2`, `_3` when taken). Answers 201
- * with the role (`adminCount` 0).
+ * with the role (`adminCount` 0). #5862: a country-scoped Super Admin or a
+ * region lead gets 403 `GLOBAL_SETTING_COUNTRY_SCOPED` before the 400 and 409
+ * checks above (a body of the wrong shape still answers 400 first).
  */
 export interface AdminV2RoleCreateRequest {
   label: string;
@@ -570,6 +572,8 @@ export interface AdminV2RoleCreateRequest {
  * NEW `PUT /admin/roles/:id` body: only the keys sent change, with the same
  * checks. A built-in role answers 400 `ADMIN_V2_ROLE_BUILT_IN_MESSAGE`; an
  * unknown id 404 `ADMIN_V2_ROLE_NOT_FOUND_MESSAGE`. Answers 200 with the role.
+ * #5862: a country-scoped Super Admin or a region lead gets 403
+ * `GLOBAL_SETTING_COUNTRY_SCOPED` before the 400, 404 and 409 checks.
  */
 export interface AdminV2RoleUpdateRequest {
   label?: string;
@@ -580,7 +584,8 @@ export interface AdminV2RoleUpdateRequest {
 /**
  * NEW `DELETE /admin/roles/:id` answer. A built-in role answers 400; an
  * unknown id 404; a role any admin holds 409 `ADMIN_V2_ROLE_IN_USE_MESSAGE`,
- * so nobody's access changes silently.
+ * so nobody's access changes silently. #5862: a country-scoped Super Admin
+ * or a region lead gets 403 `GLOBAL_SETTING_COUNTRY_SCOPED` before all three.
  */
 export interface AdminV2RoleDeleteResponse {
   ok: true;
