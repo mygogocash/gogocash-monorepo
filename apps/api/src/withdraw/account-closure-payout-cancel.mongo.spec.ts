@@ -9,10 +9,12 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY } from './account-closure-payout';
 import {
   ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
+  findClosurePayoutsOfCancelledDeletions,
   rejectPendingAccountClosurePayout,
 } from './account-closure-payout-cancel';
 import {
@@ -34,7 +36,9 @@ import { Withdraw, WithdrawSchema } from './schemas/withdraw.schema';
  * the still-unsent closure payout, its MyCashback half with it, in one real
  * transaction, against the strict Withdraw schema (the status and reason
  * pass its validators) and the real activity log. An approved one is left;
- * none writes nothing; a second cancel writes nothing more.
+ * none writes nothing; a second cancel writes nothing more. Review round 1,
+ * L-6: a cancel whose reject failed is taken back by the daily sweep, once,
+ * and never from a member who asked to delete again or was erased.
  *
  * Skipped unless QA_LOCAL_MONGO_URI is a loopback replica set URI (run it
  * with `npm run test:mongo -w gogocash-api -- <this file>`).
@@ -53,6 +57,7 @@ describeLocalMongo(
     let connection: Connection;
     let withdrawModel: AnyModel;
     let activityModel: AnyModel;
+    let userModel: AnyModel;
     let deps: Parameters<typeof rejectPendingAccountClosurePayout>[0];
 
     beforeAll(async () => {
@@ -76,6 +81,8 @@ describeLocalMongo(
         AdminActivityEvent.name,
         AdminActivityEventSchema,
       ) as AnyModel;
+      // #5862 L-6: the member row the reject locks.
+      userModel = connection.model(User.name, UserSchema) as AnyModel;
       const gogopass = connection.model(
         GoGoPassBenefitRedemption.name,
         GoGoPassBenefitRedemptionSchema,
@@ -96,6 +103,7 @@ describeLocalMongo(
       }
       deps = {
         withdrawModel: withdrawModel as never,
+        userModel: userModel as never,
         connection,
         adminActivity: new AdminActivityService(activityModel as never),
         goGoPassBenefitRedemptionModel: gogopass as never,
@@ -107,6 +115,7 @@ describeLocalMongo(
     beforeEach(async () => {
       await withdrawModel.deleteMany({});
       await activityModel.deleteMany({});
+      await userModel.deleteMany({});
     });
 
     afterAll(async () => {
@@ -119,12 +128,22 @@ describeLocalMongo(
       }
     });
 
+    /** A closure payout; its member's deletion was cancelled unless `memberFields` says otherwise. */
     async function file(
       status: string,
       withHalf = false,
+      memberFields: Record<string, unknown> = {},
     ): Promise<{ member: string; payout: Types.ObjectId }> {
       const member = new Types.ObjectId();
       const payout = new Types.ObjectId();
+      await userModel.collection.insertOne({
+        _id: member,
+        market: 'TH',
+        withdraw_lock_seq: 0,
+        deletion_requested_at: null,
+        deletion_scheduled_for: null,
+        ...memberFields,
+      });
       await withdrawModel.collection.insertOne({
         _id: payout,
         user_id: member,
@@ -203,6 +222,80 @@ describeLocalMongo(
           new Types.ObjectId().toHexString(),
         ),
       ).resolves.toEqual({ kind: 'absent' });
+      expect(await activityModel.countDocuments({})).toBe(0);
+    });
+
+    it('#5862 L-6: a cancel whose reject failed left the payout pending > the daily sweep finds it and rejects it once, with its source on the one activity row; a second sweep finds nothing', async () => {
+      // The cancel cleared the deletion, then its reject threw: the payout
+      // and its MyCashback half are still pending.
+      const { member, payout } = await file('pending', true);
+
+      const found = await findClosurePayoutsOfCancelledDeletions({
+        withdrawModel,
+        userModel,
+      });
+      expect(found).toEqual([member]);
+      for (const userId of found) {
+        await expect(
+          rejectPendingAccountClosurePayout(deps, userId, 'daily_sweep'),
+        ).resolves.toEqual({
+          kind: 'rejected',
+          withdrawId: String(payout),
+          companions: 1,
+        });
+      }
+
+      const rows = await withdrawModel.collection.find({}).toArray();
+      expect(rows.map((row) => row.status)).toEqual(['rejected', 'rejected']);
+      expect(rows[0].rejection_reason).toBe(
+        ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
+      );
+      const activity = await activityModel.collection.find({}).toArray();
+      expect(activity).toHaveLength(1);
+      expect(activity[0]).toMatchObject({
+        actor_type: 'system',
+        action: 'withdraw.status_changed',
+        entity_id: String(payout),
+        metadata: {
+          reason: 'account_deletion_cancelled',
+          source: 'daily_sweep',
+        },
+      });
+      const [locked] = await userModel.collection
+        .find({ _id: new Types.ObjectId(member) })
+        .toArray();
+      expect(locked.withdraw_lock_seq).toBe(1);
+
+      await expect(
+        findClosurePayoutsOfCancelledDeletions({ withdrawModel, userModel }),
+      ).resolves.toEqual([]);
+      expect(await activityModel.countDocuments({})).toBe(1);
+    });
+
+    it('#5862 L-6: the sweep never takes the payout of a member who asked to delete again, or was erased, nor a payout already sent or released', async () => {
+      const again = await file('pending', false, {
+        deletion_requested_at: new Date('2026-11-08T03:00:00.000Z'),
+        deletion_scheduled_for: new Date('2026-12-08T03:00:00.000Z'),
+      });
+      await file('awaiting_payout_details', false, {
+        deletion_requested_at: new Date('2026-10-01T03:00:00.000Z'),
+        anonymized_at: new Date('2026-11-01T03:00:00.000Z'),
+      });
+      await file('approved');
+      await file('rejected');
+
+      await expect(
+        findClosurePayoutsOfCancelledDeletions({ withdrawModel, userModel }),
+      ).resolves.toEqual([]);
+      // Called anyway (the member asked again after the sweep read): the
+      // member lock refuses, and nothing is written.
+      await expect(
+        rejectPendingAccountClosurePayout(deps, again.member, 'daily_sweep'),
+      ).resolves.toEqual({ kind: 'deletion_pending' });
+      const [row] = await withdrawModel.collection
+        .find({ _id: again.payout })
+        .toArray();
+      expect(row.status).toBe('pending');
       expect(await activityModel.countDocuments({})).toBe(0);
     });
   },

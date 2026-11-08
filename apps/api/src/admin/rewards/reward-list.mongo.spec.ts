@@ -407,5 +407,61 @@ describeLocalMongo(
         await count('walletadjustments', { user_id: new Types.ObjectId(a) }),
       ).toBe(1);
     });
+
+    it('#5862 L-3, the stuck list: a member whose email becomes the admin own mid-request answers own_account, and the same list sent again answers it again with the other row replayed, never a refusal of the whole list', async () => {
+      const admin = { ...ACTOR, email: 'Owner@GoGoCash.co' };
+      const other = await member({ email: 'member@example.com' });
+      const own = await member({ email: 'member2@example.com' });
+      // The list's own-account read sees the old email; the row's own
+      // transaction then locks the member row that holds the admin's.
+      const realFind = userModel.find.bind(userModel);
+      const find = jest.spyOn(userModel, 'find').mockImplementationOnce(((
+        ...args: Parameters<typeof userModel.find>
+      ) => ({
+        lean: () => ({
+          exec: async () => {
+            const read = await realFind(...args)
+              .lean()
+              .exec();
+            await connection
+              .collection('users')
+              .updateOne(
+                { _id: new Types.ObjectId(own) },
+                { $set: { email: 'owner+rewards@gogocash.co' } },
+              );
+            return read;
+          },
+        }),
+      })) as never);
+      const rows = [row(other, { amount: '25.00' }), row(own)];
+
+      try {
+        const first = await service.give(rows, admin, HQ_ACCESS, NOW);
+        const again = await service.give(rows, admin, HQ_ACCESS, NOW);
+
+        expect(first.results.map((r) => [r.outcome, r.code ?? null])).toEqual([
+          ['paid', null],
+          ['not_given', 'own_account'],
+        ]);
+        expect(again.results).toEqual([
+          { ...first.results[0], replayed: true },
+          first.results[1],
+        ]);
+        expect(await ledgerMinor(other)).toBe(2_500);
+        expect(await ledgerMinor(own)).toBe(0);
+        expect(
+          await count('walletadjustments', {
+            user_id: new Types.ObjectId(own),
+          }),
+        ).toBe(0);
+        expect(
+          await count('reward_key_refusals', {
+            user_id: new Types.ObjectId(own),
+          }),
+        ).toBe(0);
+      } finally {
+        find.mockRestore();
+      }
+    });
   },
 );

@@ -2425,6 +2425,11 @@ describe('the referral bonus clawback step (#4812)', () => {
     };
     adjustments = {
       find: jest.fn().mockReturnValue(leanOf([])),
+      // #5862 L-7: the unfinished take-back line read is an aggregation;
+      // no line a crash left.
+      aggregate: jest.fn().mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      }),
       findOne: jest.fn().mockReturnValue(leanOf(null)),
       create: jest.fn().mockResolvedValue({}),
     };

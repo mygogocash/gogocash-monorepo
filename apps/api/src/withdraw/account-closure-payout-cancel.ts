@@ -3,6 +3,7 @@ import type { ClientSession, Connection, Model } from 'mongoose';
 import { Types } from 'mongoose';
 
 import type { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import type { User } from 'src/user/schemas/user.schema';
 import {
   releaseWithdrawReservation,
   type ReservationReleaseModels,
@@ -12,6 +13,7 @@ import { ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY } from './account-closure-payout
 import type { Withdraw } from './schemas/withdraw.schema';
 import { liveCompanionMongoFilter } from './withdraw-dual-payout';
 import {
+  AWAITING_PAYOUT_DETAILS,
   canonicalWithdrawStatus,
   isReleasedWithdrawStatus,
   isReservedWithdrawStatus,
@@ -39,6 +41,24 @@ import {
  * already rejected or returned is a replay and writes nothing. One per
  * account, ever (`ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY`): a later deletion
  * request after this cancel files no new closure payout, as before.
+ *
+ * Review round 1, L-6: the cancel never fails on this reject (the deletion is
+ * cleared first, and a member must always be able to keep their account), so
+ * a reject that throws used to leave the payout filed with only an error
+ * log. The daily deletion run now takes it back: `findClosurePayoutsOfCancelledDeletions`
+ * finds every member with a still-unsent closure payout whose deletion is
+ * neither pending nor done, and the same reject runs for each, its activity
+ * row naming `source: 'daily_sweep'`. The cancel and the reject are not one
+ * transaction on purpose: a payout that cannot be rejected (a MyCashback half
+ * in another state) would then refuse the cancel, and the account would be
+ * erased at the end of its grace window.
+ *
+ * Before its first write the reject locks the member row
+ * (`withdraw_lock_seq`) on `deletion_requested_at: null, anonymized_at: null`.
+ * A member who asked to delete again since keeps the payout for that
+ * deletion (one per account, so the new request files none), and the reject
+ * writes nothing (`deletion_pending`). The lock meets a new deletion request
+ * and a closure filing on the same row, so neither can commit around it.
  */
 export const ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID =
   'system:account-closure-payout-cancel';
@@ -51,13 +71,60 @@ export type AccountClosurePayoutCancelOutcome =
   | { kind: 'rejected'; withdrawId: string; companions: number }
   | { kind: 'absent' }
   | { kind: 'already_released'; status: string }
-  | { kind: 'left'; status: string };
+  | { kind: 'left'; status: string }
+  /** #5862 L-6: the member asked to delete again (or was erased) since. */
+  | { kind: 'deletion_pending' };
+
+/** #5862 L-6: who asked for the reject, named on its activity row. */
+export type AccountClosurePayoutCancelSource = 'cancel' | 'daily_sweep';
 
 export type AccountClosurePayoutCancelDeps = ReservationReleaseModels & {
   withdrawModel: Model<Withdraw>;
+  userModel: Model<User>;
   connection: Pick<Connection, 'startSession'>;
   adminActivity: Pick<AdminActivityService, 'appendRequired'>;
 };
+
+/** The two statuses a closure payout can still be taken back from. */
+const UNSENT_STATUSES = ['pending', AWAITING_PAYOUT_DETAILS] as const;
+
+/**
+ * #5862 review round 1, L-6: the members (24-hex ids) who have a still-unsent
+ * closure payout and no deletion pending or done, so their deletion was
+ * cancelled: a closure payout files only while the deletion is pending on
+ * the member row it locks, and an erased member keeps `deletion_requested_at`
+ * and gains `anonymized_at`. Reads every such payout, with no cap: there is at
+ * most one per account, and only while it waits for the accountant. Each one
+ * the reject takes back leaves the set.
+ */
+export async function findClosurePayoutsOfCancelledDeletions(deps: {
+  withdrawModel: Pick<Model<Withdraw>, 'distinct'>;
+  userModel: Pick<Model<User>, 'find'>;
+}): Promise<string[]> {
+  const stored = (await deps.withdrawModel
+    .distinct('user_id', {
+      idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+      status: { $in: [...UNSENT_STATUSES] },
+    })
+    .exec()) as unknown[];
+  // Only member ids: one malformed stored value must not stop the sweep.
+  const memberIds = stored.filter(
+    (id): id is Types.ObjectId => id instanceof Types.ObjectId,
+  );
+  if (memberIds.length === 0) return [];
+  const cancelled = (await deps.userModel
+    .find(
+      {
+        _id: { $in: memberIds },
+        deletion_requested_at: null,
+        anonymized_at: null,
+      },
+      { _id: 1 },
+    )
+    .lean()
+    .exec()) as Array<{ _id: unknown }>;
+  return cancelled.map((member) => String(member._id));
+}
 
 type StoredPayout = {
   _id: Types.ObjectId;
@@ -68,6 +135,7 @@ type StoredPayout = {
 export async function rejectPendingAccountClosurePayout(
   deps: AccountClosurePayoutCancelDeps,
   userId: string,
+  source: AccountClosurePayoutCancelSource = 'cancel',
 ): Promise<AccountClosurePayoutCancelOutcome> {
   const ownerId = new Types.ObjectId(userId);
   const session = await deps.connection.startSession();
@@ -76,7 +144,7 @@ export async function rejectPendingAccountClosurePayout(
     await session.withTransaction(async () => {
       // Reset what an aborted attempt captured (gogocash-money-write, 5).
       outcome = { kind: 'absent' };
-      outcome = await rejectInSession(deps, ownerId, session);
+      outcome = await rejectInSession(deps, ownerId, source, session);
     });
   } finally {
     await session.endSession();
@@ -87,6 +155,7 @@ export async function rejectPendingAccountClosurePayout(
 async function rejectInSession(
   deps: AccountClosurePayoutCancelDeps,
   ownerId: Types.ObjectId,
+  source: AccountClosurePayoutCancelSource,
   session: ClientSession,
 ): Promise<AccountClosurePayoutCancelOutcome> {
   const payout = (await deps.withdrawModel
@@ -106,6 +175,19 @@ async function rejectInSession(
     return { kind: 'already_released', status };
   }
   if (!isUnsentReservedWithdrawStatus(status)) return { kind: 'left', status };
+
+  // #5862 L-6: the member lock, before the first write, on a member whose
+  // deletion is neither pending nor done. No match: the member asked to
+  // delete again since (the payout is that deletion's now) or was erased.
+  const member = await deps.userModel
+    .findOneAndUpdate(
+      { _id: ownerId, deletion_requested_at: null, anonymized_at: null },
+      { $inc: { withdraw_lock_seq: 1 } },
+      { session, projection: { _id: 1 } },
+    )
+    .lean()
+    .exec();
+  if (!member) return { kind: 'deletion_pending' };
 
   const ended = await deps.withdrawModel
     .findOneAndUpdate(
@@ -188,6 +270,7 @@ async function rejectInSession(
         reason: 'account_deletion_cancelled',
         account_closure_payout: true,
         companion_status_changes: unsent,
+        source,
       },
     },
     session,

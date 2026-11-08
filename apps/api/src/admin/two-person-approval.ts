@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, HttpException } from '@nestjs/common';
 
 /**
  * Two-person approval of withdrawals (#3113, owner decision 2 Oct 2026):
@@ -117,4 +117,21 @@ export function assertNotOwnMemberCredit(input: {
       message: ADMIN_SELF_CREDIT_REFUSED_MESSAGE,
     });
   }
+}
+
+/**
+ * #5862 review round 1, L-3: whether `error` is `assertNotOwnMemberCredit`'s
+ * refusal, so the reward list answers that row `own_account` (final for its
+ * key) instead of reading it as an unknown commit and answering `failed`.
+ */
+export function isOwnMemberCreditRefusal(error: unknown): boolean {
+  if (!(error instanceof HttpException) || error.getStatus() !== 403) {
+    return false;
+  }
+  const body = error.getResponse();
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    (body as { code?: unknown }).code === ADMIN_SELF_CREDIT_REFUSED
+  );
 }

@@ -202,6 +202,8 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
       "account_closed",
       "account_disabled",
       "key_conflict",
+      // #5862 review round 1, L-3: a list row only; a later payout never meets it.
+      "own_account",
       "failed",
     ]);
     expect([...ADMIN_V2_REWARD_SCHEDULE_STATUSES]).toEqual([

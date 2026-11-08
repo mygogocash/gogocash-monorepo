@@ -170,6 +170,8 @@ export type ReferralBonusClawbackDeps = {
       projection: Doc,
       options?: { sort?: Doc; limit?: number },
     ) => { lean: () => PromiseLike<unknown> };
+    /** #5862 L-7: the unfinished take-back line read (`unfinishedTakeBackLinePipeline`). */
+    aggregate: (pipeline: never) => { exec: () => PromiseLike<unknown> };
   };
   logger?: {
     log(message: string): void;
@@ -505,6 +507,80 @@ async function readPage(
 const TAKE_BACK_LINE_KEY =
   /^referral-bonus-reversal:([0-9a-f]{24}):([1-9][0-9]*):take_back$/;
 
+/** The bonus joined onto an unfinished take-back line; never returned. */
+const UNFINISHED_BONUS = 'unfinished_bonus';
+
+/** `countOf` in Mongo: the stored count when it is a positive whole number, else 0. */
+const STORED_COUNT = {
+  $cond: [
+    {
+      // $and stops at the first false, so $trunc only sees a number.
+      $and: [
+        { $isNumber: '$referral_bonus_reversal_count' },
+        { $gt: ['$referral_bonus_reversal_count', 0] },
+        {
+          $eq: [
+            '$referral_bonus_reversal_count',
+            { $trunc: '$referral_bonus_reversal_count' },
+          ],
+        },
+      ],
+    },
+    '$referral_bonus_reversal_count',
+    0,
+  ],
+};
+
+/**
+ * #5862 review round 1, L-7: one page of the take-back lines a crash may have
+ * left unfinished, oldest first, after `cursor`. Each line is joined to its
+ * bonus (the line's `partner_reversal.bonus_conversion_object_id`, on
+ * conversions `_id`) and kept only while that bonus is still paid and
+ * unmarked (`scanFilter('take_back')`) and its stored count is one behind the
+ * line's episode, the test `finishUnmarkedTakeBacks` then repeats from the
+ * key. A finished take-back (its marker open or final), and one given back
+ * since (its count caught up), drop out of the read before the page limit,
+ * so the page cap counts unfinished lines only. It used to read every
+ * take-back line, oldest first, and stop after 10,000, so a newer line a
+ * crash left was never reached. Both fields are written with the key, from
+ * the same bonus and episode (`clawbackLine`).
+ */
+function unfinishedTakeBackLinePipeline(
+  pageSize: number,
+  cursor: unknown,
+): Doc[] {
+  return [
+    {
+      $match: {
+        idempotency_key: { $regex: TAKE_BACK_LINE_KEY },
+        ...(cursor === null ? {} : { _id: { $gt: cursor } }),
+      },
+    },
+    { $sort: { _id: 1 } },
+    {
+      $lookup: {
+        from: 'conversions',
+        localField: 'partner_reversal.bonus_conversion_object_id',
+        foreignField: '_id',
+        let: { episode: '$partner_reversal.episode' },
+        pipeline: [
+          { $match: scanFilter('take_back') },
+          {
+            $match: {
+              $expr: { $eq: [{ $add: [STORED_COUNT, 1] }, '$$episode'] },
+            },
+          },
+          { $project: { _id: 1 } },
+        ],
+        as: UNFINISHED_BONUS,
+      },
+    },
+    { $match: { [UNFINISHED_BONUS]: { $ne: [] } } },
+    { $limit: pageSize },
+    { $project: { _id: 1, idempotency_key: 1 } },
+  ];
+}
+
 /**
  * #5862 R-L3: a take-back line a run wrote before its marker write was lost
  * stands whatever the order says now (see `takeBackOne`). The candidate read
@@ -512,9 +588,12 @@ const TAKE_BACK_LINE_KEY =
  * so this step finds those lines from the line side: every take-back line, by
  * the key prefix (`wallet_adjustment_idempotency_key`), whose bonus is paid,
  * unmarked and one episode behind it. Each is finished by `takeBackOne`, as
- * the take-back pass finished it before. Take-back lines are rare (one per
- * take-back), and the page cap holds here too. Returns the bonuses it handled,
- * so the take-back pass does not count them twice in one run.
+ * the take-back pass finished it before. Review round 1, L-7: the read keeps
+ * only those lines (`unfinishedTakeBackLinePipeline`), so the page cap counts
+ * unfinished lines, not every take-back line ever written. Each take-back is
+ * still finished once: its marker's compare-and-set and the line's unique key
+ * decide, as before. Returns the bonuses it handled, so the take-back pass
+ * does not count them twice in one run.
  */
 async function finishUnmarkedTakeBacks(
   deps: Deps,
@@ -530,15 +609,10 @@ async function finishUnmarkedTakeBacks(
     let lines: Lines;
     try {
       found = (await deps.walletAdjustmentModel
-        .find(
-          {
-            idempotency_key: { $regex: TAKE_BACK_LINE_KEY },
-            ...(cursor === null ? {} : { _id: { $gt: cursor } }),
-          },
-          { _id: 1, idempotency_key: 1 },
-          { sort: { _id: 1 }, limit: run.pageSize },
+        .aggregate(
+          unfinishedTakeBackLinePipeline(run.pageSize, cursor) as never,
         )
-        .lean()) as unknown as Doc[];
+        .exec()) as unknown as Doc[];
       const episodes = new Map<string, Set<number>>();
       for (const doc of found) {
         const match = TAKE_BACK_LINE_KEY.exec(String(doc.idempotency_key));
@@ -582,7 +656,7 @@ async function finishUnmarkedTakeBacks(
   }
   report.capped = true;
   deps.logger?.error(
-    `Referral bonus clawback stopped reading take-back lines at the page cap (${MAX_PAGES} pages of ${run.pageSize}); the lines after it were not read.`,
+    `Referral bonus clawback stopped reading unfinished take-back lines at the page cap (${MAX_PAGES} pages of ${run.pageSize}); the lines after it were not read.`,
   );
   return handled;
 }

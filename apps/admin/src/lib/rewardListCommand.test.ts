@@ -267,6 +267,7 @@ const NOT_GIVEN_CODES: ReadonlyArray<[string]> = [
   ["member_not_found"],
   ["account_closed"],
   ["key_conflict"],
+  ["own_account"],
   ["failed"],
 ];
 
@@ -296,6 +297,8 @@ const TABLE: ReadonlyArray<[string, boolean, boolean]> = [
   ["member_not_found", true, false],
   ["account_closed", true, false],
   ["key_conflict", true, false],
+  // #5862 review round 1, L-3: the admin's own member account.
+  ["own_account", true, false],
   ["failed", false, false],
 ];
 
@@ -1078,6 +1081,55 @@ describe("a retried reward not given may have paid (#5421, the #5410 review LOW-
       [MEMBER_A, "admin-reward:k1"],
       [MEMBER_B, "admin-reward:k2"],
     ]);
+  });
+
+  it("#5862 review round 1, L-3: a retry answered own_account stays on its key, and never stops the other rewards: the next Give sends it again beside a new reward, which the server pays", async () => {
+    const storage = memoryStorage();
+    const createKey = await retriedNotGiven(storage, "own_account");
+    const request = vi.fn(async (rows: AdminV2RewardGiveRow[]) =>
+      answer(rows, {
+        [MEMBER_A]: { outcome: "not_given", code: "own_account" },
+      }),
+    );
+
+    const result = await send(
+      storage,
+      [draft("r2", MEMBER_B)],
+      request,
+      createKey,
+    );
+
+    expect(result.kind).toBe("answered");
+    expect(sentRows(request).map((row) => [row.user, row.key])).toEqual([
+      [MEMBER_A, "admin-reward:k1"],
+      [MEMBER_B, "admin-reward:k2"],
+    ]);
+    const rows = saved(storage)?.rows ?? [];
+    expect(
+      rows.map((row) => [row.id, row.key, isRewardListRowDone(row)]),
+    ).toEqual([
+      ["r1", "admin-reward:k1", false],
+      ["r2", "admin-reward:k2", true],
+    ]);
+  });
+
+  it("#5862 review round 1, L-3: a first send answered own_account was never kept: its key is released and Remove drops it", async () => {
+    const storage = memoryStorage();
+    await send(storage, [draft("r1", MEMBER_A)], async (rows) =>
+      answer(rows, {
+        [MEMBER_A]: { outcome: "not_given", code: "own_account" },
+      }),
+    );
+    expect(saved(storage)?.rows[0]).toMatchObject({ key: null, sent: false });
+
+    const removed = await removeRewardListRow({
+      storage,
+      ownerId: OWNER,
+      shown: rewardListFingerprint(saved(storage)),
+      rowId: "r1",
+    });
+
+    expect(removed).toEqual({ kind: "saved", command: null });
   });
 
   it("a first send answered not given was never kept, so it stays removable", async () => {

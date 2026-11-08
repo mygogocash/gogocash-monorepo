@@ -920,7 +920,9 @@ export interface AdminV2RewardGiveRow {
  * only); head office (403); `adminV2RewardListProblem` (400, with `code`
  * `REWARD_OVER_CAP` for a cap problem); then, for the rows whose key is new,
  * the `pay_at` window (400, `adminV2RewardRowMessage`) and the schedule
- * switch when any of them pays later (503 `REWARD_SCHEDULE_DISABLED`).
+ * switch when any of them pays later (503 `REWARD_SCHEDULE_DISABLED`). A new
+ * row to the acting admin's own member account never stops the list: it is
+ * that row's `own_account`, and neither check reads it.
  */
 export interface AdminV2RewardGiveRequest {
   rows: AdminV2RewardGiveRow[];
@@ -962,6 +964,16 @@ export type AdminV2RewardOutcome = (typeof ADMIN_V2_REWARD_OUTCOMES)[number];
  *   member or by another admin). Always this row only: the server maps the
  *   writers' 409 to `key_conflict` and never answers the whole list 409,
  *   since rows before it may already be paid.
+ * - `own_account` (#5862 R-M1, review round 1 L-3): the member account is the
+ *   acting admin's own (the same email, compared as the two-person rule
+ *   compares it), now or for a later payout. No admin credit goes to the
+ *   admin's own member account; another admin can give it. Read before any
+ *   row is written and again on the member row each row's own transaction
+ *   locks, so an email changed between the two reads is this code too, never
+ *   `failed`. Final for its key, like the member checks above: nothing is
+ *   kept, and the other rows still pay. The row form of the single give's
+ *   403 `ADMIN_SELF_CREDIT_REFUSED`. Checked after the key read (a key that
+ *   already paid replays) and before the closed, disabled and frozen checks.
  * - `failed`: the row's own write definitely did not commit (its transaction
  *   aborted, for example on a lock that timed out); nothing was paid and
  *   nothing kept. Answered only for a definite abort: when a commit's result
@@ -975,6 +987,7 @@ export const ADMIN_V2_REWARD_NOT_GIVEN_CODES = [
   "account_closed",
   "account_disabled",
   "key_conflict",
+  "own_account",
   "failed",
 ] as const;
 export type AdminV2RewardNotGivenCode =

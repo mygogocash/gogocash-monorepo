@@ -135,6 +135,7 @@ import {
 } from './account-closure-payout';
 import {
   type AccountClosurePayoutCancelOutcome,
+  type AccountClosurePayoutCancelSource,
   rejectPendingAccountClosurePayout,
 } from './account-closure-payout-cancel';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
@@ -5789,14 +5790,18 @@ export class WithdrawService {
   /**
    * #5862 R-L6: rejects the member's still-unsent account-closure payout when
    * they cancel their deletion (account-closure-payout-cancel.ts), through the
-   * same release the admin reject and the payout-details expiry use.
+   * same release the admin reject and the payout-details expiry use. Review
+   * round 1, L-6: the daily deletion run calls it too (`daily_sweep`), for a
+   * cancel whose own reject failed.
    */
   rejectAccountClosurePayoutOnCancel(
     userId: string,
+    source: AccountClosurePayoutCancelSource = 'cancel',
   ): Promise<AccountClosurePayoutCancelOutcome> {
     return rejectPendingAccountClosurePayout(
       {
         withdrawModel: this.withdrawModel,
+        userModel: this.userModel,
         connection: this.connection,
         adminActivity: this.adminActivity,
         goGoPassBenefitRedemptionModel: this.gogopassBenefitRedemptionModel,
@@ -5804,6 +5809,7 @@ export class WithdrawService {
         withdrawFeeCouponModel: this.withdrawFeeCouponModel,
       },
       userId,
+      source,
     );
   }
 

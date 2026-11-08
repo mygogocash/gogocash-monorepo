@@ -5,6 +5,7 @@ import { ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY } from './account-closure-payout
 import {
   ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID,
   ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
+  findClosurePayoutsOfCancelledDeletions,
   rejectPendingAccountClosurePayout,
 } from './account-closure-payout-cancel';
 
@@ -34,7 +35,16 @@ function matches(doc: Doc, filter: Doc): boolean {
   });
 }
 
-function world(rows: Doc[]) {
+/** The member row the reject locks; by default the deletion was cancelled. */
+const cancelledMember = (over: Doc = {}): Doc => ({
+  _id: new Types.ObjectId(MEMBER),
+  deletion_requested_at: null,
+  anonymized_at: null,
+  withdraw_lock_seq: 0,
+  ...over,
+});
+
+function world(rows: Doc[], members: Doc[] = [cancelledMember()]) {
   const query = <T>(value: () => T) => {
     const chain = {
       session: () => chain,
@@ -74,6 +84,22 @@ function world(rows: Doc[]) {
       }),
     ),
   };
+  // #5862 review round 1, L-6: the member lock the reject takes before its
+  // first write, which only matches while no deletion is pending.
+  const userModel = {
+    members,
+    findOneAndUpdate: jest.fn(
+      (filter: Doc, update: { $inc?: Record<string, number> }) =>
+        query(() => {
+          const row = members.find((candidate) => matches(candidate, filter));
+          if (!row) return null;
+          for (const [field, by] of Object.entries(update.$inc ?? {})) {
+            row[field] = Number(row[field] ?? 0) + by;
+          }
+          return { _id: row._id };
+        }),
+    ),
+  };
   const nothing = () => ({ exec: async () => null });
   const goGoPassBenefitRedemptionModel = {
     findOneAndDelete: jest.fn(nothing),
@@ -90,10 +116,11 @@ function world(rows: Doc[]) {
       endSession,
     })),
   };
-  const cancel = () =>
+  const cancel = (source?: 'cancel' | 'daily_sweep') =>
     rejectPendingAccountClosurePayout(
       {
         withdrawModel,
+        userModel,
         connection,
         adminActivity,
         goGoPassBenefitRedemptionModel,
@@ -101,9 +128,11 @@ function world(rows: Doc[]) {
         withdrawFeeCouponModel,
       } as never,
       MEMBER,
+      source,
     );
   return {
     withdrawModel,
+    userModel,
     adminActivity,
     goGoPassBenefitRedemptionModel,
     withdrawFeeCouponRedemptionModel,
@@ -260,5 +289,143 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
 
     await expect(w.cancel()).rejects.toBeInstanceOf(ConflictException);
     expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('#5862 L-6: given a cancel > then the member row is locked before the first write, and the activity row names the cancel as its source', async () => {
+    const w = world([closurePayout('pending')]);
+
+    await w.cancel();
+
+    expect(w.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+      {
+        _id: new Types.ObjectId(MEMBER),
+        deletion_requested_at: null,
+        anonymized_at: null,
+      },
+      { $inc: { withdraw_lock_seq: 1 } },
+      expect.objectContaining({ session: expect.anything() }),
+    );
+    expect(w.userModel.members[0].withdraw_lock_seq).toBe(1);
+    expect(w.adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ source: 'cancel' }),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('#5862 L-6: given the daily run takes the payout back > then the activity row names the daily sweep as its source', async () => {
+    const w = world([closurePayout('awaiting_payout_details')]);
+
+    await expect(w.cancel('daily_sweep')).resolves.toMatchObject({
+      kind: 'rejected',
+    });
+
+    expect(w.withdrawModel.rows[0].status).toBe('rejected');
+    expect(w.adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          reason: 'account_deletion_cancelled',
+          source: 'daily_sweep',
+        }),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    [
+      'asked to delete again since',
+      { deletion_requested_at: new Date('2026-11-08T03:00:00.000Z') },
+    ],
+    ['was anonymized since', { anonymized_at: new Date('2026-11-08') }],
+  ])(
+    '#5862 L-6: given the member %s > then the payout is kept for that deletion: deletion_pending, nothing written',
+    async (_label, over) => {
+      const w = world([closurePayout('pending')], [cancelledMember(over)]);
+
+      await expect(w.cancel('daily_sweep')).resolves.toEqual({
+        kind: 'deletion_pending',
+      });
+
+      expect(w.withdrawModel.rows[0].status).toBe('pending');
+      expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+    },
+  );
+});
+
+/**
+ * #5862 review round 1, L-6: a cancel whose reject failed left the closure
+ * payout filed. The daily deletion run finds every member with a still-unsent
+ * closure payout whose deletion is no longer pending, so it can take it back.
+ */
+describe('findClosurePayoutsOfCancelledDeletions (#5862 L-6)', () => {
+  function finder(memberIds: Types.ObjectId[], cancelled: Types.ObjectId[]) {
+    const withdrawModel = {
+      distinct: jest.fn(() => ({ exec: async () => memberIds })),
+    };
+    const userModel = {
+      find: jest.fn((filter: Doc) => ({
+        lean: () => ({
+          exec: async () => {
+            const asked = ((filter._id as { $in: unknown[] }).$in ?? []).map(
+              String,
+            );
+            return cancelled
+              .filter((id) => asked.includes(String(id)))
+              .map((_id) => ({ _id }));
+          },
+        }),
+      })),
+    };
+    return { withdrawModel, userModel };
+  }
+
+  it('reads the unsent closure payouts, then keeps the members whose deletion is neither pending nor done', async () => {
+    const a = new Types.ObjectId();
+    const b = new Types.ObjectId();
+    const f = finder([a, b], [b]);
+
+    await expect(
+      findClosurePayoutsOfCancelledDeletions(f as never),
+    ).resolves.toEqual([b.toHexString()]);
+
+    expect(f.withdrawModel.distinct).toHaveBeenCalledWith('user_id', {
+      idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+      status: { $in: ['pending', 'awaiting_payout_details'] },
+    });
+    expect(f.userModel.find).toHaveBeenCalledWith(
+      {
+        _id: { $in: [a, b] },
+        deletion_requested_at: null,
+        anonymized_at: null,
+      },
+      { _id: 1 },
+    );
+  });
+
+  it('a stored member id that is not an ObjectId > skipped, the others still read', async () => {
+    const a = new Types.ObjectId();
+    const f = finder([a, 'not-an-id' as never, '' as never], [a]);
+
+    await expect(
+      findClosurePayoutsOfCancelledDeletions(f as never),
+    ).resolves.toEqual([a.toHexString()]);
+
+    expect(f.userModel.find).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: { $in: [a] } }),
+      { _id: 1 },
+    );
+  });
+
+  it('no unsent closure payout > no member read', async () => {
+    const f = finder([], []);
+
+    await expect(
+      findClosurePayoutsOfCancelledDeletions(f as never),
+    ).resolves.toEqual([]);
+
+    expect(f.userModel.find).not.toHaveBeenCalled();
   });
 });

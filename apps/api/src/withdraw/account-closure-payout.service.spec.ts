@@ -41,6 +41,8 @@ function arrange(
     minimumThb?: number;
     existing?: unknown;
     methods?: unknown[];
+    /** #5862 L-6: members whose deletion was cancelled with a closure payout unsent. */
+    cancelled?: unknown[];
   } = {},
 ) {
   const member = {
@@ -51,9 +53,25 @@ function arrange(
     deletion_requested_at: new Date('2026-10-30T03:00:00Z'),
     ...options.member,
   };
-  const userModel = { findById: jest.fn().mockReturnValue(lean(member)) };
+  const userModel = {
+    findById: jest.fn().mockReturnValue(lean(member)),
+    // #5862 L-6: the sweep's read of the members whose deletion was cancelled.
+    find: jest.fn().mockReturnValue({
+      lean: () => ({
+        exec: jest.fn().mockResolvedValue(options.cancelled ?? []),
+      }),
+    }),
+  };
   const withdrawModel = {
     findOne: jest.fn().mockReturnValue(lean(options.existing ?? null)),
+    // #5862 L-6: the sweep's read of the members with an unsent closure payout.
+    distinct: jest.fn().mockReturnValue({
+      exec: jest
+        .fn()
+        .mockResolvedValue(
+          (options.cancelled ?? []).map((row) => (row as { _id: unknown })._id),
+        ),
+    }),
   };
   const withdrawMethodModel = {
     find: jest.fn().mockReturnValue(lean(options.methods ?? [KBANK])),
@@ -77,6 +95,7 @@ function arrange(
   const userService = {
     setAccountClosurePayout: jest.fn(),
     setAccountClosurePayoutCancel: jest.fn(),
+    setAccountClosurePayoutSweep: jest.fn(),
   };
   const service = new AccountClosurePayoutService(
     userModel as never,
@@ -519,6 +538,105 @@ describe('AccountClosurePayoutService (#3113 decision 17)', () => {
 
       expect(log).not.toHaveBeenCalled();
       expect(warn).not.toHaveBeenCalled();
+    });
+  });
+
+  // #5862 review round 1, L-6: the daily deletion run takes back every
+  // still-unsent closure payout whose deletion was cancelled, even when the
+  // cancel's own reject failed.
+  describe('sweepCancelledDeletions (#5862 L-6)', () => {
+    const OTHER_ID = '64b0000000000000000d5862';
+
+    it('onModuleInit > registers the sweep on UserService, which runs it with the daily deletion run', async () => {
+      const { service, userService } = arrange();
+
+      service.onModuleInit();
+
+      expect(userService.setAccountClosurePayoutSweep).toHaveBeenCalledTimes(1);
+      const handler = userService.setAccountClosurePayoutSweep.mock
+        .calls[0][0] as () => Promise<unknown>;
+      await expect(handler()).resolves.toEqual({
+        found: 0,
+        rejected: 0,
+        kept: 0,
+        failed: 0,
+      });
+    });
+
+    it('rejects each found closure payout as the daily sweep; one that throws never stops the next, and the logs carry userRef only', async () => {
+      const { service, withdrawService } = arrange({
+        cancelled: [
+          { _id: new Types.ObjectId(USER_ID) },
+          { _id: new Types.ObjectId(OTHER_ID) },
+        ],
+      });
+      withdrawService.rejectAccountClosurePayoutOnCancel
+        .mockRejectedValueOnce(new TypeError(`boom for ${USER_ID}`))
+        .mockResolvedValueOnce({
+          kind: 'rejected',
+          withdrawId: WITHDRAW_ID,
+          companions: 0,
+        });
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const log = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+
+      await expect(service.sweepCancelledDeletions()).resolves.toEqual({
+        found: 2,
+        rejected: 1,
+        kept: 0,
+        failed: 1,
+      });
+
+      expect(
+        withdrawService.rejectAccountClosurePayoutOnCancel.mock.calls,
+      ).toEqual([
+        [USER_ID, 'daily_sweep'],
+        [OTHER_ID, 'daily_sweep'],
+      ]);
+      expect(errors.mock.calls.map((call) => String(call[0]))).toEqual([
+        `account_closure_payout sweep_failed TypeError userRef=${USER_ID.slice(-6)}`,
+      ]);
+      expect(log.mock.calls.map((call) => String(call[0]))).toEqual([
+        `account_closure_payout cancelled source=daily_sweep userRef=${OTHER_ID.slice(-6)}`,
+        'account_closure_payout sweep found=2 rejected=1 kept=0 failed=1',
+      ]);
+      const lines = JSON.stringify([errors.mock.calls, log.mock.calls]);
+      expect(lines).not.toContain(USER_ID);
+      expect(lines).not.toContain(OTHER_ID);
+    });
+
+    it('a member who asked to delete again since > the payout is kept, counted as kept', async () => {
+      const { service, withdrawService } = arrange({
+        cancelled: [{ _id: new Types.ObjectId(USER_ID) }],
+      });
+      withdrawService.rejectAccountClosurePayoutOnCancel.mockResolvedValueOnce({
+        kind: 'deletion_pending',
+      });
+
+      await expect(service.sweepCancelledDeletions()).resolves.toEqual({
+        found: 1,
+        rejected: 0,
+        kept: 1,
+        failed: 0,
+      });
+    });
+
+    it('nothing found > no reject and no log line', async () => {
+      const { service, withdrawService } = arrange();
+      const log = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+
+      await service.sweepCancelledDeletions();
+
+      expect(
+        withdrawService.rejectAccountClosurePayoutOnCancel,
+      ).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
     });
   });
 

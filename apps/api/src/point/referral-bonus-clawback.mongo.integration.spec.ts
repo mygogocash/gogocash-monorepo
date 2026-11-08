@@ -435,5 +435,178 @@ describeWithMongo(
       });
       expect([await tenCount(), await inviterBalance()]).toEqual([1, 10.5]);
     });
+
+    /** Another friend order with its paid bonus and payout row; returns the bonus _id. */
+    async function pair(id: number): Promise<Types.ObjectId> {
+      await conversions.collection.insertOne({
+        conversion_id: id,
+        source: 'involve',
+        user_id: FRIEND,
+        offer_name: 'Partner shop',
+        conversion_status: 'approved',
+        payout: 100,
+        currency: 'THB',
+        datetime_conversion: new Date('2026-10-20T03:00:00.000Z'),
+        legacy_point_payout_key: friendKey(id),
+      });
+      const minted = await conversions.collection.insertOne({
+        conversion_id: -id,
+        offer_name: 'referral_bonus_conversion',
+        source: 'involve',
+        user_id: INVITER,
+        aff_sub1: `user_id:${INVITER.toString()}`,
+        conversion_status: 'approved',
+        payout: 10.5,
+        currency: 'THB',
+        datetime_conversion: new Date(Date.UTC(2026, 9, 29, 3, id % 60)),
+        referral_bonus_payout_key: bonusKey(id),
+        referral_bonus_source_conversion_id: id,
+      });
+      await payouts.collection.insertOne({
+        referrer_id: INVITER,
+        referee_id: FRIEND,
+        source_conversion_id: id,
+        source_payout_key: friendKey(id),
+        source_amount: 100,
+        percent: 15,
+        bonus_amount: 10.5,
+        idempotency_key: bonusKey(id),
+        createdAt: new Date('2026-10-29T03:00:00.000Z'),
+      });
+      return minted.insertedId;
+    }
+    /** A crash after the take-back line and before its marker, then the friend's order confirmed again. */
+    async function crashThenConfirm(ids: number[], bonusIds: Types.ObjectId[]) {
+      await conversions.collection.updateMany(
+        { _id: { $in: bonusIds } },
+        {
+          $unset: {
+            referral_bonus_reversal_open_at: '',
+            referral_bonus_reversal_count: '',
+          },
+        },
+      );
+      await conversions.collection.updateMany(
+        { conversion_id: { $in: ids } },
+        { $unset: { partner_reversal_open_at: '' } },
+      );
+    }
+
+    // #5862 review round 1, L-7: the unfinished take-back line read joins each
+    // line to its bonus on the real $lookup, so finished take-backs no longer
+    // fill its page cap ahead of a newer line a crash left.
+    it('M7 sixty final take-backs, sixty given back and sixty lines on bonuses no longer paid, then a newer line a crash left on a bonus whose order was confirmed again, one per page > that line is found and finished, not capped', async () => {
+      // Final: the marker stays open. Given back: unmarked, its count caught
+      // up with its line's episode (the $expr twin of countOf decides). No
+      // longer paid: unmarked and one episode behind, but not approved.
+      const finished = Array.from({ length: 180 }, () => new Types.ObjectId());
+      await conversions.collection.insertMany(
+        finished.map((_id, i) => ({
+          _id,
+          conversion_id: -(5000 + i),
+          offer_name: 'referral_bonus_conversion',
+          source: 'involve',
+          user_id: INVITER,
+          conversion_status: i < 120 ? 'approved' : 'pending',
+          payout: 10.5,
+          currency: 'THB',
+          datetime_conversion: new Date('2026-10-21T00:00:00.000Z'),
+          referral_bonus_payout_key: bonusKey(5000 + i),
+          referral_bonus_source_conversion_id: 5000 + i,
+          ...(i < 120 ? { referral_bonus_reversal_count: 1 } : {}),
+          ...(i < 60
+            ? {
+                referral_bonus_reversal_open_at: NIGHT_1,
+                referral_bonus_reversal_final_at: NIGHT_1,
+              }
+            : {}),
+        })),
+      );
+      // Their take-back lines, as clawbackLine writes them, older than the
+      // line the crash leaves below.
+      await adjustments.collection.insertMany(
+        finished.map((bonusId, i) => ({
+          user_id: INVITER,
+          type: 'debit',
+          amount: 10.5,
+          currency: 'THB',
+          idempotency_key: `referral-bonus-reversal:${String(bonusId)}:1:take_back`,
+          partner_reversal: {
+            kind: 'take_back',
+            subject: 'referral_bonus',
+            bonus_conversion_object_id: bonusId,
+            episode: 1,
+            final: i < 60,
+          },
+        })),
+      );
+      // The given-back half also holds its give-back line.
+      await adjustments.collection.insertMany(
+        finished.slice(60, 120).map((bonusId) => ({
+          user_id: INVITER,
+          type: 'credit',
+          amount: 10.5,
+          currency: 'THB',
+          idempotency_key: `referral-bonus-reversal:${String(bonusId)}:1:restore`,
+          partner_reversal: {
+            kind: 'restore',
+            subject: 'referral_bonus',
+            bonus_conversion_object_id: bonusId,
+            episode: 1,
+          },
+        })),
+      );
+      const bonusId = await seed();
+      await friendSays({
+        $set: { partner_reversal_open_at: NIGHT_1, partner_reversal_count: 1 },
+      });
+      await run('apply', NIGHT_1);
+      await crashThenConfirm([701], [bonusId]);
+
+      expect(await run('restores-only', NIGHT_2, undefined, 1)).toMatchObject({
+        scanned: 1,
+        tookBack: 1,
+        capped: false,
+        failed: 0,
+      });
+      expect(
+        await conversions.collection.findOne({ _id: bonusId }),
+      ).toMatchObject({ referral_bonus_reversal_count: 1 });
+      expect(
+        await adjustments.countDocuments({
+          idempotency_key: `referral-bonus-reversal:${String(bonusId)}:1:take_back`,
+        }),
+      ).toBe(1);
+    });
+
+    it('M8 three lines a crash left, one per page > each is finished once over three pages, and the run after gives each back once', async () => {
+      const ids = [701, 702, 703];
+      const bonusIds = [await seed(), await pair(702), await pair(703)];
+      await conversions.collection.updateMany(
+        { conversion_id: { $in: ids } },
+        {
+          $set: {
+            partner_reversal_open_at: NIGHT_1,
+            partner_reversal_count: 1,
+          },
+        },
+      );
+      expect(await run('apply', NIGHT_1)).toMatchObject({ tookBack: 3 });
+      await crashThenConfirm(ids, bonusIds);
+
+      expect(await run('restores-only', NIGHT_2, undefined, 1)).toMatchObject({
+        scanned: 3,
+        tookBack: 3,
+        capped: false,
+        failed: 0,
+      });
+      expect(await run('restores-only', NIGHT_2, undefined, 1)).toMatchObject({
+        restored: 3,
+        tookBack: 0,
+        failed: 0,
+      });
+      expect(await adjustments.countDocuments({})).toBe(6);
+      expect(await inviterBalance()).toBe(31.5);
+    });
   },
 );

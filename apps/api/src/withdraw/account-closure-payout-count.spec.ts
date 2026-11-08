@@ -455,11 +455,12 @@ describe('closureCountModule (#3113 slice 4)', () => {
     }
   });
 
-  it('hands the filing function, and the cancel (#5862 R-L6), to nobody', () => {
+  it('hands the filing function, the cancel (#5862 R-L6) and the daily sweep (#5862 L-6), to nobody', () => {
     const userService = valueOf(UserService);
     expect(Object.keys(userService)).toEqual([
       'setAccountClosurePayout',
       'setAccountClosurePayoutCancel',
+      'setAccountClosurePayoutSweep',
     ]);
     expect(
       (userService.setAccountClosurePayout as (handler: unknown) => unknown)(
@@ -469,6 +470,13 @@ describe('closureCountModule (#3113 slice 4)', () => {
     expect(
       (
         userService.setAccountClosurePayoutCancel as (
+          handler: unknown,
+        ) => unknown
+      )(jest.fn()),
+    ).toBeUndefined();
+    expect(
+      (
+        userService.setAccountClosurePayoutSweep as (
           handler: unknown,
         ) => unknown
       )(jest.fn()),

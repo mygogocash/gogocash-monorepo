@@ -23,6 +23,7 @@ import {
   type AdminV2RewardGiveCounts,
   type AdminV2RewardGiveResponse,
   type AdminV2RewardGiveRow,
+  type AdminV2RewardNotGivenCode,
   type AdminV2RewardScheduleNotGivenCode,
   type AdminV2RewardRowResult,
 } from '@gogocash/contracts';
@@ -41,6 +42,8 @@ import type { AdminActor } from '../activity/admin-activity.actor';
 import {
   approvalEmailKey,
   assertNotOwnMemberCredit,
+  isOwnMemberCreditRefusal,
+  isSameApprovalPerson,
 } from '../two-person-approval';
 import {
   AdminActivityService,
@@ -100,6 +103,8 @@ type RowPlan =
       recordId: string;
     }
   | { kind: 'conflict'; key: string; user: string; payAtMs: number | null }
+  /** #5862 review round 1, L-3: a new row to the acting admin's own member account. */
+  | { kind: 'own_account'; key: string; user: string; payAtMs: number | null }
   | {
       kind: 'replayed_scheduled';
       key: string;
@@ -157,6 +162,17 @@ export function notGivenCodeOf(
     }
   }
   return null;
+}
+
+/**
+ * A list row's not-given code for a writer refusal: `notGivenCodeOf`, plus
+ * the admin's own member account (#5862 review round 1, L-3), which a later
+ * payout at its time never meets (it pays with no admin email). Null when
+ * the error is not a refusal.
+ */
+function rowNotGivenCodeOf(error: unknown): AdminV2RewardNotGivenCode | null {
+  if (isOwnMemberCreditRefusal(error)) return 'own_account';
+  return notGivenCodeOf(error);
 }
 
 function grantedActivity(
@@ -278,10 +294,10 @@ export class RewardListService {
     for (const row of rows as AdminV2RewardGiveRow[]) {
       plans.push(await this.planRow(row));
     }
-    // #5862 R-M1: a new row to the acting admin's own member account refuses
-    // the whole list before anything is written. A replayed row still
-    // answers as before.
-    await this.refuseOwnMemberRows(plans, actor);
+    // #5862 R-M1, review round 1 L-3: a new row to the acting admin's own
+    // member account is that row's own_account, final for its key; the other
+    // rows go on. A replayed row still answers as before.
+    await this.markOwnMemberRows(plans, actor);
     const nowMs = now.getTime();
     for (const [index, plan] of plans.entries()) {
       // The window only for a new key: a list sent again answers as before.
@@ -357,15 +373,18 @@ export class RewardListService {
   }
 
   /**
-   * #5862 R-M1: 403 `ADMIN_SELF_CREDIT_REFUSED` when a new row names the
-   * acting admin's own member account (`assertNotOwnMemberCredit`). Whole
-   * list, before any row is written: the contract has no row code for it,
-   * and a row answered `failed` would be sent again under the same key. Each
-   * row's own transaction checks its locked member row again
-   * (`commitWalletAdjustment`, `keepPayout`). An admin with no usable email
-   * reads nothing here: a blank never matches.
+   * #5862 R-M1: a new row that names the acting admin's own member account
+   * (the same email, as `assertNotOwnMemberCredit` compares it) becomes an
+   * `own_account` plan, answered `not_given` with nothing written. Review
+   * round 1, L-3: never a refusal of the whole list, since a browser that
+   * kept the row's key (a retry with no answer, which it may not drop) would
+   * send it again on every Give and have every list refused. Each row's own
+   * transaction checks its locked member row again (`commitWalletAdjustment`,
+   * `keepPayout`), and that refusal is `own_account` too
+   * (`rowNotGivenCodeOf`). An admin with no usable email reads nothing here:
+   * a blank never matches.
    */
-  private async refuseOwnMemberRows(
+  private async markOwnMemberRows(
     plans: RowPlan[],
     actor: AdminActor,
   ): Promise<void> {
@@ -379,15 +398,24 @@ export class RewardListService {
     const members = (await this.userModel
       .find(
         { _id: { $in: ids.map((id) => new Types.ObjectId(id)) } },
-        { email: 1 },
+        { _id: 1, email: 1 },
       )
       .lean()
-      .exec()) as Array<{ email?: unknown }>;
-    for (const member of members) {
-      assertNotOwnMemberCredit({
-        adminEmail: actor.email,
-        memberEmail: member.email,
-      });
+      .exec()) as Array<{ _id?: unknown; email?: unknown }>;
+    const own = new Set(
+      members
+        .filter((member) => isSameApprovalPerson(actor.email, member.email))
+        .map((member) => String(member._id).toLowerCase()),
+    );
+    if (own.size === 0) return;
+    for (const [index, plan] of plans.entries()) {
+      if (plan.kind !== 'new' || !own.has(plan.user)) continue;
+      plans[index] = {
+        kind: 'own_account',
+        key: plan.key,
+        user: plan.user,
+        payAtMs: plan.payAtMs,
+      };
     }
   }
 
@@ -504,6 +532,15 @@ export class RewardListService {
         replayed: false,
       };
     }
+    if (plan.kind === 'own_account') {
+      return {
+        key: plan.key,
+        user: plan.user,
+        outcome: 'not_given',
+        code: 'own_account',
+        replayed: false,
+      };
+    }
     // #3504 S2: later than now is a later payout; up to now pays now.
     if (plan.payAtMs !== null && plan.payAtMs > nowMs) {
       return this.scheduleRow(plan, actor, plan.payAtMs);
@@ -584,7 +621,7 @@ export class RewardListService {
         replayed: !created,
       };
     } catch (error) {
-      const code = notGivenCodeOf(error);
+      const code = rowNotGivenCodeOf(error);
       if (code !== null) {
         return { ...base, outcome: 'not_given', code, replayed: false };
       }
@@ -654,7 +691,7 @@ export class RewardListService {
         );
       });
     } catch (error) {
-      const code = notGivenCodeOf(error);
+      const code = rowNotGivenCodeOf(error);
       if (code !== null) {
         return { ...base, outcome: 'not_given', code, replayed: false };
       }

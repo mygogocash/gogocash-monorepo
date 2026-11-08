@@ -2071,6 +2071,19 @@ export class UserService {
   }
 
   /**
+   * #5862 review round 1, L-6: takes back every still-unsent closure payout
+   * whose deletion was cancelled, for a cancel whose own reject failed. Set at
+   * boot by AccountClosurePayoutService, for the same module-cycle reason;
+   * run by the daily deletion run (`purgeDueAccountDeletions`). Unset in tests
+   * that do not set it.
+   */
+  private accountClosurePayoutSweep?: () => Promise<unknown>;
+
+  setAccountClosurePayoutSweep(handler: () => Promise<unknown>): void {
+    this.accountClosurePayoutSweep = handler;
+  }
+
+  /**
    * The deletion request waits for the filing: usually a few seconds, and at
    * worst about two minutes of transaction retries while another withdrawal
    * by the same member holds its lock. The payout never fails the deletion:
@@ -2171,7 +2184,9 @@ export class UserService {
 
   /**
    * #5862 R-L6: never fails the cancel, which is already written. The error
-   * log carries the error class and `userRef`, as the filing's does.
+   * log carries the error class and `userRef`, as the filing's does. Review
+   * round 1, L-6: a payout left filed here is taken back by the next daily
+   * deletion run (`runAccountClosurePayoutSweep`).
    */
   private async runAccountClosurePayoutCancel(userId: string): Promise<void> {
     const handler = this.accountClosurePayoutCancel;
@@ -3009,6 +3024,8 @@ export class UserService {
       loginsQueued: 0,
       loginsStillPending: 0,
     };
+    // #5862 review round 1, L-6: first, and never fails the erasures.
+    await this.runAccountClosurePayoutSweep();
     try {
       await this.runAccountErasures(now, tally);
     } finally {
@@ -3021,6 +3038,25 @@ export class UserService {
       );
     }
     return tally.purged;
+  }
+
+  /**
+   * #5862 review round 1, L-6: the closure payout sweep, for the daily
+   * deletion run. Never throws: the error log carries the error class only
+   * (the sweep logs each member by `userRef` itself).
+   */
+  private async runAccountClosurePayoutSweep(): Promise<void> {
+    const handler = this.accountClosurePayoutSweep;
+    if (!handler) return;
+    try {
+      await handler();
+    } catch (error) {
+      this.deletionLogger.error(
+        `Account closure payout sweep failed: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }`,
+      );
+    }
   }
 
   /** The erasure itself. Counts into `tally` as it goes, for the alert. */
