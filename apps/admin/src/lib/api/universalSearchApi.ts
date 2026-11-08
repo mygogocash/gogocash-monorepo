@@ -10,10 +10,12 @@ import {
  * everything linked to it, grouped by member. The API masks member email and
  * phone; this client never receives the full values.
  *
- * #5862 P-L4: a POST, so a typed email or phone number never sits in a request
- * address, where the Railway and Cloudflare request logs would keep it. The
- * API keeps `GET /admin/universal-search?q=` for older admin builds during the
- * rollout.
+ * #5862 P-L4: a POST, so this request carries a typed email or phone number in
+ * its body, not in its address, where the Railway and Cloudflare request logs
+ * would keep it. Only this request: the top search box's other reads
+ * (`GET /user?search=`, the offers and withdrawals lists) still send the text
+ * in their addresses. The API keeps `GET /admin/universal-search?q=` for
+ * older admin builds during the rollout, so the API ships first.
  */
 
 export type UniversalSearchQueryKind =

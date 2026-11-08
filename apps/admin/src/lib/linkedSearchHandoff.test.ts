@@ -143,7 +143,7 @@ describe.each(["/users", "/users/mycashback"] as const)(
     });
 
     it.each([
-      ["an email", "prajuabmon@gmail.com", ["prajuabmon", "gmail"]],
+      ["an email", "nok.s@example.com", ["nok.s", "example"]],
       ["a phone number", "+66 81 234 5678", ["812", "5678", "66"]],
       ["a national phone number", "0812345678", ["0812", "5678"]],
       ["a name", "Somchai Jaidee", ["Somchai", "Jaidee"]],

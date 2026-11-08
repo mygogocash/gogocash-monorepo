@@ -1,5 +1,12 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -46,7 +53,9 @@ vi.mock("./ViewMyCashback", () => ({ default: () => null }));
 
 import {
   LINKED_SEARCH_NOT_KEPT,
+  LINKED_SEARCH_PARKED_MAX,
   memberListSearchHref,
+  readMemberListSearch,
 } from "@/lib/linkedSearchHandoff";
 
 import UsersTable from "./UsersTable";
@@ -102,6 +111,28 @@ describe("UsersTable search handed over by the top search (#5862 P-L4)", () => {
     render(<UsersTable />);
 
     expect((await firstFetch()).search).toBe("652a3ed1d92d82000b8b5035");
+    expect(screen.queryByText(LINKED_SEARCH_NOT_KEPT)).toBeNull();
+  });
+
+  // #5862 review L2: the tab keeps only the last LINKED_SEARCH_PARKED_MAX
+  // typed searches, so typing in the top search box can drop the one this
+  // list opened with while the list is still on screen.
+  it("given a ?ref= list on screen > when the top search drops its search from memory, then the list keeps it and never says it was not kept", async () => {
+    const href = memberListSearchHref("/users", "mali.k@example.com");
+    mocks.searchParams = new URL(href, "http://admin.test").searchParams;
+
+    render(<UsersTable />);
+    expect((await firstFetch()).search).toBe("mali.k@example.com");
+
+    for (let n = 0; n < LINKED_SEARCH_PARKED_MAX; n += 1) {
+      memberListSearchHref("/users", `typed${n}@example.com`);
+    }
+    expect(readMemberListSearch(mocks.searchParams).lost).toBe(true);
+
+    // The admin clears the box: the list is unfiltered by choice, not
+    // because a search was lost.
+    fireEvent.change(searchBox(), { target: { value: "" } });
+    expect(searchBox().value).toBe("");
     expect(screen.queryByText(LINKED_SEARCH_NOT_KEPT)).toBeNull();
   });
 

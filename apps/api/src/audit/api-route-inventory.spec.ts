@@ -765,8 +765,8 @@ describe('API route inventory', () => {
     //   email or phone (masked), records by order number or ID, 10 of each.
     // 2026-11-08 (#5862 P-L4): POST /admin/universal-search on
     //   UniversalSearchController (+1 total, +1 role_gated; same path, same
-    //   controller). The linked search with the text in the body, so a typed
-    //   email or phone stays out of request addresses. `viewer` plus
+    //   controller). The linked search with the text in the body, so its
+    //   typed email or phone stays out of its request address. `viewer` plus
     //   conversion:view, users:view, withdraw:view and brands:view, as the
     //   GET, which stays for older admin builds; one shared budget of 60 a
     //   minute per admin, country scoped, access-logged as

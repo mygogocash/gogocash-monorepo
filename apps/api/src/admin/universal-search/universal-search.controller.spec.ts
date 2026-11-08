@@ -237,10 +237,11 @@ describe('UniversalSearchController (#3132)', () => {
   });
 
   /**
-   * #5862 P-L4: the same search as a POST, the text in the body, so a typed
-   * email or phone never sits in a request address (Railway and Cloudflare
-   * keep addresses, not bodies). The GET stays for older admin builds during
-   * the rollout, with the same guards, roles, budget and access log.
+   * #5862 P-L4: the same search as a POST, the text in the body, so this
+   * search's typed email or phone stays out of its request address (Railway
+   * and Cloudflare keep addresses, not bodies). The GET stays for older admin
+   * builds during the rollout, with the same guards, roles, budget and access
+   * log.
    */
   describe('POST /admin/universal-search (#5862 P-L4)', () => {
     it('searches the body text inside the admin’s own country scope', async () => {

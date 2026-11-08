@@ -113,4 +113,68 @@ describe("mockLinkedRecords (#4208)", () => {
       ).toContain("partner_record");
     }
   });
+
+  /**
+   * #5862 review L4: the POST refuses what the API's UniversalSearchBodyDto
+   * and its global ValidationPipe (whitelist + forbidNonWhitelisted) refuse,
+   * with the API's 400 envelope, and searches nothing. The sample searches
+   * are refused too: the check runs before any answer.
+   */
+  it.each([
+    ["a missing q", {}, "q must be a string"],
+    ["an array q", { q: ["a", "b"] }, "q must be a string"],
+    ["a number q", { q: 5001 }, "q must be a string"],
+    [
+      "a q over 120 characters",
+      { q: "1".repeat(121) },
+      "q must be shorter than or equal to 120 characters",
+    ],
+    [
+      "a string limit",
+      { q: "5001", limit: "5" },
+      "limit must be an integer number",
+    ],
+    [
+      "a fractional limit",
+      { q: "5001", limit: 1.5 },
+      "limit must be an integer number",
+    ],
+    ["a limit of 0", { q: "5001", limit: 0 }, "limit must not be less than 1"],
+    [
+      "an unknown key",
+      { q: "5001", $where: "1" },
+      "property $where should not exist",
+    ],
+    [
+      "an unknown key beside a sample search",
+      { q: LINKED_RECORDS_SAMPLE_MEMBER_ID, extra: true },
+      "property extra should not exist",
+    ],
+    ["no body", undefined, "q must be a string"],
+  ])(
+    "answers the POST with 400 for %s, as the API does",
+    async (_label, body, message) => {
+      const res = await handleMockApiRequest({ ...search("5001"), body });
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({
+        statusCode: 400,
+        path: "/admin/universal-search",
+      });
+      expect((res.body as { message: string }).message).toContain(message);
+      expect(res.body).not.toHaveProperty("chains");
+    },
+  );
+
+  it("takes the bodies the API takes: q alone, q with a whole limit, and q of exactly 120 characters", async () => {
+    for (const body of [
+      { q: "5001" },
+      { q: "5001", limit: 1 },
+      { q: "5001", limit: 50 },
+      { q: "5001", limit: null },
+      { q: "1".repeat(120) },
+    ]) {
+      const res = await handleMockApiRequest({ ...search("5001"), body });
+      expect([body, res.status]).toEqual([body, 200]);
+    }
+  });
 });

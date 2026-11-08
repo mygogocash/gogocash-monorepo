@@ -173,20 +173,20 @@ describe("resolveGlobalSearchHref", () => {
   it("given only a MyCashback hit > then opens the MyCashback users table with that search, kept out of the address (#5862 P-L4)", () => {
     vi.stubGlobal("window", {});
     try {
-      const href = resolveGlobalSearchHref("prajuabmon@gmail.com", {
+      const href = resolveGlobalSearchHref("nok.s@example.com", {
         users: [],
         mycashbackUsers: [
-          { _id: "652a3ed1d92d82000b8b5035", email: "prajuabmon@gmail.com" },
+          { _id: "652a3ed1d92d82000b8b5035", email: "nok.s@example.com" },
         ],
         offers: [],
         withdraws: [],
-        universal: emptyUniversalSearchResult("prajuabmon@gmail.com"),
+        universal: emptyUniversalSearchResult("nok.s@example.com"),
       });
       expect(href).toMatch(/^\/users\/mycashback\?ref=[0-9a-f]{16}$/);
-      expect(href).not.toContain("prajuabmon");
+      expect(href).not.toContain("nok");
       expect(
         readMemberListSearch(new URL(href, "http://admin.test").searchParams),
-      ).toEqual({ search: "prajuabmon@gmail.com", lost: false });
+      ).toEqual({ search: "nok.s@example.com", lost: false });
     } finally {
       vi.unstubAllGlobals();
     }

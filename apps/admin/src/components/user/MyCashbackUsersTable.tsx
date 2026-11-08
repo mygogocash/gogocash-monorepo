@@ -14,10 +14,8 @@ import {
 } from "@/lib/api/myCashbackUsersApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { devError } from "@/lib/devConsole";
-import {
-  LINKED_SEARCH_NOT_KEPT,
-  readMemberListSearch,
-} from "@/lib/linkedSearchHandoff";
+import { LINKED_SEARCH_NOT_KEPT } from "@/lib/linkedSearchHandoff";
+import { useMemberListSearch } from "@/hooks/useHandedSearch";
 import type { MyCashbackResponse } from "@/types/user";
 import { formatPhoneDisplay } from "@/utils/helper";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -49,8 +47,10 @@ export default function MyCashbackUsersTable() {
   const searchParams = useSearchParams();
   // #5862 P-L4: `?search=`, or a typed email, phone or name the top search
   // handed over in memory (`?ref=`); `lost` after a reload or in a new tab.
+  // Read once per address, so a search the tab later drops from memory does
+  // not clear this list's filter (#5862 review L2).
   const { search: searchFromUrl, lost: searchLost } =
-    readMemberListSearch(searchParams);
+    useMemberListSearch(searchParams);
   const { countrySet = "all" } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const [searchInput, setSearchInput] = useState(searchFromUrl);

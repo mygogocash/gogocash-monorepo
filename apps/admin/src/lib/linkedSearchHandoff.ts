@@ -19,6 +19,12 @@
  * (`/users`, `/users/mycashback`) follow the same rule with
  * `memberListSearchHref`: an exact ID stays as `?search=<id>`, anything else
  * goes under `?ref=`, and the list reads it back with `readMemberListSearch`.
+ * This keeps the text out of the page's address only. The Members list still
+ * sends it to the API as `GET /user?search=`, so it reaches the request logs.
+ *
+ * Only the last `LINKED_SEARCH_PARKED_MAX` searches are kept, so a page reads
+ * its search once per address (`hooks/useHandedSearch.ts`), not on every
+ * render (#5862 review L2).
  */
 
 const OPS_SEARCH_PATH = "/ops-search";
@@ -91,7 +97,7 @@ export type MemberListPath = "/users" | "/users/mycashback";
  * #5862 P-L4: a member list opened with a typed search, by the same rule as
  * `linkedSearchHref`: `?search=<id>` for an exact ID, otherwise
  * `?ref=<reference>`, so a typed email, phone number or name never sits in
- * the address. An empty search opens the list with none.
+ * the address bar. An empty search opens the list with none.
  */
 export function memberListSearchHref(
   path: MemberListPath,

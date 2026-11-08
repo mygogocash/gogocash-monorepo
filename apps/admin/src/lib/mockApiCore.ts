@@ -66,7 +66,10 @@ import {
   mockCustomerInboxWrite,
 } from "@/lib/mockCustomerInbox";
 // #3132 — linked search mock (compensations + order-number keys).
-import { mockUniversalSearch } from "@/lib/mockUniversalSearch";
+import {
+  mockUniversalSearch,
+  mockUniversalSearchBodyRefusal,
+} from "@/lib/mockUniversalSearch";
 import { filterUsers } from "@/lib/userFilter";
 import {
   filterMyCashbackByBanned,
@@ -7922,6 +7925,13 @@ export async function handleMockApiRequest(
   // #4237: brand-coupon Record a use (POST /offer/coupons/:id/redemptions).
   const couponRedemptionsHit = tryMockCouponRedemptionsRequest(input);
   if (couponRedemptionsHit) return couponRedemptionsHit;
+
+  // #5862 review L4: the linked search POST refuses the bodies the API's DTO
+  // refuses, before any answer (the samples below included).
+  if (m === "POST" && joined === "admin/universal-search") {
+    const refusal = mockUniversalSearchBodyRefusal(body);
+    if (refusal) return refusal;
+  }
 
   // #4208: Find linked records sample searches (1A whole chain, 1E part not
   // read). Before the GET switch, which answers every other linked search.

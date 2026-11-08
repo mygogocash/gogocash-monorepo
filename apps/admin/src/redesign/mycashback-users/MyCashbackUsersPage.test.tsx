@@ -69,7 +69,9 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 import {
   LINKED_SEARCH_NOT_KEPT,
+  LINKED_SEARCH_PARKED_MAX,
   memberListSearchHref,
+  readMemberListSearch,
 } from "@/lib/linkedSearchHandoff";
 import { makeQueryClient } from "@/lib/query/queryClient";
 
@@ -570,24 +572,65 @@ describe("1A MyCashback users", () => {
   // #5862 P-L4: the top search hands a typed email or phone over in memory,
   // so the address carries only `?ref=`.
   it("opens with the search the top search handed over in memory (?ref=), never in the address", async () => {
-    const href = memberListSearchHref(
-      "/users/mycashback",
-      "somsak.t@hotmail.com",
-    );
+    const href = memberListSearchHref("/users/mycashback", "nok.s@example.com");
     url.params = Object.fromEntries(
       new URL(href, "http://admin.test").searchParams,
     );
     expect(url.params).not.toHaveProperty("search");
     renderPage();
     await table();
-    expect(lastListQuery()).toMatchObject({ search: "somsak.t@hotmail.com" });
+    expect(lastListQuery()).toMatchObject({ search: "nok.s@example.com" });
     expect(
       (
         screen.getByRole("searchbox", {
           name: "Search MyCashback accounts",
         }) as HTMLInputElement
       ).value,
-    ).toBe("somsak.t@hotmail.com");
+    ).toBe("nok.s@example.com");
+    expect(screen.queryByText(LINKED_SEARCH_NOT_KEPT)).toBeNull();
+  });
+
+  // #5862 review L2: the tab keeps only the last LINKED_SEARCH_PARKED_MAX
+  // typed searches, so typing in the top search box can drop the one this
+  // page opened with while it is still on screen.
+  it("keeps the handed-over search when the top search drops it from memory: a sort change still searches it", async () => {
+    const href = memberListSearchHref(
+      "/users/mycashback",
+      "mali.k@example.com",
+    );
+    url.params = Object.fromEntries(
+      new URL(href, "http://admin.test").searchParams,
+    );
+    renderPage();
+    await table();
+    expect(lastListQuery()).toMatchObject({ search: "mali.k@example.com" });
+
+    for (let n = 0; n < LINKED_SEARCH_PARKED_MAX; n += 1) {
+      memberListSearchHref("/users", `typed${n}@example.com`);
+    }
+    expect(readMemberListSearch(new URLSearchParams(url.params)).lost).toBe(
+      true,
+    );
+    api.listMyCashbackUsers.mockClear();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort" }), {
+      target: { value: "balance" },
+    });
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ sort: "balance" }),
+    );
+    // Past the search box's debounce, so a cleared search would have read.
+    await act(() => pause(350));
+    for (const [query] of api.listMyCashbackUsers.mock.calls) {
+      expect(query).toMatchObject({ search: "mali.k@example.com" });
+    }
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search MyCashback accounts",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("mali.k@example.com");
     expect(screen.queryByText(LINKED_SEARCH_NOT_KEPT)).toBeNull();
   });
 

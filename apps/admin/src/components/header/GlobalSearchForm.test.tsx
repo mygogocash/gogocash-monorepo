@@ -45,16 +45,51 @@ describe("GlobalSearchForm", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByText("MyCashback")).toBeInTheDocument();
     expect(screen.getByText("prajuabmon@gmail.com")).toBeInTheDocument();
-    // #5862 P-L4: the typed email stays out of the address.
+    expect(
+      screen.getByRole("link", { name: /prajuabmon@gmail.com/i }),
+    ).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/users\/mycashback\?ref=[0-9a-f]{16}$/),
+    );
+  });
+
+  it("given a MyCashback wallet hit for a typed email > then the link keeps the email out of the address (#5862 P-L4)", () => {
+    render(
+      <GlobalSearchForm
+        variant="desktop"
+        inputRef={createRef<HTMLInputElement>()}
+        searchQuery=" nok.s@example.com "
+        onSearchQueryChange={vi.fn()}
+        previewOpen={true}
+        onPreviewOpenChange={vi.fn()}
+        searchLoading={false}
+        previewResults={{
+          users: [],
+          mycashbackUsers: [
+            {
+              _id: "652a3ed1d92d82000b8b5035",
+              email: "nok.s@example.com",
+              firstName: "Nok",
+              lastName: "S",
+            },
+          ],
+          offers: [],
+          withdraws: [],
+          universal: null,
+        }}
+        onSubmit={vi.fn()}
+      />,
+    );
+
     const href =
       screen
-        .getByRole("link", { name: /prajuabmon@gmail.com/i })
+        .getByRole("link", { name: /nok\.s@example\.com/ })
         .getAttribute("href") ?? "";
     expect(href).toMatch(/^\/users\/mycashback\?ref=[0-9a-f]{16}$/);
-    expect(href).not.toContain("prajuabmon");
+    expect(href).not.toContain("nok");
     expect(
       readMemberListSearch(new URL(href, "http://admin.test").searchParams),
-    ).toEqual({ search: "prajuabmon@gmail.com", lost: false });
+    ).toEqual({ search: "nok.s@example.com", lost: false });
   });
 
   it("given a GoGoCash user hit for a typed phone > then the Users link keeps the phone out of the address (#5862 P-L4)", () => {

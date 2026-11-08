@@ -9,12 +9,10 @@ import {
   type UniversalSearchChain,
   type UniversalSearchResult,
 } from "@/lib/api/universalSearchApi";
+import { useLinkedSearch } from "@/hooks/useHandedSearch";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { memberSearchHref, opsSearchHref } from "@/lib/globalDashboardSearch";
-import {
-  LINKED_SEARCH_NOT_KEPT,
-  readLinkedSearch,
-} from "@/lib/linkedSearchHandoff";
+import { LINKED_SEARCH_NOT_KEPT } from "@/lib/linkedSearchHandoff";
 
 import PageHeader from "../PageHeader";
 import Button, { ButtonLink } from "../ui/Button";
@@ -79,7 +77,9 @@ export default function LinkedRecordsRoute() {
 function LinkedRecordsPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { q, lost } = readLinkedSearch(searchParams);
+  // Read once per address, so a search the tab later drops from memory stays
+  // on screen (#5862 review L2).
+  const { q, lost } = useLinkedSearch(searchParams);
   // The server answers a longer search with a 400 and still counts it against
   // the admin's 60 searches a minute, so one is never sent (#5214).
   const tooLong = q.length > SEARCH_MAX_LENGTH;

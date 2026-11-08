@@ -67,10 +67,12 @@ const UNIVERSAL_SEARCH_RATE_LIMIT = {
  * admin access log with the members it returned; if that write fails, the
  * search fails.
  *
- * #5862 P-L4: the admin sends `POST` with the search in the body, so a typed
- * email or phone never sits in a request address (the Railway and Cloudflare
- * request logs keep addresses, not bodies). `GET ?q=` stays for admin builds
- * from before the change, with the same guards, roles, budget and access log.
+ * #5862 P-L4: the admin sends `POST` with the search in the body, so this
+ * search's typed email or phone stays out of its request address (the Railway
+ * and Cloudflare request logs keep addresses, not bodies). Other admin list
+ * reads, such as `GET /user?search=`, still take the text in the address.
+ * `GET ?q=` stays for admin builds from before the change, with the same
+ * guards, roles, budget and access log.
  */
 @ApiTags('Admin Universal Search')
 @Controller('admin/universal-search')
