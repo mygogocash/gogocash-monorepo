@@ -460,6 +460,45 @@ describe("AdminFrame > the day and night switch", () => {
     expect(pageIsDark()).toBe(true);
   });
 
+  it("given a 390px window and a role with five sections or fewer > then the account menu's bottom sheet carries the 44px switch, its only theme switch on a phone (#5707 review round 1 H1)", async () => {
+    permissions.can = (p) => p === "dashboard:view" || p === "inbox:view";
+    // A 390px phone with a light computer: below 640px the account menu is
+    // the kit Dialog's sheet (#5707), not the popover the test above opens.
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => {
+        const max = /max-width:\s*(\d+)px/.exec(query);
+        return {
+          matches: max ? 390 <= Number(max[1]) : false,
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        };
+      }),
+    );
+    renderFrame();
+    const dock = screen.getByTestId("frame-dock");
+    expect(within(dock).queryByRole("button", { name: "More" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open account menu" }));
+    const sheet = await screen.findByRole("dialog", { name: "Account" });
+    const row = await within(sheet).findByRole("button", {
+      name: "Switch to dark mode",
+    });
+    expect(row.textContent).toBe("Switch to dark mode");
+    expect(row.classList.contains("min-h-11")).toBe(true);
+    expect(row.classList.contains("w-11")).toBe(false);
+    // Above Sign out, as in the popover.
+    const signOut = within(sheet).getByRole("button", { name: "Sign out" });
+    expect(
+      row.compareDocumentPosition(signOut) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(row);
+    });
+    expect(window.localStorage.getItem("theme")).toBe("dark");
+    expect(pageIsDark()).toBe(true);
+  });
+
   it("given a role whose dock has More > then the account menu has no switch, since More carries it", async () => {
     renderFrame();
     await screen.findAllByRole("button", { name: "Switch to dark mode" });

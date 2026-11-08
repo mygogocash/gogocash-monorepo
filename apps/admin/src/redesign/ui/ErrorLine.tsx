@@ -2,7 +2,9 @@
 
 import {
   useEffect,
+  useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -13,9 +15,12 @@ import {
 import { SIGN_IN_PATH, signInHrefFor } from "@/lib/axios/sessionRedirect";
 
 import Button, { ButtonLink, buttonClasses } from "./Button";
+import { CopyButton } from "./IdCopy";
 import KeepFocus from "./KeepFocus";
 import Notice from "./Notice";
 import RefusalLine from "./RefusalLine";
+import ReportProblem from "./ReportProblem";
+import { ReportOutcomeSlot } from "./reportOutcomeSlot";
 import {
   describeError,
   type DescribeOptions,
@@ -197,6 +202,52 @@ function CaseWords({
 }
 
 /**
+ * "Ref: <id>" under the support code (#5710 E2): the API's correlation id for
+ * the failed request, which support finds on the server's log lines for it,
+ * and a 36px copy button, "Copy reference", described by the Ref, that copies
+ * exactly the id. Drawn only when the answer carried a valid id
+ * (`ErrorCase.requestId`).
+ *
+ * A live region never reads the id aloud (review round 1, L1): a decision
+ * line draws the Ref outside its alert, and inside a toast or a wait line
+ * (`live`) its text is hidden from screen readers, which reach it as the copy
+ * button's description instead. Copying answers nothing about the failure:
+ * it never closes a toast. The id wraps anywhere, so a phone never scrolls
+ * sideways.
+ */
+function RefLine({
+  shown,
+  place,
+  live,
+}: {
+  shown: ErrorCase;
+  place: "line" | "toast";
+  /** The row sits inside a live region (a toast, a wait line). */
+  live: boolean;
+}) {
+  const textId = useId();
+  const id = shown.requestId;
+  if (!id) return null;
+  return (
+    <div className="flex min-w-0 items-center gap-0.5">
+      <p
+        id={textId}
+        aria-hidden={live ? true : undefined}
+        className={`${lookOf(shown, place).code} min-w-0 [overflow-wrap:anywhere]`}
+      >
+        {`Ref: ${id}`}
+      </p>
+      <CopyButton
+        value={id}
+        label="Copy reference"
+        describedBy={textId}
+        size={36}
+      />
+    </div>
+  );
+}
+
+/**
  * The buttons a case offers. `after` runs after each press (a toast closes
  * itself), so the page's handler stays the page's.
  */
@@ -341,6 +392,7 @@ export function ErrorCaseView({
   return (
     <>
       <CaseWait key={round} {...props} />
+      <RefLine shown={props.shown} place={props.place} live />
       <CaseActions
         shown={props.shown}
         actions={props.actions}
@@ -379,10 +431,14 @@ function focusIsLost(within?: Element | null): boolean {
  * which reads it, or in its focus slot, where taking focus reads it.
  */
 function WaitLine({
+  error,
+  op,
   shown,
   actions,
   takesFocus,
 }: {
+  error: unknown;
+  op: DescribeOptions["op"];
   shown: ErrorCase;
   actions: ErrorActions;
   takesFocus: boolean;
@@ -400,6 +456,7 @@ function WaitLine({
       <Notice tone="rule">
         <span className="flex flex-col gap-0.5">
           <ErrorCaseView shown={shown} actions={actions} place="line" />
+          <ReportProblem error={error} shown={shown} op={op} />
         </span>
       </Notice>
     </div>
@@ -409,11 +466,13 @@ function WaitLine({
 /** A failure that needs a decision: an alert, or the grey refusal line for a 403. */
 function DecisionLine({
   error,
+  op,
   shown,
   actions,
   onFixField,
 }: {
   error: unknown;
+  op: DescribeOptions["op"];
   shown: ErrorCase;
   actions: ErrorActions;
   onFixField?: (field: string) => void;
@@ -445,21 +504,27 @@ function DecisionLine({
         <p className="text-ggc-caption text-ggc-ink-faint font-ggc-mono m-0">
           {shown.code}
         </p>
+        <RefLine shown={shown} place="line" live={false} />
+        <ReportProblem error={error} shown={shown} op={op} />
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <div
-        role="alert"
-        tabIndex={-1}
-        ref={messageRef as Ref<HTMLDivElement>}
-        className={`flex flex-col gap-0.5 ${FOCUS_RING}`}
-      >
-        <CaseWords shown={shown} left={null} canRetry={false} place="line" />
+      <div className="flex flex-col gap-0.5">
+        <div
+          role="alert"
+          tabIndex={-1}
+          ref={messageRef as Ref<HTMLDivElement>}
+          className={`flex flex-col gap-0.5 ${FOCUS_RING}`}
+        >
+          <CaseWords shown={shown} left={null} canRetry={false} place="line" />
+        </div>
+        <RefLine shown={shown} place="line" live={false} />
       </div>
       <CaseActions shown={shown} actions={actions} />
+      <ReportProblem error={error} shown={shown} op={op} />
     </div>
   );
 }
@@ -488,7 +553,9 @@ export type ErrorLineProps = ErrorActions & {
  * card's table (`errorCases.ts`): an alert in the danger colour for a failure
  * that needs a decision, the grey `RefusalLine` for a 403, and an amber
  * `Notice` in a status for a wait the kit ends itself. Each shows the support
- * code underneath and only the buttons its case allows.
+ * code underneath and only the buttons its case allows, then "Report this
+ * problem" (`ReportProblem`, #5710 E3), whose Copy for AI copies a redacted
+ * report of this error and sends nothing.
  *
  * Focus: a validation answer focuses the field it names (`onFixField`).
  * Anything else takes focus only when the pressed control is gone or turned
@@ -550,6 +617,8 @@ export default function ErrorLine({
   // the box that holds the line counts as lost too, which only the line's own
   // element (its status region) can tell.
   const regionRef = useRef<HTMLDivElement>(null);
+  const [outcomeSlot, setOutcomeSlot] = useState<HTMLElement | null>(null);
+  const outcomes = useMemo(() => ({ slot: outcomeSlot }), [outcomeSlot]);
   useLayoutEffect(() => {
     if (!waits || placed) return;
     const lost = focusIsLost(regionRef.current);
@@ -561,7 +630,14 @@ export default function ErrorLine({
 
   const waitLine =
     waits && placed && shown ? (
-      <WaitLine key={key} shown={shown} actions={actions} takesFocus={focus} />
+      <WaitLine
+        key={key}
+        error={current.error}
+        op={op}
+        shown={shown}
+        actions={actions}
+        takesFocus={focus}
+      />
     ) : null;
   // `contents`: the box adds no layout of its own, so the parts sit in the
   // page's own column (and its gap) as before.
@@ -575,12 +651,19 @@ export default function ErrorLine({
         role="status"
         className={waitLine && !focus ? undefined : "sr-only"}
       >
-        {focus ? null : waitLine}
+        <ReportOutcomeSlot.Provider value={outcomes}>
+          {focus ? null : waitLine}
+        </ReportOutcomeSlot.Provider>
       </div>
+      {/* Outside the status: where the wait line's "Report this problem" says its outcome. */}
+      {waitLine && !focus ? (
+        <div ref={setOutcomeSlot} className="sr-only" />
+      ) : null}
       {shown && !waits ? (
         <DecisionLine
           key={key}
           error={error}
+          op={op}
           shown={shown}
           actions={actions}
           onFixField={onFixField}

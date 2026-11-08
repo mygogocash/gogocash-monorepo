@@ -1125,6 +1125,10 @@ export type {
   AdminV2TransactionType,
 } from "./admin-v2-money-home.ts";
 export {
+  ADMIN_V2_ADMIN_ROLE_CHANGED_CODE,
+  ADMIN_V2_ADMIN_ROLE_CHANGED_MESSAGE,
+  ADMIN_V2_ADMIN_SCOPE_CHANGED_CODE,
+  ADMIN_V2_ADMIN_SCOPE_CHANGED_MESSAGE,
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_CODE,
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_MESSAGE,
   ADMIN_V2_CATALOG_PRODUCT_STATUSES,
@@ -1162,11 +1166,15 @@ export {
   ADMIN_V2_SHOP_SLUG_CHECK_PATH,
   ADMIN_V2_SHOP_SLUG_MAX_LENGTH,
   ADMIN_V2_SHOP_SLUG_REFUSALS,
+  adminV2AdminUpdateConflict,
   adminV2CatalogProductPath,
   adminV2CommerceOrderStatusPath,
   adminV2RolePath,
 } from "./admin-v2-settings-inbox-store.ts";
 export type {
+  AdminV2AdminGeoScope,
+  AdminV2AdminUpdateConflictCode,
+  AdminV2AdminUserUpdateRequest,
   AdminV2CatalogProduct,
   AdminV2CatalogProductCurrentStock,
   AdminV2CatalogProductsQuery,
@@ -1687,3 +1695,9 @@ export type {
   AdminV2EmailPreviewFormat,
   AdminV2EmailPreviewQuery,
 } from "./admin-v2-settings-inbox-store.ts";
+// #5710 E2: the correlation id the API sets on every response, and its format.
+export {
+  REQUEST_ID_HEADER,
+  REQUEST_ID_LENGTH,
+  normalizeRequestId,
+} from "./request-id.ts";

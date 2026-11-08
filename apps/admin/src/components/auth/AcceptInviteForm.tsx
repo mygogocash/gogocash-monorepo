@@ -1,18 +1,25 @@
 "use client";
-import Input from "@/components/form/input/InputField";
-import Label from "@/components/form/Label";
-import Link from "next/link";
 import React, { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { apiClient } from "@/lib/api";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { linkEmail } from "@/lib/linkEmail";
-import { AuthShell } from "@/components/auth/ForgotPasswordForm";
-import { PasswordField } from "@/components/auth/ResetPasswordForm";
+import AuthAlert from "@/redesign/auth/AuthAlert";
+import AuthPasswordField from "@/redesign/auth/AuthPasswordField";
+import AuthShell from "@/redesign/auth/AuthShell";
+import Button, { ButtonLink } from "@/redesign/ui/Button";
+import FormField from "@/redesign/ui/FormField";
 
 const MIN_PASSWORD = 8;
 
+/**
+ * The classic Accept invite page, which production serves while the `auth`
+ * piece is off. It draws the redesigned auth pages' parts (shell, kit field,
+ * password fields with their own show and hide button, kit buttons, the
+ * alert line), so it sits on the ggc page the shared auth layout paints in
+ * both themes (#5807 review round 1, F2).
+ */
 export default function AcceptInviteForm() {
   const params = useSearchParams();
   const token = (params.get("token") ?? "").trim();
@@ -21,7 +28,6 @@ export default function AcceptInviteForm() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [show, setShow] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
@@ -67,15 +73,14 @@ export default function AcceptInviteForm() {
         title="Accept invitation"
         subtitle="This invite link is missing its token."
       >
-        <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-left text-sm text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
-          Invalid invitation link. Ask an admin to re-send your invite.
+        <div className="flex flex-col gap-4 text-left">
+          <AuthAlert>
+            Invalid invitation link. Ask an admin to re-send your invite.
+          </AuthAlert>
+          <ButtonLink href="/signin" variant="text" className="self-start">
+            Back to sign in
+          </ButtonLink>
         </div>
-        <Link
-          href="/signin"
-          className="text-brand-500 hover:text-brand-600 dark:text-brand-400 text-sm"
-        >
-          Back to sign in
-        </Link>
       </AuthShell>
     );
   }
@@ -86,12 +91,9 @@ export default function AcceptInviteForm() {
         title="Account created"
         subtitle="You can now sign in to GoGoCash Admin."
       >
-        <Link
-          href="/signin"
-          className="inline-block w-full rounded-lg bg-blue-600 px-4 py-3 text-center text-sm font-medium text-white hover:bg-blue-700"
-        >
+        <ButtonLink href="/signin" variant="primary" className="w-full">
           Go to sign in
-        </Link>
+        </ButtonLink>
       </AuthShell>
     );
   }
@@ -101,44 +103,37 @@ export default function AcceptInviteForm() {
       title="Accept invitation"
       subtitle={`Set up your admin account for ${email}.`}
     >
-      <form onSubmit={handleSubmit} className="text-left">
-        {error && (
-          <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-sm text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
-            {error}
-          </div>
-        )}
-        <div className="space-y-6">
-          <div>
-            <Label>Display name</Label>
-            <Input
-              placeholder={email.split("@")[0]}
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-            />
-          </div>
-          <PasswordField
-            label="Password"
-            value={password}
-            onChange={setPassword}
-            show={show}
-            setShow={setShow}
-          />
-          <PasswordField
-            label="Confirm password"
-            value={confirm}
-            onChange={setConfirm}
-            show={show}
-            setShow={setShow}
-          />
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full rounded-lg bg-blue-600 px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {isLoading ? "Creating account..." : "Create account"}
-          </button>
-        </div>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-6 text-left">
+        {error ? <AuthAlert>{error}</AuthAlert> : null}
+        <FormField
+          label="Display name"
+          placeholder={email.split("@")[0]}
+          type="text"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+        />
+        <AuthPasswordField
+          label="Password"
+          placeholder="••••••••"
+          value={password}
+          autoComplete="new-password"
+          onChange={setPassword}
+        />
+        <AuthPasswordField
+          label="Confirm password"
+          placeholder="••••••••"
+          value={confirm}
+          autoComplete="new-password"
+          onChange={setConfirm}
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          className="w-full"
+          disabled={isLoading}
+        >
+          {isLoading ? "Creating account..." : "Create account"}
+        </Button>
       </form>
     </AuthShell>
   );

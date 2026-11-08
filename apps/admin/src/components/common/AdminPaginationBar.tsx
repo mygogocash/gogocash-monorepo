@@ -3,6 +3,18 @@
 import { useState } from "react";
 import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
 import { clampPage } from "@/lib/pagination";
+import { FRAMED_PAGER } from "@/redesign/framedClassic";
+
+/** The classic look, unchanged; `tone="ggc"` swaps in FRAMED_PAGER. */
+const CLASSIC_PAGER = {
+  summary: "text-sm text-gray-500 dark:text-gray-400",
+  pageSize:
+    "rounded border border-gray-300 px-1.5 py-1 text-sm text-gray-700 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300",
+  page: "flex items-center gap-1.5 px-1 text-sm text-gray-600 dark:text-gray-400",
+  input:
+    "w-14 rounded border border-gray-300 px-2 py-1 text-center text-sm text-gray-700 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300",
+  step: `${SUPPORT_BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-50`,
+};
 
 type Props = {
   page: number;
@@ -17,6 +29,11 @@ type Props = {
   onPageSizeChange?: (size: number) => void;
   /** Page-size options for the dropdown; defaults to 5 / 10 / 15 / 20. */
   pageSizeOptions?: number[];
+  /**
+   * `ggc` inside the redesigned frame (#5809 r1 L1): the classic page's
+   * pager in the redesign's tokens. Omit it everywhere else.
+   */
+  tone?: "classic" | "ggc";
 };
 
 /**
@@ -32,7 +49,9 @@ export function AdminPaginationBar({
   onPageChange,
   onPageSizeChange,
   pageSizeOptions = [5, 10, 15, 20],
+  tone = "classic",
 }: Props) {
+  const look = tone === "ggc" ? FRAMED_PAGER : CLASSIC_PAGER;
   const lastPage = Math.max(1, totalPages);
   const rangeStart = (page - 1) * limit + 1;
   const rangeEnd = Math.min(page * limit, total);
@@ -62,7 +81,7 @@ export function AdminPaginationBar({
 
   return (
     <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="text-sm text-gray-500 dark:text-gray-400">
+      <div className={look.summary}>
         {onPageSizeChange ? (
           <span className="inline-flex flex-wrap items-center gap-1.5">
             Showing
@@ -70,7 +89,7 @@ export function AdminPaginationBar({
               value={limit}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
               aria-label="Rows per page"
-              className="rounded border border-gray-300 px-1.5 py-1 text-sm text-gray-700 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300"
+              className={look.pageSize}
             >
               {pageSizeOptions.map((n) => (
                 <option key={n} value={n}>
@@ -90,11 +109,11 @@ export function AdminPaginationBar({
         <button
           onClick={() => onPageChange(page - 1)}
           disabled={page <= 1}
-          className={`${SUPPORT_BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-50`}
+          className={look.step}
         >
           Previous
         </button>
-        <span className="flex items-center gap-1.5 px-1 text-sm text-gray-600 dark:text-gray-400">
+        <span className={look.page}>
           Page
           <input
             type="text"
@@ -116,14 +135,14 @@ export function AdminPaginationBar({
               commitPageInput();
             }}
             aria-label="Jump to page"
-            className="w-14 rounded border border-gray-300 px-2 py-1 text-center text-sm text-gray-700 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300"
+            className={look.input}
           />
           of {lastPage}
         </span>
         <button
           onClick={() => onPageChange(page + 1)}
           disabled={page >= lastPage}
-          className={`${SUPPORT_BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-50`}
+          className={look.step}
         >
           Next
         </button>
