@@ -25,6 +25,8 @@ import {
 import { User } from 'src/user/schemas/user.schema';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { MemberLookupService } from './member-lookup/member-lookup.service';
+import { AdminLookupController } from './lookup/admin-lookup.controller';
+import { AdminLookupService } from './lookup/admin-lookup.service';
 import { MembershipSummaryService } from './membership/membership-summary.service';
 import { Membership } from './membership/schemas/membership.schema';
 import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
@@ -171,6 +173,29 @@ describe('AdminModule member lookup wiring', () => {
     ).toContain(MemberLookupController);
     expect(providersOf(AdminModule)).toContain(MemberLookupService);
     expect(featureModelTokens()).toContain(getModelToken(User.name));
+  });
+});
+
+/*
+ * #5796 slice 2: the command palette lookup. Its service injects the User,
+ * Conversion, Withdraw and MissionOrder models, which AdminModule registers
+ * itself, so a missing provider stops the boot; this names the cause.
+ */
+describe('AdminModule palette lookup wiring', () => {
+  it('lists the lookup controller, provides its service and registers every model it reads', () => {
+    expect(
+      (Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, AdminModule) as
+        unknown[] | undefined) ?? [],
+    ).toContain(AdminLookupController);
+    expect(providersOf(AdminModule)).toContain(AdminLookupService);
+    for (const name of [
+      User.name,
+      Conversion.name,
+      Withdraw.name,
+      MissionOrder.name,
+    ]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
   });
 });
 

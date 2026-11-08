@@ -18,6 +18,7 @@ import userEvent from "@testing-library/user-event";
 import { MotionConfigContext } from "motion/react";
 import { useContext, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readLinkedSearch } from "@/lib/linkedSearchHandoff";
 import type { Permission } from "@/lib/rbac";
 
 const nav = { pathname: "/withdraw", search: "" };
@@ -439,11 +440,33 @@ describe("admin frame > the top search and the command palette (#4354, #5796)", 
     expect(document.activeElement).toBe(paletteBox());
   });
 
-  it("given an ID typed in the top search > then Enter opens Find linked records with it, as before the palette", () => {
+  it.each([
+    ["an order number", "ORD-123 456"],
+    ["an email", "somchai@example.com"],
+    ["a phone number", "+66 81 234 5678"],
+  ])(
+    "given %s typed in the top search > then Enter opens Find linked records with it, never in the address (#5796 L4)",
+    (_label, typed) => {
+      renderFrame();
+      fireEvent.change(topBox(), { target: { value: `  ${typed}  ` } });
+      fireEvent.keyDown(paletteBox(), { key: "Enter" });
+      expect(push).toHaveBeenCalledTimes(1);
+      const pushed = String(push.mock.calls[0][0]);
+      expect(pushed).toMatch(/^\/ops-search\?ref=[0-9a-f]{16}$/);
+      expect(
+        readLinkedSearch(new URL(pushed, "http://admin.test").searchParams),
+      ).toEqual({ q: typed, lost: false });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
+
+  it("given an exact ID typed in the top search > then Enter keeps it in the address, as before the palette", () => {
     renderFrame();
-    fireEvent.change(topBox(), { target: { value: "  ORD-123 456  " } });
+    fireEvent.change(topBox(), {
+      target: { value: " 66f1c2a9e4b07d3a1c5e8f20 " },
+    });
     fireEvent.keyDown(paletteBox(), { key: "Enter" });
-    expect(push).toHaveBeenCalledWith("/ops-search?q=ORD-123%20456");
+    expect(push).toHaveBeenCalledWith("/ops-search?q=66f1c2a9e4b07d3a1c5e8f20");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -466,7 +489,7 @@ describe("admin frame > the top search and the command palette (#4354, #5796)", 
     expect(document.activeElement).toBe(icon);
   });
 
-  it("given an ID typed in the palette opened from the phone search icon > then Enter opens Find linked records with it, as the phone search row did", async () => {
+  it("given an order number typed in the palette opened from the phone search icon > then Enter opens Find linked records with it, as the phone search row did, kept out of the address (#5796 L4)", async () => {
     const user = userEvent.setup();
     renderFrame();
     await user.click(
@@ -476,7 +499,12 @@ describe("admin frame > the top search and the command palette (#4354, #5796)", 
     );
     fireEvent.change(paletteBox(), { target: { value: " ORD-1 " } });
     fireEvent.keyDown(paletteBox(), { key: "Enter" });
-    expect(push).toHaveBeenCalledWith("/ops-search?q=ORD-1");
+    expect(push).toHaveBeenCalledTimes(1);
+    const pushed = String(push.mock.calls[0][0]);
+    expect(pushed).toMatch(/^\/ops-search\?ref=[0-9a-f]{16}$/);
+    expect(
+      readLinkedSearch(new URL(pushed, "http://admin.test").searchParams),
+    ).toEqual({ q: "ORD-1", lost: false });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
   });

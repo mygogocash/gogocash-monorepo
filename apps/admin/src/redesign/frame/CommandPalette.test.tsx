@@ -18,6 +18,11 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  LINKED_SEARCH_PARKED_MAX,
+  linkedSearchHref,
+  readLinkedSearch,
+} from "@/lib/linkedSearchHandoff";
 import type { Permission } from "@/lib/rbac";
 
 const push = vi.fn();
@@ -95,6 +100,21 @@ function optionNames(): string[] {
     return name ?? "";
   });
 }
+
+/**
+ * The one address pushed and the search it holds: an exact ID sits in it as
+ * `?q=`, anything else is parked in memory under `?ref=` (#5796 L4).
+ */
+function pushedSearch(): { pushed: string; q: string; lost: boolean } {
+  expect(push).toHaveBeenCalledTimes(1);
+  const pushed = String(push.mock.calls[0][0]);
+  const held = readLinkedSearch(
+    new URL(pushed, "http://admin.test").searchParams,
+  );
+  return { pushed, ...held };
+}
+
+const PARKED = /^\/ops-search\?ref=[0-9a-f]{16}$/;
 
 /** The option the combobox names as active, read the way a screen reader does. */
 function active(): HTMLElement | null {
@@ -315,15 +335,15 @@ describe("command palette > keyboard first", () => {
 
 describe("command palette > Find linked records stays where it was (#4354)", () => {
   it.each([
-    ["an order number", "ORD-123456", "/ops-search?q=ORD-123456"],
-    ["an email", "somchai@example.com", "/ops-search?q=somchai%40example.com"],
+    ["an order number", "ORD-123456", null],
+    ["an email", "somchai@example.com", null],
     [
       "an ObjectId",
       "665f1c2e9b1d4a0012345678",
       "/ops-search?q=665f1c2e9b1d4a0012345678",
     ],
   ])(
-    "given %s and Enter > then Find linked records opens with it, as the top search did",
+    "given %s and Enter > then Find linked records opens with it, as the top search did; only an exact ID sits in the address (#5796 L4)",
     async (_, query, href) => {
       const { user } = await openPalette();
       await user.type(box(), query);
@@ -335,10 +355,26 @@ describe("command palette > Find linked records stays where it was (#4354)", () 
         "A whole ID, email, phone number or order number",
       );
       await user.keyboard("{Enter}");
-      expect(push).toHaveBeenCalledWith(href);
+      const { pushed, q, lost } = pushedSearch();
+      if (href) expect(pushed).toBe(href);
+      else expect(pushed).toMatch(PARKED);
+      expect({ q, lost }).toEqual({ q: query, lost: false });
       expect(screen.queryByRole("dialog")).toBeNull();
     },
   );
+
+  it("given a search typed letter by letter > then only the search opened is parked, so an earlier tab's search is still held (#5796 L4)", async () => {
+    const earlier = linkedSearchHref("earlier@example.com");
+    const typed = "a-much-longer-member-search@example.com";
+    expect(typed.length).toBeGreaterThan(LINKED_SEARCH_PARKED_MAX);
+    const { user } = await openPalette();
+    await user.type(box(), typed);
+    await user.keyboard("{Enter}");
+    expect(pushedSearch()).toMatchObject({ q: typed, lost: false });
+    expect(
+      readLinkedSearch(new URL(earlier, "http://admin.test").searchParams),
+    ).toEqual({ q: "earlier@example.com", lost: false });
+  });
 
   it("given spaces around what was typed > then they are dropped from the search", async () => {
     const { user } = await openPalette({ initialQuery: "  ORD-123 456  " });
@@ -347,7 +383,9 @@ describe("command palette > Find linked records stays where it was (#4354)", () 
       "Find linked records for “ORD-123 456”",
     );
     await user.keyboard("{Enter}");
-    expect(push).toHaveBeenCalledWith("/ops-search?q=ORD-123%20456");
+    const { pushed, q } = pushedSearch();
+    expect(pushed).toMatch(PARKED);
+    expect(q).toBe("ORD-123 456");
   });
 
   it("given text that matches pages too > then the pages come first and Find linked records is last", async () => {
@@ -359,7 +397,9 @@ describe("command palette > Find linked records stays where it was (#4354)", () 
     expect(last).toHaveAccessibleName("Find linked records for “fee”");
     expect(active()).toHaveAccessibleName("Fee structure");
     await user.keyboard("{End}{Enter}");
-    expect(push).toHaveBeenCalledWith("/ops-search?q=fee");
+    const { pushed, q } = pushedSearch();
+    expect(pushed).toMatch(PARKED);
+    expect(q).toBe("fee");
   });
 
   it("given nothing typed > then no record search is offered, only the page Find linked records itself", async () => {

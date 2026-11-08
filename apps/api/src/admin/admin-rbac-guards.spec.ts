@@ -17,6 +17,7 @@ import { OfferController } from 'src/offer/offer.controller';
 import { AdminProductAccessController } from 'src/product-access/admin-product-access.controller';
 import { RateLimitGuard, RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { AdminLookupController } from './lookup/admin-lookup.controller';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inbox.controller';
 import { AdminSupportInboxNotesController } from 'src/support-inbox/admin-support-inbox-notes.controller';
@@ -3173,6 +3174,83 @@ describe('GET /admin/dashboard/numbers is a viewer read for the admin agent (#57
       expect(Reflect.getMetadata(RATE_LIMIT_KEY, other)).toBeUndefined();
       expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, other)).toBeUndefined();
       expect(Reflect.getMetadata(ROLES_KEY, other)).toEqual(['viewer']);
+    }
+  });
+});
+
+/**
+ * #5796 slice 2: POST /admin/lookup, the command palette's member and record
+ * lookup. `viewer` on the REAL RolesGuard with every linked screen's read
+ * permission, so a built-in rank passes and a custom role needs all four, as
+ * the universal search. Rate limited per signed-in admin, and never readable
+ * through the admin MCP.
+ */
+describe('POST /admin/lookup is viewer plus every linked screen read permission (#5796)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const handler = AdminLookupController.prototype.lookup;
+  const run = (user: Record<string, unknown>): boolean | 'refused' => {
+    try {
+      return guard.canActivate({
+        switchToHttp: () => ({ getRequest: () => ({ user }) }),
+        getHandler: () => handler,
+        getClass: () => AdminLookupController,
+      } as unknown as ExecutionContext) as boolean;
+    } catch (error) {
+      if (error instanceof ForbiddenException) return 'refused';
+      throw error;
+    }
+  };
+  const ALL_FOUR = [
+    'conversion:view',
+    'users:view',
+    'withdraw:view',
+    'brands:view',
+  ];
+
+  it('carries AuthAdminGuard, RolesGuard and RateLimitGuard on the class', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, AdminLookupController)).toEqual(
+      [AuthAdminGuard, RolesGuard, RateLimitGuard],
+    );
+  });
+
+  it('declares viewer, the four read permissions and a per-admin budget, with no MCP key', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual(ALL_FOUR);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+      windowMs: 60_000,
+      max: 60,
+      authenticatedPrincipal: { maxPerClient: 240 },
+    });
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+  });
+
+  it.each([
+    'superadmin',
+    'super_admin',
+    'approver',
+    'admin',
+    'support',
+    'editor',
+    'viewer',
+    'accountant',
+  ])('admits the built-in %s', (role) => {
+    expect(run({ sub: `${role}-1`, role })).toBe(true);
+  });
+
+  it('admits a custom role holding all four, and refuses one missing any', () => {
+    expect(run({ sub: 'c-1', role: 'ops_custom', permissions: ALL_FOUR })).toBe(
+      true,
+    );
+    for (const missing of ALL_FOUR) {
+      expect([
+        missing,
+        run({
+          sub: 'c-2',
+          role: 'ops_custom',
+          permissions: ALL_FOUR.filter((p) => p !== missing),
+        }),
+      ]).toEqual([missing, 'refused']);
     }
   });
 });

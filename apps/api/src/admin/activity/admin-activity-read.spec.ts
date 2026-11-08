@@ -229,6 +229,10 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('member.lookup_viewed')).toBe(true);
   });
 
+  it('isAdminReadAction > registers the command palette lookup (#5796)', () => {
+    expect(isAdminReadAction('admin_lookup.viewed')).toBe(true);
+  });
+
   it('isAdminReadAction > registers the stranded MyCashback search (#4195)', () => {
     expect(isAdminReadAction('mycashback.stranded_searched')).toBe(true);
   });
