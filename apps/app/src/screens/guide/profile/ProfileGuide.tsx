@@ -1,4 +1,5 @@
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { Image, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -32,6 +33,8 @@ import {
   Copy,
   DeviceMobile,
   ExternalLink,
+  Eye,
+  EyeSlash,
   FileText,
   Gear,
   Gift,
@@ -52,6 +55,7 @@ import {
 } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
 import { isDesignMixOn } from "@mobile/design/designMix";
+import { MINIMUM_TAP_TARGET, minimumTapTargetStyle, TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
 
 import { guideMoneyText, useGuideWalletMetrics } from "../guideWalletMetrics";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
@@ -244,6 +248,58 @@ function RecommendedShops() {
 
 export type GuideProfileIdentity = { amount: string; currency: string; maskedId: string; name: string; userId: string };
 
+/**
+ * The member ID under the name (founder, 2026-11-08). It opens masked every time the page
+ * mounts and nothing is saved; the eye beside it shows the whole ID and hides it again.
+ * Copy always copies the whole ID, masked or not. A long whole ID wraps inside the copy
+ * button, so the copy and eye glyphs stay on screen at 320 wide.
+ */
+function GuideMemberId({ maskedId, userId }: { maskedId: string; userId: string }) {
+  const g = useGuide();
+  const tc = useCopy();
+  const toast = useToast();
+  const [shown, setShown] = useState(false);
+  const EyeIcon = shown ? EyeSlash : Eye;
+  return (
+    // The gap is the eye's touch margin, so a tap on the copy glyph never lands on the eye.
+    <View style={{ alignItems: "center", flexDirection: "row", gap: TAP_TARGET_HIT_SLOP }}>
+      <MotionPressable
+        hoverLift={false}
+        accessibilityLabel={`${tc("Copy")} ${userId}`}
+        accessibilityRole="button"
+        hitSlop={{ bottom: 12, top: 12 }}
+        onPress={() => {
+          void copyToClipboard(userId).then((ok) => {
+            if (!ok) return;
+            toast.show(tc("Copied to clipboard"));
+            playHaptic("valueCopied");
+          });
+        }}
+        style={{ alignItems: "center", flexDirection: "row", flexShrink: 1, gap: 8, minWidth: 0 }}
+      >
+        <GText color={g.ink2} size={14} style={{ flexShrink: 1, minWidth: 0 }}>
+          {tc("ID {id}", { id: shown ? userId : maskedId })}
+        </GText>
+        <Copy color={g.ink2} size={16} />
+      </MotionPressable>
+      <MotionPressable
+        hoverLift={false}
+        accessibilityLabel={tc(shown ? "Hide ID" : "Show ID")}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: shown }}
+        // Native reads accessibilityState; the web build needs the attribute spelled out (as CustomerFaqAccordion).
+        aria-expanded={shown}
+        hitSlop={TAP_TARGET_HIT_SLOP}
+        onPress={() => setShown((open) => !open)}
+        style={[minimumTapTargetStyle, { alignItems: "center", width: MINIMUM_TAP_TARGET }]}
+        testID="guide-profile-id-eye"
+      >
+        <EyeIcon color={g.ink2} size={16} />
+      </MotionPressable>
+    </View>
+  );
+}
+
 /** The Profile page body (drawing "Profile"): Rakuten-style top, Afterpay-style rest. */
 export function ProfileGuidePage({
   identity,
@@ -257,7 +313,6 @@ export function ProfileGuidePage({
   const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
-  const toast = useToast();
   const metrics = useGuideWalletMetrics();
   const total = guideMoneyText(metrics?.find((metric) => metric.metricId === "totalEarned"));
   const helpCenter = items.find((item) => item.label === "Help Center");
@@ -283,30 +338,14 @@ export function ProfileGuidePage({
           />
         }
         header={
-          <View style={{ alignItems: "flex-start", flexDirection: "row", justifyContent: "space-between" }}>
-            <View style={{ gap: 2 }}>
+          // The name column takes the room the round buttons leave and wraps inside it; the gap is
+          // the eye button's touch margin, so that margin never reaches over the buttons.
+          <View style={{ alignItems: "flex-start", flexDirection: "row", gap: TAP_TARGET_HIT_SLOP, justifyContent: "space-between" }}>
+            <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
               <GText accessibilityRole="header" bold size={22} testID="guide-profile-name">
                 {identity.name}
               </GText>
-              <MotionPressable
-                hoverLift={false}
-                accessibilityLabel={`${tc("Copy")} ${identity.userId}`}
-                accessibilityRole="button"
-                hitSlop={{ bottom: 12, top: 12 }}
-                onPress={() => {
-                  void copyToClipboard(identity.userId).then((ok) => {
-                    if (!ok) return;
-                    toast.show(tc("Copied to clipboard"));
-                    playHaptic("valueCopied");
-                  });
-                }}
-                style={{ alignItems: "center", flexDirection: "row", gap: 8 }}
-              >
-                <GText color={g.ink2} size={14}>
-                  {tc("ID {id}", { id: identity.maskedId })}
-                </GText>
-                <Copy color={g.ink2} size={16} />
-              </MotionPressable>
+              <GuideMemberId maskedId={identity.maskedId} userId={identity.userId} />
             </View>
             <View style={{ flexDirection: "row", gap: 8 }}>
               {openHowItWorks && kept("/activity") ? (

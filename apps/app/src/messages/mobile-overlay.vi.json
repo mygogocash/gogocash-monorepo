@@ -1603,6 +1603,8 @@
   "guideProfileGroupRewards": "Hoàn tiền và phần thưởng",
   "guideProfileGroupShopping": "Mua sắm",
   "guideProfileId": "ID {id}",
+  "guideProfileIdHide": "Ẩn ID",
+  "guideProfileIdShow": "Hiện ID",
   "guideProfileInfoAddressTitle": "Địa chỉ đăng ký",
   "guideProfileInfoBirthLabel": "Ngày sinh",
   "guideProfileInfoChangePhoto": "Đổi ảnh đại diện",

@@ -1688,6 +1688,8 @@
   "guideProfileGroupRewards": "Cashback and rewards",
   "guideProfileGroupShopping": "Shopping help",
   "guideProfileId": "ID {id}",
+  "guideProfileIdHide": "Hide ID",
+  "guideProfileIdShow": "Show ID",
   "guideProfileInfoAddressTitle": "Registered address",
   "guideProfileInfoBirthLabel": "Birthday",
   "guideProfileInfoChangePhoto": "Change profile photo",

@@ -1688,6 +1688,8 @@
   "guideProfileGroupRewards": "เงินคืนและรางวัล",
   "guideProfileGroupShopping": "การช้อป",
   "guideProfileId": "ID {id}",
+  "guideProfileIdHide": "ซ่อน ID",
+  "guideProfileIdShow": "แสดง ID",
   "guideProfileInfoAddressTitle": "ที่อยู่ตามทะเบียน",
   "guideProfileInfoBirthLabel": "วันเกิด",
   "guideProfileInfoChangePhoto": "เปลี่ยนรูปโปรไฟล์",
