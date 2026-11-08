@@ -65,6 +65,7 @@ import {
   type ShopLinkDraft,
 } from "./marketplaceShopsModel";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 type EditorState =
   | { kind: "closed" }
@@ -484,7 +485,7 @@ export default function MarketplaceShopsPage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Marketplace shops"
         icon="cart"
@@ -549,6 +550,6 @@ export default function MarketplaceShopsPage() {
       </DetailPanelDock>
 
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }

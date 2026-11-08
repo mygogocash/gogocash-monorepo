@@ -40,6 +40,7 @@ import {
   searchRuleRows,
   type SearchRuleDraft,
 } from "./searchRulesModel";
+import PageContainer from "../ui/PageContainer";
 
 type PanelMode = { kind: "add" } | { kind: "edit"; id: string };
 
@@ -269,7 +270,7 @@ export default function SearchRulesPage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1200px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Search"
         icon="search"
@@ -310,6 +311,6 @@ export default function SearchRulesPage() {
       />
 
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }

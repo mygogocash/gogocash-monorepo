@@ -49,6 +49,7 @@ import {
 import StoreProductEditor from "./StoreProductEditor";
 import type { AdminV2CatalogProduct } from "./productModel";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 const PRODUCTS_QUERY_KEY = ["catalog", "products", "v2"] as const;
 const SHOPS_QUERY_KEY = ["catalog", "shops"] as const;
@@ -416,7 +417,7 @@ export default function StoreProductsPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Products"
         icon="box"
@@ -437,6 +438,6 @@ export default function StoreProductsPage() {
         }
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

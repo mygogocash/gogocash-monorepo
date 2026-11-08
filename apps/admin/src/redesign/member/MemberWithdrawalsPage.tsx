@@ -34,6 +34,7 @@ import {
 } from "./memberWithdrawals";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import StateBlock from "../ui/StateBlock";
+import PageContainer from "../ui/PageContainer";
 
 const Muted = ({ children }: { children: string }) => (
   <span className="text-ggc-body text-ggc-ink-muted">{children}</span>
@@ -279,14 +280,14 @@ export default function MemberWithdrawalsPage({
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Withdrawals"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         {done ? <Notice tone="confirmation">{done}</Notice> : null}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] items-stretch gap-3">
           <MemberStat
@@ -440,6 +441,6 @@ export default function MemberWithdrawalsPage({
           />
         </DetailPanelDock>
       ) : null}
-    </div>
+    </PageContainer>
   );
 }

@@ -39,6 +39,7 @@ import MemberStat from "./MemberStat";
 import { useDebouncedState } from "./useDebounced";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import StateBlock from "../ui/StateBlock";
+import PageContainer from "../ui/PageContainer";
 
 const CARD =
   "border-ggc-line rounded-ggc-xl bg-ggc-surface flex min-w-0 flex-col gap-0.5 border px-4 py-3.5";
@@ -273,14 +274,14 @@ export default function MemberReferralsPage({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Referrals"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <DrillBlock title="Invite">
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-stretch gap-3">
             <div className={CARD}>
@@ -499,6 +500,6 @@ export default function MemberReferralsPage({
           )}
         </Dialog>
       ) : null}
-    </div>
+    </PageContainer>
   );
 }

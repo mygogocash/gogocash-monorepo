@@ -32,8 +32,10 @@ const PANEL =
   "rounded-ggc-2xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col gap-3 border px-6 py-5";
 
 /**
- * Four cards to a row, as drawn; two to a row in a narrow window, so a
- * money figure never runs off its card.
+ * The eight cards in two rows of four, as drawn; two to a row in a narrow
+ * window, so a money figure never runs off its card. On a wide panel the four
+ * columns widen with the page: auto-fit columns would break eight cards into
+ * 5 + 3 or 7 + 1 and make each narrower (#5707 review round 1, M1).
  */
 const CARD_GRID =
   "grid grid-cols-2 items-stretch gap-4 @min-[960px]:grid-cols-4";

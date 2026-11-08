@@ -794,10 +794,10 @@ describe("frameSubPageCrumb > a sub-page's own crumb after its page", () => {
 });
 
 describe("frameContentShell > the page area each board draws", () => {
-  it("given the Withdraw page > then the board's 1240px area with 40px under it", () => {
-    expect(frameContentShell("/withdraw").split(/\s+/)).toEqual(
-      expect.arrayContaining(["max-w-[1240px]", "pb-10"]),
-    );
+  it("given the Withdraw page > then the board's 24px above and 40px under, with no width cap", () => {
+    const area = frameContentShell("/withdraw").split(/\s+/);
+    expect(area).toEqual(expect.arrayContaining(["pt-6", "pb-10"]));
+    expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
   });
 
   it("given a member page > then the MemberC board's full width, 20px above and 48px under", () => {
@@ -808,11 +808,25 @@ describe("frameContentShell > the page area each board draws", () => {
     expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
   });
 
-  it("given any other page > then the dashboard board's 1088px area with 48px under it", () => {
-    for (const path of ["/dashboard", "/profile", "/withdrawals-old"]) {
-      expect(frameContentShell(path).split(/\s+/)).toEqual(
-        expect.arrayContaining(["max-w-[1088px]", "pb-12"]),
+  it("given a main panel about 1440px wide or more > then an open docked side panel keeps its 440px clear of the page, 24px gap included (#5707 review round 1, L1)", () => {
+    for (const path of [
+      "/withdraw",
+      "/dashboard",
+      "/withdraw/66f1c2a9e4b07d3a1c5e8f20",
+    ]) {
+      expect(frameContentShell(path).split(/\s+/)).toContain(
+        "min-[1760px]:group-has-[[data-panel-layer]_[data-detail-panel]]/panel-layer:pr-[464px]",
       );
+    }
+    // The selector inside is the one DetailPanelDock.test runs against an
+    // open, a closed and an undocked panel: "[data-panel-layer] [data-detail-panel]".
+  });
+
+  it("given any other page > then the dashboard board's 24px above and 48px under, with no width cap (the page container sets the width, #5707)", () => {
+    for (const path of ["/dashboard", "/profile", "/withdrawals-old"]) {
+      const area = frameContentShell(path).split(/\s+/);
+      expect(area).toEqual(expect.arrayContaining(["pt-6", "pb-12"]));
+      expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
     }
   });
 

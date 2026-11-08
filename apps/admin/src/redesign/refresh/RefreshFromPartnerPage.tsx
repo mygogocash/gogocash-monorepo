@@ -57,6 +57,7 @@ import {
   switchOffReason,
   type ApplyOutcome,
 } from "./refreshModel";
+import PageContainer from "../ui/PageContainer";
 
 const SUBTITLE =
   "Read the partner's statuses again for one month and move ours forward. The same check runs every night on its own; use this when a partner fixed their numbers.";
@@ -367,7 +368,7 @@ export default function RefreshFromPartnerPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Refresh from partner"
         icon="refresh"
@@ -414,7 +415,7 @@ export default function RefreshFromPartnerPage() {
         onCancel={closeConfirm}
       />
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }
 

@@ -35,6 +35,7 @@ import type { MemberLinks } from "./memberLinks";
 import type { MemberChip } from "./memberModel";
 import MemberScoring from "./MemberScoring";
 import StateBlock from "../ui/StateBlock";
+import PageContainer from "../ui/PageContainer";
 
 const BILLING_COLUMNS: readonly DataTableColumn<BillingLine>[] = [
   {
@@ -148,14 +149,14 @@ export default function MemberBenefitsPage({
     setFilter((current) => ({ ...current, [key]: value }));
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Benefits and scoring"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <DrillBlock title="Benefits" big>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] items-start gap-4">
             <MemberBenefitCard
@@ -257,6 +258,6 @@ export default function MemberBenefitsPage({
         <hr className="border-ggc-line my-2 w-full border-0 border-t" />
         <MemberScoring userId={userId} />
       </div>
-    </div>
+    </PageContainer>
   );
 }

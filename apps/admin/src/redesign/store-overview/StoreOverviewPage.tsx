@@ -29,6 +29,7 @@ import {
   shownShopCount,
   soldOutProducts,
 } from "./storeOverviewModel";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Store overview (redesign tab 65, #4256). Behind
@@ -385,13 +386,13 @@ export default function StoreOverviewPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Store overview"
         icon="chart"
         subtitle="See the GoGoCash store at a glance and know what needs you today: orders to pack or send, and products that sold out."
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

@@ -53,6 +53,7 @@ import {
   type ChartKey,
   type ExecPeriod,
 } from "./executiveModel";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["redesign-executive-overview"] as const;
 const STALE_MS = 60_000;
@@ -209,7 +210,7 @@ export default function ExecutiveOverview() {
   const updated = made === EMPTY_VALUE ? "" : ` Updated ${made}.`;
 
   return (
-    <div className="font-ggc text-ggc-body text-ggc-ink mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide" className="font-ggc text-ggc-body text-ggc-ink">
       <PageHeader
         timeZoneNote="bangkok"
         title={EXECUTIVE_OVERVIEW_TITLE}
@@ -296,6 +297,6 @@ export default function ExecutiveOverview() {
       ) : null}
 
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }

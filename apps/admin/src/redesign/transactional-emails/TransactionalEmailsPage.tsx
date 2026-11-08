@@ -28,6 +28,7 @@ import {
   systemEmailsOf,
 } from "./catalogModel";
 import MessagePanel from "./MessagePanel";
+import PageContainer from "../ui/PageContainer";
 
 /** The row pills: "Always sent" and, from the server's flag, "Not sent yet". */
 function RowPills({
@@ -256,7 +257,7 @@ export default function TransactionalEmailsPage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Transactional emails"
         icon="chat"
@@ -266,6 +267,6 @@ export default function TransactionalEmailsPage() {
       <DetailPanelDock>
         <MessagePanel event={selected} onClose={() => setSelectedKey(null)} />
       </DetailPanelDock>
-    </div>
+    </PageContainer>
   );
 }

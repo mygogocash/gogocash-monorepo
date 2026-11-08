@@ -26,8 +26,8 @@ import {
 
 /**
  * The admin redesign width harness (#5705 S8). Every built redesign route, on
- * the MOCK admin with NEXT_PUBLIC_ADMIN_DESIGN_MIX=all, at 360, 390, 768, 1024 and
- * 1280 px in light and dark (one Playwright project per width and theme, see
+ * the MOCK admin with NEXT_PUBLIC_ADMIN_DESIGN_MIX=all, at 360, 390, 768, 1024,
+ * 1280 and 1920 px in light and dark (one Playwright project per width and theme, see
  * playwright.width.config.ts). Each test first checks that the page drew what
  * it claims, and stops when it did not: the HTTP status, no redirect, the
  * route's heading, the theme and the frame. Then:
@@ -389,6 +389,37 @@ async function checkRoute(
       "every visible control sits inside the viewport",
     )
     .toEqual([]);
+
+  // #5707: a wide page fills the main panel's content area, a reading page
+  // stops at 1040px. Checked where the panel is wider than a reading page.
+  const container = await page.evaluate(() => {
+    const box = document.querySelector<HTMLElement>("main [data-page-width]");
+    const parent = box?.parentElement;
+    if (!box || !parent) return null;
+    return {
+      kind: box.dataset.pageWidth ?? "",
+      width: Math.round(box.getBoundingClientRect().width),
+      room: Math.round(
+        parent.getBoundingClientRect().width -
+          parseFloat(getComputedStyle(parent).paddingLeft) -
+          parseFloat(getComputedStyle(parent).paddingRight),
+      ),
+    };
+  });
+  if (container && finding.width >= 1280) {
+    if (container.kind === "wide") {
+      expect
+        .soft(
+          container.width,
+          `a wide page fills the panel (${container.room}px of room)`,
+        )
+        .toBeGreaterThanOrEqual(container.room - 1);
+    } else {
+      expect
+        .soft(container.width, "a reading page stops at 1040px")
+        .toBeLessThanOrEqual(1040);
+    }
+  }
 
   if (route.stacked) await checkStacked(page, route.stacked);
 

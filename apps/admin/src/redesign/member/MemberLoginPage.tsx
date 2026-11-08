@@ -27,6 +27,7 @@ import { trackingLines, type TrackingLine } from "./memberLogin";
 import type { MemberChip } from "./memberModel";
 import { useDebounced } from "./useDebounced";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 const Mono = ({ children }: { children: string }) => (
   <span className="font-ggc-mono text-ggc-id-body text-ggc-ink [overflow-wrap:anywhere]">
@@ -327,14 +328,14 @@ export default function MemberLoginPage({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Login and tracking history"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <DrillBlock
           title="User log"
           titleRef={logTitleRef}
@@ -372,6 +373,6 @@ export default function MemberLoginPage({
           {trackingBody}
         </DrillBlock>
       </div>
-    </div>
+    </PageContainer>
   );
 }

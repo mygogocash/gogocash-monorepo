@@ -51,6 +51,7 @@ import {
 } from "./bulkAttachModel";
 import LiveAddressDialog from "./LiveAddressDialog";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Create brand, opened with the file's name (Decision 2). The form does not
@@ -371,7 +372,7 @@ export default function BulkAttachPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Bulk attach Impact links"
         icon="layers"
@@ -427,7 +428,7 @@ export default function BulkAttachPage() {
           setApplyError(null);
         }}
       />
-    </div>
+    </PageContainer>
   );
 }
 

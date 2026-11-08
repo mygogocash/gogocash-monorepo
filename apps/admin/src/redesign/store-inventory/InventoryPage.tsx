@@ -47,6 +47,7 @@ import {
   type StockRow,
 } from "./inventoryModel";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["catalog", "inventory", "products"] as const;
 
@@ -415,7 +416,7 @@ export default function InventoryPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Inventory"
         icon="layers"
@@ -425,6 +426,6 @@ export default function InventoryPage() {
       />
       {body}
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }

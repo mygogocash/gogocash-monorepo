@@ -11,6 +11,7 @@ import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import FormField from "../ui/FormField";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 import StatusPill from "../ui/StatusPill";
 
 import { DrillBlock, DrillHeader, LoadError } from "./MemberDrill";
@@ -196,14 +197,14 @@ export default function MemberMessagesPage({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Messages"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <DrillBlock
           title="Message log"
           chip={
@@ -225,6 +226,6 @@ export default function MemberMessagesPage({
           {body}
         </DrillBlock>
       </div>
-    </div>
+    </PageContainer>
   );
 }

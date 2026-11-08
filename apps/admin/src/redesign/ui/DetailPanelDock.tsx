@@ -15,17 +15,22 @@ const PanelLayerContext = createContext<HTMLElement | null>(null);
  * move it. The layer runs one viewport past the page's end, so the panel stays
  * pinned at the bottom of a long list too; the main panel clips that overflow.
  * Pages reach it through DetailPanelDock.
+ *
+ * The wrapper is the `panel-layer` group: while the layer holds an open
+ * DetailPanel, the frame's content shell keeps the panel's width clear on a
+ * wide window (`frameContentShell`, #5707 review round 1, L1).
  */
 export function DetailPanelLayer({ children }: { children: ReactNode }) {
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   return (
-    <div className="relative flex min-w-0 flex-auto flex-col">
+    <div className="group/panel-layer relative flex min-w-0 flex-auto flex-col">
       <PanelLayerContext.Provider value={layer}>
         {children}
       </PanelLayerContext.Provider>
       <div
         ref={setLayer}
         data-testid="detail-panel-layer"
+        data-panel-layer=""
         className="pointer-events-none absolute inset-x-0 top-0 -bottom-[100dvh]"
       />
     </div>

@@ -62,6 +62,7 @@ import {
 } from "./livenessModel";
 import { useDebouncedState } from "../member/useDebounced";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["admin", "tracking-liveness", "redesign"] as const;
 
@@ -381,7 +382,7 @@ export default function TrackingLivenessPage() {
       : null;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Tracking liveness"
         icon="pulse"
@@ -539,7 +540,7 @@ export default function TrackingLivenessPage() {
         onConfirm={() => clearRow && clearOne.mutate(clearRow._id)}
         onCancel={() => setClearRow(null)}
       />
-    </div>
+    </PageContainer>
   );
 }
 

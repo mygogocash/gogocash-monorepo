@@ -347,6 +347,7 @@ function PanelSurface({
       {...(ready ? surfaceMotionProps(kind, reduced) : {})}
       ref={panelRef}
       role="dialog"
+      data-detail-panel=""
       // A kit scroll box: a DataTable inside drops its window-height scroll
       // bound, since the body below already scrolls (#5707 review round 1,
       // L3). The kit Dialog carries the same mark.

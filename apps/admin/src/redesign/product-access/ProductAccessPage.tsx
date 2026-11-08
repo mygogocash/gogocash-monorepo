@@ -17,6 +17,7 @@ import ProductAccessSection from "./ProductAccessSection";
 import { PRODUCTS, apiBrakeFor, productCountries } from "./productAccessModel";
 import { accessRead, countriesRead } from "./productAccessReads";
 import { useQuestionGate } from "./questionGate";
+import PageContainer from "../ui/PageContainer";
 
 const SUBTITLE =
   "Who can use GoGoSpend and GoGoCompare. A country must be switched on in Markets, and the member must be allowed here. An empty list means nobody.";
@@ -150,10 +151,10 @@ export default function ProductAccessPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader title="Product access" icon="lock" subtitle={SUBTITLE} />
       {body}
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }

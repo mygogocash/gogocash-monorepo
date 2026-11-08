@@ -35,6 +35,7 @@ import {
   type QuestListStatusUi,
 } from "./questListModel";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Page 58, Quest list (#4248): find any quest, see if it is running, and open
@@ -293,7 +294,7 @@ export default function QuestListPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Quest list"
         icon="grid"
@@ -320,6 +321,6 @@ export default function QuestListPage() {
         }
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

@@ -23,6 +23,7 @@ import Button from "../ui/Button";
 import FormField from "../ui/FormField";
 import ImageUpload, { type ImageType } from "../ui/ImageUpload";
 import { NumberedSteps } from "../ui/ProgressSteps";
+import PageContainer from "../ui/PageContainer";
 import StateBlock from "../ui/StateBlock";
 import { fetchQuestManagementCapabilities } from "./createQuestApi";
 import { FIXTURE_DIRECT_CREATE_OFF } from "./createQuestFixtures";
@@ -142,7 +143,11 @@ export default function CreateQuestPage() {
   }
 
   return (
-    <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
+    <PageContainer
+      width="reading"
+      gap="tight"
+      className="relative min-h-[calc(100dvh-10rem)]"
+    >
       <PageHeader
         title="Create quest"
         icon="plus"
@@ -217,7 +222,7 @@ export default function CreateQuestPage() {
           </Button>
         ) : null}
       </div>
-    </div>
+    </PageContainer>
   );
 }
 
