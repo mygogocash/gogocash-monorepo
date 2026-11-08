@@ -62,7 +62,7 @@ const BOT_FX_LOOKBACK_DAYS = 10;
  * request still looks BOT_FX_LOOKBACK_DAYS back, so an answer between the two
  * ages is told apart from one with no USD row at all.
  */
-export const BOT_FX_MAX_AGE_DAYS = 5;
+const BOT_FX_MAX_AGE_DAYS = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type BotCurrencyRule = {
