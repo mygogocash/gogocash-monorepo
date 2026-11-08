@@ -694,6 +694,22 @@ function repeats(crumb: string, next: string): boolean {
 }
 
 /**
+ * Where the menu keeps a page: its section, then its group unless the group
+ * only repeats the section, by the breadcrumb's rule (Quest › Quests is
+ * Quest). The page's own label is left out, so a page that shares its
+ * section's word, such as Brands, still has a place in the command palette
+ * (#5796).
+ */
+export function frameMenuPlace(
+  section: FrameNavSection,
+  group: FrameNavGroup,
+): string[] {
+  return group.title && !repeats(section.label, group.title)
+    ? [section.label, group.title]
+    : [section.label];
+}
+
+/**
  * The menu's own word for a page: the label of the item that opens `path`.
  * The headings, the breadcrumb and the menu all read it, so a label has one
  * spelling (#5705 P2-12). It throws for a path no item opens, so a typo in a

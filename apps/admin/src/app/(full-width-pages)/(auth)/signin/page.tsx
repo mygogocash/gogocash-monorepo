@@ -6,6 +6,7 @@ import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import AuthLoading from "@/redesign/auth/AuthLoading";
 import SignInPage from "@/redesign/auth/SignInPage";
 
 export const metadata: Metadata = {
@@ -13,20 +14,12 @@ export const metadata: Metadata = {
   description: "Sign in to the GoGoCash admin dashboard.",
 };
 
-function SignInFallback() {
-  return (
-    <div className="flex min-h-[40vh] w-full items-center justify-center">
-      <p className="text-sm text-gray-500 dark:text-gray-400">Loading…</p>
-    </div>
-  );
-}
-
 export default async function SignInRoute(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
   // Redesign page 81 (#4333), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=auth.
   if (isAdminDesignMixOn("auth")) return <SignInPage />;
   return (
-    <Suspense fallback={<SignInFallback />}>
+    <Suspense fallback={<AuthLoading />}>
       <SignInForm />
     </Suspense>
   );

@@ -56,6 +56,15 @@ describe("redesign StatusPill", () => {
     expect(STATUS_TONES["Needs review"]).toBe("review");
   });
 
+  it("has an unknown tone for a state the page could not check, drawn in the warning pair and never the positive one", () => {
+    expect(STATUS_TONE_CLASSES.unknown).toContain("bg-ggc-warning-soft");
+    expect(STATUS_TONE_CLASSES.unknown).not.toContain("accent");
+    render(<StatusPill label="Could not check 1 of 3" tone="unknown" />);
+    expect(screen.getByText("Could not check 1 of 3").className).toContain(
+      STATUS_TONE_CLASSES.unknown,
+    );
+  });
+
   it("renders a free-text neutral pill for a partner source or admin", () => {
     // D4: role word first, then the person's name ("Admin · krit.s").
     const label = personRoleLabel("admin", "krit.s");
