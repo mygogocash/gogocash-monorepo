@@ -119,6 +119,9 @@ export default class BaselineReporter implements Reporter {
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
+    // Each page's check is titled with its URL. Another spec that shares the
+    // config (`phone-top.spec.ts`, #5707) names no page, so it is no row.
+    if (!this.expected.urls.includes(test.title)) return;
     const attachment = result.attachments.find(
       (a) => a.name === FINDING_ATTACHMENT && a.body,
     );

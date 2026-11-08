@@ -363,7 +363,9 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
       level: 1,
       name: "Withdrawal requests",
     });
-    const row = title.parentElement;
+    // The title and its chip share a box beside the tile (#5707: below
+    // 768px a long title wraps there instead of under the tile).
+    const row = title.parentElement?.parentElement;
     const tile = row?.firstElementChild;
     expect(classesOf(tile)).toEqual(
       expect.arrayContaining([
@@ -378,7 +380,8 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
     const subtitle = screen.getByText(
       "Status and method narrow the list; search matches text in the rows below.",
     );
-    expect(classesOf(subtitle)).toContain("ml-14");
+    // Indented past the tile from 768px; at the page edge below it (#5707).
+    expect(classesOf(subtitle)).toContain("md:ml-14");
   });
 
   it("Pending frame > the THB line under the number, then the oldest wait in warning with a clock", async () => {
