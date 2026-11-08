@@ -27,7 +27,18 @@
  * `{ "max", "raisedFor" }` line the refusal prints — the same growth path as
  * `scripts/design-tokens/audit.mjs` (#5662 / #5735). A ceiling raised by hand
  * agrees to nothing; two growths from one main write different stamps and the
- * second merge conflicts.
+ * second merge conflicts. The refusal lists the files with new findings; a
+ * normal run (`npm run lint:design-set`) shows each one with its line. A normal
+ * run fails on a baseline over its ceiling, and exits 2 on a baseline file that
+ * is not a baseline (a merge's conflict markers, a hand edit) instead of
+ * reading it as empty.
+ *
+ * What the ratchet does not stop, the same as the token ratchet: the refusal
+ * compares totals, so a new finding written in the same change as a fix keeps
+ * the total flat and is written (the new entry shows in the diff); and the
+ * previous baseline is the working file, so a count raised in it by hand while
+ * the ceiling sits above the baseline opens that gap. A ratchet change that
+ * lowers the ceiling to the baseline closes it.
  *
  * Known false negatives, accepted, and the same set the sibling gates accept:
  * class names assembled from variables, and anything in `.css`.
@@ -40,6 +51,9 @@
  * Usage: node scripts/check-design-set.mjs [paths...]   (default: src)
  *        node scripts/check-design-set.mjs --update-baseline
  *        node scripts/check-design-set.mjs --update-baseline --baseline <file> --policy <file> [paths...]
+ *        --root <dir>  with --baseline: the git checkout whose HEAD holds the
+ *                      previous baseline (the tests' fixture repositories);
+ *                      without it, the checkout that holds this script
  */
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -145,22 +159,33 @@ function totalOf(entries) {
   return entries.reduce((sum, e) => sum + (e.count ?? 1), 0);
 }
 
-function isBaseline(json) {
+function isEntry(e) {
   return (
-    Array.isArray(json?.findings) &&
-    json.findings.every(
-      (e) =>
-        typeof e?.file === "string" &&
-        typeof e?.rule === "string" &&
-        typeof e?.token === "string" &&
-        (e.count === undefined || (Number.isInteger(e.count) && e.count > 0)) &&
-        (e.sourceHash === undefined || typeof e.sourceHash === "string"),
-    )
+    typeof e?.file === "string" &&
+    typeof e?.rule === "string" &&
+    typeof e?.token === "string" &&
+    (e.count === undefined || (Number.isInteger(e.count) && e.count > 0)) &&
+    (e.sourceHash === undefined || typeof e.sourceHash === "string")
   );
 }
 
+/** Why `json` is not a baseline, or null when it is one. */
+function baselineProblem(json) {
+  if (!Array.isArray(json?.findings)) return 'it has no "findings" array';
+  const at = json.findings.findIndex((e) => !isEntry(e));
+  if (at < 0) return null;
+  return (
+    `findings[${at}] needs "file", "rule" and "token" strings, a whole "count" ` +
+    'above 0 when it has one, and a string "sourceHash" when it has one'
+  );
+}
+
+function isBaseline(json) {
+  return baselineProblem(json) === null;
+}
+
 /**
- * `file` as committed at HEAD of the git checkout at `repoRoot`, or null.
+ * `file` as committed at HEAD of the git checkout at `checkoutRoot`, or null.
  * GIT_* from a hook that names another repository are left out, so a fixture
  * is read as itself (same rule as the token audit).
  */
@@ -256,6 +281,22 @@ function readPolicy(policyPath) {
   return ceiling;
 }
 
+/** How many files a refusal names before it says how many more there are. */
+const LISTED_FILES = 20;
+
+/**
+ * Files whose findings outnumber the previous baseline's, with by how many,
+ * in baseline order. `was` maps a fingerprint to its previous count.
+ */
+function grownFiles(entries, was) {
+  const byFile = new Map();
+  for (const entry of entries) {
+    const rise = entry.count - (was.get(fingerprint(entry))?.count ?? 0);
+    if (rise > 0) byFile.set(entry.file, (byFile.get(entry.file) ?? 0) + rise);
+  }
+  return [...byFile];
+}
+
 function formatBaseline(entries) {
   return `${JSON.stringify({ findings: entries }, null, 2)}\n`;
 }
@@ -289,6 +330,8 @@ const baselineFlag = takeFlag(argv, "--baseline");
 argv = baselineFlag.argv;
 const policyFlag = takeFlag(argv, "--policy");
 argv = policyFlag.argv;
+const rootFlag = takeFlag(argv, "--root");
+argv = rootFlag.argv;
 const targets = argv.filter((arg) => !arg.startsWith("--"));
 if (argv.some((arg) => arg.startsWith("--"))) {
   console.error(
@@ -307,6 +350,14 @@ if (updating && targets.length > 0 && !explicitBaseline) {
   );
   process.exit(2);
 }
+
+if (rootFlag.value !== null && !explicitBaseline) {
+  console.error(
+    "check-design-set: --root needs --baseline, so the real baseline is always measured against this checkout's HEAD.",
+  );
+  process.exit(2);
+}
+const checkoutRoot = rootFlag.value ?? repoRoot;
 
 let ceiling;
 try {
@@ -338,7 +389,7 @@ if (updating) {
     ),
   );
 
-  const previous = previousBaseline(baselinePath, repoRoot);
+  const previous = previousBaseline(baselinePath, checkoutRoot);
   const was = new Map();
   for (const e of previous?.findings ?? []) {
     const key = fingerprint(e);
@@ -396,6 +447,19 @@ if (updating) {
           ? `check-design-set: not written: the design-set baseline would hold ${total} finding(s), over its ceiling of ${ceiling.max} in ${POLICY_REL}.`
           : `check-design-set: not written: the design-set baseline would grow from ${from} to ${total} finding(s).`,
       );
+      const grown = previous ? grownFiles(entries, was) : [];
+      if (grown.length > 0) {
+        console.error("New findings by file:");
+        for (const [file, rise] of grown.slice(0, LISTED_FILES)) {
+          console.error(`  ${file} +${rise}`);
+        }
+        if (grown.length > LISTED_FILES) {
+          console.error(`  and ${grown.length - LISTED_FILES} more file(s)`);
+        }
+      }
+      console.error(
+        "`npm run lint:design-set` lists each finding the baseline does not know yet, with its file and line.",
+      );
       console.error(
         "A baseline only shrinks. Fix the new finding instead: use a role from " +
           "src/lib/adminDesignSet.ts, or add a `design-ok:` comment saying why the " +
@@ -433,17 +497,33 @@ if (updating) {
  * violation.
  */
 const useBaseline = targets.length === 0 || explicitBaseline;
-const baselineFile = useBaseline
-  ? (() => {
-      if (!fs.existsSync(baselinePath)) return null;
-      try {
-        const json = JSON.parse(fs.readFileSync(baselinePath, "utf8"));
-        return isBaseline(json) ? json : null;
-      } catch {
-        return null;
-      }
-    })()
-  : null;
+
+/**
+ * The baseline a normal run checks against. No file means no known findings
+ * (the end state, when the baseline is deleted). A file that is not a baseline
+ * exits 2 and says why, rather than reading as empty and reporting every
+ * known finding as new.
+ */
+function checkedBaseline(file) {
+  if (!fs.existsSync(file)) return null;
+  let problem;
+  try {
+    const json = JSON.parse(fs.readFileSync(file, "utf8"));
+    problem = baselineProblem(json);
+    if (problem === null) return json;
+  } catch (err) {
+    problem = `it is not JSON (${err.message})`;
+  }
+  const shown = path.relative(process.cwd(), file) || file;
+  console.error(
+    `check-design-set: ${shown} is not a design-set baseline: ${problem}. ` +
+      "If a merge left conflict markers in it, never keep both sides: run " +
+      "`npm run lint:design-set -- --update-baseline` on the merged tree.",
+  );
+  process.exit(2);
+}
+
+const baselineFile = useBaseline ? checkedBaseline(baselinePath) : null;
 const known = countByFingerprint(baselineFile?.findings ?? []);
 
 const unknown = [];
