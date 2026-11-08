@@ -22,6 +22,13 @@ type ThemeContextType = {
   /** True when the user has chosen light or dark explicitly (stored in localStorage). */
   hasExplicitPreference: boolean;
   toggleTheme: () => void;
+  /**
+   * Sets one mode and saves it as the admin's choice, even the mode already
+   * showing, so the page stops following the computer. Account settings'
+   * Appearance uses it, so it never keeps a second copy of the theme beside
+   * the frame's switch (#5705 S5b review M2).
+   */
+  setTheme: (next: Theme) => void;
 };
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
@@ -101,13 +108,23 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     });
   }, []);
 
+  const setTheme = useCallback((next: Theme) => {
+    try {
+      localStorage.setItem("theme", next);
+    } catch {
+      /* private mode / quota: the choice holds for this visit */
+    }
+    setState({ theme: next, hasExplicitPreference: true });
+  }, []);
+
   const value = useMemo(
     () => ({
       theme,
       hasExplicitPreference,
       toggleTheme,
+      setTheme,
     }),
-    [theme, hasExplicitPreference, toggleTheme],
+    [theme, hasExplicitPreference, toggleTheme, setTheme],
   );
 
   return (

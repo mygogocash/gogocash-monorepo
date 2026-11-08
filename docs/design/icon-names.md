@@ -43,6 +43,7 @@ design or ticket says "the wallet icon", use the names in the row below.
 | Status: done | `CheckCircle` | `CheckCircle` | `checkCircle` | App: missing order sent. Admin: the withdraw Transferred page, a found link in Create brand. Admin toasts use `tickCircle`, a slightly smaller tick in the same circle. |
 | Status: refused or failed | `XCircle` | `XCircle` | `crossCircle` | Admin: a Member ID or link not found. Every "Could not load" box, the kit's StateBlock and the Brands pages, draws `warning` (founder decision, 7 Nov 2026). The app shows `XCircle` today only as a clear-field button. |
 | Status: needs attention | `AlertCircle` | `WarningCircle` | `warning` | App: a screen that could not load (`CustomerRouteState`). Admin: the menu lines and page headers of MyCashback contested and No-offer brands, the Missing conversions menu line (its page header draws its board's magnifier with a minus, `searchMinus`); the dashboard's `DashboardIcon` `alert`. |
+| Day and night switch | none yet | none yet | `sun`, `moon` | Admin: the switch under Settings on the rail and in the phone More sheet (#5705 S5b). The icon shows the mode a click moves to: a moon while light, a sun while dark. |
 
 Names in the app column are wrapper exports, never phosphor imports. If a new
 shared concept needs an icon, add a row here in the same PR that adds the

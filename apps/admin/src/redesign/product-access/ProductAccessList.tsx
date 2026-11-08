@@ -274,6 +274,16 @@ export default function ProductAccessList({
         rows={grants}
         rowKey={(grant) => grant.user_id}
         minWidth={canEdit ? 520 : 420}
+        stacked={{
+          title: (grant) => `Member ${grantLabel(grant) ?? grant.user_id}`,
+          // Two accounts can share an email or a phone; the ID is their own.
+          tieBreak: (grant) => `ID ${grant.user_id}`,
+          // Under the list's h3 ("Members on the list").
+          headingLevel: 4,
+          facts: ["member", "added"],
+          // The column is only there for an admin who may edit the list.
+          action: canEdit ? "remove" : undefined,
+        }}
       />
     );
   }

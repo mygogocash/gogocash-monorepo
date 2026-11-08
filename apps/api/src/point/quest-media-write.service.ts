@@ -39,6 +39,18 @@ const RECOVERY_BATCH_SIZE = 100;
 const CONCURRENT_REPLAY_WAIT_MS = 5_000;
 const CONCURRENT_REPLAY_POLL_MS = 25;
 
+/**
+ * The request key came back with another payload. Coded (FEATURE_ERROR_CODES)
+ * so the admin error kit (#5710) reads an earlier try of the admin's own, not
+ * someone else's change.
+ */
+function requestKeyReused(): ConflictException {
+  return new ConflictException({
+    code: 'REQUEST_KEY_REUSED',
+    message: 'request_key was already used for a different quest media payload',
+  });
+}
+
 export type QuestMediaWriteUpload = {
   role: QuestBannerKey;
   file: Express.Multer.File;
@@ -290,9 +302,7 @@ export class QuestMediaWriteService implements OnModuleInit {
       .lean()) as CommandRow | null;
     if (replay) {
       if (replay.payload_hash !== input.payloadHash) {
-        throw new ConflictException(
-          'request_key was already used for a different quest media payload',
-        );
+        throw requestKeyReused();
       }
       const accepted = await this.acceptedQuest(replay);
       if (accepted) {
@@ -596,9 +606,7 @@ export class QuestMediaWriteService implements OnModuleInit {
         .lean()) as CommandRow | null;
       if (command) {
         if (command.payload_hash !== input.payloadHash) {
-          throw new ConflictException(
-            'request_key was already used for a different quest media payload',
-          );
+          throw requestKeyReused();
         }
         const accepted = await this.acceptedQuest(command);
         if (accepted) {
@@ -613,9 +621,11 @@ export class QuestMediaWriteService implements OnModuleInit {
         }
       }
       if (Date.now() >= deadline) {
-        throw new ConflictException(
-          'This quest media write is still in progress. Please retry shortly.',
-        );
+        throw new ConflictException({
+          code: 'IN_FLIGHT',
+          message:
+            'This quest media write is still in progress. Please retry shortly.',
+        });
       }
       await delay(CONCURRENT_REPLAY_POLL_MS);
     }

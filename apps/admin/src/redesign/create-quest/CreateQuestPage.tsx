@@ -92,11 +92,9 @@ export default function CreateQuestPage() {
       router.push(`/quest/${encodeURIComponent(questId)}/edit`);
     },
     onError: (error) => {
-      setLaunchError(
-        error instanceof Error
-          ? error.message
-          : getApiErrorMessage(error, "Could not launch"),
-      );
+      // `launchCreateQuest` throws Errors carrying the server's words, which
+      // getApiErrorMessage reads as they are; anything else gets the fallback.
+      setLaunchError(getApiErrorMessage(error, "Could not launch"));
     },
   });
 

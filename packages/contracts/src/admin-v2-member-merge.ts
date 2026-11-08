@@ -102,7 +102,8 @@
  *    their data). If that read cannot be logged, the replay fails with a
  *    5xx and the page keeps the id (#4336, the #5601 privacy review).
  * 5. The same `mergeId` for another pair, or the same pair with the sides
- *    swapped, is 409 `ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE`.
+ *    swapped, is 409 `ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE` with
+ *    `ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE`.
  * 6. Nothing in the route or the write answers 404, 409 or the head-office
  *    only 403 (`ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE`) before the
  *    `mergeId` lookup: the page reads those three as "the lookup found no
@@ -136,9 +137,10 @@
  * What a refused request answers with. The API's global filter sends
  * `{ statusCode, message, timestamp, path }`. `message` is one string; a
  * list of validation messages is joined with ", ". `path` is the request
- * path with each query value redacted. Two 403s carry a `code`, both
- * allowlisted on the API: `ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE`
- * and `ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE`; for every other the
+ * path with each query value redacted. Two 403s and one 409 carry a `code`,
+ * all allowlisted on the API: `ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE`,
+ * `ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE` and
+ * `ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE`; for every other the
  * page shows `message`, and the filter would strip an unknown code. Which
  * rule blocked a merge that can still be drawn is `blocked` on the preview,
  * not on this envelope.
@@ -148,10 +150,11 @@ export interface AdminV2MemberMergeErrorBody {
   message: string;
   timestamp: string;
   path: string;
-  /** Only on the two coded 403s below. */
+  /** Only on the two coded 403s and the key-reuse 409 below. */
   code?:
     | typeof ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE
-    | typeof ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE;
+    | typeof ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE
+    | typeof ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE;
 }
 
 /**
@@ -203,6 +206,12 @@ export const ADMIN_V2_MEMBER_MERGE_CONFIRM_MESSAGE =
   "Tick that you checked both accounts belong to this member.";
 export const ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE =
   "This mergeId is already bound to a different merge.";
+/**
+ * The key-reuse 409's code (rule 5): the shared request-key code, so the admin
+ * error kit reads the admin's own earlier try, not someone else's change
+ * (#5710 round 2).
+ */
+export const ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE = "REQUEST_KEY_REUSED";
 export const ADMIN_V2_MEMBER_MERGE_PICTURE_TYPE_MESSAGE =
   "Pictures must be JPG or PNG.";
 /** `market_not_supported` (founder, 1 Nov 2026, answer 1 A on #4336). */

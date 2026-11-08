@@ -389,9 +389,15 @@ const NOT_STACKED: Record<string, string> = {
     "A three-column table inside the side panel, which S10 turns full-screen; not a queue.",
 };
 
-describe("S12 Money queues opt into stacked cards", () => {
+/**
+ * Each non-test `.tsx` file of these redesign folders that draws a kit
+ * DataTable: how many tables it draws, and how many pass `stacked`.
+ */
+function stackedTableCounts(
+  folders: readonly string[],
+): { file: string; tables: number; stacked: number }[] {
   const found: { file: string; tables: number; stacked: number }[] = [];
-  for (const folder of S12_MONEY_FOLDERS) {
+  for (const folder of folders) {
     for (const file of filesUnder(join(REDESIGN_ROOT, folder))) {
       if (!file.endsWith(".tsx") || isTest(file)) continue;
       const source = readFileSync(file, "utf8");
@@ -404,6 +410,11 @@ describe("S12 Money queues opt into stacked cards", () => {
       });
     }
   }
+  return found;
+}
+
+describe("S12 Money queues opt into stacked cards", () => {
+  const found = stackedTableCounts(S12_MONEY_FOLDERS);
 
   it("finds every table of the sixteen pages (the scan itself works)", () => {
     expect(found.map((f) => f.file).sort()).toEqual(
@@ -501,14 +512,136 @@ function tableFilesIn(folder: string): string[] {
   );
 }
 
-describe("the S12 page list names every redesign folder with a table", () => {
-  const LIST = resolve(
-    SRC,
-    "../../../docs/design/admin-redesign/v2/s12-stacked-pages.md",
-  );
+/** The S12 page list (`docs/design/admin-redesign/v2/s12-stacked-pages.md`). */
+const S12_PAGE_LIST = resolve(
+  SRC,
+  "../../../docs/design/admin-redesign/v2/s12-stacked-pages.md",
+);
 
+/** The page list's `## ` sections: each heading and the text under it. */
+function pageListSections(doc: string): { heading: string; body: string }[] {
+  return doc
+    .split(/^## /m)
+    .slice(1)
+    .map((part) => {
+      const end = part.indexOf("\n");
+      return { heading: part.slice(0, end).trim(), body: part.slice(end + 1) };
+    });
+}
+
+/**
+ * #5707 S12, Store, Home and Settings (#5780, follow-up #5767): every kit
+ * DataTable in these pages opts into the stacked cards below 768 px. The page
+ * list files them under their own section, never as unowned or as a dense
+ * report that keeps sideways scroll (review round 1, M1), and each width
+ * harness entry whose mock draws rows names its list, so
+ * `npm run test:e2e:width` checks the cards at 390 and the table from 768.
+ */
+const S12_STORE_HOME_SETTINGS_FOLDERS = [
+  "dashboard",
+  "executive-overview",
+  "product-access",
+  "store-overview",
+  "store-banners",
+  "store-shops",
+  "store-products",
+  "store-inventory",
+  "store-orders",
+  "alert-routing",
+] as const;
+
+/** Harness entries of these pages that name no stacked list, and why. */
+const S12_STORE_HOME_SETTINGS_UNCHECKED: Record<string, string> = {
+  "/product-access":
+    "The mock draws no allowlist rows on load, so there is no card to check; the cards are pinned by render tests.",
+};
+
+describe("S12 Store, Home and Settings opt into stacked cards (#5780)", () => {
+  const folders: readonly string[] = S12_STORE_HOME_SETTINGS_FOLDERS;
+  const found = stackedTableCounts(folders);
+
+  it("finds every table of the ten pages (the scan itself works)", () => {
+    expect(found.map((f) => f.file).sort()).toEqual(
+      [
+        "alert-routing/AlertRoutingPage.tsx",
+        "dashboard/ShareTable.tsx",
+        "executive-overview/ExecutiveSections.tsx",
+        "product-access/ProductAccessList.tsx",
+        "store-banners/StoreBannersPage.tsx",
+        "store-inventory/InventoryPage.tsx",
+        "store-orders/StoreOrdersPage.tsx",
+        "store-overview/StoreOverviewPage.tsx",
+        "store-products/StoreProductsPage.tsx",
+        "store-shops/StoreShopsPage.tsx",
+      ].sort(),
+    );
+  });
+
+  it("passes stacked to every table", () => {
+    expect(
+      found
+        .filter((f) => f.stacked !== f.tables)
+        .map((f) => `${f.file}: ${f.stacked} stacked for ${f.tables} tables`),
+    ).toEqual([]);
+  });
+
+  it("files each page under its own section of the page list, never as unowned or as a dense report", () => {
+    const sections = pageListSections(readFileSync(S12_PAGE_LIST, "utf8"));
+    const own = sections.filter((s) =>
+      s.heading.startsWith("Store, Home and Settings"),
+    );
+    expect(own.map((s) => s.heading)).toEqual([
+      "Store, Home and Settings (#5780)",
+    ]);
+    expect(
+      folders.filter((folder) => !own[0].body.includes(`\`${folder}\``)),
+    ).toEqual([]);
+    const elsewhere = sections
+      .filter((s) => s !== own[0])
+      .flatMap((s) =>
+        folders
+          .filter((folder) => s.body.includes(`\`${folder}\``))
+          .map((folder) => `${s.heading}: ${folder}`),
+      );
+    expect(elsewhere).toEqual([]);
+  });
+
+  it("names the stacked list on every harness entry of these pages whose mock draws rows", () => {
+    const routes = WIDTH_HARNESS_ROUTES.filter((r) =>
+      r.pieces.some((piece) => folders.includes(piece)),
+    );
+    expect(routes.map((r) => r.url).sort()).toEqual(
+      [
+        "/dashboard",
+        "/executive",
+        "/product-access",
+        "/catalog",
+        "/catalog/banners",
+        "/catalog/shops",
+        "/catalog/products",
+        "/catalog/inventory",
+        "/catalog/orders",
+        "/notifications?tab=ops",
+      ].sort(),
+    );
+    expect(
+      routes
+        .filter(
+          (r) => !r.stacked && !(r.url in S12_STORE_HOME_SETTINGS_UNCHECKED),
+        )
+        .map((r) => r.url),
+    ).toEqual([]);
+    expect(
+      routes
+        .filter((r) => r.stacked && r.url in S12_STORE_HOME_SETTINGS_UNCHECKED)
+        .map((r) => r.url),
+    ).toEqual([]);
+  });
+});
+
+describe("the S12 page list names every redesign folder with a table", () => {
   it("each folder that draws a kit DataTable is in the page list, owned or listed as unowned", () => {
-    const doc = readFileSync(LIST, "utf8");
+    const doc = readFileSync(S12_PAGE_LIST, "utf8");
     const folders = readdirSync(REDESIGN_ROOT, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)

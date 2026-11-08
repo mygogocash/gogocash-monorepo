@@ -16,8 +16,31 @@ export const FEATURE_ERROR_CODES = [
   // Withdraw replay refused as settled (apps/app/src/withdraw/staleWithdrawCommand.ts).
   'IDEMPOTENCY_KEY_ALREADY_SETTLED',
   // Spend import and bank link (apps/app/src/screens/CustomerSpendImportScreen.tsx).
+  // IN_FLIGHT also answers a durable media write (brand, offer, policy, quest)
+  // whose same request is still running, and an admin invite to an email that
+  // another send is still writing (admin-invite.service.ts): the admin error
+  // kit reads "still running", keeps its request key and checks first
+  // (apps/admin/src/redesign/ui/errorCases.ts, #5710).
   'BANK_LINK_UNAVAILABLE',
   'IN_FLIGHT',
+  // A request key sent again with another payload: a durable media write
+  // (policy-media-write.service.ts, quest-media-write.service.ts) or a member
+  // merge's mergeId (member-merge-write.ts). The admin error kit reads it as
+  // the admin's own earlier try, not someone else's change (#5710).
+  'REQUEST_KEY_REUSED',
+  // A durable media write's replay whose write committed but whose record
+  // could not be read back (policy-media-write.service.ts): the admin error
+  // kit keeps the request key, so a retry never saves it twice (#5710).
+  'REQUEST_ALREADY_SAVED',
+  // Money operations' replay (admin-money-operations.service.ts):
+  // OPERATION_IN_PROGRESS when this request id, or another admin's run on the
+  // same record, is still running, and OPERATION_FAILED_EARLIER when this id's
+  // run stopped or failed. The admin error kit keeps the request key while it
+  // runs, so the operation never runs twice, and reads a failed earlier run as
+  // the admin's own try, not someone else's change (#5710). The refresh and
+  // Held pages still match the words (refreshModel.ts).
+  'OPERATION_IN_PROGRESS',
+  'OPERATION_FAILED_EARLIER',
   // Policy category retire and delete content (apps/admin/src/components/policy/PolicyTable.tsx).
   'POLICY_CATEGORY_REVISION_CONFLICT',
   // Quest referral task rules (apps/admin/src/components/quest/QuestTable.tsx).
@@ -28,6 +51,12 @@ export const FEATURE_ERROR_CODES = [
   'QUEST_CONFIG_REVISION_CONFLICT',
   // Reward grant actor check (apps/admin/src/redesign/rewards/RewardsPage.tsx).
   'ADMIN_ACTOR_PRECONDITION_FAILED',
+  // An admin account save (PATCH /admin/:id) made from an older read: the
+  // role or the countries the page sent as expected are no longer stored, so
+  // nothing was saved (#5705, src/admin/admin-expected-role.ts). A client
+  // reads the admin again and shows the message as written.
+  'ADMIN_ROLE_CHANGED',
+  'ADMIN_SCOPE_CHANGED',
   // Stale stock save on page 69 (adminV2SettingsInboxStoreApi.ts, #4369).
   'CATALOG_PRODUCT_CHANGED',
   // Withdrawal whose own MyCashback void stamp is set (#810), refused on the

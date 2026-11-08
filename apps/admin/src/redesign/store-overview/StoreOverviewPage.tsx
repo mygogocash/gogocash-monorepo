@@ -15,6 +15,7 @@ import IdCopy from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
+import { productTieBreak } from "../store-products/productModel";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames, { type SummaryTotal } from "../ui/SummaryFrames";
 import {
@@ -317,13 +318,25 @@ export default function StoreOverviewPage() {
             text="Paid and packing orders will show here when members buy."
           />
         ) : (
-          <DataTable
-            title="Orders to do"
-            columns={orderColumns}
-            rows={todo}
-            rowKey={(row) => row._id}
-            density="list"
-          />
+          <>
+            {/* The cards below 768px sit one level under this heading, so a
+                second list's cards do not sit beside the first list's. */}
+            <h2 className="sr-only">Orders to do</h2>
+            <DataTable
+              title="Orders to do"
+              columns={orderColumns}
+              rows={todo}
+              rowKey={(row) => row._id}
+              density="list"
+              stacked={{
+                title: (row) => `Order ${row.order_number}`,
+                status: "status",
+                facts: ["member", "amount"],
+                // The column is only there for an admin who may move orders.
+                action: mayWriteOrders ? "action" : undefined,
+              }}
+            />
+          </>
         )}
 
         {soldOut.length === 0 ? (
@@ -333,13 +346,24 @@ export default function StoreOverviewPage() {
             text="Products that hit zero available stock will show here."
           />
         ) : (
-          <DataTable
-            title="Sold out"
-            columns={soldOutColumns}
-            rows={soldOut}
-            rowKey={(row) => row._id}
-            density="list"
-          />
+          <>
+            <h2 className="sr-only">Sold out</h2>
+            <DataTable
+              title="Sold out"
+              columns={soldOutColumns}
+              rows={soldOut}
+              rowKey={(row) => row._id}
+              density="list"
+              stacked={{
+                title: (row) => `Sold out ${row.title}`,
+                tieBreak: productTieBreak,
+                // The Product cell is the title alone.
+                titleColumn: "product",
+                facts: ["sku", "stock"],
+                action: "open",
+              }}
+            />
+          </>
         )}
 
         {statusMutation.isError ? (

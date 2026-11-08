@@ -83,7 +83,8 @@ export class AdminEmailsController {
   @Roles('viewer')
   @RequirePermission('notification:view')
   @ApiOperation({
-    summary: 'Read-only catalog of member transactional email events.',
+    summary:
+      'Read-only catalog of every email the API sends: the member notification events (whether code sends each, with English, Thai and Vietnamese sample words), the system emails (codes, invites, the admin emails) and the count of ops alert emails.',
   })
   catalog(): AdminEmailCatalogResponse {
     return this.emails.catalog();

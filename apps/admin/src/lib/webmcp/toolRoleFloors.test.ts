@@ -145,13 +145,13 @@ const BACKING_ROUTES: Record<
     get: "@Get('withdraw-all')",
   },
   list_missing_orders: {
-    request: '"/admin/missing-orders"',
+    request: "`/admin/missing-orders?",
     file: "admin/missing-orders/missing-orders.controller.ts",
     controller: "@Controller('admin/missing-orders')",
     get: "@Get()",
   },
   list_banners: {
-    request: '"/admin/banner-home"',
+    request: "`/admin/banner-home${",
     file: "admin/admin.controller.ts",
     controller: "@Controller('admin')",
     get: "@Get('banner-home')",
@@ -179,6 +179,13 @@ const BACKING_ROUTES: Record<
     file: "admin/activity/admin-activity.controller.ts",
     controller: "@Controller('admin/activity')",
     get: "@Get()",
+  },
+  // #5708 S18 slice 1.
+  get_dashboard_numbers: {
+    request: "`/admin/dashboard/numbers?",
+    file: "admin/dashboard/dashboard.controller.ts",
+    controller: "@Controller('admin/dashboard')",
+    get: "@Get('numbers')",
   },
 };
 
@@ -307,6 +314,18 @@ describe("WebMCP tool floors match the API", () => {
 });
 
 /**
+ * #5706 L1: the calls a minute per tool the API's `WebMcpBudgetGuard` allows
+ * one admin's agents across tabs, read from the API so the two cannot drift.
+ */
+function apiWebMcpBudget(): number {
+  const match = read("apps/api/src/auth/webmcp-budget.guard.ts").match(
+    /\nexport const WEBMCP_CALLS_PER_TOOL_PER_MINUTE = (\d+);\n/,
+  );
+  expect(match, "the API's WEBMCP_CALLS_PER_TOOL_PER_MINUTE").toBeTruthy();
+  return Number(match![1]);
+}
+
+/**
  * #5706 S15: the agent's per-tool budget is at most half of its route's API
  * rate limit. The agent and the operator's page share that limit's bucket
  * (one browser, one client address through the proxy), so the page keeps at
@@ -422,6 +441,18 @@ describe("the WebMCP call budget leaves the page at least half of each route's r
     expect(WEBMCP_CALLS_PER_TOOL_PER_MINUTE * 2).toBeLessThanOrEqual(perMinute);
   });
 
+  // #5706 L1 and review r1 L3: across tabs the agent can spend the API's
+  // budget, which is a little over the page's, so that figure must also
+  // leave the page half of the route's limit.
+  it.each(Object.keys(BACKING_ROUTES))(
+    "%s: the API's budget across tabs leaves the page at least half too",
+    (name) => {
+      const perMinute = routeLimitPerMinute(name);
+      if (perMinute === null) return;
+      expect(apiWebMcpBudget() * 2).toBeLessThanOrEqual(perMinute);
+    },
+  );
+
   it("reads the routes that have a rate limit today: 60 a minute each", () => {
     const limited = Object.fromEntries(
       Object.keys(BACKING_ROUTES).flatMap((name) => {
@@ -433,6 +464,37 @@ describe("the WebMCP call budget leaves the page at least half of each route's r
       search_users: 60,
       list_withdrawals: 60,
       list_missing_orders: 60,
+      // #5708 S18 slice 1.
+      get_dashboard_numbers: 60,
     });
+  });
+});
+
+/**
+ * #5706 L1: the in-page budget lives in one page load of one tab, so the API
+ * holds a budget per admin across tabs (`WebMcpBudgetGuard`). Its figure is
+ * this page's plus at most 2 calls of headroom: the page counts a call when
+ * it sends it and the API when it arrives, so with equal figures a call that
+ * arrived late could still sit in the API's minute when the page's next call
+ * lands, and one tab that kept the page's budget got a 429 (#5706 review r1
+ * L3). Every backing route carries the guard; the API's
+ * `webmcp-budget.routes.spec.ts` pins where it runs among the route's guards.
+ */
+describe("the API holds the WebMCP budget across tabs (#5706 L1)", () => {
+  it("allows the page's calls a minute per tool, plus 1 or 2 calls of headroom for calls that arrive late", () => {
+    expect(apiWebMcpBudget()).toBeGreaterThan(WEBMCP_CALLS_PER_TOOL_PER_MINUTE);
+    expect(apiWebMcpBudget()).toBeLessThanOrEqual(
+      WEBMCP_CALLS_PER_TOOL_PER_MINUTE + 2,
+    );
+  });
+
+  it.each(Object.keys(BACKING_ROUTES))("%s's route spends it", (name) => {
+    const route = BACKING_ROUTES[name];
+    const source = read(`apps/api/src/${route.file}`);
+    const guarded = [
+      ...routeLines(source, route.get),
+      ...classDecoratorLines(source),
+    ].some((line) => /\bWebMcpBudgetGuard\b/.test(line));
+    expect(guarded).toBe(true);
   });
 });

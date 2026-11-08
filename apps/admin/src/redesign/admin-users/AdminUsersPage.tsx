@@ -27,9 +27,10 @@ import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
-import FormField, { type FormFieldOption } from "../ui/FormField";
+import { type FormFieldOption } from "../ui/FormField";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import Toast, { type ToastMessage } from "../ui/Toast";
 import {
   listAdminRegions,
   listAdminRoles,
@@ -42,6 +43,9 @@ import {
 import {
   adminRowActions,
   buildAdminUserRows,
+  changedSinceWords,
+  ChangedSinceError,
+  changeRoleBlockedWhy,
   CHECK_THE_LIST,
   countriesSeenLabel,
   hiddenControlsNote,
@@ -49,30 +53,67 @@ import {
   isOwnAdminRow,
   noClearAnswer,
   NothingWrittenError,
+  noUndoWhy,
   ownCountriesAsk,
   refusalStatus,
-  roleChangeAsk,
+  roleChangeWords,
   roleLabelFor,
+  sameAdminScope,
+  sameStoredRole,
+  undoRoleFor,
   type AdminUserListRow,
   type AdminUsersViewer,
   type RoleChangeAsk,
 } from "./adminUsersModel";
+import ChangeRoleDialog, { type RoleCatalogState } from "./ChangeRoleDialog";
 import CountriesPanel, { type CountriesDraft } from "./CountriesPanel";
 import InviteAdminPanel, { type InviteDraft } from "./InviteAdminPanel";
 
 const USERS_KEY = ["admin", "admin-users"] as const;
 const ROLES_KEY = ["admin", "roles"] as const;
 const REGIONS_KEY = ["admin", "regions"] as const;
+/** The role and countries writes share it, so Undo can see either running (#5159 M-A). */
+const ROSTER_WRITE_KEY = ["admin", "admin-users", "roster-write"] as const;
 
 type MoreTarget = { id: string; name: string; email: string };
-type ConfirmKind = "role" | "own-countries" | "reset" | "remove" | null;
+type ConfirmKind = "own-countries" | "reset" | "remove" | null;
+/** The open Change role dialog: the row it opened on and the role picked. */
+type RoleDialogState = { row: AdminUserListRow; pick: string };
 type RoleChange = {
   userId: string;
   userName: string;
+  /** What the read before the write searches for. */
+  userEmail: string;
+  /** The role sent: a UI id from the dialog, the stored role from Undo. */
   role: string;
-  /** "dialog" when a role confirm sent it; its refusal shows there. */
-  from: "select" | "dialog";
+  /**
+   * The stored role and countries the write was worded from: the dialog's
+   * row, or what this page's change left for Undo. The admin is read again
+   * first, and nothing is sent when either differs, because another admin
+   * changed them since (#5705 review M1). PATCH /admin/:id takes no expected
+   * role, so the page is the only place this is checked.
+   */
+  expect: { role: string | null | undefined; scope: unknown };
+  /** The role the admin had, in words: "Was Editor", "is Editor again". */
+  fromLabel: string;
+  /** The role sent, in words, when the server's answer names none. */
+  toLabel: string;
+  ownRow: boolean;
+  /** "dialog" from Save role, whose refusal shows there; "undo" from the toast. */
+  from: "dialog" | "undo";
 };
+/** The server's answer, and the admin as read just before the write. */
+type RoleChangeResult = { saved: DataAdminUsers; before: DataAdminUsers };
+
+/** The row's More button, where focus goes back after a role change (#5705). */
+function moreButtonFor(userId: string): HTMLElement | null {
+  for (const node of document.querySelectorAll<HTMLElement>(
+    "[data-admin-more]",
+  )) {
+    if (node.getAttribute("data-admin-more") === userId) return node;
+  }
+  return null;
+}
 
 function emptyInviteDraft(
   scopeKind: AdminGeoScopeKind,
@@ -85,6 +126,43 @@ function emptyInviteDraft(
     regionIds: [SEA_ADMIN_REGION.slug],
     countryCodes,
   };
+}
+
+/**
+ * The admin as the API stores them now, read just before a write that resends
+ * their role (#5159 review M-1, #5705 review M1). The search matches every
+ * username or email that contains this one, in no set order, so read up to
+ * 100 rows (the admin lists' page cap, #4703). An admin still past them is
+ * reported as such, not as missing (#5159 review LOW-A). Every failure throws
+ * NothingWrittenError, since nothing has been sent yet; `nothing` ends its
+ * words ("nothing was saved", "nothing was undone").
+ */
+async function readAdminNow(
+  target: { id: string; email: string },
+  nothing: string,
+): Promise<DataAdminUsers> {
+  let found: Awaited<ReturnType<typeof listAdminUsers>>;
+  try {
+    found = await listAdminUsers({ search: target.email, limit: 100, page: 1 });
+  } catch (error) {
+    throw new NothingWrittenError(
+      `Could not read this admin's current role, so ${nothing}. ${getApiErrorMessage(error, "The server did not answer.")}`,
+    );
+  }
+  const current = found.data.find((user) => user._id === target.id);
+  if (!current) {
+    throw new NothingWrittenError(
+      found.pagination.total > found.data.length
+        ? `Too many admins match this admin's email to check their role. ${nothing.charAt(0).toUpperCase()}${nothing.slice(1)}.`
+        : "Could not find this admin. Refresh the list and try again.",
+    );
+  }
+  return current;
+}
+
+/** The role a server answer names, or "" when it names none. */
+function storedRoleOf(user: DataAdminUsers | null | undefined): string {
+  return typeof user?.role === "string" ? user.role : "";
 }
 
 /** The name the page's words use for an admin. */
@@ -109,9 +187,15 @@ function countriesDraftFromUser(user: DataAdminUsers): CountriesDraft {
  * (confirm first), 1E reset password, 1F remove. Controls follow the API
  * (#5159 slice B): Invite at API role approver or above outside a country
  * team, offering only the roles this admin may give (Accountant for a Super
- * Admin); row controls only for a Super Admin, on rows inside their markets;
- * a Super Admin demotion, a change on your own row and an Accountant grant
- * ask first.
+ * Admin); row controls only for a Super Admin, on rows inside their markets.
+ *
+ * A role shows as words in its row. Change role in the row's More menu opens
+ * a dialog that names the admin, the role they have and what the picked role
+ * changes, and nothing is sent until Save role, so a stray arrow key on a
+ * focused control can no longer change someone's access (#5705, UX review
+ * item 3). After the list is read again, a toast says "<admin> is now
+ * <role>" with Undo, which sends the old role back through the same PATCH
+ * and the same rules.
  */
 export default function AdminUsersPage() {
   const queryClient = useQueryClient();
@@ -180,10 +264,14 @@ export default function AdminUsersPage() {
 
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [confirmUser, setConfirmUser] = useState<DataAdminUsers | null>(null);
-  const [pendingRoleId, setPendingRoleId] = useState<string | null>(null);
   const [roleAsk, setRoleAsk] = useState<RoleChangeAsk | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+
+  const [roleDialog, setRoleDialog] = useState<RoleDialogState | null>(null);
+  const [roleDialogError, setRoleDialogError] = useState<string | null>(null);
+  /** An Undo's refusal or unclear answer: the toast it came from has gone. */
   const [roleError, setRoleError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
 
   useEffect(() => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
@@ -289,6 +377,7 @@ export default function AdminUsersPage() {
   });
 
   const countriesMutation = useMutation({
+    mutationKey: ROSTER_WRITE_KEY,
     mutationFn: async ({
       user: target,
       draft,
@@ -302,31 +391,11 @@ export default function AdminUsersPage() {
       // PATCH /admin/:id refuses a body with no role (400), so the role goes
       // back unchanged. Read it from the API now, not from when the panel
       // opened: a role changed since, on this page or by another admin, must
-      // not be written back (#5159 review M-1). The search matches every
-      // username or email that contains this one, in no set order, so read up
-      // to 100 rows (the admin lists' page cap, #4703). An admin still past
-      // them is reported as such, not as missing (#5159 review LOW-A).
-      let found: Awaited<ReturnType<typeof listAdminUsers>>;
-      try {
-        found = await listAdminUsers({
-          search: target.email,
-          limit: 100,
-          page: 1,
-        });
-      } catch (error) {
-        // Nothing has been sent yet, whatever the read's answer was.
-        throw new NothingWrittenError(
-          `Could not read this admin's current role, so nothing was saved. ${getApiErrorMessage(error, "The server did not answer.")}`,
-        );
-      }
-      const current = found.data.find((user) => user._id === target._id);
-      if (!current) {
-        throw new NothingWrittenError(
-          found.pagination.total > found.data.length
-            ? "Too many admins match this admin's email to check their role. Nothing was saved."
-            : "Could not find this admin. Refresh the list and try again.",
-        );
-      }
+      // not be written back (#5159 review M-1).
+      const current = await readAdminNow(
+        { id: target._id, email: target.email },
+        "nothing was saved",
+      );
       return updateAdminUser(target._id, {
         // A missing role ranks as viewer at the API. A blank one ranks below
         // it, so it goes back as it is and the API refuses it (400).
@@ -346,6 +415,7 @@ export default function AdminUsersPage() {
     },
     onError: async (error, { user }) => {
       if (error instanceof NothingWrittenError) {
+        // guard-ok: raw-error-message NothingWrittenError carries this page's own copy
         setCountriesError(error.message);
         return;
       }
@@ -368,43 +438,158 @@ export default function AdminUsersPage() {
   });
 
   const roleMutation = useMutation({
-    mutationFn: async ({ userId, role }: RoleChange) =>
-      updateAdminUser(userId, { role }),
+    mutationKey: ROSTER_WRITE_KEY,
+    // Save role and Undo both read the admin first, and send only when their
+    // stored role and countries are still the ones the words were drawn from:
+    // a cached list can be stale when the dialog opens, and another Super
+    // Admin can change the role while the toast waits (#5705 review M1). The
+    // countries save already reads first for the same reason (#5159 M-1).
+    mutationFn: async (change: RoleChange): Promise<RoleChangeResult> => {
+      const undo = change.from === "undo";
+      const before = await readAdminNow(
+        { id: change.userId, email: change.userEmail },
+        undo ? "nothing was undone" : "nothing was saved",
+      );
+      const roleSame = sameStoredRole(before.role, change.expect.role);
+      if (!roleSame || !sameAdminScope(before.scope, change.expect.scope)) {
+        throw new ChangedSinceError(
+          changedSinceWords({
+            name: change.userName,
+            undo,
+            roleChanged: !roleSame,
+            nowRoleLabel: roleLabelFor(before.role ?? "viewer", roles),
+            nowCountriesLabel: countriesSeenLabel(before.scope, regions),
+          }),
+        );
+      }
+      const saved = await updateAdminUser(change.userId, {
+        role: change.role,
+      });
+      return { saved, before };
+    },
     onMutate: () => {
       setRoleError(null);
+      setRoleDialogError(null);
     },
-    onSuccess: async () => {
-      setConfirmKind(null);
-      setConfirmUser(null);
-      setPendingRoleId(null);
-      setRoleAsk(null);
-      setConfirmError(null);
+    onSuccess: async (result, change) => {
+      // The toast says it worked only once the list shows it (checklist
+      // item 2), and names the role the server sent back (item 9).
       await invalidateUsers();
+      const nowLabel =
+        storedRoleOf(result.saved).trim() !== ""
+          ? roleLabelFor(fromApiRole(storedRoleOf(result.saved)), roles)
+          : change.toLabel;
+      if (change.from === "undo") {
+        setToast({
+          title: "Undone",
+          text: `${change.userName} is ${nowLabel} again.`,
+        });
+        return;
+      }
+      setRoleDialog(null);
+      setToast(toastAfterRoleChange(change, nowLabel, result));
     },
     onError: async (error, change) => {
+      if (error instanceof NothingWrittenError) {
+        // Nothing was sent. The dialog shows its own; Undo's toast has gone.
+        // guard-ok: raw-error-message NothingWrittenError carries this page's own copy
+        if (change.from === "dialog") setRoleDialogError(error.message);
+        // guard-ok: raw-error-message NothingWrittenError carries this page's own copy
+        else setRoleError(error.message);
+        // Changed since: read the list again, so the row and the open dialog
+        // show the role and countries the admin has now.
+        if (error instanceof ChangedSinceError) await invalidateUsers();
+        return;
+      }
       const refused = refusalStatus(error) !== null;
-      const message = refused
-        ? getApiErrorMessage(error, "Could not change the role.")
-        : noClearAnswer(
-            `The role for ${change.userName} may have been changed`,
-            CHECK_THE_LIST,
-          );
-      // A role confirm stays open and shows its refusal itself. A change from
-      // the row select has no dialog, so the page shows it.
+      // The dialog stays open and shows its own refusal. Undo's toast has
+      // gone, so the page shows that one.
       if (change.from === "dialog") {
-        setConfirmError(message);
+        setRoleDialogError(
+          refused
+            ? getApiErrorMessage(error, "Could not change the role.")
+            : noClearAnswer(
+                `The role for ${change.userName} may have been changed`,
+                CHECK_THE_LIST,
+              ),
+        );
       } else {
         setRoleError(
           refused
-            ? `The role for ${change.userName} was not changed. ${message}`
-            : message,
+            ? `The role for ${change.userName} was not changed back. ${getApiErrorMessage(error, "Could not change the role back.")}`
+            : noClearAnswer(
+                `The role for ${change.userName} may have been changed back`,
+                CHECK_THE_LIST,
+              ),
         );
       }
-      // No clear answer: the role may be saved. Every role select stays off
+      // No clear answer: the role may be saved. Every role control stays off
       // until the list has been read again.
       if (!refused) await invalidateUsers();
     },
   });
+
+  /**
+   * "<admin> is now <role>", with Undo when the server can take the old role
+   * back; otherwise the line says why there is none. The old role is the one
+   * read just before the write, so it is never older than the list.
+   */
+  const toastAfterRoleChange = (
+    change: RoleChange,
+    nowLabel: string,
+    { saved, before }: RoleChangeResult,
+  ): ToastMessage => {
+    const title = `${change.userName} is now ${nowLabel}`;
+    const undoRole = undoRoleFor(before.role, change.ownRow, roles);
+    if (undoRole === null) {
+      return {
+        title,
+        text: noUndoWhy(before.role, change.ownRow, change.fromLabel),
+      };
+    }
+    // Undo puts the old role back only while the admin is as this change
+    // left them: the role the server answered (the one sent when it names
+    // none), with the countries a role-only PATCH keeps.
+    const undo: RoleChange = {
+      userId: change.userId,
+      userName: change.userName,
+      userEmail: change.userEmail,
+      role: undoRole,
+      expect: {
+        role: storedRoleOf(saved).trim() !== "" ? saved.role : change.role,
+        scope: before.scope,
+      },
+      fromLabel: nowLabel,
+      toLabel: change.fromLabel,
+      ownRow: change.ownRow,
+      from: "undo",
+    };
+    return {
+      title,
+      text: `Was ${change.fromLabel}. Applies from their next request.`,
+      action: {
+        label: "Undo",
+        onAction: () => undoRoleChange(undo),
+      },
+    };
+  };
+
+  // Undo sends the old role through the same PATCH and the same rules, after
+  // the same read: the server's refusals, unclear answers and a role changed
+  // since show as a Save role's would.
+  const undoRoleChange = (undo: RoleChange) => {
+    // The toast with Undo in it is closing: focus goes back to the row.
+    moreButtonFor(undo.userId)?.focus();
+    // One roster write at a time (#5159 M-A). Read from the cache now: this
+    // runs from a toast set several renders ago.
+    if (queryClient.isMutating({ mutationKey: ROSTER_WRITE_KEY }) > 0) {
+      setRoleError(
+        `The role for ${undo.userName} was not changed back: another change was still being saved. Use Change role in their More menu.`,
+      );
+      return;
+    }
+    roleMutation.mutate(undo);
+  };
 
   // A role change and a countries save never run together on this page. A
   // save that overlaps a role write sends the role it read before that write
@@ -487,33 +672,83 @@ export default function AdminUsersPage() {
     setInviteOpen(true);
   };
 
-  const askRoleChange = (row: AdminUserListRow, nextRole: string) => {
-    const shownRoleId = fromApiRole(row.roleId);
-    if (!adminRowActions(viewer, row.raw).changeRole) return;
-    if (nextRole === shownRoleId) return;
-    const ask = roleChangeAsk({
-      name: row.name,
-      fromRoleId: shownRoleId,
-      toRoleId: nextRole,
-      toLabel: roleLabelFor(nextRole, roles),
-      ownRow: isOwnAdminRow(viewer, row.raw),
-      everywhere: parseAdminGeoScope(row.raw.scope).kind === "hq",
-      countriesLabel: row.countriesLabel,
-    });
-    if (ask) {
-      setConfirmUser(row.raw);
-      setPendingRoleId(nextRole);
-      setRoleAsk(ask);
-      setConfirmError(null);
-      setConfirmKind("role");
-      return;
-    }
+  const openRoleDialog = (row: AdminUserListRow) => {
+    setMoreFor(null);
+    setRoleDialogError(null);
+    setRoleDialog({ row, pick: fromApiRole(row.roleId) });
+  };
+
+  // The dialog's row as the list reads it now, so a role another admin
+  // changed, or a re-read after an unclear answer, shows in it (checklist
+  // item 3). The row it opened on stands in if the row has left the list.
+  const dialogRow = roleDialog
+    ? (rows.find((row) => row.id === roleDialog.row.id) ?? roleDialog.row)
+    : null;
+  const dialogFromRoleId = dialogRow ? fromApiRole(dialogRow.roleId) : "";
+  const dialogOwnRow = dialogRow ? isOwnAdminRow(viewer, dialogRow.raw) : false;
+  const dialogWords =
+    roleDialog && dialogRow && roleDialog.pick !== dialogFromRoleId
+      ? roleChangeWords({
+          fromRoleId: dialogFromRoleId,
+          fromLabel: dialogRow.roleLabel,
+          toRoleId: roleDialog.pick,
+          toLabel: roleLabelFor(roleDialog.pick, roles),
+          ownRow: dialogOwnRow,
+          everywhere: parseAdminGeoScope(dialogRow.raw.scope).kind === "hq",
+          countriesLabel: dialogRow.countriesLabel,
+        })
+      : null;
+  // A re-read while the dialog is open can move the row out of a country
+  // Super Admin's markets: Save role goes off and the dialog says why
+  // (#5705 review L1).
+  const dialogBlocked = dialogRow
+    ? changeRoleBlockedWhy(viewer, dialogRow.raw, dialogRow.name)
+    : null;
+  const canSaveRole =
+    dialogWords !== null &&
+    !roleOrCountriesBusy &&
+    dialogRow !== null &&
+    dialogBlocked === null;
+
+  // The role catalog feeds the dialog's list: until it has loaded, or after
+  // it fails, there is nothing to pick, and the dialog says which (#5705
+  // review L3). A refusal shows the server's words with no Try again
+  // (checklist item 11).
+  const roleCatalog: RoleCatalogState = rolesQuery.data
+    ? { state: "ready" }
+    : rolesQuery.isError
+      ? {
+          state: "error",
+          reason: getApiErrorMessage(
+            rolesQuery.error,
+            "The server did not answer.",
+          ),
+          onRetry:
+            refusalStatus(rolesQuery.error) === null
+              ? () => void rolesQuery.refetch()
+              : undefined,
+        }
+      : { state: "loading" };
+
+  const saveRole = () => {
+    if (!roleDialog || !dialogRow || !canSaveRole) return;
     roleMutation.mutate({
-      userId: row.id,
-      userName: row.name,
-      role: nextRole,
-      from: "select",
+      userId: dialogRow.id,
+      userName: dialogRow.name,
+      userEmail: dialogRow.raw.email,
+      role: roleDialog.pick,
+      expect: { role: dialogRow.raw.role, scope: dialogRow.raw.scope },
+      fromLabel: dialogRow.roleLabel,
+      toLabel: roleLabelFor(roleDialog.pick, roles),
+      ownRow: dialogOwnRow,
+      from: "dialog",
     });
+  };
+
+  const closeRoleDialog = () => {
+    if (roleOrCountriesBusy) return;
+    setRoleDialog(null);
+    setRoleDialogError(null);
   };
 
   // A head-office Super Admin may narrow their own countries, but cannot
@@ -572,8 +807,8 @@ export default function AdminUsersPage() {
   };
 
   // The API stores roles in both vocabularies (approver, support) and the
-  // catalog lists the UI ids, so the select shows the UI tier. An id the
-  // catalog does not list, such as a deleted custom role, gets its own
+  // catalog lists the UI ids, so the dialog's list opens on the UI tier. An
+  // id the catalog does not list, such as a deleted custom role, gets its own
   // disabled option: a select with no matching option shows its first one,
   // Super Admin.
   const roleOptionsFor = (row: AdminUserListRow): FormFieldOption[] => {
@@ -609,23 +844,12 @@ export default function AdminUsersPage() {
       ),
     },
     {
+      // Words only: a select here changed someone's access on one stray
+      // arrow key. Change role is in More (#5705).
       key: "role",
       header: "Role",
       width: "minmax(140px, 0.9fr)",
-      cell: (row) =>
-        adminRowActions(viewer, row.raw).changeRole ? (
-          <FormField
-            as="select"
-            hideLabel
-            label={`Role for ${row.name}`}
-            value={fromApiRole(row.roleId)}
-            options={roleOptionsFor(row)}
-            disabled={roleOrCountriesBusy}
-            onChange={(event) => askRoleChange(row, event.target.value)}
-          />
-        ) : (
-          <TextCell>{row.roleLabel}</TextCell>
-        ),
+      cell: (row) => <TextCell>{row.roleLabel}</TextCell>,
     },
     {
       key: "countries",
@@ -654,6 +878,7 @@ export default function AdminUsersPage() {
       cell: (row) => {
         const actions = adminRowActions(viewer, row.raw);
         if (
+          !actions.changeRole &&
           !actions.changeCountries &&
           !actions.resetPassword &&
           !actions.remove
@@ -670,6 +895,7 @@ export default function AdminUsersPage() {
               strokeWidth={2.5}
               aria-expanded={moreFor?.id === row.id}
               aria-haspopup="menu"
+              data-admin-more={row.id}
               onClick={() =>
                 setMoreFor((current) =>
                   current?.id === row.id
@@ -685,6 +911,18 @@ export default function AdminUsersPage() {
                 aria-label={`Actions for ${row.name}`}
                 className="border-ggc-line bg-ggc-surface-raised rounded-ggc-md shadow-ggc-panel absolute top-9 right-0 z-20 flex min-w-[200px] flex-col border py-1"
               >
+                {actions.changeRole ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    // Off while a role or countries write runs (#5159 M-A).
+                    disabled={roleOrCountriesBusy}
+                    className="text-ggc-body text-ggc-ink hover:bg-ggc-subtle disabled:text-ggc-ink-disabled px-3 py-2 text-left disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                    onClick={() => openRoleDialog(row)}
+                  >
+                    Change role
+                  </button>
+                ) : null}
                 {actions.changeCountries ? (
                   <button
                     type="button"
@@ -724,13 +962,10 @@ export default function AdminUsersPage() {
     },
   ];
 
-  const confirmBusy =
-    roleMutation.isPending ||
-    resetMutation.isPending ||
-    removeMutation.isPending;
+  const confirmBusy = resetMutation.isPending || removeMutation.isPending;
 
   const confirmTitle =
-    confirmKind === "role" || confirmKind === "own-countries"
+    confirmKind === "own-countries"
       ? (roleAsk?.title ?? "")
       : confirmKind === "reset"
         ? `Reset password for ${adminNameOf(confirmUser)}?`
@@ -739,7 +974,7 @@ export default function AdminUsersPage() {
           : "";
 
   const confirmConsequence =
-    confirmKind === "role" || confirmKind === "own-countries"
+    confirmKind === "own-countries"
       ? (roleAsk?.consequence ?? "")
       : confirmKind === "reset"
         ? `We send a reset email to ${confirmUser?.email ?? "their address"}. The link lets them set a new password.`
@@ -748,8 +983,8 @@ export default function AdminUsersPage() {
           : "";
 
   const confirmLabel =
-    confirmKind === "role" || confirmKind === "own-countries"
-      ? (roleAsk?.confirmLabel ?? "Change role")
+    confirmKind === "own-countries"
+      ? (roleAsk?.confirmLabel ?? "Change my countries")
       : confirmKind === "reset"
         ? "Send reset email"
         : confirmKind === "remove"
@@ -940,7 +1175,6 @@ export default function AdminUsersPage() {
           if (confirmBusy) return;
           setConfirmKind(null);
           setConfirmUser(null);
-          setPendingRoleId(null);
           setRoleAsk(null);
           setConfirmError(null);
         }}
@@ -958,15 +1192,6 @@ export default function AdminUsersPage() {
             });
             return;
           }
-          if (confirmKind === "role" && pendingRoleId) {
-            roleMutation.mutate({
-              userId: confirmUser._id,
-              userName: adminNameOf(confirmUser),
-              role: pendingRoleId,
-              from: "dialog",
-            });
-            return;
-          }
           if (confirmKind === "reset" && confirmUser.email) {
             resetMutation.mutate(confirmUser.email);
             return;
@@ -976,6 +1201,41 @@ export default function AdminUsersPage() {
           }
         }}
       />
+
+      {roleDialog && dialogRow ? (
+        <ChangeRoleDialog
+          key={dialogRow.id}
+          title={
+            dialogOwnRow
+              ? "Change your own role"
+              : `Change role for ${dialogRow.name}`
+          }
+          name={dialogRow.name}
+          email={dialogRow.email}
+          countriesLabel={dialogRow.countriesLabel}
+          nowLabel={dialogRow.roleLabel}
+          options={roleOptionsFor(dialogRow)}
+          pick={roleDialog.pick}
+          pickDescription={
+            roles.find((role) => role.id === roleDialog.pick)?.description ||
+            undefined
+          }
+          words={dialogWords}
+          blocked={dialogBlocked}
+          catalog={roleCatalog}
+          busy={roleOrCountriesBusy}
+          canSave={canSaveRole}
+          error={roleDialogError}
+          onPick={(pick) =>
+            setRoleDialog((current) => (current ? { ...current, pick } : null))
+          }
+          onSave={saveRole}
+          onCancel={closeRoleDialog}
+          returnFocus={() => moreButtonFor(dialogRow.id)}
+        />
+      ) : null}
+
+      <Toast message={toast} onClose={() => setToast(null)} />
     </div>
   );
 }
