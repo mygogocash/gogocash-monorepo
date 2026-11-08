@@ -181,7 +181,11 @@ export class AdminMyCashbackClaimService {
       });
     } catch (error) {
       if (!emailMayHaveBeenDelivered(error)) {
-        await this.otpModel.deleteOne({ userId, channel, target }).exec();
+        // #5722 (#5765 review L3): only the code this request wrote. A double
+        // submit's newer code, in the member's inbox, stays valid.
+        await this.otpModel
+          .deleteOne({ userId, channel, target, otpHash })
+          .exec();
         throw error;
       }
       deliveryUnconfirmed = true;

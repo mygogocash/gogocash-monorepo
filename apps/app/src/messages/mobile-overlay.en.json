@@ -2371,5 +2371,6 @@
   "shopLinksOpenShop": "Shop at {shop}",
   "authSocialLoginHeldGoogle": "This Google account is already used by a GoGoCash account. Sign in with your original method, then link Google from Profile.",
   "authSocialLoginHeldFacebook": "This Facebook account is already used by a GoGoCash account. Sign in with your original method, then link Facebook from Profile.",
-  "authSocialLoginHeldOther": "This sign-in is already used by a GoGoCash account. Sign in with your original method."
+  "authSocialLoginHeldOther": "This sign-in is already used by a GoGoCash account. Sign in with your original method.",
+  "mobilePdpaExportEmailUnconfirmed": "We could not confirm your export email was sent. Check your inbox and spam folder; you can ask again in 24 hours."
 }

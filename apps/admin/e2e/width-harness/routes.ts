@@ -654,6 +654,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     heading: "Transactional emails",
     pieces: ["transactional-emails"],
     panel: { name: /^Payout details needed/, folder: "transactional-emails" },
+    stacked: "Last 30 days",
   },
   {
     route: "/support",

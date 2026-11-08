@@ -29,8 +29,14 @@ import {
   PushDevice,
   PushDeviceSchema,
 } from 'src/notification/schemas/push-device.schema';
+import {
+  OpsAlertDelivery,
+  OpsAlertDeliverySchema,
+} from 'src/ops-alert/schemas/ops-alert-delivery.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { AdminEmailCountsController } from './admin-email-counts.controller';
+import { AdminEmailCountsService } from './admin-email-counts.service';
 import { AdminEmailPreviewService } from './admin-email-preview.service';
 import { AdminEmailsController } from './admin-emails.controller';
 import { AdminEmailsService } from './admin-emails.service';
@@ -97,11 +103,15 @@ import {
       // The promotional push daily cap claims its slots in this ledger, for the
       // unique idempotency key it already carries.
       { name: NotificationDelivery.name, schema: NotificationDeliverySchema },
+      // Transactional emails' 30-day counts (#5723 slice 2.3) read both
+      // delivery ledgers; this module never writes the ops one.
+      { name: OpsAlertDelivery.name, schema: OpsAlertDeliverySchema },
     ]),
   ],
   controllers: [
     NotificationCampaignAdminController,
     AdminEmailsController,
+    AdminEmailCountsController,
     // Member feed at /notifications/updates. Same guard trio as the other
     // member routes: FirebaseAuthGuard, TermsAcceptanceGuard (global module),
     // RateLimitGuard.
@@ -110,6 +120,7 @@ import {
   providers: [
     NotificationCampaignService,
     AdminEmailsService,
+    AdminEmailCountsService,
     AdminEmailPreviewService,
     // Writes inbox items during fan-out and serves every member read of them.
     CampaignUpdatesService,

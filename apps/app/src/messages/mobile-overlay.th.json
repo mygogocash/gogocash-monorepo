@@ -2371,5 +2371,6 @@
   "shopLinksOpenShop": "ช้อปที่ร้าน {shop}",
   "authSocialLoginHeldGoogle": "บัญชี Google นี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม แล้วเชื่อมต่อ Google จากโปรไฟล์",
   "authSocialLoginHeldFacebook": "บัญชี Facebook นี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม แล้วเชื่อมต่อ Facebook จากโปรไฟล์",
-  "authSocialLoginHeldOther": "วิธีเข้าสู่ระบบนี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม"
+  "authSocialLoginHeldOther": "วิธีเข้าสู่ระบบนี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม",
+  "mobilePdpaExportEmailUnconfirmed": "เราไม่สามารถยืนยันได้ว่าส่งอีเมลไฟล์ข้อมูลของคุณแล้ว โปรดตรวจสอบกล่องจดหมายและโฟลเดอร์สแปม คุณขอใหม่ได้อีกครั้งหลังจาก 24 ชั่วโมง"
 }

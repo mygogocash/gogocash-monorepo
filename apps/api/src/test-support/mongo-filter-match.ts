@@ -11,6 +11,8 @@ import { Types } from 'mongoose';
  * - `$ne` and `$nin` match a missing field, unless null is the value or in
  *   the list;
  * - `$type: 'string'` and `$regex` match strings only;
+ * - `$gt`, `$gte`, `$lt` and `$lte` compare two dates or two numbers, and
+ *   never match a missing field or a value of another type;
  * - an array field matches an equality or `$in` when one of its elements does.
  */
 export function mongoFilterMatches(
@@ -89,6 +91,32 @@ function equals(value: unknown, operand: unknown): boolean {
   return equalsOne(value, operand);
 }
 
+/**
+ * A range operator over two dates or two numbers. Any other pair, a missing
+ * field included, does not match: Mongo compares within one type.
+ */
+function inRange(
+  value: unknown,
+  operator: '$gt' | '$gte' | '$lt' | '$lte',
+  operand: unknown,
+): boolean {
+  const bothDates = value instanceof Date && operand instanceof Date;
+  const bothNumbers = typeof value === 'number' && typeof operand === 'number';
+  if (!bothDates && !bothNumbers) return false;
+  const left = bothDates ? (value as Date).getTime() : (value as number);
+  const right = bothDates ? (operand as Date).getTime() : (operand as number);
+  switch (operator) {
+    case '$gt':
+      return left > right;
+    case '$gte':
+      return left >= right;
+    case '$lt':
+      return left < right;
+    case '$lte':
+      return left <= right;
+  }
+}
+
 function fieldMatches(value: unknown, condition: unknown): boolean {
   if (!isOperatorObject(condition)) return equals(value, condition);
   const operators = condition as Record<string, unknown>;
@@ -118,6 +146,11 @@ function fieldMatches(value: unknown, condition: unknown): boolean {
         return true;
       case '$not':
         return !fieldMatches(value, operand);
+      case '$gt':
+      case '$gte':
+      case '$lt':
+      case '$lte':
+        return inRange(value, operator, operand);
       default:
         throw new Error(`mongoFilterMatches does not read ${operator}`);
     }

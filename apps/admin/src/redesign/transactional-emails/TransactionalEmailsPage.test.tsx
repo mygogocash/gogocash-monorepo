@@ -14,9 +14,17 @@ import type {
   AdminV2EmailSystemEmail,
 } from "@gogocash/contracts";
 
-const api = vi.hoisted(() => ({ getEmailCatalog: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getEmailCatalog: vi.fn(),
+  getEmailCounts: vi.fn(),
+}));
 vi.mock("@/lib/api/adminV2SettingsInboxStoreApi", () => ({
   getEmailCatalog: api.getEmailCatalog,
+}));
+// #5723 slice 2.3: the counts are their own read; still loading unless a
+// test answers them.
+vi.mock("@/lib/api/adminEmailCountsApi", () => ({
+  getEmailCounts: api.getEmailCounts,
 }));
 
 vi.mock("next/link", () => ({
@@ -286,6 +294,7 @@ function renderPage() {
 
 beforeEach(() => {
   api.getEmailCatalog.mockResolvedValue(catalog(TWELVE));
+  api.getEmailCounts.mockReturnValue(new Promise(() => {}));
 });
 
 afterEach(() => {
@@ -680,5 +689,74 @@ describe("TransactionalEmailsPage: catalog truth (#5723)", () => {
     expect(refusal.textContent).toBe("No access to notifications.");
     expect(document.activeElement).toBe(refusal);
     expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe("TransactionalEmailsPage: 30-day counts (#5723 slice 2.3)", () => {
+  const zero = {
+    sent: 0,
+    failed: 0,
+    failed_by_kind: [],
+    no_outcome: 0,
+    last_sent_at: null,
+  };
+
+  it("draws each message's last 30 days under the catalog's name, after the messages and before System emails", async () => {
+    api.getEmailCounts.mockResolvedValue({
+      window: {
+        days: 30,
+        from: "2026-10-08T17:00:00.000Z",
+        to: "2026-11-07T02:30:00.000Z",
+        time_zone: "Asia/Bangkok",
+      },
+      rows: TWELVE.flatMap((event) =>
+        [...event.channels, "in_app" as const].map((channel) => ({
+          ledger: "member" as const,
+          event_key: event.key,
+          channel,
+          ...zero,
+          ...(event.key === "withdrawal.paid" && channel === "email"
+            ? { sent: 42 }
+            : {}),
+        })),
+      ),
+      skips_recorded: false,
+    });
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Last 30 days" });
+    const titles = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[0].textContent);
+    expect(titles).toEqual(TWELVE.map((event) => event.label));
+    expect(within(table).getByText("42 sent")).toBeTruthy();
+
+    const order = screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent);
+    expect(order.indexOf("Last 30 days")).toBeGreaterThan(0);
+    expect(order.indexOf("Last 30 days")).toBe(
+      order.indexOf("System emails") - 1,
+    );
+  });
+
+  it("keeps the message list when the counts are refused, and says why in the server's words", async () => {
+    api.getEmailCounts.mockRejectedValue({
+      status: 403,
+      data: {
+        statusCode: 403,
+        code: "EMAIL_COUNTS_COUNTRY_SCOPED",
+        message:
+          "Email counts cover every country, so only head office can see them.",
+      },
+    });
+    renderPage();
+    expect(
+      await screen.findByText(
+        "Email counts cover every country, so only head office can see them.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getAllByText("Cashback tracked")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });

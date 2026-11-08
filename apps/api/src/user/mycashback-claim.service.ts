@@ -256,8 +256,15 @@ export class MyCashbackClaimService {
           retry: 'try again',
         });
       }
+      // #5722 (#5765 review L3): only the code this request wrote. A double
+      // submit's newer code, in the member's inbox, stays valid.
       await this.otpModel
-        .deleteOne({ userId: id, channel: 'email', target: normalized })
+        .deleteOne({
+          userId: id,
+          channel: 'email',
+          target: normalized,
+          otpHash,
+        })
         .exec();
       throw error;
     }
