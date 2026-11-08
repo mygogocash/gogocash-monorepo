@@ -11,7 +11,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'crypto';
 import { Model, Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
-import { UNDELIVERABLE_MARK_UNSET } from 'src/email/email-undeliverable';
+import {
+  UNDELIVERABLE_MARK_UNSET,
+  emailAddressFingerprint,
+} from 'src/email/email-undeliverable';
 import {
   emailMayHaveBeenDelivered,
   emailUnconfirmedError,
@@ -579,7 +582,9 @@ export class UserContactOtpService {
         event: 'security.email_changed',
         // Keyed on the destination address: replaying the same change is
         // idempotent, while a later change to a different address still fires.
-        occurrenceId: `email:${userId}:${newEmail}`,
+        // #5862: on the address's sha256 (trimmed, lower-cased), so the
+        // delivery ledger's idempotency key never holds the address itself.
+        occurrenceId: `email:${userId}:${emailAddressFingerprint(newEmail) ?? ''}`,
         vars: { occurredAt: new Date().toISOString() },
       });
     } catch {

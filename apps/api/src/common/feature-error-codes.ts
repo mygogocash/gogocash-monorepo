@@ -76,6 +76,9 @@ export const FEATURE_ERROR_CODES = [
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',
   'MEMBER_ACCOUNT_DISABLED',
+  // An admin credit to the acting admin's own member account (#5862 R-M1,
+  // src/admin/two-person-approval.ts): every admin credit refuses it.
+  'ADMIN_SELF_CREDIT_REFUSED',
   // A money write to an account merged into another one: the per-member
   // lock's 409 (#4336, src/user/merged-account-lock.ts).
   'MEMBER_ACCOUNT_MERGED',

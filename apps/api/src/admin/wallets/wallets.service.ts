@@ -33,6 +33,7 @@ import {
 import { CANONICAL_APPROVED_CONVERSION_STATUS } from 'src/common/conversion-status';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
+import { assertNotOwnMemberCredit } from '../two-person-approval';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { cutMoney2 } from 'src/withdraw/cut-money';
@@ -876,6 +877,7 @@ export class WalletsService {
           await this.assertCashbackRequestOwnerOpen(
             decidedRequestFilter,
             session,
+            actor,
           );
         }
 
@@ -1005,6 +1007,7 @@ export class WalletsService {
   private async assertCashbackRequestOwnerOpen(
     pendingRequestFilter: Record<string, unknown>,
     session: ClientSession,
+    actor: AdminActor,
   ): Promise<void> {
     const pending = (await this.conversionModel
       .findOne(pendingRequestFilter, { user_id: 1, aff_sub1: 1 })
@@ -1022,7 +1025,8 @@ export class WalletsService {
         {
           returnDocument: 'after',
           session,
-          projection: MEMBER_CREDIT_STATE_PROJECTION,
+          // #5862 R-M1: the email too, for the own-account refusal below.
+          projection: { ...MEMBER_CREDIT_STATE_PROJECTION, email: 1 },
         },
       )
       .lean()
@@ -1031,6 +1035,11 @@ export class WalletsService {
       await refuseIfMerged(this.userModel, memberId, session);
       throw new NotFoundException(`User ${memberId.toHexString()} not found`);
     }
+    // #5862 R-M1: never a credit to the approving admin's own member account.
+    assertNotOwnMemberCredit({
+      adminEmail: actor.email,
+      memberEmail: (member as { email?: unknown }).email,
+    });
     if (isAccountClosed(member)) throw closedAccountCreditRefusal();
     if (isAccountDisabled(member)) throw disabledAccountCreditRefusal();
     if (isWalletFrozen(member)) throw frozenWalletCreditRefusal();

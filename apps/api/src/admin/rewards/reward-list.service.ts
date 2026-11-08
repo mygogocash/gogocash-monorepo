@@ -39,6 +39,10 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import {
+  approvalEmailKey,
+  assertNotOwnMemberCredit,
+} from '../two-person-approval';
+import {
   AdminActivityService,
   type AppendActivityInput,
 } from '../activity/admin-activity.service';
@@ -274,6 +278,10 @@ export class RewardListService {
     for (const row of rows as AdminV2RewardGiveRow[]) {
       plans.push(await this.planRow(row));
     }
+    // #5862 R-M1: a new row to the acting admin's own member account refuses
+    // the whole list before anything is written. A replayed row still
+    // answers as before.
+    await this.refuseOwnMemberRows(plans, actor);
     const nowMs = now.getTime();
     for (const [index, plan] of plans.entries()) {
       // The window only for a new key: a list sent again answers as before.
@@ -346,6 +354,41 @@ export class RewardListService {
       actor,
       source: 'list',
     });
+  }
+
+  /**
+   * #5862 R-M1: 403 `ADMIN_SELF_CREDIT_REFUSED` when a new row names the
+   * acting admin's own member account (`assertNotOwnMemberCredit`). Whole
+   * list, before any row is written: the contract has no row code for it,
+   * and a row answered `failed` would be sent again under the same key. Each
+   * row's own transaction checks its locked member row again
+   * (`commitWalletAdjustment`, `keepPayout`). An admin with no usable email
+   * reads nothing here: a blank never matches.
+   */
+  private async refuseOwnMemberRows(
+    plans: RowPlan[],
+    actor: AdminActor,
+  ): Promise<void> {
+    if (approvalEmailKey(actor.email) === '') return;
+    const ids = [
+      ...new Set(
+        plans.filter((plan) => plan.kind === 'new').map((plan) => plan.user),
+      ),
+    ];
+    if (ids.length === 0) return;
+    const members = (await this.userModel
+      .find(
+        { _id: { $in: ids.map((id) => new Types.ObjectId(id)) } },
+        { email: 1 },
+      )
+      .lean()
+      .exec()) as Array<{ email?: unknown }>;
+    for (const member of members) {
+      assertNotOwnMemberCredit({
+        adminEmail: actor.email,
+        memberEmail: member.email,
+      });
+    }
   }
 
   /** Reads what the key already names; writes nothing. */
@@ -736,6 +779,11 @@ export class RewardListService {
       memberId,
       session,
     );
+    // #5862 R-M1: never kept for the acting admin's own member account.
+    assertNotOwnMemberCredit({
+      adminEmail: actor.email,
+      memberEmail: (member as { email?: unknown }).email,
+    });
     // #5124's order on the locked row: closed, then disabled (#5376:
     // anonymizing also sets `disabled`), then frozen.
     if (isAccountClosed(member)) throw closedAccountCreditRefusal();

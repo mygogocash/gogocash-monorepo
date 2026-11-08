@@ -455,13 +455,23 @@ describe('closureCountModule (#3113 slice 4)', () => {
     }
   });
 
-  it('hands the filing function to nobody', () => {
+  it('hands the filing function, and the cancel (#5862 R-L6), to nobody', () => {
     const userService = valueOf(UserService);
-    expect(Object.keys(userService)).toEqual(['setAccountClosurePayout']);
+    expect(Object.keys(userService)).toEqual([
+      'setAccountClosurePayout',
+      'setAccountClosurePayoutCancel',
+    ]);
     expect(
       (userService.setAccountClosurePayout as (handler: unknown) => unknown)(
         jest.fn(),
       ),
+    ).toBeUndefined();
+    expect(
+      (
+        userService.setAccountClosurePayoutCancel as (
+          handler: unknown,
+        ) => unknown
+      )(jest.fn()),
     ).toBeUndefined();
   });
 

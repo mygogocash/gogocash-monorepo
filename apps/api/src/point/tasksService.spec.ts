@@ -489,12 +489,15 @@ describe('Point TasksService legacy purchase writer', () => {
           $set: { purchase_points_hold_reason: 'frozen' },
         },
       );
+      // #5862 P-L3: the member is named by the last 6 characters of the id
+      // (`userRef`), never the full id, since the log export forwards it.
       expect(warned).toHaveBeenCalledWith({
         event: 'purchase_points_held',
         conversion: 'mongo-conversion-id',
-        member: MEMBER,
+        userRef: MEMBER.slice(-6),
         reason: 'frozen',
       });
+      expect(JSON.stringify(warned.mock.calls)).not.toContain(MEMBER);
       expect(logged).toHaveBeenCalledWith(
         'Purchase payout award: paid=0 points=0 skipped=member_on_hold=1 failed=0',
       );
@@ -2403,6 +2406,11 @@ describe('the referral bonus clawback step (#4812)', () => {
                 : [],
           ),
         ),
+      // #5862 R-L3: the take-back pass reads its candidates through an
+      // aggregation; the paid bonus of the rejected order is one.
+      aggregate: jest.fn().mockReturnValue({
+        exec: jest.fn().mockResolvedValue([paidBonus]),
+      }),
       findOne: jest.fn().mockReturnValue(leanOf(null)),
       updateOne: jest
         .fn()
@@ -2462,12 +2470,14 @@ describe('the referral bonus clawback step (#4812)', () => {
       ...REFERRAL_REWARD_DEFAULTS,
       referral_bonus_paused: paused,
     });
-  /** The step's page reads: both filters carry the marker field. */
-  const clawbackReads = () =>
-    conversionModel.find.mock.calls.filter(
+  /** The step's page reads: the give-back filter carries the marker field, and the take-back candidates are an aggregation (#5862 R-L3). */
+  const clawbackReads = () => [
+    ...conversionModel.find.mock.calls.filter(
       ([filter]: any[]) =>
         filter && 'referral_bonus_reversal_open_at' in filter,
-    );
+    ),
+    ...conversionModel.aggregate.mock.calls,
+  ];
   const clawbackLines = (spy: jest.SpyInstance) =>
     spy.mock.calls
       .map(([message]) => String(message))

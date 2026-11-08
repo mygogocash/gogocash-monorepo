@@ -58,9 +58,10 @@ import {
 import {
   optionalAdminActor,
   requireAdminActor,
+  requireMoneyApprovalActor,
 } from '../admin/activity/admin-activity.actor';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
-import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { requireAdminAccess } from 'src/admin/scope/require-admin-access';
 import { requireGlobalSettingWrite } from 'src/admin/scope/global-setting-write';
 
 interface AuthenticatedCustomerRequest extends Request {
@@ -80,10 +81,9 @@ export class PointController {
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
+  // #5862 R-L7: no scope service is a 403, never head office.
   private resolveAccess(req?: Request) {
-    return this.adminScope
-      ? this.adminScope.resolveFromRequest(req ?? {})
-      : Promise.resolve(HQ_ACCESS);
+    return requireAdminAccess(this.adminScope, req ?? {});
   }
 
   @Post()
@@ -301,7 +301,9 @@ export class PointController {
   ) {
     return this.pointService.adminCreatePoint(
       body,
-      requireAdminActor(req),
+      // #5862 R-M1: the admin's email, so points never go to the admin's own
+      // member account.
+      requireMoneyApprovalActor(req),
       idempotencyKey,
       await this.resolveAccess(req),
     );
@@ -385,13 +387,9 @@ export class PointController {
   @Roles('viewer')
   @AdminMcpRead()
   @Get('admin-get-quest')
-  getAdminQuestOpen(@Req() req?: Request) {
-    if (!this.adminScope) {
-      return this.pointService.getQuestAdmin();
-    }
-    return this.adminScope
-      .resolveFromRequest(req ?? {})
-      .then((access) => this.pointService.getQuestAdmin(access));
+  async getAdminQuestOpen(@Req() req?: Request) {
+    // #5862 R-L7: no scope service is a 403, never an unscoped list.
+    return this.pointService.getQuestAdmin(await this.resolveAccess(req));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

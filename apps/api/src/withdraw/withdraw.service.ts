@@ -129,9 +129,19 @@ import {
   writtenAccountNumber,
 } from './withdraw-returned';
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
-import { assertMemberIdempotencyKeyAllowed } from './account-closure-payout';
+import {
+  ACCOUNT_CLOSURE_NOT_PENDING,
+  assertMemberIdempotencyKeyAllowed,
+} from './account-closure-payout';
+import {
+  type AccountClosurePayoutCancelOutcome,
+  rejectPendingAccountClosurePayout,
+} from './account-closure-payout-cancel';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
-import { assertTwoPersonApproval } from 'src/admin/two-person-approval';
+import {
+  assertNotOwnMemberCredit,
+  assertTwoPersonApproval,
+} from 'src/admin/two-person-approval';
 import {
   assertRewardKeyOpen,
   recordRewardKeyRefusal,
@@ -3560,6 +3570,13 @@ export class WithdrawService {
 
     const rate = await rateCurrencyUSD(fx);
     const rateTHBtoUSD = rate['THB'];
+    // #5862: no usable THB rate fails closed with fetchRate's 503, never NaN.
+    if (!(Number.isFinite(rateTHBtoUSD) && rateTHBtoUSD > 0)) {
+      throw new HttpException(
+        { message: 'Currency conversion temporarily unavailable (USD)' },
+        503,
+      );
+    }
 
     const totalMyCashbackUSD = myCashbackData.reduce((sum, b) => {
       if (b.currency === 'USD') {
@@ -4822,7 +4839,8 @@ export class WithdrawService {
     // `=== false`, as in AuthService.spendAddSignInProof.
     if (spent.ok === false) {
       this.logger.warn(
-        `Manual payout to another wallet refused for user=${userId}: ${spent.reason}`,
+        // #5862 P-L3: the last 6 characters of the id, never the full id.
+        `Manual payout to another wallet refused for userRef=${userId.slice(-6)}: ${spent.reason}`,
       );
       throw payoutWalletProofRequired();
     }
@@ -5768,6 +5786,48 @@ export class WithdrawService {
     }
   }
 
+  /**
+   * #5862 R-L6: rejects the member's still-unsent account-closure payout when
+   * they cancel their deletion (account-closure-payout-cancel.ts), through the
+   * same release the admin reject and the payout-details expiry use.
+   */
+  rejectAccountClosurePayoutOnCancel(
+    userId: string,
+  ): Promise<AccountClosurePayoutCancelOutcome> {
+    return rejectPendingAccountClosurePayout(
+      {
+        withdrawModel: this.withdrawModel,
+        connection: this.connection,
+        adminActivity: this.adminActivity,
+        goGoPassBenefitRedemptionModel: this.gogopassBenefitRedemptionModel,
+        withdrawFeeCouponRedemptionModel: this.withdrawFeeCouponRedemptionModel,
+        withdrawFeeCouponModel: this.withdrawFeeCouponModel,
+      },
+      userId,
+    );
+  }
+
+  /**
+   * #5862 R-L6: whether the member's deletion is still pending, read in the
+   * closure write's own transaction after it locked the member row. The lock
+   * write and a cancel's write meet on that row, so the cancel either lands
+   * first (read here as not pending) or waits for this write to commit and
+   * then rejects what it filed.
+   */
+  private async closureDeletionStillPending(
+    userId: string,
+    session: ClientSession,
+  ): Promise<boolean> {
+    // Hydrated, so a stored value that is not a date reads as absent: no
+    // deletion pending, and nothing is filed (fails closed).
+    const member = (await this.userModel.findOne(
+      { _id: new Types.ObjectId(userId) },
+      { deletion_requested_at: 1 },
+      { session },
+    )) as { deletion_requested_at?: unknown } | null;
+    return member?.deletion_requested_at instanceof Date;
+  }
+
   async createBankTransfer(
     createWithdrawDto: CreateWithdrawDto,
     id: string,
@@ -5926,6 +5986,23 @@ export class WithdrawService {
             replayed: true,
             companionAmount: 0,
           };
+        }
+
+        // #5862 R-L6: a closure payout files only while the deletion is still
+        // pending on the member row this write locked, so a cancel that lands
+        // between the plan and this write files nothing (and one that lands
+        // after it is rejected by the cancel). After the replay, so a retried
+        // closure command still answers its first row.
+        if (
+          options.accountClosure &&
+          !(await this.closureDeletionStillPending(id, session))
+        ) {
+          throw new ConflictException({
+            statusCode: 409,
+            code: ACCOUNT_CLOSURE_NOT_PENDING,
+            message:
+              'The account deletion was cancelled, so nothing was filed.',
+          });
         }
 
         // #3113: the bank sent a transfer to this account back and the member
@@ -7557,7 +7634,8 @@ export class WithdrawService {
             {
               returnDocument: 'after',
               session,
-              projection: MEMBER_CREDIT_STATE_PROJECTION,
+              // #5862 R-M1: the email too, for the own-account refusal.
+              projection: { ...MEMBER_CREDIT_STATE_PROJECTION, email: 1 },
             },
           )
           .lean()
@@ -7580,6 +7658,13 @@ export class WithdrawService {
           memberId,
           session,
         );
+        // #5862 R-M1: no reward to the granting admin's own member account,
+        // a quest rank prize included (another admin can pay it), read from
+        // the locked row after the key checks above.
+        assertNotOwnMemberCredit({
+          adminEmail: actor.email,
+          memberEmail: (member as { email?: unknown }).email,
+        });
         // #3504 S0: a closed account (#5124's rule: anonymized, or a deletion
         // scheduled) takes no reward either, read from the same locked row and
         // checked before the frozen wallet. Quest rank prizes keep today's

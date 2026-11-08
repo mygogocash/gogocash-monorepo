@@ -234,6 +234,17 @@ describe('account closure payout rules (#3113 decision 17)', () => {
         ),
         'balance_unavailable',
       ],
+      [
+        // #5862 R-L6: the deletion was cancelled before the filing locked
+        // the member row.
+        'a deletion no longer pending under the member lock',
+        new ConflictException({
+          statusCode: 409,
+          code: 'ACCOUNT_CLOSURE_NOT_PENDING',
+          message: 'x',
+        }),
+        'not_pending_deletion',
+      ],
     ])('given %s > then %p', (_label, error, expected) => {
       expect(closurePayoutSkipReasonOf(error)).toBe(expected);
     });

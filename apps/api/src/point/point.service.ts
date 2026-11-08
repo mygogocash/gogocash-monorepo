@@ -177,6 +177,7 @@ import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
 import { orderLiveQuests } from './quest-live-list';
 import { maskPublicDisplayName } from './public-display-name';
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
+import { assertNotOwnMemberCredit } from '../admin/two-person-approval';
 import {
   auditActivityValue,
   diffActivityFields,
@@ -731,7 +732,7 @@ export class PointService {
           // withdrawals and wallet adjustments use, so a freeze, closure or
           // disabling that lands after the recipient lookup is still refused.
           // A replay of a grant committed before it returned above.
-          await this.assertAdminPointRecipientOpen(recipientId, session);
+          await this.assertAdminPointRecipientOpen(recipientId, session, actor);
 
           const [created] = await this.pointModel.create([ledgerEffect], {
             session,
@@ -918,6 +919,7 @@ export class PointService {
   private async assertAdminPointRecipientOpen(
     recipientId: string,
     session: ClientSession,
+    actor: AdminActor,
   ): Promise<void> {
     const memberId = new Types.ObjectId(recipientId);
     const member = await this.userModel
@@ -927,7 +929,8 @@ export class PointService {
         {
           returnDocument: 'after',
           session,
-          projection: MEMBER_CREDIT_STATE_PROJECTION,
+          // #5862 R-M1: the email too, for the own-account refusal below.
+          projection: { ...MEMBER_CREDIT_STATE_PROJECTION, email: 1 },
         },
       )
       .lean()
@@ -936,6 +939,11 @@ export class PointService {
       await refuseIfMerged(this.userModel, memberId, session);
       throw new BadRequestException('That member does not exist.');
     }
+    // #5862 R-M1: never points to the granting admin's own member account.
+    assertNotOwnMemberCredit({
+      adminEmail: actor.email,
+      memberEmail: (member as { email?: unknown }).email,
+    });
     if (isAccountClosed(member)) {
       throw closedAccountPointsRefusal();
     }

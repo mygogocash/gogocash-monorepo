@@ -78,15 +78,76 @@ function fieldMatches(value: unknown, condition: unknown): boolean {
       return value !== undefined && value !== null && rank(value) > rank(arg);
     if (op === '$type' && arg === 'string') return typeof value === 'string';
     if (op === '$type' && arg === 'date') return value instanceof Date;
+    if (op === '$nin')
+      return !(arg as unknown[]).some((item) => same(value, item));
+    if (op === '$regex')
+      return typeof value === 'string' && (arg as RegExp).test(value);
+    if (op === '$elemMatch')
+      return (
+        Array.isArray(value) &&
+        value.some((element) => matches(element as Doc, arg as Doc))
+      );
     throw new Error(`the fake does not implement ${op} ${String(arg)}`);
   });
 }
-const matches = (doc: Doc, filter: Doc): boolean =>
-  Object.entries(filter).every(([key, cond]) =>
+function matches(doc: Doc, filter: Doc): boolean {
+  return Object.entries(filter).every(([key, cond]) =>
     key === '$or'
       ? (cond as Doc[]).some((clause) => matches(doc, clause))
       : fieldMatches(doc[key], cond),
   );
+}
+function sorted(found: Doc[], sort: Record<string, 1 | -1>): Doc[] {
+  return [...found].sort((a, b) => {
+    for (const [field, dir] of Object.entries(sort))
+      if (rank(a[field]) !== rank(b[field]))
+        return rank(a[field]) < rank(b[field]) ? -dir : dir;
+    return 0;
+  });
+}
+/*
+ * #5862 R-L3: the take-back candidate read is an aggregation. The fake runs
+ * the stages it sends, with Mongo's semantics: $match, $sort, a $lookup by
+ * localField/foreignField on the same collection (its own pipeline is a
+ * projection, which changes no match), $limit and an exclusion $project.
+ */
+function aggregate(docs: Doc[], pipeline: Doc[]): Doc[] {
+  let rows = docs.map((doc) => ({ ...doc }));
+  for (const stage of pipeline) {
+    const [[name, arg]] = Object.entries(stage) as [[string, Doc]];
+    if (name === '$match') rows = rows.filter((row) => matches(row, arg));
+    else if (name === '$sort')
+      rows = sorted(rows, arg as Record<string, 1 | -1>);
+    else if (name === '$limit') rows = rows.slice(0, arg as unknown as number);
+    else if (name === '$lookup') {
+      if (arg.from !== 'conversions')
+        throw new Error(
+          `the fake joins conversions only, not ${String(arg.from)}`,
+        );
+      const local = String(arg.localField);
+      const foreign = String(arg.foreignField);
+      rows = rows.map((row) => ({
+        ...row,
+        [String(arg.as)]: docs
+          .filter(
+            (other) =>
+              row[local] !== undefined && same(other[foreign], row[local]),
+          )
+          .map((other) => ({ ...other })),
+      }));
+    } else if (name === '$project') {
+      const dropped = Object.keys(arg).filter((key) => arg[key] === 0);
+      if (dropped.length !== Object.keys(arg).length)
+        throw new Error('the fake projects exclusions only');
+      rows = rows.map((row) => {
+        const kept = { ...row };
+        for (const key of dropped) delete kept[key];
+        return kept;
+      });
+    } else throw new Error(`the fake does not implement ${name}`);
+  }
+  return rows;
+}
 function collection(docs: Doc[]) {
   return {
     docs,
@@ -97,20 +158,19 @@ function collection(docs: Doc[]) {
         options: { limit?: number; sort?: Record<string, 1 | -1> } = {},
       ) => ({
         lean: async () => {
-          let found = docs.filter((doc) => matches(doc, filter));
-          const sort = options.sort ?? {};
-          found = [...found].sort((a, b) => {
-            for (const [field, dir] of Object.entries(sort))
-              if (rank(a[field]) !== rank(b[field]))
-                return rank(a[field]) < rank(b[field]) ? -dir : dir;
-            return 0;
-          });
+          const found = sorted(
+            docs.filter((doc) => matches(doc, filter)),
+            options.sort ?? {},
+          );
           return (
             options.limit === undefined ? found : found.slice(0, options.limit)
           ).map((doc) => ({ ...doc }));
         },
       }),
     ),
+    aggregate: jest.fn((pipeline: Doc[]) => ({
+      exec: async () => aggregate(docs, pipeline),
+    })),
     findOne: jest.fn((filter: Doc) => ({
       lean: async () => {
         const found = docs.find((doc) => matches(doc, filter));
@@ -373,7 +433,9 @@ describe('referral bonus clawback (18B, #4812)', () => {
     delete w.order().partner_reversal_open_at;
     expect(await w.run('restores-only', LATER)).toEqual({
       ...EMPTY,
-      scanned: 2,
+      // #5862 R-L3: the take-back pass no longer reads a bonus whose friend
+      // order is approved with no open take-back, so only the give-back counts.
+      scanned: 1,
       restored: 1,
     });
     const { final: _final, ...takeBackReversal } = TAKE_BACK.partner_reversal;
@@ -475,15 +537,18 @@ describe('referral bonus clawback (18B, #4812)', () => {
     ]);
   });
 
-  it('U10 no single friend order > counted unmatched, nothing written', async () => {
+  // #5862 R-L3: a bonus with no friend order is not a take-back candidate,
+  // so it is not read at all; two orders under its keys are read and counted.
+  it('U10 no friend order > not read; two friend orders > counted unmatched, nothing written', async () => {
     const none = world({ orders: [] });
     const two = world({
       orders: [rejected(), rejected({ _id: oid('64b0000000000000000018f2') })],
     });
     expect([await none.run('apply'), await two.run('apply')]).toEqual([
-      { ...EMPTY, scanned: 1, unmatched: 1 },
+      EMPTY,
       { ...EMPTY, scanned: 1, unmatched: 1 },
     ]);
+    expect(none.adjustments.docs).toEqual([]);
     expect(two.adjustments.docs).toEqual([]);
   });
 
@@ -523,7 +588,9 @@ describe('referral bonus clawback (18B, #4812)', () => {
     expect(w.bonus().referral_bonus_reversal_count).toBe(1);
     expect(await w.run('restores-only', LATER)).toEqual({
       ...EMPTY,
-      scanned: 2,
+      // #5862 R-L3: the take-back pass no longer reads a bonus whose friend
+      // order is approved with no open take-back, so only the give-back counts.
+      scanned: 1,
       restored: 1,
     });
     expect(w.net()).toBe(0);
@@ -761,9 +828,12 @@ describe('referral bonus clawback (18B, #4812)', () => {
       ],
     });
     // This run's pages are from before the other run: no count, no lines.
+    // (#5862 R-L3: the give-back page, the take-back line read, the
+    // candidate page and its lines, in that order.)
     w.conversions.find.mockImplementationOnce(() => ({ lean: async () => [] }));
-    w.conversions.find.mockImplementationOnce(() => ({
-      lean: async () => [paidBonus()],
+    w.adjustments.find.mockImplementationOnce(() => ({ lean: async () => [] }));
+    w.conversions.aggregate.mockImplementationOnce(() => ({
+      exec: async () => [paidBonus()],
     }));
     w.adjustments.find.mockImplementationOnce(() => ({ lean: async () => [] }));
     expect(await w.run('apply')).toEqual({ ...EMPTY, scanned: 1, lost: 1 });
@@ -801,7 +871,9 @@ describe('referral bonus clawback (18B, #4812)', () => {
     });
   });
 
-  it('U27 more bonuses than the page cap > capped, logged at error level, and the run goes on', async () => {
+  // #5862 R-L3: the cap now counts take-back candidates (bonuses whose friend
+  // order is rejected or taken back), and stays as a safety net.
+  it('U27 more candidates than the page cap > capped, logged at error level, and the run goes on', async () => {
     const bonuses = Array.from({ length: 51 }, (_, i) =>
       paidBonus(
         {},
@@ -809,7 +881,14 @@ describe('referral bonus clawback (18B, #4812)', () => {
         `64b00000000000000000${(0x1000 + i).toString(16)}`,
       ),
     );
-    const w = world({ orders: [], bonuses });
+    const orders = Array.from({ length: 51 }, (_, i) =>
+      friendOrder(
+        { conversion_status: 'rejected' },
+        1000 + i,
+        `64b00000000000000000${(0x2000 + i).toString(16)}`,
+      ),
+    );
+    const w = world({ orders, bonuses });
     expect(await w.run('dry-run', NOW, 1)).toMatchObject({
       capped: true,
       scanned: 50,
@@ -818,6 +897,40 @@ describe('referral bonus clawback (18B, #4812)', () => {
     expect(w.logger.error).toHaveBeenCalledWith(
       'Referral bonus clawback stopped the take-back pass at the page cap (50 pages of 1); the bonuses after it were not read.',
     );
+  });
+
+  // #5862 R-L3: paid bonuses on approved orders used to fill the page cap, so
+  // a newer bonus on a rejected order was never read and stayed paid.
+  it('#5862 U27b 60 paid bonuses on approved orders and a newer one on a rejected order, one per page > only the candidate is read and taken back, not capped', async () => {
+    const clean = Array.from({ length: 60 }, (_, i) =>
+      paidBonus(
+        { datetime_conversion: new Date(Date.UTC(2026, 9, 1, 0, i)) },
+        3000 + i,
+        `64b00000000000000000${(0x3000 + i).toString(16)}`,
+      ),
+    );
+    const cleanOrders = Array.from({ length: 60 }, (_, i) =>
+      friendOrder(
+        {},
+        3000 + i,
+        `64b00000000000000000${(0x4000 + i).toString(16)}`,
+      ),
+    );
+    const w = world({
+      bonuses: [...clean, paidBonus({}, 701, BONUS)],
+      orders: [...cleanOrders, rejected()],
+    });
+
+    expect(await w.run('apply', NOW, 1)).toEqual({
+      ...EMPTY,
+      scanned: 1,
+      tookBack: 1,
+      slotsFreed: 1,
+    });
+    expect(w.adjustments.docs.map((doc) => doc.idempotency_key)).toEqual([
+      lineKey(1, 'take_back'),
+    ]);
+    expect(w.logger.error).not.toHaveBeenCalled();
   });
 
   it('U28 a payout with more than 2 decimals (a cap with more decimals) > taken back exactly', async () => {
@@ -908,10 +1021,13 @@ describe('referral bonus clawback notices (18B slice 2, #4812)', () => {
     expect(await w.run('apply')).toMatchObject({ tookBack: 1 });
     expect(notify.mock.calls).toEqual([[told('take_back')]]);
     // A later run whose pages were read before the marker: it reaches the
-    // write, finds the line stored, and loses the marker.
+    // write, finds the line stored, and loses the marker. (#5862 R-L3: the
+    // give-back page, the take-back line read, the candidate page and its
+    // lines, in that order.)
     w.conversions.find.mockImplementationOnce(() => ({ lean: async () => [] }));
-    w.conversions.find.mockImplementationOnce(() => ({
-      lean: async () => [paidBonus()],
+    w.adjustments.find.mockImplementationOnce(() => ({ lean: async () => [] }));
+    w.conversions.aggregate.mockImplementationOnce(() => ({
+      exec: async () => [paidBonus()],
     }));
     w.adjustments.find.mockImplementationOnce(() => ({ lean: async () => [] }));
     expect(await w.run('apply', LATER)).toMatchObject({ lost: 1 });
@@ -1016,7 +1132,9 @@ describe('referral bonus clawback notices (18B slice 2, #4812)', () => {
     delete w.order().partner_reversal_open_at;
     expect(await w.run('restores-only', LATER)).toEqual({
       ...EMPTY,
-      scanned: 2,
+      // #5862 R-L3: the take-back pass no longer reads a bonus whose friend
+      // order is approved with no open take-back, so only the give-back counts.
+      scanned: 1,
       restored: 1,
       notifyFailed: 1,
     });

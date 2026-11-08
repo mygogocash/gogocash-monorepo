@@ -15,7 +15,7 @@ import { Request } from 'express';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { AdminScopeService } from '../scope/admin-scope.service';
-import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { requireAdminAccess } from '../scope/require-admin-access';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { MoneyApproval, assertMoneyApprover } from '../money-approval';
@@ -27,7 +27,10 @@ import {
   WalletFreezeLogQueryDto,
   ResolveCashbackRequestDto,
 } from './dto/wallet.dto';
-import { requireAdminActor } from '../activity/admin-activity.actor';
+import {
+  requireAdminActor,
+  requireMoneyApprovalActor,
+} from '../activity/admin-activity.actor';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { recordAdminRead } from '../activity/admin-activity-read';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -45,10 +48,9 @@ export class WalletsController {
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
+  // #5862 R-L7: no scope service is a 403, never head office.
   private resolveAccess(req?: Request) {
-    return this.adminScope
-      ? this.adminScope.resolveFromRequest(req ?? {})
-      : Promise.resolve(HQ_ACCESS);
+    return requireAdminAccess(this.adminScope, req ?? {});
   }
 
   /**
@@ -166,7 +168,9 @@ export class WalletsController {
     return this.walletsService.resolveCashbackRequest(
       conversionId,
       dto,
-      requireAdminActor(req),
+      // #5862 R-M1: the admin's email, so an approve never credits the
+      // admin's own member account.
+      requireMoneyApprovalActor(req),
       await this.resolveAccess(req),
     );
   }
@@ -185,7 +189,9 @@ export class WalletsController {
     return this.walletsService.adjust(
       userId,
       dto,
-      requireAdminActor(req),
+      // #5862 R-M1: the admin's email, so a credit never goes to the admin's
+      // own member account.
+      requireMoneyApprovalActor(req),
       idempotencyKey,
       await this.resolveAccess(req),
     );

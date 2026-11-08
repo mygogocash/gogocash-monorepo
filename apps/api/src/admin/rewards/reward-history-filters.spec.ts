@@ -1,5 +1,9 @@
 import 'reflect-metadata';
-import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
@@ -468,23 +472,29 @@ describe('RewardsController (#4178)', () => {
     expect(rewardsService.listHistory).toHaveBeenCalledWith(query, TH_ACCESS);
   });
 
-  it('answers head office for the history when AdminScopeService is not wired (#4178 review L9)', async () => {
+  // #5862 R-L7: these used to answer head office (#4178 review L9); a wiring
+  // mistake now refuses instead of opening every market.
+  it('refuses the history with 403 when AdminScopeService is not wired, and reads nothing (#5862 R-L7)', async () => {
     const rewardsService = { listHistory: jest.fn(async () => EMPTY_PAGE) };
     const controller = new RewardsController(rewardsService as never);
     const query = { q: 'arun' };
 
-    await controller.listHistory(query as never);
+    await expect(controller.listHistory(query as never)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
 
-    expect(rewardsService.listHistory).toHaveBeenCalledWith(query, HQ_ACCESS);
+    expect(rewardsService.listHistory).not.toHaveBeenCalled();
   });
 
-  it('answers head office for the Given by list when AdminScopeService is not wired (#4178 review L9)', async () => {
+  it('refuses the Given by list with 403 when AdminScopeService is not wired, and reads nothing (#5862 R-L7)', async () => {
     const rewardsService = { listGivers: jest.fn(async () => ({ data: [] })) };
     const controller = new RewardsController(rewardsService as never);
 
-    await controller.listGivers();
+    await expect(controller.listGivers()).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
 
-    expect(rewardsService.listGivers).toHaveBeenCalledWith(HQ_ACCESS);
+    expect(rewardsService.listGivers).not.toHaveBeenCalled();
   });
 });
 

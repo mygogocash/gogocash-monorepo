@@ -10,6 +10,8 @@ import { WithdrawService } from './withdraw.service';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
@@ -131,6 +133,12 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
           useValue: { appendRead: jest.fn().mockResolvedValue(undefined) },
         },
         { provide: getConnectionToken(), useValue: connectionStub },
+        // #5862 R-L7: no scope service is a 403 now, which would mask the
+        // role check this spec proves; wire one that answers head office.
+        {
+          provide: AdminScopeService,
+          useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+        },
       ],
     })
       // Guards attached with @UseGuards are registered as ENHANCERS, not

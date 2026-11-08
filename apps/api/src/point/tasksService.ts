@@ -406,11 +406,13 @@ export class TasksService {
           if (result.skipped === 'member_on_hold') {
             // #5602: one line when a purchase's hold starts or changes, ids
             // and the reason only. The summary line counts every held row.
+            // #5862 P-L3: the member by `userRef`, the last 6 characters of
+            // the id, never the full id (the log export forwards it).
             if (result.hold_recorded) {
               this.logger.warn({
                 event: 'purchase_points_held',
                 conversion: String((conversion as { _id?: unknown })._id),
-                member: result.member_id,
+                userRef: String(result.member_id).slice(-6),
                 reason: result.hold_reason,
               });
             }

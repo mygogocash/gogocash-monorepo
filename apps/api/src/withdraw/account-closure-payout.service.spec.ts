@@ -67,11 +67,17 @@ function arrange(
       },
     }),
     createBankTransfer: jest.fn().mockResolvedValue(filed(false)),
+    rejectAccountClosurePayoutOnCancel: jest
+      .fn()
+      .mockResolvedValue({ kind: 'absent' }),
   };
   const marketAvailability = {
     getAvailability: jest.fn().mockResolvedValue(resolveMarketAvailability([])),
   };
-  const userService = { setAccountClosurePayout: jest.fn() };
+  const userService = {
+    setAccountClosurePayout: jest.fn(),
+    setAccountClosurePayoutCancel: jest.fn(),
+  };
   const service = new AccountClosurePayoutService(
     userModel as never,
     withdrawModel as never,
@@ -423,6 +429,97 @@ describe('AccountClosurePayoutService (#3113 decision 17)', () => {
     ) => Promise<unknown>;
     await expect(handler(USER_ID)).resolves.toMatchObject({ kind: 'filed' });
     expect(withdrawService.createBankTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  // #5862 R-L6: a cancelled deletion rejects the still-unsent closure payout.
+  describe('cancelForDeletion (#5862 R-L6)', () => {
+    it('onModuleInit > registers cancelForDeletion as the closure payout cancel on UserService', async () => {
+      const { service, userService, withdrawService } = arrange();
+      withdrawService.rejectAccountClosurePayoutOnCancel.mockResolvedValue({
+        kind: 'rejected',
+        withdrawId: WITHDRAW_ID,
+        companions: 0,
+      });
+
+      service.onModuleInit();
+
+      expect(userService.setAccountClosurePayoutCancel).toHaveBeenCalledTimes(
+        1,
+      );
+      const handler = userService.setAccountClosurePayoutCancel.mock
+        .calls[0][0] as (userId: string) => Promise<unknown>;
+      await expect(handler(USER_ID)).resolves.toMatchObject({
+        kind: 'rejected',
+      });
+      expect(
+        withdrawService.rejectAccountClosurePayoutOnCancel,
+      ).toHaveBeenCalledWith(USER_ID);
+    });
+
+    it('given a pending closure payout > then it is rejected and one line says so with userRef only', async () => {
+      const { service, withdrawService } = arrange();
+      withdrawService.rejectAccountClosurePayoutOnCancel.mockResolvedValue({
+        kind: 'rejected',
+        withdrawId: WITHDRAW_ID,
+        companions: 0,
+      });
+      const log = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+
+      await expect(service.cancelForDeletion(USER_ID)).resolves.toMatchObject({
+        kind: 'rejected',
+      });
+
+      expect(log.mock.calls.map((call) => String(call[0]))).toEqual([
+        `account_closure_payout cancelled userRef=${USER_ID.slice(-6)}`,
+      ]);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(USER_ID);
+    });
+
+    it('given an approved or paid closure payout > then it is left alone and a warning names its status and userRef, never the member', async () => {
+      const { service, withdrawService } = arrange();
+      withdrawService.rejectAccountClosurePayoutOnCancel.mockResolvedValue({
+        kind: 'left',
+        status: 'approved',
+      });
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      await expect(service.cancelForDeletion(USER_ID)).resolves.toEqual({
+        kind: 'left',
+        status: 'approved',
+      });
+
+      expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
+        `account_closure_payout left_on_cancel status=approved userRef=${USER_ID.slice(-6)}`,
+      ]);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(USER_ID);
+    });
+
+    it.each([
+      [{ kind: 'absent' }],
+      [{ kind: 'already_released', status: 'rejected' }],
+    ])('given %p > then nothing is logged', async (outcome) => {
+      const { service, withdrawService } = arrange();
+      withdrawService.rejectAccountClosurePayoutOnCancel.mockResolvedValue(
+        outcome,
+      );
+      const log = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      await expect(service.cancelForDeletion(USER_ID)).resolves.toEqual(
+        outcome,
+      );
+
+      expect(log).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 
   // #3113 slice 2: the read the app's "withdraw first" step makes before a

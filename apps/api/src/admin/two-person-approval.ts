@@ -79,3 +79,50 @@ export function assertTwoPersonApproval(input: {
     throw new ForbiddenException(SELF_APPROVAL_FORBIDDEN_MESSAGE);
   }
 }
+
+/**
+ * #5862 R-M1 (security hunt, 8 Nov 2026): no admin credit goes to the acting
+ * admin's own member account. Every admin-initiated credit (Create Reward,
+ * its list and the quest rank prize, "Add extra cashback", a wallet credit,
+ * the approval of an "Extra cashback" request, "Give points now") calls
+ * `assertNotOwnMemberCredit` inside its write transaction, on the member row
+ * it locked, after a spent key replays and before anything is written.
+ * Debits and take-backs are not credits and are not refused.
+ *
+ * Same comparison as the two-person rule above (`isSameApprovalPerson`):
+ * trimmed, lower-cased and NFKC-folded, `+tag` and Gmail dots ignored, so it
+ * fails toward refusing; a blank email on either side never matches. The
+ * admin email is the database-authoritative one AuthAdminGuard puts on
+ * `req.user`, carried by `requireMoneyApprovalActor`. Same limitation too: an
+ * admin whose member account uses another address is not recognised.
+ *
+ * On the client allowlist (`feature-error-codes.ts`); the admin shows the
+ * message as written. A coded 403 that depends on stored state comes after
+ * the replay, so a client may release its key on it
+ * (`gogocash-money-write`, section 3).
+ */
+export const ADMIN_SELF_CREDIT_REFUSED = 'ADMIN_SELF_CREDIT_REFUSED';
+
+export const ADMIN_SELF_CREDIT_REFUSED_MESSAGE =
+  'You cannot give money or points to your own member account. Ask another admin to do it. Nothing was credited.';
+
+/** True when the acting admin and the member credited are one person. */
+export function isOwnMemberCredit(input: {
+  adminEmail: unknown;
+  memberEmail: unknown;
+}): boolean {
+  return isSameApprovalPerson(input.adminEmail, input.memberEmail);
+}
+
+/** Throws 403 `ADMIN_SELF_CREDIT_REFUSED` when the admin credits their own member account. */
+export function assertNotOwnMemberCredit(input: {
+  adminEmail: unknown;
+  memberEmail: unknown;
+}): void {
+  if (isOwnMemberCredit(input)) {
+    throw new ForbiddenException({
+      code: ADMIN_SELF_CREDIT_REFUSED,
+      message: ADMIN_SELF_CREDIT_REFUSED_MESSAGE,
+    });
+  }
+}

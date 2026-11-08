@@ -1,9 +1,10 @@
 import 'reflect-metadata';
 
+import { ForbiddenException } from '@nestjs/common';
 import { applyPostbackIntegrityQuarantine } from 'src/involve/postback-attribution';
 import { cutMoneyToMinorExpression } from 'src/withdraw/cut-money';
 import { ROLES_KEY } from '../roles.decorator';
-import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   REWARD_SUMMARY_MAX_TIME_MS,
   bangkokRewardPeriods,
@@ -524,11 +525,15 @@ describe('RewardsController.summary (#4177)', () => {
     expect(rewardsService.summary).toHaveBeenCalledWith(TH_ACCESS);
   });
 
-  it('answers head office when AdminScopeService is not wired (#4177 review L5)', async () => {
+  // #5862 R-L7: this used to answer head office (#4177 review L5); a wiring
+  // mistake now refuses instead of opening every market.
+  it('refuses with 403 when AdminScopeService is not wired, and reads nothing (#5862 R-L7)', async () => {
     const rewardsService = { summary: jest.fn(async () => 'totals') };
     const controller = new RewardsController(rewardsService as never);
 
-    await expect(controller.summary()).resolves.toBe('totals');
-    expect(rewardsService.summary).toHaveBeenCalledWith(HQ_ACCESS);
+    await expect(controller.summary()).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(rewardsService.summary).not.toHaveBeenCalled();
   });
 });

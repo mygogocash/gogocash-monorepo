@@ -64,7 +64,7 @@ import { RequestDistributeQuestRank } from 'src/user/dto/distribute-quest-rank.d
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
-import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { requireAdminAccess } from 'src/admin/scope/require-admin-access';
 import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
 import { PlayIntegrityAction } from 'src/play-integrity/play-integrity-action.decorator';
 import {
@@ -87,10 +87,9 @@ export class WithdrawController {
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
+  // #5862 R-L7: no scope service is a 403, never head office.
   private resolveAccess(req?: Request) {
-    return this.adminScope
-      ? this.adminScope.resolveFromRequest(req ?? {})
-      : Promise.resolve(HQ_ACCESS);
+    return requireAdminAccess(this.adminScope, req ?? {});
   }
 
   // #424 — admin withdraw-detail contact OTP (was mock-only → Cannot POST on beta).
@@ -689,7 +688,9 @@ export class WithdrawController {
     @Headers('idempotency-key') idempotencyKey?: string,
     @Headers('x-expected-admin-id') expectedAdminId?: string,
   ) {
-    const actor = requireAdminActor(req);
+    // #5862 R-M1: the admin's email, so a reward never goes to the admin's
+    // own member account.
+    const actor = requireMoneyApprovalActor(req);
     assertExpectedAdminActor(expectedAdminId, actor.id);
     return this.withdrawService.createConversionReward(
       body,
@@ -722,7 +723,9 @@ export class WithdrawController {
     @Headers('idempotency-key') idempotencyKey?: string,
     @Headers('x-expected-admin-id') expectedAdminId?: string,
   ) {
-    const actor = requireAdminActor(req);
+    // #5862 R-M1: the admin's email, so a rank prize never goes to the
+    // paying admin's own member account.
+    const actor = requireMoneyApprovalActor(req);
     assertExpectedAdminActor(expectedAdminId, actor.id);
     return this.withdrawService.distributeQuestRank(
       body,

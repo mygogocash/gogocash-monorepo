@@ -12,6 +12,7 @@ import type { RewardKind } from '../rewards/reward-record';
 import type { CompensationOrderRecord } from '../rewards/compensation-order';
 import type { User } from 'src/user/schemas/user.schema';
 import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
+import { assertNotOwnMemberCredit } from '../two-person-approval';
 import type { WalletAdjustment } from './schemas/wallet-adjustment.schema';
 import {
   closedAccountCreditRefusal,
@@ -225,6 +226,16 @@ export async function commitWalletAdjustmentWithOutcome(
       }
 
       await input.beforeWrite?.(session);
+
+      // #5862 R-M1: no credit to the acting admin's own member account, read
+      // from the row locked above and after the replay, so a key that already
+      // paid still answers its first row. A debit (a take-back) goes through.
+      if (effect.type === 'credit') {
+        assertNotOwnMemberCredit({
+          adminEmail: actor.email,
+          memberEmail: (user as { email?: unknown }).email,
+        });
+      }
 
       // #3504 S0, #5376: a caller that refuses a closed or a disabled account
       // (Create Reward's single give, its list and its later payouts, and

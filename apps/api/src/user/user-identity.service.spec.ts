@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { UserIdentityService } from './user-identity.service';
@@ -240,6 +240,65 @@ describe('UserIdentityService', () => {
       });
 
       expect(store).toHaveLength(0);
+    });
+
+    // #5862 P-L3: a skipped column's warning names the member by `userRef`,
+    // the last 6 characters of the id, never the full id.
+    it('given a column another member owns > then the warning carries userRef and never the full member id', async () => {
+      const { service, store } = makeService();
+      store.push({
+        user_id: otherUserId,
+        provider: 'line',
+        external_user_id: 'U-line-1',
+        released: false,
+      });
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        await service.dualWriteFromUserColumns({
+          _id: userId,
+          id_line: 'U-line-1',
+        });
+        const lines = warn.mock.calls.map((call) => String(call[0]));
+        expect(lines).toEqual([
+          expect.stringContaining(
+            `userRef=${userId.toHexString().slice(-6)} provider=line`,
+          ),
+        ]);
+        expect(lines.join('\n')).not.toContain(userId.toHexString());
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('given a partner re-attribution that throws > then the warning carries userRef and never the full member id', async () => {
+      const { model } = makeService();
+      const reattributor = {
+        reattributeQuarantined: jest.fn(async () => {
+          throw new Error('partner scan failed');
+        }),
+      };
+      const service = new UserIdentityService(model, reattributor as never);
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        await service.link({
+          user_id: userId,
+          provider: 'line',
+          external_user_id: 'U-line-2',
+        });
+        const lines = warn.mock.calls.map((call) => String(call[0]));
+        expect(lines).toEqual([
+          expect.stringContaining(
+            `Partner re-attribution failed for userRef=${userId.toHexString().slice(-6)}`,
+          ),
+        ]);
+        expect(lines.join('\n')).not.toContain(userId.toHexString());
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it('is safe to re-run: a second pass does not duplicate rows for the same user', async () => {

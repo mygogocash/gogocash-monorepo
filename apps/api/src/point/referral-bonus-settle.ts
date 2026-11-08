@@ -33,7 +33,9 @@ import type {
  *  - it voids the bonus when the friend's order was rejected, reversed, cancelled
  *    or declined: the bonus becomes `rejected`, and then its payout row stops
  *    counting toward the friend's ten;
- *  - it leaves the bonus pending otherwise, including a quarantined order.
+ *  - it leaves the bonus pending otherwise, including a quarantined order and
+ *    an order with an open partner take-back (#5862 R-L1: a take-back can be
+ *    undone, so it is decided on a later run).
  *
  * Forward-only and idempotent. Every write to a bonus is a compare-and-set on its
  * `pending` status, so a second run changes nothing the first run did not. A void
@@ -84,10 +86,13 @@ function settleVerdictFor(source: Record<string, unknown>): SettleVerdict {
     return { action: 'void', reason: `source_${word}` };
   }
   // #3107 D3-B: a partner reversal after Confirmed keeps the friend's order
-  // approved and takes its cashback back as a line; the bonus is voided as a
-  // rejection voids it.
+  // approved and takes its cashback back as a line. #5862 R-L1: that line can
+  // be undone (the partner confirms the order again and the marker is
+  // cleared), so the bonus holds while the take-back is open and a later run
+  // decides it: promoted once the marker is gone, voided only on a real
+  // rejection above. Its slot in the friend's ten stays counted meanwhile.
   if (hasOpenPartnerReversal(source)) {
-    return { action: 'void', reason: 'source_partner_reversed' };
+    return { action: 'hold' };
   }
   // A `quarantined` status is not approved, so it holds below as well. The
   // reconciliation planner's quarantine marker is a separate hold of its own.

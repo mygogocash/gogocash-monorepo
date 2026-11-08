@@ -30,6 +30,14 @@ import {
  */
 export const ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY = 'account-closure:v1';
 
+/**
+ * #5862 R-L6: the closure write's refusal when the member row it locked has
+ * no deletion pending (a cancel landed after the plan). Thrown only with the
+ * closure option, which no route sets, so it never reaches a client; it maps
+ * to the `not_pending_deletion` skip.
+ */
+export const ACCOUNT_CLOSURE_NOT_PENDING = 'ACCOUNT_CLOSURE_NOT_PENDING';
+
 export function isAccountClosurePayoutEnabled(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
@@ -174,6 +182,7 @@ export function closurePayoutSkipReasonOf(
         ? (body as { code?: unknown }).code
         : undefined;
     if (code === 'PAYOUT_ACCOUNT_RETURNED') return 'account_returned';
+    if (code === ACCOUNT_CLOSURE_NOT_PENDING) return 'not_pending_deletion';
     if (
       code === WITHDRAW_COMMAND_REPLAY_MISMATCH_CODE ||
       code === WITHDRAW_COMMAND_REPLAY_SETTLED_CODE

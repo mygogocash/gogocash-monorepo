@@ -983,3 +983,123 @@ describe('a reward a later payout paid (#3504 S2)', () => {
     expect(h.adjustments[0]).not.toHaveProperty('late');
   });
 });
+
+/**
+ * #5862 R-M1: no admin credit goes to the acting admin's own member account,
+ * matched by the admin's sign-in email (`requireMoneyApprovalActor`) against
+ * the email on the member row the write locks. Every caller of the one
+ * writer (Create Reward and its list, "Add extra cashback", a later payout)
+ * gets it.
+ */
+describe('an admin credit to the admin own member account is refused (#5862 R-M1)', () => {
+  const ADMIN_EMAIL = 'owner@gogocash.co';
+  const OWN = {
+    code: 'ADMIN_SELF_CREDIT_REFUSED',
+    message:
+      'You cannot give money or points to your own member account. Ask another admin to do it. Nothing was credited.',
+  };
+
+  function adjustAs(
+    h: ReturnType<typeof harness>,
+    actor: Row,
+    effect: Row = {},
+    key = 'key-own',
+  ) {
+    return commitWalletAdjustment(h.deps as never, {
+      userId: h.userId,
+      effect: {
+        type: 'credit',
+        amount: 50,
+        currency: 'THB',
+        reason: 'Order not tracked',
+        reward_kind: 'prize',
+        ...effect,
+      } as never,
+      actor: actor as never,
+      idempotencyKey: key,
+      activity: (adjustmentId) => ({
+        actor_type: 'admin',
+        actor_id: ACTOR.id,
+        actor_label: ACTOR.label,
+        action: 'wallet.adjusted',
+        entity_type: 'user',
+        entity_id: adjustmentId,
+        summary: 'test',
+        metadata: {},
+      }),
+    });
+  }
+
+  it.each([
+    ['the same address', 'owner@gogocash.co'],
+    ['another case and spaces', '  Owner@GoGoCash.co '],
+    ['a +tag of the same mailbox', 'owner+member@gogocash.co'],
+  ])(
+    'given the member row has %s > 403 ADMIN_SELF_CREDIT_REFUSED, and no row, no activity and no payout record is written',
+    async (_label, memberEmail) => {
+      process.env[ENV] = '1';
+      const h = harness({ lockedUser: { email: memberEmail } });
+
+      const refusal = await refusalOf(
+        adjustAs(h, { ...ACTOR, email: ADMIN_EMAIL }),
+      );
+
+      expect(refusal.getStatus()).toBe(403);
+      expect(refusal.getResponse()).toEqual(OWN);
+      expect(h.adjustments).toEqual([]);
+      expect(h.activity).toEqual([]);
+      expect(h.fake.records).toEqual([]);
+      expect(h.deps.walletAdjustmentModel.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('given another member > the credit commits as before, with its audit row', async () => {
+    const h = harness({ lockedUser: { email: 'member@example.com' } });
+
+    await adjustAs(h, { ...ACTOR, email: ADMIN_EMAIL });
+
+    expect(h.adjustments).toEqual([
+      expect.objectContaining({ type: 'credit', amount: 50 }),
+    ]);
+    expect(h.activity).toHaveLength(1);
+  });
+
+  it.each([
+    ['the admin has no email', { ...ACTOR }, 'owner@gogocash.co'],
+    ['the admin email is blank', { ...ACTOR, email: '  ' }, ''],
+    ['the member has no email', { ...ACTOR, email: ADMIN_EMAIL }, undefined],
+  ])(
+    'given %s > a blank never matches, so the credit commits',
+    async (_label, actor, memberEmail) => {
+      const h = harness({ lockedUser: { email: memberEmail } });
+
+      await adjustAs(h, actor);
+
+      expect(h.adjustments).toHaveLength(1);
+    },
+  );
+
+  it('given the admin own member account > a debit (a take-back) still commits', async () => {
+    const h = harness({ lockedUser: { email: ADMIN_EMAIL } });
+
+    await adjustAs(
+      h,
+      { ...ACTOR, email: ADMIN_EMAIL },
+      { type: 'debit', reward_kind: undefined },
+      'key-debit',
+    );
+
+    expect(h.adjustments).toEqual([expect.objectContaining({ type: 'debit' })]);
+  });
+
+  it('given a credit committed before (a spent key) > its retry replays that row, before the refusal', async () => {
+    const h = harness({ lockedUser: { email: 'member@example.com' } });
+    const first = await adjustAs(h, { ...ACTOR, email: ADMIN_EMAIL });
+    h.lockedUser.email = ADMIN_EMAIL;
+
+    const retry = await adjustAs(h, { ...ACTOR, email: ADMIN_EMAIL });
+
+    expect(String(retry._id)).toBe(String(first._id));
+    expect(h.adjustments).toHaveLength(1);
+  });
+});

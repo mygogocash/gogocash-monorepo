@@ -4,6 +4,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { createConnection, Types } from 'mongoose';
 import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
 import {
@@ -1174,8 +1175,10 @@ describe('UserContactOtpService (#424)', () => {
         userId,
         event: 'security.email_changed',
         // Keyed on the new address so re-running the same change is idempotent
-        // but a later change to a different address still notifies.
-        occurrenceId: `email:${userId}:new@example.com`,
+        // but a later change to a different address still notifies. #5862:
+        // keyed on a sha256 of the trimmed, lower-cased address, so the
+        // delivery ledger never stores the address itself.
+        occurrenceId: `email:${userId}:${createHash('sha256').update('new@example.com').digest('hex')}`,
         // #5722: an ISO instant the copy catalog shows on the Bangkok clock.
         vars: {
           occurredAt: expect.stringMatching(
@@ -1183,6 +1186,45 @@ describe('UserContactOtpService (#424)', () => {
           ),
         },
       });
+    });
+
+    it('#5862: given the same address twice, in another case and with spaces > then both sends carry the same key, and the key holds no part of the address', async () => {
+      withVerifiedProof();
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          _id: userId,
+          email: 'old@example.com',
+        }),
+      });
+      await service.updateWithdrawUser({
+        userId,
+        emails: ['  NEW@Example.COM '],
+      });
+
+      const keys = notifications.dispatch.mock.calls.map(
+        ([input]: [{ occurrenceId: string }]) => input.occurrenceId,
+      );
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).toBe(keys[1]);
+      expect(keys[0]).toMatch(new RegExp(`^email:${userId}:[0-9a-f]{64}$`));
+      expect(keys[0].toLowerCase()).not.toContain('new@');
+      expect(keys[0].toLowerCase()).not.toContain('example');
+    });
+
+    it('#5862: given two different addresses > then the keys differ, so a later change still notifies', async () => {
+      withVerifiedProof();
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+      await service.updateWithdrawUser({
+        userId,
+        emails: ['other@example.com'],
+      });
+
+      const keys = notifications.dispatch.mock.calls.map(
+        ([input]: [{ occurrenceId: string }]) => input.occurrenceId,
+      );
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).not.toBe(keys[1]);
     });
 
     it('given the email is unchanged > then nothing is dispatched', async () => {

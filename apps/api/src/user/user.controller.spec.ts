@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -70,6 +72,12 @@ describe('UserController', () => {
         {
           provide: AdminActivityService,
           useValue: adminActivity,
+        },
+        // #5862 R-L7: no scope service is a 403 now; this admin is head
+        // office.
+        {
+          provide: AdminScopeService,
+          useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
         },
       ],
     })

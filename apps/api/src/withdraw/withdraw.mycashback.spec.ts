@@ -251,6 +251,50 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
     expect(result.availableTHB).toBeCloseTo(1050, 5);
   });
 
+  // #5862 (security hunt 8 Nov 2026): a rate table with no THB rate used to
+  // divide every THB balance by `undefined` and answer NaN for both totals.
+  // It now fails closed with the same 503 the other FX reads send.
+  it.each([
+    ['no THB rate', {}],
+    ['a zero THB rate', { THB: 0 }],
+    ['a non-numeric THB rate', { THB: '35' }],
+  ])(
+    'given a linked balance and %s > then the read is refused with 503 and no withdrawal is read',
+    async (_label, table) => {
+      (helper.rateCurrencyUSD as jest.Mock).mockResolvedValue(table);
+      const cashbackId = new Types.ObjectId();
+      const myCashbackFind = jest.fn(() => ({
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            { _id: cashbackId, balance: [{ amount: 700, currency: 'THB' }] },
+          ]),
+      }));
+      const withdrawFind = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue([]),
+      }));
+      const service = buildService({
+        user: {
+          _id: new Types.ObjectId(userId),
+          mycashback_linked_ids: [cashbackId],
+          provider: 'google.com',
+        },
+        myCashbackFind,
+        withdrawFind,
+      });
+
+      await expect(
+        service.checkWithdrawMyCashback(userId),
+      ).rejects.toMatchObject({
+        status: 503,
+        response: {
+          message: 'Currency conversion temporarily unavailable (USD)',
+        },
+      });
+      expect(withdrawFind).not.toHaveBeenCalled();
+    },
+  );
+
   // ── Both sides of the ledger must be scoped THE SAME WAY ──────────────────
   // The balance above is scoped by account (`_id: { $in: linkedIds }`). The
   // already-withdrawn deduction must be scoped by account too, and by nothing

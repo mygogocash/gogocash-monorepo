@@ -766,3 +766,71 @@ describe('resolveCashbackRequest: the member state on approve (#5559)', () => {
     });
   });
 });
+
+/**
+ * #5862 R-M1: approving an "Extra cashback" request is an admin credit, so it
+ * refuses the acting admin's own member account, read from the member row the
+ * approve locks, before the status change. Reject is not a credit.
+ */
+describe('resolveCashbackRequest: an approve to the admin own member account (#5862 R-M1)', () => {
+  const ADMIN = { ...ACTOR, email: 'owner@gogocash.co' };
+
+  it('the pending request is the admin own member account > approve answers 403 ADMIN_SELF_CREDIT_REFUSED, and no status change and no activity row is written', async () => {
+    const { service, findOneAndUpdate, append, lockOwner } = makeService({
+      owner: {
+        _id: new Types.ObjectId(OWNER_ID),
+        email: ' Owner@GoGoCash.co ',
+      },
+    });
+
+    await expect(
+      service.resolveCashbackRequest('4242', { action: 'approve' }, ADMIN),
+    ).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'ADMIN_SELF_CREDIT_REFUSED' },
+    });
+
+    expect(lockOwner.mock.calls[0][2].projection).toMatchObject({ email: 1 });
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  it('another member > approve credits as before', async () => {
+    const { service, findOneAndUpdate, append } = makeService({
+      owner: { _id: new Types.ObjectId(OWNER_ID), email: 'member@example.com' },
+    });
+
+    const result = await service.resolveCashbackRequest(
+      '4242',
+      { action: 'approve' },
+      ADMIN,
+    );
+
+    expect(result.conversion_status).toBe('approved');
+    expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(append).toHaveBeenCalledTimes(1);
+  });
+
+  it('the admin own member account > reject still works', async () => {
+    const { service, findOneAndUpdate } = makeService({
+      owner: { _id: new Types.ObjectId(OWNER_ID), email: 'owner@gogocash.co' },
+      updated: {
+        conversion_id: 4242,
+        conversion_status: 'rejected',
+        offer_name: EXTRA_CASHBACK_OFFER_NAME,
+        payout: 125.5,
+        currency: 'THB',
+        user_id: OWNER_ID,
+      },
+    });
+
+    const result = await service.resolveCashbackRequest(
+      '4242',
+      { action: 'reject', reason: 'duplicate' },
+      ADMIN,
+    );
+
+    expect(result.conversion_status).toBe('rejected');
+    expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+  });
+});

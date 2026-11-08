@@ -492,7 +492,9 @@ describeWithMongo('referral bonus settle real-Mongo acceptance (#3484)', () => {
     });
   });
 
-  it('paid, then reversed before the run: the bonus is voided, not promoted (#3107 D3-B)', async () => {
+  // #5862 R-L1: a take-back can be undone, so an open one holds the bonus;
+  // the run after the restore pays it once, and a real rejection voids it.
+  it('paid, then reversed before the run: the bonus is held, not voided or promoted, and paid once after the take-back is undone (#3107 D3-B, #5862 R-L1)', async () => {
     await seedFriendOrder(9005);
     await mintBonus(9005);
     await partnerSays(9005, 'paid');
@@ -502,18 +504,72 @@ describeWithMongo('referral bonus settle real-Mongo acceptance (#3484)', () => {
       {
         $set: {
           partner_reversal_open_at: new Date('2026-11-05T09:00:00.000Z'),
+          partner_reversal_count: 1,
         },
       },
     );
 
     await expect(settle('apply')).resolves.toMatchObject({
-      voided: 1,
+      waiting: 1,
+      voided: 0,
       promoted: 0,
     });
     expect(await bonusRow(9005)).toMatchObject({
-      conversion_status: 'rejected',
-      referral_bonus_void_reason: 'source_partner_reversed',
+      conversion_status: 'pending',
     });
+    expect((await payoutRow(9005))?.voided_at ?? null).toBeNull();
+    expect(await withdrawableIds(null)).toEqual([]);
+
+    // The partner confirms the order again: the restore clears the marker.
+    await models.conversions.collection.updateOne(
+      { conversion_id: 9005, legacy_point_payout_key: friendKey(9005) },
+      { $unset: { partner_reversal_open_at: '' } },
+    );
+    await expect(settle('apply', SETTLED_LATER)).resolves.toMatchObject({
+      promoted: 1,
+      voided: 0,
+    });
+    await expect(settle('apply', SETTLED_LATER)).resolves.toMatchObject({
+      scanned: 0,
+      promoted: 0,
+    });
+    const bonus = await bonusRow(9005);
+    expect(bonus).toMatchObject({
+      conversion_status: 'approved',
+      referral_bonus_settled_at: SETTLED_LATER,
+    });
+    expect(await withdrawableIds(null)).toEqual([String(bonus?._id)]);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('paid, reversed and then rejected for good: held first, then voided and its slot freed (#5862 R-L1)', async () => {
+    await seedFriendOrder(9008);
+    await mintBonus(9008);
+    await partnerSays(9008, 'paid');
+    await models.conversions.collection.updateOne(
+      { conversion_id: 9008, legacy_point_payout_key: friendKey(9008) },
+      {
+        $set: {
+          partner_reversal_open_at: new Date('2026-11-05T09:00:00.000Z'),
+          partner_reversal_count: 1,
+        },
+      },
+    );
+    await expect(settle('apply')).resolves.toMatchObject({
+      waiting: 1,
+      voided: 0,
+    });
+
+    await partnerSays(9008, 'rejected');
+    await expect(settle('apply', SETTLED_LATER)).resolves.toMatchObject({
+      voided: 1,
+      promoted: 0,
+    });
+    expect(await bonusRow(9008)).toMatchObject({
+      conversion_status: 'rejected',
+      referral_bonus_void_reason: 'source_rejected',
+    });
+    expect((await payoutRow(9008))?.voided_at).toEqual(SETTLED_LATER);
     expect(await withdrawableIds(null)).toEqual([]);
     expect(notify).not.toHaveBeenCalled();
   });

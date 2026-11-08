@@ -142,6 +142,7 @@ describeWithMongo(
       mode: ReferralBonusClawbackMode,
       now: Date,
       notify?: ReferralBonusClawbackNotifyHook,
+      batchSize?: number,
     ) =>
       clawBackReferralBonuses(
         {
@@ -151,7 +152,7 @@ describeWithMongo(
           logger,
           notify,
         },
-        { mode, now },
+        { mode, now, batchSize },
       );
     /**
      * The notification ledger's email claim on its real schema: the dispatcher
@@ -349,6 +350,90 @@ describeWithMongo(
       expect(
         (await deliveries.find({}).lean()).map((row) => row.idempotency_key),
       ).toEqual([`referral.bonus_taken_back:email:${stored.idempotency_key}`]);
+    });
+
+    // #5862 R-L3: the take-back pass reads candidates only, through the real
+    // $lookup on conversion_id, so paid bonuses on approved orders no longer
+    // fill the page cap ahead of a newer bonus on a rejected order.
+    it('M5 sixty paid bonuses on approved orders and a newer one on a rejected order, one per page > only the candidate is read and taken back, not capped', async () => {
+      const bonusId = await seed();
+      await conversions.collection.updateOne(
+        { _id: bonusId },
+        { $set: { datetime_conversion: new Date('2026-10-30T03:00:00.000Z') } },
+      );
+      await friendSays({ $set: { conversion_status: 'rejected' } });
+      for (let i = 0; i < 60; i += 1) {
+        const id = 3000 + i;
+        await conversions.collection.insertMany([
+          {
+            conversion_id: id,
+            source: 'involve',
+            user_id: FRIEND,
+            offer_name: 'Partner shop',
+            conversion_status: 'approved',
+            payout: 100,
+            currency: 'THB',
+            datetime_conversion: new Date('2026-10-20T03:00:00.000Z'),
+            legacy_point_payout_key: friendKey(id),
+          },
+          {
+            conversion_id: -id,
+            offer_name: 'referral_bonus_conversion',
+            source: 'involve',
+            user_id: INVITER,
+            conversion_status: 'approved',
+            payout: 10.5,
+            currency: 'THB',
+            datetime_conversion: new Date(Date.UTC(2026, 9, 21, 0, i)),
+            referral_bonus_payout_key: bonusKey(id),
+            referral_bonus_source_conversion_id: id,
+          },
+        ]);
+      }
+
+      expect(await run('apply', NIGHT_1, undefined, 1)).toMatchObject({
+        scanned: 1,
+        tookBack: 1,
+        slotsFreed: 1,
+        capped: false,
+        failed: 0,
+      });
+      expect(
+        (await adjustments.find({}).lean()).map((doc) => doc.idempotency_key),
+      ).toEqual([`referral-bonus-reversal:${String(bonusId)}:1:take_back`]);
+    });
+
+    // #5862 R-L3: a take-back line a crash left unmarked, whose friend order
+    // was confirmed again before the next run, is no longer a candidate; it is
+    // found from the line, marked, and then given back, so the inviter ends
+    // even.
+    it('M6 a take-back line left unmarked, then the order restored > the next run marks it from the line and the run after gives it back', async () => {
+      const bonusId = await seed();
+      await friendSays({
+        $set: { partner_reversal_open_at: NIGHT_1, partner_reversal_count: 1 },
+      });
+      await run('apply', NIGHT_1);
+      await conversions.collection.updateOne(
+        { _id: bonusId },
+        {
+          $unset: {
+            referral_bonus_reversal_open_at: '',
+            referral_bonus_reversal_count: '',
+          },
+        },
+      );
+      await friendSays({ $unset: { partner_reversal_open_at: '' } });
+
+      expect(await run('restores-only', NIGHT_2)).toMatchObject({
+        scanned: 1,
+        tookBack: 1,
+        failed: 0,
+      });
+      expect(await run('restores-only', NIGHT_2)).toMatchObject({
+        restored: 1,
+        failed: 0,
+      });
+      expect([await tenCount(), await inviterBalance()]).toEqual([1, 10.5]);
     });
   },
 );

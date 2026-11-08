@@ -1,0 +1,264 @@
+import { ConflictException } from '@nestjs/common';
+import { Types } from 'mongoose';
+
+import { ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY } from './account-closure-payout';
+import {
+  ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID,
+  ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
+  rejectPendingAccountClosurePayout,
+} from './account-closure-payout-cancel';
+
+/**
+ * #5862 R-L6: cancelling an account deletion rejects the closure payout the
+ * request filed while it is still unsent, so asking and then cancelling gives
+ * no fee-free withdrawal. An approved or paid one is left alone; none is a
+ * no-op; a second cancel writes nothing.
+ */
+
+type Doc = Record<string, unknown>;
+
+const MEMBER = '64b0000000000000000a5862';
+const PAYOUT = new Types.ObjectId('64b0000000000000000b5862');
+const COMPANION = new Types.ObjectId('64b0000000000000000c5862');
+
+const same = (a: unknown, b: unknown) =>
+  a instanceof Types.ObjectId || b instanceof Types.ObjectId
+    ? String(a) === String(b)
+    : a === b;
+
+/** Mongo semantics for the operators the cancel sends (null matches missing). */
+function matches(doc: Doc, filter: Doc): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    if (condition === null) return doc[key] === undefined || doc[key] === null;
+    return same(doc[key], condition);
+  });
+}
+
+function world(rows: Doc[]) {
+  const query = <T>(value: () => T) => {
+    const chain = {
+      session: () => chain,
+      lean: () => chain,
+      exec: async () => value(),
+    };
+    return chain;
+  };
+  const withdrawModel = {
+    rows,
+    findOne: jest.fn((filter: Doc) =>
+      query(() => {
+        const row = rows.find((candidate) => matches(candidate, filter));
+        return row ? { ...row } : null;
+      }),
+    ),
+    findOneAndUpdate: jest.fn((filter: Doc, update: { $set: Doc }) =>
+      query(() => {
+        const row = rows.find((candidate) => matches(candidate, filter));
+        if (!row) return null;
+        Object.assign(row, update.$set);
+        return { ...row };
+      }),
+    ),
+    find: jest.fn((filter: Doc) =>
+      query(() =>
+        rows
+          .filter((candidate) => matches(candidate, filter))
+          .map((row) => ({ ...row })),
+      ),
+    ),
+    updateMany: jest.fn((filter: Doc, update: { $set: Doc }) =>
+      query(() => {
+        const hit = rows.filter((candidate) => matches(candidate, filter));
+        for (const row of hit) Object.assign(row, update.$set);
+        return { matchedCount: hit.length, modifiedCount: hit.length };
+      }),
+    ),
+  };
+  const nothing = () => ({ exec: async () => null });
+  const goGoPassBenefitRedemptionModel = {
+    findOneAndDelete: jest.fn(nothing),
+  };
+  const withdrawFeeCouponRedemptionModel = {
+    findOneAndDelete: jest.fn(nothing),
+  };
+  const withdrawFeeCouponModel = { updateOne: jest.fn() };
+  const adminActivity = { appendRequired: jest.fn(async () => undefined) };
+  const endSession = jest.fn(async () => undefined);
+  const connection = {
+    startSession: jest.fn(async () => ({
+      withTransaction: async (work: () => Promise<unknown>) => work(),
+      endSession,
+    })),
+  };
+  const cancel = () =>
+    rejectPendingAccountClosurePayout(
+      {
+        withdrawModel,
+        connection,
+        adminActivity,
+        goGoPassBenefitRedemptionModel,
+        withdrawFeeCouponRedemptionModel,
+        withdrawFeeCouponModel,
+      } as never,
+      MEMBER,
+    );
+  return {
+    withdrawModel,
+    adminActivity,
+    goGoPassBenefitRedemptionModel,
+    withdrawFeeCouponRedemptionModel,
+    endSession,
+    cancel,
+  };
+}
+
+const closurePayout = (status: string, over: Doc = {}): Doc => ({
+  _id: PAYOUT,
+  user_id: new Types.ObjectId(MEMBER),
+  idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+  status,
+  account_closure_payout: true,
+  amount_net: 1234.56,
+  withdraw_fee_final: 0,
+  ...over,
+});
+
+describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
+  it.each(['pending', 'awaiting_payout_details'])(
+    'given a %s closure payout > then it is rejected with the reason, its reservation is released and one system activity row is written',
+    async (status) => {
+      const w = world([closurePayout(status)]);
+
+      await expect(w.cancel()).resolves.toEqual({
+        kind: 'rejected',
+        withdrawId: String(PAYOUT),
+        companions: 0,
+      });
+
+      expect(w.withdrawModel.rows[0]).toMatchObject({
+        status: 'rejected',
+        rejection_reason: ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
+        // Nothing about the amount or the fee changes.
+        amount_net: 1234.56,
+        withdraw_fee_final: 0,
+      });
+      // The compare-and-set names the status it read.
+      expect(w.withdrawModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: PAYOUT, status },
+        expect.anything(),
+        expect.objectContaining({ session: expect.anything() }),
+      );
+      expect(
+        w.goGoPassBenefitRedemptionModel.findOneAndDelete,
+      ).toHaveBeenCalledWith({ withdraw_id: PAYOUT }, expect.anything());
+      expect(w.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(w.adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actor_type: 'system',
+          actor_id: ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID,
+          action: 'withdraw.status_changed',
+          entity_id: String(PAYOUT),
+          metadata: expect.objectContaining({
+            from: status,
+            to: 'rejected',
+            reason: 'account_deletion_cancelled',
+          }),
+        }),
+        expect.anything(),
+      );
+      expect(
+        JSON.stringify(w.adminActivity.appendRequired.mock.calls),
+      ).not.toContain(MEMBER);
+      expect(w.endSession).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('given a pending closure payout with a live MyCashback half > then the half is rejected with it', async () => {
+    const w = world([
+      closurePayout('pending'),
+      {
+        _id: COMPANION,
+        parent_withdraw_id: PAYOUT,
+        status: 'pending',
+        amount_total: 100,
+      },
+    ]);
+
+    await expect(w.cancel()).resolves.toMatchObject({
+      kind: 'rejected',
+      companions: 1,
+    });
+
+    expect(w.withdrawModel.rows[1].status).toBe('rejected');
+  });
+
+  it('given a MyCashback half already approved > then nothing is rejected (refused, not left half reserved)', async () => {
+    const w = world([
+      closurePayout('pending'),
+      {
+        _id: COMPANION,
+        parent_withdraw_id: PAYOUT,
+        status: 'approved',
+      },
+    ]);
+
+    await expect(w.cancel()).rejects.toBeInstanceOf(ConflictException);
+    expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it.each(['approved', 'paid', 'completed'])(
+    'given a %s closure payout > then it is left alone and nothing is written',
+    async (status) => {
+      const w = world([closurePayout(status)]);
+
+      await expect(w.cancel()).resolves.toEqual({ kind: 'left', status });
+
+      expect(w.withdrawModel.rows[0].status).toBe(status);
+      expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(w.withdrawModel.updateMany).not.toHaveBeenCalled();
+      expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+    },
+  );
+
+  it('given no closure payout > then nothing is written', async () => {
+    const w = world([
+      // Another request of the member's, not the closure payout.
+      closurePayout('pending', { idempotency_key: 'member-key-1' }),
+    ]);
+
+    await expect(w.cancel()).resolves.toEqual({ kind: 'absent' });
+
+    expect(w.withdrawModel.rows[0].status).toBe('pending');
+    expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('given a second cancel > then the rejected payout is not written again', async () => {
+    const w = world([closurePayout('pending')]);
+    await w.cancel();
+    w.adminActivity.appendRequired.mockClear();
+    w.withdrawModel.findOneAndUpdate.mockClear();
+
+    await expect(w.cancel()).resolves.toEqual({
+      kind: 'already_released',
+      status: 'rejected',
+    });
+
+    expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('given the payout moved between the read and the write > then 409 and no activity row', async () => {
+    const w = world([closurePayout('pending')]);
+    w.withdrawModel.findOneAndUpdate.mockImplementationOnce(
+      () =>
+        ({
+          session: () => ({}),
+          lean: () => ({ exec: async () => null }),
+        }) as never,
+    );
+
+    await expect(w.cancel()).rejects.toBeInstanceOf(ConflictException);
+    expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+});

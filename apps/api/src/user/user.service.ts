@@ -1694,7 +1694,7 @@ export class UserService {
       );
     } catch (error) {
       this.logger.warn(
-        `Referral phone-verified recovery outbox failed for user=${userId.toHexString()}: ${
+        `Referral phone-verified recovery outbox failed for userRef=${userId.toHexString().slice(-6)}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
@@ -1727,7 +1727,7 @@ export class UserService {
       );
     } catch (error) {
       this.logger.warn(
-        `Referral phone-verified recovery held for user=${userId.toHexString()}: claim history unreadable: ${
+        `Referral phone-verified recovery held for userRef=${userId.toHexString().slice(-6)}: claim history unreadable: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
@@ -2056,6 +2056,21 @@ export class UserService {
   }
 
   /**
+   * #5862 R-L6: rejects the member's still-unsent closure payout when they
+   * cancel the deletion, so asking and then cancelling gives no fee-free
+   * withdrawal. Set at boot by AccountClosurePayoutService, for the same
+   * module-cycle reason as `accountClosurePayout`. Unset in tests that do not
+   * set it.
+   */
+  private accountClosurePayoutCancel?: (userId: string) => Promise<unknown>;
+
+  setAccountClosurePayoutCancel(
+    handler: (userId: string) => Promise<unknown>,
+  ): void {
+    this.accountClosurePayoutCancel = handler;
+  }
+
+  /**
    * The deletion request waits for the filing: usually a few seconds, and at
    * worst about two minutes of transaction retries while another withdrawal
    * by the same member holds its lock. The payout never fails the deletion:
@@ -2133,18 +2148,43 @@ export class UserService {
   }
 
   async cancelAccountDeletion(id: string) {
-    // #4336 review round 2 (MR2-1, L-b): one write, nothing after it. A closed
-    // account whose deletion follows this one (`deletion_follows_user_id`)
-    // is not touched here: the nightly purge takes its stamp back once it
-    // sees this account is no longer being deleted, and a closed account's
-    // own deletion stays its own (founder answer 3 B).
-    await this.userModel.findOneAndUpdate(
+    // #4336 review round 2 (MR2-1, L-b): one write to the member rows. A
+    // closed account whose deletion follows this one
+    // (`deletion_follows_user_id`) is not touched here: the nightly purge
+    // takes its stamp back once it sees this account is no longer being
+    // deleted, and a closed account's own deletion stays its own (founder
+    // answer 3 B).
+    const restored = await this.userModel.findOneAndUpdate(
       // Once purged there is nothing to restore.
       { _id: new Types.ObjectId(id), anonymized_at: null },
       { deletion_requested_at: null, deletion_scheduled_for: null },
       { returnDocument: 'after' },
     );
+    // #5862 R-L6: after the deletion is cleared, reject the closure payout
+    // the request filed while it is still unsent. A closure payout files only
+    // while the deletion is pending on the locked member row, so a filing
+    // that races this cancel either sees it and files nothing, or commits
+    // first and is rejected here.
+    if (restored) await this.runAccountClosurePayoutCancel(id);
     return { cancelled: true };
+  }
+
+  /**
+   * #5862 R-L6: never fails the cancel, which is already written. The error
+   * log carries the error class and `userRef`, as the filing's does.
+   */
+  private async runAccountClosurePayoutCancel(userId: string): Promise<void> {
+    const handler = this.accountClosurePayoutCancel;
+    if (!handler) return;
+    try {
+      await handler(userId);
+    } catch (error) {
+      this.deletionLogger.error(
+        `Account closure payout cancel failed: ${
+          error instanceof Error ? error.name : 'unknown error'
+        } userRef=${String(userId).slice(-6)}`,
+      );
+    }
   }
 
   /**

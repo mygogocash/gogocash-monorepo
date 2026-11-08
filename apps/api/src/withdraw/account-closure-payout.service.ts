@@ -30,6 +30,7 @@ import {
   pickClosurePayoutMethod,
   toAccountClosurePayoutAnswer,
 } from './account-closure-payout';
+import type { AccountClosurePayoutCancelOutcome } from './account-closure-payout-cancel';
 import { CreateWithdrawDto } from './dto/create-withdraw.dto';
 import { isPayoutValidationEnforced } from './dto/payout.validators';
 import { resolveBaseWithdrawFee } from './resolve-withdraw-fee';
@@ -92,6 +93,35 @@ export class AccountClosurePayoutService implements OnModuleInit {
     this.userService.setAccountClosurePayout((userId) =>
       this.fileForDeletion(userId),
     );
+    // #5862 R-L6: a cancelled deletion takes its unsent closure payout back.
+    this.userService.setAccountClosurePayoutCancel((userId) =>
+      this.cancelForDeletion(userId),
+    );
+  }
+
+  /**
+   * #5862 R-L6: called by `UserService.cancelAccountDeletion` after the
+   * deletion is cleared. Rejects the member's closure payout while it is still
+   * unsent (account-closure-payout-cancel.ts), and leaves an approved or paid
+   * one to the accountant with a warning. Not gated on the switch: a payout
+   * filed while it was on is still taken back after it is turned off. Logs
+   * carry the outcome, the status and `userRef` only.
+   */
+  async cancelForDeletion(
+    userId: string,
+  ): Promise<AccountClosurePayoutCancelOutcome> {
+    const outcome =
+      await this.withdrawService.rejectAccountClosurePayoutOnCancel(userId);
+    if (outcome.kind === 'rejected') {
+      this.logger.log(
+        `account_closure_payout cancelled userRef=${closureUserRef(userId)}`,
+      );
+    } else if (outcome.kind === 'left') {
+      this.logger.warn(
+        `account_closure_payout left_on_cancel status=${outcome.status} userRef=${closureUserRef(userId)}`,
+      );
+    }
+    return outcome;
   }
 
   /**

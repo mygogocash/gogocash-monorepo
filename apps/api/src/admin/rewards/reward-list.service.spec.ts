@@ -2018,3 +2018,138 @@ describe('POST /admin/rewards/give: a key recorded as refused for another member
     expect(h.adjustments).toHaveLength(1);
   });
 });
+
+/**
+ * #5862 R-M1: no admin credit goes to the acting admin's own member account.
+ * A list with a new row to that account is refused whole, before anything is
+ * written (the contract has no row code for it, and a row answered `failed`
+ * would be sent again forever). Each row's own transaction checks the locked
+ * member row again, so a change between the read and the write pays nothing.
+ */
+describe('POST /admin/rewards/give: a row to the admin own member account (#5862 R-M1)', () => {
+  const ADMIN = { ...ACTOR, email: 'owner@gogocash.co' };
+  const giveAs = (
+    h: ReturnType<typeof harness>,
+    rows: unknown,
+    actor: Row = ADMIN,
+  ) => h.service.give(rows, actor as never, HQ_ACCESS, NOW);
+  /** The fake reads members for the list's own-account check. */
+  function withFind(h: ReturnType<typeof harness>, after?: () => void) {
+    const find = jest.fn((filter: Row) => ({
+      lean: () => ({
+        exec: async () => {
+          const ids = (filter._id as { $in: unknown[] }).$in.map(String);
+          const found = ids
+            .filter((id) => h.members.has(id))
+            .map((id) => ({ _id: id, email: h.members.get(id)?.email }));
+          after?.();
+          return found;
+        },
+      }),
+    }));
+    (h.userModel as unknown as Row).find = find;
+    return find;
+  }
+
+  it('a new row to the admin own member account, beside another member > 403 ADMIN_SELF_CREDIT_REFUSED, and nothing in the list is written', async () => {
+    const h = harness();
+    withFind(h);
+    const own = h.member({ email: '  Owner@GoGoCash.co ' });
+    const other = h.member({ email: 'member@example.com' });
+
+    const refusal = await refusalOf(giveAs(h, [row(other), row(own)]));
+
+    expect(refusal.getStatus()).toBe(403);
+    expect(codeOf(refusal)).toBe('ADMIN_SELF_CREDIT_REFUSED');
+    expect(h.adjustments).toEqual([]);
+    expect(h.activity).toEqual([]);
+    expect(h.connection.startSession).not.toHaveBeenCalled();
+  });
+
+  it('a later row to the admin own member account > refused the same way, nothing kept', async () => {
+    process.env.REWARD_SCHEDULE_ENABLED = '1';
+    const h = harness();
+    withFind(h);
+    const own = h.member({ email: 'owner@gogocash.co' });
+
+    const refusal = await refusalOf(
+      giveAs(h, [
+        row(own, {
+          pay_at: new Date(NOW.getTime() + 10 * MINUTE).toISOString(),
+        }),
+      ]),
+    );
+
+    expect(codeOf(refusal)).toBe('ADMIN_SELF_CREDIT_REFUSED');
+    expect(h.scheduled).toEqual([]);
+    expect(h.activity).toEqual([]);
+  });
+
+  it('rows to other members only > paid as before', async () => {
+    const h = harness();
+    withFind(h);
+    const a = h.member({ email: 'a@example.com' });
+    const b = h.member();
+
+    const answer = await giveAs(h, [row(a), row(b)]);
+
+    expect(answer.counts).toEqual({ paid: 2, scheduled: 0, not_given: 0 });
+    expect(h.adjustments).toHaveLength(2);
+  });
+
+  it('the same list sent again after a row to that account was paid (before this rule) > replayed, not refused', async () => {
+    const h = harness();
+    const own = h.member({ email: 'owner@gogocash.co' });
+    const rows = [row(own)];
+    // Paid before the rule, by an admin session with no email.
+    const first = await giveAs(h, rows, ACTOR);
+    withFind(h);
+
+    const again = await giveAs(h, rows);
+
+    expect(again.results).toEqual(
+      first.results.map((result) => ({ ...result, replayed: true })),
+    );
+    expect(h.adjustments).toHaveLength(1);
+  });
+
+  it('the member becomes the admin own account between the read and the write > the row is not paid (its own transaction refuses it)', async () => {
+    const h = harness();
+    const own = h.member({ email: 'member@example.com' });
+    withFind(h, () => {
+      h.members.set(own, { ...h.members.get(own), email: 'owner@gogocash.co' });
+    });
+
+    const answer = await giveAs(h, [row(own)]);
+
+    expect(answer.counts).toEqual({ paid: 0, scheduled: 0, not_given: 1 });
+    expect(h.adjustments).toEqual([]);
+  });
+
+  it('a later row whose member becomes the admin own account between the read and the write > not kept (keepPayout refuses it)', async () => {
+    process.env.REWARD_SCHEDULE_ENABLED = '1';
+    const h = harness();
+    const own = h.member({ email: 'member@example.com' });
+    withFind(h, () => {
+      h.members.set(own, { ...h.members.get(own), email: 'owner@gogocash.co' });
+    });
+
+    const answer = await giveAs(h, [
+      row(own, { pay_at: new Date(NOW.getTime() + 10 * MINUTE).toISOString() }),
+    ]);
+
+    expect(answer.counts).toEqual({ paid: 0, scheduled: 0, not_given: 1 });
+    expect(h.scheduled).toEqual([]);
+  });
+
+  it('an admin session with no email > no member read, the list pays as before', async () => {
+    const h = harness();
+    const find = withFind(h);
+    const a = h.member({ email: 'owner@gogocash.co' });
+
+    await giveAs(h, [row(a)], ACTOR);
+
+    expect(find).not.toHaveBeenCalled();
+    expect(h.adjustments).toHaveLength(1);
+  });
+});
