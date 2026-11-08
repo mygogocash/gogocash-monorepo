@@ -89,6 +89,34 @@ export class UpdateAdminDto extends PartialType(CreateAdminDto) {
   @ValidateNested()
   @Type(() => AdminGeoScopeDto)
   scope?: AdminGeoScopeDto;
+
+  /**
+   * #5705: the stored role the page read, exactly as `GET /admin` lists it
+   * ("" for an admin with no role). When the stored role differs, the save
+   * writes nothing and answers 409 `ADMIN_ROLE_CHANGED`
+   * (`assertAdminSaveNotStale`). Left out or null, there is no check.
+   */
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
+      'The role the page read. A different stored role answers 409 ADMIN_ROLE_CHANGED and saves nothing.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  expectedRole?: string | null;
+
+  /**
+   * #5705: the countries the page read (`scope` as `GET /admin` lists it).
+   * Compared as sets; when the stored countries differ, the save writes
+   * nothing and answers 409 `ADMIN_SCOPE_CHANGED`. Left out or null, there
+   * is no check.
+   */
+  @ApiPropertyOptional({ type: AdminGeoScopeDto, nullable: true })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AdminGeoScopeDto)
+  expectedScope?: AdminGeoScopeDto | null;
 }
 
 export const FEE_MAX_CAP_MODES = ['percent', 'fixed'] as const;

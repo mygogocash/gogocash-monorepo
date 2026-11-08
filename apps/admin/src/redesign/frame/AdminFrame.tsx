@@ -18,10 +18,13 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { publishAdminSidebarRight } from "@/lib/adminResponsive";
 
 import { DetailPanelLayer } from "../ui/DetailPanelDock";
+import CommandPalette from "./CommandPalette";
+import { isPaletteShortcut } from "./commandPaletteModel";
 import FrameDock, { type FrameSheetKey } from "./FrameDock";
 import { focusablePage } from "./focusablePage";
 import {
   dockSections,
+  accountPageTrail,
   frameBreadcrumbTrail,
   frameContentShell,
   frameSubPageCrumb,
@@ -36,6 +39,7 @@ import FrameThemeSwitch from "./FrameThemeSwitch";
 import FrameSectionMenu from "./FrameSectionMenu";
 import FrameTopBar, { FrameBreadcrumb } from "./FrameTopBar";
 import { PageCrumbsProvider, PagePlaceProvider } from "./pageCrumbs";
+import { useStickyBarHidesDock } from "../ui/stickyBar";
 import { useOnScreenKeyboard } from "./useOnScreenKeyboard";
 
 /**
@@ -47,6 +51,14 @@ import { useOnScreenKeyboard } from "./useOnScreenKeyboard";
  */
 const DOCK_SPACE =
   "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]";
+
+/**
+ * While a sticky save bar shows, the dock steps aside below 768px and its
+ * space is 0, so the bar is the only thing at the screen's foot and covers no
+ * field with the dock under it (#5705 P1-6). Create brand's bar shows for the
+ * whole flow, so it leaves the dock in place (review r1 L4).
+ */
+const DOCK_OFF = "max-md:[--admin-dock-height:0px]";
 
 /** The page's `main`, which Skip to content names (#5705 S6). */
 const MAIN_ID = "admin-content";
@@ -126,11 +138,13 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   const keyboardOpen = useOnScreenKeyboard();
   // Toasts and lines drawn at the body sit outside the frame, so the window's
   // root carries the dock's space too (review L1).
+  const barHidesDock = useStickyBarHidesDock();
+  const dockSpace = barHidesDock ? DOCK_OFF : DOCK_SPACE;
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.add(DOCK_SPACE);
-    return () => root.classList.remove(DOCK_SPACE);
-  }, []);
+    root.classList.add(dockSpace);
+    return () => root.classList.remove(dockSpace);
+  }, [dockSpace]);
   // Pages outside the menu take only the rail's width (#4354).
   const outsideMenu =
     resolveFrameLocation(sections, pagePlace ?? pathname, "") === null;
@@ -140,6 +154,33 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
       group.items.some((item) => item.path === "/ops-search"),
     ),
   );
+  // The command palette (#5796): Cmd+K, Ctrl+K or the top search open it over
+  // the page they were pressed on. Like a sheet, it belongs to that page:
+  // navigating anywhere drops it in the same render.
+  const [palette, setPalette] = useState<{
+    query: string;
+    on: string;
+  } | null>(null);
+  if (palette && palette.on !== pathname) setPalette(null);
+  const openPalette = useCallback(
+    (query: string) => setPalette({ query, on: pathname }),
+    [pathname],
+  );
+  const closePalette = useCallback(() => setPalette(null), []);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isPaletteShortcut(event)) return;
+      // The frame keeps Cmd+K from the browser on every redesigned page.
+      event.preventDefault();
+      // Never over a dialog: the palette itself (one at a time), a page's
+      // pop-up or a section sheet keeps the page, and its focus stays put
+      // (#5309).
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      openPalette("");
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [openPalette]);
   // The open page's place in the menu, read with or without its query.
   const locate = (search: string) =>
     resolveFrameLocation(
@@ -200,7 +241,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
     // screen reader reaches only the sheet (#5705 S6).
     <div
       inert={sheetOpen}
-      className={`bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh pb-[var(--admin-dock-height,0px)] tabular-nums ${DOCK_SPACE}`}
+      className={`bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh pb-[var(--admin-dock-height,0px)] tabular-nums ${dockSpace}`}
     >
       <a
         href={`#${MAIN_ID}`}
@@ -257,6 +298,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
           // Below 768px the switch lives in More; a dock with no More puts it
           // in the account menu instead (#5705 S5b review L1).
           phoneThemeSwitch={dock.more.length === 0}
+          onOpenPalette={openPalette}
           breadcrumb={
             <Suspense
               fallback={
@@ -304,7 +346,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
                 more={dock.more}
                 currentSection={location?.section.key ?? null}
                 openSheet={openSheet}
-                hidden={keyboardOpen}
+                hidden={keyboardOpen || barHidesDock}
                 onOpen={showSheet}
               />
               {sheetOpen ? (
@@ -326,6 +368,16 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
           );
         }}
       </WithSearch>
+      {palette ? (
+        <CommandPalette
+          sections={sections}
+          canFindRecords={showSearch}
+          initialQuery={palette.query}
+          onClose={closePalette}
+          returnFocus={pageFocus}
+          pageFocus={pageFocus}
+        />
+      ) : null}
     </div>
   );
 }
@@ -458,10 +510,16 @@ function FrameBreadcrumbFor({
   search,
   pageCrumbs,
 }: BreadcrumbForProps) {
-  const trail = frameBreadcrumbTrail(
-    resolveFrameLocation(sections, at ?? pathname, at ? "" : search),
+  const location = resolveFrameLocation(
+    sections,
+    at ?? pathname,
+    at ? "" : search,
   );
-  if (trail.length === 0) return <FrameBreadcrumb trail={trail} />;
+  // Account settings and Profile sit outside the menu but are not nowhere.
+  const trail = location
+    ? frameBreadcrumbTrail(location)
+    : (accountPageTrail(pathname) ?? []);
+  if (!location) return <FrameBreadcrumb trail={trail} />;
   const sub = frameSubPageCrumb(pathname, search);
   return (
     <FrameBreadcrumb trail={[...trail, ...(sub ? [sub] : []), ...pageCrumbs]} />

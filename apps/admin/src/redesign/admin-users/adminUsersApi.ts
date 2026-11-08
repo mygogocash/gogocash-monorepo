@@ -25,11 +25,10 @@ export function inviteAdminUser(
   return apiClient.inviteAdminUser(email, role, scope);
 }
 
+/** #5705: `expectedRole` and `expectedScope` are passed through as sent. */
 export function updateAdminUser(
   userId: string,
-  patch: Partial<
-    Omit<DataAdminUsers, "_id" | "createdAt" | "updatedAt" | "__v">
-  >,
+  patch: Parameters<typeof apiClient.updateAdminUser>[1],
 ): Promise<DataAdminUsers> {
   return apiClient.updateAdminUser(userId, patch);
 }

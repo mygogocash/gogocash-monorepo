@@ -150,8 +150,6 @@ export const AXE_CONTRACT_RULES: ReadonlySet<string> = new Set([
 export const AXE_NOT_JUDGED: Readonly<Record<string, string>> = {
   "color-contrast":
     "needs painted colours; a DOM without the stylesheet has none, so the Playwright pass at real widths owns it",
-  "document-title":
-    "the root layout's <title>, which a test DOM does not render; no page sets its own",
   "html-has-lang":
     'the root layout\'s <html lang="en">, which a test DOM does not render',
 };

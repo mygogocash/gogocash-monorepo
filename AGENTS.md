@@ -11,9 +11,10 @@ file — **read the concept before acting on its subject**, and read
 Canonical source: [knowledge/index.md](knowledge/index.md).
 
 **Lessons loop:** before meaningful work, skim
-[docs/agents/LESSONS.md](docs/agents/LESSONS.md) for the area you will touch.
-When you learn something reusable, add a dated entry in the **same PR** (or
-write `none` in the PR template). See
+[docs/agents/lessons/](docs/agents/lessons/README.md) for the area you will touch.
+When you learn something reusable, add one new file
+`docs/agents/lessons/<area>/<YYYY-MM-DD>-<slug>.md` in the **same PR** (or
+write `none` in the PR template). `docs/agents/LESSONS.md` is a read-only archive. See
 [agent-lessons](knowledge/practice/agent-lessons.md).
 
 ## Hard rules
@@ -167,7 +168,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## practice
 
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
-- **Agent lessons loop** — Every agent reads docs/agents/LESSONS.md before work and adds a reusable lesson in the same PR. `knowledge/practice/agent-lessons.md`
+- **Agent lessons loop** — Every agent reads docs/agents/lessons/<area>/ before work and adds a reusable lesson file in the same PR. `knowledge/practice/agent-lessons.md`
 - **Alternative solution mining** — Don't just say yes. Pitch the better path with tradeoffs, then recommend. `knowledge/practice/alternative-mining.md`
 - **Card claim lock** — Before starting a card, stop if an open PR says Part of #n or a claimed: label exists; otherwise add claimed:<agent/session> and remove it when the PR merges or is abandoned. `knowledge/practice/card-claim-lock.md`
 - **AI CTO Co-Founder Operating System** — Always-loaded operating mandate for Claude Code — decision-first communication, safety gates, secure secret handling, and production engineering standards. `knowledge/practice/claude-mandate.md`

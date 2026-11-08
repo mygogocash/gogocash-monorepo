@@ -29,9 +29,29 @@ const DRAWS_AT_THE_BODY: Readonly<Record<string, string>> = {
   "ui/Toast.tsx": "the kit's message, with its live region",
   "ui/ToastStack.tsx":
     "the error kit's stack of background messages (#5710), with its alert and status regions",
+  "ui/ReportProblem.tsx":
+    "not at the body: inside a toast or a wait line it says its outcome in the slot its live-region parent (ToastStack, ErrorLine) keeps outside that region, so no status nests in an alert (#5710 E3 review round 1, L1)",
   "markets/MarketSwitches.tsx":
     "its waiting line is no dialog: a polite live region with Cancel at the foot of the window while a question's read is out, with focus left on the switch. Toast is a short message that closes on its own after 6 seconds and holds no action, so it cannot carry the line",
 };
+
+/**
+ * The admin layout, which mounts some redesign parts beside the frame's root,
+ * so at the body too (Create brand's carried toast).
+ */
+const ADMIN_LAYOUT = join(SRC, "app/(admin)/layout.tsx");
+
+/** The `z-*` layers of the class strings that hold `fixed`, any variant. */
+function fixedLayers(source: string): number[] {
+  return [...source.matchAll(/(["'`])((?:(?!\1)[^\\]|\\.)*)\1/g)]
+    .map((match) => match[2].split(/\s+/))
+    .filter((names) => names.some((name) => /^(?:[a-z-]+:)*fixed$/.test(name)))
+    .flatMap((names) =>
+      names.map((name) => /^(?:[a-z-]+:)*z-(\d+)$/.exec(name)?.[1]),
+    )
+    .filter((z): z is string => z !== undefined)
+    .map(Number);
+}
 
 /**
  * Each page or kit file under `src/redesign` that writes `aria-modal` itself,
@@ -41,6 +61,8 @@ const OWN_MODAL: Readonly<Record<string, string>> = {
   "ui/Dialog.tsx": "the kit's modal shell itself",
   // The frame's phone and tablet section sheets are the kit Dialog's sheet
   // placement; the old menu drawer that wrote its own is gone (#5707).
+  "ui/DetailPanelSheet.tsx":
+    "the kit side panel's full-screen sheet below 768px (#5707 S10): the same DetailPanel turns modal in place, with the page around it inert, and lets go from 768px, which the kit Dialog, mounted only while open, cannot do",
 };
 
 /**
@@ -244,7 +266,7 @@ function scan(
       }
     } else if (node.type === "CallExpression") {
       const callee = node.callee as Node;
-      const [first] = node.arguments as unknown[];
+      const [first, second] = node.arguments as unknown[];
       const name =
         callee.type === "Identifier"
           ? (callee.name as string)
@@ -258,6 +280,14 @@ function scan(
         spelled(first)?.toLowerCase() === "dialog"
       ) {
         found("native", node, 'createElement("dialog")');
+      }
+      // `aria-modal` written by script counts as one written in JSX (#5707 S10).
+      if (
+        name === "setAttribute" &&
+        spelled(first) === "aria-modal" &&
+        spelled(second) !== "false"
+      ) {
+        found("modal", node, 'setAttribute("aria-modal")');
       }
       if (name === "require") names(node, spelled(first), true);
       if (name === "mock" || name === "doMock") {
@@ -332,6 +362,56 @@ describe("only the kit draws at the body (#5210)", () => {
     for (const reason of Object.values(DRAWS_AT_THE_BODY)) {
       expect(reason.split(" ").length).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  it("given each part drawn at the body, listed here or mounted beside the frame by the admin layout > then it draws over the side panel's phone sheet, which leaves it live: under the sheet it would take Tab while hidden (#5707 review round 2 L3)", () => {
+    const layersIn = (file: string) =>
+      fixedLayers(readFileSync(join(REDESIGN, file), "utf8"));
+    const [sheet] = layersIn("ui/DetailPanelDock.tsx");
+    expect(sheet).toBe(45);
+    const besideFrame = [
+      ...readFileSync(ADMIN_LAYOUT, "utf8").matchAll(
+        /from "@\/redesign\/([^"]+)"/g,
+      ),
+    ]
+      .map((match) => `${match[1]}.tsx`)
+      .filter((file) => file !== "frame/AdminFrame.tsx");
+    expect(besideFrame).toContain("create-brand/CarriedToast.tsx");
+    // Listed for its createPortal, but it portals into the live-region slot
+    // its parent keeps, never at the body, and draws no fixed layer: nothing
+    // in it can sit under the sheet or take Tab (#5710 E3).
+    const notAtTheBody = ["ui/ReportProblem.tsx"];
+    for (const file of notAtTheBody) {
+      expect(DRAWS_AT_THE_BODY[file]).toMatch(/^not at the body/);
+      const source = readFileSync(join(REDESIGN, file), "utf8");
+      expect(source).not.toContain("document.body");
+      expect(source).not.toMatch(/["'`\s](?:[a-z-]+:)*fixed["'`\s]/);
+    }
+    const parts = [
+      // The dock holds the sheet itself.
+      ...Object.keys(DRAWS_AT_THE_BODY).filter(
+        (file) =>
+          file !== "ui/DetailPanelDock.tsx" && !notAtTheBody.includes(file),
+      ),
+      ...besideFrame,
+    ];
+
+    const under = parts.flatMap((file) => {
+      const layers = layersIn(file);
+      // A fixed part with no z-index stacks under the sheet as well.
+      if (layers.length === 0) return [`${file}: no z-index`];
+      return layers.filter((z) => z <= sheet).map((z) => `${file}: z-${z}`);
+    });
+
+    expect(under).toEqual([]);
+  });
+
+  it("given the layer scan > then it reads the z-index of fixed class strings only, with or without a variant", () => {
+    expect(
+      fixedLayers(
+        'const a = "max-md:fixed max-md:z-45"; const b = `fixed inset-0 z-50 ${x}`; const c = "sticky z-30"; const d = "relative z-10";',
+      ),
+    ).toEqual([45, 50]);
   });
 });
 
@@ -437,6 +517,8 @@ describe("no pop-up round the kit (#5457)", () => {
         "modal",
       "export const A = () => <div role='dialog' aria-modal />;": "modal",
       "export const A = (open: boolean) => <div aria-modal={open} />;": "modal",
+      'export const A = (el: HTMLElement) => el.setAttribute("aria-modal", "true");':
+        "modal",
     };
     for (const [source, kind] of Object.entries(seen)) {
       expect(kinds(source), source).toEqual([kind]);
@@ -455,6 +537,8 @@ describe("no pop-up round the kit (#5457)", () => {
       'export const A = () => <div role="dialog" aria-labelledby="t" />;',
       'export const A = () => <div role="dialog" aria-modal="false" />;',
       "export const A = () => <div aria-modal={false} />;",
+      'export const A = (el: HTMLElement) => el.setAttribute("aria-modal", "false");',
+      'export const A = (el: HTMLElement) => el.setAttribute("aria-label", "true");',
       'function confirm(reason: string) { return reason; }\nconfirm("x");',
       'const alert = (words: string) => words;\nalert("Saved");',
       "export function B(prompt: () => void) { prompt(); }",

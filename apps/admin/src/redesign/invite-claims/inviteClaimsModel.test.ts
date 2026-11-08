@@ -230,7 +230,7 @@ describe("inviteClaimsModel (#4236)", () => {
     ).toEqual({ approve: false, reason: "No proof" });
   });
 
-  it("offers Approve and Reject only to the roles the API admits: Admin and Super admin", () => {
+  it("offers Approve and Reject only to the roles the API admits: Admin and Super Admin", () => {
     for (const role of ["admin", "approver", "super_admin", "superadmin"]) {
       expect(canDecideClaims(role)).toBe(true);
     }
