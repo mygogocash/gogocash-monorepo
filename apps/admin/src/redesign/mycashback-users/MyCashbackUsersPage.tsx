@@ -223,7 +223,7 @@ export default function MyCashbackUsersPage() {
       key: "balance",
       header: "Balance",
       width: "140px",
-      align: "end",
+      type: "money",
       cell: (row) => {
         const [first, ...more] = accountListBalance(row);
         return (

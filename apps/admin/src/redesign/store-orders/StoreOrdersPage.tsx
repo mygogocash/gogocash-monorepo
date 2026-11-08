@@ -156,6 +156,7 @@ export default function StoreOrdersPage() {
         key: "total",
         header: "Total",
         width: "140px",
+        type: "money",
         cell: (row) => formatOrderMoney(row.total_amount, row.currency),
       },
       {

@@ -66,12 +66,14 @@ function columns(
       key: "month",
       header: "Price a month",
       width: "150px",
+      type: "money",
       cell: (tier) => <TextCell>{tierPriceWords(tier)}</TextCell>,
     },
     {
       key: "year",
       header: "Price a year",
       width: "120px",
+      type: "money",
       cell: () => <Waiting />,
     },
     {
@@ -86,6 +88,7 @@ function columns(
       key: "cap",
       header: "Monthly cap",
       width: "120px",
+      type: "money",
       cell: () => <Waiting />,
     },
     {

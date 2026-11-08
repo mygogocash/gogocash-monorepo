@@ -58,6 +58,31 @@ Every table gets this from the kit; a page passes nothing.
 - **Focus is never lost.** If the table comes to fit while the frame holds focus (a wider window), the frame stays focusable until focus leaves it, then stops being a tab stop. With stacked cards, focus on the region moves to the cards' list when the window crosses below 768px, and back to the region when it crosses back.
 - **Stacked cards** below 768px have no region and no fade; they do not scroll sideways.
 
+## Fit at 1280: pins, least width, priority, money and the sticky header (#5707 UX review)
+
+From the UX/UI review of 7 Nov 2026 (P1-1 and P2-9). At 1280, the most common laptop width, the frame is 908px wide, and tables wider than that cut off their row actions. Each column states how it behaves; the kit does the rest. Stacked cards below 768px ignore all of this.
+
+- **Pin the name and the action** with `pin: "start"` on the column that names the row (the member, the conversion ID, the program) and `pin: "end"` on its action column. While the table scrolls sideways, those two cells stay on their edge of the frame, header and every row, so the name and the action are always on screen together. One column per side; two on one side throw. A pinned cell sits on its row's own ground (`subtle` in the header, `surface`, or `accent-tint` on the selected row), reaches over the row's 16px side or the 12px gap so nothing peeks past it, and draws a divider shadow (`shadow-pin-start`, `shadow-pin-end`, light and dark tokens) only while columns scroll under it. A pinned side draws no edge fade; the shadow marks it. The frame's scroll padding is the pinned widths, so a control reached by Tab scrolls clear of them instead of under them.
+- **Least width from the columns.** Give each column a px least size in its track: `"96px"`, or `"minmax(120px, 1fr)"` for a column that can wrap. When every column has one and the page passes no `minWidth`, the table's least width is the row's 32px of sides, the 12px gaps and those least sizes, so it wraps to fit its frame before it scrolls. A track that may shrink to nothing (`minmax(0, 1fr)`) keeps the old 1000px. A page's own `minWidth` still wins. An ID with its copy button never wraps, so its column's least size is the ID's width (204px for a member).
+- **Low-priority columns** with `priority: "low"` hide below 1440px, header, cells and track, and count again from 1440px. Use it for a column that adds little at 1280, such as Market when it mostly shows a dash. Never on a pinned column. A card below 768px still holds it under More details.
+- **Money** with `type: "money"` on every amount column: the header and the cell sit at the right in tabular digits, the amount's caption and note too. A guard test (`moneyColumns.guard.test.ts`) fails on an amount header that is not money; a rate, a share or an editor's input box is exempt.
+- **Sticky header.** The header row sticks to the top of the scroll region. A frame that scrolls sideways always scrolls up and down as well, so the region is never taller than the window under the top bar (and above the phone dock, the frame's room under the page and the pager, see below), and a long list scrolls under its header inside it. Rows taller than the region make it a tab stop too, named "<title>, scrolls up and down" when it does not also scroll sideways.
+- **Word breaking.** Text cells (`TextCell`, `MemberCell`) break between words, and inside a word only when that word alone is wider than its column. Never `[overflow-wrap:anywhere]`, which broke "Shopee" and "Thailand" mid-word; give the column a least size that fits its usual words instead. Every cell caps each child at its width (`[&>*]:max-w-full`), because a flex child is as wide as its longest word and `break-words` does not count that break: without the cap an email or an account number runs into the next column. A line of your own inside a block of your own needs `max-w-full` too (MemberCell's name, Withdraw's Pay to).
+
+### Pins, the header and the region (review round 1)
+
+- **A pinned cell is as tall as its row**, so a taller cell scrolling under it never shows below it. In a compact row its content stays centred.
+- **A menu inside a pinned cell.** A sticky cell is its own stacking layer, so a popup inside it would paint under the next rows' pinned cells and lose their clicks. While a control in a pinned cell is expanded (`aria-expanded="true"`, as every menu opener sets), the cell rises above the other pins but stays under the sticky header and the fades: rows scrolling up carry it, menu and all, under the header, which keeps its own clicks (review round 2). The layers, low to high: pins 1, the open pin 2, the header 3, the fades 4, the side panel 10. Give every popup opener `aria-expanded`.
+- **Keyboard focus clears the header too.** The region's top scroll padding is the header's height, so Shift+Tab back up the rows never leaves a control under the sticky header.
+- **A new list opens at its top.** When the page changes, or a filter or sort brings a new first row, the region scrolls back to its top. A re-read of the same rows, or a row leaving further down, keeps the place.
+- **The focused row's ring** shows on the outer edge of a pinned cell that covers the row's side.
+- **Inside a kit scroll box** (`DetailPanel` and `Dialog`, both marked `data-scroll-host`) the region has no window-height bound: the box already scrolls, so a table there (a panel's, the referral receipt's) never becomes a second scroll box. A new kit box that scrolls and can hold a table carries the same mark.
+
+### The pager and the page's end (review round 2)
+
+- **The bound leaves room for what is under the region.** Its height is the window under the top bar, less the phone dock, the frame's room under the page (`--admin-content-foot`: the content area's bottom padding plus the frame card's 8px margin and 1px border, published by the frame), the pager (`--ggc-table-foot`: measured from the region's bottom to the pager's, so the pager inside the card, or the 10px gap and the pager below it, on one line or two) and 16px. So with the page scrolled to its end, Next and the sticky header are on screen together: at 1280x800 the header sits 15px (Withdraw) and 17px (Conversion lists) under the top bar. The table-fit harness checks it (check 14).
+- **Classic scrollbars.** The 1280 fits leave 2 to 10px of room (Withdraw is 900px in a 908px frame). A classic vertical scrollbar, the default in Chrome and Edge on Windows, takes about 15px of the region once its rows scroll, so these tables scroll sideways by a few pixels there. The pins still hold the name and the action, so nothing is cut off. The harness runs on overlay scrollbars and cannot see it.
+
 ## Stacked cards below 768px (#5707)
 
 Preview: `preview-stacked.html`, the Claims list at 390px.
@@ -89,7 +114,7 @@ Preview: `preview-stacked.html`, the Claims list at 390px.
 - Do put the date over the time in the first column, and the member cell (MemberCell) in the second.
 - Do give every status a pill that states its state in words, using the pairs in status-language.md.
 - Do write headers in sentence case: "Brand and order", "Sale amount".
-- Don't squeeze the columns below the 1000px width or hide columns to fit. Let the frame scroll sideways, or, on a list or queue page, opt in to stacked cards below 768px.
+- Don't squeeze a column below its least size or drop a column to fit. Give it a least size, pin the name and the action, mark a low-value column `priority: "low"`, and let the frame scroll sideways; on a list or queue page, opt in to stacked cards below 768px.
 - Don't wrap a DataTable in a scroller of your own, or add your own tab stop, label or fade to its frame. The kit's frame is the scroll region.
 - Don't leave a column off a stacked card to hide it. A column the card does not name stays under More details.
 - Don't add a notice that repeats the status, date or amount a row already shows.

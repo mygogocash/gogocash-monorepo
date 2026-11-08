@@ -870,9 +870,12 @@ export default function AdminUsersPage() {
       key: "admin",
       header: "Admin",
       width: "minmax(180px, 1.4fr)",
+      pin: "start",
       cell: (row) => (
+        // The cell caps this block at its width: a long name breaks and the
+        // email truncates inside the pinned cell (#5707 review round 1, M2).
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-ggc-body text-ggc-ink font-medium">
+          <span className="text-ggc-body text-ggc-ink font-medium break-words">
             {row.name}
           </span>
           <span className="text-ggc-caption text-ggc-ink-muted truncate">
@@ -913,6 +916,7 @@ export default function AdminUsersPage() {
       hideHeader: true,
       width: "48px",
       align: "end",
+      pin: "end",
       cell: (row) => {
         const actions = adminRowActions(viewer, row.raw);
         if (
@@ -1101,7 +1105,6 @@ export default function AdminUsersPage() {
         rows={rows}
         rowKey={(row) => row.id}
         density="list"
-        minWidth={920}
         stacked={{
           title: (row) => `Admin ${row.name}`,
           // The page has no h2: the cards sit straight under its h1.

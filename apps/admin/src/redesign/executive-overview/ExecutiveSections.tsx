@@ -616,6 +616,7 @@ const BRAND_COLUMNS: DataTableColumn<BrandRow>[] = [
     key: "sales",
     header: "Sales",
     width: "minmax(0, 1fr)",
+    type: "money",
     cell: (row) => (
       <Lines lines={row.sales.map((line) => `${line.value} ${line.unit}`)} />
     ),
@@ -630,6 +631,7 @@ const BRAND_COLUMNS: DataTableColumn<BrandRow>[] = [
     key: "commission",
     header: "Commission",
     width: "minmax(0, 1fr)",
+    type: "money",
     cell: (row) => <Lines lines={row.commission} />,
   },
   {

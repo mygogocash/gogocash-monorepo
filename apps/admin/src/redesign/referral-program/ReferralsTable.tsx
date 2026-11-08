@@ -78,6 +78,7 @@ function referralColumns(
       key: "earned",
       header: "Inviter earned",
       width: "minmax(0, 1fr)",
+      type: "money",
       cell: (row) => (
         <TextCell
           strong
