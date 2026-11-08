@@ -24,15 +24,30 @@ export default function ForgotPasswordPage() {
   const [message, setMessage] = useState(RESET_LINK_SENT);
   const [error, setError] = useState("");
 
-  const canSubmit = email.trim().length > 0;
+  // Send reset link is always on (#5705 P2-18, review r1 L3), as Sign in is:
+  // a password manager can fill the box without an input event, and a grey
+  // button with no words tells the admin nothing. The words come on submit.
+  const [attempted, setAttempted] = useState(false);
+  const emailMissing = attempted && email.trim().length === 0;
 
-  const handleSubmit = async (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canSubmit || isLoading) return;
+    if (isLoading) return;
+    // Read the box itself: an autofill that fires no input event leaves the
+    // state empty while the box is full.
+    const form = event.currentTarget;
+    const emailValue = String(new FormData(form).get("email") ?? email);
+    setEmail(emailValue);
+    if (emailValue.trim().length === 0) {
+      setAttempted(true);
+      setError("");
+      (form.elements.namedItem("email") as HTMLElement | null)?.focus();
+      return;
+    }
     setIsLoading(true);
     setError("");
     try {
-      const res = await apiClient.requestPasswordReset(email.trim());
+      const res = await apiClient.requestPasswordReset(emailValue.trim());
       setMessage(res.message ?? RESET_LINK_SENT);
       setSent(true);
     } catch (err) {
@@ -77,12 +92,14 @@ export default function ForgotPasswordPage() {
           value={email}
           autoComplete="username"
           onChange={(event) => setEmail(event.target.value)}
+          state={emailMissing ? "invalid" : "default"}
+          help={emailMissing ? "Type your email." : undefined}
         />
         <Button
           type="submit"
           variant="primary"
           className="w-full"
-          disabled={!canSubmit || isLoading}
+          disabled={isLoading}
         >
           {isLoading ? "Sending" : "Send reset link"}
         </Button>

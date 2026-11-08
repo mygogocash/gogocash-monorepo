@@ -10,6 +10,7 @@
  * - BE-20 (#4369): a stock save made from an older read is refused.
  * - BE-32 (#4370): the country of each legal document.
  * - BE-11 (#4262): how many admins hold each role, and custom role writes.
+ * - #5705: an admin account save made from an older read is refused.
  * - BE-21 (#4262): each transactional message's English and Thai words.
  * - BE-08 (#4273): the Customer inbox: names, the last message and the topic
  *   in the list, search, unread, following, alerts off, block with a reason,
@@ -584,6 +585,89 @@ export interface AdminV2RoleUpdateRequest {
 export interface AdminV2RoleDeleteResponse {
   ok: true;
   id: string;
+}
+
+/* ---------- #5705: an admin account save made from an older read ---------- */
+
+/** An admin's countries as `GET /admin` lists them (`scope` on each row). */
+export interface AdminV2AdminGeoScope {
+  kind: "hq" | "region" | "country";
+  regionIds?: string[];
+  countryCodes?: string[];
+}
+
+export const ADMIN_V2_ADMIN_ROLE_CHANGED_CODE = "ADMIN_ROLE_CHANGED";
+export const ADMIN_V2_ADMIN_ROLE_CHANGED_MESSAGE =
+  "This admin's role changed after you opened it, so nothing was saved. Check their role now, then choose again.";
+export const ADMIN_V2_ADMIN_SCOPE_CHANGED_CODE = "ADMIN_SCOPE_CHANGED";
+export const ADMIN_V2_ADMIN_SCOPE_CHANGED_MESSAGE =
+  "This admin's countries changed after you opened it, so nothing was saved. Check their countries now, then choose again.";
+
+export type AdminV2AdminUpdateConflictCode =
+  | typeof ADMIN_V2_ADMIN_ROLE_CHANGED_CODE
+  | typeof ADMIN_V2_ADMIN_SCOPE_CHANGED_CODE;
+
+/**
+ * `PATCH /admin/:id` body (`superadmin`; the target must be inside the
+ * admin's countries). `role` and `scope` are today's fields.
+ *
+ * NEW (founder decision, 7 Nov 2026): `expectedRole` and `expectedScope`,
+ * the role and countries the page read. When one is sent and the stored
+ * value differs, nothing is written (no role, no countries, no activity row)
+ * and the route answers 409 with `ADMIN_V2_ADMIN_ROLE_CHANGED_CODE` or
+ * `ADMIN_V2_ADMIN_SCOPE_CHANGED_CODE` and its message; the role is checked
+ * first. The checks run after the 404, the body checks and the country gate,
+ * so an admin outside the target's countries still gets 403. Left out or
+ * null, the route behaves as before, so older callers keep working.
+ */
+export interface AdminV2AdminUserUpdateRequest {
+  role: string;
+  scope?: AdminV2AdminGeoScope;
+  /** The stored role the page read, exactly as `GET /admin` lists it; "" for an admin with no role. */
+  expectedRole?: string | null;
+  /** The countries the page read: the same kind and the same regions or countries, in any order. */
+  expectedScope?: AdminV2AdminGeoScope | null;
+}
+
+function sameStringSet(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): boolean {
+  const a = new Set(left ?? []);
+  const b = new Set(right ?? []);
+  return a.size === b.size && [...a].every((item) => b.has(item));
+}
+
+/**
+ * The refusal an admin account save gets for an older read, or null when the
+ * save may go ahead. `stored.scope` and `expected.expectedScope` are already
+ * normalized by the caller (the API's `parseAdminGeoScope`). A stored role
+ * that is not a non-empty string reads as "" (no role).
+ */
+export function adminV2AdminUpdateConflict(
+  stored: { role: unknown; scope: AdminV2AdminGeoScope },
+  expected: {
+    expectedRole?: string | null;
+    expectedScope?: AdminV2AdminGeoScope | null;
+  },
+): AdminV2AdminUpdateConflictCode | null {
+  if (expected.expectedRole != null) {
+    const storedRole = typeof stored.role === "string" ? stored.role : "";
+    if (storedRole !== expected.expectedRole) {
+      return ADMIN_V2_ADMIN_ROLE_CHANGED_CODE;
+    }
+  }
+  const scope = expected.expectedScope;
+  if (scope != null) {
+    const same =
+      stored.scope.kind === scope.kind &&
+      (scope.kind === "hq" ||
+        (scope.kind === "region"
+          ? sameStringSet(stored.scope.regionIds, scope.regionIds)
+          : sameStringSet(stored.scope.countryCodes, scope.countryCodes)));
+    if (!same) return ADMIN_V2_ADMIN_SCOPE_CHANGED_CODE;
+  }
+  return null;
 }
 
 /* ---------- BE-21 (#4262): transactional message words (page 79) ---------- */

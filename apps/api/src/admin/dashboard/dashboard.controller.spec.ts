@@ -1,10 +1,19 @@
-import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { GUARDS_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { ADMIN_V2_DASHBOARD_NUMBERS_RANGE_MESSAGE } from '@gogocash/contracts';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { DashboardController } from './dashboard.controller';
-import { DashboardInsightsQueryDto } from './dto/dashboard-query.dto';
+import {
+  DashboardInsightsQueryDto,
+  DashboardNumbersQueryDto,
+} from './dto/dashboard-query.dto';
 
 describe('DashboardController contract', () => {
   it('keeps the canonical dashboard namespace protected by AuthAdminGuard', () => {
@@ -149,4 +158,112 @@ describe('DashboardInsightsQueryDto', () => {
       validate({ market: { $ne: null } as unknown as string }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+});
+
+/**
+ * #5708 S18 slice 1: the dashboard numbers read fails closed. Without the
+ * country-scope service it would read every country, and without the
+ * access-log service it would read unlogged, so it refuses instead of
+ * falling back to head office. A session with no admin identity is refused
+ * first. The full route (guards, pipe, scope, log) is pinned in
+ * `dashboard-numbers.http.spec.ts`.
+ */
+describe('DashboardController.getNumbers fails closed (#5708)', () => {
+  const signedIn = { user: { sub: 'admin-1', username: 'Support One' } };
+  const access = {
+    scope: { kind: 'country', countryCodes: ['TH'] },
+    countrySet: ['TH'],
+  };
+
+  function make(options: { scope?: boolean; activity?: boolean } = {}) {
+    const getInsights = jest.fn().mockResolvedValue({});
+    const resolveFromRequest = jest.fn().mockResolvedValue(access);
+    const appendRead = jest.fn().mockResolvedValue(undefined);
+    const controller = new DashboardController(
+      { getInsights } as never,
+      options.scope === false ? undefined : ({ resolveFromRequest } as never),
+      options.activity === false ? undefined : ({ appendRead } as never),
+    );
+    return { controller, getInsights, resolveFromRequest, appendRead };
+  }
+
+  it('refuses without the country-scope service, before anything is read or logged', async () => {
+    const { controller, getInsights, appendRead } = make({ scope: false });
+
+    await expect(
+      controller.getNumbers({}, signedIn as never),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(getInsights).not.toHaveBeenCalled();
+    expect(appendRead).not.toHaveBeenCalled();
+  });
+
+  it('refuses without the access-log service, before anything is read', async () => {
+    const { controller, getInsights, resolveFromRequest } = make({
+      activity: false,
+    });
+
+    await expect(
+      controller.getNumbers({}, signedIn as never),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(resolveFromRequest).not.toHaveBeenCalled();
+    expect(getInsights).not.toHaveBeenCalled();
+  });
+
+  it('refuses a session with no admin identity, before the scope is resolved', async () => {
+    const { controller, getInsights, resolveFromRequest } = make();
+
+    await expect(
+      controller.getNumbers({}, { user: {} } as never),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(resolveFromRequest).not.toHaveBeenCalled();
+    expect(getInsights).not.toHaveBeenCalled();
+  });
+});
+
+describe('DashboardNumbersQueryDto (#5708)', () => {
+  const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);
+  const validate = (query: Record<string, unknown>) =>
+    pipe.transform(query, {
+      type: 'query',
+      metatype: DashboardNumbersQueryDto,
+    });
+
+  it.each(['7d', '30d', '90d', 'all'])('accepts range=%p', async (range) => {
+    await expect(validate({ range })).resolves.toMatchObject({ range });
+  });
+
+  it('accepts a query with no range and no market', async () => {
+    const query = (await validate({})) as Record<string, unknown>;
+    expect(query.range).toBeUndefined();
+    expect(query.market).toBeUndefined();
+  });
+
+  it.each([
+    ['custom:2026-07-01:2026-07-02'],
+    ['7D'],
+    [''],
+    ['30'],
+    [['7d', '30d']],
+    [{ $ne: null }],
+  ])('refuses range=%p with the contract words', async (range) => {
+    const refused = await validate({ range }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(BadRequestException);
+    expect((refused as BadRequestException).getResponse()).toMatchObject({
+      message: expect.arrayContaining([
+        ADMIN_V2_DASHBOARD_NUMBERS_RANGE_MESSAGE,
+      ]),
+    });
+  });
+
+  it.each(['VNM', 'Vietnam', 'T1', ' TH'])(
+    'refuses market=%p, which is not an ISO-2 code',
+    async (market) => {
+      await expect(validate({ market })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    },
+  );
 });

@@ -322,13 +322,6 @@ export default function PlatformActivityPage() {
         </div>
       ) : null}
 
-      {/* Remaining #3960 slices (banners, quests, …) still enrich the feed. */}
-      <StateBlock variant="waiting">
-        <p className="text-ggc-caption text-ggc-ink-muted m-0">
-          Extra change types from banners, quests, tiers and plans
-        </p>
-      </StateBlock>
-
       <section
         aria-labelledby="activity-list-heading"
         aria-busy={listQ.isLoading}

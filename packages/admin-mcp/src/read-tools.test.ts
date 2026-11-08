@@ -104,6 +104,8 @@ describe("read tool descriptions (#5706 S16)", () => {
     "list_missing_orders",
     "list_quests",
     "get_fee_rate",
+    // #5708 S18 slice 1.
+    "get_dashboard_numbers",
   ];
 
   it("tell the agent to cut money to 2 decimals, never round, and name its currency", () => {
@@ -137,6 +139,7 @@ describe("read tool descriptions (#5706 S16)", () => {
       "list_quests",
       "list_markets",
       "list_activity",
+      "get_dashboard_numbers",
     ]) {
       const text = TOOL_DESCRIPTIONS[name] ?? "";
       assert.match(text, /UTC/, name);
@@ -154,6 +157,7 @@ describe("read tool descriptions (#5706 S16)", () => {
       "list_missing_orders",
       "list_quests",
       "list_activity",
+      "get_dashboard_numbers",
     ]) {
       assert.match(
         TOOL_DESCRIPTIONS[name] ?? "",
@@ -204,6 +208,8 @@ const MARKET_TOOLS = [
   "list_conversions",
   "list_withdrawals",
   "list_banners",
+  // #5708 S18 slice 1.
+  "get_dashboard_numbers",
 ];
 
 describe("status and market inputs (#5706 S16)", () => {
