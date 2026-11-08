@@ -7,7 +7,9 @@
  * with no owner goes to a team list, and a member's missing-order claim
  * attaches it) and 20 Oct 2026 (a click-log match attaches only one clear
  * member, never a pick between two). Attach member refuses an order another
- * member claimed. An attach with no claim at all stays allowed (#3095 step 2b).
+ * member claimed. An attach with no claim at all stays allowed (#3095 step 2b),
+ * for a Super Admin only (#5862 R-L2, `assertNoClaimAttachAllowed` in the
+ * service).
  */
 import { normalizeMissionOrderStatus } from 'src/admin/missing-orders/missing-order-status';
 import {
