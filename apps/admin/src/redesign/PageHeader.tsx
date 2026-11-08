@@ -84,7 +84,7 @@ export default function PageHeader({
   return (
     <div className="flex flex-col">
       <div
-        className={`flex flex-wrap items-start gap-3 pb-4 ${
+        className={`flex flex-wrap items-start gap-3 pb-4 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] ${
           hasTabs ? "" : "border-ggc-line border-b"
         }`}
       >
@@ -96,8 +96,8 @@ export default function PageHeader({
             <FrameIcon name={icon} size={20} />
           </span>
         )}
-        <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-0.5">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-0.5 max-md:contents">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 max-md:self-center">
             <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold">
               {title}
             </h1>
@@ -109,11 +109,13 @@ export default function PageHeader({
             ) : null}
           </div>
           {subtitle ? (
-            <p className="text-ggc-body text-ggc-ink-muted m-0">{subtitle}</p>
+            <p className="text-ggc-body text-ggc-ink-muted m-0 max-md:col-span-2">
+              {subtitle}
+            </p>
           ) : null}
         </div>
         {actions ? (
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2 max-md:col-span-2 max-md:ml-0">
             {actions}
           </div>
         ) : null}

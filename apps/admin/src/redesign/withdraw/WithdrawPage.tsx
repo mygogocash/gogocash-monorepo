@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
@@ -32,6 +31,7 @@ import FilterBar, {
 import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StatusPill from "../ui/StatusPill";
+import { useAddressView } from "../ui/useAddressView";
 import { WithdrawLeadHeader, WithdrawSubHeader } from "./WithdrawHeader";
 import WithdrawPanel from "./WithdrawPanel";
 import WithdrawTotals from "./WithdrawTotals";
@@ -63,6 +63,9 @@ import {
 } from "./useWithdrawData";
 
 const SEARCH_DEBOUNCE_MS = 300;
+
+/** The board's pager has no size picker: every list shows 10 a page. */
+const PAGE_SIZE = 10;
 
 /**
  * The table's least width: its 16px sides, six 12px gaps and every column at
@@ -140,12 +143,16 @@ function methodBucket(summary: WithdrawSummary | undefined, key: PayoutKind) {
  * and Panel, approved 14-15 Oct 2026): summary frames, then All requests,
  * with the Pending and Transferred sub-pages and the side panel for one
  * request. Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=withdraw.
+ *
+ * The view lives in the address (#5707 S13): the sub-page, the filters, the
+ * page and the open request, so a link reproduces it and Back steps through
+ * views. Search words stay out of it: they can be a name, an account or a
+ * phone.
  */
 export default function WithdrawPage() {
-  const router = useRouter();
-  const params = useSearchParams();
-  const view = parseWithdrawView(params);
-  const filters = parseWithdrawFilters(params);
+  const address = useAddressView();
+  const view = parseWithdrawView(address.params);
+  const filters = parseWithdrawFilters(address.params);
   const viewHref = withdrawHref(view, filters);
 
   const { countrySet = "all", apiRole, can } = usePermissions();
@@ -156,6 +163,7 @@ export default function WithdrawPage() {
 
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
+  const appliedRef = useRef("");
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -166,23 +174,24 @@ export default function WithdrawPage() {
   const onSearchChange = (value: string) => {
     setSearch(value);
     if (searchTimer.current) clearTimeout(searchTimer.current);
-    searchTimer.current = setTimeout(
-      () => setAppliedSearch(value.trim()),
-      SEARCH_DEBOUNCE_MS,
-    );
+    searchTimer.current = setTimeout(() => {
+      const next = value.trim();
+      if (next === appliedRef.current) return;
+      appliedRef.current = next;
+      setAppliedSearch(next);
+      // A new search is a new list: page 1, and the open request closes, as
+      // on a page or filter change.
+      address.replace({ page: null, open: null });
+    }, SEARCH_DEBOUNCE_MS);
   };
 
-  // Paging belongs to one list: a new view, filter or search starts at page 1.
-  const listKey = `${viewHref}|${appliedSearch}`;
-  const [paging, setPaging] = useState({ key: listKey, page: 1, size: 10 });
-  const page = paging.key === listKey ? paging.page : 1;
-  const pageSize = paging.size;
-
+  // A new view or filter is a new address with no page, so page 1.
+  const page = address.page;
   const query = {
     ...listQueryFor(view, filters),
     search: appliedSearch || undefined,
     page,
-    limit: pageSize,
+    limit: PAGE_SIZE,
   };
   const list = useWithdrawList(query, inScope);
   const summary = useWithdrawSummary(filters.market, inScope);
@@ -202,24 +211,66 @@ export default function WithdrawPage() {
     : [];
   const total = inScope ? (list.data?.pagination.total ?? 0) : 0;
 
-  // The panel belongs to the view it was opened on.
-  const [selected, setSelected] = useState<{
-    row: DataWithdrawsList;
-    on: string;
-  } | null>(null);
-  const openRow =
-    selected && selected.on === viewHref
-      ? (rows.find((row) => row._id === selected.row._id) ?? selected.row)
-      : null;
+  // The open request is `open=<id>` in the address. It opens only from a row
+  // the server sent this admin (the list, or the row they picked if a re-read
+  // dropped it), so an id in a link is never fetched on its own. A new view,
+  // filter, search or page drops it: an address only names a request on its
+  // page.
+  const [picked, setPicked] = useState<DataWithdrawsList | null>(null);
+  const openId = address.openId;
+  // The picked row belongs to the panel it opened. Once the address names
+  // another request or none (Close, a decision, Back), it is forgotten, so
+  // Forward never draws a request as it was before a decision. It is checked
+  // when the address changes, not on every render: in the app the click that
+  // picks a row renders once before its address lands.
+  const [shownOpenId, setShownOpenId] = useState(openId);
+  if (openId !== shownOpenId) {
+    setShownOpenId(openId);
+    if (picked !== null && picked._id !== openId) setPicked(null);
+  }
+  const openRow = openId
+    ? (rows.find((row) => row._id === openId) ??
+      (picked?._id === openId ? picked : null))
+    : null;
   const [done, setDone] = useState<{ text: string; on: string } | null>(null);
   const refresh = useRefreshWithdraw();
 
+  // A stale page or request in the address falls back to the default once
+  // this list's own answer is in.
+  const settled = inScope && list.isSuccess && !list.isPlaceholderData;
+  const stalePage = settled && page > 1 && rows.length === 0;
+  const staleOpen = settled && openId !== null && openRow === null;
+  const staleId = staleOpen ? openId : null;
+  const { replace, dropRecord } = address;
+  useEffect(() => {
+    if (stalePage) replace({ page: null, open: null });
+    // Only while the address still names it: a request opened since stays.
+    else if (staleId !== null) dropRecord(staleId);
+  }, [stalePage, staleId, replace, dropRecord]);
+
+  // Closing hands focus back to the opener; a deep-linked request has none,
+  // so focus goes to its row's button, or to the list's title.
+  const listRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const shownId = useRef<string | null>(null);
+  const openRowId = openRow?._id ?? null;
+  useEffect(() => {
+    const closed = shownId.current;
+    shownId.current = openRowId;
+    if (closed === null || openRowId !== null) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const button = Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>("[data-withdraw-open]") ??
+        [],
+    ).find((el) => el.dataset.withdrawOpen === closed);
+    (button ?? titleRef.current)?.focus();
+  }, [openRowId]);
+
   const go = (nextView: WithdrawView, nextFilters: WithdrawFilters = filters) =>
-    router.push(withdrawHref(nextView, nextFilters), { scroll: false });
+    address.push(withdrawHref(nextView, nextFilters));
   const setFilter = (patch: WithdrawFilters) =>
-    router.replace(withdrawHref(view, { ...filters, ...patch }), {
-      scroll: false,
-    });
+    address.replace(withdrawHref(view, { ...filters, ...patch }));
 
   const data = summary.data;
   const statusSelect: FilterBarSelect = {
@@ -351,7 +402,11 @@ export default function WithdrawPage() {
             variant="secondary"
             size="sm"
             aria-label={`${verb} request from ${memberWords(row)}`}
-            onClick={() => setSelected({ row, on: viewHref })}
+            data-withdraw-open={row._id}
+            onClick={() => {
+              setPicked(row);
+              address.openRecord(row._id);
+            }}
           >
             {verb}
           </Button>
@@ -545,13 +600,16 @@ export default function WithdrawPage() {
       ) : null}
 
       <section
+        ref={listRef}
         aria-labelledby="withdraw-list-title"
         className="flex flex-col gap-3"
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h2
+            ref={titleRef}
             id="withdraw-list-title"
-            className="text-ggc-section-title text-ggc-ink m-0 font-bold"
+            tabIndex={-1}
+            className="text-ggc-section-title text-ggc-ink m-0 font-bold outline-none"
           >
             {tableTitle}
           </h2>
@@ -598,12 +656,10 @@ export default function WithdrawPage() {
             pagerPlacement="inside"
             pager={{
               page,
-              pageSize,
+              pageSize: PAGE_SIZE,
               total,
               onPageChange: (next) =>
-                setPaging({ key: listKey, page: next, size: pageSize }),
-              onPageSizeChange: (size) =>
-                setPaging({ key: listKey, page: 1, size }),
+                address.replace({ page: next, open: null }),
             }}
           />
         )}
@@ -616,9 +672,9 @@ export default function WithdrawPage() {
             row={openRow}
             canDecide={canDecide}
             canMarkPaid={canMarkPaid}
-            onClose={() => setSelected(null)}
+            onClose={address.closeRecord}
             onDone={(text) => {
-              setSelected(null);
+              address.closeRecord();
               setDone({ text, on: viewHref });
               void refresh();
             }}

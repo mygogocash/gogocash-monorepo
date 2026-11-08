@@ -205,4 +205,27 @@ describe("width harness baseline reporter", () => {
       "the mock now answers GET /brand: drop it from mockGaps",
     );
   });
+
+  it("leaves out a test that is not one of its pages, such as phone-top's checks", () => {
+    // `phone-top.spec.ts` shares the harness config (#5707), and its titles
+    // name no page: "/withdraw top of page at 360", skipped in 6 of 8
+    // projects (PR #5808 review round 1, L4).
+    report(
+      dir,
+      ["/a"],
+      [
+        ...everywhere(["/a"]),
+        {
+          url: "/withdraw top of page at 360",
+          project: "390-light",
+          status: "failed",
+        },
+      ],
+    );
+    const md = read("baseline.md");
+    expect(md).not.toContain("top of page");
+    expect(section(md, "Pages that pass everywhere")).toContain("`/a`");
+    const rows = JSON.parse(read("baseline.json")) as { url: string }[];
+    expect(rows.map((row) => row.url)).toEqual(["/a", "/a"]);
+  });
 });
