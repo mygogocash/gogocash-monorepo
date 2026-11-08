@@ -7258,6 +7258,17 @@ function requiredWritePermission(
   // (Super Admin, no permission, as brand grouping). Skipping the fail-closed
   // adminUsers:manage check keeps every other role on that module's envelope.
   if (m === "POST" && p0 === "admin" && p1 === "brand-join") return null;
+  // #5705 review round 1, L2: mockBrandGrouping checks a grouping's Undo the
+  // same way (Super Admin, no permission).
+  if (
+    m === "POST" &&
+    p0 === "admin" &&
+    p1 === "brand-grouping" &&
+    path.length === 4 &&
+    path[3] === "undo"
+  ) {
+    return null;
+  }
   // #4377: search clash dry-run and brand country list write.
   if (
     p0 === "admin" &&

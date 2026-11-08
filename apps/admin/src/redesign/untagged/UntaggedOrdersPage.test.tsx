@@ -146,7 +146,16 @@ describe("UntaggedOrdersPage boards", () => {
 
     expect(screen.getByLabelText("Week")).toBeTruthy();
     expect(screen.getAllByText("Waiting on the server").length).toBe(2);
-    expect(screen.getAllByText("Open brand").length).toBe(2);
+    expect(
+      screen.getAllByText("Open brand", { selector: "button" }).length,
+    ).toBe(2);
+    // #5705 review round 1, L3: the column is named for screen readers, so
+    // no header cell is empty; the name is not drawn.
+    const header = screen.getByRole("columnheader", { name: "Open brand" });
+    expect(header.querySelector(".sr-only")?.textContent).toBe("Open brand");
+    for (const cell of screen.getAllByRole("columnheader")) {
+      expect(cell.textContent?.trim()).not.toBe("");
+    }
   });
 
   it("1B An older week > first frame names the week, shops update", async () => {
@@ -255,8 +264,9 @@ describe("UntaggedOrdersPage: stacked cards below 768px (#5707 S12)", () => {
       "Up 5 on the week before",
     );
     expect(lazada.fact("Alert").textContent).toBe("Over the alert level");
-    // The greyed Open brand waits on the server, under More details.
-    expect(lazada.more).toEqual(["Shop", ""]);
+    // The greyed Open brand waits on the server, under More details, named
+    // by its column (#5705 review round 1, L3).
+    expect(lazada.more).toEqual(["Shop", "Open brand"]);
     expect(lazada.actions).toBeNull();
   });
 

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { __resetMockAdminV2BrandsMarketingForTest } from "@/lib/mockAdminV2BrandsMarketing";
@@ -23,6 +23,7 @@ const source = (path: string) => readFileSync(resolve(REPO_ROOT, path), "utf8");
 const SERVICE = "apps/api/src/brand/brand.service.ts";
 const PRESENTATION = "apps/api/src/brand/brand-presentation.ts";
 const SCHEMA = "apps/api/src/brand/schemas/brand.schema.ts";
+const CONTROLLER = "apps/api/src/brand/brand.controller.ts";
 
 const ID = "665f0c0ffee00000000b";
 const SHOPEE = `${ID}1001`;
@@ -75,7 +76,28 @@ function block(text: string, start: RegExp): string {
 
 afterEach(() => {
   __resetMockAdminV2BrandsMarketingForTest();
+  vi.unstubAllEnvs();
 });
+
+/** `BrandService.list`'s body, from its signature to `findOne`'s. */
+function listSource(): string {
+  const service = source(SERVICE);
+  return service.slice(
+    service.indexOf("  async list("),
+    service.indexOf("  async findOne("),
+  );
+}
+
+/** `PATCH /brand/:id/switch` as the brand page sends it. */
+async function switchBrand(id: string, on: boolean) {
+  const answer = await call(
+    "PATCH",
+    `brand/${id}/switch`,
+    "",
+    on ? { on: true } : { on: false, reason: "Partner paused the program" },
+  );
+  expect(answer.status).toBe(200);
+}
 
 describe("mock API > GET /brand (BrandController.list)", () => {
   it("answers No-offer brands' read (page=1&limit=25&without_offer=true): only brands with no link, in the API's envelope", async () => {
@@ -209,11 +231,82 @@ describe("mock API > GET /brand (BrandController.list)", () => {
     );
     const body = await list("limit=100");
     const expected = [...new Set([...selected, ...presented])].sort();
+    // `.lean()` leaves out a field the link does not hold: only `currency`
+    // is ever missing here (a worldwide link has no currency behind it).
+    expect(expected).toContain("currency");
     for (const brand of body.data) {
       for (const variant of brand.variants) {
-        expect(Object.keys(variant).sort()).toEqual(expected);
+        expect(Object.keys(variant).sort()).toEqual(
+          "currency" in variant
+            ? expected
+            : expected.filter((key) => key !== "currency"),
+        );
       }
     }
+  });
+
+  it("sends a link's currency only when it is known, its market's, never an invented one for a worldwide link (#5705 review round 1, L4)", async () => {
+    const body = await list("limit=100");
+    const shopee = body.data.find((brand) => brand._id === SHOPEE)!;
+    const byCountry = new Map(
+      shopee.variants.map((variant) => [variant.countries, variant.currency]),
+    );
+    expect(byCountry.get("TH")).toBe("THB");
+    expect(byCountry.get("SG")).toBe("SGD");
+    const agoda = body.data.find((brand) => brand._id === AGODA)!;
+    expect(agoda.variants.length).toBeGreaterThan(0);
+    for (const variant of agoda.variants) {
+      expect(variant).not.toHaveProperty("currency");
+    }
+  });
+
+  it("leaves a switched-off brand out, as the API's { disabled: false } filter, and lists it again once switched on (#5705 review round 1, M1)", async () => {
+    expect(listSource()).toContain(
+      "const filter: QueryFilter<Brand> = { disabled: false };",
+    );
+    const before = await list("limit=100");
+    expect(before.data.map((brand) => brand._id)).toContain(SHOPEE);
+    expect((await list("search=shop&limit=8")).data.map((b) => b._id)).toEqual([
+      SHOPEE,
+    ]);
+
+    await switchBrand(SHOPEE, false);
+    const off = await list("limit=100");
+    expect(off.data.map((brand) => brand._id)).not.toContain(SHOPEE);
+    expect(off.total).toBe(before.total - 1);
+    // Create brand's brand search and Group links' target list both read
+    // `GET /brand`, so neither offers the switched-off brand.
+    expect((await list("search=shop&limit=8")).data).toEqual([]);
+    expect(
+      (await list("country=SG&limit=100")).data.map((brand) => brand._id),
+    ).toEqual([AGODA]);
+
+    await switchBrand(SHOPEE, true);
+    const on = await list("limit=100");
+    expect(on.total).toBe(before.total);
+    expect(on.data.map((brand) => brand._id)).toContain(SHOPEE);
+  });
+
+  it("filters on is_global: 'true' keeps the worldwide brands, 'false' the others", async () => {
+    const every = await list("limit=100");
+    const global = await list("is_global=true&limit=100");
+    const local = await list("is_global=false&limit=100");
+    expect(global.data.map((brand) => brand._id)).toEqual([AGODA]);
+    expect(global.data.every((brand) => brand.is_global === true)).toBe(true);
+    expect(local.data.map((brand) => brand._id)).not.toContain(AGODA);
+    expect(local.data.every((brand) => brand.is_global === false)).toBe(true);
+    expect(global.total + local.total).toBe(every.total);
+  });
+
+  it("draws the empty state when the fixture switch says canonical-brands:empty", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "canonical-brands:empty");
+    expect(await list("limit=100")).toEqual({
+      data: [],
+      page: 1,
+      limit: 100,
+      total: 0,
+      totalPages: 1,
+    });
   });
 
   it("sends each brand with Brand fields only, and the ones the schema defaults always", async () => {
@@ -284,17 +377,82 @@ describe("mock API > GET /brand/:id (BrandController.findOne)", () => {
       reason: "Partner paused the program",
       program_count: expect.any(Number),
     });
-    expect(read.disabled).toBe(false);
+    // #5705 review round 1, M1: the API writes the flag and the record
+    // together, and hides the brand's live programs with them.
+    const service = source(SERVICE);
+    expect(service).toContain(
+      "{ $set: { disabled: true, switched_off: record } }",
+    );
+    expect(service).toMatch(
+      /_id: \{ \$in: record\.offer_ids \},\s*brand_id: brandId,\s*disabled: \{ \$ne: true \},\s*\},\s*\{ \$set: \{ disabled: true \} \}/,
+    );
+    expect(read.disabled).toBe(true);
+    expect(read.variants.length).toBeGreaterThan(0);
+    expect(read.variants.every((variant) => variant.disabled === true)).toBe(
+      true,
+    );
+    const hidden = (off.body as { programs: number }).programs;
+    expect(hidden).toBeGreaterThan(0);
 
     await call("PATCH", `brand/${SHOPEE}/switch`, "", { on: true });
-    expect((await call("GET", `brand/${SHOPEE}`)).body).not.toHaveProperty(
-      "switched_off",
+    const back = (await call("GET", `brand/${SHOPEE}`)).body as Brand;
+    expect(back).not.toHaveProperty("switched_off");
+    expect(back.disabled).toBe(false);
+    // Exactly the programs the switch-off hid come back on; the one that was
+    // already off before it stays off.
+    expect(back.variants.filter((variant) => !variant.disabled)).toHaveLength(
+      hidden,
     );
+    expect(back.variants.some((variant) => variant.disabled === true)).toBe(
+      true,
+    );
+  });
+
+  it("keeps a saved country list on the brand record, in the order saved", async () => {
+    expect((await call("GET", `brand/${SHOPEE}`)).body).not.toHaveProperty(
+      "countries",
+    );
+    const saved = await call("PUT", `brand/${SHOPEE}/countries`, "", {
+      countries: ["sg", "TH"],
+    });
+    expect(saved.status).toBe(200);
+    const read = (await call("GET", `brand/${SHOPEE}`)).body as Brand;
+    expect(read.countries).toEqual(["SG", "TH"]);
+    const listed = (await list("limit=100")).data.find((b) => b._id === SHOPEE);
+    expect(listed?.countries).toEqual(["SG", "TH"]);
   });
 
   it("leaves the brand's other reads to their own answers", async () => {
     expect(
       (await call("GET", "brand/shop-slug-check", "slug=shopee")).status,
     ).toBe(200);
+  });
+
+  it("reads every one-segment path as a brand id except the controller's own GET routes, which Nest matches before :id", async () => {
+    const controller = source(CONTROLLER);
+    const byId = controller.indexOf("@Get(':id')");
+    expect(byId).toBeGreaterThan(0);
+    const named = [
+      ...controller.slice(0, byId).matchAll(/@Get\('([a-z-]+)'\)/g),
+    ].map((m) => m[1]);
+    expect(named).toEqual(
+      expect.arrayContaining(["shop-slug-check", "integration-candidates"]),
+    );
+    for (const name of named) {
+      const answer = await call("GET", `brand/${name}`);
+      expect(
+        (answer.body as { message?: unknown } | null)?.message,
+        `GET /brand/${name}`,
+      ).not.toBe("Invalid brand id.");
+    }
+    // `resolve/:slug` and the bulk attach POSTs take two segments, so one
+    // segment of either reaches `findOne`, which refuses it as an id.
+    for (const name of ["resolve", "bulk-attach-tracking"]) {
+      const answer = await call("GET", `brand/${name}`);
+      expect(answer.status, `GET /brand/${name}`).toBe(400);
+      expect((answer.body as { message: string }).message).toBe(
+        "Invalid brand id.",
+      );
+    }
   });
 });

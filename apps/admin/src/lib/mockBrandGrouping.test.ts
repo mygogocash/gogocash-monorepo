@@ -2,9 +2,14 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { handleMockApiRequest } from "@/lib/mockApiCore";
+import { __resetMockBrandGroupingForTest } from "@/lib/mockBrandGrouping";
+
+afterEach(() => {
+  __resetMockBrandGroupingForTest();
+});
 
 /**
  * #5705: Group links into a brand reads its recent groupings with
@@ -128,5 +133,125 @@ describe("mock API > GET /admin/brand-grouping (BrandGroupingService.list)", () 
       expect(answer.status).toBe(403);
       expect((answer.body as { message: string }).message).toBe(FORBIDDEN);
     }
+  });
+});
+
+/**
+ * #5705 review round 1, L2: the history draws Undo on every applied row, so
+ * the mock answers `POST /admin/brand-grouping/:id/undo`
+ * (`BrandGroupingService.undo`) too, instead of a 404.
+ */
+describe("mock API > POST /admin/brand-grouping/:id/undo (BrandGroupingService.undo)", () => {
+  const ZALORA = "665f0c0ffee00000000f0004";
+  const CENTRAL = "665f0c0ffee00000000f0001";
+  const LAZADA_APP = "665f0c0ffee00000000f0002";
+
+  function undo(id: string, role = "super_admin") {
+    return handleMockApiRequest({
+      method: "POST",
+      path: ["admin", "brand-grouping", id, "undo"],
+      searchParams: new URLSearchParams(),
+      body: undefined,
+      role,
+    });
+  }
+
+  function undoResultKeys(): string[] {
+    const schema = readFileSync(
+      resolve(
+        REPO_ROOT,
+        "apps/api/src/admin/brand-grouping/brand-grouping.schema.ts",
+      ),
+      "utf8",
+    );
+    const match = schema.match(
+      /export type BrandGroupingUndoResult = \{([\s\S]*?)\n\};/,
+    );
+    expect(match, "BrandGroupingUndoResult not found in the API").toBeTruthy();
+    return [...match![1].matchAll(/^\s{2}([a-z_]+)[?]?:/gm)].map((m) => m[1]);
+  }
+
+  it("undoes an applied grouping, answers { grouping } in the record shape, and the history then lists it undone", async () => {
+    const before = (await records("country=TH")).find((r) => r._id === ZALORA);
+    expect(before?.status).toBe("applied");
+    const answer = await undo(ZALORA);
+    expect(answer.status).toBe(200);
+    const body = answer.body as { grouping: GroupingRecord };
+    expect(Object.keys(body)).toEqual(["grouping"]);
+    const grouping = body.grouping;
+    expect(Object.keys(grouping).sort()).toEqual([...viewKeys()].sort());
+    expect(grouping).toMatchObject({
+      _id: ZALORA,
+      status: "undone",
+      undone_by: { id: expect.any(String), label: "admin@gogocash.co" },
+    });
+    expect(Number.isNaN(Date.parse(String(grouping.undone_at)))).toBe(false);
+    const result = grouping.undo_result as Record<string, unknown>;
+    expect(Object.keys(result).sort()).toEqual([...undoResultKeys()].sort());
+    expect(result).toEqual({
+      reverted: before!.links.map((link) => link.offer_id),
+      skipped: [],
+      source_deleted: [],
+      brand_removed: false,
+      media_restored: false,
+      notes: [],
+    });
+    const after = (await records("country=TH")).find((r) => r._id === ZALORA);
+    expect(after).toEqual(grouping);
+  });
+
+  it("removes the brand a grouping made, as the API does when no link, route or later grouping keeps it", async () => {
+    const answer = await undo(CENTRAL);
+    expect(answer.status).toBe(200);
+    const grouping = (answer.body as { grouping: GroupingRecord }).grouping;
+    expect(grouping.brand_created).toBe(true);
+    expect(grouping.undo_result).toMatchObject({
+      reverted: grouping.links.map((link) => link.offer_id),
+      brand_removed: true,
+    });
+  });
+
+  it("answers an undone grouping as it is, without undoing it again", async () => {
+    const listed = (await records("country=TH")).find(
+      (r) => r._id === LAZADA_APP,
+    );
+    expect(listed?.status).toBe("undone");
+    const answer = await undo(LAZADA_APP);
+    expect(answer.status).toBe(200);
+    expect((answer.body as { grouping: GroupingRecord }).grouping).toEqual(
+      listed,
+    );
+    const first = (await undo(ZALORA)).body as { grouping: GroupingRecord };
+    const again = (await undo(ZALORA)).body as { grouping: GroupingRecord };
+    expect(again.grouping).toEqual(first.grouping);
+  });
+
+  it("refuses a bad id with 400 and an unknown one with 404, in the API's words", async () => {
+    const bad = await undo("not-an-id");
+    expect(bad.status).toBe(400);
+    expect((bad.body as { message: string }).message).toBe(
+      "Invalid grouping id.",
+    );
+    const missing = await undo("665f0c0ffee00000000f9999");
+    expect(missing.status).toBe(404);
+    expect((missing.body as { message: string }).message).toBe(
+      "Grouping not found.",
+    );
+    expect(SERVICE).toContain(
+      "throw new BadRequestException('Invalid grouping id.')",
+    );
+    expect(SERVICE).toContain(
+      "throw new NotFoundException('Grouping not found.')",
+    );
+  });
+
+  it("is Super Admin only, with RolesGuard's words, and a refused Undo changes nothing", async () => {
+    for (const role of ["viewer", "approver", "admin"]) {
+      const answer = await undo(ZALORA, role);
+      expect(answer.status).toBe(403);
+      expect((answer.body as { message: string }).message).toBe(FORBIDDEN);
+    }
+    const listed = (await records("country=TH")).find((r) => r._id === ZALORA);
+    expect(listed?.status).toBe("applied");
   });
 });

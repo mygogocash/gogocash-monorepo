@@ -127,24 +127,6 @@ const KNOWN_GAPS: readonly KnownGap[] = [
     node: ">Account</h3>",
     why: "the kit KeyValueList titles its card with an h3, and this page has no h2 above it",
   },
-  {
-    rule: "empty-table-header",
-    address: "/catalog",
-    node: '<th role="columnheader" scope="col" class="min-w-0 font-medium text-left"></th>',
-    why: "a DataTable column whose header is empty (the row action column)",
-  },
-  {
-    rule: "empty-table-header",
-    address: "/legal",
-    node: '<th role="columnheader" scope="col" class="min-w-0 font-medium text-left"></th>',
-    why: "a DataTable column whose header is empty (the row action column)",
-  },
-  {
-    rule: "empty-table-header",
-    address: "/conversion/untagged",
-    node: '<th role="columnheader" scope="col" class="min-w-0 font-medium text-left"></th>',
-    why: "a DataTable column whose header is empty (the greyed Open brand column), drawn since the mock answers the weekly report (#5705)",
-  },
 ];
 
 const gapsSeen = new Set<KnownGap>();

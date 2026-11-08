@@ -2921,12 +2921,15 @@ const CANONICAL_UPDATED_AT = "2026-10-28T09:00:00.000Z";
 /** `BrandService.list`'s defaults: 20 a page, never more than 200. */
 const CANONICAL_LIST_DEFAULT_LIMIT = 20;
 const CANONICAL_LIST_MAX_LIMIT = 200;
-/** Paths under `/brand` that are routes of their own, not a brand id. */
+/**
+ * One-segment paths under `/brand` that are GET routes of their own, declared
+ * before `GET :id` in `BrandController`, so Nest never reads them as a brand
+ * id. `resolve/:slug` and the bulk attach POSTs take two segments: one
+ * segment of either reaches `findOne`, which answers 400 "Invalid brand id.".
+ */
 const CANONICAL_NAMED_PATHS = new Set([
   "shop-slug-check",
   "integration-candidates",
-  "resolve",
-  "bulk-attach-tracking",
 ]);
 
 type CanonicalSeed = {
@@ -2983,10 +2986,19 @@ function canonicalSlug(name: string): string {
  * offer_name_display countries currency commission_store disabled
  * tracking_link logo logo_circle banner extra_store`), after
  * `projectIntegrationWithBrandPresentation` puts the brand's logo and cover on
- * it (empty here: no fixture brand has its own yet).
+ * it, or the link's own logo when the brand has none (both empty here: no
+ * fixture brand or link has one yet).
+ *
+ * #5705 review round 1: `currency` is its market's; a worldwide link has no
+ * currency behind it here, so the key is left out, as `.lean()` leaves out a
+ * field the row does not hold. `disabled` is also true while the brand is
+ * switched off: the switch-off hides the brand's live programs with it.
  */
-function canonicalListVariant(link: LinkSeed, logo: string) {
-  const home = link.countries[0] ?? "";
+function canonicalListVariant(link: LinkSeed, brandLogo: string) {
+  const currency = link.worldwide
+    ? undefined
+    : CANONICAL_CURRENCIES[link.countries[0] ?? ""];
+  const logo = brandLogo || link.logo;
   return {
     _id: link.id,
     brand_id: link.brand,
@@ -2995,9 +3007,11 @@ function canonicalListVariant(link: LinkSeed, logo: string) {
     countries: link.worldwide
       ? CANONICAL_WORLDWIDE_COUNTRIES
       : link.countries.join(","),
-    currency: link.worldwide ? "USD" : (CANONICAL_CURRENCIES[home] ?? "USD"),
+    ...(currency ? { currency } : {}),
     commission_store: link.rate ?? 0,
-    disabled: link.state === "inactive",
+    disabled:
+      link.state === "inactive" ||
+      (link.brand !== null && switchedOff.has(link.brand)),
     tracking_link: `https://track.example.com/${link.source}/${link.id}`,
     logo,
     logo_desktop: logo,
@@ -3010,9 +3024,9 @@ function canonicalListVariant(link: LinkSeed, logo: string) {
 }
 
 /** `GET /brand/:id` reads the whole link: the list's fields and the ones it leaves out. */
-function canonicalFullVariant(link: LinkSeed, logo: string) {
+function canonicalFullVariant(link: LinkSeed, brandLogo: string) {
   return {
-    ...canonicalListVariant(link, logo),
+    ...canonicalListVariant(link, brandLogo),
     source: link.source,
     categories: link.category,
     status:
@@ -3027,8 +3041,9 @@ function canonicalFullVariant(link: LinkSeed, logo: string) {
 
 /**
  * A Brand record as `adminBrandView(projectBrandPresentation(brand))` sends
- * it: the switch-off record while switched off (who, when, why, how many
- * programs), the saved country list once one is saved.
+ * it: while switched off, `disabled: true` with the switch-off record (who,
+ * when, why, how many programs), as `switchBrand` writes both in one `$set`
+ * (#5705 review round 1, M1); the saved country list once one is saved.
  */
 function canonicalBrandRecord(seed: CanonicalSeed) {
   const record = switchedOff.get(seed.id);
@@ -3052,7 +3067,7 @@ function canonicalBrandRecord(seed: CanonicalSeed) {
       : {}),
     shop_visible: false,
     fulfillment_owner: "gogocash" as const,
-    disabled: false,
+    disabled: Boolean(record),
     route_mode: "legacy" as const,
     ...(record ? { switched_off: { ...record } } : {}),
     createdAt: CANONICAL_CREATED_AT,
@@ -3093,8 +3108,8 @@ function canonicalListMessages(query: URLSearchParams): string[] {
 }
 
 /**
- * `GET /brand` (`BrandService.list`): brands that are not deleted, by name,
- * each with its links. `search` matches the name in any case; `is_global`
+ * `GET /brand` (`BrandService.list`): brands that are neither deleted nor
+ * switched off, by name, each with its links. `search` matches the name in any case; `is_global`
  * and `without_offer` take 'true' or 'false'; `country` keeps brands with a
  * link there (a worldwide link counts everywhere) and only those links, or,
  * with `without_offer=true`, brands whose home country it is.
@@ -3122,6 +3137,10 @@ function listCanonicalBrands(
     return ok({ data: [], page, limit, total: 0, totalPages: 1 });
   }
   const seeds = (state === "empty" ? [] : canonicalSeeds())
+    // The API starts from `{ disabled: false }`, and a switch-off sets
+    // `disabled: true`, so a switched-off brand is never listed (#5705
+    // review round 1, M1).
+    .filter((seed) => !switchedOff.has(seed.id))
     .filter((seed) => !search || seed.name.toLowerCase().includes(search))
     .filter((seed) =>
       isGlobal === "true"

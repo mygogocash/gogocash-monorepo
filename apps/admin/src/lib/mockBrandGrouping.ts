@@ -20,8 +20,13 @@
  * with the pipe's words past either end. Errors use the API's envelope
  * (`SanitisedExceptionFilter`).
  *
- * Not modelled: Preview, Apply and Undo (`POST /admin/brand-grouping...`),
- * so the list never changes in a session.
+ * #5705 review round 1, L2: also answers Undo
+ * (`POST /admin/brand-grouping/:id/undo`), which the history draws on every
+ * applied row; an Undo stays on the list for the rest of the session.
+ *
+ * Not modelled: Preview and Apply (`POST /admin/brand-grouping/preview` and
+ * `POST /admin/brand-grouping`), and the links an Undo puts back: the Brands
+ * list mock keeps every link where it is.
  */
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
@@ -74,6 +79,8 @@ export type MockBrandGroupingRecord = {
 const FORBIDDEN_MESSAGE =
   "You don't have permission for this action. Ask an administrator if you need access.";
 const BAD_COUNTRY_MESSAGE = "Pick a country, e.g. TH.";
+const BAD_ID_MESSAGE = "Invalid grouping id.";
+const NOT_FOUND_MESSAGE = "Grouping not found.";
 const MAX_COUNTRY_LENGTH = 40;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -234,18 +241,77 @@ function apiError(
 const copy = (record: MockBrandGroupingRecord): MockBrandGroupingRecord =>
   JSON.parse(JSON.stringify(record)) as MockBrandGroupingRecord;
 
+/** Groupings undone in this session, by id: who, when and the result. */
+const undone = new Map<
+  string,
+  Pick<MockBrandGroupingRecord, "undone_by" | "undone_at" | "undo_result">
+>();
+
+/** Forgets this session's Undos (tests). */
+export function __resetMockBrandGroupingForTest(): void {
+  undone.clear();
+}
+
+/** A fixture record with this session's Undo on it, if any. */
+function current(record: MockBrandGroupingRecord): MockBrandGroupingRecord {
+  const done = undone.get(record._id);
+  return copy(done ? { ...record, status: "undone", ...done } : record);
+}
+
 /**
- * Answers `GET /admin/brand-grouping`, or returns null for every other route
- * so the next module answers.
+ * `POST /admin/brand-grouping/:id/undo` (`BrandGroupingService.undo`), as
+ * head office: 400 for an id that is not an ObjectId, 404 for one that names
+ * no grouping, an undone grouping answered as it is. Undoing puts every link
+ * back (no fixture link has moved since), restores no media (no fixture
+ * grouping changed any), and removes a brand the grouping made, as the API
+ * does when no link, route or later grouping keeps it (none does here).
+ */
+function undoGrouping(input: MockApiInput): MockApiResult {
+  const id = input.path[2] ?? "";
+  if (!/^[a-f0-9]{24}$/i.test(id)) {
+    return apiError(400, BAD_ID_MESSAGE, input);
+  }
+  const record = RECORDS.find((row) => row._id === id.toLowerCase());
+  if (!record) return apiError(404, NOT_FOUND_MESSAGE, input);
+  if (record.status === "applied" && !undone.has(record._id)) {
+    undone.set(record._id, {
+      undone_by: { ...ADMIN },
+      undone_at: new Date().toISOString(),
+      undo_result: {
+        reverted: record.links.map((link) => link.offer_id),
+        skipped: [],
+        source_deleted: [],
+        brand_removed: record.brand_created,
+        media_restored: false,
+        notes: [],
+      },
+    });
+  }
+  return { status: 200, body: { grouping: current(record) } };
+}
+
+/**
+ * Answers `GET /admin/brand-grouping` and
+ * `POST /admin/brand-grouping/:id/undo`, or returns null for every other
+ * route so the next module answers.
  */
 export function tryMockBrandGroupingRequest(
   input: MockApiInput,
 ): MockApiResult | null {
-  if (input.method.toUpperCase() !== "GET") return null;
-  if (input.path.join("/") !== "admin/brand-grouping") return null;
+  const method = input.method.toUpperCase();
+  const isUndo =
+    method === "POST" &&
+    input.path.length === 4 &&
+    input.path[0] === "admin" &&
+    input.path[1] === "brand-grouping" &&
+    input.path[3] === "undo";
+  const isList =
+    method === "GET" && input.path.join("/") === "admin/brand-grouping";
+  if (!isUndo && !isList) return null;
   if (!meetsApiRoleFloor(input.role ?? "viewer", "superadmin")) {
     return apiError(403, FORBIDDEN_MESSAGE, input);
   }
+  if (isUndo) return undoGrouping(input);
   const messages = queryMessages(input.searchParams);
   if (messages.length > 0) return apiError(400, messages.join(", "), input);
   const rawCountry = input.searchParams.get("country");
@@ -258,6 +324,6 @@ export function tryMockBrandGroupingRequest(
   const data = RECORDS.filter((row) => !country || row.country === country)
     .sort((a, b) => b.applied_at.localeCompare(a.applied_at))
     .slice(0, limit)
-    .map(copy);
+    .map(current);
   return { status: 200, body: { data } };
 }

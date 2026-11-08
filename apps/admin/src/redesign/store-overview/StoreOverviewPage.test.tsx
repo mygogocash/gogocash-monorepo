@@ -183,6 +183,16 @@ describe("StoreOverviewPage boards", () => {
     expect(screen.getByText("Cable")).toBeTruthy();
     expect(screen.getAllByText("Waiting on the server").length).toBe(2);
     expect(screen.queryByText(/The store is not open/)).toBeNull();
+    // Every column has a name; the Open stock column's is for screen readers
+    // only (#5705 review round 1, L3, a sibling of Untagged orders' column).
+    for (const cell of screen.getAllByRole("columnheader")) {
+      expect(cell.textContent?.trim()).not.toBe("");
+    }
+    expect(
+      screen
+        .getByRole("columnheader", { name: "Open stock" })
+        .querySelector(".sr-only"),
+    ).toBeTruthy();
   });
 
   it("1A Store overview > the member's ID line is the kit cell's: the ID once with Copy user ID (D3)", async () => {
