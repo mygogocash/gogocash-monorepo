@@ -407,7 +407,11 @@ export default function WithdrawPanel({
       status={<StatusPill dot {...withdrawBoardPill(status)} />}
       meta={
         <>
-          <span className="text-ggc-body text-ggc-ink-muted [overflow-wrap:anywhere]">
+          {/* data-personal: "Copy for AI" removes it (#5862 P-L5). */}
+          <span
+            data-personal=""
+            className="text-ggc-body text-ggc-ink-muted [overflow-wrap:anywhere]"
+          >
             {[name, row.user_id?.email?.trim()].filter(Boolean).join(" · ")}
           </span>
           {/* The list hides Market below 1440px (#5707 review round 1, L4). */}

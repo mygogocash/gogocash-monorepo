@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { personalValuesOnPage } from "@/lib/diagnostics/redact";
 import { contrastRatio, drawnColour } from "@/redesign/testing/themeColours";
 import type { DataWithdrawsList } from "@/types/api";
 
@@ -228,7 +229,14 @@ describe("WithdrawPanel: a pending bank transfer", () => {
     expect(screen.getByText("− 20.00 THB").className).toContain(
       "text-ggc-danger",
     );
-    expect(screen.getByText("30.00 fee − 10.00 coupon WDFEE10")).toBeTruthy();
+    // One line on screen; the coupon code sits in its own marked span (#5862).
+    expect(
+      screen.getByText(
+        (_, node) =>
+          node?.textContent === "30.00 fee − 10.00 coupon WDFEE10" &&
+          node.tagName === "SPAN",
+      ),
+    ).toBeTruthy();
     expect(screen.getByText("1,980.00 THB")).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Copy amount to send" }),
@@ -1100,5 +1108,45 @@ describe("WithdrawPanel: records", () => {
     expect(
       within(panel).queryByRole("button", { name: "Transfer returned" }),
     ).toBeNull();
+  });
+});
+
+/**
+ * #5862 P-L5: "Copy for AI" removes what the page marks with
+ * `data-personal`. The panel marks the member's name and email, the account
+ * names and number, the recipient wallet and the coupon code; the bank's
+ * name, the network and the token are not personal and stay readable.
+ */
+describe("WithdrawPanel marks personal values for Copy for AI (#5862 P-L5)", () => {
+  it("given a bank request > then the member, account names, account number and coupon are marked", () => {
+    renderPanel(pendingBank);
+    const marked = personalValuesOnPage(document);
+    for (const value of [
+      "somchai.p",
+      "somchai@example.com",
+      "Somchai Jaidee",
+      "สมชาย ใจดี",
+      "0123456789",
+      "WDFEE10",
+    ]) {
+      expect([value, marked.includes(value)]).toEqual([value, true]);
+    }
+    expect(marked).not.toContain("Kasikorn Bank");
+    // The coupon line still reads whole on screen.
+    expect(
+      screen.getByText(
+        (_, node) =>
+          node?.textContent === "30.00 fee − 10.00 coupon WDFEE10" &&
+          node.tagName === "SPAN",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("given a crypto request > then the recipient wallet is marked, the network and token are not", () => {
+    renderPanel(manualCrypto);
+    const marked = personalValuesOnPage(document);
+    expect(marked).toContain(RECIPIENT);
+    expect(marked).not.toContain("CELO");
+    expect(marked).not.toContain("USDC");
   });
 });

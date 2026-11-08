@@ -395,7 +395,11 @@ export function CryptoPayoutBox({
         </span>
         <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5">
           <dt className="text-ggc-ink-muted">Recipient wallet</dt>
-          <dd className="font-ggc-mono text-ggc-id-body m-0 [overflow-wrap:anywhere]">
+          {/* data-personal: "Copy for AI" removes it (#5862 P-L5). */}
+          <dd
+            data-personal=""
+            className="font-ggc-mono text-ggc-id-body m-0 [overflow-wrap:anywhere]"
+          >
             {wallet || EMPTY_VALUE}
           </dd>
           <dt className="text-ggc-ink-muted">Amount to send</dt>
@@ -568,7 +572,7 @@ function AmountRow({
   label: string;
   value: string;
   /** The working line under the row; drawn even when empty. */
-  working: string;
+  working: ReactNode;
   danger?: boolean;
 }) {
   return (
@@ -583,6 +587,21 @@ function AmountRow({
         {working}
       </span>
     </div>
+  );
+}
+
+/**
+ * The fee's working line, its coupon code marked as personal so "Copy for AI"
+ * removes it (#5862 P-L5); the line reads the same on screen.
+ */
+function FeeWorking({ amounts }: { amounts: AmountLines }) {
+  const { feeWorking, coupon } = amounts;
+  if (!coupon || !feeWorking.endsWith(coupon)) return <>{feeWorking}</>;
+  return (
+    <>
+      {feeWorking.slice(0, feeWorking.length - coupon.length)}
+      <span data-personal="">{coupon}</span>
+    </>
   );
 }
 
@@ -609,7 +628,7 @@ export function AmountBox({
           <AmountRow
             label="Withdraw fee"
             value={amounts.fee}
-            working={amounts.feeWorking}
+            working={<FeeWorking amounts={amounts} />}
             danger
           />
         </div>
@@ -648,6 +667,7 @@ export function PayToList({ lines }: { lines: readonly PayToLine[] }) {
               {line.label}
             </span>
             <span
+              data-personal={line.personal ? "" : undefined}
               className={`text-ggc-ink min-w-0 [overflow-wrap:anywhere] ${line.mono ? "font-ggc-mono text-ggc-id-body" : "text-ggc-body"}`}
             >
               {line.value}

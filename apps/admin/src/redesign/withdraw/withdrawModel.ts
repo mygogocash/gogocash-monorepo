@@ -202,6 +202,12 @@ export type AmountLines = {
   fee: string;
   /** "30.00 fee − 10.00 coupon WDFEE10", or "" without a coupon. */
   feeWorking: string;
+  /**
+   * The coupon code at the end of `feeWorking` ("WDFEE10"), or "" when the
+   * line names none. Drawn on its own so the page can mark it as personal
+   * (#5862 P-L5).
+   */
+  coupon: string;
 };
 
 export function amountLines(row: DataWithdrawsList): AmountLines {
@@ -224,6 +230,7 @@ export function amountLines(row: DataWithdrawsList): AmountLines {
     deductedFrom: legs.join(" + "),
     fee: `− ${money(fee, currency)}`,
     feeWorking,
+    coupon: feeWorking ? coupon : "",
   };
 }
 
@@ -240,6 +247,11 @@ export type PayToLine = {
   value: string;
   mono?: boolean;
   copyLabel: string;
+  /**
+   * The member's own account details (number, names, wallet): marked with
+   * `data-personal`, so "Copy for AI" removes them (#5862 P-L5).
+   */
+  personal?: true;
 };
 
 /**
@@ -260,6 +272,7 @@ export function payToLines(row: DataWithdrawsList): PayToLine[] {
         value: row.account_number?.trim() || EMPTY_VALUE,
         mono: true,
         copyLabel: "Copy account number",
+        personal: true,
       },
     ];
     const raw = row.account_name?.trim() ?? "";
@@ -274,11 +287,13 @@ export function payToLines(row: DataWithdrawsList): PayToLine[] {
           label: "Account name (TH)",
           value: thai,
           copyLabel: "Copy account name (TH)",
+          personal: true,
         },
         {
           label: "Account name (EN)",
           value: english,
           copyLabel: "Copy account name (EN)",
+          personal: true,
         },
       );
     } else {
@@ -286,6 +301,7 @@ export function payToLines(row: DataWithdrawsList): PayToLine[] {
         label: "Account name",
         value: thai || english || raw || EMPTY_VALUE,
         copyLabel: "Copy account name",
+        personal: true,
       });
     }
     return lines;
@@ -306,6 +322,7 @@ export function payToLines(row: DataWithdrawsList): PayToLine[] {
     value: row.address?.trim() || EMPTY_VALUE,
     mono: true,
     copyLabel: "Copy recipient wallet",
+    personal: true,
   });
   return lines;
 }

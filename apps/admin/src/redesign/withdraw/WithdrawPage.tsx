@@ -352,7 +352,11 @@ export default function WithdrawPage() {
             <span className="text-ggc-ink max-w-full break-words">
               {payTo.name}
             </span>
-            <span className="font-ggc-mono text-ggc-id text-ggc-ink-muted">
+            {/* The account number or wallet: "Copy for AI" removes it (#5862 P-L5). */}
+            <span
+              data-personal=""
+              className="font-ggc-mono text-ggc-id text-ggc-ink-muted"
+            >
               {payTo.reference}
             </span>
             {payTo.manual ? (

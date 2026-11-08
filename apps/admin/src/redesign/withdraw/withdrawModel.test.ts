@@ -77,6 +77,7 @@ describe("amountLines", () => {
       deductedFrom: "GGC 1,500.00 + MCB 500.00",
       fee: "− 20.00 THB",
       feeWorking: "30.00 fee − 10.00 coupon WDFEE10",
+      coupon: "WDFEE10",
     });
   });
 
@@ -84,6 +85,17 @@ describe("amountLines", () => {
     const lines = amountLines(manualCrypto);
     expect(lines.transfer).toBe("45.00 USDC");
     expect(lines.feeWorking).toBe("");
+    expect(lines.coupon).toBe("");
+  });
+
+  it("given a coupon code but no discount > then no working line and no coupon to draw (#5862)", () => {
+    const lines = amountLines({
+      ...pendingBank,
+      withdraw_fee_discount: 0,
+      coupon_code: "WDFEE10",
+    });
+    expect(lines.feeWorking).toBe("");
+    expect(lines.coupon).toBe("");
   });
 
   it("given a crypto row past 2 decimals > then six decimals on every amount line, cut (#3106 owner call 3)", () => {
@@ -104,6 +116,7 @@ describe("amountLines", () => {
       deductedFrom: "GGC 10.5555",
       fee: "− 0.335 USDC",
       feeWorking: "0.50 fee − 0.165 coupon HALF",
+      coupon: "HALF",
     });
   });
 });
@@ -121,16 +134,19 @@ describe("payToLines", () => {
         value: "0123456789",
         mono: true,
         copyLabel: "Copy account number",
+        personal: true,
       },
       {
         label: "Account name (TH)",
         value: "สมชาย ใจดี",
         copyLabel: "Copy account name (TH)",
+        personal: true,
       },
       {
         label: "Account name (EN)",
         value: "Somchai Jaidee",
         copyLabel: "Copy account name (EN)",
+        personal: true,
       },
     ]);
   });

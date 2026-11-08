@@ -19,6 +19,7 @@ import {
   vi,
 } from "vitest";
 
+import { personalValuesOnPage } from "@/lib/diagnostics/redact";
 import type { Permission } from "@/lib/rbac";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 import type { ResponseWithdraws } from "@/types/api";
@@ -886,6 +887,20 @@ describe("WithdrawPage: overview as the Option2 board draws it (owner, 25 Oct 20
       expect.arrayContaining(["break-words", "max-w-full"]),
     );
     expect(classesOf(payTo)).toContain("[&>*]:max-w-full");
+  });
+
+  it("rows > the pay-to account number is marked personal for Copy for AI, the bank's name is not (#5862 P-L5)", async () => {
+    h.getWithdraws.mockResolvedValue(page([approvedBank], 38));
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All requests" });
+    const row = within(table).getAllByRole("row")[1];
+    const payTo = row.querySelector<HTMLElement>('[data-column-key="payTo"]');
+    expect(
+      within(payTo as HTMLElement).getByText("0812345678"),
+    ).toHaveAttribute("data-personal");
+    const marked = personalValuesOnPage(document);
+    expect(marked).toContain("0812345678");
+    expect(marked).not.toContain("PromptPay (Phone)");
   });
 
   it("list head > the 20px title and a bordered count chip", async () => {
