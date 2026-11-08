@@ -1149,3 +1149,150 @@ function Windows({
     />
   );
 }
+
+/**
+ * happy-dom draws no layout, so this lays every radiogroup out as a narrow
+ * phone column would if the track did not wrap: 150px of it show from x = 0,
+ * over options 60px wide and 2px apart. Any code that scrolls the track to
+ * show an option would move `scrollLeft`. Returns the undo.
+ */
+function layOutTooNarrow(): () => void {
+  const VISIBLE = 150;
+  const STEP = 62;
+  const proto = HTMLElement.prototype;
+  const names = [
+    "clientWidth",
+    "scrollWidth",
+    "scrollLeft",
+    "getBoundingClientRect",
+  ] as const;
+  const saved = names.map(
+    (name) => [name, Object.getOwnPropertyDescriptor(proto, name)] as const,
+  );
+  const scrolls = new WeakMap<HTMLElement, number>();
+  const isTrack = (el: HTMLElement) => el.getAttribute("role") === "radiogroup";
+  const box = (left: number, width: number) =>
+    ({
+      left,
+      right: left + width,
+      x: left,
+      width,
+      top: 0,
+      y: 0,
+      bottom: 30,
+      height: 30,
+      toJSON: () => ({}),
+    }) as DOMRect;
+  Object.defineProperty(proto, "clientWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isTrack(this) ? VISIBLE : 0;
+    },
+  });
+  Object.defineProperty(proto, "scrollWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isTrack(this) ? 4 + this.children.length * STEP : 0;
+    },
+  });
+  Object.defineProperty(proto, "scrollLeft", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return scrolls.get(this) ?? 0;
+    },
+    set(this: HTMLElement, value: number) {
+      scrolls.set(this, value);
+    },
+  });
+  Object.defineProperty(proto, "getBoundingClientRect", {
+    configurable: true,
+    value(this: HTMLElement) {
+      if (isTrack(this)) return box(0, VISIBLE);
+      const track = this.parentElement;
+      if (this.getAttribute("role") === "radio" && track) {
+        const index = Array.from(track.children).indexOf(this);
+        return box(3 + index * STEP - (scrolls.get(track) ?? 0), STEP - 2);
+      }
+      return box(0, 0);
+    },
+  });
+  return () => {
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(proto, name, descriptor);
+      else delete (proto as unknown as Record<string, unknown>)[name];
+    }
+  };
+}
+
+describe("RangeToggle on a phone: it wraps and never scrolls sideways (founder R164)", () => {
+  // R164 (4 Nov 2026, batch 4 item 2, #4274 and #4350, option C): on a
+  // narrow screen the toggle wraps to a second row and never scrolls
+  // sideways; a sideways scroll risks WCAG 2.2 Reflow (1.4.10) and is
+  // clipped at 320px. PR #5808 round 3 put back the wrap after a one-row
+  // phone strip. The width harness (`e2e/width-harness/phone-top.spec.ts`)
+  // measures the wrap at 320, 360 and 390 on every page with a toggle.
+  let undo: (() => void) | null = null;
+  afterEach(() => {
+    cleanup();
+    undo?.();
+    undo = null;
+  });
+
+  it("has no layout of its own below 768px: the track sits straight in the page's row, with no box, no fade and no phone-only class", () => {
+    render(
+      <div data-testid="row">
+        <Windows options={PAGE_10_PERIODS} />
+      </div>,
+    );
+    const group = screen.getByRole("radiogroup", { name: "Period" });
+    expect(group.parentElement).toBe(screen.getByTestId("row"));
+    expect(group).not.toHaveAttribute("data-edges");
+    for (const element of [group, ...screen.getAllByRole("radio")]) {
+      const phoneOnly = tokens(element).filter(
+        (token) =>
+          /^max-(sm|md|lg|xl|2xl):/.test(token) ||
+          token.includes("overflow") ||
+          token.includes("mask-image") ||
+          token.endsWith("flex-nowrap"),
+      );
+      expect(phoneOnly, element.textContent || "track").toEqual([]);
+    }
+  });
+
+  it("never scrolls its track to show an option, though its options do not fit: not on mount, not on a new value, not on keyboard focus", async () => {
+    undo = layOutTooNarrow();
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <RangeToggle
+        options={PAGE_10_PERIODS}
+        value="Last month"
+        onChange={onChange}
+        label="Period"
+      />,
+    );
+    const group = screen.getByRole("radiogroup", { name: "Period" });
+    // The last option starts past the 150px that show: a wrapping track
+    // moves it to the next row, so nothing scrolls.
+    expect(group.scrollLeft).toBe(0);
+    rerender(
+      <RangeToggle
+        options={PAGE_10_PERIODS}
+        value="90D"
+        onChange={onChange}
+        label="Period"
+      />,
+    );
+    expect(group.scrollLeft).toBe(0);
+    const user = userEvent.setup();
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", { name: "90D" }),
+    );
+    await user.keyboard("{End}");
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", { name: "Last month" }),
+    );
+    expect(onChange.mock.calls).toEqual([["Last month"]]);
+    expect(group.scrollLeft).toBe(0);
+  });
+});
