@@ -469,6 +469,130 @@ describe("ToastStack: how long a toast stays", () => {
   });
 });
 
+/**
+ * What a screen reader reads out of a live region as it changes: its text and
+ * each control's name, never a part marked `aria-hidden`.
+ */
+function announced(region: Element): string {
+  const parts: string[] = [];
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      parts.push(node.textContent ?? "");
+      return;
+    }
+    if (!(node instanceof Element)) return;
+    if (node.getAttribute("aria-hidden") === "true") return;
+    const label = node.getAttribute("aria-label");
+    if (label) {
+      parts.push(` ${label} `);
+      return;
+    }
+    node.childNodes.forEach(walk);
+  };
+  walk(region);
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
+describe("ToastStack: Ref, the correlation id under the support code (#5710 E2)", () => {
+  const ID = "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c";
+  const writeText = vi.fn<(text: string) => Promise<void>>();
+
+  beforeEach(() => {
+    writeText.mockReset();
+    writeText.mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      onLine: true,
+      clipboard: { writeText },
+    });
+  });
+
+  it("an error toast whose answer carries x-request-id > 'Ref: <id>' under the code; copying copies the id and keeps the toast", async () => {
+    const onDismissed = vi.fn();
+    render(
+      <Page
+        initial={[
+          {
+            id: "e",
+            tone: "error",
+            subject: "Brands list refresh",
+            error: answer(
+              500,
+              { statusCode: 500, message: "Internal server error" },
+              { "x-request-id": ID },
+            ),
+            onRetry: () => {},
+          },
+        ]}
+        onDismissed={onDismissed}
+      />,
+    );
+    const toast = within(alerts());
+    const code = toast.getByText("HTTP 500");
+    const row = toast.getByText(`Ref: ${ID}`);
+    expect(
+      code.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Review round 1, L1: the alert reads the failure, never the 36-character id.
+    expect(announced(alerts())).toContain("HTTP 500");
+    expect(announced(alerts())).not.toContain(ID);
+    const copy = toast.getByRole("button", { name: "Copy reference" });
+    expect(copy).toHaveAccessibleDescription(`Ref: ${ID}`);
+    // Review round 1, L4: the kit's 36px control, as Close message beside it.
+    expect(copy.className).toContain("h-9");
+    expect(copy.className).toContain("w-9");
+    await act(async () => {
+      fireEvent.click(copy);
+    });
+    expect(writeText).toHaveBeenCalledWith(ID);
+    // Unlike the case's buttons, copying is no answer to it: the toast stays.
+    expect(onDismissed).not.toHaveBeenCalled();
+    expect(toast.getByText(`Ref: ${ID}`)).toBeInTheDocument();
+  });
+
+  it("a wait toast > Ref under the code in the status region", () => {
+    render(
+      <ToastStack
+        toasts={[
+          {
+            id: "w",
+            tone: "error",
+            subject: "Offer sync",
+            error: answer(
+              429,
+              { statusCode: 429, message: "Slow down" },
+              { "retry-after": "5", "x-request-id": ID },
+            ),
+          },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    const status = document.body.querySelector(
+      '[role="status"]',
+    ) as HTMLElement;
+    expect(within(status).getByText(`Ref: ${ID}`)).toBeInTheDocument();
+    expect(announced(status)).toContain("HTTP 429");
+    expect(announced(status)).not.toContain(ID);
+    expect(
+      within(status).getByRole("button", { name: "Copy reference" }),
+    ).toHaveAccessibleDescription(`Ref: ${ID}`);
+  });
+
+  it("an error toast with no id, or an info toast > no Ref", () => {
+    render(
+      <ToastStack
+        toasts={[
+          { id: "i", tone: "info", title: "Export ready" },
+          { id: "e", tone: "error", subject: "Offer sync", error: SERVER_500 },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(document.body.textContent).not.toContain("Ref:");
+  });
+});
+
 describe("ToastStack: an error toast names what failed (#5710 round 2)", () => {
   it("two background failures with the same answer > each names its own subject, first, so they read differently", () => {
     render(
@@ -765,6 +889,28 @@ describe("ToastStack: Close message is 36px (#5710 round 2)", () => {
   });
 });
 
+describe("ToastStack: a tall stack scrolls (#5710 E3 review round 1, L6)", () => {
+  it("is never taller than the room above the dock, and scrolls inside, so Close and Copy for AI stay reachable on a landscape phone", () => {
+    render(
+      <ToastStack
+        toasts={[
+          { id: "a", tone: "error", subject: "Offer sync", error: SERVER_500 },
+          { id: "b", tone: "error", subject: "Brand save", error: SERVER_500 },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+    const stack = alerts().parentElement as HTMLElement;
+    expect(stack).toHaveClass("fixed", "overflow-y-auto", "overscroll-contain");
+    // The room above the dock on a phone; the insets bound it on a desktop.
+    expect(stack).toHaveClass(
+      "max-h-[calc(100dvh-var(--admin-dock-height,0px)-2rem)]",
+    );
+    // The box still lets the pointer through to the page around the toasts.
+    expect(stack).toHaveClass("pointer-events-none");
+  });
+});
+
 describe("ToastStack: at most 3", () => {
   const info = (id: string): StackToast => ({ id, tone: "info", title: id });
   const err = (id: string): StackToast => ({
@@ -866,15 +1012,22 @@ describe("ToastStack: where and how it is drawn", () => {
   it("above the phone dock on a phone, top right under the top bar on a desktop", () => {
     render(<ToastStack toasts={[]} onDismiss={() => {}} />);
     const stack = alerts().parentElement!;
+    // The toasts sit in the box's padding, which leaves their shadow room
+    // when the box scrolls (#5710 E3 review round 1, L6): 16px from the
+    // sides, and 80px from the top and 24px from the right on a desktop.
     for (const token of [
       "fixed",
-      "inset-x-4",
+      "inset-x-0",
+      "px-4",
       // The dock's height, which the frame publishes on the window's root
-      // below 768px (0 elsewhere, #5707), then a 1rem gap.
-      "bottom-[calc(var(--admin-dock-height,0px)+1rem)]",
-      "lg:top-20",
-      "lg:right-6",
-      "lg:w-[420px]",
+      // below 768px (0 elsewhere, #5707), then the 1rem padding.
+      "bottom-[var(--admin-dock-height,0px)]",
+      "pb-4",
+      "lg:top-18",
+      "pt-2",
+      "lg:right-2",
+      // 420px of toast plus 16px of padding on each side.
+      "lg:w-[452px]",
     ]) {
       expect(stack.className.split(/\s+/)).toContain(token);
     }
@@ -882,7 +1035,7 @@ describe("ToastStack: where and how it is drawn", () => {
     // on a desktop the dock is 0, and the toasts stack from the top.
     expect(
       stack.className.split(/\s+/).filter((token) => /bottom-/.test(token)),
-    ).toEqual(["bottom-[calc(var(--admin-dock-height,0px)+1rem)]"]);
+    ).toEqual(["bottom-[var(--admin-dock-height,0px)]"]);
   });
 
   it("no motion at all, so reduced motion has nothing to stop", () => {

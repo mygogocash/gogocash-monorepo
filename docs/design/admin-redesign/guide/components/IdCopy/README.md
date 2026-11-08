@@ -36,6 +36,7 @@ Detail size, `id-body` (14px), in the Page 5 `isLines` list:
 Both sizes:
 
 - Icon: the copy glyph on the 24px grid, 2px stroke, round caps and joins, drawn in `currentColor`.
+- The error kit's Ref row (ErrorLine, ToastStack) uses the same button at 36px, the kit's control size, named "Copy reference" and described by the Ref text (`describedBy`).
 - Accessible name: each button has an `aria-label` and a matching `title`.
 - The preview shows the table size on the left, with two order IDs, and the detail size on the right, with four ID types: order ID, user ID, conversion ID and account number.
 

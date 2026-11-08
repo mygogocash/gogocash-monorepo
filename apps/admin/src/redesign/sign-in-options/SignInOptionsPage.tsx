@@ -21,6 +21,7 @@ import Button from "../ui/Button";
 import CountryPicker from "../ui/CountryPicker";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
+import { useStickyBar } from "../ui/stickyBar";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import ProviderSwitch from "./ProviderSwitch";
 import {
@@ -327,15 +328,18 @@ function SignInUnsavedBar({
 }) {
   const count =
     changes === 1 ? "1 unsaved change" : `${changes} unsaved changes`;
-  const saveLabel = country
-    ? `Save sign-in options for ${country}`
-    : "Save sign-in options";
+  const barRef = useStickyBar();
+  // One row below 768px: "Save" shows, the rest of the name is for screen readers.
+  const saveRest = country
+    ? ` sign-in options for ${country}`
+    : " sign-in options";
   return (
     <section
+      ref={barRef}
       aria-label="Unsaved changes"
-      className="rounded-ggc-xl bg-ggc-ink font-ggc sticky bottom-[calc(var(--admin-dock-height,0px)+1rem)] z-30 flex flex-wrap items-center gap-3 px-4 py-3"
+      className="rounded-ggc-xl bg-ggc-ink font-ggc sticky bottom-[calc(var(--admin-dock-height,0px)+1rem)] z-30 flex flex-wrap items-center gap-3 px-4 py-3 max-md:flex-nowrap max-md:gap-2"
     >
-      <p className="text-ggc-body text-ggc-on-accent m-0 flex-auto font-medium tabular-nums">
+      <p className="text-ggc-body text-ggc-on-accent m-0 flex-auto font-medium tabular-nums max-md:min-w-0 max-md:truncate">
         {count}
       </p>
       <Button variant="secondary" disabled={saving} onClick={onDiscard}>
@@ -346,7 +350,14 @@ function SignInUnsavedBar({
         onClick={onSave}
         aria-disabled={saving || saveDisabled}
       >
-        {saving ? "Saving…" : saveLabel}
+        {saving ? (
+          "Saving…"
+        ) : (
+          <>
+            Save
+            <span className="max-md:sr-only">{saveRest}</span>
+          </>
+        )}
       </Button>
     </section>
   );

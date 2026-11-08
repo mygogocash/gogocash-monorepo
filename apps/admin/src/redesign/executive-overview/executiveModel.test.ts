@@ -86,6 +86,15 @@ function card(cards: ScoreCard[], key: ScoreCard["key"]) {
   return cards.find((c) => c.key === key);
 }
 
+/**
+ * A card with a figure and no trend line to draw: the server sends no series
+ * for it (and it is not a window of one day). The page draws nothing there,
+ * no "Waiting on the server" line (#5705, ux-audit P3-21).
+ */
+function noLine(c: ScoreCard | undefined): boolean {
+  return Boolean(c && c.lines.length > 0 && c.trend === null && !c.trendOneDay);
+}
+
 describe("periodRange", () => {
   // 12:00 in Bangkok on 15/10/2026.
   const now = new Date("2026-10-15T05:00:00.000Z");
@@ -467,63 +476,59 @@ describe("buildCards (board 1A)", () => {
     expect(read(card(cards, "approved"))).toEqual(["62.5%"]);
   });
 
-  it("1A: a change or a trend line the server has nothing for yet is waiting on the server, never left out", () => {
-    const waits = (cards: ScoreCard[]) =>
-      cards.map((c) => [c.key, c.changeWaiting, c.trendWaiting]);
-    // Board 1A draws a change and a trend line on all eight cards. The server
-    // sends no approval rate before, no daily member count, and no history of
-    // the catalogue or the fees.
-    expect(waits(buildCards(executiveAnswer(), "30D"))).toEqual([
-      ["sales", false, false],
-      ["commission", false, false],
-      ["conversions", false, false],
-      ["approved", true, true],
-      ["members", false, true],
-      ["newMembers", false, false],
-      ["liveBrands", true, true],
-      ["fees", true, true],
+  it("1A: a change or a trend line the server has nothing for yet is left out, and the card carries no waiting flag the page would not draw (#5807 review round 1, L5)", () => {
+    const lineless = (cards: ScoreCard[]) =>
+      cards.map((c) => [c.key, noLine(c)]);
+    // The server sends no approval rate before, no daily member count, and
+    // no history of the catalogue or the fees: those cards draw no line.
+    const month = buildCards(executiveAnswer(), "30D");
+    expect(lineless(month)).toEqual([
+      ["sales", false],
+      ["commission", false],
+      ["conversions", false],
+      ["approved", true],
+      ["members", true],
+      ["newMembers", false],
+      ["liveBrands", true],
+      ["fees", true],
     ]);
-    // All has no period before, so no change waits; the trend lines still do.
-    expect(waits(buildCards(executiveAnswer({ range: "all" }), "All"))).toEqual(
-      [
-        ["sales", false, false],
-        ["commission", false, false],
-        ["conversions", false, false],
-        ["approved", false, true],
-        ["members", false, true],
-        ["newMembers", false, false],
-        ["liveBrands", false, true],
-        ["fees", false, true],
-      ],
-    );
-    // Last month: the member count is right now, so its change for the month
-    // is one the server cannot give yet.
+    const all = buildCards(executiveAnswer({ range: "all" }), "All");
+    expect(lineless(all)).toEqual([
+      ["sales", false],
+      ["commission", false],
+      ["conversions", false],
+      ["approved", true],
+      ["members", true],
+      ["newMembers", false],
+      ["liveBrands", true],
+      ["fees", true],
+    ]);
+    // Nothing on a card says it waits: the page draws no "Change" or
+    // "Trend line" placeholder, and the report writes none.
+    for (const c of [...month, ...all]) {
+      expect([c.key, Object.keys(c).filter((k) => /Waiting/.test(k))]).toEqual([
+        c.key,
+        [],
+      ]);
+    }
+    // Last month: the member count is right now, said as such.
     const lastMonth = card(
       buildCards(executiveAnswer(), "Last month"),
       "members",
     );
-    expect([lastMonth?.note, lastMonth?.changeWaiting]).toEqual([
-      "Right now",
+    expect(lastMonth?.note).toBe("Right now");
+    // No conversion to rate: the note says so, and there is no line.
+    const unrated = card(buildCards(noSalesAnswer(), "7D"), "approved");
+    expect([unrated?.note, noLine(unrated)]).toEqual([
+      "No conversions to rate",
       true,
     ]);
-    // No conversion to rate: nothing to compare, so no change waits.
-    const unrated = card(buildCards(noSalesAnswer(), "7D"), "approved");
-    expect([
-      unrated?.note,
-      unrated?.changeWaiting,
-      unrated?.trendWaiting,
-    ]).toEqual(["No conversions to rate", false, true]);
-    // A card the server does not send at all is Not available yet (1E):
-    // nothing on it waits.
+    // A card the server does not send at all is Not available yet (1E).
     const missing = card(
       buildCards(executiveAnswer({ conversionHealth: undefined }), "30D"),
       "approved",
     );
-    expect([
-      missing?.lines,
-      missing?.changeWaiting,
-      missing?.trendWaiting,
-    ]).toEqual([[], false, false]);
+    expect([missing?.lines, noLine(missing)]).toEqual([[], false]);
   });
 
   it("1E: Live brands with either count missing is Not available yet, never 'of NaN'", () => {
@@ -828,9 +833,10 @@ describe("buildCards (board 1A)", () => {
     expect(card(cards, "conversions")?.trend).toEqual(windowLine({ 29: 39 }));
     expect(card(cards, "newMembers")?.trend).toEqual(windowLine({ 16: 150 }));
     for (const key of ["sales", "commission", "conversions", "newMembers"]) {
-      expect([key, card(cards, key as ScoreCard["key"])?.trendWaiting]).toEqual(
-        [key, false],
-      );
+      expect([key, noLine(card(cards, key as ScoreCard["key"]))]).toEqual([
+        key,
+        false,
+      ]);
     }
     // A window with no activity at all is a level line at 0: the server sent
     // the series, and it says nothing happened.
@@ -839,7 +845,7 @@ describe("buildCards (board 1A)", () => {
     expect(card(quiet, "sales")?.trend).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 
-  it("a card with a figure and no trend line draws the line greyed, waiting on the server: never nothing", () => {
+  it("a card with a figure and no series draws no trend line, and a window of one day says so (#5705, P3-21)", () => {
     const answer = executiveAnswer();
     // No daily bundle and no growth block: no series to draw a line from.
     const unsent = buildCards(
@@ -851,7 +857,7 @@ describe("buildCards (board 1A)", () => {
     );
     for (const key of ["sales", "commission", "conversions", "newMembers"]) {
       const c = card(unsent, key as ScoreCard["key"]);
-      expect([key, c?.lines.length, c?.trend, c?.trendWaiting]).toEqual([
+      expect([key, c?.lines.length, c?.trend, noLine(c)]).toEqual([
         key,
         1,
         null,
@@ -879,21 +885,21 @@ describe("buildCards (board 1A)", () => {
     );
     expect([
       card(oneDay, "sales")?.trend,
-      card(oneDay, "sales")?.trendWaiting,
+      noLine(card(oneDay, "sales")),
       card(oneDay, "sales")?.trendOneDay,
     ]).toEqual([null, false, true]);
-    // Every card with a figure draws one of the three, and only one.
+    // A card draws a line, the one-day note, or nothing: never two. A card
+    // with no figure draws neither.
     for (const cards of [unsent, oneDay, buildCards(answer, "30D")]) {
       for (const c of cards) {
+        const drawn = [Boolean(c.trend), c.trendOneDay];
         if (c.lines.length > 0) {
-          const drawn = [Boolean(c.trend), c.trendWaiting, c.trendOneDay];
-          expect([c.key, drawn.filter(Boolean).length]).toEqual([c.key, 1]);
-        } else {
-          expect([c.key, c.trendWaiting, c.trendOneDay]).toEqual([
+          expect([c.key, drawn.filter(Boolean).length <= 1]).toEqual([
             c.key,
-            false,
-            false,
+            true,
           ]);
+        } else {
+          expect([c.key, ...drawn]).toEqual([c.key, false, false]);
         }
       }
     }
@@ -929,12 +935,12 @@ describe("buildCards (board 1A)", () => {
       }),
       "This month",
     );
-    const gaps = oneDay.map((c) => [c.key, c.trendWaiting, c.trendOneDay]);
+    const gaps = oneDay.map((c) => [c.key, noLine(c), c.trendOneDay]);
     expect(gaps).toEqual([
       ["sales", false, true],
       ["commission", false, true],
       ["conversions", false, true],
-      // These have no series on the server at all: they still wait on it.
+      // These have no series on the server at all: no line, no note.
       ["approved", true, false],
       ["members", true, false],
       ["newMembers", false, true],
@@ -957,7 +963,7 @@ describe("buildCards (board 1A)", () => {
     expect(
       ["sales", "commission"].map((key) => {
         const c = card(other, key as ScoreCard["key"]);
-        return [key, c?.trendWaiting, c?.trendOneDay];
+        return [key, noLine(c), c?.trendOneDay];
       }),
     ).toEqual([
       ["sales", true, false],
@@ -976,7 +982,7 @@ describe("buildCards (board 1A)", () => {
     );
     expect(
       [card(unsent, "sales"), card(unsent, "conversions")].map((c) => [
-        c?.trendWaiting,
+        noLine(c),
         c?.trendOneDay,
       ]),
     ).toEqual([
@@ -996,7 +1002,7 @@ describe("buildCards (board 1A)", () => {
       const cards = buildCards(executiveAnswer(overrides), "30D");
       return ["sales", "commission", "conversions"].map((key) => {
         const c = card(cards, key as ScoreCard["key"]);
-        return [key, c?.trend ? "line" : null, c?.trendWaiting];
+        return [key, c?.trend ? "line" : null, noLine(c)];
       });
     };
     // Sales only in MYR: the THB series is a line of zeros under 5,000.00
@@ -2774,9 +2780,7 @@ describe("export", () => {
       brandsSentence: brandsSentence(answer.topOffers.length),
     }).split("\r\n");
     expect(lines[1]).toBe("Period,01/10/2026 to 31/10/2026,,,");
-    expect(lines).toContain(
-      "Scorecard,Members,18240,,Right now; Change · Waiting on the server",
-    );
+    expect(lines).toContain("Scorecard,Members,18240,,Right now");
   });
 
   it("writes the commission's parts as the card draws them: waiting on All, Not available yet when the server leaves them out, No sales", () => {
@@ -2822,7 +2826,7 @@ describe("export", () => {
     ]);
   });
 
-  it("writes a change the server has nothing for yet as waiting on the server, as the page draws it", () => {
+  it("leaves out a change the server has nothing for yet, as the page does (#5807 review round 1, L5)", () => {
     const answer = executiveAnswer();
     const lines = buildExportCsv({
       range: "30D",
@@ -2832,15 +2836,12 @@ describe("export", () => {
       brands: buildBrands(answer),
       brandsSentence: brandsSentence(answer.topOffers.length),
     }).split("\r\n");
+    expect(lines).toContain("Scorecard,Approved by partners,62.4%,,");
+    expect(lines).toContain("Scorecard,Live brands,204,of 633,Right now");
     expect(lines).toContain(
-      "Scorecard,Approved by partners,62.4%,,Change · Waiting on the server",
+      "Scorecard,Withdrawal fees kept,6240.00,THB,All time",
     );
-    expect(lines).toContain(
-      "Scorecard,Live brands,204,of 633,Right now; Change · Waiting on the server",
-    );
-    expect(lines).toContain(
-      "Scorecard,Withdrawal fees kept,6240.00,THB,All time; Change · Waiting on the server",
-    );
+    expect(lines.join("\n")).not.toContain("Change · Waiting on the server");
     // A change the server sends is written as it is.
     expect(lines).toContain("Scorecard,Members,18240,,Up 1.7%");
   });

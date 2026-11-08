@@ -10,9 +10,7 @@ import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
-  ALL_TIME,
   CARD_LABELS,
-  CHANGE_WAITING,
   NOT_YET,
   WAITING,
   bangkokStamp,
@@ -110,27 +108,16 @@ function TrendLine({ values }: { values: readonly number[] }) {
   );
 }
 
-/**
- * A part board 1A draws whose server is not live yet, in the kit's words and
- * grey ("Waiting on the server"). The kit's `StateBlock variant="waiting"` is
- * a block, and a block cannot sit inside the card's button.
- */
-function Waiting({ text }: { text: string }) {
-  return <span className="text-ggc-caption text-ggc-ink-faint">{text}</span>;
-}
-
-const TREND_WAITING = `Trend line · ${WAITING}`;
 /** A window of one day: the server sends the series, and a day is no line. */
 const TREND_ONE_DAY = "Trend line · One day so far";
 
 /**
- * Where board 1A draws a trend line and there is none to draw: a flat grey
- * line in its place, decorative like the trend line, and the reason under
- * it, never a made-up line. A series the server does not send yet says the
- * kit's greyed "Waiting on the server"; a window of one day, where the
- * server is missing nothing, says so in the muted ink of a note.
+ * A window of one day has a series but no line to draw: a flat grey line in
+ * its place, decorative like the trend line, and the reason under it, never a
+ * made-up line. A series the server does not send yet draws nothing (#5705:
+ * no "Waiting on the server" noise until the feature exists).
  */
-function TrendGap({ oneDay }: { oneDay: boolean }) {
+function TrendGap() {
   return (
     <span className="flex flex-col gap-1 pt-1.5">
       <svg
@@ -151,11 +138,7 @@ function TrendGap({ oneDay }: { oneDay: boolean }) {
           vectorEffect="non-scaling-stroke"
         />
       </svg>
-      {oneDay ? (
-        <Note text={TREND_ONE_DAY} />
-      ) : (
-        <Waiting text={TREND_WAITING} />
-      )}
+      <Note text={TREND_ONE_DAY} />
     </span>
   );
 }
@@ -163,9 +146,6 @@ function TrendGap({ oneDay }: { oneDay: boolean }) {
 /** A card's figure: one big line, or one line per currency (D22). */
 function Figure({ card }: { card: ScoreCard }) {
   const [only] = card.lines;
-  const changeWaiting = card.changeWaiting ? (
-    <Waiting text={CHANGE_WAITING} />
-  ) : null;
   if (card.lines.length === 1) {
     return (
       <>
@@ -181,7 +161,6 @@ function Figure({ card }: { card: ScoreCard }) {
         </span>
         {only.delta ? <DeltaText delta={only.delta} /> : null}
         {!only.delta && card.note ? <Note text={card.note} /> : null}
-        {changeWaiting}
       </>
     );
   }
@@ -200,7 +179,6 @@ function Figure({ card }: { card: ScoreCard }) {
         </span>
       ))}
       {card.note ? <Note text={card.note} /> : null}
-      {changeWaiting}
     </>
   );
 }
@@ -287,9 +265,7 @@ function Card({
       <Figure card={card} />
       <CommissionParts parts={card.parts} />
       {card.trend ? <TrendLine values={card.trend} /> : null}
-      {!card.trend && (card.trendWaiting || card.trendOneDay) ? (
-        <TrendGap oneDay={card.trendOneDay} />
-      ) : null}
+      {!card.trend && card.trendOneDay ? <TrendGap /> : null}
     </>
   );
   const { chart } = card;
@@ -611,23 +587,15 @@ function Lines({ lines }: { lines: readonly string[] }) {
 }
 
 /**
- * The brand's change against the period before, which the server does not
- * send yet: greyed "Waiting on the server", never a 0. All has no period
- * before, so it says "All time" there, as the cards do.
- */
-function BrandChange({ hasBefore }: { hasBefore: boolean }) {
-  return hasBefore ? (
-    <span className="text-ggc-caption text-ggc-ink-faint">{WAITING}</span>
-  ) : (
-    <Note text={ALL_TIME} />
-  );
-}
-
-/**
  * Each row is its own grid, so every track is a fixed share: a content-sized
  * track would put each row's columns in a different place.
+ *
+ * Board 1A draws a Change column, but the server sends no brand change yet,
+ * so the column is left out until it does, as the cards' change lines are:
+ * no "Waiting on the server" in every row (#5705, ux-audit P3-21; #5807
+ * review round 1, F1).
  */
-const brandColumns = (hasBefore: boolean): DataTableColumn<BrandRow>[] => [
+const BRAND_COLUMNS: DataTableColumn<BrandRow>[] = [
   {
     key: "brand",
     header: "Brand",
@@ -648,12 +616,6 @@ const brandColumns = (hasBefore: boolean): DataTableColumn<BrandRow>[] => [
     cell: (row) => (
       <Lines lines={row.sales.map((line) => `${line.value} ${line.unit}`)} />
     ),
-  },
-  {
-    key: "change",
-    header: "Change",
-    width: "minmax(0, 0.8fr)",
-    cell: () => <BrandChange hasBefore={hasBefore} />,
   },
   {
     key: "share",
@@ -682,14 +644,11 @@ const brandColumns = (hasBefore: boolean): DataTableColumn<BrandRow>[] => [
 export function TopBrands({
   brands,
   sentence,
-  hasBefore,
   viewAllHref,
 }: {
   brands: readonly BrandRow[];
   /** Which brands are listed: the server picks them by conversions. */
   sentence: string;
-  /** The period has one before it (every period but All). */
-  hasBefore: boolean;
   viewAllHref?: string;
 }) {
   const title = "Top brands by sales";
@@ -724,7 +683,7 @@ export function TopBrands({
       {brands.length > 0 ? (
         <DataTable
           title={title}
-          columns={brandColumns(hasBefore)}
+          columns={BRAND_COLUMNS}
           rows={brands}
           rowKey={(row) => row.key}
           minWidth={760}
@@ -735,7 +694,8 @@ export function TopBrands({
             tieBreak: (row) => row.tieBreak,
             // The Brand cell is the title and a decorative logo.
             titleColumn: "brand",
-            // The change is not sent yet, so it waits under More details.
+            // Every other column is a fact, so nothing waits under More
+            // details.
             facts: ["sales", "share", "commission", "conversions"],
           }}
         />

@@ -9,6 +9,12 @@ export const COPIED_MS = 1500;
 
 type CopyState = "idle" | "copied" | "failed";
 
+const COPY_SIZE = {
+  24: "-my-1 h-6 w-6",
+  28: "h-7 w-7",
+  36: "h-9 w-9",
+} as const;
+
 type CopyButtonProps = {
   /** The exact text that goes on the clipboard. */
   value: string;
@@ -16,9 +22,12 @@ type CopyButtonProps = {
   label: string;
   /**
    * 24 is the table size (`margin: -4px 0`, so a 16px ID line stays 16px);
-   * 28 is the detail-list size at the row end.
+   * 28 is the detail-list size at the row end; 36 is the kit's control size,
+   * for the error kit's Ref row (#5710 E2), beside 36px buttons.
    */
-  size?: 24 | 28;
+  size?: 24 | 28 | 36;
+  /** The id of the element whose text describes the button (`aria-describedby`). */
+  describedBy?: string;
   /**
    * The Withdraw panel's boxed "Copy" beside the amount to send: 32px, line
    * border, the icon then the word in 13px. `size` does not apply.
@@ -37,6 +46,7 @@ export function CopyButton({
   label,
   size = 24,
   withText = false,
+  describedBy,
 }: CopyButtonProps) {
   const [state, setState] = useState<CopyState>("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -67,12 +77,13 @@ export function CopyButton({
   const look = withText
     ? // control-ok: the guide's 32px small button.
       "h-8 gap-1.5 rounded-ggc-md border border-ggc-line bg-ggc-surface-raised px-3 text-ggc-control-sm text-ggc-ink"
-    : `rounded-ggc-sm border-0 bg-transparent p-0 text-ggc-ink-muted ${size === 24 ? "-my-1 h-6 w-6" : "h-7 w-7"}`;
+    : `rounded-ggc-sm border-0 bg-transparent p-0 text-ggc-ink-muted ${COPY_SIZE[size]}`;
   return (
     <>
       <button
         type="button"
         aria-label={label}
+        aria-describedby={describedBy}
         title={label}
         onClick={onCopy}
         className={`font-ggc focus-visible:outline-ggc-focus inline-flex shrink-0 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 ${look}`}

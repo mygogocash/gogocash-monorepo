@@ -1,7 +1,16 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// The rail's day and night switch reads the theme; no provider is mounted here.
+vi.mock("@/context/ThemeContext", () => ({
+  useTheme: () => ({
+    theme: "light",
+    hasExplicitPreference: false,
+    toggleTheme: () => {},
+  }),
+}));
 
 import AuthPasswordField from "./auth/AuthPasswordField";
 import ErrorState from "./errors/ErrorState";
@@ -173,7 +182,10 @@ describe("standalone icons meet 3:1 in light and dark (#5739 I1)", () => {
       <NeedsYouToday
         tasks={[TASK("warning"), TASK("info"), TASK("neutral")]}
         checking={false}
+        rereading={false}
         failures={[]}
+        totalSources={3}
+        onRetry={() => {}}
         open
         onToggle={() => {}}
       />,
@@ -201,7 +213,7 @@ describe("standalone icons meet 3:1 in light and dark (#5739 I1)", () => {
     );
   });
 
-  it("given the rail, one section pressed and the rest resting > then every section icon and Collapse", () => {
+  it("given the rail, one section pressed and the rest resting > then every section icon, the day and night switch and Collapse", () => {
     // The rail sits on the frame's page colour, outside the surface panel
     // (AdminFrame), so the test draws it there.
     expectStandaloneIcons(
@@ -216,7 +228,9 @@ describe("standalone icons meet 3:1 in light and dark (#5739 I1)", () => {
         />
       </div>,
       "rail",
-      FRAME_SECTIONS.length + 1,
+      // Every section, Collapse and the day and night switch, which draws
+      // both its moon and its sun and lets the page's dark class pick one.
+      FRAME_SECTIONS.length + 3,
     );
   });
 
