@@ -343,7 +343,39 @@ async function checkRoute(
     )
     .toEqual([]);
   expect.soft(pageErrors, "the page threw no uncaught error").toEqual([]);
+  if (route.softNavigation)
+    await checkSoftNavigation(page, route.softNavigation);
   return finding;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * The tab title after each soft navigation starts with the page's h1, as
+ * `<h1> · <record> | GoGoCash Admin` (frame/documentTitle.ts). Run last, so
+ * the width checks above measured the page as it first drew.
+ */
+async function checkSoftNavigation(
+  page: Page,
+  nav: NonNullable<HarnessRoute["softNavigation"]>,
+): Promise<void> {
+  await page.goto(nav.start);
+  await settle(page);
+  for (const name of nav.links) {
+    await page.getByRole("main").getByRole("link", { name }).first().click();
+    await settle(page);
+    const heading = (await page.locator("main h1").first().innerText()).trim();
+    await expect
+      .soft(
+        page,
+        `after following ${String(name)}, the tab title starts with the heading "${heading}"`,
+      )
+      .toHaveTitle(
+        new RegExp(`^${escapeRegExp(heading)}( · .+)? \\| GoGoCash Admin$`),
+      );
+  }
 }
 
 function defineRouteTest(route: HarnessRoute): void {

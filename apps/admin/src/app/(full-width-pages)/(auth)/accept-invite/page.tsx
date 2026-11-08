@@ -10,7 +10,7 @@ import AuthLoading from "@/redesign/auth/AuthLoading";
 import AcceptInvitePage from "@/redesign/auth/AcceptInvitePage";
 
 export const metadata: Metadata = {
-  title: "Accept Invitation | GoGoCash Admin",
+  title: "Accept invitation | GoGoCash Admin",
   description: "Set up your GoGoCash admin account.",
 };
 

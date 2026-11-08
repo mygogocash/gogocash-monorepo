@@ -24,6 +24,7 @@ import FrameDock, { type FrameSheetKey } from "./FrameDock";
 import { focusablePage } from "./focusablePage";
 import {
   dockSections,
+  accountPageTrail,
   frameBreadcrumbTrail,
   frameContentShell,
   frameSubPageCrumb,
@@ -509,10 +510,16 @@ function FrameBreadcrumbFor({
   search,
   pageCrumbs,
 }: BreadcrumbForProps) {
-  const trail = frameBreadcrumbTrail(
-    resolveFrameLocation(sections, at ?? pathname, at ? "" : search),
+  const location = resolveFrameLocation(
+    sections,
+    at ?? pathname,
+    at ? "" : search,
   );
-  if (trail.length === 0) return <FrameBreadcrumb trail={trail} />;
+  // Account settings and Profile sit outside the menu but are not nowhere.
+  const trail = location
+    ? frameBreadcrumbTrail(location)
+    : (accountPageTrail(pathname) ?? []);
+  if (!location) return <FrameBreadcrumb trail={trail} />;
   const sub = frameSubPageCrumb(pathname, search);
   return (
     <FrameBreadcrumb trail={[...trail, ...(sub ? [sub] : []), ...pageCrumbs]} />

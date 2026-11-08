@@ -139,7 +139,12 @@ function MemberRedesign({
   }
   const benefits =
     record.source.creditScoreEnabled || record.source.gogoPassEnabled;
-  const links = memberLinks(userId, from, benefits);
+  const links = memberLinks(
+    userId,
+    from,
+    benefits,
+    record.source.myCashbackOnly,
+  );
   if (section === "profile") {
     return <MemberProfileSection source={record.source} links={links} />;
   }

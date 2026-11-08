@@ -164,7 +164,7 @@ describe("redesign status tones", () => {
   it("personRoleLabel puts the role word before the name (D4)", () => {
     expect(personRoleLabel("admin", "krit.s")).toBe("Admin · krit.s");
     expect(personRoleLabel("superadmin", "ploy.k")).toBe(
-      "Super admin · ploy.k",
+      "Super Admin · ploy.k",
     );
     // Staff never see the API rank "approver"; the pill says Approver.
     expect(personRoleLabel("approver", "mali.t")).toBe("Approver · mali.t");

@@ -11,7 +11,7 @@ import {
 import RejectionNotesRedesignPage from "@/redesign/rejection-notes/RejectionNotesPage";
 
 export const metadata: Metadata = {
-  title: "Rejection notes | GoGoCash Admin",
+  title: "Unsorted rejection notes | GoGoCash Admin",
 };
 
 /**
