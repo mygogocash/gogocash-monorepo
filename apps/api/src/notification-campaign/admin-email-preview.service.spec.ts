@@ -43,6 +43,12 @@ async function sentEmail(
 ): Promise<Sent> {
   const sendEmail = jest.fn().mockResolvedValue({ providerMessageId: 'm-1' });
   const lean = <T>(value: T) => ({ lean: jest.fn().mockResolvedValue(value) });
+  // #5862 review round 1: dispatch reads the member once with a projection,
+  // `findById(id).select(fields).lean()`.
+  const selectLean = <T>(value: T) => ({
+    ...lean(value),
+    select: jest.fn(() => lean(value)),
+  });
   const moduleRef = await Test.createTestingModule({
     providers: [
       NotificationService,
@@ -50,7 +56,7 @@ async function sentEmail(
         provide: getModelToken(User.name),
         useValue: {
           findById: jest.fn(() =>
-            lean({
+            selectLean({
               _id: USER_ID,
               email: 'member@example.com',
               email_verified: true,

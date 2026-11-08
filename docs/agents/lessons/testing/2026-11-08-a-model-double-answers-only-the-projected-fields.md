@@ -1,0 +1,5 @@
+# A model double answers only the fields its projection asks for
+
+- Lesson: When a service reads a document through an inclusion projection (`.select({ field: 1 })`), the spec's model double returns only the asked-for keys plus `_id` (`projectFields` in `apps/api/src/test-support/project-fields.ts`), and the service types the result from the projection's keys (`Partial<Pick<User, keyof typeof FIELDS>>`), so a reader of an unprojected field does not compile. Pin the projection with an exact `toEqual` and keep one behavioural test per field (an email rendered in `th` for `locale`, a market allowlist for `market`), then prove it by dropping each field.
+- Why: In #5868 every notification channel moved onto one projected member read, but the three dispatch spec doubles returned the whole fixture whatever `.select()` asked for. Dropping `email`, `email_verified`, `market`, `id_line`, `locale` or the undeliverable fingerprint from the projection kept all 7,696 tests green while it would have stopped real emails, pushes and LINE notices.
+- Source: #5862 (#5868 review round 2, R2-M1)

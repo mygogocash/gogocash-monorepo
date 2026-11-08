@@ -9,7 +9,9 @@ import { EmailService } from 'src/email/email.service';
 import { EmailDeliveryError } from 'src/email/email-delivery-error';
 import { RESEND_CLIENT } from 'src/email/resend.provider';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
+import { projectFields } from 'src/test-support/project-fields';
 import { User } from 'src/user/schemas/user.schema';
+import { renderNotificationCopy } from './notification-copy.catalog';
 import { NotificationService } from './notification.service';
 import {
   NotificationDelivery,
@@ -67,7 +69,18 @@ async function buildHarness(overrides?: {
       ? overrides.preference
       : { user_id: USER_ID, email_enabled: true, line_enabled: false };
 
-  const userModel = { findById: jest.fn(() => leanOnce(user)) };
+  // `findById(id).select(fields).lean()`, the one read dispatch makes. The
+  // double answers with only the fields the projection asks for, as Mongo
+  // does, so a field dropped from it reaches the channel as `undefined`
+  // (#5862 review round 2, R2-M1).
+  const userModel = {
+    findById: jest.fn(() => ({
+      ...leanOnce(user),
+      select: jest.fn((fields: unknown) =>
+        leanOnce(projectFields(user, fields)),
+      ),
+    })),
+  };
   const preferenceModel = { findOne: jest.fn(() => leanOnce(preference)) };
   const deliveryModel = {
     create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId() }]),
@@ -168,6 +181,38 @@ describe('NotificationService.dispatch', () => {
         }),
       },
     );
+  });
+
+  // #5862 review round 2, R2-M1: the member's language comes from the one
+  // member read, so a projection without `locale` would write every Thai
+  // member's email in English.
+  it('given a member whose language is Thai > then the email is written in Thai', async () => {
+    const h = await buildHarness({
+      user: {
+        _id: USER_ID,
+        email: 'member@example.com',
+        email_verified: true,
+        locale: 'th',
+      },
+    });
+    const vars = { amount: '25.00', currency: 'THB', method: 'bank_transfer' };
+
+    const result = await h.service.dispatch({
+      userId: USER_ID,
+      event: 'withdrawal.paid',
+      occurrenceId: 'withdraw-th-1',
+      vars,
+    });
+
+    expect(result.status).toBe('sent');
+    const thai = renderNotificationCopy('withdrawal.paid', vars, 'th');
+    expect(thai.locale).toBe('th');
+    expect(thai.subject).not.toBe(
+      renderNotificationCopy('withdrawal.paid', vars, 'en').subject,
+    );
+    const payload = h.emailService.sendEmail.mock.calls[0][0];
+    expect(payload.subject).toBe(thai.subject);
+    expect(payload.text).toBe(thai.text);
   });
 
   // #3473: the deadline notice carries the one instant the copy formats as a
@@ -856,5 +901,168 @@ describe('NotificationService.dispatch > an undeliverable address (#5724 slice 3
     expect(
       NotificationDeliverySchema.path('undeliverable_reason'),
     ).toBeDefined();
+  });
+});
+
+/**
+ * #5862 review round 1, follow-up A (covers R1-L6): erasure deletes the
+ * member's ledger rows, and with them the duplicate-send check. A late money
+ * event for an erased member wrote a new in-app row with its amounts and shop
+ * name, and pushed again. The member is read once at the top of dispatch and
+ * every channel is skipped for an erased account; the channels reuse that
+ * read, so a live member's notice costs no extra read.
+ */
+describe('NotificationService.dispatch > an erased member (#5862 follow-up A)', () => {
+  const withdrawalPaid = {
+    userId: USER_ID,
+    event: 'withdrawal.paid' as const,
+    occurrenceId: 'withdraw-erased-1',
+    vars: { amount: '25.00', currency: 'USDT', method: 'minipay_manual' },
+  };
+
+  it('given an erased account > then no in-app row, no email claim and no email, and the log names the member by the last 6 characters', async () => {
+    // A verified address left on the document on purpose: the gate, not the
+    // missing address, must stop the email.
+    const h = await buildHarness({
+      user: {
+        _id: USER_ID,
+        email: 'member@example.com',
+        email_verified: true,
+        anonymized_at: new Date('2026-08-11T00:00:00Z'),
+      },
+    });
+    const logs = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+
+    let result: { status: string };
+    let logged: string;
+    try {
+      result = await h.service.dispatch(withdrawalPaid);
+      logged = logs.mock.calls.flat().join('\n');
+    } finally {
+      logs.mockRestore();
+    }
+
+    expect(result.status).toBe('skipped_unknown_user');
+    expect(h.deliveryModel.create).not.toHaveBeenCalled();
+    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+    expect(h.preferenceModel.findOne).not.toHaveBeenCalled();
+    expect(h.userModel.findById).toHaveBeenCalledTimes(1);
+    expect(logged).toContain(`userRef=${USER_ID.slice(-6)}`);
+    expect(logged).not.toContain(USER_ID);
+  });
+
+  it('given a live member > then the notice goes out as before, on one read of the member that includes anonymized_at', async () => {
+    const h = await buildHarness({
+      user: {
+        _id: USER_ID,
+        email: 'member@example.com',
+        email_verified: true,
+        anonymized_at: null,
+      },
+    });
+
+    const result = await h.service.dispatch(withdrawalPaid);
+
+    expect(result.status).toBe('sent');
+    expect(claimsFor(h.deliveryModel.create, 'in_app')).toHaveLength(1);
+    expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
+    expect(h.userModel.findById).toHaveBeenCalledTimes(1);
+    // Exactly the fields the channels read (#5862 review round 2, R2-M1): a
+    // field dropped here reaches its channel as `undefined`.
+    const projection = h.userModel.findById.mock.results[0].value.select.mock
+      .calls[0][0] as Record<string, unknown>;
+    expect(projection).toEqual({
+      anonymized_at: 1,
+      email: 1,
+      email_verified: 1,
+      locale: 1,
+      email_undeliverable_at: 1,
+      email_undeliverable_reason: 1,
+      email_undeliverable_fingerprint: 1,
+      market: 1,
+      id_line: 1,
+    });
+  });
+
+  it('given the member read fails > then a live notice is not blocked: the in-app row is still written', async () => {
+    const h = await buildHarness();
+    h.userModel.findById.mockImplementation(() => {
+      throw new Error('mongo down');
+    });
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    let result: { status: string };
+    try {
+      result = await h.service.dispatch(withdrawalPaid);
+    } finally {
+      errors.mockRestore();
+    }
+
+    expect(claimsFor(h.deliveryModel.create, 'in_app')).toHaveLength(1);
+    // The email channel cannot read the address either: failed, as before.
+    expect(result.status).toBe('failed');
+  });
+
+  // #5862 review round 2, R2-L3: the in-app channel reads the member again
+  // too, so an erased member gets no row that nothing would purge later.
+  it('given the first member read fails and the next read finds an erased account > then no in-app row, no email claim and no email', async () => {
+    const h = await buildHarness({
+      user: {
+        _id: USER_ID,
+        email: 'member@example.com',
+        email_verified: true,
+        anonymized_at: new Date('2026-08-11T00:00:00Z'),
+      },
+    });
+    h.userModel.findById.mockImplementationOnce(() => {
+      throw new Error('mongo blip');
+    });
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    let result: { status: string };
+    try {
+      result = await h.service.dispatch(withdrawalPaid);
+    } finally {
+      errors.mockRestore();
+    }
+
+    expect(result.status).toBe('skipped_unknown_user');
+    expect(claimsFor(h.deliveryModel.create, 'in_app')).toHaveLength(0);
+    expect(claimsFor(h.deliveryModel.create, 'email')).toHaveLength(0);
+    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('given the first member read fails and the next read finds a live member > then the in-app row and the email go out', async () => {
+    const h = await buildHarness({
+      user: {
+        _id: USER_ID,
+        email: 'member@example.com',
+        email_verified: true,
+        anonymized_at: null,
+      },
+    });
+    h.userModel.findById.mockImplementationOnce(() => {
+      throw new Error('mongo blip');
+    });
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    let result: { status: string };
+    try {
+      result = await h.service.dispatch(withdrawalPaid);
+    } finally {
+      errors.mockRestore();
+    }
+
+    expect(result.status).toBe('sent');
+    expect(claimsFor(h.deliveryModel.create, 'in_app')).toHaveLength(1);
+    expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
   });
 });

@@ -894,12 +894,17 @@ describe('TasksService', () => {
               },
             );
             // One structured line per held row: ids and the reason only.
+            // P-L3 (#5862): the member by the last 6 characters of the id,
+            // never the whole id (logs leave the API and outlive the account).
             expect(warn).toHaveBeenCalledWith({
               event: 'purchase_points_held',
               conversion: 'conversion-row',
-              member: MEMBER.toHexString(),
+              member: MEMBER.toHexString().slice(-6),
               reason,
             });
+            expect(JSON.stringify(warn.mock.calls)).not.toContain(
+              MEMBER.toHexString(),
+            );
           } finally {
             warn.mockRestore();
           }
