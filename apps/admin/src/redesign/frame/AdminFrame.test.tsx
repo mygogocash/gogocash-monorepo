@@ -11,9 +11,12 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MotionConfigContext } from "motion/react";
+import { useContext } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Permission } from "@/lib/rbac";
 
@@ -73,6 +76,7 @@ vi.mock("@/context/ThemeContext", () => ({
 
 import { useIsFrameDrawn } from "@/components/theme/frameDrawn";
 
+import { MotionReadyProbe, stubMedia, waitForMotion } from "../testing/motion";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import UnsavedBar from "../ui/UnsavedBar";
 import CreateBar from "../create-brand/CreateBar";
@@ -1403,6 +1407,92 @@ describe("admin frame > 1024px and up stay as they are (#5707)", () => {
     ).toBe("true");
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+/**
+ * #5709 M2: the frame is the kit's motion root. Every page in it hears the
+ * device's reduced-motion setting through motion, and the section sheets
+ * (More included) rise on a phone and slide from the start edge on a tablet,
+ * then drop away when closed, with focus back on the button at once.
+ */
+describe("admin frame > motion (#5709 M2)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function ConfigProbe() {
+    const { reducedMotion } = useContext(MotionConfigContext);
+    return <p data-testid="motion-config">{reducedMotion}</p>;
+  }
+
+  async function renderMovingFrame() {
+    render(
+      <AdminFrame>
+        <ConfigProbe />
+        <MotionReadyProbe />
+      </AdminFrame>,
+    );
+    await waitForMotion();
+  }
+
+  it("given the frame > then every page in it reads motion's reducedMotion user setting, and the kit's motion loads", async () => {
+    await renderMovingFrame();
+    expect(screen.getByTestId("motion-config").textContent).toBe("user");
+  });
+
+  it("given a phone and More > then its sheet rises from the bottom edge; closed, focus is on More at once and the leaving sheet is inert until it has dropped away", async () => {
+    stubMedia({ wide: false });
+    await renderMovingFrame();
+    const more = dock().getByRole("button", { name: "More" });
+    more.focus();
+    fireEvent.click(more);
+    const sheet = screen.getByRole("dialog", { name: "More" });
+    expect(sheet.style.transform).toBe("translateY(100%)");
+    await waitFor(() => expect(sheet.style.transform).toBe("none"), {
+      timeout: 5000,
+    });
+
+    act(() => {
+      fireEvent.keyDown(document, { key: "Escape" });
+    });
+    expect(more).toHaveFocus();
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("dialog", { name: "More" })).toBeNull();
+    expect(sheet.parentElement?.hasAttribute("inert")).toBe(true);
+    await waitFor(() => expect(sheet.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+    expect(more).toHaveFocus();
+  });
+
+  it("given a sheet opened again while the last one, left by a link, still drops away > then it is a new sheet: Escape puts focus back on the dock button, not on the page", async () => {
+    await renderMovingFrame();
+    const money = dock().getByRole("button", { name: "Money" });
+    money.focus();
+    fireEvent.click(money);
+    const leaving = screen.getByRole("dialog", { name: "Money" });
+    fireEvent.click(
+      within(leaving).getByRole("link", { name: "Transactions" }),
+    );
+    expect(leaving.isConnected).toBe(true);
+
+    money.focus();
+    fireEvent.click(money);
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    expect(sheet).not.toBe(leaving);
+    act(() => {
+      fireEvent.keyDown(document, { key: "Escape" });
+    });
+    expect(money).toHaveFocus();
+  });
+
+  it("given a tablet's rail pick > then the section's sheet slides in from the start edge", async () => {
+    stubMedia({ wide: true });
+    await renderMovingFrame();
+    fireEvent.click(tabletRail().getByRole("button", { name: "Money" }));
+    const sheet = screen.getByRole("dialog", { name: "Money" });
+    expect(sheet.style.transform).toBe("translateX(-100%)");
   });
 });
 
