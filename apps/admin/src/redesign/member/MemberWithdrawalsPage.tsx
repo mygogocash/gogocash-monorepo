@@ -32,6 +32,7 @@ import {
   type RequestFilter,
   type RequestLine,
 } from "./memberWithdrawals";
+import PageContainer from "../ui/PageContainer";
 
 const Muted = ({ children }: { children: string }) => (
   <span className="text-ggc-body text-ggc-ink-muted">{children}</span>
@@ -143,12 +144,14 @@ function requestColumns(
       key: "requested",
       header: "Requested amount",
       width: "120px",
+      type: "money",
       cell: (row) => <TextCell>{row.requested}</TextCell>,
     },
     {
       key: "net",
       header: "Net amount",
       width: "120px",
+      type: "money",
       cell: (row) => <TextCell strong>{row.net}</TextCell>,
     },
     {
@@ -276,14 +279,14 @@ export default function MemberWithdrawalsPage({
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Withdrawals"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         {done ? <Notice tone="confirmation">{done}</Notice> : null}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] items-stretch gap-3">
           <MemberStat
@@ -429,6 +432,6 @@ export default function MemberWithdrawalsPage({
           />
         </DetailPanelDock>
       ) : null}
-    </div>
+    </PageContainer>
   );
 }

@@ -1,5 +1,6 @@
 import { z as z3 } from "zod/v3";
 import {
+  DASHBOARD_RANGES,
   INPUT_LIMITS,
   MARKET_CODE,
   READ_STATUS_FILTERS,
@@ -89,4 +90,10 @@ export const advertisedRejectOfferSchema = z3.object({
 export const advertisedSaveTopBrandsSchema = z3.object({
   offer_ids: z3.array(z3.string().min(1).max(INPUT_LIMITS.id)).min(1).max(16),
   confirm: z3.literal(true),
+});
+
+/** #5708 S18 slice 1: `get_dashboard_numbers`, one window and one market. */
+export const advertisedDashboardNumbersSchema = z3.object({
+  range: z3.enum(DASHBOARD_RANGES).optional(),
+  market: advertisedMarket,
 });

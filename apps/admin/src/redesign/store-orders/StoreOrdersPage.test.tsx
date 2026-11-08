@@ -58,6 +58,14 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+// A viewer in Manila (review M1 on #5806): the page's times are on the
+// viewer's clock, so its note must name Manila, never Bangkok time.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import StoreOrdersPage from "./StoreOrdersPage";
 import {
   FIXTURE_HISTORY_WAITING,
@@ -70,7 +78,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -105,6 +113,9 @@ describe("StoreOrdersPage: drawn states", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Store orders" }),
     ).toBeTruthy();
+    // One zone note in the header, naming the clock the cells use.
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     expect(screen.getAllByText("To pack").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Waiting for payment").length).toBeGreaterThan(
       0,

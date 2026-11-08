@@ -103,8 +103,16 @@ vi.mock("@/hooks/usePermissions", () => ({
 import { makeQueryClient } from "@/lib/query/queryClient";
 
 import { memberLinks } from "../member/memberLinks";
+// A viewer in Manila (review M1 on #5806): the page's times are on the
+// viewer's clock, so its note must name Manila, never Bangkok time.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import TransactionsPage from "./TransactionsPage";
 
 const MEMBER_A = "665f0c0ffee0000000000001";
@@ -406,6 +414,9 @@ describe("1A Transactions", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Transactions" }),
     ).toBeTruthy();
+    // One zone note in the header, naming the clock the cells use.
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     const conversions = await screen.findByRole("button", {
       name: /Cashback conversions\s*1,834/,
     });

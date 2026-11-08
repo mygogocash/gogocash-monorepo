@@ -20,6 +20,7 @@ import {
   pageSlice,
   roleWord,
 } from "./alertRoutingModel";
+import PageContainer from "../ui/PageContainer";
 
 type AlertRow = AdminOpsRoutingResponse["events"][number];
 
@@ -131,7 +132,7 @@ export default function AlertRoutingPage() {
           </h2>
           {adminEmails.length === 0 ? (
             <Notice tone="rule">
-              No admin emails on file. Super admin and admin-tier addresses are
+              No admin emails on file. Super Admin and admin-tier addresses are
               missing, so role copies cannot go out until they are added.
             </Notice>
           ) : (
@@ -182,13 +183,13 @@ export default function AlertRoutingPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Alert routing"
         icon="bellAlert"
         subtitle="Which team alerts go out by email, and which admins get a copy. Changes are made on the server."
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

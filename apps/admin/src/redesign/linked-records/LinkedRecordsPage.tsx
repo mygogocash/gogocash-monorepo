@@ -68,8 +68,9 @@ export default function LinkedRecordsRoute() {
  * Nothing found, 1E Could not search (a part of the chain could not be
  * read). Read only for every role: no edit or decision control.
  *
- * The address names the search. The top search box and Cmd+K send
- * `/ops-search` (FrameTopBar.tsx), and Find writes the same kind of address,
+ * The address names the search. The command palette, which the top search
+ * box and Cmd+K open, sends `/ops-search` (CommandPalette.tsx), and Find
+ * writes the same kind of address,
  * so a page opened with a search runs it at once. An exact ID sits in the
  * address as `?q=`; anything else (an email, a phone number, a name) is
  * handed over in memory under `?ref=` and never sits in the address bar

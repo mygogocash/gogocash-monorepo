@@ -407,6 +407,7 @@ export default function TransactionsPage() {
       key: "amount",
       header: "Amount",
       width: "150px",
+      type: "money",
       cell: (row) => (
         <TextCell
           strong
@@ -566,6 +567,7 @@ export default function TransactionsPage() {
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
+        timeZoneNote="viewer"
         title="Transactions"
         icon="receipt"
         subtitle="Find what happened in one member's wallet: cashback in, withdrawals out. Flag one when the member disputes it."

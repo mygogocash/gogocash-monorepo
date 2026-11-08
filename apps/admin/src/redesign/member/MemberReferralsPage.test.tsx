@@ -27,7 +27,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 import type { ReferralReceipt } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({
@@ -167,6 +167,29 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     expect(screen.getByText("Nobody · joined on their own")).toBeTruthy();
     expect(screen.getByText("120.00 THB")).toBeTruthy();
     expect(screen.getByText("3 friends")).toBeTruthy();
+  });
+
+  it("invite > below 768px each card row's tool column is 44px, the copy button's phone size, so it stays inside its card (#5789 review r1, L1)", async () => {
+    renderPage();
+    expect(await screen.findByText("K7M2QX")).toBeTruthy();
+    for (const name of ["Copy invite link", "Copy invite code"]) {
+      const row = screen.getByRole("button", { name })
+        .parentElement as HTMLElement;
+      expect(row.className.split(/\s+/)).toEqual(
+        expect.arrayContaining([
+          "grid-cols-[120px_minmax(0,1fr)_28px]",
+          "max-md:grid-cols-[120px_minmax(0,1fr)_44px]",
+        ]),
+      );
+    }
+    // The QR row's download sits in the same column and is lifted the same.
+    expect(
+      (
+        await screen.findByRole("button", { name: "Download QR code" })
+      ).className.split(/\s+/),
+    ).toEqual(
+      expect.arrayContaining(["h-7", "max-md:min-h-11", "max-md:min-w-11"]),
+    );
   });
 
   it("invite > QR of the Copy link, download names the PNG (#3482)", async () => {
@@ -542,6 +565,22 @@ describe("MemberReferralsPage: the referral receipt is drawn in the kit Dialog (
     const scrim = dialog.parentElement as HTMLElement;
     expect(scrim.parentElement).toBe(document.body);
     expect(scrim.classList.contains("bg-ggc-scrim/55")).toBe(true);
+  });
+
+  it("the receipt's table drops the window-height scroll bound inside the pop-up, so the pop-up's own scroll is the only one (#5707 review round 2, L1)", async () => {
+    h.getReferralReceipt.mockResolvedValue(RECEIPT);
+    const user = userEvent.setup();
+    renderPage();
+    const { dialog } = await openReceipt(user);
+    await receiptShown(dialog);
+    const table = within(dialog).getByRole("table", {
+      name: "Conversions behind this referral",
+    });
+    const region = table.parentElement as HTMLElement;
+    expect(region.closest("[data-scroll-host]")).toBe(dialog);
+    expect(region.className.split(/\s+/)).toContain(
+      "[[data-scroll-host]_&]:max-h-none",
+    );
   });
 
   it("each state of the receipt is drawn inside the pop-up: Loading…, the lines, and a friend with no paying purchase yet", async () => {

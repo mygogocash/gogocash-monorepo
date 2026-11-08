@@ -39,7 +39,8 @@ import {
   axeViolations,
   type AxeViolation,
 } from "./agentContract";
-import { BUILT_PAGES, type BuiltPage } from "./builtPages";
+import { BUILT_PAGES, drawnHeading, type BuiltPage } from "./builtPages";
+import { titleFindings } from "./pageTitles";
 import { renderBuiltPage } from "./renderBuiltPage";
 import {
   SWEEP_SESSION_ROLE,
@@ -138,12 +139,6 @@ const KNOWN_GAPS: readonly KnownGap[] = [
     node: '<th role="columnheader" scope="col" class="min-w-0 font-medium text-left"></th>',
     why: "a DataTable column whose header is empty (the row action column)",
   },
-  {
-    rule: "definition-list",
-    address: "/withdraw/u1",
-    node: '<dl class="m-0 flex min-h-0 flex-col gap-0.5">',
-    why: "the member hub's card rows hold their Copy button inside the dl's row group, beside dt and dd (member/MemberHub.tsx Rows)",
-  },
 ];
 
 const gapsSeen = new Set<KnownGap>();
@@ -191,6 +186,13 @@ describe("every built redesign page keeps the agent contract", () => {
     // Judged on its loaded state, never on an error block or a refusal.
     expect(unservedReads(page)).toEqual([]);
     expect(agentContractFindings(document.body)).toEqual([]);
+    // #5705 P1-8 and P2-12: the tab title and the menu's own word.
+    expect(titleFindings(page.address, document)).toEqual([]);
+    // The width harness waits for this h1; a drifted entry fails every width
+    // there, outside CI, so it fails here (#5705 review round 1, M3).
+    if (page.heading !== null) {
+      expect(drawnHeading(page, document)).toBe(page.heading);
+    }
     expect(unexplained(page, await axeViolations(document))).toEqual([]);
     pagesSwept += 1;
   });
@@ -229,7 +231,17 @@ describe("the sweep catches a breach on a real page", () => {
     address: "/reward",
     mockGaps: [],
     opensPanel: false,
+    heading: "Rewards and compensation",
+    outsideFrame: false,
   };
+
+  it("a harness heading that no longer matches the page's h1 fails (#5705 review round 1, M3)", async () => {
+    await renderBuiltPage(reward);
+    expect(drawnHeading(reward, document)).toBe(reward.heading);
+    expect(drawnHeading({ ...reward, heading: "Rewards" }, document)).not.toBe(
+      "Rewards",
+    );
+  });
 
   it("a planted unnamed button fails the contract and axe", async () => {
     await renderBuiltPage(reward);
@@ -276,6 +288,8 @@ describe("the sweep catches a breach on a real page", () => {
       address: "/membership",
       mockGaps: [],
       opensPanel: false,
+      heading: "Membership",
+      outsideFrame: false,
     });
     // The tiers, members and summary go through the axios adapter, the counts
     // through ApiClient; without one door they answered as a viewer.

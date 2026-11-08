@@ -291,6 +291,14 @@
     --ggc-shadow-selected,
     0 1px 2px rgba(31, 36, 33, 0.12)
   );
+  --shadow-ggc-pin-start: var(
+    --ggc-shadow-pin-start,
+    8px 0 8px -6px rgba(31, 36, 33, 0.18)
+  );
+  --shadow-ggc-pin-end: var(
+    --ggc-shadow-pin-end,
+    -8px 0 8px -6px rgba(31, 36, 33, 0.18)
+  );
 
   /* Motion (#5709 M1): tokens.json's `motion` group. Spelled --duration-ggc-*
      and --easing-ggc-* on purpose: Tailwind turns --transition-duration-* and
@@ -311,6 +319,12 @@
 @theme inline {
   --font-ggc:
     var(--font-ggc-face), system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* A focused field scrolls clear of a sticky save bar (#5705 P1-6, WCAG 2.4.11).
+   redesign/ui/stickyBar.ts sets the variable while a bar shows. */
+html {
+  scroll-padding-bottom: var(--admin-bar-clearance, 0px);
 }
 
 /* The ggc dark values (D2, #4348; #4358): tokens.json's `dark` value for every
@@ -366,6 +380,8 @@
     --ggc-shadow-panel: -12px 0 32px rgba(0, 0, 0, 0.45);
     --ggc-shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.6);
     --ggc-shadow-selected: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --ggc-shadow-pin-start: 8px 0 8px -6px rgba(0, 0, 0, 0.7);
+    --ggc-shadow-pin-end: -8px 0 8px -6px rgba(0, 0, 0, 0.7);
   }
 }
 

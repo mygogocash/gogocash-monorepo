@@ -43,6 +43,10 @@ import {
   SHORTCUT_LINE,
 } from "./linkedRecordsModel";
 
+/** Pinned as words, not imported: what the no-result line says the search accepts (#5707). */
+const NOT_SEARCHABLE_LINE =
+  "The search matches a whole ID, email, phone number or order number, never a name or part of one. Check what you typed.";
+
 const api = vi.hoisted(() => ({ universalSearch: vi.fn() }));
 vi.mock("@/lib/api/universalSearchApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/universalSearchApi")>()),
@@ -205,6 +209,15 @@ describe("LinkedRecordsPage: the boards", () => {
     expect(api.universalSearch).not.toHaveBeenCalled();
   });
 
+  it("1B the ⌘K line also names the phone's search icon, since a phone's top bar shows no box (#5707 review round 1 L7)", () => {
+    renderAt("");
+    expect(
+      screen.getByText(
+        "Also opens from the search at the top of every page: the box (⌘K), or the search icon on a phone.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("1C Searching: grey rows while the search runs", () => {
     api.universalSearch.mockReturnValue(new Promise(() => {}));
     renderAt(addressFor("5001"));
@@ -234,11 +247,7 @@ describe("LinkedRecordsPage: the boards", () => {
     expect(
       await screen.findByText('Nothing found for "Shopee"'),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "This is not an ID, email, phone number or order number the search can match. Check what you typed.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText(NOT_SEARCHABLE_LINE)).toBeInTheDocument();
   });
 
   it("1E Could not search: names the part of the chain that could not be read, and still shows the rest", async () => {

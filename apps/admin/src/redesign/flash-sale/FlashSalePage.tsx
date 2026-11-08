@@ -52,6 +52,7 @@ import {
   type FlashSaleDraft,
   type FlashSaleFrameKey,
 } from "./flashSaleModel";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["admin", "flash-sales"] as const;
 
@@ -340,7 +341,7 @@ export default function FlashSalePage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Flash sale"
         icon="flag"
@@ -406,6 +407,6 @@ export default function FlashSalePage() {
       </DetailPanelDock>
 
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }

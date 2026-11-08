@@ -33,6 +33,9 @@ const ggcFace = DM_Sans({
 });
 
 export const metadata: Metadata = {
+  // The title a route with none of its own (the root not-found page) gets,
+  // so no tab is ever untitled (#5705 P1-8).
+  title: "GoGoCash Admin",
   applicationName: "GoGoCash Admin",
   manifest: "/site.webmanifest",
   robots: { index: false, follow: false },

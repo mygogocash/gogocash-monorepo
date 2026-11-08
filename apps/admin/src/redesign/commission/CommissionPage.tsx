@@ -39,6 +39,7 @@ import {
   partnerRatesLine,
   type PartnerNetworkRow,
 } from "./commissionModel";
+import PageContainer from "../ui/PageContainer";
 
 const COVERAGE_QUERY_KEY = ["admin", "affiliate-catalog-coverage"] as const;
 const NETWORKS_QUERY_KEY = ["commission-management-networks"] as const;
@@ -473,7 +474,7 @@ export default function CommissionPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Commission"
         icon="coins"
@@ -690,7 +691,7 @@ export default function CommissionPage() {
       ) : null}
 
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }
 

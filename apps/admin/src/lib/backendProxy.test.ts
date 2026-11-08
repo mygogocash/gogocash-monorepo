@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createServer } from "node:http";
 
-import { ADMIN_AGENT_HEADER } from "@gogocash/contracts";
+import {
+  ADMIN_AGENT_HEADER,
+  REQUEST_ID_HEADER,
+  normalizeRequestId,
+} from "@gogocash/contracts";
+
+import { describeError } from "@/redesign/ui/errorCases";
+
+/** A lowercase UUID, the only shape the API reuses (`normalizeRequestId`). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 import {
   MAX_PROXY_BODY_BYTES,
@@ -210,6 +219,38 @@ describe("filterOutgoingRequestHeaders", () => {
 
     expect(outgoing.get(ADMIN_AGENT_HEADER)).toBe("webmcp");
   });
+
+  it("given a UUID x-request-id > then forwards it to the API, lowercase (#5710 E2)", () => {
+    const incoming = new Headers({
+      "X-Request-Id": "3F2B8C1E-9D4A-4E6B-8A7C-1D2E3F4A5B6C",
+    });
+
+    const outgoing = filterOutgoingRequestHeaders(incoming);
+
+    expect(outgoing.get(REQUEST_ID_HEADER)).toBe(
+      "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c",
+    );
+  });
+
+  it.each([
+    ["free text", "hello-world"],
+    ["an email address", "somchai.jaidee@example.com"],
+    ["a forged log line", "x level=error msg=forged"],
+    [
+      "two ids joined",
+      "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c, 3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c",
+    ],
+  ])(
+    "given an x-request-id that is %s > then drops it, so the API makes its own (#5710 E2)",
+    (_label, value) => {
+      const outgoing = filterOutgoingRequestHeaders(
+        new Headers({ "X-Request-Id": value, Accept: "application/json" }),
+      );
+
+      expect(outgoing.get(REQUEST_ID_HEADER)).toBeNull();
+      expect(outgoing.get("Accept")).toBe("application/json");
+    },
+  );
 
   it("given Cloudflare edge headers on the inbound request > then strips them from the upstream request", () => {
     // When the admin domain is Cloudflare-proxied, the inbound request carries
@@ -877,6 +918,10 @@ describe("BFF response privacy", () => {
     upstreamBase: "http://127.0.0.1:8080",
   };
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it.each([200, 401, 403, 503])(
     "strips every upstream cookie and prevents private response caching at status %i",
     async (status) => {
@@ -922,6 +967,121 @@ describe("BFF response privacy", () => {
       expect(fetchImpl.mock.calls[0][1].cache).toBe("no-store");
     },
   );
+
+  it.each([200, 403, 500, 502])(
+    "passes x-request-id both ways at status %i: the browser's id goes up, the API's comes back (#5710 E2)",
+    async (status) => {
+      const sent = "0a1b2c3d-4e5f-4a6b-9c8d-7e6f5a4b3c2d";
+      const answered = "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c";
+      const fetchImpl = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ message: "synthetic" }), {
+          status,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Request-Id": answered,
+          },
+        }),
+      );
+
+      const response = await proxyToBackend({
+        ...proxyArgs,
+        requestHeaders: new Headers({ "X-Request-Id": sent }),
+        fetchImpl,
+      });
+
+      const upstreamHeaders = fetchImpl.mock.calls[0][1].headers as Headers;
+      expect(upstreamHeaders.get(REQUEST_ID_HEADER)).toBe(sent);
+      expect(response.status).toBe(status);
+      expect(response.headers.get(REQUEST_ID_HEADER)).toBe(answered);
+    },
+  );
+
+  it("makes an id when the browser sent none, sends it up, and puts it on an answer the API never wrote (an edge 504) (#5710 review round 1, L2)", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(new Response("upstream timed out", { status: 504 }));
+
+    const response = await proxyToBackend({ ...proxyArgs, fetchImpl });
+
+    const sent = (fetchImpl.mock.calls[0][1].headers as Headers).get(
+      REQUEST_ID_HEADER,
+    );
+    expect(sent).toMatch(UUID);
+    expect(normalizeRequestId(sent)).toBe(sent);
+    expect(response.status).toBe(504);
+    expect(response.headers.get(REQUEST_ID_HEADER)).toBe(sent);
+  });
+
+  it("makes a new id for every request", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockImplementation(async () => new Response("{}", { status: 200 }));
+
+    await proxyToBackend({ ...proxyArgs, fetchImpl });
+    await proxyToBackend({ ...proxyArgs, fetchImpl });
+
+    const [first, second] = fetchImpl.mock.calls.map(([, init]) =>
+      (init.headers as Headers).get(REQUEST_ID_HEADER),
+    );
+    expect(first).toMatch(UUID);
+    expect(second).toMatch(UUID);
+    expect(first).not.toBe(second);
+  });
+
+  it("keeps the browser's id on an answer the API never wrote", async () => {
+    const browserId = "0a1b2c3d-4e5f-4a6b-9c8d-7e6f5a4b3c2d";
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(new Response("bad gateway", { status: 502 }));
+
+    const response = await proxyToBackend({
+      ...proxyArgs,
+      requestHeaders: new Headers({ "X-Request-Id": browserId }),
+      fetchImpl,
+    });
+
+    expect(response.headers.get(REQUEST_ID_HEADER)).toBe(browserId);
+  });
+
+  it("a fetch to the API that fails > a private 502 with the id it sent, the id on the BFF's log line, and no words the kit would take for the server's", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchImpl = vi.fn().mockRejectedValue(
+      Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("connect ECONNREFUSED"), {
+          code: "ECONNREFUSED",
+        }),
+      }),
+    );
+
+    const response = await proxyToBackend({
+      ...proxyArgs,
+      pathSegments: ["admin", "member", "somchai.jaidee@example.com"],
+      fetchImpl,
+    });
+
+    const sent = (fetchImpl.mock.calls[0][1].headers as Headers).get(
+      REQUEST_ID_HEADER,
+    );
+    expect(sent).toMatch(UUID);
+    expect(response.status).toBe(502);
+    expect(response.headers.get(REQUEST_ID_HEADER)).toBe(sent);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("message");
+    expect(body).not.toHaveProperty("code");
+    const shown = describeError(
+      { status: response.status, data: body, headers: response.headers },
+      { op: "write" },
+    );
+    expect(shown.kind).toBe("noAnswer");
+    expect(shown.requestId).toBe(sent);
+    expect(errorLog).toHaveBeenCalledTimes(1);
+    const line = String(errorLog.mock.calls[0][0]);
+    expect(line).toContain(`request_id=${sent}`);
+    expect(line).toContain("ECONNREFUSED");
+    expect(line).not.toContain("somchai");
+    expect(line).not.toContain("127.0.0.1");
+  });
 
   it("keeps protected download bytes, range and disposition headers", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(

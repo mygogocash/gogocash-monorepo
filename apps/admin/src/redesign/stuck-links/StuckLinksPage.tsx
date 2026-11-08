@@ -43,6 +43,7 @@ import {
   stuckShopLine,
   type StuckFrameKey,
 } from "./stuckLinksModel";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["admin", "stuck-links", "redesign"] as const;
 
@@ -226,7 +227,7 @@ export default function StuckLinksPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Stuck tracking links"
         icon="clock"
@@ -274,7 +275,7 @@ export default function StuckLinksPage() {
           setConfirmError(null);
         }}
       />
-    </div>
+    </PageContainer>
   );
 }
 

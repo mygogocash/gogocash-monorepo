@@ -37,6 +37,7 @@ import MemberReferralReceipt from "./MemberReferralReceipt";
 import MemberRepairInviter from "./MemberRepairInviter";
 import MemberStat from "./MemberStat";
 import { useDebounced } from "./useDebounced";
+import PageContainer from "../ui/PageContainer";
 
 const CARD =
   "border-ggc-line rounded-ggc-xl bg-ggc-surface flex min-w-0 flex-col gap-0.5 border px-4 py-3.5";
@@ -86,6 +87,7 @@ function friendColumns(
       key: "earn",
       header: "Earn",
       width: "120px",
+      type: "money",
       cell: (row) => (
         <span className="flex min-w-0 flex-col items-start gap-0.5">
           <span
@@ -117,7 +119,10 @@ function friendColumns(
   ];
 }
 
-/** A label, its value and the 28px tool column, as the profile cards draw it. */
+/**
+ * A label, its value and the 28px tool column (44px below 768px, the copy
+ * button's phone size, #5707), as the profile cards draw it.
+ */
 function CardRow({
   label,
   children,
@@ -128,7 +133,7 @@ function CardRow({
   tool?: React.ReactNode;
 }) {
   return (
-    <div className="grid min-h-[30px] grid-cols-[120px_minmax(0,1fr)_28px] items-start gap-3">
+    <div className="grid min-h-[30px] grid-cols-[120px_minmax(0,1fr)_28px] items-start gap-3 max-md:grid-cols-[120px_minmax(0,1fr)_44px]">
       <span className="text-ggc-body text-ggc-ink-muted pt-1">{label}</span>
       <span className="text-ggc-body text-ggc-ink flex min-w-0 flex-wrap items-center gap-1.5 pt-1">
         {children}
@@ -252,14 +257,14 @@ export default function MemberReferralsPage({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Referrals"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <DrillBlock title="Invite">
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-stretch gap-3">
             <div className={CARD}>
@@ -304,6 +309,9 @@ export default function MemberReferralsPage({
                       icon="download"
                       label="Download QR code"
                       size={28}
+                      // A 44px touch target below 768px, like the copy
+                      // buttons in the same column (#5707).
+                      className="max-md:min-h-11 max-md:min-w-11"
                       onClick={() => {
                         void downloadInviteQrPng(
                           invite.full,
@@ -475,6 +483,6 @@ export default function MemberReferralsPage({
           )}
         </Dialog>
       ) : null}
-    </div>
+    </PageContainer>
   );
 }

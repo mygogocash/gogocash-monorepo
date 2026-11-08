@@ -8,6 +8,7 @@ import { FrameIcon } from "../frame/frameIcons";
 import { formatDateTimeLine } from "../format";
 import Button, { buttonClasses } from "./Button";
 import Dialog from "./Dialog";
+import { KitPresence } from "./MotionRoot";
 
 export type Proof = {
   key: string;
@@ -94,9 +95,16 @@ function SaveIcon({
  * look), so it takes the shell's rules: drawn at the body, Tab wraps, a press
  * on the dimmed page is held, focus goes in on its first control and back to
  * the thumbnail, and Escape is heard before a claim panel behind it.
+ *
+ * Motion (#5709 M2): inside the frame's loaded MotionRoot the viewer leaves
+ * with the Dialog's exit (KitPresence). Focus is back on the thumbnail at
+ * once, and the leaving viewer is inert and hidden from assistive tech.
  */
 export default function ProofPhoto({ photos, brand, onSave }: Props) {
   const [openKey, setOpenKey] = useState<string | null>(null);
+  // Each opening is numbered, so a viewer opened while the last still fades
+  // is a new one, never the leaving one again.
+  const [opening, setOpening] = useState(0);
   const open = photos.find((photo) => photo.key === openKey) ?? null;
   // The thumbnail that opened the viewer: the Dialog's return focus when
   // nothing had focus as it opened (Safari does not focus a clicked button).
@@ -124,6 +132,7 @@ export default function ProofPhoto({ photos, brand, onSave }: Props) {
               onClick={(event) => {
                 returnRef.current = event.currentTarget;
                 setOpenKey(photo.key);
+                setOpening((n) => n + 1);
               }}
               className="rounded-ggc-md border-ggc-line bg-ggc-subtle focus-visible:outline-ggc-focus block h-[76px] w-[100px] cursor-zoom-in overflow-hidden border p-0 focus-visible:outline-2 focus-visible:outline-offset-2"
             >
@@ -143,46 +152,49 @@ export default function ProofPhoto({ photos, brand, onSave }: Props) {
           </span>
         ))}
       </span>
-      {open ? (
-        <Dialog
-          title={brand ? `${open.label} · ${brand}` : open.label}
-          subtitle={metaLine(open) || undefined}
-          width={560}
-          closeLabel="Close photo"
-          onClose={close}
-          returnFocus={() => returnRef.current}
-          footer={
-            <>
-              <Button variant="secondary" onClick={close}>
-                Close
-              </Button>
-              {onSave ? (
-                <Button icon="download" onClick={() => onSave(open)}>
-                  Save photo
+      <KitPresence>
+        {open ? (
+          <Dialog
+            key={opening}
+            title={brand ? `${open.label} · ${brand}` : open.label}
+            subtitle={metaLine(open) || undefined}
+            width={560}
+            closeLabel="Close photo"
+            onClose={close}
+            returnFocus={() => returnRef.current}
+            footer={
+              <>
+                <Button variant="secondary" onClick={close}>
+                  Close
                 </Button>
-              ) : (
-                <a
-                  href={open.src}
-                  download={open.fileName ?? true}
-                  className={buttonClasses("primary", "md")}
-                >
-                  <FrameIcon name="download" size={16} strokeWidth={2} />
-                  Save photo
-                </a>
-              )}
-            </>
-          }
-        >
-          <div className="rounded-ggc-lg bg-ggc-subtle flex justify-center p-5">
-            {/* eslint-disable-next-line @next/next/no-img-element -- proof photos are signed upload URLs, not optimisable assets */}
-            <img
-              src={open.src}
-              alt={`${open.label} photo`}
-              className="rounded-ggc-lg border-ggc-line block w-[300px] max-w-full border"
-            />
-          </div>
-        </Dialog>
-      ) : null}
+                {onSave ? (
+                  <Button icon="download" onClick={() => onSave(open)}>
+                    Save photo
+                  </Button>
+                ) : (
+                  <a
+                    href={open.src}
+                    download={open.fileName ?? true}
+                    className={buttonClasses("primary", "md")}
+                  >
+                    <FrameIcon name="download" size={16} strokeWidth={2} />
+                    Save photo
+                  </a>
+                )}
+              </>
+            }
+          >
+            <div className="rounded-ggc-lg bg-ggc-subtle flex justify-center p-5">
+              {/* eslint-disable-next-line @next/next/no-img-element -- proof photos are signed upload URLs, not optimisable assets */}
+              <img
+                src={open.src}
+                alt={`${open.label} photo`}
+                className="rounded-ggc-lg border-ggc-line block w-[300px] max-w-full border"
+              />
+            </div>
+          </Dialog>
+        ) : null}
+      </KitPresence>
     </>
   );
 }

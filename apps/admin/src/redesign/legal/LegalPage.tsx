@@ -36,6 +36,7 @@ import {
   revisionsForSlug,
   type LegalListRow,
 } from "./legalModel";
+import PageContainer from "../ui/PageContainer";
 
 const LEGAL_LIBRARY_KEY = ["admin", "legal-documents"] as const;
 
@@ -301,6 +302,9 @@ export default function LegalPage() {
         columns={columns}
         rows={rows}
         rowKey={(row) => row.slug}
+        // The 1000px least width it always had, until this page gets its own
+        // fit pass (#5707 review round 1, L2).
+        minWidth={1000}
         density="list"
         stacked={{
           title: (row) => row.title,
@@ -315,7 +319,7 @@ export default function LegalPage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1120px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Legal"
         icon="doc"
@@ -434,6 +438,6 @@ export default function LegalPage() {
           setLifecycleError(null);
         }}
       />
-    </div>
+    </PageContainer>
   );
 }

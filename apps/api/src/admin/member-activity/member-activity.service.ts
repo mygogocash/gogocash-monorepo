@@ -6,6 +6,8 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types, type PipelineStage } from 'mongoose';
 import type {
+  AdminV2MemberMessagesQuery,
+  AdminV2MemberMessagesResponse,
   AdminV2MemberSignInsQuery,
   AdminV2MemberSignInsResponse,
 } from '@gogocash/contracts';
@@ -47,6 +49,7 @@ import {
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import { MemberMessagesService } from './member-messages.service';
 import {
   MEMBER_ACTIVITY_TYPES,
   type MemberActivityEvent,
@@ -308,6 +311,8 @@ export class MemberActivityService {
     private readonly billingData: GoGoPassBillingMemberDataService,
     // #3478: the member's sign-in log rows, under the member read rules.
     private readonly signInsData: MemberSignInService,
+    // #5723 slice 2.4: the member's delivery ledger rows (Messages tab).
+    private readonly messagesData: MemberMessagesService,
   ) {}
 
   async list(
@@ -405,6 +410,28 @@ export class MemberActivityService {
     return this.signInsData.pageForMember(member?._id ?? null, {
       ...range,
       ip: query.ip,
+      page: query.page,
+      limit: query.limit,
+    });
+  }
+
+  /**
+   * #5723 slice 2.4: one member's messages (the member delivery ledger),
+   * newest first, for the admin member page's Messages tab. The timeline's
+   * member lookup and country scope first, so a member outside the admin's
+   * markets is refused before any delivery row is read; an unlinked
+   * MyCashback id reads as no member. Delivery rows carry no market of their
+   * own, so this one-record check is their scope. The rows, the channel
+   * filter and the page bounds are MemberMessagesService's.
+   */
+  async messages(
+    userId: string,
+    query: AdminV2MemberMessagesQuery,
+    access: AdminGeoAccess,
+  ): Promise<AdminV2MemberMessagesResponse> {
+    const member = await this.resolveMember(userId, access);
+    return this.messagesData.pageForMember(member?._id ?? null, {
+      channel: query.channel,
       page: query.page,
       limit: query.limit,
     });

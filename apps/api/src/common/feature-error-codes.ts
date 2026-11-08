@@ -51,6 +51,12 @@ export const FEATURE_ERROR_CODES = [
   'QUEST_CONFIG_REVISION_CONFLICT',
   // Reward grant actor check (apps/admin/src/redesign/rewards/RewardsPage.tsx).
   'ADMIN_ACTOR_PRECONDITION_FAILED',
+  // An admin account save (PATCH /admin/:id) made from an older read: the
+  // role or the countries the page sent as expected are no longer stored, so
+  // nothing was saved (#5705, src/admin/admin-expected-role.ts). A client
+  // reads the admin again and shows the message as written.
+  'ADMIN_ROLE_CHANGED',
+  'ADMIN_SCOPE_CHANGED',
   // Stale stock save on page 69 (adminV2SettingsInboxStoreApi.ts, #4369).
   'CATALOG_PRODUCT_CHANGED',
   // Withdrawal whose own MyCashback void stamp is set (#810), refused on the
@@ -130,6 +136,14 @@ export const FEATURE_ERROR_CODES = [
   // precise reason (a fee record with no referral bonus yet), so a client
   // branches on the code, never the words.
   'GLOBAL_SETTING_COUNTRY_SCOPED',
+  // Transactional emails' 30-day counts (#5723 slice 2.3,
+  // src/notification-campaign/admin-email-counts.service.ts): 403 for anyone
+  // but head office, since the counts cover every country, and 503 until the
+  // count index is built (`migrate:email-count-index`), which trying again
+  // does not change. The admin shows the message as written, with no Try
+  // again on either.
+  'EMAIL_COUNTS_COUNTRY_SCOPED',
+  'EMAIL_COUNTS_INDEX_NOT_READY',
   // A product access grant add or remove for a member outside the admin's
   // countries, or a member id nobody holds: one 404 for both, so it does not
   // reveal the member (#5342, src/product-access/product-access.service.ts).
@@ -168,4 +182,11 @@ export const FEATURE_ERROR_CODES = [
   // different members, which would credit both (#5559,
   // src/admin/wallets/wallets.service.ts). The admin shows the message.
   'CASHBACK_REQUEST_OWNER_CONFLICT',
+  // Transactional emails' preview (#5723 slice 2.2,
+  // src/notification-campaign/admin-email-preview.service.ts): an unknown
+  // message key (404), and a language or format the preview does not render
+  // (400). The admin shows the message as written.
+  'EMAIL_TEMPLATE_NOT_FOUND',
+  'EMAIL_PREVIEW_LOCALE_INVALID',
+  'EMAIL_PREVIEW_FORMAT_INVALID',
 ] as const;

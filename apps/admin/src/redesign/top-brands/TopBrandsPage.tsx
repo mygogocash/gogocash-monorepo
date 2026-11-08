@@ -38,6 +38,7 @@ import {
   toSaveEntries,
   type TopBrandPickerRow,
 } from "./topBrandsModel";
+import PageContainer from "../ui/PageContainer";
 
 const MARKET_COUNTRIES: readonly CountryOption[] = COMPILED_COUNTRIES.map(
   (country) => ({ code: country.iso2, name: country.name }),
@@ -351,7 +352,7 @@ export default function TopBrandsPage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1200px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Top brands"
         icon="star"
@@ -403,7 +404,7 @@ export default function TopBrandsPage() {
       ) : null}
 
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }
 

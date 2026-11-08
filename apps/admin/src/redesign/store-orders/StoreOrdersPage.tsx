@@ -156,6 +156,7 @@ export default function StoreOrdersPage() {
         key: "total",
         header: "Total",
         width: "140px",
+        type: "money",
         cell: (row) => formatOrderMoney(row.total_amount, row.currency),
       },
       {
@@ -236,6 +237,7 @@ export default function StoreOrdersPage() {
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
+        timeZoneNote="viewer"
         title="Store orders"
         icon="receipt"
         tile="accent"

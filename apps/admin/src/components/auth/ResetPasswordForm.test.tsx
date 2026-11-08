@@ -33,7 +33,9 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { AuthShell } from "./ForgotPasswordForm";
+// The classic forms draw the redesigned auth shell (#5807 review round 1, F2).
+import AuthShell from "@/redesign/auth/AuthShell";
+
 import ResetPasswordForm from "./ResetPasswordForm";
 
 /** The classic page's broken-link words (ResetPasswordForm.tsx). */
@@ -82,13 +84,13 @@ describe("ResetPasswordForm link email check (#5109)", () => {
     expect(
       screen.getByText("Set a new password for admin@gogocash.co."),
     ).toBeInTheDocument();
-    // The classic password fields carry no label association.
+    // The password fields are the redesign's, each named by its label.
     const passwords = document.querySelectorAll<HTMLInputElement>(
       'input[type="password"]',
     );
     expect(passwords).toHaveLength(2);
-    await user.type(passwords[0], "password1");
-    await user.type(passwords[1], "password1");
+    await user.type(screen.getByLabelText("New password"), "password1");
+    await user.type(screen.getByLabelText("Confirm password"), "password1");
     await user.click(screen.getByRole("button", { name: "Update password" }));
     expect(
       await screen.findByRole("heading", { name: "Password updated" }),

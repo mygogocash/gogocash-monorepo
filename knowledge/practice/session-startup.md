@@ -14,7 +14,7 @@ On the first message of a session:
 2. Confirm you are locked in **Superpower Mode** under the 7 pillars, with max
    token and credit headroom savings.
 3. State the current **git branch and status**.
-4. Skim [docs/agents/LESSONS.md](../../docs/agents/LESSONS.md) for the area you
+4. Skim [docs/agents/lessons/](../../docs/agents/lessons/README.md) for the area you
    expect to touch (see [agent-lessons](./agent-lessons.md)).
 5. Ask:
 

@@ -116,9 +116,18 @@ vi.mock("./conversionListModel", async (importOriginal) => {
   };
 });
 
+// A viewer in Manila (review M1 on #5806): the page's times are on the
+// viewer's clock, so its note must name Manila, never Bangkok time.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import ConversionListsPage from "./ConversionListsPage";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 const MEMBER_A = "66f1c2a9e4b07d3a1c5e8f20";
 const MEMBER_B = "66f1c2a9e4b07d3a1c5e8f21";
@@ -287,6 +296,9 @@ describe("1A Conversion lists", () => {
         name: "Conversion lists",
       }),
     ).toBeTruthy();
+    // One zone note in the header, naming the clock the cells use.
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     const list = await table();
 
     // Frames by status, from the counts.
@@ -2019,5 +2031,19 @@ describe("Conversion lists: stacked cards below 768px (#5707 S12)", () => {
     renderPage();
     expect(await table()).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Conversions" })).toBeNull();
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Shop and View while it scrolls, Order and Commission are money, and its least width is the columns' own, not 1000px", async () => {
+    renderPage();
+    // Member (a user ID that never wraps) and the order ID keep it a little
+    // wider than the 1280 frame: it scrolls there with Shop and View pinned.
+    expectTableFit(await table(), {
+      pinStart: "Shop",
+      pinEnd: "Action",
+      money: ["Order", "Commission"],
+      fitsAt1280: false,
+    });
   });
 });

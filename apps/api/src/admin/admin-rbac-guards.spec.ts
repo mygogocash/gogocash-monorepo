@@ -47,6 +47,9 @@ import { MONEY_APPROVAL_KEY } from './money-approval';
 import { AdminEmailsController } from 'src/notification-campaign/admin-emails.controller';
 import { NotificationCampaignAdminController } from 'src/notification-campaign/notification-campaign-admin.controller';
 import { MemberActivityController } from './member-activity/member-activity.controller';
+import { AdminEmailCountsController } from 'src/notification-campaign/admin-email-counts.controller';
+import { DashboardController } from './dashboard/dashboard.controller';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -1201,6 +1204,64 @@ describe('BE-25 member sign-ins carry the billing read guards (#3478)', () => {
 });
 
 /**
+ * #5723 slice 2.4: the member's Messages tab is Super Admin only, as the
+ * member emails on Campaigns are (#4232 decision 2): `superadmin` on the
+ * handler, AuthAdminGuard and RolesGuard from the class, no permission (so no
+ * custom role is admitted), no rate limit and no MCP key, like the sign-ins
+ * read beside it. Checked with the REAL RolesGuard on the REAL route metadata.
+ */
+describe('Member Messages tab is Super Admin only (#5723 slice 2.4)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const handler = (
+    MemberActivityController.prototype as unknown as Record<string, object>
+  ).messages;
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => MemberActivityController,
+    } as unknown as ExecutionContext);
+
+  it('GET /admin/members/:userId/messages declares superadmin, the class guards and nothing else', () => {
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
+    for (const key of [
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handler)).toBeUndefined();
+    }
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, MemberActivityController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  it('lets a Super Admin read', () => {
+    expect(run({ sub: 'superadmin-1', role: 'superadmin' })).toBe(true);
+  });
+
+  it('refuses every built-in role below Super Admin, the Accountant and a missing role', () => {
+    for (const role of ['viewer', 'support', 'approver', 'accountant']) {
+      expect(() => run({ sub: `${role}-1`, role })).toThrow(ForbiddenException);
+    }
+    expect(() => run({ sub: 'nobody-1' })).toThrow(ForbiddenException);
+  });
+
+  it('refuses a custom role, whatever it holds', () => {
+    expect(() =>
+      run({
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['users:view', 'notification:view', 'notification:manage'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+});
+
+/**
  * #3890: Find campaign takes Create brand's bar (`support` + brands:manage).
  * Checked with the REAL RolesGuard on the REAL route metadata.
  */
@@ -2063,6 +2124,75 @@ describe('the membership summary carries its list guards (#4361)', () => {
 });
 
 /**
+ * #5723 (email slice 2.3), checked with the REAL RolesGuard: the 30-day email
+ * counts are a catalog-level read, `viewer` + `notification:view` (a custom
+ * role needs the permission), 10 a minute per admin and 40 per address, not
+ * MCP-allowlisted. Head office only is the handler's check (403
+ * EMAIL_COUNTS_COUNTRY_SCOPED), pinned in admin-email-counts.http.spec.ts.
+ */
+describe('Email counts carry the catalog read guards (#5723 slice 2.3)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const handler = (
+    AdminEmailCountsController.prototype as unknown as Record<string, object>
+  ).counts;
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => AdminEmailCountsController,
+    } as unknown as ExecutionContext);
+
+  it('declares viewer + notification:view, the class guards, a per-admin rate limit and no MCP key', () => {
+    expect(handler).toBeDefined();
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, AdminEmailCountsController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
+      'notification:view',
+    ]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+      windowMs: 60_000,
+      max: 10,
+      authenticatedPrincipal: { maxPerClient: 40 },
+    });
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+  });
+
+  it('lets every built-in rank read, and a custom role only with notification:view', () => {
+    for (const role of [
+      'viewer',
+      'accountant',
+      'support',
+      'editor',
+      'approver',
+      'admin',
+      'superadmin',
+      'super_admin',
+    ]) {
+      expect(run({ sub: `${role}-1`, role })).toBe(true);
+    }
+    expect(
+      run({
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['notification:view'],
+      }),
+    ).toBe(true);
+    expect(() =>
+      run({ sub: 'custom-2', role: 'ops_custom', permissions: ['inbox:view'] }),
+    ).toThrow(ForbiddenException);
+    expect(() => run({ sub: 'unknown-1', role: 'not-a-role' })).toThrow(
+      ForbiddenException,
+    );
+  });
+});
+
+/**
  * #4232 BE-18, checked with the REAL RolesGuard:
  * - Send back (POST /admin/notification-campaigns/:id/send-back) has the same
  *   access as Approve: Admin (approver) and above, or a custom role holding
@@ -2155,6 +2285,57 @@ describe('BE-18 campaign Send back and member emails (#4232)', () => {
         run(AdminEmailsController, method, { sub: 'viewer-1', role: 'viewer' }),
       ).toBe(true);
     }
+  });
+
+  // #5723 (email slice 2.2): the preview renders fixed sample values, never a
+  // member, so anyone who reads the catalog may preview: every built-in rank,
+  // and a custom role only with notification:view. 30 a minute per admin.
+  it('opens the email preview to every built-in rank and to a custom role with notification:view', () => {
+    for (const role of [
+      'viewer',
+      'accountant',
+      'support',
+      'editor',
+      'approver',
+      'admin',
+      'superadmin',
+      'super_admin',
+    ]) {
+      expect(
+        run(AdminEmailsController, 'preview', { sub: `${role}-1`, role }),
+      ).toBe(true);
+    }
+    expect(
+      run(AdminEmailsController, 'preview', {
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['notification:view'],
+      }),
+    ).toBe(true);
+    expect(() =>
+      run(AdminEmailsController, 'preview', {
+        sub: 'custom-2',
+        role: 'ops_custom',
+        permissions: ['inbox:view'],
+      }),
+    ).toThrow(ForbiddenException);
+    const handler = (
+      AdminEmailsController.prototype as unknown as Record<string, object>
+    ).preview;
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
+      'notification:view',
+    ]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+      windowMs: 60_000,
+      max: 30,
+      authenticatedPrincipal: { maxPerClient: 120 },
+    });
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
   });
 });
 
@@ -2912,6 +3093,87 @@ describe('BE-08 inbox notes and saved replies carry the inbox guards (#4273)', (
           role: 'support',
         }),
       ).toBe(true);
+    }
+  });
+});
+
+/**
+ * #5708 S18 slice 1: GET /admin/dashboard/numbers, the read behind the
+ * WebMCP and Admin MCP tool `get_dashboard_numbers`. Viewer and up, no
+ * permission a custom role could pass on, Admin MCP readable and never
+ * writable, the agent budget and then the route's own limit of 60 a minute,
+ * after the class's sign-in and role guards. Checked with the REAL
+ * RolesGuard on the REAL route metadata.
+ */
+describe('GET /admin/dashboard/numbers is a viewer read for the admin agent (#5708)', () => {
+  const handler = DashboardController.prototype.getNumbers;
+  const guard = new RolesGuard(new Reflector());
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => DashboardController,
+    } as unknown as ExecutionContext);
+
+  it('runs the sign-in and role guards, then the agent budget, then the rate limit', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, DashboardController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      WebMcpBudgetGuard,
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+      windowMs: 60_000,
+      max: 60,
+    });
+  });
+
+  it('declares viewer and no permission', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+  });
+
+  it('is readable through the admin MCP, and never as a write', () => {
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBe(true);
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+  });
+
+  it.each([
+    'viewer',
+    'accountant',
+    'support',
+    'editor',
+    'approver',
+    'admin',
+    'superadmin',
+    'super_admin',
+  ])('admits %s', (role) => {
+    expect(run({ sub: `${role}-1`, role })).toBe(true);
+  });
+
+  it('counts a session with no role as a viewer', () => {
+    expect(run({ sub: 'legacy-1' })).toBe(true);
+  });
+
+  it('refuses a custom role, whatever it holds', () => {
+    expect(() =>
+      run({
+        sub: 'custom-1',
+        role: 'marketing_ops',
+        permissions: ['dashboard:view', 'conversion:view', 'withdraw:approve'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('leaves the other dashboard reads as they were: no budget, no limit, not MCP readable', () => {
+    for (const name of ['getStats', 'getSummary', 'getInsights'] as const) {
+      const other = DashboardController.prototype[name];
+      expect(Reflect.getMetadata(GUARDS_METADATA, other)).toBeUndefined();
+      expect(Reflect.getMetadata(RATE_LIMIT_KEY, other)).toBeUndefined();
+      expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, other)).toBeUndefined();
+      expect(Reflect.getMetadata(ROLES_KEY, other)).toEqual(['viewer']);
     }
   });
 });

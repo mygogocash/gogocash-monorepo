@@ -15,6 +15,9 @@ The date and time for admin tables and running text: the date over the time in a
 - `date`: the date as `dd/mm/yyyy`, for example "14/10/2026".
 - `time`: the time as 24-hour `hh:mm`, for example "20:41". In a table, pass the date and the time as `T(date, { sub: time })`. The time stays on the cell's second line, as it does in `when(date, time)` on the Rewards board.
 - Running text: one string with the date and time joined by a middle dot, for example "Filed 14/10/2026 · 20:41".
+- In code (`ui/DateTimeCell.tsx`): `value` and `variant`. `cell` (the default) is the table form, `line` the running text form, and `stack` the Withdraw board's form: the time under the date in `body` `ink-faint`, with no gap.
+- `seconds`: the time to the second (`20:41:07`) in every form. Off by default, so a list shows `hh:mm`. Turn it on only on a page that needs the second, such as an audit row, and then on every row of that page.
+- The time is on the viewer's own clock. The page header's zone note (`PageHeader` `timeZoneNote="viewer"`) names that clock once; no cell repeats it.
 
 ## Anatomy and sizes
 
@@ -40,6 +43,8 @@ The date and time for admin tables and running text: the date over the time in a
 - Don't join the date and time with a middle dot inside a table cell. Pass the time as `sub`, so it sits on the second line.
 - Don't use mono for a date or a time. Mono is for IDs, account numbers, IPs and links only.
 - Don't change the format. Month names, other separators or a 12-hour clock are not used.
+- Don't show seconds in a list. Only an audit row asks for them, through `seconds`.
+- Don't write "(Bangkok time)" after a cell. The page header's one zone note names the clock.
 
 ## Source
 

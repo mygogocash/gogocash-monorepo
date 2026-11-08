@@ -5,18 +5,24 @@
 
 export type HarnessTheme = "light" | "dark";
 
-/** The four widths, each at a typical height for that device. */
+/**
+ * The six widths, each at a typical height for that device. 360 is the
+ * narrowest Android phone the admin is held to (#5707); 1920 is the wide
+ * desktop the page container caps at (#5707 S14).
+ */
 export const WIDTH_HARNESS_VIEWPORTS = [
+  { width: 360, height: 800 },
   { width: 390, height: 844 },
   { width: 768, height: 1024 },
   { width: 1024, height: 768 },
   { width: 1280, height: 800 },
+  { width: 1920, height: 1080 },
 ] as const;
 
 export const WIDTH_HARNESS_THEMES: readonly HarnessTheme[] = ["light", "dark"];
 
 /**
- * One Playwright project per width and theme (`390-light` … `1280-dark`). A
+ * One Playwright project per width and theme (`360-light` … `1920-dark`). A
  * run that measured every page in all of them is a full baseline; anything
  * less is partial.
  */

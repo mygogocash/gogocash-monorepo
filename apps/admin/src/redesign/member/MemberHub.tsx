@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useDocumentTitle } from "../frame/documentTitle";
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
 import { ButtonLink, IconButton } from "../ui/Button";
 import Button from "../ui/Button";
@@ -82,8 +83,13 @@ function Stat({ stat }: { stat: HeaderStat }) {
 }
 
 /**
- * The board's card rows: a label column of the card's own width, the value,
- * and a 28px copy column when any row copies.
+ * The board's card rows: a label column of the card's own width and the
+ * value cell. A copy button sits at the end of the value cell, inside the dd
+ * (#5707, axe definition-list). It is 28px from 768px and 44px below (#5707).
+ * When any row in the card copies, a row with no copy ends its value cell with
+ * a spacer of the same width instead, so the values line up. A one-line value
+ * cell centres its contents, so the value stays level with its label beside
+ * the button (#5797 review r1, M1).
  */
 function Rows({
   rows,
@@ -93,7 +99,7 @@ function Rows({
   labelWidth: number;
 }) {
   const copyColumn = rows.some((row) => row.copy);
-  const columns = `${labelWidth}px minmax(0, 1fr)${copyColumn ? " 28px" : ""}`;
+  const columns = `${labelWidth}px minmax(0, 1fr)`;
   return (
     <dl className="m-0 flex min-h-0 flex-col gap-0.5">
       {rows.map((row, index) => {
@@ -101,47 +107,60 @@ function Rows({
         return (
           <div
             key={`${row.label}-${index}`}
-            className={`grid min-h-8 gap-3 ${tall ? "items-start py-[5px]" : "items-center"}`}
+            className={`grid min-h-8 shrink-0 gap-3 ${tall ? "items-start py-[5px]" : "items-center"}`}
             style={{ gridTemplateColumns: columns }}
           >
             <dt className="text-ggc-body text-ggc-ink-muted">{row.label}</dt>
-            <dd className="m-0 flex min-w-0 flex-col">
-              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <span
-                  className={`[overflow-wrap:anywhere] ${row.strong ? "font-bold" : ""} ${
-                    row.mono
-                      ? "font-ggc-mono text-ggc-id-body text-ggc-ink"
-                      : "text-ggc-body text-ggc-ink"
-                  }`}
-                >
-                  {row.value}
-                </span>
-                {row.pill ? <MemberPillView pill={row.pill} /> : null}
-                {row.aside ? (
+            <dd
+              className={`m-0 flex min-w-0 gap-3 ${tall ? "items-start" : "items-center"}`}
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <span
-                    className={`text-ggc-caption text-ggc-ink-faint ml-auto ${
-                      row.asideMono ? "font-ggc-mono" : ""
+                    className={`[overflow-wrap:anywhere] ${row.strong ? "font-bold" : ""} ${
+                      row.mono
+                        ? "font-ggc-mono text-ggc-id-body text-ggc-ink"
+                        : "text-ggc-body text-ggc-ink"
                     }`}
                   >
-                    {row.aside}
+                    {row.value}
+                  </span>
+                  {row.pill ? <MemberPillView pill={row.pill} /> : null}
+                  {/* #5797 review r2, M1: the aside wraps like the value, or
+                      an IPv6 sign-in IP runs past the card's border. */}
+                  {row.aside ? (
+                    <span
+                      className={`text-ggc-caption text-ggc-ink-faint ml-auto [overflow-wrap:anywhere] ${
+                        row.asideMono ? "font-ggc-mono" : ""
+                      }`}
+                    >
+                      {row.aside}
+                    </span>
+                  ) : null}
+                </span>
+                {row.sub ? (
+                  <span className="text-ggc-caption text-ggc-ink-faint [overflow-wrap:anywhere]">
+                    {row.sub}
                   </span>
                 ) : null}
               </span>
-              {row.sub ? (
-                <span className="text-ggc-caption text-ggc-ink-faint [overflow-wrap:anywhere]">
-                  {row.sub}
-                </span>
+              {/* #5707: the copy button lives in the dd, never loose in the
+                  dl. In a card that copies, a row with none keeps a spacer
+                  as wide as Copy (28px, 44px below 768px) so values stay
+                  aligned. */}
+              {row.copy ? (
+                <CopyButton
+                  value={row.copy.text}
+                  label={row.copy.label}
+                  size={28}
+                />
+              ) : copyColumn ? (
+                <span
+                  aria-hidden="true"
+                  className="h-7 w-7 shrink-0 max-md:w-11"
+                />
               ) : null}
             </dd>
-            {row.copy ? (
-              <CopyButton
-                value={row.copy.text}
-                label={row.copy.label}
-                size={28}
-              />
-            ) : copyColumn ? (
-              <span aria-hidden="true" />
-            ) : null}
           </div>
         );
       })}
@@ -173,7 +192,7 @@ function Card({
   tile: string;
   count?: string | null;
   href?: string | null;
-  /** The board's fixed 340px list cards. */
+  /** The board's list cards: at least 340px, taller when a row needs it. */
   list?: boolean;
   line?: string;
   /** Needs attention runs across both columns. */
@@ -183,7 +202,7 @@ function Card({
   return (
     <section
       className={`rounded-ggc-2xl bg-ggc-surface flex min-w-0 flex-col gap-3.5 border px-5 py-[18px] ${line} ${
-        list ? "h-[340px] overflow-hidden" : ""
+        list ? "min-h-[340px]" : ""
       } ${wide ? "col-span-full" : ""}`}
     >
       <div className="flex items-center gap-2.5">
@@ -254,6 +273,13 @@ function Attention({
     </ul>
   );
 }
+
+/**
+ * #5723 slice 2.4: the hub reads no message for this card, so a hub visit
+ * writes no access-log row; the Messages page reads, and logs, on its own.
+ */
+const MESSAGES_NOTE =
+  "What GoGoCash sent this member by email, push, LINE and in-app, and what the email provider reported. Only Super Admins see it, and each look is logged.";
 
 function Note({ children }: { children: string }) {
   return <p className="text-ggc-body text-ggc-ink-muted m-0">{children}</p>;
@@ -378,6 +404,17 @@ function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
           href={links.referrals}
         >
           <Rows rows={card.rows} labelWidth={150} />
+        </Card>
+      );
+    case "messages":
+      return (
+        <Card
+          title="Messages"
+          icon="bell"
+          tile={TILE.neutral}
+          href={links.messages}
+        >
+          <Note>{MESSAGES_NOTE}</Note>
         </Card>
       );
     case "delete":
@@ -525,9 +562,13 @@ export default function MemberHub({
   /** More actions › Merge with another account; null leaves the menu shut. */
   mergeHref?: string | null;
 }) {
+  useDocumentTitle(model.heading);
   return (
     <div className="flex flex-col gap-5">
-      <BackLink href={links.origin.href} label={links.origin.label} />
+      <BackLink
+        href={links.origin.href}
+        label={`Back to ${links.origin.label}`}
+      />
       <section
         aria-label="Member"
         className="border-ggc-line rounded-ggc-2xl flex flex-col gap-[18px] border px-6 py-5"
@@ -541,7 +582,7 @@ export default function MemberHub({
           </span>
           <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold">
+              <h1 className="text-ggc-page-title text-ggc-ink m-0 font-bold [overflow-wrap:anywhere]">
                 {model.heading}
               </h1>
               {sample ? (
@@ -551,7 +592,7 @@ export default function MemberHub({
               ) : null}
             </div>
             {model.subtitle ? (
-              <p className="text-ggc-body text-ggc-ink-muted m-0">
+              <p className="text-ggc-body text-ggc-ink-muted m-0 [overflow-wrap:anywhere]">
                 {model.subtitle}
               </p>
             ) : null}

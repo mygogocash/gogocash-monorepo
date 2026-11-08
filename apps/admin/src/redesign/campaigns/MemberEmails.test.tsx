@@ -66,7 +66,7 @@ import {
   expectOnCardFace,
   moreDetailsColumns,
   stubViewport,
-} from "@/redesign/testing/stackedViewport";
+} from "@/redesign/testing/stackedCards";
 
 import CampaignsPage from "./CampaignsPage";
 
