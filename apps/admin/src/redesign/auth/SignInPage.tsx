@@ -44,7 +44,12 @@ function SignInForm() {
   const showPasswordChanged =
     searchParams.get(PASSWORD_CHANGED_PARAM) === PASSWORD_CHANGED_VALUE;
 
-  const canSubmit = email.trim().length > 0 && password.length > 0;
+  // Sign in is always on (#5705 P2-18): a password manager can fill the boxes
+  // without an input event, and a grey button with no words tells the admin
+  // nothing. The words come on submit, per field, from what the boxes hold.
+  const [attempted, setAttempted] = useState(false);
+  const emailMissing = attempted && email.trim().length === 0;
+  const passwordMissing = attempted && password.length === 0;
 
   const redirectAfterSignIn = () => {
     const safe = safeAppPathFromCallback(searchParams.get("callbackUrl"));
@@ -53,14 +58,34 @@ function SignInForm() {
 
   const handleSignIn = async (event: FormEvent) => {
     event.preventDefault();
-    if (!canSubmit || isLoading) return;
+    if (isLoading) return;
+    // Read the boxes themselves: an autofill that fires no input event leaves
+    // the state empty while the boxes are full.
+    const form = event.currentTarget as HTMLFormElement;
+    const typed = new FormData(form);
+    const emailValue = String(typed.get("email") ?? email);
+    const passwordValue = String(typed.get("password") ?? password);
+    setEmail(emailValue);
+    setPassword(passwordValue);
+    const missing =
+      emailValue.trim().length === 0
+        ? "email"
+        : passwordValue.length === 0
+          ? "password"
+          : null;
+    if (missing) {
+      setAttempted(true);
+      setError("");
+      (form.elements.namedItem(missing) as HTMLElement | null)?.focus();
+      return;
+    }
     setIsLoading(true);
     setError("");
 
     try {
       const outcome = await signInAdmin({
-        email,
-        password,
+        email: emailValue,
+        password: passwordValue,
         rememberMe,
         directApi: isAdminDirectApiEnabled(),
         nextAuthSignIn: async (provider, options) => {
@@ -85,7 +110,10 @@ function SignInForm() {
           : message,
       );
     } catch (err) {
-      setError("Something went wrong during sign in. Please try again.");
+      // Thrown, not answered: the sign-in request got no answer (#5710).
+      setError(
+        "Not signed in: no answer came back. Check your connection and try again.",
+      );
       devError("Sign in error:", err);
     } finally {
       setIsLoading(false);
@@ -93,10 +121,7 @@ function SignInForm() {
   };
 
   return (
-    <AuthShell
-      title="Sign in"
-      subtitle="Enter your email and password to sign in!"
-    >
+    <AuthShell title="Sign in" subtitle="Use your email and password.">
       <div className="text-left">
         {showPasswordChanged ? (
           <div className="mb-4">
@@ -117,6 +142,8 @@ function SignInForm() {
             value={email}
             autoComplete="username"
             onChange={(event) => setEmail(event.target.value)}
+            state={emailMissing ? "invalid" : "default"}
+            help={emailMissing ? "Type your email." : undefined}
           />
           <AuthPasswordField
             id={passwordInputId}
@@ -125,7 +152,12 @@ function SignInForm() {
             value={password}
             autoComplete="current-password"
             onChange={setPassword}
-            state={error === WRONG_EMAIL_OR_PASSWORD ? "invalid" : "default"}
+            state={
+              passwordMissing || error === WRONG_EMAIL_OR_PASSWORD
+                ? "invalid"
+                : "default"
+            }
+            help={passwordMissing ? "Type your password." : undefined}
           />
           <div className="flex items-center justify-between gap-3">
             <AuthRemember
@@ -144,7 +176,7 @@ function SignInForm() {
             type="submit"
             variant="primary"
             className="w-full"
-            disabled={!canSubmit || isLoading}
+            disabled={isLoading}
           >
             {isLoading ? "Signing in" : "Sign in"}
           </Button>
@@ -162,10 +194,7 @@ export default function SignInPage() {
   return (
     <Suspense
       fallback={
-        <AuthShell
-          title="Sign in"
-          subtitle="Enter your email and password to sign in!"
-        >
+        <AuthShell title="Sign in" subtitle="Use your email and password.">
           <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
         </AuthShell>
       }

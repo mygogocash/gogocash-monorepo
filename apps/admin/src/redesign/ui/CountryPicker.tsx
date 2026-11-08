@@ -124,6 +124,8 @@ export default function CountryPicker({
         <div
           role="listbox"
           aria-label="Country"
+          // Escape in the list closes the list, inside a Dialog too (`ownsEscape.ts`).
+          data-owns-escape=""
           onKeyDown={onListKeyDown}
           className="rounded-ggc-lg border-ggc-line bg-ggc-surface shadow-ggc-dialog absolute top-10 right-0 z-10 flex w-58 flex-col gap-0.5 border p-1"
         >
