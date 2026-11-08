@@ -131,11 +131,14 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
       if (isDesignMixOn("guideShare")) setShare({ inviteUrl, mode });
       else void Share.share({ message: inviteUrl }).catch(() => undefined);
     });
-  const { window } = useQuestWindow({ active: liveRefreshActive, questId });
-  const myRank = useMyQuestRank(window, { active: liveRefreshActive, questId, scoring: window?.scoring });
-  const leaderboard = useQuestLeaderboard(window, { active: liveRefreshActive, questId, scoring: window?.scoring ?? myRank.scoring });
+  // With no quest id the window is the board's and the rank's address, so they are told how its read went:
+  // a failed read or no open quest is said on the board, never left as an endless load (PR #5850 review).
+  const windowRead = useQuestWindow({ active: liveRefreshActive, questId });
+  const { window } = windowRead;
+  const myRank = useMyQuestRank(window, { active: liveRefreshActive, questId, scoring: window?.scoring, windowRead });
+  const leaderboard = useQuestLeaderboard(window, { active: liveRefreshActive, questId, scoring: window?.scoring ?? myRank.scoring, windowRead });
   const mine: QuestGuideMine = { ...webQuestMyRank, ...myRank.data };
-  const rankSettled = ["ready", "signed-out", "fixtures", "error"].includes(myRank.status);
+  const rankSettled = ["ready", "signed-out", "fixtures", "error", "no-quest"].includes(myRank.status);
   useLeaderboardViewedOnce(
     tab === "leaderboard" && rankSettled && window ? `${window.startPath}/${window.endPath}` : null,
     myRank.data.rankValue ?? "-",

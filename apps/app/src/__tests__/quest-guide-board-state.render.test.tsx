@@ -74,6 +74,7 @@ vi.mock("@mobile/quest/questRankResource", async () => {
   };
 });
 
+const { AccessibilityInfo } = await import("react-native");
 const { ToastProvider } = await import("@mobile/components/Toast");
 const { CustomerQuestScreen } = await import("@mobile/screens/CustomerQuestScreen");
 const { translateCopy } = await import("@mobile/i18n/messages");
@@ -139,6 +140,37 @@ describe("Quest leaderboard tab: an empty or failed board is said, never left bl
     expect(screen.getByText("Lay...Lai")).toBeTruthy();
     expect(screen.getByText("Pho...e T")).toBeTruthy();
     expect(screen.queryByTestId("guide-quest-board-empty")).toBeNull();
+  });
+
+  it("a11y > given the board did not load > then the failure is an alert and a screen reader is told it once (#5850 review L4)", async () => {
+    const announce = vi.spyOn(AccessibilityInfo, "announceForAccessibility");
+    try {
+      board.status = "error";
+      await openLeaderboard();
+
+      const failed = await screen.findByTestId("guide-quest-board-error");
+      expect(failed.getAttribute("role")).toBe("alert");
+      expect(failed.getAttribute("aria-live")).toBe("polite");
+      // A live region that mounts with its words is not read on iOS, so the words are spoken as they appear.
+      await waitFor(() => expect(announce).toHaveBeenCalledWith(FAILED));
+      expect(announce.mock.calls.filter(([words]) => words === FAILED)).toHaveLength(1);
+    } finally {
+      announce.mockRestore();
+    }
+  });
+
+  it("a11y > given an empty board > then it is spoken politely, as a status and not an alert (#5850 review L4)", async () => {
+    const announce = vi.spyOn(AccessibilityInfo, "announceForAccessibility");
+    try {
+      await openLeaderboard();
+
+      const empty = await screen.findByTestId("guide-quest-board-empty");
+      expect(empty.getAttribute("role")).not.toBe("alert");
+      expect(empty.getAttribute("aria-live")).toBe("polite");
+      await waitFor(() => expect(announce).toHaveBeenCalledWith(EMPTY));
+    } finally {
+      announce.mockRestore();
+    }
   });
 
   it("copy > given a Thai or Vietnamese member > then both board states read in their language", () => {

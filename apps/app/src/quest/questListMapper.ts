@@ -1,4 +1,5 @@
 import type { Locale } from "@mobile/i18n/locales";
+import type { QuestResourceStatus } from "@mobile/quest/questRankResource";
 
 /**
  * The quest list screen.
@@ -234,7 +235,7 @@ export type QuestTabView =
   { kind: "loading" } | { kind: "list" } | { kind: "quest"; questId?: string };
 
 export function questTabView(
-  status: "error" | "fixtures" | "loading" | "ready" | "signed-out",
+  status: QuestResourceStatus,
   cards: readonly QuestListCard[],
 ): QuestTabView {
   if (status === "loading") return { kind: "loading" };

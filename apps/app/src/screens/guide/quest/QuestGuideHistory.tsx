@@ -150,15 +150,17 @@ export function QuestGuideHistoryPage() {
   const { locale } = useLocale();
   const loc = walletLocale(locale);
   const sample = getMobileEnv().accountDataSource === "fixtures";
-  const { window: roundWindow } = useQuestWindow();
+  // This round's window is the round chip's address; its read's own state keeps that chip from loading for ever.
+  const roundRead = useQuestWindow();
+  const roundWindow = roundRead.window;
   const periods = useMemo(() => questHistoryPeriodOptions(roundWindow, new Date()), [roundWindow]);
   const [pickedId, setPickedId] = useState<string>(QUEST_HISTORY_ROUND_PERIOD_ID);
   const [allRanks, setAllRanks] = useState(false);
   const picked = periods.find((period) => period.id === pickedId) ?? periods[0];
   const isRound = picked.id === QUEST_HISTORY_ROUND_PERIOD_ID;
   const currentScoring = sameQuestWindow(picked.window, roundWindow) ? roundWindow?.scoring : null;
-  const myRank = useMyQuestRank(picked.window, { scoring: currentScoring });
-  const leaderboard = useQuestLeaderboard(picked.window, { scoring: currentScoring ?? myRank.scoring });
+  const myRank = useMyQuestRank(picked.window, { scoring: currentScoring, windowRead: roundRead });
+  const leaderboard = useQuestLeaderboard(picked.window, { scoring: currentScoring ?? myRank.scoring, windowRead: roundRead });
   const sums = useMyQuestPointSumMonths();
   const mine = { ...webQuestMyRank, ...myRank.data };
   // This round's own prizes; a past month's window carries none, so its ranks show no invented prize.

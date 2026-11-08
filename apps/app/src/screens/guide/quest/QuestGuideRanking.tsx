@@ -1,6 +1,8 @@
 import { useRouter } from "expo-router";
+import { useEffect } from "react";
 import { ScrollView, View } from "react-native";
 
+import { announcePolitely } from "@mobile/a11y/announce";
 import { GuideAnimatedNumber, GuideProgressBar } from "@mobile/design/guide/GuideAnimatedNumber";
 import { GuideButton, GuideSection } from "@mobile/design/guide/GuideControls";
 import { GuideLogoRow, useGuideTopBrands } from "@mobile/design/guide/GuideShops";
@@ -111,23 +113,42 @@ function QuestMyCard({ leader, memoryKey, mine }: { leader: QuestRankDisplayRow 
 /**
  * Where the leader stands when the board has no rows (founder report, 8 Nov 2026: a new month's empty
  * board drew nothing at all). A settled empty board says so; a board that did not load says that instead
- * and offers a retry, because an outage is not an empty month. While loading it claims neither. Same
- * words as the older Quest page (#1864), so Thai and Vietnamese already read them.
+ * and offers a retry, because an outage is not an empty month; with no quest open it says no quest is
+ * running. While loading it claims nothing. The words are the older Quest page's (#1864) and the quest
+ * list's, so Thai and Vietnamese already read them.
  */
 function QuestBoardState({ onRetry, status }: { onRetry: () => void; status: QuestResourceStatus }) {
   const g = useGuide();
   const tc = useCopy();
-  if (status !== "ready" && status !== "error") return null;
   const failed = status === "error";
+  const noQuest = status === "no-quest";
+  const line = failed
+    ? tc("We couldn’t load the live Quest ranking.")
+    : noQuest
+      ? tc("No quest is running right now")
+      : status === "ready"
+        ? tc("No points recorded in this Quest yet.")
+        : null;
+  /*
+   * A live region that mounts together with its words is not read: iOS has no live regions in React
+   * Native, and TalkBack often skips a first insert. So each new line is spoken politely as it appears
+   * (PR #5850 review). On web that call does nothing, and the failure's role="alert" speaks on insert.
+   */
+  useEffect(() => {
+    if (line) announcePolitely(line);
+  }, [line]);
+  if (!line) return null;
   return (
     <View
+      accessibilityLiveRegion="polite"
+      accessibilityRole={failed ? "alert" : undefined}
       // design-ok: guideTokens has no card corner, inset or gap (only GUIDE_ROUND 999 and the page edge), so this box copies its
       // neighbours on the band: the top list's 20 corner, My card's 16 inset, and 12 between its words and Try again.
       style={{ alignItems: "center", backgroundColor: g.card, borderRadius: 20, gap: 12, padding: 16 }}
-      testID={failed ? "guide-quest-board-error" : "guide-quest-board-empty"}
+      testID={failed ? "guide-quest-board-error" : noQuest ? "guide-quest-board-no-quest" : "guide-quest-board-empty"}
     >
-      <GText accessibilityLiveRegion="polite" color={g.ink2} size={14} style={{ textAlign: "center" }}>
-        {failed ? tc("We couldn’t load the live Quest ranking.") : tc("No points recorded in this Quest yet.")}
+      <GText color={g.ink2} size={14} style={{ textAlign: "center" }}>
+        {line}
       </GText>
       {failed ? <GuideButton kind="outline" label={tc("Try again")} onPress={onRetry} style={{ alignSelf: "stretch" }} /> : null}
     </View>
@@ -151,7 +172,7 @@ export function QuestRankingBand({
   onSeeAll: () => void;
   prizes: readonly QuestPrize[];
   rows: readonly QuestRankDisplayRow[];
-  /** The board's own state, so an empty board and a failed one are told apart from one still loading. */
+  /** The board's own state, so an empty board, a failed one and no open quest are told apart from one still loading. */
   status: QuestResourceStatus;
 }) {
   const g = useGuide();
