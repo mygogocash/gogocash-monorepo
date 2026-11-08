@@ -251,7 +251,7 @@ export const RESEND_WEBHOOK_BODY_LIMIT_BYTES = 64 * 1024;
  */
 const RESEND_WEBHOOK_PATH = /^\/webhooks\/resend\/?$/i;
 
-export function resendWebhookBodyLimitApplies(
+function resendWebhookBodyLimitApplies(
   req: Pick<Request, 'method' | 'path'>,
 ): boolean {
   return req.method === 'POST' && RESEND_WEBHOOK_PATH.test(req.path);
@@ -276,7 +276,7 @@ function keepRawBody(req: Request, _res: Response, buffer: Buffer): void {
  * route reads only `req.rawBody`; `resend.webhooks.verify` parses the JSON
  * itself once the signature matches, so nothing parses it before then.
  */
-export function resendWebhookBodyParser(
+function resendWebhookBodyParser(
   parse: RequestHandler = raw({
     type: () => true,
     limit: RESEND_WEBHOOK_BODY_LIMIT_BYTES,

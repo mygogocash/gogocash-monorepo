@@ -20,7 +20,7 @@ const UNAVAILABLE =
  * one is still accepted (refusing it could drop live notices while nobody can
  * see the production value); the check only warns, once.
  */
-export const IMPACT_POSTBACK_SECRET_MIN_LENGTH = 32;
+const IMPACT_POSTBACK_SECRET_MIN_LENGTH = 32;
 
 /**
  * #3111 slice 2: the notice route is open only with the Impact order intake

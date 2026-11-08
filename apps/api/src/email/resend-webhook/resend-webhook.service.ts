@@ -41,7 +41,7 @@ const UNREADABLE = 'Unreadable email delivery event.';
  * written just after the send is found on a retry; an event older than this
  * is recorded as unmatched, as before.
  */
-export const EARLY_UNMATCHED_RETRY_MS = 10 * 60_000;
+const EARLY_UNMATCHED_RETRY_MS = 10 * 60_000;
 
 /** The two events that can mark an address undeliverable. */
 const MARKING_EVENT_TYPES: ReadonlySet<string> = new Set([
