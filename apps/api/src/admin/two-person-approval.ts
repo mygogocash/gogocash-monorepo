@@ -101,25 +101,17 @@ export function assertTwoPersonApproval(input: {
  * the replay, so a client may release its key on it
  * (`gogocash-money-write`, section 3).
  */
-export const ADMIN_SELF_CREDIT_REFUSED = 'ADMIN_SELF_CREDIT_REFUSED';
+const ADMIN_SELF_CREDIT_REFUSED = 'ADMIN_SELF_CREDIT_REFUSED';
 
-export const ADMIN_SELF_CREDIT_REFUSED_MESSAGE =
+const ADMIN_SELF_CREDIT_REFUSED_MESSAGE =
   'You cannot give money or points to your own member account. Ask another admin to do it. Nothing was credited.';
-
-/** True when the acting admin and the member credited are one person. */
-export function isOwnMemberCredit(input: {
-  adminEmail: unknown;
-  memberEmail: unknown;
-}): boolean {
-  return isSameApprovalPerson(input.adminEmail, input.memberEmail);
-}
 
 /** Throws 403 `ADMIN_SELF_CREDIT_REFUSED` when the admin credits their own member account. */
 export function assertNotOwnMemberCredit(input: {
   adminEmail: unknown;
   memberEmail: unknown;
 }): void {
-  if (isOwnMemberCredit(input)) {
+  if (isSameApprovalPerson(input.adminEmail, input.memberEmail)) {
     throw new ForbiddenException({
       code: ADMIN_SELF_CREDIT_REFUSED,
       message: ADMIN_SELF_CREDIT_REFUSED_MESSAGE,
