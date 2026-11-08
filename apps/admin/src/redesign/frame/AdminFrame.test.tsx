@@ -74,6 +74,8 @@ vi.mock("@/context/ThemeContext", () => ({
 import { useIsFrameDrawn } from "@/components/theme/frameDrawn";
 
 import ConfirmDialog from "../ui/ConfirmDialog";
+import UnsavedBar from "../ui/UnsavedBar";
+import CreateBar from "../create-brand/CreateBar";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import AdminFrame from "./AdminFrame";
 import { useFramePageCrumbs, useFramePagePlace } from "./pageCrumbs";
@@ -326,7 +328,7 @@ describe("admin frame > the top search and the command palette (#4354, #5796)", 
   /** The top bar's search box, the palette's door. */
   function topBox() {
     return within(screen.getByRole("banner")).getByRole("searchbox", {
-      name: "Search linked records",
+      name: "Find by ID, email, phone or order number",
     });
   }
 
@@ -421,6 +423,62 @@ describe("admin frame > the top search and the command palette (#4354, #5796)", 
     expect(push).toHaveBeenCalledWith("/ops-search?q=ORD-123%20456");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("given the phone bar's search icon > then it opens the palette, which fills the window below 640px; Escape closes it with focus back on the icon (#5707 focus rule, #5796)", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    const icon = within(screen.getByRole("banner")).getByRole("button", {
+      name: "Open search",
+    });
+    await user.click(icon);
+    expect(document.activeElement).toBe(paletteBox());
+    // No search row opens in the bar: the box stays hidden below 640px.
+    expect(topBox().closest("form")?.parentElement?.classList).toContain(
+      "max-sm:hidden",
+    );
+    // The palette placement: the whole window below 640px.
+    expect(palette().classList).toContain("h-full");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(icon);
+  });
+
+  it("given an ID typed in the palette opened from the phone search icon > then Enter opens Find linked records with it, as the phone search row did", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await user.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Open search",
+      }),
+    );
+    fireEvent.change(paletteBox(), { target: { value: " ORD-1 " } });
+    fireEvent.keyDown(paletteBox(), { key: "Enter" });
+    expect(push).toHaveBeenCalledWith("/ops-search?q=ORD-1");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it.each([
+    ["a phone window", () => ({ matches: true })],
+    ["no matchMedia", undefined],
+  ])(
+    "given Cmd+K on %s > then the palette opens, never the old phone search row (#5796)",
+    (_name, matchMedia) => {
+      vi.stubGlobal("matchMedia", matchMedia);
+      try {
+        renderFrame();
+        expect(fireEvent.keyDown(document, { key: "k", metaKey: true })).toBe(
+          false,
+        );
+        expect(document.activeElement).toBe(paletteBox());
+        expect(topBox().closest("form")?.parentElement?.classList).toContain(
+          "max-sm:hidden",
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it("given only spaces > then Find linked records is not offered, so Enter never runs an empty search: it opens the first page, as with nothing typed", () => {
     renderFrame();
@@ -1220,7 +1278,7 @@ describe("admin frame > the phone dock (#5707)", () => {
       const root = container.firstElementChild;
       const nav = screen.getByTestId("frame-dock");
       const box = screen.getByRole("searchbox", {
-        name: "Search linked records",
+        name: "Find by ID, email, phone or order number",
       });
 
       act(() => box.focus());
@@ -1246,7 +1304,7 @@ describe("admin frame > the phone dock (#5707)", () => {
     it("given a field focused with no keyboard (a desktop window under 768px) > then the dock stays", () => {
       renderFrame();
       const box = screen.getByRole("searchbox", {
-        name: "Search linked records",
+        name: "Find by ID, email, phone or order number",
       });
       act(() => box.focus());
       expect(screen.getByTestId("frame-dock").hidden).toBe(false);
@@ -1505,5 +1563,60 @@ describe("admin frame > keyboard and screen-reader paths (#5705 S6)", () => {
     await user.keyboard("{Escape}");
     expect(root.hasAttribute("inert")).toBe(false);
     expect(document.activeElement).toBe(brands);
+  });
+});
+
+describe("admin frame > the dock steps aside for a save bar (#5705 P1-6)", () => {
+  function Page({ changes }: { changes: number }) {
+    return (
+      <UnsavedBar
+        changes={changes}
+        saveWhat="stock"
+        onSave={() => {}}
+        onDiscard={() => {}}
+      />
+    );
+  }
+  const frameWith = (changes: number) => (
+    <AdminFrame>
+      <Page changes={changes} />
+    </AdminFrame>
+  );
+
+  it("given an UnsavedBar on the page > then the dock is hidden and the dock's space is 0, and both come back when the bar goes", () => {
+    const { rerender } = render(frameWith(0));
+    expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    expect(document.documentElement.className).toContain("calc(4rem");
+    rerender(frameWith(2));
+    expect(screen.getByTestId("frame-dock").hidden).toBe(true);
+    expect(document.documentElement.className).toContain(
+      "max-md:[--admin-dock-height:0px]",
+    );
+    expect(document.documentElement.className).not.toContain("calc(4rem");
+    rerender(frameWith(0));
+    expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    expect(document.documentElement.className).toContain("calc(4rem");
+  });
+
+  it("given Create brand's bar, which shows for the whole flow > then the dock stays and keeps its space (review r1 L4)", () => {
+    render(
+      <AdminFrame>
+        <CreateBar
+          title="Type the brand name to create"
+          line="Creates the brand."
+          action="Create brand"
+          disabled
+          busy={false}
+          onAction={() => {}}
+          onCancel={() => {}}
+        />
+      </AdminFrame>,
+    );
+    expect(screen.getByRole("region", { name: "Next step" })).toBeTruthy();
+    expect(screen.getByTestId("frame-dock").hidden).toBe(false);
+    expect(document.documentElement.className).toContain("calc(4rem");
+    expect(document.documentElement.className).not.toContain(
+      "max-md:[--admin-dock-height:0px]",
+    );
   });
 });

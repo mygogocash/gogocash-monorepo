@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import CountryPicker from "./CountryPicker";
+import Dialog from "./Dialog";
 
 const COUNTRIES = [
   { code: "TH", name: "Thailand" },
@@ -59,6 +60,29 @@ describe("CountryPicker", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("inside a Dialog, Escape in the open list closes only the list; the next Escape closes the dialog", () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog title="Filters" closeLabel="Close" onClose={onClose}>
+        <CountryPicker
+          countries={COUNTRIES}
+          value=""
+          onChange={() => {}}
+          allLabel="All countries"
+        />
+      </Dialog>,
+    );
+    const trigger = screen.getByRole("button", { name: /Country/ });
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("does not report the country already picked", () => {

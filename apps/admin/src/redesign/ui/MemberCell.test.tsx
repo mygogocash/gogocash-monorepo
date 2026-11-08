@@ -2,6 +2,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { personalValuesOnPage } from "@/lib/diagnostics/redact";
+
 import MemberCell from "./MemberCell";
 
 afterEach(() => {
@@ -15,6 +17,12 @@ describe("redesign MemberCell", () => {
     expect(name.className).toContain("font-bold");
     expect(name.className).toContain("text-ggc-body");
     expect(name.className).not.toContain("font-ggc-mono");
+  });
+
+  it("marks the username as personal data, so Copy for AI removes it (#5710 E3)", () => {
+    render(<MemberCell name="somchai.p" id="66f1c2a9e4b07d3a1c5e8f20" />);
+    expect(screen.getByText("somchai.p")).toHaveAttribute("data-personal");
+    expect(personalValuesOnPage()).toContain("somchai.p");
   });
 
   it("shows the user ID in mono under the username with a copy button that names the member", () => {
