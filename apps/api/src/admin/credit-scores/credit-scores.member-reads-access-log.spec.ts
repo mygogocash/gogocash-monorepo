@@ -256,3 +256,69 @@ describe('#5862 R-L7: the per-member credit score reads are rate limited and log
     },
   );
 });
+
+/*
+ * #5862 review round 1 (L-a): the list shows members' emails and its tier
+ * counts become an existence check with a search, so with no scope service
+ * they refuse with 403 too, as the per-member reads above do, instead of
+ * reading every country as head office.
+ */
+type ListRead = 'findAll' | 'summary';
+
+const LIST_PAGE = {
+  data: [],
+  meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+};
+const TIER_COUNTS = {
+  summary: { counts: { Gold: 0 }, totals: {}, items: {}, asOf: null },
+};
+
+function listService() {
+  return {
+    findAll: jest.fn().mockResolvedValue(LIST_PAGE),
+    summary: jest.fn().mockResolvedValue(TIER_COUNTS),
+    summaryMatchedIds: jest.fn().mockResolvedValue([]),
+  };
+}
+
+function callList(controller: CreditScoresController, method: ListRead) {
+  const query = { search: 'ann@example.com' } as never;
+  return method === 'findAll'
+    ? controller.findAll(query, ADMIN_REQ as never)
+    : controller.summary(query, ADMIN_REQ as never);
+}
+
+describe('#5862 review L-a: the credit score list and its counts refuse without a scope service', () => {
+  it.each(['findAll', 'summary'] as const)(
+    '%s refuses with 403 when there is no scope service, and reads and logs nothing',
+    async (method) => {
+      const service = listService();
+      const controller = await controllerWith(service, false);
+
+      const read = callList(controller, method);
+
+      await expect(read).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(read).rejects.toThrow(
+        'Credit scores are unavailable right now.',
+      );
+      expect(service.findAll).not.toHaveBeenCalled();
+      expect(service.summary).not.toHaveBeenCalled();
+      expect(service.summaryMatchedIds).not.toHaveBeenCalled();
+      expect(appendRead).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['findAll', 'summary'] as const)(
+    "%s reads with the admin's own countries when the scope service is there",
+    async (method) => {
+      const service = listService();
+      const controller = await controllerWith(service);
+
+      await callList(controller, method);
+
+      expect(resolveFromRequest).toHaveBeenCalledWith(ADMIN_REQ);
+      expect(service[method].mock.calls[0][1]).toBe(TH_ONLY);
+      expect(appendRead).toHaveBeenCalledTimes(1);
+    },
+  );
+});

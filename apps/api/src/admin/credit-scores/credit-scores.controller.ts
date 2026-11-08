@@ -32,6 +32,9 @@ import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { requireObjectIdHex } from 'src/common/mongo-query';
 
+/** #5862 review L-a: the list's and the tier counts' refusal with no scope service. */
+const LIST_UNAVAILABLE = 'Credit scores are unavailable right now.';
+
 @ApiTags('Admin Credit Scores')
 @Controller('admin/credit-scores')
 @UseGuards(AuthAdminGuard, RolesGuard)
@@ -53,12 +56,15 @@ export class CreditScoresController {
   /**
    * #5862 R-L7: one member's credit score is personal data, so its reads
    * never fall back to head office: with no scope service they refuse.
+   * Review round 1 (L-a): the list and its tier counts too, with their own
+   * `message`.
    */
-  private requireAccess(req?: Request) {
+  private requireAccess(
+    req?: Request,
+    message = "A member's credit score is unavailable right now.",
+  ) {
     if (!this.adminScope) {
-      throw new ForbiddenException(
-        "A member's credit score is unavailable right now.",
-      );
+      throw new ForbiddenException(message);
     }
     return this.adminScope.resolveFromRequest(req ?? {});
   }
@@ -104,7 +110,7 @@ export class CreditScoresController {
   async findAll(@Query() query: CreditScoreQueryDto, @Req() req?: Request) {
     const result = await this.creditScoresService.findAll(
       query,
-      await this.resolveAccess(req),
+      await this.requireAccess(req, LIST_UNAVAILABLE),
     );
     await recordAdminRead(this.adminActivity, req, {
       action: 'credit_score.list_viewed',
@@ -129,7 +135,7 @@ export class CreditScoresController {
   @RateLimit({ windowMs: 60_000, max: 60 })
   @Get('summary')
   async summary(@Query() query: CreditScoreQueryDto, @Req() req?: Request) {
-    const access = await this.resolveAccess(req);
+    const access = await this.requireAccess(req, LIST_UNAVAILABLE);
     // Either read failing fails the view, so no entry is written short.
     const [result, matchedIds] = await Promise.all([
       this.creditScoresService.summary(query, access),
