@@ -60,13 +60,19 @@ describe('convertToUSDWithSource (#3097)', () => {
     restoreEnv('BOT_FX_API_KEY', previousKey);
   });
 
-  /** BOT answers the recorded payload or fails; exchangerate-api.com answers `freeRates` or fails. */
+  /**
+   * BOT answers the recorded payload or fails; exchangerate-api.com answers
+   * `freeRates`, or the base's own table from `freeRatesByBase` (#5862
+   * refuses one rate passed off for every base), or fails.
+   */
   function routeFetch({
     bot,
     freeRates,
+    freeRatesByBase,
   }: {
     bot: 'ok' | 'down';
     freeRates?: Record<string, number>;
+    freeRatesByBase?: Record<string, Record<string, number>>;
   }) {
     fetchMock.mockImplementation(async (input: unknown) => {
       const url = String(input);
@@ -74,8 +80,9 @@ describe('convertToUSDWithSource (#3097)', () => {
         if (bot === 'down') throw new Error('BOT unreachable');
         return { ok: true, status: 200, json: async () => BOT_FIXTURE };
       }
-      if (url.startsWith('https://api.exchangerate-api.com/') && freeRates) {
-        return { ok: true, json: async () => ({ rates: freeRates }) };
+      const free = freeRatesByBase?.[url.split('/').pop() ?? ''] ?? freeRates;
+      if (url.startsWith('https://api.exchangerate-api.com/') && free) {
+        return { ok: true, json: async () => ({ rates: free }) };
       }
       throw new Error(`unexpected fetch ${url}`);
     });
@@ -103,7 +110,10 @@ describe('convertToUSDWithSource (#3097)', () => {
 
   it('given the switch on and a key > then TWD and VND, which BOT does not publish, are priced by exchangerate-api.com without asking BOT', async () => {
     switchOn();
-    routeFetch({ bot: 'ok', freeRates: { USD: 0.000039 } });
+    routeFetch({
+      bot: 'ok',
+      freeRatesByBase: { VND: { USD: 0.000039 }, TWD: { USD: 0.03 } },
+    });
 
     const vnd = await convertToUSDWithSource('VND', 50000);
     const twd = await convertToUSDWithSource('TWD', 100);
