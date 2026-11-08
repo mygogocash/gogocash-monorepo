@@ -203,6 +203,14 @@ describe('UserService', () => {
     });
   });
 
+  // #5724 review round 1, M1: every write that stores a code-proven address
+  // lifts any undeliverable mark in the same document operation.
+  const LIFTS_UNDELIVERABLE_MARK = {
+    email_undeliverable_at: '',
+    email_undeliverable_reason: '',
+    email_undeliverable_fingerprint: '',
+  };
+
   describe('claimVerifiedEmail', () => {
     const id = new Types.ObjectId();
     const email = 'member@gogocash.co';
@@ -221,7 +229,9 @@ describe('UserService', () => {
             email,
             email_verified: true,
             email_linked_at: expect.any(Date),
+            email_undeliverable_cleared_at: expect.any(Date),
           },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
         },
         { returnDocument: 'after', runValidators: true },
       );
@@ -245,7 +255,9 @@ describe('UserService', () => {
             email_verified: true,
             email_linked_at: at,
             id_password: 'password-uid',
+            email_undeliverable_cleared_at: at,
           },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
         },
         { returnDocument: 'after', runValidators: true },
       );
@@ -271,10 +283,37 @@ describe('UserService', () => {
             email_verified: true,
             id_password: 'password-uid',
             email_linked_at: expect.any(Date),
+            email_undeliverable_cleared_at: expect.any(Date),
           },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
         },
         { returnDocument: 'after', runValidators: true },
       );
+    });
+
+    // #5724 review round 1, M1: the code to the address (POST
+    // /auth/email/verify-otp) runs before the address is on the account, so
+    // that clear cannot find it. The write that stores the proven address
+    // lifts the mark itself, in the same document operation.
+    it('claimVerifiedEmail > given a code-proven address > then the same write lifts any undeliverable mark and stamps the clear time', async () => {
+      const at = new Date('2026-11-07T16:00:00.000Z');
+      findByIdAndUpdate.mockResolvedValue({ _id: id, email });
+
+      await service.claimVerifiedEmail(id, email, undefined, at);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledTimes(1);
+      const [, update] = findByIdAndUpdate.mock.calls[0];
+      expect(update.$set).toMatchObject({
+        email,
+        email_verified: true,
+        email_undeliverable_cleared_at: at,
+      });
+      expect(update.$unset).toEqual({
+        email_undeliverable_at: '',
+        email_undeliverable_reason: '',
+        email_undeliverable_fingerprint: '',
+      });
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('claimVerifiedEmail > given a blank email > then refuses before the unique index', async () => {
@@ -329,7 +368,13 @@ describe('UserService', () => {
       expect(findOneAndUpdate).toHaveBeenCalledWith(
         { _id: id, email: current, email_verified: true },
         {
-          $set: { email: next, email_verified: true, id_password: 'pw-new' },
+          $set: {
+            email: next,
+            email_verified: true,
+            id_password: 'pw-new',
+            email_undeliverable_cleared_at: expect.any(Date),
+          },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
         },
         { returnDocument: 'after', runValidators: true },
       );
@@ -341,7 +386,14 @@ describe('UserService', () => {
 
       expect(findOneAndUpdate).toHaveBeenCalledWith(
         { _id: id, email: current, email_verified: true },
-        { $set: { email: next, email_verified: true } },
+        {
+          $set: {
+            email: next,
+            email_verified: true,
+            email_undeliverable_cleared_at: expect.any(Date),
+          },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
+        },
         { returnDocument: 'after', runValidators: true },
       );
     });
@@ -362,7 +414,13 @@ describe('UserService', () => {
       expect(findOneAndUpdate).toHaveBeenCalledWith(
         { _id: id, email: current, email_verified: true },
         {
-          $set: { email: next, email_verified: true, id_password: 'pw-new' },
+          $set: {
+            email: next,
+            email_verified: true,
+            id_password: 'pw-new',
+            email_undeliverable_cleared_at: expect.any(Date),
+          },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
           $addToSet: {
             firebase_uids_pending_delete: { $each: ['pw-old'] },
             retired_password_uids: { $each: ['pw-main'] },
@@ -381,7 +439,13 @@ describe('UserService', () => {
       expect(findOneAndUpdate).toHaveBeenCalledWith(
         { _id: id, email: current, email_verified: true },
         {
-          $set: { email: next, email_verified: true, id_password: 'pw-new' },
+          $set: {
+            email: next,
+            email_verified: true,
+            id_password: 'pw-new',
+            email_undeliverable_cleared_at: expect.any(Date),
+          },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
           $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
         },
         { returnDocument: 'after', runValidators: true },
@@ -396,9 +460,60 @@ describe('UserService', () => {
 
       expect(findOneAndUpdate).toHaveBeenCalledWith(
         { _id: id, email: current, email_verified: true },
-        { $set: { email: next, email_verified: true } },
+        {
+          $set: {
+            email: next,
+            email_verified: true,
+            email_undeliverable_cleared_at: expect.any(Date),
+          },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
+        },
         { returnDocument: 'after', runValidators: true },
       );
+    });
+
+    // #5724 review round 1, M1: changing back to an address that bounced
+    // before. The code to it runs while the account still holds the other
+    // address, so the clear in verify-otp finds nothing; this compare-and-set
+    // lifts the mark in the same write that stores the proven address.
+    it('replaceVerifiedEmail > given a code-proven new address > then the same compare-and-set lifts any undeliverable mark, stamped with the change time', async () => {
+      const endedAt = new Date('2026-11-07T16:00:00.000Z');
+
+      await service.replaceVerifiedEmail(
+        id,
+        current,
+        next,
+        undefined,
+        undefined,
+        endedAt,
+      );
+
+      expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter, update] = findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual({ _id: id, email: current, email_verified: true });
+      expect(update.$set).toMatchObject({
+        email: next,
+        email_undeliverable_cleared_at: endedAt,
+      });
+      expect(update.$unset).toEqual({
+        email_undeliverable_at: '',
+        email_undeliverable_reason: '',
+        email_undeliverable_fingerprint: '',
+      });
+      expect(findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('replaceVerifiedEmail > given no session end time > then the clear is stamped with the time of the write', async () => {
+      const before = Date.now();
+
+      await service.replaceVerifiedEmail(id, current, next);
+
+      const [, update] = findOneAndUpdate.mock.calls[0];
+      const clearedAt = update.$set.email_undeliverable_cleared_at as Date;
+      expect(clearedAt).toBeInstanceOf(Date);
+      expect(clearedAt.getTime()).toBeGreaterThanOrEqual(before);
+      expect(clearedAt.getTime()).toBeLessThanOrEqual(Date.now());
+      expect(update.$unset).toHaveProperty('email_undeliverable_fingerprint');
     });
 
     it('replaceVerifiedEmail > given the address moved on meanwhile > then returns null', async () => {

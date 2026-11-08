@@ -5,6 +5,8 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { Types } from 'mongoose';
 import { Resend } from 'resend';
 
 import type { ResendLike } from '../resend.provider';
@@ -33,15 +35,43 @@ const NOW_SECONDS = Math.floor(Date.UTC(2026, 10, 7, 2, 0, 0) / 1000);
 
 type UpdateResult = { matchedCount: number };
 
-function fakeLedger(matched = false) {
+/** The member the fixture's email was sent to (#5724 slice 3.2). */
+const MEMBER_ID = new Types.ObjectId();
+const SENT_AT = new Date('2026-11-07T01:01:30.000Z');
+
+function fakeLedger(
+  matched = false,
+  row: Record<string, unknown> | null = matched
+    ? { user_id: MEMBER_ID, sent_at: SENT_AT }
+    : null,
+) {
   return {
     updateOne: jest.fn(
       (_filter: unknown, _update: unknown): Promise<UpdateResult> =>
         Promise.resolve({ matchedCount: matched ? 1 : 0 }),
     ),
+    findOne: jest.fn((_filter: unknown) => ({
+      select: () => ({ lean: () => Promise.resolve(row) }),
+    })),
     collection: {
       createIndex: jest.fn().mockResolvedValue('provider_message_id_1'),
     },
+  };
+}
+
+/** The members collection: the account the email went to, and the mark. */
+function fakeUsers(user: Record<string, unknown> | null) {
+  return {
+    findById: jest.fn((_id: unknown) => ({
+      select: () => ({ lean: () => Promise.resolve(user) }),
+    })),
+    updateOne: jest.fn(
+      (
+        _filter: unknown,
+        _update: unknown,
+      ): Promise<{ modifiedCount: number }> =>
+        Promise.resolve({ modifiedCount: 1 }),
+    ),
   };
 }
 
@@ -61,11 +91,23 @@ function build(
     opsMatches?: boolean;
     existing?: Record<string, unknown> | null;
     resend?: ResendLike;
+    /** The member ledger row the event matched (#5724 slice 3.2). */
+    row?: Record<string, unknown> | null;
+    /** The account that row names; by default it still has the address. */
+    user?: Record<string, unknown> | null;
   } = {},
 ) {
-  const notification = fakeLedger(options.notificationMatches);
+  const notification =
+    options.row === undefined
+      ? fakeLedger(options.notificationMatches)
+      : fakeLedger(options.notificationMatches, options.row);
   const ops = fakeLedger(options.opsMatches);
   const inbox = fakeInbox(options.existing ?? null);
+  const users = fakeUsers(
+    options.user === undefined
+      ? { _id: MEMBER_ID, email: FIXTURE_ADDRESS }
+      : options.user,
+  );
   const resend =
     options.resend ??
     (new Resend('re_test_local_key') as unknown as ResendLike);
@@ -74,8 +116,9 @@ function build(
     ops as never,
     inbox as never,
     resend,
+    users as never,
   );
-  return { service, notification, ops, inbox };
+  return { service, notification, ops, inbox, users };
 }
 
 function handleSigned(
@@ -690,5 +733,205 @@ describe('ResendWebhookService (#5724 slice 3.1)', () => {
     expect(all).not.toContain(FIXTURE_ADDRESS);
     expect(all).not.toContain('We paid out');
     expect(all).not.toContain('noreply@gogocash.co');
+  });
+
+  /**
+   * #5724 slice 3.2: a hard bounce or a complaint on a member's email marks
+   * that member's address undeliverable, when the event is about the address
+   * the member has now. The recipient is read only to fingerprint it; the
+   * address is still never stored, recorded or logged.
+   */
+  describe('marking the address undeliverable (#5724 slice 3.2)', () => {
+    const FIXTURE_FINGERPRINT = createHash('sha256')
+      .update(FIXTURE_ADDRESS)
+      .digest('hex');
+    const permanentBounce = (id = 'msg_hard_bounce') =>
+      signedEvent('email.bounced', {
+        id,
+        data: { bounce: { type: 'Permanent', subType: 'General' } },
+      });
+
+    it('the signed fixture (a Permanent bounce) marks the member, with the bounce time, the reason and the address fingerprint', async () => {
+      const fixture = signedBounceFixture();
+      (Date.now as jest.Mock).mockReturnValue(
+        fixtureSignedAtMs(fixture) + 1_000,
+      );
+      const h = build({ notificationMatches: true });
+
+      await expect(handleSigned(h.service, fixture)).resolves.toEqual({
+        received: true,
+        outcome: 'notification',
+      });
+
+      expect(h.notification.findOne).toHaveBeenCalledWith({
+        provider_message_id: FIXTURE_EMAIL_ID,
+        channel: 'email',
+      });
+      expect(h.users.findById).toHaveBeenCalledWith(MEMBER_ID);
+      expect(h.users.updateOne).toHaveBeenCalledTimes(1);
+      expect(h.users.updateOne).toHaveBeenCalledWith(
+        {
+          _id: MEMBER_ID,
+          email: FIXTURE_ADDRESS,
+          email_undeliverable_fingerprint: { $ne: FIXTURE_FINGERPRINT },
+          $or: [
+            { email_undeliverable_cleared_at: null },
+            { email_undeliverable_cleared_at: { $lt: SENT_AT } },
+          ],
+        },
+        {
+          $set: {
+            email_undeliverable_at: new Date('2026-11-07T01:02:00.000Z'),
+            email_undeliverable_reason: 'hard_bounce',
+            email_undeliverable_fingerprint: FIXTURE_FINGERPRINT,
+          },
+        },
+      );
+      // Still nothing address-shaped in what is recorded or logged.
+      expect(JSON.stringify(h.inbox.create.mock.calls)).not.toContain(
+        FIXTURE_ADDRESS,
+      );
+      expect(JSON.stringify(h.inbox.create.mock.calls)).not.toContain(
+        FIXTURE_FINGERPRINT,
+      );
+      expect(logged.join('\n')).not.toContain(FIXTURE_ADDRESS);
+      expect(logged.join('\n')).toContain('reason=hard_bounce');
+    });
+
+    it('a complaint marks the member with the reason complaint', async () => {
+      const h = build({ notificationMatches: true });
+
+      await handleSigned(h.service, signedEvent('email.complained'));
+
+      const [, update] = h.users.updateOne.mock.calls[0] as [
+        unknown,
+        { $set: Record<string, unknown> },
+      ];
+      expect(update.$set.email_undeliverable_reason).toBe('complaint');
+    });
+
+    it.each([
+      [
+        'a Transient bounce',
+        'email.bounced',
+        { bounce: { type: 'Transient' } },
+      ],
+      ['a bounce with no type', 'email.bounced', {}],
+      ['a delivery', 'email.delivered', {}],
+      ['a delay', 'email.delivery_delayed', {}],
+      ['a failed send', 'email.failed', { failed: { reason: 'x' } }],
+      ['a suppressed send', 'email.suppressed', { suppressed: { type: 'x' } }],
+    ])('%s > marks nothing and reads no member', async (_label, type, data) => {
+      const h = build({ notificationMatches: true });
+
+      await expect(
+        handleSigned(h.service, signedEvent(type, { data })),
+      ).resolves.toMatchObject({ outcome: 'notification' });
+
+      expect(h.notification.findOne).not.toHaveBeenCalled();
+      expect(h.users.findById).not.toHaveBeenCalled();
+      expect(h.users.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('a hard bounce on an ops alert (not a member email) marks nobody', async () => {
+      const h = build({ opsMatches: true });
+
+      await expect(
+        handleSigned(h.service, permanentBounce()),
+      ).resolves.toMatchObject({ outcome: 'ops_alert' });
+      expect(h.users.findById).not.toHaveBeenCalled();
+      expect(h.users.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('a hard bounce for an unknown message id marks nobody', async () => {
+      const h = build();
+
+      await expect(
+        handleSigned(h.service, permanentBounce()),
+      ).resolves.toMatchObject({ outcome: 'unmatched' });
+      expect(h.users.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('the member has another address now (changed since the send) > nothing is marked', async () => {
+      const h = build({
+        notificationMatches: true,
+        user: { _id: MEMBER_ID, email: 'new.address@example.com' },
+      });
+
+      await expect(
+        handleSigned(h.service, permanentBounce()),
+      ).resolves.toMatchObject({ outcome: 'notification' });
+      expect(h.users.updateOne).not.toHaveBeenCalled();
+      expect(logged.join('\n')).not.toContain('new.address@example.com');
+    });
+
+    it.each([
+      ['no recipient', { to: [] }],
+      ['two recipients', { to: [FIXTURE_ADDRESS, 'other@example.com'] }],
+      ['a recipient that is not text', { to: [42] }],
+    ])('%s > nothing is marked', async (_label, data) => {
+      const h = build({ notificationMatches: true });
+
+      await handleSigned(
+        h.service,
+        signedEvent('email.bounced', {
+          data: { bounce: { type: 'Permanent' }, ...data },
+        }),
+      );
+
+      expect(h.users.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('a recipient written as "Name <address>" or in other case is the same address', async () => {
+      const h = build({ notificationMatches: true });
+
+      await handleSigned(
+        h.service,
+        signedEvent('email.bounced', {
+          data: {
+            bounce: { type: 'Permanent' },
+            to: ['Bounced Member <Bounced.Member@Example.com>'],
+          },
+        }),
+      );
+
+      expect(h.users.updateOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('a matched row with no member id marks nobody', async () => {
+      const h = build({ notificationMatches: true, row: { sent_at: SENT_AT } });
+
+      await handleSigned(h.service, permanentBounce());
+
+      expect(h.users.findById).not.toHaveBeenCalled();
+      expect(h.users.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('the mark cannot be written > throws, so nothing is recorded and Resend sends the event again', async () => {
+      const h = build({ notificationMatches: true });
+      h.users.updateOne.mockRejectedValueOnce(
+        Object.assign(new Error(`cannot write ${FIXTURE_ADDRESS}`), {
+          code: 91,
+        }),
+      );
+
+      await expect(
+        handleSigned(h.service, permanentBounce()),
+      ).rejects.toThrow();
+      expect(h.inbox.create).not.toHaveBeenCalled();
+      expect(logged.join('\n')).not.toContain(FIXTURE_ADDRESS);
+    });
+
+    it('a replayed hard bounce (same svix-id) marks nothing again', async () => {
+      const h = build({
+        notificationMatches: true,
+        existing: { outcome: 'notification' },
+      });
+
+      await expect(
+        handleSigned(h.service, permanentBounce()),
+      ).resolves.toMatchObject({ duplicate: true });
+      expect(h.users.updateOne).not.toHaveBeenCalled();
+    });
   });
 });

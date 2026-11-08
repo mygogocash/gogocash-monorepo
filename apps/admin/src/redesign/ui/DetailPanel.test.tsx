@@ -3,12 +3,20 @@
  * The DetailPanel card: the 440px side panel as a non-modal dialog. Its
  * header, the Filed line, Escape, and where focus goes on open and close.
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { MotionReadyProbe, stubMedia, waitForMotion } from "../testing/motion";
 import DetailPanel, { DetailPanelSection } from "./DetailPanel";
+import MotionRoot from "./MotionRoot";
 import StatusPill from "./StatusPill";
 
 afterEach(() => {
@@ -385,4 +393,434 @@ describe("DetailPanel", () => {
     expect(screen.getByRole("button", { name: "Add note" })).toBeTruthy();
     expect(screen.getByText("Note body")).toBeTruthy();
   });
+});
+
+/**
+ * #5709 M2: inside the frame's MotionRoot, once motion has loaded, the panel
+ * slides and fades in from its right edge and slides out again on close.
+ * Focus moves in on open and back to the opener on close at once, never after
+ * the motion, and the leaving panel takes no focus, keys or presses.
+ */
+describe("DetailPanel motion (#5709 M2)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function renderInMotion() {
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <List />
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    return screen.getByRole("button", { name: "Review Shopee" });
+  }
+
+  /** A press on a focused button, before any frame of motion has run. */
+  function press(button: HTMLElement) {
+    button.focus();
+    fireEvent.click(button);
+  }
+
+  it("given a panel opening > then it slides and fades in from its right edge with focus in it from the first frame, and its CSS slide is off so the two never fight", async () => {
+    const opener = await renderInMotion();
+    press(opener);
+    const panel = screen.getByRole("dialog");
+    expect(panel).toHaveFocus();
+    expect(panel.style.transform).toBe("translateX(100%)");
+    expect(panel.style.opacity).toBe("0");
+    const classes = panel.className.split(/\s+/);
+    for (const css of [
+      "starting:translate-x-full",
+      "transition-transform",
+      "duration-ggc-small",
+      "ease-ggc-enter",
+    ]) {
+      expect(classes).not.toContain(css);
+    }
+    await waitFor(
+      () => {
+        expect(panel.style.transform).toBe("none");
+        expect(panel.style.opacity).toBe("1");
+      },
+      { timeout: 5000 },
+    );
+    expect(panel).toHaveFocus();
+  });
+
+  it("given a page that mounts the panel already open (a row's own panel), its KitPresence mounting with it > then it still slides and fades in from its right edge (review round 3 of PR #5748, L3)", async () => {
+    function MountsOpen() {
+      const [row, setRow] = useState<string | null>(null);
+      return (
+        <>
+          <button type="button" onClick={() => setRow("a")}>
+            Review Shopee
+          </button>
+          {row ? (
+            <DetailPanel
+              open
+              title="Shopee TH · 1,290.00 THB"
+              closeLabel="Close claim"
+              onClose={() => setRow(null)}
+            >
+              <p>Steps</p>
+            </DetailPanel>
+          ) : null}
+        </>
+      );
+    }
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <MountsOpen />
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    press(screen.getByRole("button", { name: "Review Shopee" }));
+    const panel = screen.getByRole("dialog");
+    expect(panel).toHaveFocus();
+    expect(panel.style.transform).toBe("translateX(100%)");
+    expect(panel.style.opacity).toBe("0");
+    await waitFor(
+      () => {
+        expect(panel.style.transform).toBe("none");
+        expect(panel.style.opacity).toBe("1");
+      },
+      { timeout: 5000 },
+    );
+  });
+
+  it("given the panel closed > then focus is back on the opener at once, and the leaving panel is inert, hidden from assistive tech, deaf to Escape, and gone once it has slid out", async () => {
+    const onClose = vi.fn();
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <List onClose={onClose} />
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    const opener = screen.getByRole("button", { name: "Review Shopee" });
+    press(opener);
+    const panel = screen.getByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Close claim" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(opener).toHaveFocus();
+    expect(panel.isConnected).toBe(true);
+    expect(panel.hasAttribute("inert")).toBe(true);
+    expect(panel.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(panel.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+    expect(opener).toHaveFocus();
+  });
+
+  it("given the panel opened again while it slides out > then it comes back, takes focus, and Escape closes it to the latest opener", async () => {
+    const opener = await renderInMotion();
+    press(opener);
+    fireEvent.click(screen.getByRole("button", { name: "Close claim" }));
+    const second = screen.getByRole("button", { name: "Review Lazada" });
+    press(second);
+    const panel = screen.getByRole("dialog", {
+      name: "Lazada TH · 860.00 THB",
+    });
+    expect(panel.hasAttribute("inert")).toBe(false);
+    expect(panel).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(second).toHaveFocus();
+  });
+
+  /** The panel's answer line, which takes focus as it appears, as Held's does. */
+  function AnswerLine() {
+    const ref = useRef<HTMLParagraphElement>(null);
+    useEffect(() => {
+      ref.current?.focus();
+    }, []);
+    return (
+      <p ref={ref} role="alert" tabIndex={-1}>
+        This record changed.
+      </p>
+    );
+  }
+
+  /** The panel's decision, which shows its own answer line once it is sent. */
+  function Decision({ onDecided }: { onDecided: () => void }) {
+    const [answered, setAnswered] = useState(false);
+    return (
+      <>
+        {answered ? <AnswerLine /> : null}
+        <button
+          type="button"
+          onClick={() => {
+            setAnswered(true);
+            onDecided();
+          }}
+        >
+          Keep on hold
+        </button>
+      </>
+    );
+  }
+
+  /**
+   * A list whose decision drops the open row, its Review button with it,
+   * while the decision in the closing panel shows its answer line.
+   */
+  function DroppingList() {
+    const [open, setOpen] = useState(false);
+    const [listed, setListed] = useState(true);
+    return (
+      <div className="relative">
+        {listed ? (
+          <button type="button" onClick={() => setOpen(true)}>
+            Review Shopee
+          </button>
+        ) : null}
+        <DetailPanel
+          open={open}
+          title="Shopee TH"
+          onClose={() => setOpen(false)}
+        >
+          <Decision
+            onDecided={() => {
+              setListed(false);
+              setOpen(false);
+            }}
+          />
+        </DetailPanel>
+      </div>
+    );
+  }
+
+  it.each([
+    ["in a loaded motion root", true],
+    ["with no motion root", false],
+  ])(
+    "given the panel closed %s while its opener has left the page (a re-read dropped the row) > then focus leaves the panel for the page body at once, where the page can take it, and a line in the leaving panel cannot take it back (Held conversions, #5218)",
+    async (_, inRoot) => {
+      render(
+        inRoot ? (
+          <MotionRoot>
+            <MotionReadyProbe />
+            <DroppingList />
+          </MotionRoot>
+        ) : (
+          <DroppingList />
+        ),
+      );
+      if (inRoot) await waitForMotion();
+      press(screen.getByRole("button", { name: "Review Shopee" }));
+      const panel = screen.getByRole("dialog");
+      press(screen.getByRole("button", { name: "Keep on hold" }));
+      if (inRoot) expect(panel.isConnected).toBe(true);
+      expect(document.activeElement).toBe(document.body);
+    },
+  );
+
+  it("given no motion root (a page outside the frame) > then the panel is drawn in place with its CSS slide, never held at a first frame", () => {
+    render(
+      <DetailPanel open title="Shopee TH" onClose={() => {}}>
+        <p>Body</p>
+      </DetailPanel>,
+    );
+    const panel = screen.getByRole("dialog");
+    expect(panel.getAttribute("style")).toBeNull();
+    expect(panel.className.split(/\s+/)).toContain("starting:translate-x-full");
+  });
+
+  it("given a motion root still loading > then a panel opened now is drawn in place, never held at a first frame", () => {
+    render(
+      <MotionRoot>
+        <DetailPanel open title="Shopee TH" onClose={() => {}}>
+          <p>Body</p>
+        </DetailPanel>
+      </MotionRoot>,
+    );
+    expect(screen.getByRole("dialog").getAttribute("style")).toBeNull();
+  });
+
+  /** A typed reason in the panel body, keyed by record as Held's decision is. */
+  function ReasonField() {
+    const [text, setText] = useState("");
+    return (
+      <label>
+        Reason
+        <input value={text} onChange={(event) => setText(event.target.value)} />
+      </label>
+    );
+  }
+
+  it("given a panel opened while motion is still loading > then the features landing keeps the same panel, with what was typed and where focus is (review round 2, L2)", async () => {
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <DetailPanel open title="Shopee TH" onClose={() => {}}>
+          <ReasonField />
+        </DetailPanel>
+      </MotionRoot>,
+    );
+    expect(screen.getByTestId("motion-ready").textContent).toBe("loading");
+    const panel = screen.getByRole("dialog", { name: "Shopee TH" });
+    const box = screen.getByRole("textbox", { name: "Reason" });
+    fireEvent.change(box, { target: { value: "typed before motion" } });
+    box.focus();
+    await waitForMotion();
+    expect(screen.getByRole("dialog", { name: "Shopee TH" })).toBe(panel);
+    expect(screen.getByRole("textbox", { name: "Reason" })).toBe(box);
+    expect(box).toHaveValue("typed before motion");
+    expect(box).toHaveFocus();
+  });
+
+  function ReasonList() {
+    const [openId, setOpenId] = useState<string | null>(null);
+    return (
+      <div className="relative">
+        <button type="button" onClick={() => setOpenId("a")}>
+          Review Shopee
+        </button>
+        <button type="button" onClick={() => setOpenId("b")}>
+          Review Lazada
+        </button>
+        <DetailPanel
+          open={openId !== null}
+          recordId={openId ?? undefined}
+          title={openId === "b" ? "Lazada TH" : "Shopee TH"}
+          closeLabel="Close claim"
+          onClose={() => setOpenId(null)}
+        >
+          <ReasonField key={openId ?? "none"} />
+        </DetailPanel>
+      </div>
+    );
+  }
+
+  it("given the same record opened again while its panel slides out > then a new panel opens and starts fresh: what was typed before the close is gone, as without motion (review round 1, L3)", async () => {
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        <ReasonList />
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    const opener = screen.getByRole("button", { name: "Review Shopee" });
+    press(opener);
+    const leaving = screen.getByRole("dialog", { name: "Shopee TH" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), {
+      target: { value: "typed for A" },
+    });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(opener).toHaveFocus();
+    press(opener);
+
+    const panel = screen.getByRole("dialog", { name: "Shopee TH" });
+    expect(panel).not.toBe(leaving);
+    // Each panel is named by its own title, never by the leaving one's.
+    expect(panel.getAttribute("aria-labelledby")).not.toBe(
+      leaving.getAttribute("aria-labelledby"),
+    );
+    expect(leaving.isConnected).toBe(true);
+    expect(leaving.hasAttribute("inert")).toBe(true);
+    expect(panel.hasAttribute("inert")).toBe(false);
+    expect(panel).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
+  });
+
+  it("given a panel opened again while the last one slid out > then once the last one has gone, picking another record still moves focus into the open panel", async () => {
+    const opener = await renderInMotion();
+    press(opener);
+    const leaving = screen.getByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Close claim" }));
+    press(opener);
+    await waitFor(() => expect(leaving.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+    press(screen.getByRole("button", { name: "Review Lazada" }));
+    expect(
+      screen.getByRole("dialog", { name: "Lazada TH · 860.00 THB" }),
+    ).toHaveFocus();
+  });
+
+  it("given reduced motion > then a fade only: the panel never slides", async () => {
+    stubMedia({ reduced: true });
+    const opener = await renderInMotion();
+    press(opener);
+    const panel = screen.getByRole("dialog");
+    expect(panel.style.opacity).toBe("0");
+    expect(panel.style.transform).toBe("");
+    await waitFor(() => expect(panel.style.opacity).toBe("1"), {
+      timeout: 5000,
+    });
+    expect(panel.style.transform).toBe("");
+  });
+
+  /**
+   * A row whose More menu opens the panel; the menu item is gone by the
+   * close, so the page names the row's More button in `returnFocus` (#5710).
+   */
+  function MenuRowPage() {
+    const moreRef = useRef<HTMLButtonElement>(null);
+    const [menu, setMenu] = useState(false);
+    const [open, setOpen] = useState(false);
+    return (
+      <div className="relative">
+        <button ref={moreRef} type="button" onClick={() => setMenu(true)}>
+          More for mali
+        </button>
+        {menu ? (
+          <div role="menu">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenu(false);
+                setOpen(true);
+              }}
+            >
+              Countries
+            </button>
+          </div>
+        ) : null}
+        <DetailPanel
+          open={open}
+          title="Countries for mali"
+          closeLabel="Close countries"
+          onClose={() => setOpen(false)}
+          returnFocus={() => moreRef.current}
+        >
+          <p>Thailand, Vietnam</p>
+        </DetailPanel>
+      </div>
+    );
+  }
+
+  it.each(["Close countries", "Escape"])(
+    "given a panel opened from a menu item that is gone by %s, and returnFocus naming the row's More button > then focus lands on the More button at once, never in the leaving panel (#5710)",
+    async (how) => {
+      render(
+        <MotionRoot>
+          <MotionReadyProbe />
+          <MenuRowPage />
+        </MotionRoot>,
+      );
+      await waitForMotion();
+      press(screen.getByRole("button", { name: "More for mali" }));
+      press(screen.getByRole("menuitem", { name: "Countries" }));
+      const panel = screen.getByRole("dialog", { name: "Countries for mali" });
+      expect(panel).toHaveFocus();
+      if (how === "Escape") {
+        fireEvent.keyDown(document, { key: "Escape" });
+      } else {
+        fireEvent.click(screen.getByRole("button", { name: how }));
+      }
+      expect(panel.isConnected).toBe(true);
+      expect(panel.hasAttribute("inert")).toBe(true);
+      expect(panel.contains(document.activeElement)).toBe(false);
+      expect(
+        screen.getByRole("button", { name: "More for mali" }),
+      ).toHaveFocus();
+    },
+  );
 });

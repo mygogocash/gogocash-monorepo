@@ -50,6 +50,14 @@ describe('replaceVerifiedEmail ends every session when asked (#4430 item 2)', ()
           email_verified: true,
           id_password: 'pw-new',
           sessions_revoked_at: endedAt,
+          // #5724 review round 1, M1: the proven address lifts any
+          // undeliverable mark, stamped with the same time.
+          email_undeliverable_cleared_at: endedAt,
+        },
+        $unset: {
+          email_undeliverable_at: '',
+          email_undeliverable_reason: '',
+          email_undeliverable_fingerprint: '',
         },
         $inc: { session_version: 1 },
       },
