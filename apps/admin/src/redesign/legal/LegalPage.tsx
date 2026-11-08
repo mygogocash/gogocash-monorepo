@@ -148,7 +148,10 @@ export default function LegalPage() {
     },
     {
       key: "open",
-      header: "",
+      // Named for screen readers only: a header cell with no name reads as
+      // an unnamed column (#5705 review round 1, L3).
+      header: "Open",
+      hideHeader: true,
       width: "88px",
       cell: (row) => (
         <Button

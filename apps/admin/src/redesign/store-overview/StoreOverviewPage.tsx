@@ -240,7 +240,10 @@ export default function StoreOverviewPage() {
     },
     {
       key: "open",
-      header: "",
+      // Named for screen readers only: a header cell with no name reads as
+      // an unnamed column (#5705 review round 1, L3).
+      header: "Open stock",
+      hideHeader: true,
       width: "120px",
       cell: () => (
         <ButtonLink variant="secondary" size="sm" href="/catalog/inventory">
