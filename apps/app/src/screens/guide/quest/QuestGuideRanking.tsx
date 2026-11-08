@@ -121,6 +121,8 @@ function QuestBoardState({ onRetry, status }: { onRetry: () => void; status: Que
   const failed = status === "error";
   return (
     <View
+      // design-ok: guideTokens has no card corner, inset or gap (only GUIDE_ROUND 999 and the page edge), so this box copies its
+      // neighbours on the band: the top list's 20 corner, My card's 16 inset, and 12 between its words and Try again.
       style={{ alignItems: "center", backgroundColor: g.card, borderRadius: 20, gap: 12, padding: 16 }}
       testID={failed ? "guide-quest-board-error" : "guide-quest-board-empty"}
     >

@@ -16,6 +16,7 @@ import { GText } from "@mobile/design/guide/GuideText";
 import { webLineOfficialFab, webQuestMyRank } from "@mobile/design/webDesignParity";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useBottomNavPressCount } from "@mobile/navigation/bottomNavPress";
 import { useMyQuestRank, useQuestLeaderboard, useQuestWindow } from "@mobile/quest/questRankResource";
 import { mergeQuestTaskCatalogProgress, useQuestTaskCatalog, useQuestTaskRows } from "@mobile/quest/questTaskResource";
 import { fireQuestTaskClicked, useLeaderboardViewedOnce, useQuestStartedOnce, useQuestTaskImpressions } from "@mobile/quest/questTaskTelemetry";
@@ -34,6 +35,9 @@ import type { QuestShareMode } from "./questShareModel";
 import { questCountKey, questDaysLeft, questDaysLeftLine, questGuidePrizes, questGuideSampleTasks, questGuideTaskFromRow, questRound, questRoundProgress, type QuestGuideTask } from "./questGuideModel";
 
 export type QuestGuideTab = "leaderboard" | "tasks" | "how-to-win";
+
+/** Where the page opens, and where a bottom-bar Quest tap brings it back (founder, 8 Nov 2026). */
+const QUEST_OPENING_TAB: QuestGuideTab = "leaderboard";
 
 /** Days left, the round's name, history and share on the band. */
 function QuestHeader({ daysLeft, onShare }: { daysLeft: number; onShare(): void }) {
@@ -90,13 +94,29 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
   const tc = useCopy();
   const { locale } = useLocale();
   const sample = getMobileEnv().accountDataSource === "fixtures";
-  const [tab, setTab] = useState<QuestGuideTab>("how-to-win");
+  const [tab, setTab] = useState<QuestGuideTab>(QUEST_OPENING_TAB);
   // The tab the page opens on is simply there; only a later switch fades its content in.
   const [switched, setSwitched] = useState(false);
   const pickTab = (next: QuestGuideTab) => {
     if (next !== tab) setSwitched(true);
     setTab(next);
   };
+  /*
+   * Founder, 8 Nov 2026: a tap on Quest in the bottom bar always lands on Leaderboard, even when this
+   * scene stayed mounted on Tasks. Coming back from a page Quest opened (History, a shop) focuses the
+   * scene just the same and keeps the tab, so the reset follows the bar's own press, never focus. It
+   * is set while drawing, so the old tab never shows for a frame, and it lands like the opening tab:
+   * no fade.
+   */
+  const barPresses = useBottomNavPressCount("quest");
+  const [seenBarPresses, setSeenBarPresses] = useState(barPresses);
+  if (barPresses !== seenBarPresses) {
+    setSeenBarPresses(barPresses);
+    if (tab !== QUEST_OPENING_TAB) {
+      setTab(QUEST_OPENING_TAB);
+      setSwitched(false);
+    }
+  }
   const [allRanks, setAllRanks] = useState(false);
   /*
    * Share (header) and the invite card's Share link. With share options C and E
