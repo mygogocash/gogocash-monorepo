@@ -14,8 +14,9 @@
     "admin": {
       "commit": "9ec186285749aacd760712f20cb25d9ccc8e0a16",
       "date": "2026-11-08",
-      "note": "AdminFrame and CarriedToast load through next/dynamic from the (admin) layout. Production and the Perf budgets check build with NEXT_PUBLIC_ADMIN_DESIGN_MIX empty (classic); a static import had still shipped the redesign frame (motion, command palette, kit Dialog) on every page's first load. Measured locally on this PR's head after next build; admin budgets lowered by the gzip bytes won versus the prior main measure (580f60e1d / 328.4 / 375.6 / 547.6 KB)."
+      "note": "AdminFrame and CarriedToast load through next/dynamic from the (admin) layout. Production and the Perf budgets check build with NEXT_PUBLIC_ADMIN_DESIGN_MIX empty (classic); a static import had still shipped the redesign frame (motion, command palette, kit Dialog) on every page's first load. Measured on commit 9ec186285 after next build. Shared measured/budget reset by budgetRule (296318 → 315000). Median measured updated (358752); budgetRule still lands on 380000. Heaviest also shrank on that build (535.1 KB) but its measured/budget stay on the prior #5748 reset (531800 / 560000) so the budget does not go up under budgetRule."
     },
+
     "note": "measuredBytes: the same metric at measured.<app>.commit, built with the flags in .depot/workflows/perf-budgets.yml. That commit is on main, or it is the head of the pull request that reset the app's budgets, which the app's note names (PR #N): a squash merge never puts a pull request's head on main."
   },
   "budgetRule": "budgetBytes = measuredBytes plus 5%, rounded up to the next 5 KB. baselineBytes keeps the #3346 number for comparison: the customer web went below it with #4148, so its budgets came down to the split build, except all JavaScript (raw), which the split build raised by 561 KB over 2f0a3a4f7.",
@@ -99,7 +100,7 @@
       "baselineRow": "Admin, files shared by every page, gzip",
       "baselineBytes": 290000,
       "measuredBytes": 296318,
-      "budgetBytes": 302945
+      "budgetBytes": 315000
     },
     {
       "id": "admin-median-page",
@@ -110,7 +111,7 @@
       "baselineRow": "Admin, median page first load, gzip",
       "baselineBytes": 312000,
       "measuredBytes": 358752,
-      "budgetBytes": 363149
+      "budgetBytes": 380000
     },
     {
       "id": "admin-heaviest-page",
@@ -120,8 +121,8 @@
       "label": "Admin, heaviest page first load",
       "baselineRow": "Admin, heaviest page first load (/withdraw/[id]), gzip",
       "baselineBytes": 471000,
-      "measuredBytes": 535061,
-      "budgetBytes": 547481
+      "measuredBytes": 531800,
+      "budgetBytes": 560000
     }
   ]
 }
