@@ -57,8 +57,8 @@ const ALERT_TITLES: Readonly<Record<string, string>> = {
 };
 
 const ROLE_WORDS: Readonly<Record<string, string>> = {
-  superadmin: "Super admin",
-  super_admin: "Super admin",
+  superadmin: "Super Admin",
+  super_admin: "Super Admin",
   admin: "Admin",
   approver: "Approver",
   accountant: "Accountant",

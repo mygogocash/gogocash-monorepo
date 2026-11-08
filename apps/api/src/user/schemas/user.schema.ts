@@ -6,6 +6,11 @@ import {
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
+import {
+  EMAIL_UNDELIVERABLE_REASONS,
+  type EmailUndeliverableReason,
+} from '../../email/email-undeliverable';
+
 export type UserDocument = HydratedDocument<User>;
 
 export class ConsentData {
@@ -345,6 +350,42 @@ export class User {
    */
   @Prop({ type: Date, required: false })
   email_linked_at?: Date;
+
+  /**
+   * #5724 slice 3.2: the address was marked undeliverable, the first time
+   * Resend reported a hard bounce or a complaint for an email to it. Member
+   * notices skip it (`skipped_undeliverable`) while the member still has the
+   * address `email_undeliverable_fingerprint` names. Written only by the
+   * Resend webhook; see `src/email/email-undeliverable.ts`. Lifted by a
+   * correct code: POST /auth/email/verify-otp (through `email_1`), and the
+   * email change, the email link and the admin's withdraw-page contact save,
+   * the writes that store a proven address. Never written on an address
+   * stored with capitals or spaces (review round 2, F2). No index: it is read
+   * on the member's own document.
+   */
+  @Prop({ type: Date, required: false })
+  email_undeliverable_at?: Date;
+
+  /** `hard_bounce` or `complaint`. */
+  @Prop({ type: String, required: false, enum: EMAIL_UNDELIVERABLE_REASONS })
+  email_undeliverable_reason?: EmailUndeliverableReason;
+
+  /**
+   * The sha256 of the marked address, trimmed and lower-cased, so the mark is
+   * per address: once the member has another address it no longer applies.
+   * Never exported; removed with the address on erasure.
+   */
+  @Prop({ type: String, required: false })
+  email_undeliverable_fingerprint?: string;
+
+  /**
+   * When a correct code last lifted the mark: verify-otp on the address the
+   * account holds, or the email change, link or admin contact save that
+   * stored a proven address (stamped on every such write, mark or not). An event about an email sent
+   * before this does not mark the address again.
+   */
+  @Prop({ type: Date, required: false })
+  email_undeliverable_cleared_at?: Date;
 
   // `id_card` (Thai 13-digit national ID) and `passport` were removed here.
   //

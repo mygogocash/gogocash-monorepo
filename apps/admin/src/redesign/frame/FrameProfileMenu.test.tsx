@@ -13,6 +13,10 @@ const h = vi.hoisted(() => ({
   signOut: vi.fn(),
   revokeBff: vi.fn(),
   revokeDirect: vi.fn(),
+  pathname: "/withdraw",
+}));
+vi.mock("next/navigation", () => ({
+  usePathname: () => h.pathname,
 }));
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
@@ -35,6 +39,7 @@ import FrameProfileMenu from "./FrameProfileMenu";
 const opener = () => screen.getByRole("button", { name: "Open account menu" });
 
 beforeEach(() => {
+  h.pathname = "/withdraw";
   h.signOut.mockResolvedValue(undefined);
   h.revokeBff.mockResolvedValue(undefined);
 });
@@ -71,6 +76,54 @@ describe("FrameProfileMenu, page 80 · 1D (owner, 28 Oct 2026; #4354)", () => {
     expect(
       screen.queryByRole("button", { name: /theme|dark|light/i }),
     ).toBeNull();
+  });
+
+  it.each([
+    ["/account-settings", "Account settings"],
+    ["/profile", "Profile"],
+    ["/support", "Admin guide"],
+  ])(
+    "given %s > then only %s is the current page in the menu (#5705 P2-13)",
+    (path, current) => {
+      h.pathname = path;
+      render(<FrameProfileMenu />);
+      fireEvent.click(opener());
+      const marked = screen
+        .getAllByRole("link")
+        .filter((a) => a.getAttribute("aria-current") === "page")
+        .map((a) => a.textContent);
+      expect(marked).toEqual([current]);
+    },
+  );
+
+  // #5705 review round 1, L5: a sighted admin sees it too, drawn as the
+  // section menu draws its current item.
+  it("given /profile > then Profile is drawn as the current item and the others are not", () => {
+    h.pathname = "/profile";
+    render(<FrameProfileMenu />);
+    fireEvent.click(opener());
+    const look = (name: string) =>
+      (screen.getByRole("link", { name }).getAttribute("class") ?? "").split(
+        /\s+/,
+      );
+    expect(look("Profile")).toEqual(
+      expect.arrayContaining([
+        "bg-ggc-accent-soft",
+        "text-ggc-accent-strong",
+        "font-bold",
+      ]),
+    );
+    expect(look("Account settings")).not.toContain("bg-ggc-accent-soft");
+    expect(look("Account settings")).not.toContain("font-bold");
+  });
+
+  it("given a page that is none of its entries > then none is current", () => {
+    h.pathname = "/withdraw";
+    render(<FrameProfileMenu />);
+    fireEvent.click(opener());
+    expect(
+      screen.getAllByRole("link").filter((a) => a.getAttribute("aria-current")),
+    ).toEqual([]);
   });
 
   it("given Escape > then the menu closes and focus returns to the account button", () => {

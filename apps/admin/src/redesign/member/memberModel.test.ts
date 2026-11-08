@@ -1023,14 +1023,36 @@ describe("member links", () => {
 
   it("drops the benefits link when that tab is hidden", () => {
     expect(memberLinks("user-1", null, false).benefits).toBeNull();
-    expect(memberLinks("user-1", null, false).origin).toEqual({
-      href: "/withdraw",
-      label: "Withdraw requests",
-    });
     expect(memberLinks("user-1", "mycashback", false).origin.label).toBe(
       "MyCashback users",
     );
   });
+
+  it("given the Withdraw requests list opened the member > then the back link returns there", () => {
+    expect(memberLinks("user-1", "withdraw", false).origin).toEqual({
+      href: "/withdraw",
+      label: "Withdraw requests",
+    });
+  });
+
+  // #5705 review round 1, M1: Credit score, Conversions, Customer inbox,
+  // Transactions, Subscriptions, Referral payouts, Membership and the search
+  // open the member with no list to return to. The back link then names where
+  // the member lives, as the breadcrumb does, never Withdraw requests.
+  it.each([
+    [null, null, "/users", "GoGoCash users"],
+    [null, false, "/users", "GoGoCash users"],
+    [null, true, "/users/mycashback", "MyCashback users"],
+    ["somewhere-else", false, "/users", "GoGoCash users"],
+    ["constructor", false, "/users", "GoGoCash users"],
+  ] as const)(
+    "given from=%j and MyCashback-only %j > then the back link goes to %s",
+    (from, myCashbackOnly, href, label) => {
+      expect(memberLinks("user-1", from, false, myCashbackOnly).origin).toEqual(
+        { href, label },
+      );
+    },
+  );
 });
 
 describe("deleted member (#4066)", () => {

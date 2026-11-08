@@ -10,7 +10,7 @@ import AuthLoading from "@/redesign/auth/AuthLoading";
 import ForgotPasswordPage from "@/redesign/auth/ForgotPasswordPage";
 
 export const metadata: Metadata = {
-  title: "Forgot Password | GoGoCash Admin",
+  title: "Forgot password | GoGoCash Admin",
   description:
     "Request a password reset link for the GoGoCash admin dashboard.",
 };

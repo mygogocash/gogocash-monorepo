@@ -36,12 +36,15 @@ const CLEAN = `
 `;
 
 function page(html: string): HTMLElement {
+  // Every redesigned page titles its tab from its H1 (useDocumentTitle).
+  document.title = "Rewards | GoGoCash Admin";
   document.body.innerHTML = html;
   return document.body;
 }
 
 afterEach(() => {
   document.body.innerHTML = "";
+  document.title = "";
 });
 
 describe("agentContractFindings", () => {
@@ -140,6 +143,15 @@ describe("axeViolations", () => {
   it("given a page that keeps the contract > then axe finds nothing", async () => {
     page(CLEAN);
     expect(await axeViolations(document)).toEqual([]);
+  });
+
+  // #5705 review round 1, L4: pages title themselves now, so axe judges it.
+  it("given a page with no tab title > then axe reports document-title", async () => {
+    page(CLEAN);
+    document.title = "";
+    expect(
+      (await axeViolations(document)).map((violation) => violation.rule),
+    ).toEqual(["document-title"]);
   });
 
   it("given a planted unnamed button > then axe reports button-name on it", async () => {

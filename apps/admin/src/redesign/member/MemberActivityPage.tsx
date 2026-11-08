@@ -11,13 +11,13 @@ import {
   activityQuery,
   type ActivityFilter,
 } from "./memberActivity";
+import StateBlock from "../ui/StateBlock";
 import { DrillHeader, LoadError } from "./MemberDrill";
 import MemberFilters from "./MemberFilters";
 import type { MemberLinks } from "./memberLinks";
 import { activityTimeline, type MemberChip } from "./memberModel";
 import MemberTimeline from "./MemberTimeline";
 import { useDebouncedState } from "./useDebounced";
-import StateBlock from "../ui/StateBlock";
 
 const TYPE_OPTIONS = ACTIVITY_TYPES.map((group) => group.label);
 
@@ -67,7 +67,14 @@ export default function MemberActivityPage({
   const total = activityQ.data?.meta.total ?? 0;
   let body;
   if (activityQ.isPending) {
-    body = <Note>Loading…</Note>;
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={5}
+        label="Loading activity"
+      />
+    );
   } else if (activityQ.isError) {
     body = (
       <LoadError

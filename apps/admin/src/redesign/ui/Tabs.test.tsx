@@ -100,6 +100,19 @@ describe("kit Tabs", () => {
     ).toBeTruthy();
   });
 
+  it("a count the server has not given yet > draws the dash as given, never 0, and no unit after it (#5710)", () => {
+    render(
+      <Tabs
+        label="Country"
+        countUnit={{ one: "brand", many: "brands" }}
+        items={[{ key: "th", label: "Thailand", href: "/b?c=TH", count: "—" }]}
+      />,
+    );
+    const link = screen.getByRole("link", { name: /^Thailand\s?—$/ });
+    expect(link.textContent).not.toContain("0");
+    expect(link.textContent).not.toContain("brand");
+  });
+
   it("draws every tab in one look: current is ink and bold on an ink underline", () => {
     render(
       <Tabs

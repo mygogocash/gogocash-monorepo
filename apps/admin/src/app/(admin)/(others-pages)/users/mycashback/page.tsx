@@ -11,8 +11,8 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "MyCashBack Users | GoGoCash Admin",
-  description: "Browse MyCashBack program users in the admin panel.",
+  title: "MyCashback users | GoGoCash Admin",
+  description: "Browse MyCashback program users in the admin panel.",
 };
 
 export default async function MyCashbackUsersPage(props: DefaultAppPageProps) {
@@ -21,7 +21,7 @@ export default async function MyCashbackUsersPage(props: DefaultAppPageProps) {
   if (isAdminDesignMixOn("mycashback-users")) return <MyCashbackUsersRoute />;
   return (
     <div className="min-w-0">
-      <PageBreadcrumb pageTitle="MyCashBack Users" />
+      <PageBreadcrumb pageTitle="MyCashback users" />
       <div className="mt-6 space-y-6">
         <UsersManagementTabs />
         <Suspense

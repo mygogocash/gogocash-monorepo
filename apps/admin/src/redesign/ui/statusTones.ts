@@ -143,7 +143,7 @@ export type StatusName = keyof typeof STATUS_TONES;
  * becomes "Approver"; never leave the raw rank on screen.
  */
 export const ADMIN_ROLE_WORDS = {
-  superadmin: "Super admin",
+  superadmin: "Super Admin",
   admin: "Admin",
   approver: "Approver",
   support: "Support",

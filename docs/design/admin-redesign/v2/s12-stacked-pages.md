@@ -25,7 +25,7 @@ How a page adopts it:
 2. Test at 390 px. Set the width with `redesign/testing/narrowViewport.ts`
    (`stubPhoneWidth` restores only `matchMedia`; `stubViewportWidth` can also
    resize a mounted page). Read each part from its own slot with
-   `redesign/testing/stackedCard.ts`: `stackedCard(list, title)` (status,
+   `redesign/testing/stackedCards.ts`: `stackedCard(list, title)` (status,
    actions and facts by column key, and the heading nests under the list's
    title) or `cardParts(card)` (the heading and its level, the status beside
    it, the facts in order, More details, the "Actions for" group). Never find

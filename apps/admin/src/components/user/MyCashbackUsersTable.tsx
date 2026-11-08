@@ -113,7 +113,7 @@ export default function MyCashbackUsersTable() {
   }
 
   const listError = isError
-    ? getApiErrorMessage(error, "Failed to load MyCashBack users")
+    ? getApiErrorMessage(error, "Failed to load MyCashback users")
     : null;
 
   const handlePageChange = (newPage: number) => {
@@ -169,7 +169,7 @@ export default function MyCashbackUsersTable() {
       <div className="flex flex-col gap-3 px-4 py-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
         <div className="shrink-0">
           <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
-            MyCashBack Users
+            MyCashback users
           </h3>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             Total: {pagination.total.toLocaleString()} users
@@ -294,7 +294,7 @@ export default function MyCashbackUsersTable() {
                       <tr>
                         <td colSpan={6} className="px-4 py-6">
                           <NoData>
-                            No MyCashBack users match your search.
+                            No MyCashback users match your search.
                           </NoData>
                         </td>
                       </tr>

@@ -19,7 +19,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 
 const api = vi.hoisted(() => ({
   getMissingOrders: vi.fn(),
@@ -355,6 +355,25 @@ describe("MemberWalletPage as board 4A draws it (owner, 25 Oct 2026)", () => {
     expect(within(again).getByText("48577")).toBeTruthy();
     expect(within(again).getByText("48512")).toBeTruthy();
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("freeze > each row stacks its 170px label over the value below 400px, as KeyValueList does (#5789 review r1, L1)", async () => {
+    renderPage();
+    expect(await screen.findByText("Not frozen")).toBeTruthy();
+    for (const label of ["Status", "Last change"]) {
+      const row = screen
+        .getAllByText(label)
+        .map((el) => el.parentElement as HTMLElement)
+        .find((el) => el.className.includes("170px"));
+      expect(row, `the ${label} row`).toBeTruthy();
+      expect(row?.style.gridTemplateColumns).toBe("");
+      expect(row?.className.split(/\s+/)).toEqual(
+        expect.arrayContaining([
+          "grid-cols-1",
+          "min-[400px]:grid-cols-[170px_minmax(0,1fr)_28px]",
+        ]),
+      );
+    }
   });
 
   it("freeze > the state, the last change, and Freeze wallet once a reason is given", async () => {

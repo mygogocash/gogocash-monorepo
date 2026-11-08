@@ -1660,6 +1660,34 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       );
     });
 
+    // #5724 slice 3.2: the member's address bounced or complained, so the
+    // notice was not sent. Like no verified email: no channel, not a failure,
+    // and the digest says why.
+    it('given the member address is marked undeliverable > then the notice counts as no channel, the request is not ended, and the digest names it', async () => {
+      stampRows = [awaitingRow()];
+      notifications.dispatch.mockResolvedValueOnce({
+        status: 'skipped_undeliverable',
+      });
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({
+        noticed: 0,
+        notice_failed: 0,
+        notice_no_channel: 1,
+        expired: 0,
+      });
+      expect(withdrawModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.payout_details_notice_undelivered',
+          vars: expect.objectContaining({
+            outcomes: 'email address bounced or complained: 1',
+          }),
+        }),
+      );
+    });
+
     it('given a notice that failed in the stamp pass > then the same tick does not send it again', async () => {
       const row = awaitingRow();
       stampRows = [row];

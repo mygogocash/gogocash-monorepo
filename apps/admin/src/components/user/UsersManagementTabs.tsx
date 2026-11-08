@@ -6,10 +6,10 @@ import { filterHiddenAdminItems } from "@/config/featureFlags";
 /** Mirrors `AppSidebarContent` → Users Management submenu (order and paths).
  *  Admin-panel accounts/roles live under Admin Management (AdminManagementTabs). */
 const USERS_MANAGEMENT_NAV = [
-  { label: "GoGoCash Users", href: "/users" },
-  { label: "MyCashBack Users", href: "/users/mycashback" },
-  // #2889: decide who owns a funded MyCashBack account nobody is linked to.
-  { label: "MyCashBack Contested", href: "/users/mycashback/contested" },
+  { label: "GoGoCash users", href: "/users" },
+  { label: "MyCashback users", href: "/users/mycashback" },
+  // #2889: decide who owns a funded MyCashback account nobody is linked to.
+  { label: "MyCashback contested", href: "/users/mycashback/contested" },
   { label: "Membership", href: "/membership" },
   { label: "Subscription", href: "/subscription" },
   { label: "Credit score", href: "/credit-score" },

@@ -208,7 +208,7 @@ describe("1A · Fee structure (page 8, #4200)", () => {
       name: "Change history",
     });
     expect(within(history).getByText("ploy.k")).toBeTruthy();
-    expect(within(history).getByText("Super admin")).toBeTruthy();
+    expect(within(history).getByText("Super Admin")).toBeTruthy();
     expect(
       within(history).getByText("Minimum withdrawal · Thailand"),
     ).toBeTruthy();
@@ -769,7 +769,7 @@ describe("Fee structure below 768px (#5707 S12)", () => {
       facts: ["When", "Who", "What changed"],
       folded: [],
     });
-    expect(within(history[0]).getByText("Super admin")).toBeTruthy();
+    expect(within(history[0]).getByText("Super Admin")).toBeTruthy();
     expect(
       within(history[0]).getByText("Minimum withdrawal · Thailand"),
     ).toBeTruthy();

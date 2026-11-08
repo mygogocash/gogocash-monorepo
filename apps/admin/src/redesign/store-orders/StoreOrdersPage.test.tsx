@@ -70,12 +70,12 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 import {
   chooseShow,
   pagerNav,
   pagerRange,
 } from "@/redesign/testing/pagerControls";
-import { stackedCard } from "@/redesign/testing/stackedCard";
 
 function renderPage() {
   const client = makeTestQueryClient();

@@ -9,8 +9,11 @@ export type TabItem = {
   /** A tab that switches the view on this page (a button). */
   onSelect?: () => void;
   current?: boolean;
-  /** A count chip after the label, e.g. brands in a country. */
-  count?: number;
+  /**
+   * A count chip after the label, e.g. brands in a country. A string is drawn
+   * as given: "—" for a count the server has not given yet, never 0 (#5710).
+   */
+  count?: number | string;
   /** Keep the Next router from scrolling to the top when a link tab opens. */
   scroll?: boolean;
 };
@@ -42,12 +45,20 @@ function tabClass(current: boolean): string {
   return `${TAB_SLOT} ${tabLook(current)}`;
 }
 
-function Count({ count, unit }: { count: number; unit?: TabCountUnit }) {
+function Count({
+  count,
+  unit,
+}: {
+  count: number | string;
+  unit?: TabCountUnit;
+}) {
+  // A dash is not a number of anything, so it has no unit.
+  const known = typeof count === "number";
   return (
     <span className="rounded-ggc-pill bg-ggc-subtle text-ggc-caption text-ggc-ink-muted ml-2 px-1.5 py-px font-medium tabular-nums">
-      <span className="sr-only">{unit ? ", " : " "}</span>
-      {count.toLocaleString("en-US")}
-      {unit ? (
+      <span className="sr-only">{unit && known ? ", " : " "}</span>
+      {known ? count.toLocaleString("en-US") : count}
+      {unit && known ? (
         <span className="sr-only">{` ${count === 1 ? unit.one : unit.many}`}</span>
       ) : null}
     </span>

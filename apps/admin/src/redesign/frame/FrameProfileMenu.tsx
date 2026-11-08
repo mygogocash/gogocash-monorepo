@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -9,15 +10,16 @@ import { performAdminSignOut } from "@/lib/adminSignOut";
 import { apiClient } from "@/lib/api";
 
 import Dialog from "../ui/Dialog";
+import { ACCOUNT_PAGES, frameLabel } from "./frameNav";
 import FrameThemeSwitch from "./FrameThemeSwitch";
 import { isPhoneWindow } from "./phoneWindow";
 import { isPlainClick } from "./plainClick";
 
 /** The profile menu as page 80 · 1D draws it (owner, 28 Oct 2026). */
 const ENTRIES = [
-  { label: "Admin guide", href: "/support" },
-  { label: "Profile", href: "/profile" },
-  { label: "Account settings", href: "/account-settings" },
+  { label: frameLabel("/support"), href: "/support" },
+  { label: ACCOUNT_PAGES["/profile"], href: "/profile" },
+  { label: ACCOUNT_PAGES["/account-settings"], href: "/account-settings" },
 ] as const;
 
 /**
@@ -38,7 +40,11 @@ function initials(name: string | null | undefined): string {
 }
 
 const ROW =
-  "rounded-ggc-md text-ggc-body focus-visible:outline-ggc-accent text-ggc-ink hover:bg-ggc-line flex items-center gap-2.5 px-2 focus-visible:outline-2 focus-visible:outline-offset-2";
+  "rounded-ggc-md text-ggc-body focus-visible:outline-ggc-accent flex items-center gap-2.5 px-2 focus-visible:outline-2 focus-visible:outline-offset-2";
+/** A row that is not the current page. */
+const ROW_INK = "text-ggc-ink hover:bg-ggc-line";
+/** The current page, drawn as the section menu draws its current item. */
+const ROW_CURRENT = "bg-ggc-accent-soft text-ggc-accent-strong font-bold";
 
 /**
  * The frame's account button and its menu (#4354). Escape closes the menu and
@@ -77,6 +83,7 @@ export default function FrameProfileMenu({
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  const pathname = usePathname();
 
   useEffect(() => {
     // The sheet is a Dialog: it keeps its own Escape, focus and scrim.
@@ -138,21 +145,28 @@ export default function FrameProfileMenu({
         </span>
       </div>
       <ul className="border-ggc-line flex flex-col gap-0.5 border-t pt-1">
-        {ENTRIES.map((entry) => (
-          <li key={entry.href}>
-            <Link
-              href={entry.href}
-              // A new tab or window leaves this page, and the menu, as
-              // they are (#5707 review round 2 L2).
-              onClick={(event) => {
-                if (isPlainClick(event)) setOpen(false);
-              }}
-              className={`${ROW} ${rowSize}`}
-            >
-              {entry.label}
-            </Link>
-          </li>
-        ))}
+        {ENTRIES.map((entry) => {
+          const current = pathname === entry.href;
+          return (
+            <li key={entry.href}>
+              <Link
+                href={entry.href}
+                aria-current={current ? "page" : undefined}
+                // A new tab or window leaves this page, and the menu, as
+                // they are (#5707 review round 2 L2).
+                onClick={(event) => {
+                  if (isPlainClick(event)) setOpen(false);
+                }}
+                // The current page is drawn as the section menu draws its
+                // current item, not for screen readers alone (#5705
+                // review round 1, L5).
+                className={`${ROW} ${rowSize} ${current ? ROW_CURRENT : ROW_INK}`}
+              >
+                {entry.label}
+              </Link>
+            </li>
+          );
+        })}
       </ul>
       {phoneThemeSwitch ? (
         <div className="border-ggc-line border-t pt-1 md:hidden">
@@ -168,7 +182,7 @@ export default function FrameProfileMenu({
         type="button"
         disabled={signingOut}
         onClick={() => void handleSignOut()}
-        className={`${ROW} ${rowSize} text-left disabled:opacity-60`}
+        className={`${ROW} ${ROW_INK} ${rowSize} text-left disabled:opacity-60`}
       >
         {signingOut ? "Signing out…" : "Sign out"}
       </button>

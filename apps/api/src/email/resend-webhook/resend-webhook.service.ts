@@ -7,11 +7,16 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import type { Model, Types } from 'mongoose';
 
 import { NotificationDelivery } from '../../notification/schemas/notification-delivery.schema';
 import { OpsAlertDelivery } from '../../ops-alert/schemas/ops-alert-delivery.schema';
+import { User } from '../../user/schemas/user.schema';
 import { PROVIDER_MESSAGE_ID_INDEX } from '../email-provider-outcome.schema';
+import {
+  markEmailUndeliverable,
+  undeliverableReasonOf,
+} from '../email-undeliverable';
 import { RESEND_CLIENT, type ResendLike } from '../resend.provider';
 import {
   RESEND_OUTCOME_FIELDS,
@@ -80,13 +85,20 @@ function errorCode(error: unknown): string {
  *    else nowhere; then the event is recorded once. A message id on neither
  *    ledger is "unmatched": ignored, and counted as its recorded row.
  *
+ * 8. #5724 slice 3.2: a hard bounce or a complaint on a member email marks
+ *    that member's address undeliverable, before the event is recorded, when
+ *    the event is about the address the member has now
+ *    (`markEmailUndeliverable`). A failed mark write throws, so the event is
+ *    not recorded and Resend sends it again.
+ *
  * The ledger write is a `$min` of the outcome's time, so applying it twice
  * changes nothing; a crash between the write and the record is safe, because
- * Resend sends the event again and the write repeats harmlessly.
+ * Resend sends the event again and the write repeats harmlessly. The mark is
+ * a compare-and-set that keeps the first mark, so it repeats harmlessly too.
  *
- * Nothing logs an address: the recipient, sender, subject and provider
- * messages are never read (see `resend-webhook-event.ts`), and failures log a
- * code only.
+ * Nothing logs an address: the sender, subject and provider messages are
+ * never read, the recipient is read only as a fingerprint (see
+ * `resend-webhook-event.ts`), and failures log a code only.
  */
 @Injectable()
 export class ResendWebhookService {
@@ -102,6 +114,7 @@ export class ResendWebhookService {
     @InjectModel(ResendWebhookEvent.name)
     private readonly inbox: Model<ResendWebhookEvent>,
     @Inject(RESEND_CLIENT) private readonly resend: ResendLike,
+    @InjectModel(User.name) private readonly users: Model<User>,
   ) {}
 
   async handle(input: {
@@ -202,10 +215,46 @@ export class ResendWebhookService {
     const filter = { provider_message_id: event.emailId, channel: 'email' };
     const update = ledgerUpdate(event);
     const member = await this.notificationDeliveries.updateOne(filter, update);
-    if (member.matchedCount > 0) return 'notification';
+    if (member.matchedCount > 0) {
+      await this.markIfUndeliverable(event, filter);
+      return 'notification';
+    }
     const ops = await this.opsAlertDeliveries.updateOne(filter, update);
     if (ops.matchedCount > 0) return 'ops_alert';
     return 'unmatched';
+  }
+
+  /**
+   * #5724 slice 3.2: a hard bounce or a complaint on a member email marks the
+   * member's address undeliverable. Ops alerts mark nobody: they go to staff.
+   * Only the row's member id and send time are read, and only on those two
+   * events. Logs the reason and the outcome, never an address or a member.
+   */
+  private async markIfUndeliverable(
+    event: ResendDeliveryEvent,
+    filter: { provider_message_id: string; channel: string },
+  ): Promise<void> {
+    const reason = undeliverableReasonOf(event);
+    if (!reason) return;
+    const row = (await this.notificationDeliveries
+      .findOne(filter)
+      .select({ user_id: 1, sent_at: 1, createdAt: 1 })
+      .lean()) as {
+      user_id?: Types.ObjectId;
+      sent_at?: Date;
+      createdAt?: Date;
+    } | null;
+    if (!row?.user_id) return;
+    const outcome = await markEmailUndeliverable(this.users, {
+      userId: row.user_id,
+      reason,
+      at: event.occurredAt,
+      sentAt: row.sent_at ?? row.createdAt ?? null,
+      recipientFingerprint: event.recipientFingerprint,
+    });
+    this.logger.log(
+      `resend_webhook_undeliverable reason=${reason} outcome=${outcome} tag_event=${event.tagEvent ?? 'none'}`,
+    );
   }
 
   /**

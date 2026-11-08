@@ -122,6 +122,14 @@ describe("MemberActivityPage as board 6A draws it (owner, 25 Oct 2026)", () => {
     );
   });
 
+  it("loading > skeleton rows with a status label, not a bare 'Loading…' (#5710 UX 17)", () => {
+    h.getMemberActivity.mockReturnValue(new Promise(() => {}));
+    const { container } = renderPage();
+    expect(screen.getByText("Loading activity")).toBeTruthy();
+    expect(container.querySelectorAll('[data-block="row"]').length).toBe(5);
+    expect(screen.queryByText("Loading…")).toBeNull();
+  });
+
   it("empty after a filter > says nothing matches these filters", async () => {
     renderPage();
     await screen.findByRole("list");

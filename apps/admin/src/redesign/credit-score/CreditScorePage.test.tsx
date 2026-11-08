@@ -72,8 +72,8 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 import { chooseShow, pagerNav } from "@/redesign/testing/pagerControls";
-import { stackedCard } from "@/redesign/testing/stackedCard";
 
 import CreditScorePage from "./CreditScorePage";
 import { memberTitle } from "./MemberScorePanel";

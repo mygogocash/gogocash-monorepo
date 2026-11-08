@@ -56,13 +56,12 @@ import { makeQueryClient } from "@/lib/query/queryClient";
 
 import { EMPTY_VALUE } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import {
   chooseShow,
   pagerNav,
   pagerRange,
 } from "@/redesign/testing/pagerControls";
-
 import ContestedPage from "./ContestedPage";
 import {
   A01,

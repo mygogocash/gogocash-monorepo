@@ -55,7 +55,7 @@ Viewer
 ## States
 
 - Thumbnail: default. A click opens the viewer for that photo.
-- Viewer open: one photo at a time, in the kit Dialog over its dimmed page.
+- Viewer open: one photo at a time, in the kit Dialog over its dimmed page. In the frame it opens and leaves with the Dialog's motion (#5709 M2); focus is back on the thumbnail at once, and the leaving viewer is inert and hidden from assistive tech while it fades.
 - No proof: the row reads "No proof attached" in `ink-muted`, with no thumbnails.
 
 ## Do / Don't
