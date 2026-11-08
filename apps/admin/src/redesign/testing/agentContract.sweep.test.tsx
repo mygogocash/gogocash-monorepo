@@ -139,6 +139,12 @@ const KNOWN_GAPS: readonly KnownGap[] = [
     node: '<th role="columnheader" scope="col" class="min-w-0 font-medium text-left"></th>',
     why: "a DataTable column whose header is empty (the row action column)",
   },
+  {
+    rule: "empty-table-header",
+    address: "/conversion/untagged",
+    node: '<th role="columnheader" scope="col" class="min-w-0 font-medium text-left"></th>',
+    why: "a DataTable column whose header is empty (the greyed Open brand column), drawn since the mock answers the weekly report (#5705)",
+  },
 ];
 
 const gapsSeen = new Set<KnownGap>();
@@ -326,19 +332,28 @@ describe("the sweep catches a breach on a real page", () => {
   // A declared gap excuses only the mock's 404 for it (#5728 review round 2,
   // L1): the same read answered 500 is a failure the gap does not explain.
   it("a declared mock gap that answers 500 fails the page", async () => {
-    const untagged = BUILT_PAGES.find(
-      (page) => page.address === "/conversion/untagged",
+    const page = BUILT_PAGES.find(
+      (built) => built.address === "/conversion/untagged",
     );
-    if (!untagged) throw new Error("/conversion/untagged is not swept");
-    expect(untagged.mockGaps).toContain("GET /admin/untagged-orders/weekly");
+    if (!page) throw new Error("/conversion/untagged is not swept");
+    // The mock answers the weekly report since #5705, so this copy of the
+    // page declares it as a gap and the mock's 404 and 500 are planted.
+    const untagged: BuiltPage = {
+      ...page,
+      mockGaps: ["GET /admin/untagged-orders/weekly"],
+    };
+    const plant = (status: number, message: string) => {
+      sweepMockOverride.answer = (input) =>
+        input.path.join("/") === "admin/untagged-orders/weekly"
+          ? { status, body: { message } }
+          : undefined;
+    };
 
+    plant(404, "Planted: not served");
     await renderBuiltPage(untagged);
     expect(unservedReads(untagged)).toEqual([]);
 
-    sweepMockOverride.answer = (input) =>
-      input.path.join("/") === "admin/untagged-orders/weekly"
-        ? { status: 500, body: { message: "Planted: broken" } }
-        : undefined;
+    plant(500, "Planted: broken");
     await renderBuiltPage(untagged);
     expect(unservedReads(untagged)).toEqual([
       "mock 500: GET /admin/untagged-orders/weekly (Planted: broken)",
