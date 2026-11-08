@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useSidebar } from "@/context/SidebarContext";
 import AppHeader from "@/layout/AppHeader";
 import AppSidebar from "@/layout/AppSidebar";
@@ -10,11 +11,28 @@ import PageTransition from "@/components/PageTransition";
 import AdminDockNav from "@/layout/AdminDockNav";
 import AdminWebMcpRoot from "@/components/webmcp/AdminWebMcpRoot";
 import { isAdminDesignMixOn } from "@/config/adminDesignMix";
-import AdminFrame from "@/redesign/frame/AdminFrame";
-import CarriedToast from "@/redesign/create-brand/CarriedToast";
 import { ADMIN_DOCK_CONTENT_PAD_CLASS } from "@/lib/adminResponsive";
 import RememberLastPage from "@/components/RememberLastPage";
 import React, { Suspense, use } from "react";
+
+/**
+ * Redesign chrome stays out of the classic first-load graph. Production and
+ * the Perf budgets admin check build with `NEXT_PUBLIC_ADMIN_DESIGN_MIX`
+ * empty (fail-closed); a static import of AdminFrame still shipped motion,
+ * the command palette and the kit Dialog on every page. Preview / `all` still
+ * loads these chunks as soon as the piece is on.
+ */
+const AdminFrame = dynamic(() => import("@/redesign/frame/AdminFrame"));
+// With the frame on, fetch its chunk while AuthGuard waits on the session,
+// not after it, so a hard load goes from "Loading…" straight to the frame
+// (#5841 review round 1, L-2). A failed fetch is left to the render's own
+// import above to report; this call only must not reject unhandled.
+if (isAdminDesignMixOn("frame")) {
+  void import("@/redesign/frame/AdminFrame").catch(() => undefined);
+}
+const CarriedToast = dynamic(
+  () => import("@/redesign/create-brand/CarriedToast"),
+);
 
 type RouteParams = Record<string, string | string[] | undefined>;
 

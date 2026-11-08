@@ -1,4 +1,12 @@
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import {
+  Children,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import PendingOfferReviewPage, {
@@ -10,9 +18,15 @@ import BrandFirstCreateForm from "@/components/brand/BrandFirstCreateForm";
 import OffersManagementTabs from "@/components/offer/OffersManagementTabs";
 import PendingOfferReviewRouteClient from "@/components/offer/PendingOfferReviewRouteClient";
 
-import CarriedToast from "./CarriedToast";
 import CreateBrandPage from "./CreateBrandPage";
 import PendingReviewPage from "./PendingReviewPage";
+
+/** The admin layout source: CarriedToast is a dynamic import, so its module
+ * export is not the element type in the tree (review of the first-load cut). */
+const ADMIN_LAYOUT = readFileSync(
+  join(__dirname, "../../app/(admin)/layout.tsx"),
+  "utf8",
+);
 
 // Walks a server page's element tree through `children` (arrays too).
 function findElement(node: ReactNode, type: unknown): ReactElement | null {
@@ -102,6 +116,9 @@ describe("/brands/create-brand: the create-brand switch", () => {
  * Review M3: Create brand's toast (and the join's only Undo) is mounted by the
  * admin layout, so it shows wherever Create brand lands, the Brands list and
  * brand page included while `brands` is off and those routes are classic.
+ * The toast loads through `next/dynamic` (classic first-load cut), so the
+ * mount is pinned in the layout source: the element type in the tree is the
+ * Loadable wrapper, not the CarriedToast module export.
  */
 describe("the admin layout: Create brand's carried toast", () => {
   const layoutProps = {
@@ -109,21 +126,35 @@ describe("the admin layout: Create brand's carried toast", () => {
     params: Promise.resolve({}),
   };
 
-  it.each(["frame,create-brand", "create-brand", "all"])(
-    "given %j > then the layout mounts it",
-    (mix) => {
-      vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
-      expect(
-        findElement(AdminLayout(layoutProps), CarriedToast),
-      ).not.toBeNull();
-    },
-  );
+  it("loads CarriedToast on demand and mounts it only when create-brand is on", () => {
+    expect(ADMIN_LAYOUT).toMatch(
+      /const CarriedToast = dynamic\(\s*\(\) => import\("@\/redesign\/create-brand\/CarriedToast"\)/,
+    );
+    expect(ADMIN_LAYOUT).toMatch(
+      /isAdminDesignMixOn\("create-brand"\) \? <CarriedToast \/> : null/,
+    );
+  });
 
   it.each(["frame,brands", "", "none"])(
     "given %j > then nothing is added",
     (mix) => {
       vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
-      expect(findElement(AdminLayout(layoutProps), CarriedToast)).toBeNull();
+      const tree = AdminLayout(layoutProps) as ReactElement<{
+        children?: ReactNode;
+      }>;
+      // Suspense + classic/frame only — the create-brand toast branch is null.
+      expect(Children.toArray(tree.props.children)).toHaveLength(2);
+    },
+  );
+
+  it.each(["frame,create-brand", "create-brand", "all"])(
+    "given %j > then the layout mounts the carried toast slot",
+    (mix) => {
+      vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
+      const tree = AdminLayout(layoutProps) as ReactElement<{
+        children?: ReactNode;
+      }>;
+      expect(Children.toArray(tree.props.children)).toHaveLength(3);
     },
   );
 });
