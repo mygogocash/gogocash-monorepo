@@ -58,6 +58,7 @@ import { AdminLoginLockedException } from './user-admin/admin-login-lockout';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminScopeService } from './scope/admin-scope.service';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
+import { requireGlobalSettingWrite } from './scope/global-setting-write';
 import { AdminRoleService } from './roles/admin-role.service';
 import {
   permissionsForAdminRole,
@@ -604,7 +605,24 @@ export class AdminController {
     };
   }
 
-  /** #4262 / BE-11: create a custom role. */
+  /**
+   * #5862 R-M2: a custom role's permissions hold for admins in every country,
+   * so the catalog is head office's, like the other settings that apply to
+   * every country: a country-scoped Super Admin or a region lead gets 403
+   * GLOBAL_SETTING_COUNTRY_SCOPED before anything is read or written. The
+   * change and its activity row are one transaction (`appendRequired`), so a
+   * lost row leaves the catalog as it was. The read above is unchanged.
+   */
+  private async requireRoleCatalogWrite(req: Request) {
+    const actor = requireAdminActor(req);
+    await requireGlobalSettingWrite(this.adminScope, req);
+    if (!this.adminRoles) {
+      throw new BadRequestException('Role catalog is not available.');
+    }
+    return { actor, roles: this.adminRoles };
+  }
+
+  /** #4262 / BE-11: create a custom role. Head office only (#5862 R-M2). */
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -615,29 +633,29 @@ export class AdminController {
     @Body(adminAuthValidation) body: CreateAdminRoleDto,
     @Req() req: Request,
   ) {
-    if (!this.adminRoles) {
-      throw new BadRequestException('Role catalog is not available.');
-    }
-    const role = await this.adminRoles.create(body);
-    const actor = requireAdminActor(req);
-    await this.adminActivity.append({
-      actor_type: 'admin',
-      actor_id: actor.id,
-      actor_label: actor.label || actor.id,
-      action: 'admin_role.created',
-      entity_type: 'admin_role',
-      entity_id: role.id,
-      summary: `Created admin role ${role.label}`,
-      metadata: {
-        role_id: role.id,
-        label: role.label,
-        permission_count: role.permissions.length,
-      },
-    });
-    return role;
+    const { actor, roles } = await this.requireRoleCatalogWrite(req);
+    return roles.create(body, (role, session) =>
+      this.adminActivity.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label || actor.id,
+          action: 'admin_role.created',
+          entity_type: 'admin_role',
+          entity_id: role.id,
+          summary: `Created admin role ${role.label}`,
+          metadata: {
+            role_id: role.id,
+            label: role.label,
+            permission_count: role.permissions.length,
+          },
+        },
+        session,
+      ),
+    );
   }
 
-  /** #4262 / BE-11: update a custom role. */
+  /** #4262 / BE-11: update a custom role. Head office only (#5862 R-M2). */
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -649,29 +667,32 @@ export class AdminController {
     @Body(adminAuthValidation) body: UpdateAdminRoleDto,
     @Req() req: Request,
   ) {
-    if (!this.adminRoles) {
-      throw new BadRequestException('Role catalog is not available.');
-    }
-    const role = await this.adminRoles.update(id, body);
-    const actor = requireAdminActor(req);
-    await this.adminActivity.append({
-      actor_type: 'admin',
-      actor_id: actor.id,
-      actor_label: actor.label || actor.id,
-      action: 'admin_role.updated',
-      entity_type: 'admin_role',
-      entity_id: role.id,
-      summary: `Updated admin role ${role.label}`,
-      metadata: {
-        role_id: role.id,
-        label: role.label,
-        permission_count: role.permissions.length,
-      },
-    });
-    return role;
+    const { actor, roles } = await this.requireRoleCatalogWrite(req);
+    return roles.update(id, body, (role, session) =>
+      this.adminActivity.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label || actor.id,
+          action: 'admin_role.updated',
+          entity_type: 'admin_role',
+          entity_id: role.id,
+          summary: `Updated admin role ${role.label}`,
+          metadata: {
+            role_id: role.id,
+            label: role.label,
+            permission_count: role.permissions.length,
+          },
+        },
+        session,
+      ),
+    );
   }
 
-  /** #4262 / BE-11: delete a custom role (refused while held). */
+  /**
+   * #4262 / BE-11: delete a custom role (refused while held). Head office
+   * only (#5862 R-M2).
+   */
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -679,22 +700,22 @@ export class AdminController {
   @RequirePermission('adminUsers:manage')
   @Delete('roles/:id')
   async deleteRole(@Param('id') id: string, @Req() req: Request) {
-    if (!this.adminRoles) {
-      throw new BadRequestException('Role catalog is not available.');
-    }
-    const deleted = await this.adminRoles.remove(id);
-    const actor = requireAdminActor(req);
-    await this.adminActivity.append({
-      actor_type: 'admin',
-      actor_id: actor.id,
-      actor_label: actor.label || actor.id,
-      action: 'admin_role.deleted',
-      entity_type: 'admin_role',
-      entity_id: deleted.id,
-      summary: `Deleted admin role ${deleted.id}`,
-      metadata: { role_id: deleted.id },
-    });
-    return deleted;
+    const { actor, roles } = await this.requireRoleCatalogWrite(req);
+    return roles.remove(id, (role, session) =>
+      this.adminActivity.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label || actor.id,
+          action: 'admin_role.deleted',
+          entity_type: 'admin_role',
+          entity_id: role.id,
+          summary: `Deleted admin role ${role.id}`,
+          metadata: { role_id: role.id },
+        },
+        session,
+      ),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

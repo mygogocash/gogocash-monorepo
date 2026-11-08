@@ -808,6 +808,45 @@ describe("UnclaimedOrdersPanel", () => {
     expect(api.claimAttach).not.toHaveBeenCalled();
   });
 
+  it("shows the server's own words when an order nobody claimed needs a Super Admin (#5862)", async () => {
+    const refusal =
+      "No missing-order claim names this order, so only a Super Admin can attach a member to it. Nothing was attached.";
+    api.listUnclaimedConversions.mockResolvedValue(list([row()]));
+    api.previewClaimAttach.mockRejectedValue({
+      isAxiosError: true,
+      response: {
+        status: 403,
+        data: {
+          statusCode: 403,
+          code: "CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN",
+          message: refusal,
+        },
+      },
+    });
+    renderPanel();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Attach member" }),
+    );
+    const region = screen.getByRole("region", {
+      name: `Attach a member to order ${CONVERSION}`,
+    });
+    fireEvent.change(within(region).getByLabelText("Member id"), {
+      target: { value: MEMBER_A },
+    });
+    fireEvent.click(within(region).getByRole("button", { name: "Preview" }));
+
+    const alert = await within(region).findByRole("alert");
+    expect(alert.textContent).toBe(refusal);
+    expect(alert.textContent).not.toContain(
+      "CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN",
+    );
+    expect(
+      within(region).queryByRole("button", { name: "Attach member" }),
+    ).toBeNull();
+    expect(api.claimAttach).not.toHaveBeenCalled();
+  });
+
   it("ignores a failed preview that lands after the member id was edited", async () => {
     api.listUnclaimedConversions.mockResolvedValue(list([row()]));
     const answer = deferred<Preview<ClaimAttachSummary>>();

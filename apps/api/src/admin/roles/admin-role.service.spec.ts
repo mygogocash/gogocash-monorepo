@@ -34,9 +34,21 @@ describe('AdminRoleService', () => {
 
   const userAdminModel = { aggregate };
 
+  // #5862 R-M2: every catalog change runs in one transaction with its
+  // activity row; the work runs once here, as Mongo runs it without a retry.
+  const session = {
+    withTransaction: jest.fn(async (work: () => Promise<unknown>) => {
+      await work();
+    }),
+    endSession: jest.fn(async () => undefined),
+  };
+  const connection = { startSession: jest.fn(async () => session) };
+  const record = jest.fn(async (_role: unknown, _session: unknown) => {});
+
   const service = new AdminRoleService(
     roleModel as never,
     userAdminModel as never,
+    connection as never,
   );
 
   beforeEach(() => {
@@ -49,6 +61,11 @@ describe('AdminRoleService', () => {
     deleteOne.mockReset();
     aggregate.mockReset();
     selectLean.mockReset();
+    record.mockReset();
+    record.mockResolvedValue(undefined);
+    session.withTransaction.mockClear();
+    session.endSession.mockClear();
+    connection.startSession.mockClear();
     aggregate.mockResolvedValue([]);
     find.mockReturnValue({
       sort: () => ({
@@ -173,11 +190,14 @@ describe('AdminRoleService', () => {
 
     const permission = ADMIN_V2_CUSTOM_ROLE_PERMISSIONS[0];
     await expect(
-      service.create({
-        label: 'Ops Lead',
-        description: 'Country ops',
-        permissions: [permission],
-      }),
+      service.create(
+        {
+          label: 'Ops Lead',
+          description: 'Country ops',
+          permissions: [permission],
+        },
+        record,
+      ),
     ).resolves.toEqual({
       id: 'ops_lead',
       label: 'Ops Lead',
@@ -187,12 +207,88 @@ describe('AdminRoleService', () => {
       adminCount: 0,
     });
     expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        roleId: 'ops_lead',
-        system: false,
-        permissions: [permission],
-      }),
+      [
+        expect.objectContaining({
+          roleId: 'ops_lead',
+          system: false,
+          permissions: [permission],
+        }),
+      ],
+      { session },
     );
+    // #5862 R-M2: the activity row goes in the same transaction.
+    expect(record).toHaveBeenCalledWith(
+      { id: 'ops_lead', label: 'Ops Lead', permissions: [permission] },
+      session,
+    );
+    expect(session.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('create > given an activity row that cannot be written > then the error reaches the caller from inside the transaction (#5862 R-M2)', async () => {
+    find.mockReturnValue({
+      select: () => ({
+        lean: () => ({ exec: () => Promise.resolve([]) }),
+      }),
+    });
+    exists.mockResolvedValue(null);
+    create.mockResolvedValue([{}]);
+    record.mockRejectedValue(new Error('activity write failed'));
+
+    await expect(
+      service.create(
+        {
+          label: 'Ops Lead',
+          permissions: [ADMIN_V2_CUSTOM_ROLE_PERMISSIONS[0]],
+        },
+        record,
+      ),
+    ).rejects.toThrow('activity write failed');
+    expect(session.withTransaction).toHaveBeenCalledTimes(1);
+    expect(session.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('create, update and remove > given no Mongo connection > then each refuses before it writes (#5862 R-M2)', async () => {
+    const unwired = new AdminRoleService(
+      roleModel as never,
+      userAdminModel as never,
+    );
+    find.mockReturnValue({
+      select: () => ({
+        lean: () => ({ exec: () => Promise.resolve([]) }),
+      }),
+    });
+    exists.mockResolvedValue(null);
+    findOne.mockReturnValue({
+      lean: () => ({
+        exec: () =>
+          Promise.resolve({
+            roleId: 'ops_lead',
+            system: false,
+            label: 'Ops Lead',
+            permissions: [],
+          }),
+      }),
+    });
+
+    await expect(
+      unwired.create(
+        {
+          label: 'QA Lead',
+          permissions: [ADMIN_V2_CUSTOM_ROLE_PERMISSIONS[0]],
+        },
+        record,
+      ),
+    ).rejects.toThrow('Mongo connection is required');
+    await expect(
+      unwired.update('ops_lead', { label: 'Ops Head' }, record),
+    ).rejects.toThrow('Mongo connection is required');
+    await expect(unwired.remove('ops_lead', record)).rejects.toThrow(
+      'Mongo connection is required',
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+    expect(deleteOne).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
   });
 
   it('create > refuses a reserved built-in id and a permission outside the D6 cap', async () => {
@@ -203,24 +299,34 @@ describe('AdminRoleService', () => {
     });
 
     await expect(
-      service.create({
-        label: 'Admin',
-        permissions: [ADMIN_V2_CUSTOM_ROLE_PERMISSIONS[0]],
-      }),
+      service.create(
+        {
+          label: 'Admin',
+          permissions: [ADMIN_V2_CUSTOM_ROLE_PERMISSIONS[0]],
+        },
+        record,
+      ),
     ).rejects.toBeInstanceOf(ConflictException);
     await expect(
-      service.create({
-        label: 'Admin',
-        permissions: [ADMIN_V2_CUSTOM_ROLE_PERMISSIONS[0]],
-      }),
+      service.create(
+        {
+          label: 'Admin',
+          permissions: [ADMIN_V2_CUSTOM_ROLE_PERMISSIONS[0]],
+        },
+        record,
+      ),
     ).rejects.toMatchObject({ message: ADMIN_V2_ROLE_NAME_TAKEN_MESSAGE });
 
     await expect(
-      service.create({
-        label: 'Ops Lead',
-        permissions: ['fee:manage'],
-      }),
+      service.create(
+        {
+          label: 'Ops Lead',
+          permissions: ['fee:manage'],
+        },
+        record,
+      ),
     ).rejects.toMatchObject({ message: ADMIN_V2_ROLE_PERMISSIONS_MESSAGE });
+    expect(record).not.toHaveBeenCalled();
   });
 
   it('update > refuses built-ins and missing ids', async () => {
@@ -236,18 +342,63 @@ describe('AdminRoleService', () => {
       }),
     });
     await expect(
-      service.update('admin', { label: 'Nope' }),
+      service.update('admin', { label: 'Nope' }, record),
     ).rejects.toMatchObject({ message: ADMIN_V2_ROLE_BUILT_IN_MESSAGE });
 
     findOne.mockReturnValue({
       lean: () => ({ exec: () => Promise.resolve(null) }),
     });
     await expect(
-      service.update('missing', { label: 'Nope' }),
+      service.update('missing', { label: 'Nope' }, record),
     ).rejects.toBeInstanceOf(NotFoundException);
     await expect(
-      service.update('missing', { label: 'Nope' }),
+      service.update('missing', { label: 'Nope' }, record),
     ).rejects.toMatchObject({ message: ADMIN_V2_ROLE_NOT_FOUND_MESSAGE });
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('update > writes the change through the session and records it in the same transaction (#5862 R-M2)', async () => {
+    findOne.mockReturnValue({
+      lean: () => ({
+        exec: () =>
+          Promise.resolve({
+            roleId: 'ops_lead',
+            system: false,
+            label: 'Ops Lead',
+            permissions: [ADMIN_V2_CUSTOM_ROLE_PERMISSIONS[0]],
+          }),
+      }),
+    });
+    find.mockReturnValue({
+      select: () => ({
+        lean: () => ({ exec: () => Promise.resolve([]) }),
+      }),
+    });
+    findOneAndUpdate.mockReturnValue({
+      lean: () => ({
+        exec: () =>
+          Promise.resolve({
+            roleId: 'ops_lead',
+            system: false,
+            label: 'Ops Head',
+            description: '',
+            permissions: [ADMIN_V2_CUSTOM_ROLE_PERMISSIONS[0]],
+          }),
+      }),
+    });
+
+    await expect(
+      service.update('ops_lead', { label: 'Ops Head' }, record),
+    ).resolves.toMatchObject({ id: 'ops_lead', label: 'Ops Head' });
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { roleId: 'ops_lead', system: false },
+      { $set: { label: 'Ops Head' } },
+      { returnDocument: 'after', session },
+    );
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'ops_lead', label: 'Ops Head' }),
+      session,
+    );
   });
 
   it('remove > refuses while holders remain', async () => {
@@ -263,10 +414,45 @@ describe('AdminRoleService', () => {
     });
     aggregate.mockResolvedValue([{ _id: 'ops_lead', count: 2 }]);
 
-    await expect(service.remove('ops_lead')).rejects.toMatchObject({
+    await expect(service.remove('ops_lead', record)).rejects.toMatchObject({
       message: ADMIN_V2_ROLE_IN_USE_MESSAGE,
     });
     expect(deleteOne).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('remove > deletes through the session and records it in the same transaction (#5862 R-M2)', async () => {
+    findOne.mockReturnValue({
+      lean: () => ({
+        exec: () =>
+          Promise.resolve({
+            roleId: 'ops_lead',
+            system: false,
+            label: 'Ops Lead',
+            permissions: [ADMIN_V2_CUSTOM_ROLE_PERMISSIONS[0]],
+          }),
+      }),
+    });
+    deleteOne.mockReturnValue({
+      exec: () => Promise.resolve({ deletedCount: 1 }),
+    });
+
+    await expect(service.remove('ops_lead', record)).resolves.toEqual({
+      ok: true,
+      id: 'ops_lead',
+    });
+    expect(deleteOne).toHaveBeenCalledWith(
+      { roleId: 'ops_lead', system: false },
+      { session },
+    );
+    expect(record).toHaveBeenCalledWith(
+      {
+        id: 'ops_lead',
+        label: 'Ops Lead',
+        permissions: [ADMIN_V2_CUSTOM_ROLE_PERMISSIONS[0]],
+      },
+      session,
+    );
   });
 
   it('existsCustomRole > is true only for non-system catalog rows', async () => {

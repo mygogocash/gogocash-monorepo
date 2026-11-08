@@ -39,6 +39,13 @@ describe("RoleManagement — permission descriptions UX", () => {
     expect(source).toContain("not on the role");
   });
 
+  it("offers create, edit and delete to head office only, with a note for everyone else (#5862)", () => {
+    expect(source).toMatch(
+      /const canManage =\s*can\("adminUsers:manage"\) &&\s*canChangeGlobalSetting &&/,
+    );
+    expect(source).toContain("so head office makes and");
+  });
+
   it("surfaces a GET /admin/roles failure instead of an empty catalog", () => {
     expect(source).toContain("isError");
     expect(source).toContain("Could not load roles from the API");
