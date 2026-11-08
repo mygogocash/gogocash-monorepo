@@ -1,0 +1,5 @@
+# A text source guard reads a value to its top-level comma or brace, and is proved with a prettier-wrapped mutant
+
+- Lesson: A spec that scans source as text for a property's value (`amount: ...`) reads it to the next top-level `,`, `;` or closing bracket, never to the line break, skips text inside comments, strings, template text and regex literals, and judges each branch of a `? :`, `??` or `||` on its own. Prove it with a mutant run through `npx prettier --write` so the value wraps, as well as a one-line mutant. A file under `src/test-support/` still compiles into `dist` (`swc src -d dist`; the API image prunes only `*.spec.*`), so moving test-only code there keeps it out of the production scans but not out of the build.
+- Why: The #5837 guard stopped at the first `\n`, so prettier's three-line `amount: Number.isFinite(x) ? x.toFixed(2) : ''` read as `Number.isFinite(x)` and passed while `cashback.tracked` would have shown 12.999 as "13.00". The one-line fixtures all passed, and the live sites fitted on one line by luck (one at exactly 80 columns).
+- Source: #5837 (review round 1, M-1 and L-6)
