@@ -147,8 +147,12 @@ describe('FX helpers resilience', () => {
   });
 
   it('stops serving an in-memory rate once it is over a day old (#3097)', async () => {
-    fetchMock.mockResolvedValueOnce(okResponse({ USD: 0.03 }));
-    await convertToUSD('IDR', 100);
+    // A plausible IDR rate (#5862 refuses one outside its band).
+    fetchMock.mockResolvedValueOnce(okResponse({ USD: 0.00006 }));
+    await expect(convertToUSD('IDR', 100)).resolves.toEqual({
+      usdAmount: 0.006,
+      exchangeRate: 0.00006,
+    });
 
     jest.useFakeTimers();
     jest.setSystemTime(Date.now() + FX_LAST_GOOD_MAX_AGE_MS + 60_000);
@@ -390,13 +394,19 @@ describe('FX helpers resilience', () => {
       restoreEnv('BOT_FX_API_KEY', previousKey);
     });
 
-    /** BOT answers with the recorded payload or fails; exchangerate-api.com answers `freeRates` or fails. */
+    /**
+     * BOT answers with the recorded payload or fails; exchangerate-api.com
+     * answers `freeRates`, or the base's own table from `freeRatesByBase`
+     * (#5862 refuses one rate passed off for every base), or fails.
+     */
     function routeFetch({
       bot,
       freeRates,
+      freeRatesByBase,
     }: {
       bot: 'ok' | 'down';
       freeRates?: Record<string, number>;
+      freeRatesByBase?: Record<string, Record<string, number>>;
     }) {
       fetchMock.mockImplementation(async (input: unknown) => {
         const url = String(input);
@@ -404,8 +414,9 @@ describe('FX helpers resilience', () => {
           if (bot === 'down') throw new Error('BOT unreachable');
           return { ok: true, status: 200, json: async () => BOT_FIXTURE };
         }
-        if (url.startsWith('https://api.exchangerate-api.com/') && freeRates) {
-          return okResponse(freeRates);
+        const free = freeRatesByBase?.[url.split('/').pop() ?? ''] ?? freeRates;
+        if (url.startsWith('https://api.exchangerate-api.com/') && free) {
+          return okResponse(free);
         }
         throw new Error(`unexpected fetch ${url}`);
       });
@@ -438,16 +449,18 @@ describe('FX helpers resilience', () => {
     it('given BOT fails > then exchangerate-api.com prices it, the table is stored under that source, and BOT waits a minute', async () => {
       switchOn();
       const { sources } = memoryStore();
-      routeFetch({ bot: 'down', freeRates: { USD: 0.22 } });
+      routeFetch({
+        bot: 'down',
+        freeRatesByBase: { MYR: { USD: 0.22 }, PHP: { USD: 0.0175 } },
+      });
 
       await expect(convertToUSD('MYR', 10)).resolves.toEqual({
         usdAmount: 2.2,
         exchangeRate: 0.22,
       });
-      await expect(convertToUSD('PHP', 10)).resolves.toEqual({
-        usdAmount: 2.2,
-        exchangeRate: 0.22,
-      });
+      const php = await convertToUSD('PHP', 10);
+      expect(php.exchangeRate).toBe(0.0175);
+      expect(php.usdAmount).toBeCloseTo(0.175, 10);
       await Promise.resolve();
 
       expect(askedHosts()).toEqual([
