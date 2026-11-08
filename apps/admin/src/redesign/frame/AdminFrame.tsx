@@ -19,6 +19,8 @@ import { publishAdminSidebarRight } from "@/lib/adminResponsive";
 
 import { DetailPanelLayer } from "../ui/DetailPanelDock";
 import MotionRoot, { KitPresence } from "../ui/MotionRoot";
+import CommandPalette from "./CommandPalette";
+import { isPaletteShortcut } from "./commandPaletteModel";
 import FrameDock, { type FrameSheetKey } from "./FrameDock";
 import { focusablePage } from "./focusablePage";
 import {
@@ -171,6 +173,33 @@ function FrameBody({ children }: { children: ReactNode }) {
       group.items.some((item) => item.path === "/ops-search"),
     ),
   );
+  // The command palette (#5796): Cmd+K, Ctrl+K or the top search open it over
+  // the page they were pressed on. Like a sheet, it belongs to that page:
+  // navigating anywhere drops it in the same render.
+  const [palette, setPalette] = useState<{
+    query: string;
+    on: string;
+  } | null>(null);
+  if (palette && palette.on !== pathname) setPalette(null);
+  const openPalette = useCallback(
+    (query: string) => setPalette({ query, on: pathname }),
+    [pathname],
+  );
+  const closePalette = useCallback(() => setPalette(null), []);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isPaletteShortcut(event)) return;
+      // The frame keeps Cmd+K from the browser on every redesigned page.
+      event.preventDefault();
+      // Never over a dialog: the palette itself (one at a time), a page's
+      // pop-up or a section sheet keeps the page, and its focus stays put
+      // (#5309).
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      openPalette("");
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [openPalette]);
   // The open page's place in the menu, read with or without its query.
   const locate = (search: string) =>
     resolveFrameLocation(
@@ -288,6 +317,7 @@ function FrameBody({ children }: { children: ReactNode }) {
           // Below 768px the switch lives in More; a dock with no More puts it
           // in the account menu instead (#5705 S5b review L1).
           phoneThemeSwitch={dock.more.length === 0}
+          onOpenPalette={openPalette}
           breadcrumb={
             <Suspense
               fallback={
@@ -364,6 +394,16 @@ function FrameBody({ children }: { children: ReactNode }) {
           );
         }}
       </WithSearch>
+      {palette ? (
+        <CommandPalette
+          sections={sections}
+          canFindRecords={showSearch}
+          initialQuery={palette.query}
+          onClose={closePalette}
+          returnFocus={pageFocus}
+          pageFocus={pageFocus}
+        />
+      ) : null}
     </div>
   );
 }
