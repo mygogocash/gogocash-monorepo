@@ -642,6 +642,13 @@ describe('PdpaExportService', () => {
     const MINUTE_MS = 60 * 1000;
     const ALREADY_REQUESTED =
       'You already requested a data export in the last 24 hours. Please try again tomorrow.';
+    /**
+     * R1-L2 (#5862 review round 1): a request that finds another export of
+     * the member's still running, or a slot left by a crash, is not told to
+     * wait a day: that export may still fail on our side.
+     */
+    const STILL_PREPARING =
+      'A data export is already being prepared. Check your email, or try again in a few minutes.';
     const refusalOf = (promise: Promise<unknown>) =>
       promise.then(
         () => undefined,
@@ -655,7 +662,7 @@ describe('PdpaExportService', () => {
     const nextMacrotask = () =>
       new Promise<void>((resolve) => setImmediate(resolve));
 
-    it('given ten requests from one member at once > then exactly one gathers, zips and emails, the other nine get the 24-hour refusal, and a request later that day gets it too', async () => {
+    it('given ten requests from one member at once > then exactly one gathers, zips and emails, the other nine are told it is being prepared, and a request later that day gets the 24-hour refusal', async () => {
       const store = exportRequestStore();
       const claims = exportClaimStore();
       const { service, gatherForUser, sendEmail } = makeExportService({
@@ -692,7 +699,7 @@ describe('PdpaExportService', () => {
       for (const { reason } of refused) {
         expect(answerOf(reason)).toEqual({
           status: 429,
-          body: ALREADY_REQUESTED,
+          body: STILL_PREPARING,
         });
       }
       expect(gatherForUser).toHaveBeenCalledTimes(1);
@@ -799,7 +806,7 @@ describe('PdpaExportService', () => {
       expect(claims.rows.size).toBe(0);
     });
 
-    it("given another request's slot taken a minute ago > then this request is refused with the 24-hour words, gathers nothing and leaves that slot alone", async () => {
+    it("given another request's slot taken a minute ago > then this request is told the export is being prepared, gathers nothing and leaves that slot alone", async () => {
       const claims = exportClaimStore([
         {
           _id: new Types.ObjectId(USER_ID),
@@ -816,7 +823,7 @@ describe('PdpaExportService', () => {
 
       expect(answerOf(error)).toEqual({
         status: 429,
-        body: ALREADY_REQUESTED,
+        body: STILL_PREPARING,
       });
       expect(gatherForUser).not.toHaveBeenCalled();
       expect(sendEmail).not.toHaveBeenCalled();
@@ -843,7 +850,7 @@ describe('PdpaExportService', () => {
       expect(claims.rows.size).toBe(0);
     });
 
-    it('given a slot left 14 minutes ago > then it still holds', async () => {
+    it('given a slot left 14 minutes ago > then it still holds, with the being-prepared words', async () => {
       const claims = exportClaimStore([
         {
           _id: new Types.ObjectId(USER_ID),
@@ -856,10 +863,53 @@ describe('PdpaExportService', () => {
         claimModel: claims,
       });
 
-      await expect(
-        service.requestDataExport(USER_ID, 'en'),
-      ).rejects.toBeInstanceOf(HttpException);
+      const error = await refusalOf(service.requestDataExport(USER_ID, 'en'));
+
+      expect(answerOf(error)).toEqual({
+        status: 429,
+        body: STILL_PREPARING,
+      });
       expect(gatherForUser).not.toHaveBeenCalled();
+    });
+
+    it('given the being-prepared refusal > then the global error filter hands the member the words on a 429, with no code (the app shows its own line)', async () => {
+      const claims = exportClaimStore([
+        {
+          _id: new Types.ObjectId(USER_ID),
+          claimedAt: new Date(Date.now() - MINUTE_MS),
+          token: 'in-flight',
+        },
+      ]);
+      const { service } = makeExportService({
+        requestModel: exportRequestStore(),
+        claimModel: claims,
+      });
+      const json = jest.fn();
+      const status = jest.fn().mockReturnValue({ json });
+      const errorLog = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        new SanitisedExceptionFilter().catch(
+          await refusalOf(service.requestDataExport(USER_ID, 'en')),
+          {
+            switchToHttp: () => ({
+              getResponse: () => ({ status }),
+              getRequest: () => ({ method: 'POST', url: '/pdpa/data-export' }),
+            }),
+          } as unknown as ArgumentsHost,
+        );
+      } finally {
+        errorLog.mockRestore();
+      }
+
+      expect(status).toHaveBeenCalledWith(429);
+      const answer = json.mock.calls[0][0] as Record<string, unknown>;
+      expect(answer).toMatchObject({
+        statusCode: 429,
+        message: STILL_PREPARING,
+      });
+      expect(answer).not.toHaveProperty('code');
     });
 
     it('given its slot was taken over while it ran > then finishing does not give back the newer request’s slot', async () => {

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -302,5 +303,50 @@ describe('NotificationService LINE channel', () => {
         ].sort(),
       );
     });
+  });
+});
+
+/** #5862 review round 1, follow-up A: the LINE channel for an erased member. */
+describe('NotificationService LINE channel > an erased member (#5862 follow-up A)', () => {
+  beforeEach(() => {
+    process.env.LINE_NOTIFY_ENABLED = '1';
+    process.env.LINE_MESSAGING_CHANNEL_TOKEN = 'synthetic-channel-token';
+  });
+
+  afterEach(() => {
+    delete process.env.LINE_NOTIFY_ENABLED;
+    delete process.env.LINE_MESSAGING_CHANNEL_TOKEN;
+  });
+
+  it('given an erased account that still has a LINE id > then no LINE claim and no LINE push', async () => {
+    const h = buildHarness({
+      user: {
+        id_line: LINE_ID,
+        locale: 'th',
+        anonymized_at: new Date('2026-08-11T00:00:00Z'),
+      },
+    });
+    const logs = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+
+    try {
+      await h.service.dispatch(input);
+    } finally {
+      logs.mockRestore();
+    }
+
+    expect(lineClaims(h.deliveryModel.create)).toHaveLength(0);
+    expect(h.pushText).not.toHaveBeenCalled();
+  });
+
+  it('given a live member > then LINE sends as before', async () => {
+    const h = buildHarness({
+      user: { id_line: LINE_ID, locale: 'th', anonymized_at: null },
+    });
+
+    await h.service.dispatch(input);
+
+    expect(h.pushText).toHaveBeenCalledTimes(1);
   });
 });

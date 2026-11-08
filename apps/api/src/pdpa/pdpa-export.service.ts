@@ -80,13 +80,28 @@ function exportEmailUnconfirmed(
 }
 
 /**
- * The 429 for a second export within 24 hours, and (P-M1, #5862) for a
- * request that finds another one still running. No code: the app shows the
- * words as written.
+ * The 429 for a second export within 24 hours. No code: the app shows its
+ * generic submit line for a 429 without one (apps/app/src/pdpa/api.ts
+ * `pdpaExportErrorMessage`); other API callers read these words.
  */
 function alreadyRequestedRefusal(): HttpException {
   return new HttpException(
     'You already requested a data export in the last 24 hours. Please try again tomorrow.',
+    HttpStatus.TOO_MANY_REQUESTS,
+  );
+}
+
+/**
+ * R1-L2 (#5862 review round 1): the 429 for a request that finds the member's
+ * export slot held, by an export still running or by one a crash left (taken
+ * over after `EXPORT_CLAIM_STALE_MS`). Not the 24-hour words: the running
+ * export may still fail on our side, and then the member may ask again at
+ * once. Same status and no code, like the 24-hour refusal, so the app answers
+ * it the same way.
+ */
+function exportInProgressRefusal(): HttpException {
+  return new HttpException(
+    'A data export is already being prepared. Check your email, or try again in a few minutes.',
     HttpStatus.TOO_MANY_REQUESTS,
   );
 }
@@ -127,7 +142,7 @@ export class PdpaExportService {
    * check reads the request rows, which are written only after the email, so
    * without the slot requests sent together all passed it, and each built a
    * zip of up to 25 MB in memory and sent an email. A request that finds the
-   * slot taken gets the same 429 as a request within the 24 hours.
+   * slot taken gets a 429 that says an export is being prepared (R1-L2).
    *
    * Giving the slot back on every outcome is deliberate: the day is counted
    * by the request rows (a sent export, or a failed one that may have been
@@ -141,7 +156,7 @@ export class PdpaExportService {
     const memberId = new Types.ObjectId(userId);
     const claimToken = await this.claimExportSlot(memberId);
     if (claimToken === null) {
-      throw alreadyRequestedRefusal();
+      throw exportInProgressRefusal();
     }
     try {
       return await this.exportForMember(userId, locale);

@@ -10,11 +10,19 @@ import { memberLogRef } from './member-log-ref';
  *
  * The sweep reads the files below for a logger or console call whose code
  * (string and template text blanked) or `${...}` expressions use a member id
- * outside a `memberLogRef(...)` call: `<x>._id` (a row id other than a
- * member's is listed in NOT_A_MEMBER), `userId`, `userIdHex`, `closedId`,
- * `memberId` or `.member_id` / `.user_id`. `point/tasksService.ts` and
+ * outside a `memberLogRef(...)` call: `<x>._id` or `<x>.id` (a row id other
+ * than a member's is listed in NOT_A_MEMBER); a name such as `userId`,
+ * `memberId`, `closedId`, `keptId`, `mergedId` or `<anything>UserId` /
+ * `<anything>MemberId`, each also with `Hex`, `Str` or `String` after it;
+ * or a field `.member_id`, `.user_id`, `.userId`, `.memberId` or `.sub` (a
+ * session's member). Review round 1 (R1-L5) widened it from `._id` and four
+ * exact names, after `${String(user.id)}` passed it, and from `this.logger`
+ * to any `<name>Logger`. `point/tasksService.ts` and
  * `withdraw/withdraw.service.ts` still log whole ids; they join this list
- * with the founder-locked change that masks them.
+ * with the founder-locked change that masks them. `user/user.service.ts`
+ * is not swept either: 59 calls there log whole ids, most of them the
+ * erasure job's `deletionLogger` lines. The lines #5862 added to it use
+ * `memberLogRef` and are pinned in `user/user-account-deletion.spec.ts`.
  *
  * One known exception, left as it is on purpose: `secondaryLoginLogLine`
  * (firebase-secondary-login.ts) prints the whole id on an allowed staging
@@ -23,17 +31,25 @@ import { memberLogRef } from './member-log-ref';
  * variable; masking it is a separate call.
  */
 const API_SRC = resolve(__dirname, '..');
-const SWEPT_FILES = ['auth/auth.service.ts', 'tasks/tasks.service.ts'];
+const SWEPT_FILES = [
+  'auth/auth.service.ts',
+  'tasks/tasks.service.ts',
+  // Review round 1: the files this PR touched that pass the sweep whole.
+  'notification/notification.service.ts',
+  'pdpa/pdpa-export.service.ts',
+];
 
+/** `this.logger`, any other `<name>Logger` (`this.deletionLogger`), or console. */
 const LOG_CALL =
-  /\b(?:this\.logger|logger|Logger|console)\s*\.\s*(?:log|warn|error|debug|verbose|info|fatal)\s*\(/g;
+  /\b(?:this\.logger|logger|Logger|(?:this\.)?[A-Za-z_$][\w$]*Logger|console)\s*\.\s*(?:log|warn|error|debug|verbose|info|fatal)\s*\(/g;
 
 /** Owners of an `_id` that is not a member's id. */
 const NOT_A_MEMBER = new Set(['conversion']);
 
-const OWNED_ID = /\b([A-Za-z_$][\w$]*)\s*\??\.\s*_id\b/g;
-const MEMBER_ID_NAME = /\b(?:userId|userIdHex|closedId|memberId)\b/;
-const MEMBER_ID_FIELD = /\??\.\s*(?:member_id|user_id)\b/;
+const OWNED_ID = /\b([A-Za-z_$][\w$]*)\s*\??\.\s*(?:_id|id)\b/g;
+const MEMBER_ID_NAME =
+  /\b(?:(?:user|member|closed|kept|merged)Id|[A-Za-z_$][\w$]*(?:User|Member)Id)(?:Hex|Str|String)?\b/;
+const MEMBER_ID_FIELD = /\??\.\s*(?:member_id|user_id|userId|memberId|sub)\b/;
 
 /**
  * One call, from its `(` to the matching `)`: the code with string and
@@ -146,6 +162,32 @@ function wholeMemberIds(text: string): string[] {
   return found;
 }
 
+/**
+ * Whether `offset` sits in a comment: after a `//` on its line that is not
+ * inside a quote, or inside an unclosed block comment. A commented-out call
+ * logs nothing (`// console.log('payload', data.id);` in auth.service.ts).
+ */
+function inComment(source: string, offset: number): boolean {
+  const blockOpen = source.lastIndexOf('/*', offset);
+  if (blockOpen !== -1 && source.lastIndexOf('*/', offset) < blockOpen) {
+    return true;
+  }
+  const lineStart = source.lastIndexOf('\n', offset - 1) + 1;
+  let quote: string | null = null;
+  for (let i = lineStart; i < offset; i += 1) {
+    const c = source[i];
+    if (quote) {
+      if (c === '\\') i += 1;
+      else if (c === quote) quote = null;
+    } else if (c === "'" || c === '"' || c === '`') {
+      quote = c;
+    } else if (c === '/' && source[i + 1] === '/') {
+      return true;
+    }
+  }
+  return false;
+}
+
 function lineOf(source: string, offset: number): number {
   return source.slice(0, offset).split('\n').length;
 }
@@ -153,6 +195,7 @@ function lineOf(source: string, offset: number): number {
 function offenders(file: string, source: string): string[] {
   const found: string[] = [];
   for (const match of source.matchAll(LOG_CALL)) {
+    if (inComment(source, match.index ?? 0)) continue;
     const open = (match.index ?? 0) + match[0].length - 1;
     const { code, expressions } = readCall(source, open);
     const ids = [code, ...expressions].flatMap(wholeMemberIds);
@@ -191,6 +234,29 @@ describe('member ids in log lines (P-L3, #5862)', () => {
     ['this.logger.warn(\n  `skipped for user ${userIdHex}`,\n);', 1],
     ['this.logger.warn({ event: "held", member: result.member_id });', 1],
     ['console.warn("lookup", String(user._id));', 1],
+    // Review round 1 (R1-L5): spellings the first sweep missed.
+    ['this.logger.warn(`refused for user=${String(user.id)}`);', 1],
+    ['this.logger.warn(`refused for user=${user?.id}`);', 1],
+    ['this.logger.warn(`session of ${req.user.sub} refused`);', 1],
+    ['this.logger.warn(`session of ${payload?.sub}`);', 1],
+    ['this.logger.warn({ member: request.userId });', 1],
+    ['this.logger.warn(`kept ${keptUserId}`);', 1],
+    ['this.logger.warn(`kept ${keptId} and ${mergedId}`);', 1],
+    ['this.logger.warn(`for ${userIdStr}`);', 1],
+    ['this.logger.warn(`for ${targetMemberIdHex}`);', 1],
+    ['this.deletionLogger.error(`purge failed for user ${userIdHex}`);', 1],
+    [
+      'this.deletionLogger.log(`purged for userRef=${memberLogRef(userIdHex)}`);',
+      0,
+    ],
+    ['this.logger.warn(`ok for userRef=${memberLogRef(user.id)}`);', 0],
+    ['this.logger.warn(`ok for userRef=${memberLogRef(req.user.sub)}`);', 0],
+    ['this.logger.warn(`${idempotencyKey} ${user.id_line ? 1 : 0}`);', 0],
+    ['this.logger.warn(`${text.substring(0, 4)} ${userIdentityRows}`);', 0],
+    ["// console.log('payload', data.id);", 0],
+    ['/* this.logger.warn(`${user.id}`); */', 0],
+    ["const url = 'https://x'; this.logger.warn(`${user.id}`);", 1],
+    ['foo(); // this.logger.warn(`${user.id}`);', 0],
     ['this.logger.warn(`ok for userRef=${memberLogRef(userExist._id)}`);', 0],
     ['this.logger.warn({ member: memberLogRef(result.member_id) });', 0],
     ['this.logger.warn({ conversion: String(conversion._id) });', 0],

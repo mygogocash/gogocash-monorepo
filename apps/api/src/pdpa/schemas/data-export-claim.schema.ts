@@ -11,8 +11,11 @@ export type DataExportClaimDocument = HydratedDocument<DataExportClaim>;
  * request ends, so requests sent together cannot all pass the check.
  *
  * A claim left by a request that never finished (a crash or a redeploy
- * mid-export) is taken over once `claimedAt` is older than the service's
- * stale window. Nothing else reads this collection.
+ * mid-export) is not deleted on a timer: the member's next request takes it
+ * over once `claimedAt` is older than the service's stale window, and gives
+ * it back when it ends. Account erasure deletes the member's claim
+ * (`UserService.runAccountErasures`, #5862 review round 1, R1-L3). Nothing
+ * else reads this collection.
  */
 @Schema({ collection: 'data-export-claim', versionKey: false })
 export class DataExportClaim {

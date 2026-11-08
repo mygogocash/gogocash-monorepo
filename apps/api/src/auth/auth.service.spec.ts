@@ -6581,6 +6581,57 @@ describe('AuthService', () => {
       expect(linkFailure).toHaveBeenCalled();
     });
 
+    // P-L3 (#5862), pinned by review round 1 (R1-L5): a duplicate-key
+    // message carries the key's value (the wallet) and can carry the account
+    // id, so the warning names only the error and the account by the last 6
+    // characters of its id.
+    it('signInMiniPaySiwe > given the dual-write fails with a duplicate key > then the warning names the error and the last 6 characters of the account id, never the message, the wallet or the whole id', async () => {
+      const existing = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const duplicate = Object.assign(
+        new Error(
+          `E11000 duplicate key error collection: gogocash.user_identities index: provider_1_external_user_id_1 dup key: { provider: "minipay", external_user_id: "${ADDRESS.toLowerCase()}" } user_id: ${USER_ID}`,
+        ),
+        { name: 'MongoServerError', code: 11000 },
+      );
+      const { service, siweNonceModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+        userIdentityService: {
+          link: jest.fn().mockRejectedValue(duplicate),
+        },
+      });
+      const warn = jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await service.signInMiniPaySiwe({
+        address: ADDRESS,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      } as any);
+
+      const lines = warn.mock.calls
+        .map(([message]) => String(message))
+        .filter((message) => message.includes('identity dual-write failed'));
+      expect(lines).toEqual([
+        `MiniPay SIWE identity dual-write failed for userRef=${USER_ID.slice(-6)}: MongoServerError`,
+      ]);
+      const logged = JSON.stringify(warn.mock.calls);
+      expect(logged).not.toContain('E11000');
+      expect(logged).not.toContain(ADDRESS.toLowerCase());
+      expect(logged).not.toContain(USER_ID);
+    });
+
     // #1060 Phase 11 canary. Default OFF must keep column-authoritative
     // resolution — flipping the primary read path silently would defeat the
     // canary's whole point.

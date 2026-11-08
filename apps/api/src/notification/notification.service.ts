@@ -10,6 +10,7 @@ import {
   undeliverableSkipEnabled,
 } from 'src/email/email-undeliverable';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
+import { memberLogRef } from 'src/common/member-log-ref';
 import { User } from 'src/user/schemas/user.schema';
 import {
   NOTIFICATION_ACTIVITY_CHANNEL,
@@ -60,6 +61,48 @@ export interface NotificationDispatchInput {
 }
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
+/**
+ * #5862 review round 1, follow-up A: the member fields every channel reads,
+ * read once per dispatch by `_id`. `anonymized_at` stops every channel for an
+ * erased account; the rest are the email channel's address, verification,
+ * language and undeliverable mark, push's rollout market and LINE's id. A
+ * field a channel starts to read must be added here.
+ */
+const DISPATCH_MEMBER_FIELDS = {
+  anonymized_at: 1,
+  email: 1,
+  email_verified: 1,
+  locale: 1,
+  email_undeliverable_at: 1,
+  email_undeliverable_reason: 1,
+  email_undeliverable_fingerprint: 1,
+  market: 1,
+  id_line: 1,
+} as const;
+
+type DispatchMember = {
+  anonymized_at?: Date | null;
+  email?: string;
+  email_verified?: boolean;
+  locale?: string;
+  email_undeliverable_at?: Date;
+  email_undeliverable_reason?: string;
+  email_undeliverable_fingerprint?: string;
+  market?: string;
+  id_line?: string;
+};
+
+/**
+ * The member as dispatch read it: `read: false` when it did not (no read was
+ * needed, or the read failed), and then each channel reads the member itself,
+ * as it did before; `member: null` when no account has the id.
+ */
+type DispatchMemberRead =
+  | { readonly read: true; readonly member: DispatchMember | null }
+  | { readonly read: false };
+
+const MEMBER_NOT_READ: DispatchMemberRead = { read: false };
 
 /**
  * The catalog categories LINE may carry. Every catalog event is in one of these
@@ -130,27 +173,94 @@ export class NotificationService {
   async dispatch(
     input: NotificationDispatchInput,
   ): Promise<NotificationDispatchResult> {
+    // #5862 review round 1, follow-up A: an erased account gets nothing, on
+    // any channel. Erasure deletes the member's ledger rows, and with them the
+    // duplicate-send check, so a late money event wrote a new in-app row with
+    // its amounts and shop name and pushed again. One read by `_id`, which
+    // every channel below reuses: a live member's notice costs no extra read.
+    // A failed read stops nothing: the channels read the member themselves,
+    // as they did before, so a read error never blocks a live member's notice.
+    const memberRead = await this.readDispatchMember(input);
+    if (memberRead.read && memberRead.member?.anonymized_at) {
+      this.logger.log(
+        `Notification ${input.event} not sent: the account is erased (userRef=${memberLogRef(input.userId)})`,
+      );
+      return { status: 'skipped_unknown_user' };
+    }
     // FIRST, and before every consent gate: the member's own record of the
     // occurrence must exist even when we are not allowed to contact them about
     // it. Like push, it cannot change the email result and cannot throw.
     await this.runActivityChannel(input);
-    const email = await this.runEmailChannel(input);
+    const email = await this.runEmailChannel(input, memberRead);
     // Push runs AFTER email and cannot change its result. The two channels have
     // separate ledger claims, separate opt-ins, and separate failure handling,
     // so a push outage can never downgrade an email that was already sent — and
     // the returned status keeps meaning exactly what it always meant: the email.
-    await this.runPushChannel(input);
+    await this.runPushChannel(input, memberRead);
     // LINE follows the same contract as push: its own claim, its own opt-in,
     // never throws, never changes the returned email status.
-    await this.runLineChannel(input);
+    await this.runLineChannel(input, memberRead);
     return email;
+  }
+
+  /**
+   * The one read of the member for a dispatch. Made only when the email
+   * channel would have read the member anyway (a catalog event, an
+   * occurrence id and a valid member id), so it replaces that read and adds
+   * none. Never throws: a failed read is logged by error name and answers
+   * `read: false`.
+   */
+  private async readDispatchMember(
+    input: NotificationDispatchInput,
+  ): Promise<DispatchMemberRead> {
+    if (!NOTIFICATION_EVENT_CATALOG[input.event]) return MEMBER_NOT_READ;
+    if (!input.occurrenceId?.trim()) return MEMBER_NOT_READ;
+    const userId = String(input.userId ?? '').trim();
+    if (!EXACT_OBJECT_ID_HEX.test(userId)) return MEMBER_NOT_READ;
+    try {
+      return {
+        read: true,
+        member: await this.findDispatchMember(new Types.ObjectId(userId)),
+      };
+    } catch (err) {
+      this.logger.error(
+        `Member read failed for event ${input.event}; each channel reads the member itself: ${
+          err instanceof Error ? err.name : 'unknown error'
+        }`,
+      );
+      return MEMBER_NOT_READ;
+    }
+  }
+
+  private async findDispatchMember(
+    userObjectId: Types.ObjectId,
+  ): Promise<DispatchMember | null> {
+    return (await this.userModel
+      .findById(userObjectId)
+      .select(DISPATCH_MEMBER_FIELDS)
+      .lean()) as DispatchMember | null;
+  }
+
+  /**
+   * The member dispatch read, or a fresh read when it did not. A fresh read
+   * answers an erased account as no account, so a channel that reads the
+   * member itself after a failed first read still sends nothing to one.
+   */
+  private async memberFor(
+    memberRead: DispatchMemberRead,
+    userObjectId: Types.ObjectId,
+  ): Promise<DispatchMember | null> {
+    if (memberRead.read) return memberRead.member;
+    const member = await this.findDispatchMember(userObjectId);
+    return member?.anonymized_at ? null : member;
   }
 
   private async runEmailChannel(
     input: NotificationDispatchInput,
+    memberRead: DispatchMemberRead,
   ): Promise<NotificationDispatchResult> {
     try {
-      return await this.dispatchEmail(input);
+      return await this.dispatchEmail(input, memberRead);
     } catch (err) {
       // Recipient data must not reach the logs; the event key + status is
       // enough to correlate with the delivery ledger.
@@ -227,9 +337,10 @@ export class NotificationService {
 
   private async runPushChannel(
     input: NotificationDispatchInput,
+    memberRead: DispatchMemberRead,
   ): Promise<void> {
     try {
-      await this.dispatchPush(input);
+      await this.dispatchPush(input, memberRead);
     } catch (err) {
       this.logger.error(
         `Push channel failed for event ${input.event}: ${
@@ -250,7 +361,10 @@ export class NotificationService {
    * secret, or zero devices all resolve to "send nothing". There is no branch
    * that sends anyway.
    */
-  private async dispatchPush(input: NotificationDispatchInput): Promise<void> {
+  private async dispatchPush(
+    input: NotificationDispatchInput,
+    memberRead: DispatchMemberRead,
+  ): Promise<void> {
     if (!this.pushDispatcher) return;
 
     const definition = NOTIFICATION_EVENT_CATALOG[input.event];
@@ -274,10 +388,7 @@ export class NotificationService {
       if (preference?.push_enabled !== true) return;
     }
 
-    const rolloutUser = (await this.userModel
-      .findById(userObjectId)
-      .select({ market: 1 })
-      .lean()) as { market?: string } | null;
+    const rolloutUser = await this.memberFor(memberRead, userObjectId);
     if (
       !rolloutUser ||
       !isPushRolloutAllowed({ userId, market: rolloutUser.market })
@@ -341,9 +452,10 @@ export class NotificationService {
 
   private async runLineChannel(
     input: NotificationDispatchInput,
+    memberRead: DispatchMemberRead,
   ): Promise<void> {
     try {
-      await this.dispatchLine(input);
+      await this.dispatchLine(input, memberRead);
     } catch (err) {
       this.logger.error(
         `LINE channel failed for event ${input.event}: ${
@@ -370,7 +482,10 @@ export class NotificationService {
    * At most once per occurrence, like email and push: the claim is taken before
    * the provider call and never released.
    */
-  private async dispatchLine(input: NotificationDispatchInput): Promise<void> {
+  private async dispatchLine(
+    input: NotificationDispatchInput,
+    memberRead: DispatchMemberRead,
+  ): Promise<void> {
     if (!this.lineNotify) return;
 
     const definition = NOTIFICATION_EVENT_CATALOG[input.event];
@@ -390,10 +505,7 @@ export class NotificationService {
       .lean()) as { line_enabled?: boolean } | null;
     if (preference?.line_enabled !== true) return;
 
-    const user = (await this.userModel
-      .findById(userObjectId)
-      .select({ id_line: 1, locale: 1 })
-      .lean()) as { id_line?: string; locale?: string } | null;
+    const user = await this.memberFor(memberRead, userObjectId);
     const lineUserId = String(user?.id_line ?? '').trim();
     if (!lineUserId) return;
 
@@ -433,6 +545,7 @@ export class NotificationService {
 
   private async dispatchEmail(
     input: NotificationDispatchInput,
+    memberRead: DispatchMemberRead,
   ): Promise<NotificationDispatchResult> {
     const definition = NOTIFICATION_EVENT_CATALOG[input.event];
     if (!definition) {
@@ -456,14 +569,7 @@ export class NotificationService {
     }
     const userObjectId = new Types.ObjectId(userId);
 
-    const user = (await this.userModel.findById(userObjectId).lean()) as {
-      email?: string;
-      email_verified?: boolean;
-      locale?: string;
-      email_undeliverable_at?: Date;
-      email_undeliverable_reason?: string;
-      email_undeliverable_fingerprint?: string;
-    } | null;
+    const user = await this.memberFor(memberRead, userObjectId);
     if (!user) {
       return { status: 'skipped_unknown_user' };
     }

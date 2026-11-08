@@ -85,9 +85,19 @@ export class PdpaController {
    * an email. The service holds one export per member a day, with requests
    * sent together included; this budget, spent after sign-in, stops one
    * client from flooding the route.
+   *
+   * R1-L1 (#5862 review round 1): 2 a minute per signed-in member, not per
+   * address. A per-address budget was shared by members behind one carrier
+   * NAT, and a caller who forged the address header (while `CF_EDGE_SECRET`
+   * is unset) was never stopped. The address keeps a ceiling of 10 a minute
+   * across all its members.
    */
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
-  @RateLimit({ windowMs: 60_000, max: 2 })
+  @RateLimit({
+    windowMs: 60_000,
+    max: 2,
+    authenticatedPrincipal: { maxPerClient: 10 },
+  })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('data-export')

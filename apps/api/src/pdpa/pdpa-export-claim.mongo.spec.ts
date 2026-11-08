@@ -35,6 +35,9 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 const MINUTE_MS = 60 * 1000;
 const ALREADY_REQUESTED =
   'You already requested a data export in the last 24 hours. Please try again tomorrow.';
+/** R1-L2 (#5862 review round 1): the refusal while another export runs. */
+const STILL_PREPARING =
+  'A data export is already being prepared. Check your email, or try again in a few minutes.';
 
 const bundle = (): PdpaDataBundle =>
   ({
@@ -152,7 +155,7 @@ describeLocalMongo(
       });
     });
 
-    it('given ten requests from one member at once > then one gathers, zips and emails, nine get the 24-hour refusal, and the slot is given back', async () => {
+    it('given ten requests from one member at once > then one gathers, zips and emails, nine are told it is being prepared, and the slot is given back', async () => {
       const memberHex = new Types.ObjectId().toHexString();
       const { service, gatherForUser, sendEmail, zip } = makeService();
       let openGather!: () => void;
@@ -187,7 +190,7 @@ describeLocalMongo(
       for (const { reason } of refused) {
         expect(reason).toBeInstanceOf(HttpException);
         expect((reason as HttpException).getStatus()).toBe(429);
-        expect((reason as HttpException).getResponse()).toBe(ALREADY_REQUESTED);
+        expect((reason as HttpException).getResponse()).toBe(STILL_PREPARING);
       }
       expect(gatherForUser).toHaveBeenCalledTimes(1);
       expect(zip).toHaveBeenCalledTimes(1);
@@ -201,7 +204,7 @@ describeLocalMongo(
       // A request later that day is refused by the sent row.
       await expect(
         service.requestDataExport(memberHex, 'en'),
-      ).rejects.toMatchObject({ status: 429 });
+      ).rejects.toMatchObject({ status: 429, response: ALREADY_REQUESTED });
       expect(gatherForUser).toHaveBeenCalledTimes(1);
     });
 
@@ -229,7 +232,7 @@ describeLocalMongo(
 
       await expect(
         service.requestDataExport(fresh.toHexString(), 'en'),
-      ).rejects.toMatchObject({ status: 429 });
+      ).rejects.toMatchObject({ status: 429, response: STILL_PREPARING });
       expect(await claimModel.findById(fresh).lean()).toMatchObject({
         token: 'in-flight',
       });
