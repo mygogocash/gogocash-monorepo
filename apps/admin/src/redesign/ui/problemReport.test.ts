@@ -5,7 +5,7 @@
 import { AxiosError, AxiosHeaders } from "axios";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { errorFacts, describeError } from "./errorCases";
+import { EmptyAnswerError, errorFacts, describeError } from "./errorCases";
 import {
   browserLabel,
   buildProblemReport,
@@ -441,6 +441,46 @@ describe("errorFacts", () => {
       code: null,
       requestId: null,
     });
+  });
+
+  it("reads the id apiClient's Error and EmptyAnswerError keep once the headers are gone (#5710 E2), so the report carries the Ref the line shows", () => {
+    const id = "3f9c2a1e-7b4d-4e8a-9c6f-1d2e3b4a5c6d";
+    const thrown = Object.assign(new Error("Something went wrong."), {
+      status: 500,
+      requestId: id,
+    });
+    expect(describeError(thrown).requestId).toBe(id);
+    expect(errorFacts(thrown)).toEqual({
+      status: 500,
+      code: null,
+      requestId: id,
+    });
+    const fromClient = buildProblemReport({ error: thrown }, env());
+    expect(fromClient.text).toContain(`- Request id: ${id}`);
+    expect(fromClient.summary.requestId).toBe(id);
+
+    const empty = new EmptyAnswerError({
+      headers: new AxiosHeaders({ "X-Request-Id": id.toUpperCase() }),
+    });
+    expect(describeError(empty).requestId).toBe(id);
+    expect(errorFacts(empty)).toEqual({
+      status: null,
+      code: null,
+      requestId: id,
+    });
+    expect(buildProblemReport({ error: empty }, env()).text).toContain(
+      `- Request id: ${id}`,
+    );
+  });
+
+  it("still refuses a kept id that is not a UUID or req_ and base32", () => {
+    for (const refused of ["somchai@example.com", "0812345678", 42]) {
+      const thrown = Object.assign(new Error("Something went wrong."), {
+        status: 500,
+        requestId: refused,
+      });
+      expect(errorFacts(thrown).requestId).toBeNull();
+    }
   });
 });
 

@@ -50,6 +50,8 @@ export interface ApiError {
   code?: string;
   /** Nest ops-actionable detail appended by getApiErrorMessage for POLICY_* gates. */
   reason?: string;
+  /** The API's correlation id (`x-request-id`, #5710 E2): a UUID, shown as "Ref: <id>". */
+  requestId?: string;
 }
 
 export interface User {

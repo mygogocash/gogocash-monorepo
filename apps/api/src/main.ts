@@ -9,6 +9,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as path from 'path';
 import { SanitisedExceptionFilter } from './common/sanitised-exception.filter';
 import { sanitiseLogUrl } from './common/sanitise-log-url';
+import { assignRequestId, requestIdOf } from './common/request-id';
 import {
   API_CORS_ALLOWED_HEADERS,
   apiBaseCorsOrigins,
@@ -53,6 +54,10 @@ async function bootstrap() {
       ...bootstrapOptions,
     },
   );
+  // #5710 E2: before any other middleware, so every answer carries
+  // x-request-id (a body-parser refusal and an unknown route included) and
+  // the log lines for the request carry the same id. See common/request-id.
+  app.use(assignRequestId);
   const deploymentProof = getDeploymentProofIfAvailable();
   if (deploymentProof) {
     app.use((_req: Request, res: Response, next: NextFunction) => {
@@ -93,7 +98,7 @@ async function bootstrap() {
   if (process.env.NODE_ENV !== 'production') {
     app.use((req: any, _res: any, next: any) => {
       console.log(
-        `[REQ] ${req.method} ${sanitiseLogUrl(req.originalUrl || req.url)}`,
+        `[REQ] ${req.method} ${sanitiseLogUrl(req.originalUrl || req.url)} request_id=${requestIdOf(req)}`,
       );
       next();
     });

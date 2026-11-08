@@ -384,6 +384,50 @@ describe("Report this problem on the error line", () => {
   });
 });
 
+describe("Report this problem with the Ref row (#5710 E2 and E3 together)", () => {
+  const REF = "3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c";
+  /** `apiClient`'s Error: the response's headers are gone, its id kept as `requestId`. */
+  const failed = () =>
+    Object.assign(new Error("Internal server error"), {
+      status: 500,
+      requestId: REF,
+    });
+
+  it("on a line, the report's Request id is the Ref the line shows, and both controls are there", async () => {
+    render(<ErrorLine error={failed()} onRetry={() => {}} />);
+    expect(screen.getByText(`Ref: ${REF}`)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy reference" }),
+    ).toHaveAccessibleDescription(`Ref: ${REF}`);
+    await openAndCopy();
+    expect(copiedText()).toContain(`- Request id: ${REF}`);
+  });
+
+  it("on a toast, the report carries the same Ref, and neither control closes the toast", async () => {
+    const onDismiss = vi.fn();
+    const toasts: StackToast[] = [
+      {
+        id: "save",
+        tone: "error",
+        subject: "Brand save",
+        error: failed(),
+        op: "write",
+      },
+    ];
+    render(<ToastStack toasts={toasts} onDismiss={onDismiss} />);
+    const toast = document.querySelector<HTMLElement>("[data-toast]");
+    expect(toast).not.toBeNull();
+    expect(
+      within(toast as HTMLElement).getByRole("button", {
+        name: "Copy reference",
+      }),
+    ).toHaveAccessibleDescription(`Ref: ${REF}`);
+    await openAndCopy(toast as HTMLElement);
+    expect(copiedText()).toContain(`- Request id: ${REF}`);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+});
+
 describe("Report this problem on a toast", () => {
   it("copies the toast's error with what failed, and never closes the toast", async () => {
     const onDismiss = vi.fn();

@@ -93,9 +93,9 @@ const classesOf = (el: Element | null | undefined) =>
   (el?.className ?? "").split(/\s+/);
 
 describe("WithdrawPanel: the frame as the panel board draws it (Panel.dc.html, 2B)", () => {
-  it("is the board's roomy 440px panel", () => {
+  it("is the board's roomy 440px panel from 768px (below it, the kit's full-screen sheet, #5707 S10)", () => {
     renderPanel(pendingBank);
-    expect(classesOf(screen.getByRole("dialog"))).toContain("w-[440px]");
+    expect(classesOf(screen.getByRole("dialog"))).toContain("md:w-[440px]");
   });
 
   it("the header holds the title, the dotted pill, the member and their two links; no Filed line", () => {

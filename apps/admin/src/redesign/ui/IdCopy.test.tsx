@@ -178,6 +178,23 @@ describe("redesign IdCopy", () => {
     expect(classes).not.toContain("min-h-11");
   });
 
+  it("given the 36px size (the error kit's Ref row) on a phone below 768px > then it is a 44px touch target, and from 768px it keeps the 36px box", () => {
+    render(<CopyButton value="req-1" label="Copy reference" size={36} />);
+    const classes = screen
+      .getByRole("button", { name: "Copy reference" })
+      .className.split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "h-9",
+        "w-9",
+        "max-md:min-h-11",
+        "max-md:min-w-11",
+      ]),
+    );
+    expect(classes).not.toContain("min-h-11");
+    expect(classes).not.toContain("min-w-11");
+  });
+
   it("given no clipboard API > then says Not copied", async () => {
     stubClipboard(undefined);
     render(<CopyButton value="990000021" label="Copy conversion ID" />);
