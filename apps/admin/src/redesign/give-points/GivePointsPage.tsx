@@ -41,6 +41,7 @@ import {
   pointsNameCheck,
   pointsWords,
 } from "./givePointsModel";
+import PageContainer from "../ui/PageContainer";
 
 const NO_GIVER =
   "Giving points needs a Super Admin or the Accountant at head office.";
@@ -441,7 +442,7 @@ export default function GivePointsPage() {
   const mayGive = isHq && canGivePoints(role, apiRole);
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title={GIVE_POINTS_TITLE}
         icon="coins"
@@ -460,6 +461,6 @@ export default function GivePointsPage() {
         <Notice tone="rule">{NO_GIVER}</Notice>
       )}
       <GivenList />
-    </div>
+    </PageContainer>
   );
 }

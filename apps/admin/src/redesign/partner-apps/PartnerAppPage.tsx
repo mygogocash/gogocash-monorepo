@@ -24,6 +24,7 @@ import {
   valueKindLabel,
   verificationLabel,
 } from "./partnerModel";
+import PageContainer from "../ui/PageContainer";
 
 type ActionRow = {
   action_key: string;
@@ -108,20 +109,20 @@ export default function PartnerAppPage({ partnerKey }: { partnerKey: string }) {
 
   if (partnerQuery.isPending) {
     return (
-      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+      <PageContainer width="wide">
         <StateBlock
           variant="loading"
           shape="lines"
           count={4}
           label="Loading partner"
         />
-      </div>
+      </PageContainer>
     );
   }
 
   if (partnerQuery.isError || !partnerQuery.data) {
     return (
-      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+      <PageContainer width="wide">
         <BackToPartners />
         <StateBlock
           variant="error"
@@ -136,7 +137,7 @@ export default function PartnerAppPage({ partnerKey }: { partnerKey: string }) {
           }
           onRetry={() => void partnerQuery.refetch()}
         />
-      </div>
+      </PageContainer>
     );
   }
 
@@ -151,7 +152,7 @@ export default function PartnerAppPage({ partnerKey }: { partnerKey: string }) {
   }));
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <BackToPartners />
       <PageHeader
         title={partner.display_name}
@@ -235,6 +236,6 @@ export default function PartnerAppPage({ partnerKey }: { partnerKey: string }) {
         displayName={partner.display_name}
         canManageKeys={canManageKeys}
       />
-    </div>
+    </PageContainer>
   );
 }

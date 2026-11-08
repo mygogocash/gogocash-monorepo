@@ -37,8 +37,10 @@ describe("width harness config", () => {
     expect(config.projects?.map((p) => p.name)).toEqual([
       ...WIDTH_HARNESS_PROJECTS,
     ]);
-    expect(WIDTH_HARNESS_PROJECTS).toHaveLength(10);
+    expect(WIDTH_HARNESS_PROJECTS).toHaveLength(12);
     expect(WIDTH_HARNESS_PROJECTS).toContain("360-light");
     expect(WIDTH_HARNESS_PROJECTS).toContain("360-dark");
+    expect(WIDTH_HARNESS_PROJECTS).toContain("1920-light");
+    expect(WIDTH_HARNESS_PROJECTS).toContain("1920-dark");
   });
 });

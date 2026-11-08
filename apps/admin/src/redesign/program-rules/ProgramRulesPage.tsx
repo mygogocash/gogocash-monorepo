@@ -27,6 +27,7 @@ import {
   rowMatchesSearch,
   type ProgramRuleFrameKey,
 } from "./programRulesModel";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Page 37, Program rules (#4225): live programs whose rules say no to
@@ -270,7 +271,7 @@ export default function ProgramRulesPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <PageHeader
         title="Program rules"
         icon="doc"
@@ -278,6 +279,6 @@ export default function ProgramRulesPage() {
         subtitle="Find live programs whose rules say no to cashback, or whose rules are missing or old. Open a program to decide. Nothing on this page switches a program off."
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

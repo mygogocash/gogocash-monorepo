@@ -138,7 +138,7 @@ export default function PageHeader({
             ) : null}
           </div>
           {subtitle ? (
-            <p className="text-ggc-body text-ggc-ink-muted m-0 max-md:col-span-2">
+            <p className="text-ggc-body text-ggc-ink-muted m-0 max-w-[75ch] max-md:col-span-2">
               {subtitle}
             </p>
           ) : null}
