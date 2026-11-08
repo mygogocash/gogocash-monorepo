@@ -31,8 +31,14 @@ import {
 /** Elements the screenshot masks carry this attribute. */
 export const MASK_ATTRIBUTE = "data-preview-check-mask";
 
-/** Data rows of a native or kit table; header rows (th / columnheader) are left out. */
-const DATA_ROWS = "table tbody tr, [role='row']:not(:has(th, [role='columnheader']))";
+/**
+ * Data rows of a native or kit table, header rows (th / columnheader) left
+ * out, and the kit DataTable's stacked cards, which it draws in place of its
+ * rows below 768px (#5707 S11): a list item with the row's key, whose View or
+ * Open sits in the card's "Actions for ..." group.
+ */
+const DATA_ROWS =
+  "table tbody tr, [role='row']:not(:has(th, [role='columnheader'])), [role='list'] > li[data-row-key]";
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -360,24 +366,41 @@ export function guardPage(page) {
 /**
  * Runs in the page. Marks elements that show personal data so the screenshot
  * masks them. Throws if it cannot run, and capture() then takes no screenshot.
- * - text with an email, or a run of 9 to 19 digits (phones, member, account
- *   and id numbers), and "Label: value" text with a person label;
+ * - text with an email, an IPv4 or IPv6 address, or a run of 9 to 19 digits
+ *   (phones, member, account and id numbers), and "Label: value" text with a
+ *   person label;
  * - inputs and selects whose value looks personal;
  * - avatars and photos;
  * - table columns headed by a person label (English or Thai), row headers
- *   included;
+ *   included, a column or fact headed exactly By, Who, Admin or Friend, or
+ *   "<one or two words> by" ("Given by"), and an IP column;
  * - the value next to a person label: dt/dd, and label/value element pairs
  *   such as the Withdraw panel's "Pay to" rows;
  * - the kit's "Copy user ID" member cells, name chips next to an initials
- *   avatar, and any element marked data-pii;
+ *   avatar (letters, digits, marks, "_", ".", "-" or "?"), and any element
+ *   marked data-pii;
  * - with maskPanels (preview), every open side panel or dialog, titles
- *   included, and the member hub header (section[aria-label="Member"]).
+ *   included, the member hub header (section[aria-label="Member"]), the
+ *   heading of every stacked card the kit DataTable draws below 768px, which
+ *   is the row's title, often a member's name ("Membership of <name>"), and on
+ *   a member page the other three places that carry the member's name or user
+ *   ID: the whole breadcrumb, every link back to the member's hub, and the
+ *   DrillHeader chip beside the page title, found by its shape and never by
+ *   its letters. A member page is one whose address has /withdraw/<id> in it
+ *   (any base path, any depth), or that draws the hub header or DrillHeader.
  */
 export function tagPersonalData({ attribute, maskPanels }) {
   const STRONG =
-    /\b(account name|account holder|holder|owner|created by|updated by|approved by|requested by|reviewed by|submitted by|assigned to|member|members|e-?mail|phone|mobile|tel|telephone|bank account|account no|account number|promptpay|line id|line|national id|id card|passport|tax id|address|recipient|payee|beneficiary|referrer|referee|inviter|invitee|customer|user|users|username|user id|member id|full name|first name|last name|surname|nickname|contact|date of birth|birthday)\b/i;
+    /\b(account name|account holder|holder|owner|created by|updated by|approved by|requested by|reviewed by|submitted by|assigned to|member|members|e-?mail|phone|mobile|tel|telephone|bank account|account no|account number|promptpay|line id|line|national id|id card|passport|tax id|address|ip|recipient|payee|beneficiary|referrer|referee|inviter|invitee|customer|user|users|username|user id|member id|full name|first name|last name|surname|nickname|contact|date of birth|birthday)\b/i;
   const STRONG_TH = /(ชื่อ|นามสกุล|สมาชิก|ผู้ใช้|อีเมล|โทรศัพท์|เบอร์|ที่อยู่|บัญชี|ผู้ถือ|เจ้าของ|สร้างโดย|ผู้รับ|พร้อมเพย์|บัตรประชาชน|ไลน์)/;
   const WEAK = /\bname\b/i;
+  // Short headers that name a person only as the whole label ("By", "Who",
+  // "Admin", "Friend"); inside a longer label ("Sort by") they do not.
+  const EXACT = /^(by|who|admin|friends?)$/i;
+  // A whole label of one or two words then "by" names who did it ("Given by",
+  // "Sent by", "Marked paid by"), unless it names how a list is sorted,
+  // searched or matched ("Sort by", "Search by", "Matched by").
+  const DONE_BY = /^(?!(?:sort|sorted|order|ordered|group|grouped|filter|filtered|search|find|match|matched)\b)[a-z-]+(?: [a-z-]+)? by$/i;
   const NOT_PERSON =
     /\b(shop|brand|offer|merchant|partner|campaign|quest|category|product|file|programme|program|banner|coupon|rule|role|country|market|page|sponsor|tier|bank)\b/i;
   const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
@@ -386,13 +409,23 @@ export function tagPersonalData({ attribute, maskPanels }) {
   const isPersonLabel = (text) => {
     const t = clean(text).replace(/[:：]$/, "");
     if (!t || t.length > 60) return false;
-    if (STRONG.test(t) || STRONG_TH.test(t)) return true;
+    if (STRONG.test(t) || STRONG_TH.test(t) || EXACT.test(t) || DONE_BY.test(t)) return true;
     return WEAK.test(t) && !NOT_PERSON.test(t);
   };
+  // A sign-in address: IPv4 (four parts of 0 to 255), or IPv6 written in full
+  // (eight groups) or shortened with "::". A clock ("10:30:45") is neither.
+  const IPV4 = /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])/;
+  // A run of colons alone always holds ":::", so it is never an address.
+  const isIpv6 = (t) =>
+    (t.match(/(?<![\w:])[0-9a-f:]{3,}(?![\w:])/gi) ?? []).some((run) => {
+      const groups = run.split(":");
+      if (groups.some((g) => g.length > 4)) return false;
+      return run.includes("::") ? !run.includes(":::") : groups.length === 8;
+    });
   const looksPersonal = (text) => {
     const t = String(text ?? "");
     if (!t) return false;
-    if (EMAIL.test(t)) return true;
+    if (EMAIL.test(t) || IPV4.test(t) || isIpv6(t)) return true;
     const runs = t.match(/\+?\d[\d\s-]{7,}\d/g) ?? [];
     return runs.some((run) => {
       const digits = run.replace(/\D/g, "").length;
@@ -459,15 +492,20 @@ export function tagPersonalData({ attribute, maskPanels }) {
     if (isPersonLabel(label.textContent)) mark(label.nextElementSibling);
   }
   for (const control of document.querySelectorAll("[aria-label]")) {
-    if (/copy (user|member) id/i.test(control.getAttribute("aria-label") ?? "")) {
+    // "Copy user ID of <name>", and a qualified one such as "Copy friend user ID".
+    if (/copy (?:\S+ )?(user|member) id/i.test(control.getAttribute("aria-label") ?? "")) {
       mark(control.closest("td, [role='cell'], dd") ?? control.parentElement?.parentElement ?? control.parentElement);
     }
   }
   // Name chips: an element holding an initials avatar (aria-hidden, one to
-  // three capital or Thai letters) next to its own text, such as the member
-  // drill-down chip "Full Name · username".
+  // three characters) next to its own text, such as the member drill-down chip
+  // "Full Name · username". Initials are what the admin's helpers return: the
+  // first two characters of a name, username or user ID, upper-cased, so
+  // letters with their Thai marks ("น้"), digits ("66"), "_", ".", "-", or "?"
+  // for no name. Arrows, sort marks and flags are not initials. On preview,
+  // the member chip is also masked by its shape (below), whatever it holds.
   for (const avatar of document.querySelectorAll("[aria-hidden='true']")) {
-    if (avatar.childElementCount > 0 || !/^[\p{Lu}\p{Lo}]{1,3}$/u.test(clean(avatar.textContent))) continue;
+    if (avatar.childElementCount > 0 || !/^[\p{L}\p{M}\p{N}?_.-]{1,3}$/u.test(clean(avatar.textContent))) continue;
     const holder = avatar.parentElement;
     const ownText = holder
       ? [...holder.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join("").trim()
@@ -478,8 +516,48 @@ export function tagPersonalData({ attribute, maskPanels }) {
   for (const field of document.querySelectorAll("[data-pii]")) mark(field);
   if (maskPanels) {
     for (const panel of document.querySelectorAll("[role='dialog'], [role='alertdialog'], [aria-modal='true']")) mark(panel);
-    // The member hub header: the member's full name, initials and username.
-    for (const header of document.querySelectorAll("section[aria-label='Member']")) mark(header);
+    // A member page (MemberRoute: the hub and every ?section= page) draws the
+    // member's name, or their user ID when they have no name, in four places.
+    // Each is masked whole by the structure that draws it, never by its text.
+    // 1. The hub header (hub only): full name, initials and username.
+    const hubHeaders = document.querySelectorAll("section[aria-label='Member']");
+    for (const header of hubHeaders) mark(header);
+    // 2. The DrillHeader chip (section pages): beside the page title (h1), an
+    //    element holding an aria-hidden avatar drawn as text, then
+    //    "<name> · <username>". It is masked whatever the avatar holds ("66",
+    //    "น้", "😀"). The page action's aria-hidden icon has no text.
+    const drillChips = [...document.querySelectorAll("h1")].flatMap((title) =>
+      [...(title.parentElement?.children ?? [])].filter((el) =>
+        [...el.children].some((child) => child.getAttribute("aria-hidden") === "true" && clean(child.textContent)),
+      ),
+    );
+    for (const chip of drillChips) mark(chip);
+    // The address: /withdraw/<id> anywhere in the path, so a base path
+    // (NEXT_PUBLIC_BASE_PATH), a trailing slash or a deeper page still
+    // counts. When unsure it is a member page: masking more is the safe side.
+    const here = location.pathname.replace(/\/+$/, "");
+    const hubPath = /^.*?\/withdraw\/[^/]+/.exec(here)?.[0];
+    if (hubPath || hubHeaders.length > 0 || drillChips.length > 0) {
+      // 3. The frame breadcrumb, which ends with the member's name
+      //    ("Users › GoGoCash users › Somchai Jaidee › Login history").
+      for (const crumbs of document.querySelectorAll("nav[aria-label='Breadcrumb']")) mark(crumbs);
+      // 4. Every link back to the member's hub (same origin and path, no
+      //    section), which is how a section page's back link is drawn.
+      const hub = hubPath ?? here;
+      for (const link of document.querySelectorAll("a[href]")) {
+        let to = null;
+        try {
+          to = new URL(link.getAttribute("href"), location.href);
+        } catch {
+          continue;
+        }
+        const toHub = to.origin === location.origin && to.pathname.replace(/\/+$/, "") === hub && !to.searchParams.has("section");
+        if (toHub) mark(link);
+      }
+    }
+    // A stacked card's heading (below 768px): the row's title, such as
+    // "Membership of <name>", "Admin <name>" or "Score of <member>".
+    for (const heading of document.querySelectorAll("li[data-row-key] [data-row-anchor]")) mark(heading);
   }
   return marked;
 }
@@ -523,12 +601,32 @@ export async function settle(page) {
 }
 
 /**
+ * Makes every page in this context start with the admin's own saved theme
+ * (localStorage "theme" = "dark", what its Light / Dark toggle stores and what
+ * its inline theme script reads before the first paint), and the browser's
+ * dark color scheme as a second signal. It runs in the page's own browser
+ * profile before any script: it is a browser-side setting, not a request, and
+ * the admin never sees a write. Only the admin origin is touched.
+ */
+export async function applyTheme(context, base, theme) {
+  if (theme !== "dark") return;
+  await context.addInitScript((origin) => {
+    try {
+      if (location.origin === origin) localStorage.setItem("theme", "dark");
+    } catch {
+      // blocked storage: the color scheme below still asks for dark
+    }
+  }, base.origin);
+}
+
+/**
  * Opens one page and state, masks personal data, and takes a full-page
  * screenshot. If the mask cannot be applied, no screenshot is written.
  */
-export async function capture({ context, base, url, routeLabel, state, viewport, path, secrets }) {
+export async function capture({ context, base, url, routeLabel, state, viewport, theme = "light", path, secrets }) {
   // Decided here from the base, not by the caller: preview data is real, so
-  // open side panels and the member header are masked whole there.
+  // open side panels, the member header, stacked card headings and a member
+  // page's breadcrumb and back link are masked whole there.
   const maskPanels = maskPanelsFor(base);
   const page = await context.newPage();
   guardPage(page);
@@ -573,6 +671,11 @@ export async function capture({ context, base, url, routeLabel, state, viewport,
 
   const landed = new URL(page.url());
   const redesignKit = (await page.locator('[class*="ggc-"]').count().catch(() => 0)) > 0;
+  // The theme the page really drew (the admin's theme script puts "dark" on
+  // <html>), so a dark shot is never labelled by the request alone.
+  const drawnTheme = await page
+    .evaluate(() => (document.documentElement.classList.contains("dark") ? "dark" : "light"))
+    .catch(() => null);
   // A state may have scrolled the page to reach its control. Sticky bars are
   // drawn where the page is scrolled to, so go back to the top first.
   await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
@@ -598,6 +701,8 @@ export async function capture({ context, base, url, routeLabel, state, viewport,
     route: routeLabel,
     state: state?.name ?? "default",
     width: viewport.width,
+    theme,
+    drawnTheme,
     status,
     landedPath: landed.pathname,
     landedHostIsAccess: normalizeHost(landed.hostname).endsWith(".cloudflareaccess.com"),

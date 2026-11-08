@@ -327,10 +327,8 @@ describe("stat cards on a phone", () => {
     lines: [{ key: "THB", value: "1.00", unit: "THB", delta: null }],
     note: "All time",
     parts: [],
-    changeWaiting: false,
     chart: "sales",
     trend: [1, 2, 3],
-    trendWaiting: false,
     trendOneDay: false,
   } as unknown as ScoreCard;
 
@@ -363,37 +361,21 @@ describe("stat cards on a phone", () => {
     expectTokens(svg?.parentElement, "max-md:hidden");
   });
 
-  it("given a trend the server does not send yet, or one day of it > then the grey line and its words are hidden together below 768px", () => {
+  it("given one day of a trend > then the grey line and its words are hidden together below 768px", () => {
     // Review round 1, L5: a phone draws no trend line, so it says nothing
-    // about one ("Trend line · Waiting on the server").
-    for (const gap of [
-      {
-        trendWaiting: true,
-        trendOneDay: false,
-        words: /Waiting on the server/,
-      },
-      { trendWaiting: false, trendOneDay: true, words: /One day so far/ },
-    ]) {
-      const { container } = render(
-        <Scorecards
-          cards={[
-            {
-              ...card,
-              trend: null,
-              trendWaiting: gap.trendWaiting,
-              trendOneDay: gap.trendOneDay,
-            } as ScoreCard,
-          ]}
-          picked="sales"
-          onPick={() => {}}
-        />,
-      );
-      const words = screen.getByText(gap.words);
-      const svg = container.querySelector("svg");
-      const block = words.parentElement;
-      expect(block?.contains(svg)).toBe(true);
-      expectTokens(block, "max-md:hidden");
-      cleanup();
-    }
+    // about one. A series the server does not send yet draws nothing at any
+    // width since #5807, which ExecutiveOverview.test.tsx pins.
+    const { container } = render(
+      <Scorecards
+        cards={[{ ...card, trend: null, trendOneDay: true }]}
+        picked="sales"
+        onPick={() => {}}
+      />,
+    );
+    const words = screen.getByText(/One day so far/);
+    const svg = container.querySelector("svg");
+    const block = words.parentElement;
+    expect(block?.contains(svg)).toBe(true);
+    expectTokens(block, "max-md:hidden");
   });
 });

@@ -11,7 +11,7 @@ Coloured category pills (gold, violet, plus) are only for reward types and membe
 Do not use it for:
 
 - A tracking note. Write it as plain `caption` text under the order ID.
-- A count. Put the label and the number on one line instead, for example "32 claims · 7 to send".
+- A count. Put the label and the number on one line instead, for example "32 claims · 7 to send". The one exception is "Could not check N of M" on the Platform dashboard's Needs you today heading (`unknown` tone, below): the UX audit of 7 Nov 2026 (item 2) asked for it as a pill, so a source that did not answer reads as a warning and never as "Nothing to do".
 - A coloured category other than a reward type or membership.
 
 ## What you provide
@@ -20,6 +20,7 @@ Do not use it for:
 - `bg` and `fg`: one token pair from `status-language.md`, for example `info-soft` and `info`.
 - `sub` (optional): one caption line under the pill. Submitted shows the submit date. Approved shows "Not paid yet". Rejected shows the partner's reason. Awaiting details shows "Expires in N days", for example "Expires in 14 days".
 - In the kit, `status` takes a word `statusTones.ts` registers (`STATUS_TONES`), and the word brings its one tone. Each word has exactly one tone. A word it does not register, such as a partner source or a person ("Admin · krit.s", from `personRoleLabel`), takes `label` and `tone` instead.
+- `unknown` (#5705): a state the page could not read, in the warning pair (`warning` on `warning-soft`). Its one use is "Could not check N of M" on Needs you today, passed as `label` and `tone`; it is in `status-language.md` under "Could not check".
 - The words the v2 pages add (#4350): Showing, Starts later, Ended, Needs a picture, Switched off, Live, Draft, Archived, Running, Not final, Locked, Prizes sent, Free trial, Payment failed, Waiting for approval, Waiting for payment, Waiting, Following, Muted and Blocked. Their pairs, and where a board draws one differently, are in `status-language.md` under "Kit words for the v2 pages".
 
 ## Anatomy and sizes

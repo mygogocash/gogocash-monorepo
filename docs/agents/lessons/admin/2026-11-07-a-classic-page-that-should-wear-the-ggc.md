@@ -1,0 +1,5 @@
+# A classic page that should wear the ggc look renders the redesign's parts; it never imports class strings from `src/redesign`
+
+- Lesson: To give a classic admin page the redesign look, render the redesign's components from it (`AuthShell`, kit `FormField` and `Button`, `AuthPasswordField`) and keep `text-ggc-*` out of the classic file. Never move the class strings into a module under `src/redesign` and import them. When a shared wrapper (a route group's layout) changes its page colour, convert every page under it in the same PR, and test each page in each state for TailAdmin utilities (`src/components/auth/classicAuthLook.test.tsx`).
+- Why: The design-set gate judges a file by its folder, so strings relocated to `src/redesign/auth/signInStyle.ts` escaped it (#5807 round 1, L4). The auth layout went `bg-ggc-page` while Forgot password, Reset password and Accept invite kept TailAdmin fields: navy `gray-900` on the green-black page in dark mode, page-grey fields in light mode (F2).
+- Source: #5807 (card #5705, review round 1 F2 and L4)

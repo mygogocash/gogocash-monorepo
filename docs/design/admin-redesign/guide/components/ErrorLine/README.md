@@ -45,6 +45,10 @@ A read (`op="read"`) never mentions saving: "Could not load. The server had a pr
 
 Every case shows a support code under the words, in `caption` mono `ink-faint`: "HTTP 409 · OFFER_CHANGED", "HTTP 500", "No answer · timed out", "Offline". No case ever reads "Something went wrong" or axios's own English ("Request failed with status code 500"); `npm run lint:redesign-guards` refuses both in `src/redesign`.
 
+**Ref (#5710 E2).** When the failed answer carries the API's correlation id (`x-request-id`, which the API sets on every response and writes on its log lines for that request), the line shows "Ref: 3f2b8c1e-9d4a-4e6b-8a7c-1d2e3f4a5b6c" under the support code, with a 36px copy button named "Copy reference" and described by the Ref, so support can find the request in the server's log. The kit reads the id from the response headers, from `requestId` on `apiClient`'s error (every apiClient method that turns an axios failure into an error keeps it), or from an empty 200 thrown as `new EmptyAnswerError(res)` with its response. It draws the id only when it is a UUID (`normalizeRequestId` in `@gogocash/contracts`): no answer, offline, or a header that is anything else draws no Ref. The admin proxy makes an id for every request it sends to the API, so its own 502 when the API cannot be reached, and an edge 502 or 504, carry one too. The id holds no personal data, and it wraps anywhere on a phone.
+
+A live region never reads the id aloud: a failure draws the Ref outside its alert, so the alert reads the words and the code; inside a wait line (its status region, or its focus slot) the Ref's text is hidden from screen readers, which reach it as the copy button's description.
+
 ## What you provide
 
 - `error`: what the action failed with; null draws nothing. A new error object is a new line, so the same failure twice is announced twice. **Keep the line on the page and pass `error={null}`**: never `{error ? <ErrorLine error={error} /> : null}` or `{error && <ErrorLine ... />}`. Mounted only once there is an error, its status region arrives together with a wait's words, which is often not read (`npm run lint:redesign-guards` refuses both, rule `error-line-mounted`).
@@ -53,14 +57,18 @@ Every case shows a support code under the words, in `caption` mono `ink-faint`: 
 - `fields` and `onFixField`: the fields the page draws, as the server names them, with their labels (`{ nickname: "Nickname" }`), and a function that focuses one.
 - `onRetry`, `onCheck`, `onReload`, `listHref`: what the page can do. The kit shows only what fits the case.
 
+## Report this problem
+
+Every line, a refusal and a wait included, ends with "Report this problem" (the ReportProblem card, #5710 E3): Copy for AI copies a redacted report of this error to the clipboard, and nothing is sent anywhere. The report's Request id is the line's Ref, read from the same places (the header, `requestId` on `apiClient`'s error, or `EmptyAnswerError`). The page passes nothing extra; mark the page's personal data with `data-personal` so the report removes it.
+
 ## Request keys
 
 `requestKey(scope)` gives the key to send with a write, the same one on every send until `settleRequestKey(scope, error?)` settles it. A success, or an error the admin fixes before sending again, starts a new key; no answer, a 5xx, a 409 `IN_FLIGHT`, `OPERATION_IN_PROGRESS` or `REQUEST_ALREADY_SAVED`, a rate limit, offline and signed out keep it, so a retry is the same request to the server and a money operation never runs twice. A send with no clear answer is remembered on the scope until it settles, for the `scope` words above. The scope names the action and its record (`"merge:" + memberId`), and the key survives a remount.
 
 ## Anatomy and sizes
 
-- A failure: the title in `body` `danger` (500), the detail in `body` `ink-muted`, the code below, then the buttons (kit `Button` `secondary` `sm`, 36px) in a row 8px below.
-- A refusal: the RefusalLine (`body` `ink-muted`, never `danger`) and the code.
+- A failure: the title in `body` `danger` (500), the detail in `body` `ink-muted`, the code below, the Ref row (when there is an id: the Ref in the code's style and its 36px copy button, 2px apart) 2px under it, then the buttons (kit `Button` `secondary` `sm`, 36px) in a row 8px below, then "Report this problem".
+- A refusal: the RefusalLine (`body` `ink-muted`, never `danger`), the code, the Ref row and "Report this problem".
 - A wait (rate limited, offline): the amber Notice (`rule`), every part in `notice-ink`.
 - No motion. Light and dark values both reach 4.5:1 (`errorKitContrast.test.tsx`).
 

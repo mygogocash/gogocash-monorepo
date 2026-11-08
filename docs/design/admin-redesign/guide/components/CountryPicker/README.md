@@ -26,7 +26,7 @@ Not for:
 ## Keyboard and screen readers
 
 - A button with a listbox popup. Down arrow on the button opens it on the picked country.
-- Up and down arrows, Home and End move; Enter or a click picks. Escape closes it and focus returns to the button; Tab closes it and moves on; a click outside closes it.
+- Up and down arrows, Home and End move; Enter or a click picks. Escape closes it and focus returns to the button, inside a Dialog too (the next Escape closes the dialog); Tab closes it and moves on; a click outside closes it.
 
 ## Do / Don't
 

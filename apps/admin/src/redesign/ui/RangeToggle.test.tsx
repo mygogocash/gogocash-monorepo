@@ -27,6 +27,7 @@ import RangeToggle, {
   type FiledRange,
   type PeriodDays,
 } from "./RangeToggle";
+import Dialog from "./Dialog";
 
 afterEach(() => {
   cleanup();
@@ -643,6 +644,33 @@ describe("RangeToggle with a custom range", () => {
     await user.tab({ shift: true });
     expect(screen.getByLabelText("To")).toHaveFocus();
     expect(screen.getByRole("group", { name: "Custom range" })).toBeTruthy();
+  });
+
+  it("inside a Dialog, Escape in the open boxes or on the open button closes only the boxes; the next Escape closes the dialog", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <Dialog title="Report period" closeLabel="Close" onClose={onClose}>
+        <CustomHarness />
+      </Dialog>,
+    );
+    const button = screen.getByRole("button", { name: "Custom range" });
+    await user.click(button);
+    expect(screen.getByLabelText("From")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Custom range" })).toBeNull();
+    expect(button).toHaveFocus();
+
+    await user.click(button);
+    await user.tab({ shift: true });
+    expect(button).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Custom range" })).toBeNull();
+
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("Escape on the Custom range button closes the open boxes too", async () => {
