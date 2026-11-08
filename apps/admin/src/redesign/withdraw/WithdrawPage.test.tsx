@@ -832,7 +832,7 @@ describe("WithdrawPage: the view lives in the address (#5707 S13)", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "Withdrawal requests",
+        name: "Withdraw requests",
       }),
     ).toBeTruthy();
   });
