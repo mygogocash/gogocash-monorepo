@@ -1,0 +1,5 @@
+# A freshness rule for a phone login covers every route that binds the login or its number, not only sign-in
+
+- Lesson: When a phone-login rule (an `auth_time` window, a revocation floor) closes a recycled-number hole, apply it to every route that binds a Firebase phone login or its number to an account: registration (`POST /auth/register`), a match by number, the number's holder, and the Profile link (`POST /auth/firebase`, `verifyPhone`). Find them by grepping the writers (`claimVerifiedPhone`, `verified_phone_e164`, `firebase_phone_uids`) and the readers of `sign_in_provider === 'phone'`, then pin each with a stale-token test that asserts no read, proof spend or write.
+- Why: #5842 guarded registration and said it was "the one path left", but `verifyPhone` linked a year-old phone token to any account, so the number's previous holder could sign up with Google, link the old token, and catch the next holder's fresh SMS sign-in, one step away from the hole the PR closed.
+- Source: #2816 (#5842 review round 1, F1)

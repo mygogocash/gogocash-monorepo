@@ -103,8 +103,14 @@ A phone sign-up itself needs `auth_time` within five minutes too
 per number, so a member who once held the number can keep a session for its
 login and mint new tokens with no SMS; without this rule they could create an
 account for that number that its next holder's SMS sign-in would land in.
-Other providers and every existing account are unchanged, and anyone still
-refused goes to support (founder decision 15).
+Linking a phone from Profile (`POST /auth/firebase`) binds the same login and
+number to the signed-in account, so it needs `auth_time` within five minutes
+as well (400 `FRESH_PHONE_CODE_REQUIRED` otherwise, before any read, proof or
+write; the app maps it to "request a new code"). Without it, the previous
+holder could sign up with Google and link the old token, and the next
+holder's SMS sign-in would land in that account. Other providers and every
+existing account are unchanged, and anyone still refused goes to support
+(founder decision 15).
 
 ## Changing a verified email (#3664)
 
