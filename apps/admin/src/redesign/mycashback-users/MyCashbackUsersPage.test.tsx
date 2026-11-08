@@ -67,6 +67,10 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+import {
+  LINKED_SEARCH_NOT_KEPT,
+  memberListSearchHref,
+} from "@/lib/linkedSearchHandoff";
 import { makeQueryClient } from "@/lib/query/queryClient";
 
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
@@ -561,6 +565,38 @@ describe("1A MyCashback users", () => {
         }) as HTMLInputElement
       ).value,
     ).toBe("somsak.t@hotmail.com");
+  });
+
+  // #5862 P-L4: the top search hands a typed email or phone over in memory,
+  // so the address carries only `?ref=`.
+  it("opens with the search the top search handed over in memory (?ref=), never in the address", async () => {
+    const href = memberListSearchHref(
+      "/users/mycashback",
+      "somsak.t@hotmail.com",
+    );
+    url.params = Object.fromEntries(
+      new URL(href, "http://admin.test").searchParams,
+    );
+    expect(url.params).not.toHaveProperty("search");
+    renderPage();
+    await table();
+    expect(lastListQuery()).toMatchObject({ search: "somsak.t@hotmail.com" });
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search MyCashback accounts",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("somsak.t@hotmail.com");
+    expect(screen.queryByText(LINKED_SEARCH_NOT_KEPT)).toBeNull();
+  });
+
+  it("after a reload the handed-over search is gone: it lists every account and says so", async () => {
+    url.params = { ref: "0123456789abcdef" };
+    renderPage();
+    await table();
+    expect(lastListQuery()).toMatchObject({ search: "" });
+    expect(screen.getByText(LINKED_SEARCH_NOT_KEPT)).toBeTruthy();
   });
 
   it("counts that fail to load say so with the server's words, and the list still shows", async () => {

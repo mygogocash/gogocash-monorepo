@@ -16,7 +16,7 @@ import {
   resolveGlobalSearchHref,
   searchGlobalAdminCatalog,
 } from "./globalDashboardSearch";
-import { readLinkedSearch } from "./linkedSearchHandoff";
+import { readLinkedSearch, readMemberListSearch } from "./linkedSearchHandoff";
 
 function linkedResult(query: string): UniversalSearchResult {
   return {
@@ -170,9 +170,10 @@ describe("createSearchGenerationGate", () => {
 });
 
 describe("resolveGlobalSearchHref", () => {
-  it("given only a MyCashback hit > then opens the MyCashback users table with that search", () => {
-    expect(
-      resolveGlobalSearchHref("prajuabmon@gmail.com", {
+  it("given only a MyCashback hit > then opens the MyCashback users table with that search, kept out of the address (#5862 P-L4)", () => {
+    vi.stubGlobal("window", {});
+    try {
+      const href = resolveGlobalSearchHref("prajuabmon@gmail.com", {
         users: [],
         mycashbackUsers: [
           { _id: "652a3ed1d92d82000b8b5035", email: "prajuabmon@gmail.com" },
@@ -180,20 +181,46 @@ describe("resolveGlobalSearchHref", () => {
         offers: [],
         withdraws: [],
         universal: emptyUniversalSearchResult("prajuabmon@gmail.com"),
-      }),
-    ).toBe("/users/mycashback?search=prajuabmon%40gmail.com");
+      });
+      expect(href).toMatch(/^\/users\/mycashback\?ref=[0-9a-f]{16}$/);
+      expect(href).not.toContain("prajuabmon");
+      expect(
+        readMemberListSearch(new URL(href, "http://admin.test").searchParams),
+      ).toEqual({ search: "prajuabmon@gmail.com", lost: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
-  it("given nothing matched > then keeps the member search fallback", () => {
+  it("given nothing matched > then keeps the member search fallback, the search kept out of the address (#5862 P-L4)", () => {
+    vi.stubGlobal("window", {});
+    try {
+      const href = resolveGlobalSearchHref("0812345678", {
+        users: [],
+        mycashbackUsers: [],
+        offers: [],
+        withdraws: [],
+        universal: null,
+      });
+      expect(href).toMatch(/^\/users\?ref=[0-9a-f]{16}$/);
+      expect(
+        readMemberListSearch(new URL(href, "http://admin.test").searchParams),
+      ).toEqual({ search: "0812345678", lost: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("given nothing matched for an exact member ID > then the ID stays in the address", () => {
     expect(
-      resolveGlobalSearchHref("nobody", {
+      resolveGlobalSearchHref("652a3ed1d92d82000b8b5035", {
         users: [],
         mycashbackUsers: [],
         offers: [],
         withdraws: [],
         universal: null,
       }),
-    ).toBe("/users?search=nobody");
+    ).toBe("/users?search=652a3ed1d92d82000b8b5035");
   });
 
   it("given a universal order hit > then opens the linked ops-search page, the search kept in memory (#5796 L4)", () => {

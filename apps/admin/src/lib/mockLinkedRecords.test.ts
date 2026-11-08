@@ -9,15 +9,27 @@ import {
   tryMockLinkedRecordsRequest,
 } from "@/lib/mockLinkedRecords";
 
-/** A linked search as the page's client sends it (universalSearchApi.ts:279-283). */
-function search(q: string, method = "GET") {
-  return {
-    method,
-    path: ["admin", "universal-search"],
-    searchParams: new URLSearchParams({ q, limit: "10" }),
-    body: undefined,
-    role: "viewer",
-  };
+/**
+ * A linked search as the page's client sends it: a POST with the search in
+ * the body (#5862 P-L4), or the older GET with `?q=` an earlier admin build
+ * still sends during the rollout.
+ */
+function search(q: string, method = "POST") {
+  return method === "GET"
+    ? {
+        method,
+        path: ["admin", "universal-search"],
+        searchParams: new URLSearchParams({ q, limit: "10" }),
+        body: undefined,
+        role: "viewer",
+      }
+    : {
+        method,
+        path: ["admin", "universal-search"],
+        searchParams: new URLSearchParams(),
+        body: { q, limit: 10 },
+        role: "viewer",
+      };
 }
 
 describe("mockLinkedRecords (#4208)", () => {
@@ -46,11 +58,19 @@ describe("mockLinkedRecords (#4208)", () => {
     expect(LINKED_RECORDS_SAMPLE_1E.chains[0].conversions).toHaveLength(1);
   });
 
+  it("answers the older GET with ?q= the same way, for an admin build from before #5862", () => {
+    expect(
+      tryMockLinkedRecordsRequest(
+        search(LINKED_RECORDS_SAMPLE_MEMBER_ID, "GET"),
+      ),
+    ).toEqual({ status: 200, body: LINKED_RECORDS_SAMPLE_1A });
+  });
+
   it("leaves every other request to the general mock", () => {
     expect(tryMockLinkedRecordsRequest(search("5001"))).toBeNull();
     expect(
       tryMockLinkedRecordsRequest(
-        search(LINKED_RECORDS_SAMPLE_MEMBER_ID, "POST"),
+        search(LINKED_RECORDS_SAMPLE_MEMBER_ID, "PUT"),
       ),
     ).toBeNull();
     expect(
@@ -81,5 +101,16 @@ describe("mockLinkedRecords (#4208)", () => {
       (general.body as { chains: Array<{ matched_by: string[] }> }).chains[0]
         ?.matched_by,
     ).toContain("partner_record");
+  });
+
+  it("answers the POST for a viewer, as the API's viewer floor does, and the older GET too (#5862 P-L4)", async () => {
+    for (const method of ["POST", "GET"]) {
+      const general = await handleMockApiRequest(search("5001", method));
+      expect([method, general.status]).toEqual([method, 200]);
+      expect(
+        (general.body as { chains: Array<{ matched_by: string[] }> }).chains[0]
+          ?.matched_by,
+      ).toContain("partner_record");
+    }
   });
 });

@@ -14,6 +14,11 @@
  *
  * Memory, not browser storage: nothing is written to disk. Nothing is parked
  * on the server, where one process serves every admin.
+ *
+ * #5862 P-L4: the top search's links to the Members and MyCashback lists
+ * (`/users`, `/users/mycashback`) follow the same rule with
+ * `memberListSearchHref`: an exact ID stays as `?search=<id>`, anything else
+ * goes under `?ref=`, and the list reads it back with `readMemberListSearch`.
  */
 
 const OPS_SEARCH_PATH = "/ops-search";
@@ -58,19 +63,61 @@ function park(query: string): string {
 }
 
 /**
+ * `path` with a typed search: `?<key>=<id>` for an exact ID, otherwise
+ * `?ref=<reference>` with the search parked in memory. An empty search, or
+ * one made on the server, opens the page with none.
+ */
+function searchHref(path: string, key: string, query: string): string {
+  const q = query.trim();
+  if (!q) return path;
+  if (ID_ONLY.test(q)) return `${path}?${key}=${encodeURIComponent(q)}`;
+  if (typeof window === "undefined") return path;
+  return `${path}?ref=${park(q)}`;
+}
+
+/**
  * The Find linked records address for a typed search: `?q=<id>` for an exact
  * ID, otherwise `?ref=<reference>` with the search parked in memory. An empty
  * search opens the page with none.
  */
 export function linkedSearchHref(query: string): string {
-  const q = query.trim();
-  if (!q) return OPS_SEARCH_PATH;
-  if (ID_ONLY.test(q)) return `${OPS_SEARCH_PATH}?q=${encodeURIComponent(q)}`;
-  if (typeof window === "undefined") return OPS_SEARCH_PATH;
-  return `${OPS_SEARCH_PATH}?ref=${park(q)}`;
+  return searchHref(OPS_SEARCH_PATH, "q", query);
+}
+
+/** The member lists the top search opens with what was typed. */
+export type MemberListPath = "/users" | "/users/mycashback";
+
+/**
+ * #5862 P-L4: a member list opened with a typed search, by the same rule as
+ * `linkedSearchHref`: `?search=<id>` for an exact ID, otherwise
+ * `?ref=<reference>`, so a typed email, phone number or name never sits in
+ * the address. An empty search opens the list with none.
+ */
+export function memberListSearchHref(
+  path: MemberListPath,
+  query: string,
+): string {
+  return searchHref(path, "search", query);
 }
 
 type Params = { get(name: string): string | null } | null | undefined;
+
+/**
+ * The search an address holds: `key` as written (an exact ID, or an older
+ * link), else the search parked under `ref`. `lost` is true when the address
+ * names a reference this tab no longer holds.
+ */
+function readSearch(
+  params: Params,
+  key: string,
+): { value: string; lost: boolean } {
+  const value = (params?.get(key) ?? "").trim();
+  if (value) return { value, lost: false };
+  const reference = params?.get("ref") ?? "";
+  if (!reference) return { value: "", lost: false };
+  const held = REFERENCE.test(reference) ? parked.get(reference) : undefined;
+  return held ? { value: held, lost: false } : { value: "", lost: true };
+}
 
 /**
  * The search a Find linked records address holds: `q` as written (an exact
@@ -81,10 +128,20 @@ export function readLinkedSearch(params: Params): {
   q: string;
   lost: boolean;
 } {
-  const q = (params?.get("q") ?? "").trim();
-  if (q) return { q, lost: false };
-  const reference = params?.get("ref") ?? "";
-  if (!reference) return { q: "", lost: false };
-  const held = REFERENCE.test(reference) ? parked.get(reference) : undefined;
-  return held ? { q: held, lost: false } : { q: "", lost: true };
+  const { value, lost } = readSearch(params, "q");
+  return { q: value, lost };
+}
+
+/**
+ * #5862 P-L4: the search a member list's address holds: `search` as written
+ * (an exact ID, a record link, or an older link), else the search parked
+ * under `ref`. `lost` is true after a reload or in a new tab, so the list can
+ * say the search was not kept (`LINKED_SEARCH_NOT_KEPT`).
+ */
+export function readMemberListSearch(params: Params): {
+  search: string;
+  lost: boolean;
+} {
+  const { value, lost } = readSearch(params, "search");
+  return { search: value, lost };
 }

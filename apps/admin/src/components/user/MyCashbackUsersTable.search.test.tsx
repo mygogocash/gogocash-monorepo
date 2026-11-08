@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   listMyCashbackUsers: vi.fn(),
@@ -30,7 +30,14 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => mocks.searchParams,
 }));
 
+import {
+  LINKED_SEARCH_NOT_KEPT,
+  memberListSearchHref,
+} from "@/lib/linkedSearchHandoff";
+
 import MyCashbackUsersTable from "./MyCashbackUsersTable";
+
+afterEach(cleanup);
 
 describe("MyCashbackUsersTable URL search", () => {
   beforeEach(() => {
@@ -88,5 +95,49 @@ describe("MyCashbackUsersTable URL search", () => {
         }),
       ),
     );
+  });
+
+  // #5862 P-L4: the top search hands a typed email over in memory (?ref=).
+  it("given ?ref= from the top search > then fetches the handed-over email, and the address never held it", async () => {
+    const href = memberListSearchHref(
+      "/users/mycashback",
+      "prajuabmon@gmail.com",
+    );
+    mocks.searchParams = new URL(href, "http://admin.test").searchParams;
+    expect(mocks.searchParams.has("search")).toBe(false);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MyCashbackUsersTable />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(mocks.listMyCashbackUsers).toHaveBeenCalledWith(
+        expect.objectContaining({ search: "prajuabmon@gmail.com", page: 1 }),
+      ),
+    );
+    expect(screen.queryByText(LINKED_SEARCH_NOT_KEPT)).toBeNull();
+  });
+
+  it("given a ?ref= this tab no longer holds (a reload) > then lists every account and says the search was not kept", async () => {
+    mocks.searchParams = new URLSearchParams("ref=0123456789abcdef");
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MyCashbackUsersTable />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(mocks.listMyCashbackUsers).toHaveBeenCalledWith(
+        expect.objectContaining({ search: "" }),
+      ),
+    );
+    expect(screen.getByText(LINKED_SEARCH_NOT_KEPT)).toBeInTheDocument();
   });
 });

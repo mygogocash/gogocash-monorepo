@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
 import { createRef } from "react";
-import { readLinkedSearch } from "@/lib/linkedSearchHandoff";
+import {
+  readLinkedSearch,
+  readMemberListSearch,
+} from "@/lib/linkedSearchHandoff";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GlobalSearchForm } from "./GlobalSearchForm";
@@ -42,12 +45,53 @@ describe("GlobalSearchForm", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByText("MyCashback")).toBeInTheDocument();
     expect(screen.getByText("prajuabmon@gmail.com")).toBeInTheDocument();
+    // #5862 P-L4: the typed email stays out of the address.
+    const href =
+      screen
+        .getByRole("link", { name: /prajuabmon@gmail.com/i })
+        .getAttribute("href") ?? "";
+    expect(href).toMatch(/^\/users\/mycashback\?ref=[0-9a-f]{16}$/);
+    expect(href).not.toContain("prajuabmon");
     expect(
-      screen.getByRole("link", { name: /prajuabmon@gmail.com/i }),
-    ).toHaveAttribute(
-      "href",
-      "/users/mycashback?search=prajuabmon%40gmail.com",
+      readMemberListSearch(new URL(href, "http://admin.test").searchParams),
+    ).toEqual({ search: "prajuabmon@gmail.com", lost: false });
+  });
+
+  it("given a GoGoCash user hit for a typed phone > then the Users link keeps the phone out of the address (#5862 P-L4)", () => {
+    render(
+      <GlobalSearchForm
+        variant="desktop"
+        inputRef={createRef<HTMLInputElement>()}
+        searchQuery=" 0812345678 "
+        onSearchQueryChange={vi.fn()}
+        previewOpen={true}
+        onPreviewOpenChange={vi.fn()}
+        searchLoading={false}
+        previewResults={{
+          users: [
+            {
+              _id: "652a3ed1d92d82000b8b5035",
+              username: "somchai.p",
+              email: "somchai@example.com",
+            } as never,
+          ],
+          mycashbackUsers: [],
+          offers: [],
+          withdraws: [],
+          universal: null,
+        }}
+        onSubmit={vi.fn()}
+      />,
     );
+
+    const href =
+      screen.getByRole("link", { name: /somchai\.p/ }).getAttribute("href") ??
+      "";
+    expect(href).toMatch(/^\/users\?ref=[0-9a-f]{16}$/);
+    expect(href).not.toContain("0812345678");
+    expect(
+      readMemberListSearch(new URL(href, "http://admin.test").searchParams),
+    ).toEqual({ search: "0812345678", lost: false });
   });
 
   it("given linked records (#3132) > then lists each member chain and opens the linked view", () => {

@@ -5,10 +5,15 @@ import {
 } from "@gogocash/contracts";
 
 /**
- * #3132 — one admin search box (`GET /admin/universal-search?q=`): a member,
- * a partner record, a claim, a tap or a payout, and everything linked to it,
- * grouped by member. The API masks member email and phone; this client never
- * receives the full values.
+ * #3132 — one admin search box (`POST /admin/universal-search`, the search in
+ * the body): a member, a partner record, a claim, a tap or a payout, and
+ * everything linked to it, grouped by member. The API masks member email and
+ * phone; this client never receives the full values.
+ *
+ * #5862 P-L4: a POST, so a typed email or phone number never sits in a request
+ * address, where the Railway and Cloudflare request logs would keep it. The
+ * API keeps `GET /admin/universal-search?q=` for older admin builds during the
+ * rollout.
  */
 
 export type UniversalSearchQueryKind =
@@ -276,10 +281,11 @@ export async function universalSearch(
 ): Promise<UniversalSearchResult> {
   const search = q.trim();
   if (!search) return emptyUniversalSearchResult();
-  const params = new URLSearchParams({ q: search });
-  if (options?.limit) params.set("limit", String(options.limit));
-  const { data } = await client.get<unknown>(
-    `/admin/universal-search?${params.toString()}`,
+  const request: { q: string; limit?: number } = { q: search };
+  if (options?.limit) request.limit = options.limit;
+  const { data } = await client.post<unknown>(
+    "/admin/universal-search",
+    request,
   );
   const body = isRecord(data) ? data : {};
   return {

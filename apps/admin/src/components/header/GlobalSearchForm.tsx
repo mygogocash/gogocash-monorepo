@@ -4,8 +4,10 @@ import Link from "next/link";
 import type { FormEvent, ReactNode, RefObject } from "react";
 import type { DataWithdrawsList, Offer, RegularUser } from "@/types/api";
 import {
+  myCashbackSearchHref,
   myCashbackSearchLabel,
   opsSearchHref,
+  usersSearchHref,
   type GlobalSearchMyCashbackHit,
 } from "@/lib/globalDashboardSearch";
 import {
@@ -87,6 +89,10 @@ export function GlobalSearchForm({
   const universal = previewResults.universal;
   const hasUniversal = hasUniversalResults(universal);
   const linkedHref = opsSearchHref(searchQuery);
+  // #5862 P-L4: a typed email, phone or name is handed over in memory, never
+  // put in the list's address.
+  const usersHref = usersSearchHref(searchQuery);
+  const myCashbackHref = myCashbackSearchHref(searchQuery);
   const hasResults =
     previewResults.users.length > 0 ||
     previewResults.mycashbackUsers.length > 0 ||
@@ -221,7 +227,7 @@ export function GlobalSearchForm({
                       {previewResults.users.map((u) => (
                         <li key={u._id}>
                           <Link
-                            href={`/users?search=${encodeURIComponent(searchQuery)}`}
+                            href={usersHref}
                             onClick={() => onPreviewOpenChange(false)}
                             className="flex min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-sm text-gray-800 hover:bg-gray-100 sm:flex-row sm:items-center sm:gap-2 dark:text-white/90 dark:hover:bg-gray-800"
                           >
@@ -246,7 +252,7 @@ export function GlobalSearchForm({
                       {previewResults.mycashbackUsers.map((u) => (
                         <li key={u._id}>
                           <Link
-                            href={`/users/mycashback?search=${encodeURIComponent(searchQuery.trim())}`}
+                            href={myCashbackHref}
                             onClick={() => onPreviewOpenChange(false)}
                             className="flex min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-sm text-gray-800 hover:bg-gray-100 sm:flex-row sm:items-center sm:gap-2 dark:text-white/90 dark:hover:bg-gray-800"
                           >
