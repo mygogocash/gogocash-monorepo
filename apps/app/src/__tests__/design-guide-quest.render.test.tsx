@@ -33,8 +33,14 @@ function renderQuest(history = false) {
   );
 }
 
-async function openTab(label: string) {
+async function openTab(label: "Leaderboard" | "Tasks") {
   fireEvent.click(await screen.findByRole("tab", { name: label }));
+}
+
+/** How to earn points is a sheet the header's "?" opens (founder decision, 8 Nov 2026, option A). */
+async function openHowToEarn() {
+  fireEvent.click(await screen.findByRole("button", { name: "How to earn points" }));
+  return screen.findByTestId("guide-quest-how-sheet");
 }
 
 /** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
@@ -54,10 +60,10 @@ describe("Quest from the design guide (owner approved, 2026-10-08)", () => {
     expect(screen.getByText(/^GoGoQuest · (\d+ days left|1 day left|Last day of this round)$/)).toBeTruthy();
   });
 
-  it("tabs > given the band > then ranking, tasks and how-to-earn sit in the drawn order", async () => {
+  it("tabs > given the band > then ranking and tasks sit in the drawn order, and how-to-earn is no tab (founder, 8 Nov 2026)", async () => {
     renderQuest();
     const tabs = await screen.findAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Leaderboard", "Tasks", "How to earn points"]);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Leaderboard", "Tasks"]);
   });
 
   it("ranking > given the board > then the leader leads with points and reward, and my rank shows the gap to 1st", async () => {
@@ -89,22 +95,21 @@ describe("Quest from the design guide (owner approved, 2026-10-08)", () => {
     expect(screen.getByTestId("guide-quest-task-sample:Lazada").textContent).toContain("Go shop");
   });
 
-  it("how to earn > given the tab > then '1 Baht = 1 Point' heads the page and the four ways are listed", async () => {
+  it("how to earn > given the ? sheet > then '1 Baht = 1 Point' heads it and the four ways are listed", async () => {
     renderQuest();
-    await openTab("How to earn points");
+    const sheet = within(await openHowToEarn());
     // Owner, 2026-10-22: the rate on its own, "1 Baht = 1 Point" (was "Shop 1 baht = 1 point").
-    expect(await screen.findByText("1 Baht")).toBeTruthy();
-    expect(screen.getByText("= 1 Point")).toBeTruthy();
+    expect(await sheet.findByText("1 Baht")).toBeTruthy();
+    expect(sheet.getByText("= 1 Point")).toBeTruthy();
     expect(screen.queryByText("Shop 1 baht")).toBeNull();
     for (const way of ["Shop through GoGoCash", "Shop a listed brand for the first time", "Watch ads", "Finish in the top 10 to win cash"]) {
-      expect(screen.getByText(way)).toBeTruthy();
+      expect(sheet.getByText(way)).toBeTruthy();
     }
   });
 
   it("how to earn > given the green 'No limit' tags on their mint fill > their words are the Home menu icon green #00AA80 (owner, 2026-10-15)", async () => {
     renderQuest();
-    await openTab("How to earn points");
-    const tags = await screen.findAllByText("No limit");
+    const tags = await within(await openHowToEarn()).findAllByText("No limit");
     expect(tags.map((tag) => channels(getComputedStyle(tag).color))).toEqual([rgb("#00AA80"), rgb("#00AA80")]);
   });
 

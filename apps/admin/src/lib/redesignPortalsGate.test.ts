@@ -369,9 +369,11 @@ describe("only the kit draws at the body (#5210)", () => {
       fixedLayers(readFileSync(join(REDESIGN, file), "utf8"));
     const [sheet] = layersIn("ui/DetailPanelDock.tsx");
     expect(sheet).toBe(45);
+    // Static `from` or `import()` — AdminFrame / CarriedToast load on demand
+    // so the classic first-load graph stays clear of the redesign frame.
     const besideFrame = [
       ...readFileSync(ADMIN_LAYOUT, "utf8").matchAll(
-        /from "@\/redesign\/([^"]+)"/g,
+        /(?:from\s+|import\()\s*"@\/redesign\/([^"]+)"/g,
       ),
     ]
       .map((match) => `${match[1]}.tsx`)

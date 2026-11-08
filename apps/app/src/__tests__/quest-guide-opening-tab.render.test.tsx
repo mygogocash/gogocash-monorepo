@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /*
  * Founder ask, 8 Nov 2026: the Quest page opens on Leaderboard, and a tap on
  * Quest in the bottom bar always shows Leaderboard, even when the member had
- * moved to Tasks or How to earn points earlier (the (tabs) navigator keeps the
- * Quest scene mounted). Coming back from a page Quest opened (History by the
+ * moved to Tasks earlier (the (tabs) navigator keeps the Quest scene mounted).
+ * How to earn points is a sheet now; quest-guide-help-sheet covers it. Coming back from a page Quest opened (History by the
  * clock button, a shop) keeps the tab the member was on: only the bar's own
  * Quest press resets it, never a focus.
  *
@@ -120,7 +120,7 @@ function renderQuestTab() {
 }
 
 /** The Quest page's own tabs (the bar's tabs are Home, Wallet, Quest, Profile). */
-const questTab = (name: "Leaderboard" | "Tasks" | "How to earn points") => screen.getByRole("tab", { name });
+const questTab = (name: "Leaderboard" | "Tasks") => screen.getByRole("tab", { name });
 const barQuest = () => within(screen.getByTestId("guide-dock")).getByRole("tab", { name: "Quest" });
 const band = () => screen.getByTestId("guide-quest-tab-band");
 
@@ -153,7 +153,8 @@ describe("Quest opens on Leaderboard, and the bar's Quest tap returns to it (fou
     renderQuestTab();
     await screen.findByRole("tab", { name: "Leaderboard" });
     expectLeaderboardAtOnce();
-    expect(questTab("How to earn points").getAttribute("aria-selected")).toBe("false");
+    // How to earn points is a sheet behind the header's "?", not a tab (founder decision, 8 Nov 2026, option A).
+    expect(screen.queryByRole("tab", { name: "How to earn points" })).toBeNull();
   });
 
   it("bar > given the member left Quest on Tasks for Home > then tapping Quest in the bar shows Leaderboard", async () => {

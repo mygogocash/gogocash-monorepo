@@ -21,26 +21,27 @@ import { useMyQuestRank, useQuestLeaderboard, useQuestWindow } from "@mobile/que
 import { mergeQuestTaskCatalogProgress, useQuestTaskCatalog, useQuestTaskRows } from "@mobile/quest/questTaskResource";
 import { fireQuestTaskClicked, useLeaderboardViewedOnce, useQuestStartedOnce, useQuestTaskImpressions } from "@mobile/quest/questTaskTelemetry";
 import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
-import { ClockCounterClockwise, Export } from "@mobile/theme/icons";
+import { CircleHelp, ClockCounterClockwise, Export } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { walletLocale, walletShortDate } from "../wallet/walletGuideModel";
 import { QUEST_GUIDE_TITLE, QuestBand, QuestRanksSheet, QuestSheet } from "./QuestGuideParts";
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
-import { QuestHowBand, QuestHowSheet } from "./QuestGuideHow";
+import { QuestHowToEarnSheet } from "./QuestGuideHow";
 import { QuestRankingBand, QuestRankingSheet, type QuestGuideMine } from "./QuestGuideRanking";
 import { QuestTasksBand, QuestTasksSheet, useInviteLinkOrSignIn } from "./QuestGuideTasks";
 import { QuestShareSheetLive } from "./QuestShareSheet";
 import type { QuestShareMode } from "./questShareModel";
 import { questCountKey, questDaysLeft, questDaysLeftLine, questGuidePrizes, questGuideSampleTasks, questGuideTaskFromRow, questRound, questRoundProgress, type QuestGuideTask } from "./questGuideModel";
 
-export type QuestGuideTab = "leaderboard" | "tasks" | "how-to-win";
+/** Two tabs (founder decision, 8 Nov 2026, option A); How to earn points is a sheet the header's "?" opens. */
+export type QuestGuideTab = "leaderboard" | "tasks";
 
 /** Where the page opens, and where a bottom-bar Quest tap brings it back (founder, 8 Nov 2026). */
 const QUEST_OPENING_TAB: QuestGuideTab = "leaderboard";
 
-/** Days left, the round's name, history and share on the band. */
-function QuestHeader({ daysLeft, onShare }: { daysLeft: number; onShare(): void }) {
+/** Days left, the round's name, then "?" (How to earn points), history and share on the band. */
+function QuestHeader({ daysLeft, onHelp, onShare }: { daysLeft: number; onHelp(): void; onShare(): void }) {
   const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
@@ -55,7 +56,8 @@ function QuestHeader({ daysLeft, onShare }: { daysLeft: number; onShare(): void 
           {QUEST_GUIDE_TITLE}
         </GText>
       </View>
-      <View style={{ flexDirection: "row", gap: 8 }}>
+      <View style={{ flexDirection: "row", gap: 8 }} testID="guide-quest-header-actions">
+        <GuideRoundButton accessibilityLabel={tc("How to earn points")} icon={CircleHelp} onPress={onHelp} testID="guide-quest-help" tone="onBand" />
         <GuideRoundButton accessibilityLabel={tc("Round history")} icon={ClockCounterClockwise} onPress={() => router.push("/quest/history")} tone="onBand" />
         <GuideRoundButton
           accessibilityLabel={tc("Share")}
@@ -101,6 +103,8 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
     if (next !== tab) setSwitched(true);
     setTab(next);
   };
+  // How to earn points, opened by the header's "?" over whichever tab is showing; closing leaves the tab as it was.
+  const [howOpen, setHowOpen] = useState(false);
   /*
    * Founder, 8 Nov 2026: a tap on Quest in the bottom bar always lands on Leaderboard, even when this
    * scene stayed mounted on Tasks. Coming back from a page Quest opened (History, a shop) focuses the
@@ -116,6 +120,8 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
       setTab(QUEST_OPENING_TAB);
       setSwitched(false);
     }
+    // The bar's Quest press shows the page as it opens: Leaderboard, no How to earn points sheet over it.
+    if (howOpen) setHowOpen(false);
   }
   const [allRanks, setAllRanks] = useState(false);
   /*
@@ -155,12 +161,11 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
   const tabs = [
     { label: tc("Leaderboard"), value: "leaderboard" as const },
     { label: tc("Tasks"), value: "tasks" as const },
-    { label: tc("How to earn points"), value: "how-to-win" as const },
   ];
   return (
     <View style={{ backgroundColor: g.page, paddingBottom: GUIDE_NAV_CLEARANCE }}>
       <QuestBand>
-        <QuestHeader daysLeft={daysLeft} onShare={() => openShare("quest")} />
+        <QuestHeader daysLeft={daysLeft} onHelp={() => setHowOpen(true)} onShare={() => openShare("quest")} />
         <GuideSegmented onChange={pickTab} options={tabs} tone="onBand" value={tab} />
         {/* The band's own 16 between its pieces, kept inside the fade. */}
         <GuideFadeIn animate={switched} gap={16} key={`band-${tab}`} testID="guide-quest-tab-band">
@@ -177,14 +182,6 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
           ) : null}
           {/* Until my rank settles the total is a placeholder 0; holding it keeps the first real total from popping "+N". */}
           {tab === "tasks" ? <QuestTasksBand memoryKey={countKey} points={rankSettled ? mine.pointsValue : null} /> : null}
-          {tab === "how-to-win" ? (
-            <QuestHowBand
-              daysLeft={daysLeft}
-              endLabel={walletShortDate(round.end.getTime(), loc)}
-              progress={questRoundProgress(round, now)}
-              startLabel={walletShortDate(round.start.getTime(), loc)}
-            />
-          ) : null}
         </GuideFadeIn>
       </QuestBand>
       <QuestSheet>
@@ -192,10 +189,18 @@ export function QuestGuidePage({ liveRefreshActive, questId }: { liveRefreshActi
         <GuideFadeIn animate={switched} gap={32} key={`sheet-${tab}`} testID="guide-quest-tab-sheet">
           {tab === "leaderboard" ? <QuestRankingSheet prizes={prizes} /> : null}
           {tab === "tasks" ? <QuestTasksLive onInviteShare={() => openShare("invite")} questId={questId} sample={sample} /> : null}
-          {tab === "how-to-win" ? <QuestHowSheet prizes={prizes} /> : null}
         </GuideFadeIn>
       </QuestSheet>
       <QuestRanksSheet onClose={() => setAllRanks(false)} prizes={prizes} rows={leaderboard.rows} visible={allRanks} />
+      <QuestHowToEarnSheet
+        daysLeft={daysLeft}
+        endLabel={walletShortDate(round.end.getTime(), loc)}
+        onClose={() => setHowOpen(false)}
+        prizes={prizes}
+        progress={questRoundProgress(round, now)}
+        startLabel={walletShortDate(round.start.getTime(), loc)}
+        visible={howOpen}
+      />
       <GuideSheetPresence>{share ? (
         <QuestShareSheetLive
           endLabel={walletShortDate(round.end.getTime(), loc)}
