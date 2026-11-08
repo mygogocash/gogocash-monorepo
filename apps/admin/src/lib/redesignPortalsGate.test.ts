@@ -377,10 +377,21 @@ describe("only the kit draws at the body (#5210)", () => {
       .map((match) => `${match[1]}.tsx`)
       .filter((file) => file !== "frame/AdminFrame.tsx");
     expect(besideFrame).toContain("create-brand/CarriedToast.tsx");
+    // Listed for its createPortal, but it portals into the live-region slot
+    // its parent keeps, never at the body, and draws no fixed layer: nothing
+    // in it can sit under the sheet or take Tab (#5710 E3).
+    const notAtTheBody = ["ui/ReportProblem.tsx"];
+    for (const file of notAtTheBody) {
+      expect(DRAWS_AT_THE_BODY[file]).toMatch(/^not at the body/);
+      const source = readFileSync(join(REDESIGN, file), "utf8");
+      expect(source).not.toContain("document.body");
+      expect(source).not.toMatch(/["'`\s](?:[a-z-]+:)*fixed["'`\s]/);
+    }
     const parts = [
       // The dock holds the sheet itself.
       ...Object.keys(DRAWS_AT_THE_BODY).filter(
-        (file) => file !== "ui/DetailPanelDock.tsx",
+        (file) =>
+          file !== "ui/DetailPanelDock.tsx" && !notAtTheBody.includes(file),
       ),
       ...besideFrame,
     ];
