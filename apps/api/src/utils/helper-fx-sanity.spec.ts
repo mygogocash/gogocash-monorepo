@@ -244,6 +244,29 @@ describe('fallback FX table sanity (#5862 F-M3)', () => {
         exchangeRate: 0.0014,
       });
     });
+
+    it('given a table whose only refusal is a band refusal > then it is stored as the last good table without the refused rate (#5862 review R4)', async () => {
+      const { saved } = memoryStore();
+      freeSite({ VND: { USD: 0.04, THB: 0.0014 } });
+
+      await expect(convertToTHB('VND', 1_000)).resolves.toEqual({
+        amount: 1.4,
+        exchangeRate: 0.0014,
+      });
+      await Promise.resolve();
+
+      expect(saved.get('VND')?.rates).toEqual({ THB: 0.0014 });
+      expect(saved.get('VND')?.fetchedAt).toEqual(new Date(NOW));
+
+      // The next fetch measures THB from that table; USD, which it lacks,
+      // gets the band only, so a plausible rate prices.
+      now += ELEVEN_MINUTES;
+      freeSite({ VND: { USD: 0.00004, THB: 0.0014 } });
+      await expect(convertToUSD('VND', 1_000_000)).resolves.toEqual({
+        usdAmount: 40,
+        exchangeRate: 0.00004,
+      });
+    });
   });
 
   describe('the jump guard', () => {
@@ -327,6 +350,48 @@ describe('fallback FX table sanity (#5862 F-M3)', () => {
         usdAmount: 3,
         exchangeRate: 0.3,
       });
+    });
+
+    it('given a refused jump and no restart > then the table this process stored stops being the reference once it is over a day old, so the move is priced (#5862 review R1)', async () => {
+      const { saved } = memoryStore();
+      freeSite({ MYR: { USD: 0.21, THB: 7 } });
+      await expect(convertToUSD('MYR', 10)).resolves.toEqual({
+        usdAmount: 2.1,
+        exchangeRate: 0.21,
+      });
+      await Promise.resolve();
+
+      now += ELEVEN_MINUTES;
+      freeSite({ MYR: { USD: 0.3, THB: 7.1 } });
+      await expect(convertToUSD('MYR', 10)).resolves.toEqual({
+        usdAmount: null,
+        exchangeRate: null,
+      });
+
+      // No reset: the same process, past the age limit of the table it
+      // stored at NOW.
+      now = NOW + FX_LAST_GOOD_MAX_AGE_MS + 60_000;
+      await expect(convertToUSD('MYR', 10)).resolves.toEqual({
+        usdAmount: 3,
+        exchangeRate: 0.3,
+      });
+      await Promise.resolve();
+      expect(saved.get('MYR')?.rates).toEqual({ USD: 0.3, THB: 7.1 });
+    });
+
+    it('given a stored last good table holding a slip > then the slip is not the jump reference, so a plausible rate prices (#5862 review R4)', async () => {
+      const { saved } = memoryStore();
+      saved.set('VND', {
+        rates: { USD: 0.04, THB: 0.0014 },
+        fetchedAt: new Date(NOW - 60 * 60 * 1000),
+      });
+      freeSite({ VND: { USD: 0.00004, THB: 0.0014 } });
+
+      await expect(convertToUSD('VND', 1_000_000)).resolves.toEqual({
+        usdAmount: 40,
+        exchangeRate: 0.00004,
+      });
+      expect(warnings()).toEqual([]);
     });
 
     it('given a Bank of Thailand answer > then it is not screened here: BOT has its own band', async () => {

@@ -28,11 +28,56 @@ describe('fallback FX sanity checks (#5862 F-M3)', () => {
     }
   });
 
-  it('checks a rate to USD at reference / 3 to reference x 3', () => {
-    const band = fallbackFxRateBand('VND', 'USD');
-    // Reference 0.0014 THB at 35 THB per USD: 0.00004 USD per VND.
-    expect(band?.min).toBeCloseTo(0.00004 / FALLBACK_FX_BAND_FACTOR, 12);
-    expect(band?.max).toBeCloseTo(0.00004 * FALLBACK_FX_BAND_FACTOR, 12);
+  it('puts the band edges at reference / 3 to x 3 to or from USD and / 9 to x 9 on a cross, as literal numbers (#5862 review R3)', () => {
+    // VND to USD: reference 0.0014 THB at 35 THB per USD is 0.00004 USD.
+    const vndUsd = fallbackFxRateBand('VND', 'USD');
+    expect(vndUsd?.min).toBeCloseTo(0.000013333333, 12);
+    expect(vndUsd?.max).toBeCloseTo(0.00012, 12);
+    // MYR to USD: reference 0.2 USD.
+    const myrUsd = fallbackFxRateBand('MYR', 'USD');
+    expect(myrUsd?.min).toBeCloseTo(0.0666666667, 9);
+    expect(myrUsd?.max).toBeCloseTo(0.6, 9);
+    // USD to THB: reference 35 THB.
+    const usdThb = fallbackFxRateBand('USD', 'THB');
+    expect(usdThb?.min).toBeCloseTo(11.666666667, 8);
+    expect(usdThb?.max).toBeCloseTo(105, 8);
+    // VND to THB, a cross: reference 0.0014 THB.
+    const vndThb = fallbackFxRateBand('VND', 'THB');
+    expect(vndThb?.min).toBeCloseTo(0.0001555555556, 12);
+    expect(vndThb?.max).toBeCloseTo(0.0126, 12);
+    expect(FALLBACK_FX_BAND_FACTOR).toBe(3);
+  });
+
+  it('keeps a rate just inside each band edge and refuses one just outside it (#5862 review R3)', () => {
+    const kept = (base: string, target: string, rate: number): boolean =>
+      target in screenFallbackFxRates(base, { [target]: rate }, null).rates;
+    // base, target, then rates just below the low edge, just above it, just
+    // below the high edge and just above it.
+    const cases: [string, string, number, number, number, number][] = [
+      ['VND', 'USD', 0.0000133, 0.0000134, 0.000119, 0.000121],
+      ['MYR', 'USD', 0.0666, 0.0667, 0.599, 0.601],
+      ['USD', 'THB', 11.6, 11.7, 104.9, 105.1],
+      ['VND', 'THB', 0.000155, 0.000156, 0.0125, 0.0127],
+    ];
+    for (const [base, target, ...rates] of cases) {
+      expect([
+        base,
+        target,
+        ...rates.map((r) => kept(base, target, r)),
+      ]).toEqual([base, target, false, true, true, false]);
+    }
+  });
+
+  it('refuses a unit slip of 100 on a cross, VND to THB at 0.14 or 0.000014 (#5862 review R3)', () => {
+    expect(screenFallbackFxRates('VND', { THB: 0.14 }, null)).toEqual({
+      rates: {},
+      refused: [
+        expect.objectContaining({ code: 'THB', reason: 'outside_band' }),
+      ],
+    });
+    expect(screenFallbackFxRates('VND', { THB: 0.000014 }, null).rates).toEqual(
+      {},
+    );
   });
 
   it('reads codes with stray spaces or in lower case', () => {
@@ -123,6 +168,25 @@ describe('fallback FX sanity checks (#5862 F-M3)', () => {
       ['THB', 'jumped'],
     ]);
     expect(FALLBACK_FX_MAX_JUMP).toBe(0.2);
+  });
+
+  it('keeps a move of exactly 20% either way and refuses one just past it (#5862 review R3)', () => {
+    // 35 x 0.2 is exactly 7 in binary floating point, so 42 and 28 sit on the
+    // edge itself: "more than 20%" is refused, 20% is kept.
+    const lastGood = { THB: 35 };
+    const jumped = [expect.objectContaining({ code: 'THB', reason: 'jumped' })];
+    expect(screenFallbackFxRates('USD', { THB: 42 }, lastGood).refused).toEqual(
+      [],
+    );
+    expect(screenFallbackFxRates('USD', { THB: 28 }, lastGood).refused).toEqual(
+      [],
+    );
+    expect(
+      screenFallbackFxRates('USD', { THB: 42.001 }, lastGood).refused,
+    ).toEqual(jumped);
+    expect(
+      screenFallbackFxRates('USD', { THB: 27.999 }, lastGood).refused,
+    ).toEqual(jumped);
   });
 
   it('applies only the band when the last good table has no such rate', () => {

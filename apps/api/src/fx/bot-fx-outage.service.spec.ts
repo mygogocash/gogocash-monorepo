@@ -280,7 +280,7 @@ describe('BotFxOutageService (#3097 BOT outage alert)', () => {
     );
   });
 
-  it('given BOT answers with a rate more than 5 Bangkok days old > then the outage row is kept and the alert names the stale feed (#5862 R-L5)', async () => {
+  it('given BOT answers with a rate more than 6 Bangkok days old > then the outage row is kept and the alert names the stale feed (#5862 R-L5)', async () => {
     const { service, model, alerts } = build(healthModel(ago(25 * HOUR_MS)));
     const fixture: unknown = JSON.parse(
       readFileSync(

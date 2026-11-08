@@ -58,11 +58,13 @@ export const BOT_FX_RETRY_AFTER_FAILURE_MS = 60 * 1000;
 const BOT_FX_LOOKBACK_DAYS = 10;
 /**
  * #5862 (R-L5): the oldest published day used, in Bangkok calendar days before
- * today. Five covers a weekend plus a Thai holiday run such as Songkran. The
- * request still looks BOT_FX_LOOKBACK_DAYS back, so an answer between the two
- * ages is told apart from one with no USD row at all.
+ * today. Six covers a weekend followed by a three-day holiday run: Songkran
+ * 2026 falls on Monday 13 to Wednesday 15 April, so on Thursday 16 April,
+ * until BOT publishes that day, the newest rate is Friday 10 April's, 6 days
+ * old. The request still looks BOT_FX_LOOKBACK_DAYS back, so an answer
+ * between the two ages is told apart from one with no USD row at all.
  */
-const BOT_FX_MAX_AGE_DAYS = 5;
+const BOT_FX_MAX_AGE_DAYS = 6;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type BotCurrencyRule = {

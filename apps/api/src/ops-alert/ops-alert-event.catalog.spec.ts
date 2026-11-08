@@ -1267,7 +1267,7 @@ describe('ops.fx.bot_rate_unavailable', () => {
     );
   });
 
-  it('given a stale feed > then the cause says BOT answered with a rate more than 5 days old (#5862 R-L5)', () => {
+  it('given a stale feed > then the cause says BOT answered with a rate more than 6 days old (#5862 R-L5)', () => {
     const rendered = renderOpsAlertEvent('ops.fx.bot_rate_unavailable', {
       reason: 'stale_rate',
     });
@@ -1277,7 +1277,7 @@ describe('ops.fx.bot_rate_unavailable', () => {
         expect.objectContaining({
           label: 'Cause',
           value:
-            'The Bank of Thailand answered, but its newest rate is more than 5 days old',
+            'The Bank of Thailand answered, but its newest rate is more than 6 days old',
         }),
       ]),
     );

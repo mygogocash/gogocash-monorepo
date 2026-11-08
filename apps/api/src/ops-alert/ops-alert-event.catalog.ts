@@ -463,7 +463,7 @@ const BOT_FX_OUTAGE_CAUSES: ReadonlyMap<string, string> = new Map([
   // BOT_FX_MAX_AGE_DAYS, so it was not used.
   [
     'stale_rate',
-    'The Bank of Thailand answered, but its newest rate is more than 5 days old',
+    'The Bank of Thailand answered, but its newest rate is more than 6 days old',
   ],
 ]);
 
