@@ -1,8 +1,7 @@
-import { cutMoney2 } from '@gogocash/contracts';
-
 import type { ReferralBonusClawbackNotifyHook } from 'src/point/referral-bonus-clawback';
 import type { ReferralBonusNotifyHook } from 'src/point/referral-bonus-hook';
 import type { ReferralFriendJoinedNotifyHook } from 'src/quest-task-engine/account-registration.service';
+import { formatNotificationMoneyAmount } from './notification-money-amount';
 import type {
   NotificationDispatchInput,
   NotificationDispatchResult,
@@ -19,17 +18,6 @@ export interface NotificationDispatcher {
   ): Promise<NotificationDispatchResult>;
 }
 
-/**
- * A money notice's amount: cut to 2 decimals on its digits, never rounded
- * (#3106), and `toFixed(2)` only pads. An amount that is not a finite number
- * is sent empty, like the other member money notices, so the copy says "your
- * balance" or "the bonus" instead of a false "0.00" (#5722 review round 1):
- * `cutMoney2(NaN)` is 0.
- */
-function noticeAmount(amount: number): string {
-  return Number.isFinite(amount) ? cutMoney2(amount).toFixed(2) : '';
-}
-
 export function buildReferralBonusNotifyHook(
   notifications: NotificationDispatcher,
 ): ReferralBonusNotifyHook {
@@ -43,7 +31,8 @@ export function buildReferralBonusNotifyHook(
       // 2 decimals, never rounded, like every money notice (#3106, #5722):
       // `String(amount)` sent a 12.3456 share as "12.3456".
       vars: {
-        amount: noticeAmount(input.amount),
+        // Shared catalog helper: cutMoney2 then toFixed(2) (#3106, #5722).
+        amount: formatNotificationMoneyAmount(input.amount),
         currency: input.currency,
       },
     });
@@ -68,7 +57,7 @@ export function buildReferralBonusClawbackNotifyHook(
           : 'referral.bonus_restored',
       occurrenceId: input.idempotencyKey,
       vars: {
-        amount: noticeAmount(input.amount),
+        amount: formatNotificationMoneyAmount(input.amount),
         currency: input.currency,
         reference: input.reference,
       },
