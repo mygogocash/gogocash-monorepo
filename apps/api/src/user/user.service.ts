@@ -112,6 +112,12 @@ import {
   clearEmailUndeliverable as clearUndeliverableMark,
 } from 'src/email/email-undeliverable';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
+import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
+import { NotificationPreference } from 'src/notification/schemas/notification-preference.schema';
+import { PushDevice } from 'src/notification/schemas/push-device.schema';
+import { PushOutbox } from 'src/notification/schemas/push-outbox.schema';
+import { DataExportClaim } from 'src/pdpa/schemas/data-export-claim.schema';
+import { memberLogRef } from 'src/common/member-log-ref';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
@@ -491,6 +497,37 @@ export class UserService {
      */
     @Optional()
     private readonly memberSignIns?: MemberSignInService,
+    /**
+     * P-L2 (#5862): the member's notification ledger rows
+     * (`notificationdeliveries`), erased with the account. Optional like the
+     * rest; UserModule registers the schema.
+     */
+    @Optional()
+    @InjectModel(NotificationDelivery.name)
+    private readonly notificationDeliveryModel?: Model<NotificationDelivery>,
+    /**
+     * #5862 review round 1, follow-up B: the member's push devices (the push
+     * tokens), notification preferences and pending push retries (rendered
+     * notice text), erased with the account. Optional like the rest;
+     * UserModule registers the schemas.
+     */
+    @Optional()
+    @InjectModel(PushDevice.name)
+    private readonly pushDeviceModel?: Model<PushDevice>,
+    @Optional()
+    @InjectModel(NotificationPreference.name)
+    private readonly notificationPreferenceModel?: Model<NotificationPreference>,
+    @Optional()
+    @InjectModel(PushOutbox.name)
+    private readonly pushOutboxModel?: Model<PushOutbox>,
+    /**
+     * #5862 review round 1, R1-L3: a data export claim a crash left (the
+     * member id and the attempt's time), erased with the account. Optional
+     * like the rest; UserModule registers the schema.
+     */
+    @Optional()
+    @InjectModel(DataExportClaim.name)
+    private readonly dataExportClaimModel?: Model<DataExportClaim>,
   ) {}
 
   /**
@@ -3318,6 +3355,29 @@ export class UserService {
         continue;
       }
 
+      // #5862 review round 1, R1-L3: the member's data export claim
+      // (`data-export-claim`, keyed on the member id, with the attempt's
+      // time). A request gives it back when it ends, but one a crash or a
+      // redeploy left stays until the member's next request takes it over.
+      // Same retry rule as every step above. R1-L4: these steps' log lines
+      // name the member by the last 6 characters of the id.
+      try {
+        const wiped = await this.dataExportClaimModel?.deleteMany({
+          _id: user._id,
+        });
+        if ((wiped?.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged the data export claim for anonymized userRef=${memberLogRef(userIdHex)}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Data export claim purge failed for userRef=${memberLogRef(userIdHex)}, retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
       // The uploaded avatar is a public object (profile-avatars is not a
       // private folder), so blanking avatar_url below left the photo served at
       // its URL. Delete it here, before the anonymizing $set, for the same
@@ -3448,6 +3508,82 @@ export class UserService {
         );
         continue;
       }
+
+      // P-L2 (#5862): the member's notification ledger
+      // (`notificationdeliveries`): which notices went out and when, the
+      // in-app rows' amounts and shop names (`vars`), and keys that can hold
+      // an address (`security.email_changed` is keyed on the new one). The
+      // admin Messages tab lists these rows. Deleted, not redacted, so the
+      // tab lists nothing for an erased member. Same retry rule as every step
+      // above; a second, best-effort purge follows the anonymizing write.
+      try {
+        const wiped = await this.notificationDeliveryModel?.deleteMany({
+          user_id: user._id,
+        });
+        if ((wiped?.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped?.deletedCount} notification ledger row(s) for anonymized userRef=${memberLogRef(userIdHex)}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Notification ledger purge failed for userRef=${memberLogRef(userIdHex)}, retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #5862 review round 1, follow-up B: what lets a notice still reach
+      // the member: the push devices (`pushdevices`, the push tokens), the
+      // notification preferences (`notificationpreferences`, the push, email
+      // and LINE opt-ins) and the member's push retries (`push_outbox`, which
+      // hold the rendered notice text), whatever their status. `quarantined`
+      // rows are never pruned by the consumer, and `completed` ones wait out
+      // its 7-day retention; an erased member needs none of them. Same retry
+      // rule as the ledger, and like it a second, best-effort pass follows
+      // the anonymizing write. NotificationService.dispatch also stops
+      // before every channel for an erased member.
+      const pushChannelSteps: ReadonlyArray<{
+        what: string;
+        purge: () => Promise<{ deletedCount?: number } | undefined>;
+      }> = [
+        {
+          what: 'push device',
+          purge: async () =>
+            this.pushDeviceModel?.deleteMany({ user_id: user._id }),
+        },
+        {
+          what: 'notification preference',
+          purge: async () =>
+            this.notificationPreferenceModel?.deleteMany({
+              user_id: user._id,
+            }),
+        },
+        {
+          what: 'push retry',
+          purge: async () =>
+            this.pushOutboxModel?.deleteMany({ user_id: user._id }),
+        },
+      ];
+      let pushChannelsPurged = true;
+      for (const step of pushChannelSteps) {
+        try {
+          const wiped = await step.purge();
+          if ((wiped?.deletedCount ?? 0) > 0) {
+            this.deletionLogger.log(
+              `Purged ${wiped?.deletedCount} ${step.what} row(s) for anonymized userRef=${memberLogRef(userIdHex)}`,
+            );
+          }
+        } catch (error) {
+          this.deletionLogger.error(
+            `The ${step.what} purge failed for userRef=${memberLogRef(userIdHex)}, retrying next run`,
+            error instanceof Error ? error.stack : String(error),
+          );
+          pushChannelsPurged = false;
+          break;
+        }
+      }
+      if (!pushChannelsPurged) continue;
 
       try {
         await this.userModel.updateOne(
@@ -3592,6 +3728,48 @@ export class UserService {
           `Second sign-in log purge failed for anonymized user ${userIdHex}; its rows expire within 90 days`,
           error instanceof Error ? error.stack : String(error),
         );
+      }
+
+      // P-L2 (#5862): a notice that read this account before the anonymizing
+      // write can land its ledger row after the purge above. Best effort, as
+      // the second sign-in log purge: the account is already erased, so a
+      // failure is only logged.
+      try {
+        const late = await this.notificationDeliveryModel?.deleteMany({
+          user_id: user._id,
+        });
+        if ((late?.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${late?.deletedCount} late notification ledger row(s) for anonymized userRef=${memberLogRef(userIdHex)}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Second notification ledger purge failed for anonymized userRef=${memberLogRef(userIdHex)}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+
+      // #5862 review round 2, R2-L2: a device registration, a preference
+      // save or a push retry from a notice that read this account before the
+      // anonymizing write can land after the purge above. The account is now
+      // disabled, so later registrations and saves are refused: delete once
+      // more. Best effort, as the second ledger purge: each step is tried,
+      // and a failure is only logged.
+      for (const step of pushChannelSteps) {
+        try {
+          const late = await step.purge();
+          if ((late?.deletedCount ?? 0) > 0) {
+            this.deletionLogger.log(
+              `Purged ${late?.deletedCount} late ${step.what} row(s) for anonymized userRef=${memberLogRef(userIdHex)}`,
+            );
+          }
+        } catch (error) {
+          this.deletionLogger.error(
+            `The second ${step.what} purge failed for anonymized userRef=${memberLogRef(userIdHex)}`,
+            error instanceof Error ? error.stack : String(error),
+          );
+        }
       }
 
       // #4273 review round 1, M1: an admin note written while this account

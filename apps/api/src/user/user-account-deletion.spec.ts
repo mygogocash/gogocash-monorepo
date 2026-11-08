@@ -1,4 +1,5 @@
 import { Logger, Provider } from '@nestjs/common';
+import { MODULE_METADATA } from '@nestjs/common/constants';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import mongoose, { Types } from 'mongoose';
@@ -6,6 +7,7 @@ import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
 import { UserService } from './user.service';
+import { UserModule } from './user.module';
 import { User, UserSchema } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
@@ -25,6 +27,12 @@ import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-m
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
 import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
+import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
+import { NotificationPreference } from 'src/notification/schemas/notification-preference.schema';
+import { PushDevice } from 'src/notification/schemas/push-device.schema';
+import { PushOutbox } from 'src/notification/schemas/push-outbox.schema';
+import { DataExportClaim } from 'src/pdpa/schemas/data-export-claim.schema';
+import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 import { rowMatches } from 'src/test-support/row-matches';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
@@ -1271,6 +1279,563 @@ describe('UserService account deletion', () => {
       expect(updateOne).toHaveBeenCalledTimes(1);
       expect(purged).toBe(1);
     });
+  });
+
+  /**
+   * P-L2 (#5862): the notification ledger (`notificationdeliveries`) held
+   * the member's notice history after erasure: which notices went out and
+   * when, the in-app rows' amounts and shop names (`vars`), and keys that
+   * can hold an email address (`security.email_changed` is keyed on the new
+   * address). The admin Messages tab still listed it. The rows now go with
+   * the account, before the anonymizing write, and once more after it.
+   */
+  describe('purgeDueAccountDeletions > notification ledger (P-L2, #5862)', () => {
+    let deleteManyDeliveries: jest.Mock;
+
+    beforeEach(async () => {
+      deleteManyDeliveries = jest.fn().mockResolvedValue({ deletedCount: 0 });
+      service = await compileService([
+        {
+          provide: getModelToken(NotificationDelivery.name),
+          useValue: { deleteMany: deleteManyDeliveries },
+        },
+      ]);
+    });
+
+    it("given a member's notice rows, other members' rows and the address in a key > then only the member's rows go, before the anonymizing write, and a rerun deletes nothing more", async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-deliveries',
+      };
+      // Separate instances of the same id, as reads from Mongo would give.
+      const emailChange = {
+        user_id: new Types.ObjectId(dueUser._id.toHexString()),
+        event_key: 'security.email_changed',
+        channel: 'email',
+        idempotency_key: `security.email_changed:email:email:${dueUser._id.toHexString()}:seeker@example.com`,
+        status: 'sent',
+      };
+      const inApp = {
+        user_id: new Types.ObjectId(dueUser._id.toHexString()),
+        event_key: 'withdraw.completed',
+        channel: 'in_app',
+        idempotency_key: 'withdraw.completed:in_app:w-1',
+        status: 'sent',
+        vars: { amount: '120.00', currency: 'THB', merchant: 'Shop' },
+      };
+      const someoneElses = {
+        user_id: new Types.ObjectId(),
+        event_key: 'withdraw.completed',
+        channel: 'in_app',
+        idempotency_key: 'withdraw.completed:in_app:w-2',
+        status: 'sent',
+      };
+      let rows: Record<string, unknown>[] = [emailChange, inApp, someoneElses];
+      deleteManyDeliveries.mockImplementation(
+        async (filter: Record<string, unknown>) => {
+          const before = rows.length;
+          rows = rows.filter((row) => !matchesMongoFilter(filter, row));
+          return { deletedCount: before - rows.length };
+        },
+      );
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const first = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(rows).toEqual([someoneElses]);
+      expect(JSON.stringify(rows)).not.toContain('seeker@example.com');
+      expect(deleteManyDeliveries).toHaveBeenNthCalledWith(1, {
+        user_id: dueUser._id,
+      });
+      // `user_id` is stored as an ObjectId; a hex string would match nothing
+      // (it is a Mixed path, so Mongoose does not cast the filter).
+      expect(deleteManyDeliveries.mock.calls[0][0].user_id).toBeInstanceOf(
+        Types.ObjectId,
+      );
+      expect(deleteManyDeliveries.mock.invocationCallOrder[0]).toBeLessThan(
+        updateOne.mock.invocationCallOrder[0],
+      );
+      expect(first).toBe(1);
+
+      // The same account again, as when a later night picks it back up.
+      const second = await service.purgeDueAccountDeletions(
+        new Date('2026-08-12T00:00:00Z'),
+      );
+      expect(rows).toEqual([someoneElses]);
+      expect(second).toBe(1);
+    });
+
+    it('given due accounts > then the ledger is purged again after the anonymizing write, for a notice that landed during the erasure', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-deliveries-late',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(deleteManyDeliveries).toHaveBeenCalledTimes(2);
+      expect(deleteManyDeliveries).toHaveBeenNthCalledWith(2, {
+        user_id: dueUser._id,
+      });
+      expect(deleteManyDeliveries.mock.invocationCallOrder[1]).toBeGreaterThan(
+        updateOne.mock.invocationCallOrder[0],
+      );
+      expect(purged).toBe(1);
+    });
+
+    it('given the ledger purge fails > then the account is retried next run, not half-anonymized', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-deliveries-fail',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      deleteManyDeliveries.mockRejectedValue(new Error('mongo unreachable'));
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(updateOne).not.toHaveBeenCalled();
+      expect(purged).toBe(0);
+    });
+
+    it('UserModule registers the ledger model, so the optional injection is never silently empty', () => {
+      // By metadata: compiling the real module needs a live Mongo connection.
+      const imports =
+        (Reflect.getMetadata(MODULE_METADATA.IMPORTS, UserModule) as
+          unknown[] | undefined) ?? [];
+      const tokens = imports.flatMap(
+        (imported) =>
+          (imported as { providers?: { provide?: unknown }[] })?.providers?.map(
+            (provider) => provider.provide,
+          ) ?? [],
+      );
+      expect(tokens).toContain(getModelToken(NotificationDelivery.name));
+    });
+
+    it('given the second ledger purge fails > then the account still counts as erased', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-deliveries-late-fail',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      deleteManyDeliveries
+        .mockResolvedValueOnce({ deletedCount: 2 })
+        .mockRejectedValueOnce(new Error('mongo blip'));
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(deleteManyDeliveries).toHaveBeenCalledTimes(2);
+      expect(updateOne).toHaveBeenCalled();
+      expect(purged).toBe(1);
+    });
+  });
+
+  /**
+   * #5862 review round 1. R1-L3: a data export claim left by a crash
+   * (`data-export-claim`, `_id` = the member id, the attempt's time) was
+   * never deleted, and erasure did not touch it. Follow-up B: the member's
+   * push devices (`pushdevices`, the push tokens), notification preferences
+   * and pending push retries (`push_outbox`, the rendered notice text) stayed
+   * after erasure, so a late notice still reached the devices. All go before
+   * the anonymizing write, with the same retry rule as the ledger. R1-L4:
+   * the purge log lines name the member by the last 6 characters of the id.
+   */
+  describe('purgeDueAccountDeletions > export claim and notification channels (#5862 review round 1)', () => {
+    type Row = Record<string, unknown>;
+    let claims: Row[];
+    let devices: Row[];
+    let preferences: Row[];
+    let outbox: Row[];
+    let deleteManyClaims: jest.Mock;
+    let deleteManyDevices: jest.Mock;
+    let deleteManyPreferences: jest.Mock;
+    let deleteManyOutbox: jest.Mock;
+    let deleteManyDeliveries: jest.Mock;
+
+    const fakeDeleteMany = (rows: () => Row[], keep: (left: Row[]) => void) =>
+      jest.fn(async (filter: Row) => {
+        const before = rows();
+        const left = before.filter((row) => !mongoFilterMatches(row, filter));
+        keep(left);
+        return { deletedCount: before.length - left.length };
+      });
+
+    beforeEach(async () => {
+      claims = [];
+      devices = [];
+      preferences = [];
+      outbox = [];
+      deleteManyClaims = fakeDeleteMany(
+        () => claims,
+        (left) => (claims = left),
+      );
+      deleteManyDevices = fakeDeleteMany(
+        () => devices,
+        (left) => (devices = left),
+      );
+      deleteManyPreferences = fakeDeleteMany(
+        () => preferences,
+        (left) => (preferences = left),
+      );
+      deleteManyOutbox = fakeDeleteMany(
+        () => outbox,
+        (left) => (outbox = left),
+      );
+      deleteManyDeliveries = jest.fn().mockResolvedValue({ deletedCount: 0 });
+      service = await compileService([
+        {
+          provide: getModelToken(DataExportClaim.name),
+          useValue: { deleteMany: deleteManyClaims },
+        },
+        {
+          provide: getModelToken(PushDevice.name),
+          useValue: { deleteMany: deleteManyDevices },
+        },
+        {
+          provide: getModelToken(NotificationPreference.name),
+          useValue: { deleteMany: deleteManyPreferences },
+        },
+        {
+          provide: getModelToken(PushOutbox.name),
+          useValue: { deleteMany: deleteManyOutbox },
+        },
+        {
+          provide: getModelToken(NotificationDelivery.name),
+          useValue: { deleteMany: deleteManyDeliveries },
+        },
+      ]);
+    });
+
+    const dueAccount = (label: string) => ({
+      _id: new Types.ObjectId(),
+      id_firebase: `firebase-uid-${label}`,
+    });
+    // Separate instances of the same id, as reads from Mongo would give.
+    const sameId = (id: Types.ObjectId) => new Types.ObjectId(id.toHexString());
+
+    it("given the member's export claim, push devices, preferences and push retries beside other members' rows > then only the member's claim, devices, preferences and push retries of every status go, each before the anonymizing write, and a rerun deletes nothing more", async () => {
+      const dueUser = dueAccount('channels');
+      const other = new Types.ObjectId();
+      const otherClaim = { _id: other, claimedAt: new Date(), token: 't2' };
+      const otherDevice = { user_id: other, token: 'ExponentPushToken[other]' };
+      const otherPreference = { user_id: other, push_enabled: true };
+      const otherRetry = { user_id: other, status: 'retryable' };
+      claims = [
+        // Left by a crash 3 days before the erasure.
+        {
+          _id: sameId(dueUser._id),
+          claimedAt: new Date('2026-08-08T00:00:00Z'),
+          token: 'crashed',
+        },
+        otherClaim,
+      ];
+      devices = [
+        { user_id: sameId(dueUser._id), token: 'ExponentPushToken[phone]' },
+        { user_id: sameId(dueUser._id), token: 'web-push-endpoint' },
+        otherDevice,
+      ];
+      preferences = [
+        {
+          user_id: sameId(dueUser._id),
+          push_enabled: true,
+          line_enabled: true,
+        },
+        otherPreference,
+      ];
+      outbox = [
+        {
+          user_id: sameId(dueUser._id),
+          status: 'retryable',
+          payload: { title: 'Withdrawal paid', body: '120.00 THB' },
+        },
+        { user_id: sameId(dueUser._id), status: 'leased' },
+        // Settled: would wait out the consumer's 7-day retention.
+        {
+          user_id: sameId(dueUser._id),
+          status: 'completed',
+          completed_at: new Date('2026-08-10T00:00:00Z'),
+        },
+        // Gave up: the consumer never prunes it, and it keeps the notice text.
+        {
+          user_id: sameId(dueUser._id),
+          status: 'quarantined',
+          payload: { title: 'Cashback confirmed', body: '45.00 THB at Shop' },
+          error_class: 'http_410',
+        },
+        otherRetry,
+      ];
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const first = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(claims).toEqual([otherClaim]);
+      expect(devices).toEqual([otherDevice]);
+      expect(preferences).toEqual([otherPreference]);
+      expect(outbox).toEqual([otherRetry]);
+      for (const deleteMany of [
+        deleteManyClaims,
+        deleteManyDevices,
+        deleteManyPreferences,
+        deleteManyOutbox,
+      ]) {
+        // Stored as ObjectIds; a hex string would match nothing.
+        const [filter] = deleteMany.mock.calls[0] as [Row];
+        expect(filter._id ?? filter.user_id).toBeInstanceOf(Types.ObjectId);
+        expect(deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+          updateOne.mock.invocationCallOrder[0],
+        );
+      }
+      // The claim once; the channel rows once more after the write (R2-L2).
+      expect(deleteManyClaims).toHaveBeenCalledTimes(1);
+      expect(first).toBe(1);
+
+      // The same account again, as when a later night picks it back up.
+      const second = await service.purgeDueAccountDeletions(
+        new Date('2026-08-12T00:00:00Z'),
+      );
+      expect(claims).toEqual([otherClaim]);
+      expect(devices).toEqual([otherDevice]);
+      expect(preferences).toEqual([otherPreference]);
+      expect(outbox).toEqual([otherRetry]);
+      expect(second).toBe(1);
+    });
+
+    it.each([
+      ['export claim', () => deleteManyClaims],
+      ['push devices', () => deleteManyDevices],
+      ['notification preferences', () => deleteManyPreferences],
+      ['push retries', () => deleteManyOutbox],
+    ])(
+      'given the %s delete fails > then the account is retried next run, not half-anonymized',
+      async (_label, deleteMany) => {
+        find.mockReturnValue({
+          exec: jest.fn().mockResolvedValue([dueAccount('fail')]),
+        });
+        deleteMany().mockRejectedValueOnce(new Error('mongo unreachable'));
+        const errors = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+
+        try {
+          const purged = await service.purgeDueAccountDeletions(
+            new Date('2026-08-11T00:00:00Z'),
+          );
+          expect(updateOne).not.toHaveBeenCalled();
+          expect(purged).toBe(0);
+        } finally {
+          errors.mockRestore();
+        }
+      },
+    );
+
+    /**
+     * #5862 review round 2, R2-L2: a device registration, a preference save
+     * or a push retry from a dispatch that read the member before the
+     * anonymizing write can land between the purge above and that write. The
+     * account is disabled once written, so one more pass after the write
+     * catches the row. Best effort, as the second ledger purge.
+     */
+    it('given a device, a preference and a push retry land during the erasure > then each is purged again after the anonymizing write', async () => {
+      const dueUser = dueAccount('late-channels');
+      const other = new Types.ObjectId();
+      const otherDevice = { user_id: other, token: 'ExponentPushToken[other]' };
+      const otherRetry = { user_id: other, status: 'retryable' };
+      devices = [otherDevice];
+      outbox = [otherRetry];
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      updateOne.mockImplementationOnce(async () => {
+        // After the first purge, while the anonymizing write runs.
+        devices.push({
+          user_id: sameId(dueUser._id),
+          token: 'ExponentPushToken[late]',
+        });
+        preferences.push({ user_id: sameId(dueUser._id), push_enabled: true });
+        outbox.push({
+          user_id: sameId(dueUser._id),
+          status: 'retryable',
+          payload: { title: 'Withdrawal paid', body: '120.00 THB' },
+        });
+        return { modifiedCount: 1 };
+      });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(devices).toEqual([otherDevice]);
+      expect(preferences).toEqual([]);
+      expect(outbox).toEqual([otherRetry]);
+      for (const deleteMany of [
+        deleteManyDevices,
+        deleteManyPreferences,
+        deleteManyOutbox,
+      ]) {
+        expect(deleteMany).toHaveBeenCalledTimes(2);
+        const [filter] = deleteMany.mock.calls[1] as [Row];
+        expect(filter).toEqual({ user_id: dueUser._id });
+        expect(filter.user_id).toBeInstanceOf(Types.ObjectId);
+        expect(deleteMany.mock.invocationCallOrder[1]).toBeGreaterThan(
+          updateOne.mock.invocationCallOrder[0],
+        );
+      }
+      expect(purged).toBe(1);
+    });
+
+    it.each([
+      ['push device', () => deleteManyDevices],
+      ['notification preference', () => deleteManyPreferences],
+      ['push retry', () => deleteManyOutbox],
+    ] as const)(
+      'given the second %s delete fails > then the account still counts as erased, and the other second deletes still run',
+      async (_label, failing) => {
+        find.mockReturnValue({
+          exec: jest.fn().mockResolvedValue([dueAccount('late-fail')]),
+        });
+        failing()
+          .mockResolvedValueOnce({ deletedCount: 0 })
+          .mockRejectedValueOnce(new Error('mongo blip'));
+        const errors = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+
+        try {
+          const purged = await service.purgeDueAccountDeletions(
+            new Date('2026-08-11T00:00:00Z'),
+          );
+          expect(updateOne).toHaveBeenCalled();
+          expect(purged).toBe(1);
+          for (const deleteMany of [
+            deleteManyDevices,
+            deleteManyPreferences,
+            deleteManyOutbox,
+          ]) {
+            expect(deleteMany).toHaveBeenCalledTimes(2);
+          }
+        } finally {
+          errors.mockRestore();
+        }
+      },
+    );
+
+    it('UserModule registers the claim, push device, preference and push retry models, so the optional injections are never silently empty', () => {
+      // By metadata: compiling the real module needs a live Mongo connection.
+      const imports =
+        (Reflect.getMetadata(MODULE_METADATA.IMPORTS, UserModule) as
+          unknown[] | undefined) ?? [];
+      const tokens = imports.flatMap(
+        (imported) =>
+          (imported as { providers?: { provide?: unknown }[] })?.providers?.map(
+            (provider) => provider.provide,
+          ) ?? [],
+      );
+      for (const name of [
+        DataExportClaim.name,
+        PushDevice.name,
+        NotificationPreference.name,
+        PushOutbox.name,
+      ]) {
+        expect(tokens).toContain(getModelToken(name));
+      }
+    });
+
+    /** The log lines of the steps #5862 added, by their words. */
+    const STEP_LINE =
+      /notification ledger|export claim|push device|notification preference|push retr/i;
+
+    it('given rows to purge > then every line those steps log names the member by the last 6 characters of the id, never the whole id (R1-L4)', async () => {
+      const dueUser = dueAccount('log-lines');
+      const hex = dueUser._id.toHexString();
+      claims = [
+        { _id: sameId(dueUser._id), claimedAt: new Date(), token: 't' },
+      ];
+      devices = [{ user_id: sameId(dueUser._id), token: 'device' }];
+      preferences = [{ user_id: sameId(dueUser._id), push_enabled: true }];
+      outbox = [{ user_id: sameId(dueUser._id), status: 'retryable' }];
+      deleteManyDeliveries
+        .mockResolvedValueOnce({ deletedCount: 3 })
+        .mockResolvedValueOnce({ deletedCount: 1 });
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      const logs = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+
+      let lines: string[];
+      try {
+        await service.purgeDueAccountDeletions(
+          new Date('2026-08-11T00:00:00Z'),
+        );
+        lines = logs.mock.calls
+          .map(([message]) => String(message))
+          .filter((message) => STEP_LINE.test(message));
+      } finally {
+        logs.mockRestore();
+      }
+
+      // The ledger twice, the claim, devices, preferences and retries.
+      expect(lines).toHaveLength(6);
+      for (const line of lines) {
+        expect(line).toContain(`userRef=${hex.slice(-6)}`);
+        expect(line).not.toContain(hex);
+      }
+    });
+
+    // Every row names which call fails: jest reads a test function with more
+    // parameters than its row has values as one that takes `done`.
+    it.each([
+      ['the first ledger purge', () => deleteManyDeliveries, 'first'],
+      ['the late ledger purge', () => deleteManyDeliveries, 'second'],
+      ['the export claim delete', () => deleteManyClaims, 'first'],
+      ['the push device delete', () => deleteManyDevices, 'first'],
+      ['the preference delete', () => deleteManyPreferences, 'first'],
+      ['the push retry delete', () => deleteManyOutbox, 'first'],
+      // R2-L2: the deletes repeated after the anonymizing write.
+      ['the late push device delete', () => deleteManyDevices, 'second'],
+      ['the late preference delete', () => deleteManyPreferences, 'second'],
+      ['the late push retry delete', () => deleteManyOutbox, 'second'],
+    ] as const)(
+      'given %s fails > then its error line names the member by the last 6 characters, never the whole id (R1-L4)',
+      async (_label, deleteMany, which) => {
+        const dueUser = dueAccount('error-lines');
+        const hex = dueUser._id.toHexString();
+        if (which === 'second') {
+          deleteMany()
+            .mockResolvedValueOnce({ deletedCount: 0 })
+            .mockRejectedValueOnce(new Error('mongo blip'));
+        } else {
+          deleteMany().mockRejectedValueOnce(new Error('mongo unreachable'));
+        }
+        find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+        const errors = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+
+        let lines: string[];
+        try {
+          await service.purgeDueAccountDeletions(
+            new Date('2026-08-11T00:00:00Z'),
+          );
+          lines = errors.mock.calls
+            .map(([message]) => String(message))
+            .filter((message) => STEP_LINE.test(message));
+        } finally {
+          errors.mockRestore();
+        }
+
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain(`userRef=${hex.slice(-6)}`);
+        expect(lines[0]).not.toContain(hex);
+      },
+    );
   });
 
   describe('purgeDueAccountDeletions > sign-in identities (#4644)', () => {

@@ -59,6 +59,12 @@ describe("PDPA export — the email may have been delivered (#5722)", () => {
       "a 429 with no code",
       new ApiError("You already requested a data export in the last 24 hours. Please try again tomorrow.", 429),
     ],
+    // #5862 review round 1 (R1-L2): another export is still being prepared. The
+    // API words it for itself; the app keeps its own line, which also says to try again.
+    [
+      "the 429 for an export still being prepared, no code",
+      new ApiError("A data export is already being prepared. Check your email, or try again in a few minutes.", 429),
+    ],
     ["another code", new ApiError("Refused.", 429, "RATE_LIMITED")],
     ["an error that is not from the API", new Error("upstream failed")],
   ])("given %s > then the member reads the generic submit failure, as before", (_label, error) => {
