@@ -26,7 +26,8 @@ const FRAME =
  * The board's four number frames: one row of four, each at least as wide as
  * its own number, one height. That row needs about 960px; with less room
  * (a narrow window) they sit two to a row instead of running off the edge.
- * The wrapper is the container the row measures.
+ * On a wide panel the four stretch across the row (#5707). The wrapper is the
+ * container the row measures.
  */
 const KPI_GRID =
   "grid grid-cols-2 items-stretch gap-4 @min-[960px]:grid-cols-[repeat(4,minmax(max-content,1fr))]";

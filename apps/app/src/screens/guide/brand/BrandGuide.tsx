@@ -3,6 +3,7 @@ import { useContext, useRef, useState, type ReactElement, type ReactNode } from 
 import { Image, ScrollView, View, useWindowDimensions, type ImageSourcePropType, type RefreshControlProps } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { SideScrollRow } from "@mobile/components/SideScrollRow";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveCategoryIconKeys } from "@mobile/account/directoryCatalogResource";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
@@ -348,11 +349,11 @@ export function BrandGuideBody({ bottomInset, cover, coupons, dock, isAuthed, on
           {coupons.length > 0 ? (
             <View onLayout={(event) => (couponsY.current = event.nativeEvent.layout.y)}>
             <GuideSection action={{ label: tc("See all"), onPress: () => router.push("/coupons") }} title={tc("{brand} coupons", { brand: shop.brand })}>
-              <ScrollView contentContainerStyle={{ gap: 12, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
+              <SideScrollRow gap={12}>
                 {coupons.map((coupon) => (
                   <BrandCouponCard coupon={coupon} key={coupon.id} logo={logo} onUseCoupon={onUseCoupon} />
                 ))}
-              </ScrollView>
+              </SideScrollRow>
             </GuideSection>
             </View>
           ) : null}

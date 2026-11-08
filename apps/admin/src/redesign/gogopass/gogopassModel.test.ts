@@ -109,20 +109,20 @@ describe("gogopassModel (#4214)", () => {
     });
   });
 
-  it("builds the list query: q trimmed and left out when empty, status left out for All, limit 20", () => {
+  it("builds the list query: q trimmed and left out when empty, status left out for All, limit 25", () => {
     expect(
       gogopassMembersQuery({ search: "", status: "", page: 1 }),
-    ).toStrictEqual({ page: 1, limit: 20 });
+    ).toStrictEqual({ page: 1, limit: 25 });
     expect(
       gogopassMembersQuery({
         search: "  somchai  ",
         status: "active",
         page: 3,
       }),
-    ).toStrictEqual({ q: "somchai", status: "active", page: 3, limit: 20 });
+    ).toStrictEqual({ q: "somchai", status: "active", page: 3, limit: 25 });
     expect(
       gogopassMembersQuery({ search: "   ", status: "cancelled", page: 1 }),
-    ).toStrictEqual({ status: "cancelled", page: 1, limit: 20 });
+    ).toStrictEqual({ status: "cancelled", page: 1, limit: 25 });
   });
 
   it("says when a membership renews", () => {

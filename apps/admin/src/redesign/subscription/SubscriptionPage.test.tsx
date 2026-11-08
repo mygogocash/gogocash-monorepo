@@ -12,6 +12,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -107,15 +108,24 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 
 import SubscriptionPage from "./SubscriptionPage";
 
+// Inside a <main>, as the frame draws every page (AdminFrame.tsx): a focus
+// move to the main panel then shows here as it does live (#5710 r1 M1).
 function renderPage() {
   const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <SubscriptionPage />
+      <main>
+        <SubscriptionPage />
+      </main>
     </QueryClientProvider>,
   );
 }
@@ -253,7 +263,7 @@ describe("SubscriptionPage: drawn states", () => {
     // The member's email never names them.
     expect(document.body.textContent).not.toContain("@example.com");
 
-    expect(screen.getByText("Showing 1 to 10 of 1052 results")).toBeTruthy();
+    expect(screen.getByText("Showing 1 to 25 of 1052 results")).toBeTruthy();
   });
 
   it("1B A plan on edit mode: the pop-up with the plan's values", async () => {
@@ -777,15 +787,24 @@ describe("SubscriptionPage: drawn states", () => {
 });
 
 describe("SubscriptionPage: filters", () => {
-  it("reads the list by status, plan and search, from page 1", async () => {
+  it("Show reads page 1 at the size picked, on page 1 and from page 2 (#5707)", async () => {
     const user = userEvent.setup();
     renderPage();
     await tableRows();
-    expect(api.getSubscriptions).toHaveBeenLastCalledWith({
-      page: 1,
-      limit: 10,
-    });
-
+    chooseShow(pagerNav("Subscriptions pages"), 50);
+    await waitFor(() =>
+      expect(api.getSubscriptions).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 50,
+      }),
+    );
+    chooseShow(pagerNav("Subscriptions pages"), 10);
+    await waitFor(() =>
+      expect(api.getSubscriptions).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 10,
+      }),
+    );
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() =>
       expect(api.getSubscriptions).toHaveBeenLastCalledWith({
@@ -793,12 +812,41 @@ describe("SubscriptionPage: filters", () => {
         limit: 10,
       }),
     );
+    // Back to 25 from page 2: page 1 again, served from its first read.
+    chooseShow(pagerNav("Subscriptions pages"), 25);
+    await waitFor(() =>
+      expect(pagerRange(pagerNav("Subscriptions pages"))).toMatch(
+        /^Showing 1 to 25 of /,
+      ),
+    );
+    expect(api.getSubscriptions).not.toHaveBeenLastCalledWith({
+      page: 2,
+      limit: 25,
+    });
+  });
+
+  it("reads the list by status, plan and search, from page 1", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await tableRows();
+    expect(api.getSubscriptions).toHaveBeenLastCalledWith({
+      page: 1,
+      limit: 25,
+    });
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.getSubscriptions).toHaveBeenLastCalledWith({
+        page: 2,
+        limit: 25,
+      }),
+    );
 
     await user.selectOptions(screen.getByLabelText("Status"), "paused");
     await waitFor(() =>
       expect(api.getSubscriptions).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "paused",
       }),
     );
@@ -808,7 +856,7 @@ describe("SubscriptionPage: filters", () => {
     await waitFor(() =>
       expect(api.getSubscriptions).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "paused",
         planId: PLAN_YEARLY.id,
       }),
@@ -821,7 +869,7 @@ describe("SubscriptionPage: filters", () => {
     await waitFor(() =>
       expect(api.getSubscriptions).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 10,
+        limit: 25,
         status: "paused",
         planId: PLAN_YEARLY.id,
         search: "pim",
@@ -895,26 +943,80 @@ describe("SubscriptionPage: filters and pages (review L2)", () => {
     expect(screen.queryByText("No subscribers yet")).toBeNull();
   });
 
+  // The list keeps the last answer while the next loads. Once the app's cache
+  // has let the unfiltered list go (30 minutes on, or another size), the last
+  // answer after Clear filters is the filtered, empty one: not this list's
+  // (#5812 review r3, M1).
+  it("Clear filters when the unfiltered list is no longer cached > the loading rows while it reads, never No subscribers yet (#5812 review r3, M1)", async () => {
+    let held = false;
+    let unfiltered: (
+      value: ReturnType<typeof subscriptionsPage>,
+    ) => void = () => {};
+    api.getSubscriptions.mockImplementation((params: { status?: string }) =>
+      params.status
+        ? Promise.resolve(subscriptionsPage([], 0))
+        : held
+          ? new Promise((resolve) => {
+              unfiltered = resolve;
+            })
+          : Promise.resolve(subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 1052)),
+    );
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <SubscriptionPage />
+      </QueryClientProvider>,
+    );
+    await tableRows();
+    fireEvent.change(screen.getByLabelText("Status"), {
+      target: { value: "paused" },
+    });
+    await screen.findByText("No subscriptions match these filters");
+    client.removeQueries({
+      predicate: (query) => {
+        const key = JSON.stringify(query.queryKey);
+        return key.includes('"list"') && !key.includes("paused");
+      },
+    });
+    held = true;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(api.getSubscriptions).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ status: "paused" }),
+      ),
+    );
+    expect(screen.queryByText("No subscribers yet")).toBeNull();
+    expect(
+      screen.queryByText("No subscriptions match these filters"),
+    ).toBeNull();
+    expect(screen.getByText("Loading subscriptions")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () =>
+      unfiltered(subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 1052)),
+    );
+    expect(await tableRows()).toHaveLength(4);
+  });
+
   it("a page past the end goes back to page 1", async () => {
     // The list shrank after the pager was drawn: page 2 comes back empty.
     api.getSubscriptions.mockImplementation(async (params: { page: number }) =>
       params.page === 1
-        ? subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 12)
-        : subscriptionsPage([], 12, params.page),
+        ? subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 30)
+        : subscriptionsPage([], 30, params.page),
     );
     const user = userEvent.setup();
     renderPage();
     await tableRows();
-    expect(screen.getByText("Showing 1 to 10 of 12 results")).toBeTruthy();
+    expect(screen.getByText("Showing 1 to 25 of 30 results")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() =>
       expect(api.getSubscriptions).toHaveBeenCalledWith({
         page: 2,
-        limit: 10,
+        limit: 25,
       }),
     );
     expect(
-      await screen.findByText("Showing 1 to 10 of 12 results"),
+      await screen.findByText("Showing 1 to 25 of 30 results"),
     ).toBeTruthy();
     expect(await tableRows()).toHaveLength(4);
   });
@@ -1146,7 +1248,7 @@ describe("SubscriptionPage: the shapes the Nest API serves (review H1, #5286)", 
         expect(url).toBe("/admin/subscription/subscriptions");
         expect(Object.fromEntries(config.params)).toEqual({
           page: "1",
-          limit: "10",
+          limit: "25",
           planId: API_PLAN_PLUS._id,
         });
       });

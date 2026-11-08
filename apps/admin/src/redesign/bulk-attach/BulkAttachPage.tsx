@@ -50,6 +50,8 @@ import {
   type PreviewView,
 } from "./bulkAttachModel";
 import LiveAddressDialog from "./LiveAddressDialog";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Create brand, opened with the file's name (Decision 2). The form does not
@@ -57,7 +59,6 @@ import LiveAddressDialog from "./LiveAddressDialog";
  */
 const createBrandHref = (name: string) =>
   `/brands/create-brand?name=${encodeURIComponent(name)}`;
-const PAGE_SIZES = [25, 50, 100] as const;
 
 /** Said after a failed apply that was not refused: the server may have saved part of it. */
 const APPLY_LOST =
@@ -371,7 +372,7 @@ export default function BulkAttachPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Bulk attach Impact links"
         icon="layers"
@@ -427,7 +428,7 @@ export default function BulkAttachPage() {
           setApplyError(null);
         }}
       />
-    </div>
+    </PageContainer>
   );
 }
 
@@ -556,8 +557,8 @@ function LinesTable({
   lines: readonly PreviewLine[];
 }) {
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
-  const paged = lines.length > PAGE_SIZES[0];
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const paged = lines.length > DEFAULT_PAGE_SIZE;
   const visible = paged
     ? lines.slice((page - 1) * pageSize, page * pageSize)
     : lines;
@@ -577,7 +578,6 @@ function LinesTable({
                 page,
                 pageSize,
                 total: lines.length,
-                pageSizeOptions: PAGE_SIZES,
                 onPageChange: setPage,
                 onPageSizeChange: (size) => {
                   setPageSize(size);

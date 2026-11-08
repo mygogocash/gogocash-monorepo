@@ -29,6 +29,7 @@ import {
   shownShopCount,
   soldOutProducts,
 } from "./storeOverviewModel";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Store overview (redesign tab 65, #4256). Behind
@@ -161,6 +162,7 @@ export default function StoreOverviewPage() {
       key: "amount",
       header: "Amount",
       width: "minmax(110px, 0.7fr)",
+      type: "money",
       cell: (row) => (
         <TextCell strong>
           {formatCatalogMoney(row.total_amount, row.currency)}
@@ -238,7 +240,10 @@ export default function StoreOverviewPage() {
     },
     {
       key: "open",
-      header: "",
+      // Named for screen readers only: a header cell with no name reads as
+      // an unnamed column (#5705 review round 1, L3).
+      header: "Open stock",
+      hideHeader: true,
       width: "120px",
       cell: () => (
         <ButtonLink variant="secondary" size="sm" href="/catalog/inventory">
@@ -327,6 +332,10 @@ export default function StoreOverviewPage() {
               columns={orderColumns}
               rows={todo}
               rowKey={(row) => row._id}
+              // Both tables keep the 1000px least width they always had,
+              // until this page gets its own fit pass (#5707 review round 1,
+              // L2).
+              minWidth={1000}
               density="list"
               stacked={{
                 title: (row) => `Order ${row.order_number}`,
@@ -353,6 +362,7 @@ export default function StoreOverviewPage() {
               columns={soldOutColumns}
               rows={soldOut}
               rowKey={(row) => row._id}
+              minWidth={1000}
               density="list"
               stacked={{
                 title: (row) => `Sold out ${row.title}`,
@@ -379,13 +389,13 @@ export default function StoreOverviewPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Store overview"
         icon="chart"
         subtitle="See the GoGoCash store at a glance and know what needs you today: orders to pack or send, and products that sold out."
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

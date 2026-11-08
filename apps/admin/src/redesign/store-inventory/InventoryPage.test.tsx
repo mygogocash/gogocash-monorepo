@@ -8,6 +8,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -76,7 +77,12 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -293,5 +299,43 @@ describe("InventoryPage below 768px (#5707 S12)", () => {
       await screen.findByRole("table", { name: "Inventory" }),
     ).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Inventory" })).toBeNull();
+  });
+});
+
+describe("InventoryPage: Show on page 1 (#5707)", () => {
+  it("draws the rows the chosen size says, also with a stock change not saved yet", async () => {
+    const first = FIXTURE_INVENTORY[0]!;
+    api.getCatalogProducts.mockResolvedValue(
+      Array.from({ length: 60 }, (_, i) => {
+        const sku = `SKU-${String(i).padStart(2, "0")}`;
+        return {
+          ...first,
+          _id: `inv${String(i).padStart(4, "0")}`,
+          title: `Stock item ${String(i).padStart(2, "0")}`,
+          slug: `stock-item-${i}`,
+          default_sku: sku,
+          variants: [{ ...first.variants[0]!, sku }],
+        };
+      }),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Inventory" });
+    // An unsaved change keeps the draft, so only the size can redraw the page.
+    fireEvent.change(
+      await screen.findByLabelText(/In stock for Stock item 00/),
+      {
+        target: { value: "7" },
+      },
+    );
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    const bodyRows = () => within(table).getAllByRole("row").length - 1;
+    const nav = pagerNav();
+    expect(bodyRows()).toBe(25);
+    chooseShow(nav, 10);
+    expect(pagerRange(nav)).toBe("Showing 1 to 10 of 60 results");
+    expect(bodyRows()).toBe(10);
+    chooseShow(nav, 50);
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 60 results");
+    expect(bodyRows()).toBe(50);
   });
 });

@@ -989,6 +989,57 @@ describe("ErrorLine: focus never falls to the body when the line goes (#5710 rou
   });
 });
 
+describe("ErrorLine: `about` names what failed (#5710 review L3)", () => {
+  const ABOUT = "Could not load the withdrawal totals.";
+
+  it("a failure that needs a decision > the alert reads what failed first", () => {
+    render(
+      <ErrorLine
+        error={answer(503, envelope(503, "Down."))}
+        op="read"
+        about={ABOUT}
+        onRetry={() => {}}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(alert).toHaveTextContent("The server had a problem.");
+  });
+
+  it("a refusal > the grey refusal line reads what failed first", () => {
+    render(
+      <ErrorLine
+        error={answer(403, envelope(403, "Head office only."))}
+        op="read"
+        about={ABOUT}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(alert).toHaveTextContent("Head office only.");
+  });
+
+  it("a wait the kit ends itself > its status reads what failed first", () => {
+    holdFocus();
+    render(
+      <ErrorLine
+        error={answer(429, envelope(429, "Slow down"), { "retry-after": "3" })}
+        op="read"
+        about={ABOUT}
+        onRetry={() => {}}
+      />,
+    );
+    const status = screen.getByRole("status");
+    expect(status.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(status).toHaveTextContent("Too many requests right now.");
+  });
+
+  it("no error > nothing is drawn or read, `about` included", () => {
+    render(<ErrorLine error={null} about={ABOUT} />);
+    expect(screen.queryByText(ABOUT)).toBeNull();
+  });
+});
+
 /**
  * What a screen reader reads out of a live region as it changes: its text and
  * each control's name, never a part marked `aria-hidden`.

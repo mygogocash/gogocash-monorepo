@@ -11,12 +11,10 @@
  * in the shape it read, so it works on the mock and on the API alike.
  */
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /** React Query keys for every read on this page. */
 export const CREDIT_QUERY_ROOT = ["admin", "credit-score-v2"] as const;
-
-/** The list asks for 20 rows a page, the API's own default. */
-export const CREDIT_PAGE_SIZE = 20;
 
 /** The API's `max_score` when the stored set-up has none. */
 export const DEFAULT_MAX_SCORE = 1000;
@@ -451,8 +449,12 @@ function filterQuery(filters: CreditFilters, withTier: boolean): Query {
 }
 
 /** `GET /admin/credit-scores`: the filters that are set, highest score first (the API's own order). */
-export function creditListQuery(filters: CreditFilters, page: number): Query {
-  return { page, limit: CREDIT_PAGE_SIZE, ...filterQuery(filters, true) };
+export function creditListQuery(
+  filters: CreditFilters,
+  page: number,
+  pageSize: number = DEFAULT_PAGE_SIZE,
+): Query {
+  return { page, limit: pageSize, ...filterQuery(filters, true) };
 }
 
 /** `GET /admin/credit-scores/summary`: the list's filters except the tier, which each frame sets. */

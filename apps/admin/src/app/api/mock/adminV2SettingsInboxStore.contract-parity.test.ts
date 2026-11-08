@@ -7,6 +7,10 @@ import {
   ADMIN_V2_COMMERCE_ORDER_STATUSES,
   ADMIN_V2_COMMERCE_PAYMENT_STATUSES,
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
+  ADMIN_V2_EMAIL_PREVIEW_BAD_FORMAT_CODE,
+  ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE,
+  ADMIN_V2_EMAIL_PREVIEW_FORMATS,
+  ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE,
   ADMIN_V2_EMAIL_SYSTEM_AUDIENCES,
   ADMIN_V2_EMAIL_WORD_LOCALES,
   ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE,
@@ -65,6 +69,9 @@ const API_EVENT_CATALOG = read(
 const API_SYSTEM_EMAILS = read("apps/api/src/email/system-email.catalog.ts");
 const API_ADMIN_EMAILS_SERVICE = read(
   "apps/api/src/notification-campaign/admin-emails.service.ts",
+);
+const API_EMAIL_PREVIEW_SERVICE = read(
+  "apps/api/src/notification-campaign/admin-email-preview.service.ts",
 );
 const API_OPS_ALERT_CATALOG = read(
   "apps/api/src/ops-alert/ops-alert-event.catalog.ts",
@@ -194,6 +201,7 @@ const ROUTES: [string, string, unknown?][] = [
   ["PUT", "admin/roles/support_lead", { label: "Support leads" }],
   ["DELETE", "admin/roles/support_lead"],
   ["GET", "admin/emails/catalog"],
+  ["GET", "admin/emails/templates/withdrawal.paid/preview"],
 ];
 
 describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
@@ -591,6 +599,165 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
     expect(differences).toEqual([]);
   });
 
+  it("message preview (#5723 slice 2.2): every message, language and format answers the contract's shape with the catalog's words", async () => {
+    const catalog = await call("GET", "admin/emails/catalog");
+    const events = (catalog.body as { events: Obj[] }).events;
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) {
+      const key = String(event.key);
+      const words = event.words as Record<string, Obj>;
+      for (const locale of ADMIN_V2_EMAIL_WORD_LOCALES) {
+        for (const format of ADMIN_V2_EMAIL_PREVIEW_FORMATS) {
+          const res = await call(
+            "GET",
+            `admin/emails/templates/${key}/preview`,
+            undefined,
+            { locale, format },
+          );
+          const label = `${key} ${locale} ${format}`;
+          expect(res.status, label).toBe(200);
+          expectShape(res.body, fields(CONTRACT, "AdminV2EmailPreview"), label);
+          const preview = res.body as Obj;
+          expect(preview, label).toMatchObject({
+            key,
+            locale,
+            format,
+            rendered_locale: words[locale]!.locale,
+            subject: words[locale]!.subject,
+          });
+          const body = String(preview.body);
+          for (const line of words[locale]!.lines as string[]) {
+            expect(body, label).toContain(
+              format === "html"
+                ? line.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+                : line,
+            );
+          }
+          if (format === "html") {
+            expect(body.startsWith("<!DOCTYPE html"), label).toBe(true);
+            expect(body, label).not.toMatch(/<script/i);
+          } else {
+            expect(body, label).not.toContain("<");
+            // As the API's text part, a sign-off follows the lines.
+            const lines = words[locale]!.lines as string[];
+            const paragraphs = body.split("\n\n");
+            expect(paragraphs.slice(0, lines.length), label).toEqual(lines);
+            expect(paragraphs.length, label).toBe(lines.length + 1);
+            expect(paragraphs.at(-1)!.trim(), label).not.toBe("");
+          }
+        }
+      }
+    }
+  });
+
+  it("message preview (#5723 slice 2.2): leaving locale and format out answers English HTML, as the API does", async () => {
+    const res = await call(
+      "GET",
+      "admin/emails/templates/withdrawal.paid/preview",
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ locale: "en", format: "html" });
+    expect(API_EMAIL_PREVIEW_SERVICE).toMatch(
+      /const DEFAULT_LOCALE: AdminV2EmailWordLocale = 'en';/,
+    );
+    expect(API_EMAIL_PREVIEW_SERVICE).toMatch(
+      /const DEFAULT_FORMAT: AdminV2EmailPreviewFormat = 'html';/,
+    );
+  });
+
+  it("message preview (#5723 slice 2.2): refuses as the API does, with its codes and words", async () => {
+    const apiRefusal = (code: string) => {
+      const found = API_EMAIL_PREVIEW_SERVICE.match(
+        new RegExp(
+          `new (\\w+)Exception\\(\\{\\s*code: '${code}',\\s*message: '([^']+)',`,
+        ),
+      );
+      expect(found, code).toBeTruthy();
+      const status = ({ NotFound: 404, BadRequest: 400 } as const)[
+        found![1]! as "NotFound" | "BadRequest"
+      ];
+      expect(status, code).toBeDefined();
+      return { status, message: found![2]! };
+    };
+    const cases: [string, Record<string, string | string[]>, string][] = [
+      ["otp.email_verification", {}, ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE],
+      ["__proto__", {}, ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE],
+      [
+        "withdrawal.paid",
+        { locale: "fr" },
+        ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE,
+      ],
+      [
+        "withdrawal.paid",
+        { locale: "" },
+        ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE,
+      ],
+      [
+        "withdrawal.paid",
+        { locale: ["en", "th"] },
+        ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE,
+      ],
+      [
+        "withdrawal.paid",
+        { format: "pdf" },
+        ADMIN_V2_EMAIL_PREVIEW_BAD_FORMAT_CODE,
+      ],
+      // The key is checked first.
+      [
+        "nope",
+        { locale: "fr", format: "pdf" },
+        ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE,
+      ],
+    ];
+    for (const [key, query, code] of cases) {
+      const searchParams = new URLSearchParams();
+      for (const [name, value] of Object.entries(query)) {
+        for (const one of Array.isArray(value) ? value : [value]) {
+          searchParams.append(name, one);
+        }
+      }
+      const res = await handleMockApiRequest({
+        method: "GET",
+        path: ["admin", "emails", "templates", key, "preview"],
+        searchParams,
+        body: undefined,
+        role: "super_admin",
+      });
+      const expected = apiRefusal(code);
+      const label = `${key} ${JSON.stringify(query)}`;
+      expect(res.status, label).toBe(expected.status);
+      expect(res.body, label).toMatchObject({
+        statusCode: expected.status,
+        code,
+        message: expected.message,
+      });
+    }
+  });
+
+  it("message preview (#5723 slice 2.2): a viewer may preview; a custom role needs notification:view", async () => {
+    const as = (role: string) =>
+      handleMockApiRequest({
+        method: "GET",
+        path: ["admin", "emails", "templates", "withdrawal.paid", "preview"],
+        searchParams: new URLSearchParams(),
+        body: undefined,
+        role,
+      });
+    expect((await as("viewer")).status).toBe(200);
+    const created = await call("POST", "admin/roles", {
+      label: "Inbox only",
+      permissions: ["inbox:view"],
+    });
+    expect(created.status).toBe(201);
+    expect((await as(String((created.body as Obj).id))).status).toBe(403);
+    const reader = await call("POST", "admin/roles", {
+      label: "Message reader",
+      permissions: ["notification:view"],
+    });
+    expect(reader.status).toBe(201);
+    expect((await as(String((reader.body as Obj).id))).status).toBe(200);
+  });
+
   it("reserved role ids cover the API's own role vocabulary", () => {
     expect(
       ADMIN_V2_RESERVED_ROLE_IDS,
@@ -631,7 +798,7 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
     expect(exposed).toEqual([]);
   });
 
-  it("every one of the 11 routes refuses in the API's envelope", async () => {
+  it("every one of the 12 routes refuses in the API's envelope", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:refused");
     for (const [method, path, body] of ROUTES) {
       const res = await call(method, path, body);
@@ -649,7 +816,7 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
     }
   });
 
-  it("every one of the 11 routes answers the drawn error", async () => {
+  it("every one of the 12 routes answers the drawn error", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error");
     for (const [method, path, body] of ROUTES) {
       const res = await call(method, path, body);

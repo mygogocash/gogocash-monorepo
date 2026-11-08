@@ -44,6 +44,7 @@ import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
+import PageContainer from "../ui/PageContainer";
 import StateBlock from "../ui/StateBlock";
 import { findPartnerCampaign } from "../no-offer-brands/noOfferApi";
 import {
@@ -1107,7 +1108,7 @@ export default function CreateBrandPage() {
   }
 
   return (
-    <div className="flex flex-col gap-8">
+    <PageContainer width="reading" gap="loose">
       {header}
       {body}
       {writeError ? <ErrorLine>{writeError}</ErrorLine> : null}
@@ -1122,6 +1123,6 @@ export default function CreateBrandPage() {
           onCancel={() => router.push("/brands")}
         />
       ) : null}
-    </div>
+    </PageContainer>
   );
 }

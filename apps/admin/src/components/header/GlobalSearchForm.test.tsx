@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
 import { createRef } from "react";
+import { readLinkedSearch } from "@/lib/linkedSearchHandoff";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GlobalSearchForm } from "./GlobalSearchForm";
@@ -96,9 +97,15 @@ describe("GlobalSearchForm", () => {
     expect(screen.getByText("Linked records")).toBeInTheDocument();
     expect(screen.getByText("s***@example.com")).toBeInTheDocument();
     expect(screen.getByText("1 partner record · 1 claim")).toBeInTheDocument();
+    // #5796 L4: the search stays in memory; the address names it.
+    const href =
+      screen
+        .getByRole("link", { name: "Open linked view" })
+        .getAttribute("href") ?? "";
+    expect(href).toMatch(/^\/ops-search\?ref=[0-9a-f]{16}$/);
     expect(
-      screen.getByRole("link", { name: "Open linked view" }),
-    ).toHaveAttribute("href", "/ops-search?q=LZD-555");
+      readLinkedSearch(new URL(href, "http://admin.test").searchParams),
+    ).toEqual({ q: "LZD-555", lost: false });
   });
 
   it("given a compensation on a linked chain (#3132) > then counts it in the chain line", () => {

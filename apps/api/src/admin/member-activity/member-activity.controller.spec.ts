@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import {
+  ADMIN_V2_MEMBER_MESSAGES_READ_ACTION,
   ADMIN_V2_SIGN_INS_IP_MESSAGE,
   ADMIN_V2_SIGN_INS_READ_ACTION,
 } from '@gogocash/contracts';
@@ -15,6 +16,7 @@ import { RolesGuard } from '../roles.guard';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { MemberActivityQueryDto } from './dto/member-activity-query.dto';
 import { MemberBillingQueryDto } from './dto/member-billing-query.dto';
+import { MemberMessagesQueryDto } from './dto/member-messages-query.dto';
 import { MemberSignInsQueryDto } from './dto/member-sign-ins-query.dto';
 import { MemberActivityController } from './member-activity.controller';
 
@@ -58,10 +60,28 @@ function setup(opts: { auditFails?: boolean } = {}) {
     ],
     meta: { total: 3, page: 1, limit: 20, totalPages: 1 },
   };
+  const messagesPage = {
+    data: [
+      {
+        id: '665f0c0ffee00000000000b1',
+        event: 'withdrawal.paid',
+        eventLabel: 'Withdrawal paid',
+        channel: 'email',
+        status: 'sent',
+        errorKind: null,
+        outcome: 'delivered',
+        at: '2026-11-01T03:00:00.000Z',
+        sentAt: '2026-11-01T03:00:05.000Z',
+        providerIdShort: '4ef9a417',
+      },
+    ],
+    meta: { total: 9, page: 2, limit: 5, totalPages: 2 },
+  };
   const memberActivity = {
     list: jest.fn().mockResolvedValue(page),
     billing: jest.fn().mockResolvedValue(billingPage),
     signIns: jest.fn().mockResolvedValue(signInsPage),
+    messages: jest.fn().mockResolvedValue(messagesPage),
   };
   const activity = {
     appendRead: opts.auditFails
@@ -90,6 +110,7 @@ function setup(opts: { auditFails?: boolean } = {}) {
     countryAccess,
     billingPage,
     signInsPage,
+    messagesPage,
   };
 }
 
@@ -453,6 +474,161 @@ describe('MemberActivityController sign-ins (#3478)', () => {
           limit: 100,
         }),
       );
+    });
+  });
+});
+
+/**
+ * #5723 slice 2.4: the member's Messages tab. Super Admin only, as the member
+ * emails on Campaigns (#4232 decision 2); the admin's country scope goes to
+ * the service, and every answered read writes one access-log row.
+ */
+describe('MemberActivityController messages (#5723 slice 2.4)', () => {
+  it('reads the messages inside the country scope of the admin', async () => {
+    const {
+      controller,
+      memberActivity,
+      adminScope,
+      req,
+      countryAccess,
+      messagesPage,
+    } = setup();
+    const query = { channel: 'email' as const, page: 2, limit: 5 };
+
+    const body = await controller.messages(memberId, query, req as never);
+
+    expect(body).toBe(messagesPage);
+    expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+    expect(memberActivity.messages).toHaveBeenCalledWith(
+      memberId,
+      query,
+      countryAccess,
+    );
+    expect(memberActivity.messages.mock.calls[0][2]).not.toBe(HQ_ACCESS);
+  });
+
+  it('writes one member.messages_viewed read row naming the member, with the page numbers', async () => {
+    const { controller, activity, req } = setup();
+
+    await controller.messages(
+      memberId,
+      { channel: 'email', page: 2, limit: 5 },
+      req as never,
+    );
+
+    expect(ADMIN_V2_MEMBER_MESSAGES_READ_ACTION).toBe('member.messages_viewed');
+    expect(activity.appendRead).toHaveBeenCalledTimes(1);
+    expect(activity.appendRead).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_id: 'admin-1',
+        action: ADMIN_V2_MEMBER_MESSAGES_READ_ACTION,
+        entity_type: 'user',
+        entity_id: memberId,
+        metadata: {
+          result_count: 9,
+          page: 2,
+          limit: 5,
+          query_kind: 'empty',
+          query_len: 0,
+          subject_ids: [],
+        },
+      }),
+    );
+    // The read row holds no row of the list, not even the provider id.
+    expect(JSON.stringify(activity.appendRead.mock.calls)).not.toContain(
+      '4ef9a417',
+    );
+    // The real sink refuses an unregistered read action, so it must be listed.
+    expect(isAdminReadAction(ADMIN_V2_MEMBER_MESSAGES_READ_ACTION)).toBe(true);
+  });
+
+  it('writes no read row and returns nothing when the service refuses (out of scope)', async () => {
+    const { controller, memberActivity, activity, req } = setup();
+    memberActivity.messages.mockRejectedValueOnce(
+      new Error('This record is outside your assigned markets.'),
+    );
+
+    await expect(
+      controller.messages(memberId, {}, req as never),
+    ).rejects.toThrow('This record is outside your assigned markets.');
+    expect(activity.appendRead).not.toHaveBeenCalled();
+  });
+
+  it('fails the read when the access log cannot be written', async () => {
+    const { controller, req } = setup({ auditFails: true });
+
+    await expect(
+      controller.messages(memberId, {}, req as never),
+    ).rejects.toThrow('audit down');
+  });
+
+  it('is Super Admin only on the handler, with no permission, and not readable through the admin MCP', () => {
+    const handler = MemberActivityController.prototype.messages;
+    expect(Reflect.getMetadata('__guards__', MemberActivityController)).toEqual(
+      [AuthAdminGuard, RolesGuard],
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+  });
+
+  describe('query validation (global pipe)', () => {
+    const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);
+    const validate = (value: unknown) =>
+      pipe.transform(value, {
+        type: 'query',
+        metatype: MemberMessagesQueryDto,
+      });
+    const refusal = async (value: unknown) => {
+      const error: unknown = await validate(value).then(
+        () => undefined,
+        (rejected: unknown) => rejected,
+      );
+      expect(error).toBeInstanceOf(BadRequestException);
+      return (error as BadRequestException).getResponse();
+    };
+
+    it.each([
+      ['a page size over 100', { limit: '101' }],
+      ['a page size of 0', { limit: '0' }],
+      ['a page of 0', { page: '0' }],
+      ['a page past 1000', { page: '1001' }],
+      ['a channel the list does not hold', { channel: 'promo_push_cap' }],
+      ['an empty channel', { channel: '' }],
+      ['two channels', { channel: ['email', 'push'] }],
+      ['an unknown key', { search: 'withdrawal' }],
+    ])('refuses %s before it reaches the service', async (_label, value) => {
+      await refusal(value);
+    });
+
+    it("answers in the pipe's words the contract quotes", async () => {
+      await expect(refusal({ channel: 'sms' })).resolves.toMatchObject({
+        message: [
+          'channel must be one of the following values: email, push, line, in_app',
+        ],
+      });
+      await expect(refusal({ limit: '101' })).resolves.toMatchObject({
+        message: ['limit must not be greater than 100'],
+      });
+      await expect(
+        refusal({ channel: ['email', 'push'] }),
+      ).resolves.toMatchObject({
+        message: [
+          'channel must be one of the following values: email, push, line, in_app',
+          'channel must be a string',
+        ],
+      });
+    });
+
+    it('accepts each channel and paging', async () => {
+      for (const channel of ['email', 'push', 'line', 'in_app']) {
+        await expect(
+          validate({ channel, page: '2', limit: '100' }),
+        ).resolves.toEqual(
+          expect.objectContaining({ channel, page: 2, limit: 100 }),
+        );
+      }
+      await expect(validate({})).resolves.toEqual({});
     });
   });
 });

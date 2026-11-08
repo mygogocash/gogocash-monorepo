@@ -132,6 +132,7 @@
     "repair:merchant-order-quarantine": "node -r ./scripts/register-swc-runtime.cjs scripts/repair-merchant-order-quarantine.ts",
     "repair:merchant-order-quarantine:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/repair-merchant-order-quarantine.ts --dry-run",
     "migrate:referred-by-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-referred-by-index.ts",
+    "migrate:email-count-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-email-count-index.ts",
     "migrate:reward-conversion-idempotency-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-reward-conversion-idempotency-index.ts",
     "migrate:conversion-user-status-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-conversion-user-status-index.ts",
     "migrate:conversion-aff-sub1-status-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-conversion-aff-sub1-status-index.ts",

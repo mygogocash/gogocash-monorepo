@@ -201,6 +201,98 @@ describe('QuestProvisionalScoreReadService', () => {
     });
   });
 
+  /*
+   * Founder report, 8 Nov 2026: a new month's Quest tab showed no leaderboard.
+   * A month's board counts tracked (pending) purchases only once THAT month's
+   * quest is switched on: its own `provisional_scoring` AND its id in
+   * QUEST_PROVISIONAL_SCORE_QUEST_IDS, with the mode live. Nothing does this
+   * when a month turns over (knowledge/rewards/quest-month-rollover.md); until
+   * someone does, the quest is served the legacy board, which counts a purchase
+   * only once the shop confirms it, so early in a month it is empty. These pin
+   * that gate in the shape the rollover takes, so the switch the founder must
+   * flip is named by a test, and flipping it is shown not to move October.
+   */
+  describe('a new month before and after its switch-on (rollover)', () => {
+    const OCTOBER_ID = 'a00000000000000000000010';
+    const NOVEMBER_ID = 'a00000000000000000000011';
+    const october = {
+      _id: new Types.ObjectId(OCTOBER_ID),
+      provisional_scoring: {
+        ...scoring,
+        state: 'frozen' as const,
+        window_start_at: new Date('2026-09-30T17:00:00.000Z'),
+        window_end_exclusive_at: new Date('2026-10-31T17:00:00.000Z'),
+        arrival_grace_end_at: new Date('2026-11-06T17:00:00.000Z'),
+        frozen_at: new Date('2026-11-06T17:00:00.000Z'),
+      },
+    };
+    const novemberWindow = {
+      ...scoring,
+      window_start_at: new Date('2026-10-31T17:00:00.000Z'),
+      window_end_exclusive_at: new Date('2026-11-30T17:00:00.000Z'),
+      arrival_grace_end_at: new Date('2026-12-06T17:00:00.000Z'),
+    };
+    const service = () =>
+      new QuestProvisionalScoreReadService(
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+
+    beforeEach(() => {
+      // Last month's allowlist, carried over the turn of the month.
+      process.env.QUEST_PROVISIONAL_SCORE_QUEST_IDS = OCTOBER_ID;
+    });
+
+    it('given a new month quest with no provisional_scoring > then it is not served the live board and the app is sent no scoring', () => {
+      const november = { _id: new Types.ObjectId(NOVEMBER_ID) };
+      expect(service().shouldServeProjection(november)).toBe(false);
+      expect(service().publicMetadata(november)).toBeUndefined();
+    });
+
+    it('given the new month configured but missing from QUEST_PROVISIONAL_SCORE_QUEST_IDS > then it still is not served the live board', () => {
+      const november = {
+        _id: new Types.ObjectId(NOVEMBER_ID),
+        provisional_scoring: novemberWindow,
+      };
+      expect(service().shouldServeProjection(november)).toBe(false);
+      expect(service().publicMetadata(november)).toBeUndefined();
+      // The closed month keeps its frozen board meanwhile.
+      expect(service().shouldServeProjection(october)).toBe(true);
+    });
+
+    it('given the new month configured and allowlisted beside the old one > then it is served live and the closed month stays frozen', () => {
+      process.env.QUEST_PROVISIONAL_SCORE_QUEST_IDS = `${OCTOBER_ID},${NOVEMBER_ID}`;
+      const november = {
+        _id: new Types.ObjectId(NOVEMBER_ID),
+        provisional_scoring: novemberWindow,
+      };
+      expect(service().shouldServeProjection(november)).toBe(true);
+      expect(service().publicMetadata(november)).toMatchObject({
+        state: 'live',
+        window_start_at: '2026-10-31T17:00:00.000Z',
+        window_end_exclusive_at: '2026-11-30T17:00:00.000Z',
+      });
+      expect(service().shouldServeProjection(october)).toBe(true);
+      expect(service().publicMetadata(october)).toMatchObject({
+        state: 'frozen',
+        frozen_at: '2026-11-06T17:00:00.000Z',
+      });
+    });
+
+    it('given the master mode is not live > then even a configured, allowlisted new month is not served', () => {
+      process.env.QUEST_PROVISIONAL_SCORE_QUEST_IDS = `${OCTOBER_ID},${NOVEMBER_ID}`;
+      delete process.env.QUEST_PROVISIONAL_SCORE_MODE;
+      const november = {
+        _id: new Types.ObjectId(NOVEMBER_ID),
+        provisional_scoring: novemberWindow,
+      };
+      expect(service().shouldServeProjection(november)).toBe(false);
+      expect(service().publicMetadata(november)).toBeUndefined();
+    });
+  });
+
   describe('liveScoring (#4246 BE-14)', () => {
     function serviceWithQuest(quest: unknown | null) {
       const questModel = {

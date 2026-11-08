@@ -5,6 +5,8 @@ import {
 import { verifyFirebaseIdToken } from 'src/auth/firebase-admin.provider';
 import { verifyOtpHash } from 'src/common/otp-hash';
 import type { EmailService } from 'src/email/email.service';
+import { EmailDeliveryError } from 'src/email/email-delivery-error';
+import { heldSends, otpRowStore } from 'src/test-support/otp-row-store';
 import {
   codeInEmail,
   emailServiceWithFakeResend,
@@ -219,9 +221,106 @@ describe('MyCashbackClaimService transition cutoff', () => {
       );
 
       expect(otpModel.deleteOne).toHaveBeenCalledTimes(1);
+      // #5722 (#5765 review L3): only the code this request wrote.
+      const storedHash = (
+        otpModel.findOneAndUpdate.mock.calls[0][1] as {
+          $set: { otpHash: string };
+        }
+      ).$set.otpHash;
+      expect(otpModel.deleteOne).toHaveBeenCalledWith({
+        userId: expect.anything(),
+        channel: 'email',
+        target: 'owner@example.com',
+        otpHash: storedHash,
+      });
       expect((outcome.error as Error).message).toBe(
         'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.',
       );
+    });
+  });
+
+  /**
+   * #5722 (#5765 review L3): a double submit. The first request's send is
+   * still waiting on Resend when the second request replaces the code and
+   * its email goes out. The first send then fails for certain, and its clean
+   * up must not delete the newer code the member is holding. Linking is
+   * closed today; the gate is lifted for these tests only, to reach the send.
+   */
+  describe('email claim request > a double submit', () => {
+    const claimServiceWith = (
+      store: ReturnType<typeof otpRowStore>,
+      sends: ReturnType<typeof heldSends>,
+    ) => {
+      const claims = new MyCashbackClaimService(
+        store as never,
+        userModel as never,
+        myCashbackModel as never,
+        {
+          sendOtp: jest.fn((_to: string, code: string) => sends.hold(code)),
+        } as never,
+      );
+      jest
+        .spyOn(
+          claims as unknown as { assertNewLinkingClosed: () => void },
+          'assertNewLinkingClosed',
+        )
+        .mockImplementation(() => undefined);
+      return claims;
+    };
+
+    beforeEach(() => {
+      userModel.exists.mockResolvedValue({ _id: 'u' });
+      myCashbackModel.find.mockReturnValue({
+        select: () => ({
+          limit: () => ({
+            lean: () => ({
+              exec: async () => [{ _id: 'mcb-1', email: 'owner@example.com' }],
+            }),
+          }),
+        }),
+      });
+    });
+
+    it('given the first send certainly failed after the second code was sent > then only the first code is given up, and the second code still works', async () => {
+      const store = otpRowStore();
+      const sends = heldSends();
+      const claims = claimServiceWith(store, sends);
+      const request = () =>
+        claims.requestEmailClaim(
+          '507f1f77bcf86cd799439011',
+          'owner@example.com',
+        );
+
+      const first = request();
+      await sends.waitFor(1);
+      const second = request();
+      await sends.waitFor(2);
+      sends.held[1].deliver();
+      await expect(second).resolves.toMatchObject({ success: true });
+      sends.held[0].fail(new EmailDeliveryError('rejected'));
+      await expect(first).rejects.toBeInstanceOf(EmailDeliveryError);
+
+      expect(store.rows).toHaveLength(1);
+      expect(store.rows[0].otpHash).toBe(store.writes[1].otpHash);
+      await expect(
+        verifyOtpHash(sends.held[1].code, store.rows[0].otpHash as string),
+      ).resolves.toBe(true);
+    });
+
+    it('given a single request whose send certainly failed > then its code is deleted', async () => {
+      const store = otpRowStore();
+      const sends = heldSends();
+      const claims = claimServiceWith(store, sends);
+
+      const only = claims.requestEmailClaim(
+        '507f1f77bcf86cd799439011',
+        'owner@example.com',
+      );
+      await sends.waitFor(1);
+      sends.held[0].fail(new EmailDeliveryError('rejected'));
+      await expect(only).rejects.toBeInstanceOf(EmailDeliveryError);
+
+      expect(store.rows).toHaveLength(0);
     });
   });
 });

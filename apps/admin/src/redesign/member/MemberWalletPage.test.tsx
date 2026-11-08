@@ -19,7 +19,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 
 const api = vi.hoisted(() => ({
   getMissingOrders: vi.fn(),
@@ -215,6 +215,165 @@ describe("MemberWalletPage as board 4A draws it (owner, 25 Oct 2026)", () => {
     );
     expect(within(table).queryByText("48577")).toBeNull();
     expect(within(table).getByText("48512")).toBeTruthy();
+  });
+
+  it("all conversions > every one older than the 6 months the list opens with: says so, with no Clear filters that would change nothing (#5812 review M4)", async () => {
+    const old = new Date();
+    old.setMonth(old.getMonth() - 8);
+    api.fetcherPost.mockResolvedValue({
+      fee: { system: 20 },
+      allConversions: [
+        {
+          conversion_id: 40001,
+          offer_name: "Shopee",
+          conversion_status: "approved",
+          sale_amount: 900,
+          payout: 30,
+          currency: "THB",
+          datetime_conversion: old.toISOString(),
+          affiliate_remarks: "",
+        },
+      ],
+    });
+    renderPage();
+    expect(
+      await screen.findByText("No conversions in the last 6 months."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("No conversions match these filters."),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1).
+  const conversion = (id: number, offer: string, monthsAgo: number) => {
+    const at = new Date();
+    at.setMonth(at.getMonth() - monthsAgo);
+    return {
+      conversion_id: id,
+      offer_name: offer,
+      conversion_status: "approved",
+      sale_amount: 900,
+      payout: 30,
+      currency: "THB",
+      datetime_conversion: at.toISOString(),
+      affiliate_remarks: "",
+    };
+  };
+
+  it.each([
+    // A quest reward from 8 months back: its type alone, in the last 6
+    // months, finds nothing.
+    [
+      "Type",
+      [
+        conversion(40001, "Shopee", 1),
+        conversion(40002, "reward_conversion_quest", 8),
+      ],
+      "Type",
+      "GoGoQuest",
+    ],
+    ["Status", [conversion(40001, "Shopee", 1)], "Status", "Rejected"],
+    ["Date", [conversion(40001, "Shopee", 2)], "Date", "Last 30 days"],
+    ["the search", [conversion(40001, "Shopee", 1)], null, "no such order"],
+  ] as const)(
+    "all conversions > empty with only %s changed: the filtered words and Clear filters",
+    async (_label, rows, label, value) => {
+      api.fetcherPost.mockResolvedValue({
+        fee: { system: 20 },
+        allConversions: rows,
+      });
+      renderPage();
+      const table = await screen.findByRole("table", {
+        name: "All conversions",
+      });
+      await waitFor(() =>
+        expect(within(table).getByText("40001")).toBeTruthy(),
+      );
+      const filters = screen.getByRole("search", {
+        name: "Search all conversions",
+      });
+      fireEvent.change(
+        label
+          ? within(filters).getByLabelText(label)
+          : within(filters).getByRole("searchbox", {
+              name: "Search all conversions",
+            }),
+        { target: { value } },
+      );
+      expect(
+        await screen.findByText("No conversions match these filters."),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText("No conversions in the last 6 months."),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("all conversions > Clear filters puts Type, Status, Date and the search back and draws every row again (#5812 review M3)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "All conversions" });
+    await waitFor(() => expect(within(table).getByText("48577")).toBeTruthy());
+    const filters = screen.getByRole("search", {
+      name: "Search all conversions",
+    });
+    const type = within(filters).getByLabelText("Type") as HTMLSelectElement;
+    const firstType = [...type.options].find((option) => option.value)?.value;
+    expect(firstType).toBeTruthy();
+    fireEvent.change(type, { target: { value: firstType } });
+    fireEvent.change(within(filters).getByLabelText("Status"), {
+      target: { value: "Approved" },
+    });
+    fireEvent.change(within(filters).getByLabelText("Date"), {
+      target: { value: "Last 30 days" },
+    });
+    fireEvent.change(
+      within(filters).getByRole("searchbox", {
+        name: "Search all conversions",
+      }),
+      { target: { value: "no such order" } },
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(
+      screen.getByText("No conversions match these filters."),
+    ).toBeTruthy();
+    clear.focus();
+    fireEvent.click(clear);
+    expect(within(filters).getByLabelText("Type")).toHaveValue("");
+    expect(within(filters).getByLabelText("Status")).toHaveValue("");
+    expect(within(filters).getByLabelText("Date")).toHaveValue("Last 6 months");
+    expect(
+      within(filters).getByRole("searchbox", {
+        name: "Search all conversions",
+      }),
+    ).toHaveValue("");
+    const again = screen.getByRole("table", { name: "All conversions" });
+    expect(within(again).getByText("48577")).toBeTruthy();
+    expect(within(again).getByText("48512")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("freeze > each row stacks its 170px label over the value below 400px, as KeyValueList does (#5789 review r1, L1)", async () => {
+    renderPage();
+    expect(await screen.findByText("Not frozen")).toBeTruthy();
+    for (const label of ["Status", "Last change"]) {
+      const row = screen
+        .getAllByText(label)
+        .map((el) => el.parentElement as HTMLElement)
+        .find((el) => el.className.includes("170px"));
+      expect(row, `the ${label} row`).toBeTruthy();
+      expect(row?.style.gridTemplateColumns).toBe("");
+      expect(row?.className.split(/\s+/)).toEqual(
+        expect.arrayContaining([
+          "grid-cols-1",
+          "min-[400px]:grid-cols-[170px_minmax(0,1fr)_28px]",
+        ]),
+      );
+    }
   });
 
   it("freeze > the state, the last change, and Freeze wallet once a reason is given", async () => {

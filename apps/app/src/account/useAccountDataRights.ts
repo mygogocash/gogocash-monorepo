@@ -14,9 +14,9 @@ import { createCustomerBillingApi } from "@mobile/billing/api";
 import { getMobileEnv } from "@mobile/config/env";
 import { useToast } from "@mobile/hooks/useToast";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
-import { toastErrorMessages, userErrorMessageFromUnknown } from "@mobile/i18n/toastMessages";
+import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { createPdpaApi } from "@mobile/pdpa/api";
+import { createPdpaApi, pdpaExportErrorMessage } from "@mobile/pdpa/api";
 
 /**
  * #1429 — the word a member must type to confirm account deletion.
@@ -189,7 +189,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
             : tc("Request submitted"),
       );
     } catch (error) {
-      toast.show(tc(userErrorMessageFromUnknown(error, toastErrorMessages.submitRequestFailed)));
+      toast.show(tc(pdpaExportErrorMessage(error)));
     } finally {
       exportPendingRef.current = false;
       setExportPending(false);

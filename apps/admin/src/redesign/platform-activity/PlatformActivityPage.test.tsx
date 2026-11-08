@@ -77,6 +77,14 @@ vi.mock("@/utils/helper", () => ({
   pathImage: (src: string) => `/media/${src}`,
 }));
 
+// A viewer in Manila (review M1 on #5806): every time on this page is on the
+// Bangkok clock, so its note says Bangkok time for this viewer too.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import PlatformActivityPage, {
   PERSONAL_DATA_TAB_PERMISSION,
 } from "./PlatformActivityPage";
@@ -148,6 +156,16 @@ describe("PlatformActivityPage: drawn states", () => {
     expect(screen.getAllByRole("heading", { level: 3 }).length).toBeGreaterThan(
       0,
     );
+    // One zone note in the header; a row carries its time of day only, since
+    // the day header above it already names the date.
+    expect(screen.getAllByText(BANGKOK_TIME_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(MANILA_NOTE)).toBeNull();
+    const rows = screen.getAllByRole("button", { name: /^Open / });
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.textContent).not.toMatch(/\d{2}\/\d{2}\/\d{4}/);
+      expect(row.textContent).toMatch(/\d{2}:\d{2}/);
+    }
   });
 
   it("1B One change opened", async () => {
@@ -168,19 +186,145 @@ describe("PlatformActivityPage: drawn states", () => {
     ).toBeTruthy();
   });
 
+  it("1B the opened panel's Filed stamp is on the row's Bangkok clock, in every viewer zone (review M2 on #5806)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const row = await screen.findByRole("button", {
+      name: /Open Fee rate changed/i,
+    });
+    // Occurred 10:15 UTC on 28/10: 17:15 in Bangkok, under the Bangkok day.
+    expect(row.textContent).toContain("17:15");
+    await user.click(row);
+    const panel = screen.getByRole("dialog", { name: "Fee rate changed" });
+    expect(within(panel).getByText("Filed 28/10/2026 · 17:15")).toBeTruthy();
+  });
+
   it("1C Loading", () => {
     api.getPlatformActivity.mockReturnValue(new Promise(() => {}));
     renderPage();
     expect(screen.getByText("Loading platform activity")).toBeTruthy();
   });
 
-  it("1D No changes for these filters", async () => {
+  it("1D No changes for these filters, and Clear filters reads every change again", async () => {
+    api.getPlatformActivity.mockImplementation(
+      async (query: { q?: string; search?: string }) =>
+        query.q || query.search ? reply([]) : reply(FIXTURE_LIST),
+    );
+    renderPage();
+    await screen.findByText("Changed the withdrawal fee");
+    const box = screen.getByRole("searchbox", { name: "Search activity" });
+    fireEvent.change(box, { target: { value: "nothing like this" } });
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(screen.getByText("No changes for these filters")).toBeTruthy();
+    clear.focus();
+    fireEvent.click(clear);
+    expect(box).toHaveValue("");
+    expect(await screen.findByText("Changed the withdrawal fee")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("1D every filter set > Clear filters puts the search, Action, From, To, Person and Record ID back, and no read after it carries one (#5812 review r2, M1)", async () => {
+    api.getPlatformActivity.mockImplementation(
+      async (query: Record<string, unknown>) =>
+        query.search ||
+        query.action ||
+        query.actor_id ||
+        query.entity_id ||
+        query.from ||
+        query.to
+          ? reply([])
+          : reply(FIXTURE_LIST),
+    );
+    renderPage();
+    await screen.findByText("Changed the withdrawal fee");
+    fireEvent.click(screen.getByRole("button", { name: "More filters" }));
+    const action = screen.getByRole("combobox", {
+      name: "Action",
+    }) as HTMLSelectElement;
+    const firstAction = [...action.options].find((o) => o.value)?.value ?? "";
+    expect(firstAction).not.toBe("");
+    const fields = {
+      search: screen.getByRole("searchbox", { name: "Search activity" }),
+      from: screen.getByLabelText("From date"),
+      to: screen.getByLabelText("To date"),
+      person: screen.getByLabelText("Person who did it"),
+      record: screen.getByLabelText("Record ID"),
+    };
+    fireEvent.change(action, { target: { value: firstAction } });
+    fireEvent.change(fields.from, { target: { value: "2026-10-01" } });
+    fireEvent.change(fields.to, { target: { value: "2026-10-31" } });
+    fireEvent.change(fields.person, { target: { value: "admin-7" } });
+    fireEvent.change(fields.record, { target: { value: "rec-9" } });
+    fireEvent.change(fields.search, { target: { value: "fee" } });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          search: "fee",
+          action: firstAction,
+          actor_id: "admin-7",
+          entity_id: "rec-9",
+          from: "2026-10-01",
+          to: "2026-10-31",
+        }),
+      ),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    const readsBefore = api.getPlatformActivity.mock.calls.length;
+    fireEvent.click(clear);
+    expect(action).toHaveValue("");
+    for (const field of Object.values(fields)) expect(field).toHaveValue("");
+    expect(await screen.findByText("Changed the withdrawal fee")).toBeTruthy();
+    // The unfiltered list may come from the cache; no read after the click
+    // carries a filter, not even after the search's typing pause.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    for (const [query] of api.getPlatformActivity.mock.calls.slice(
+      readsBefore,
+    )) {
+      expect(query).toEqual({ page: 1, limit: 25 });
+    }
+  });
+
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1).
+  it.each([
+    ["the search", "Search activity", "fee"],
+    ["Action", "Action", null],
+    ["From", "From date", "2026-10-01"],
+    ["To", "To date", "2026-10-31"],
+    ["Person", "Person who did it", "admin-7"],
+    ["Record ID", "Record ID", "rec-9"],
+  ] as const)(
+    "1D only %s set and nothing found > No changes for these filters, with Clear filters",
+    async (_label, name, value) => {
+      api.getPlatformActivity.mockResolvedValue(reply([]));
+      renderPage();
+      await screen.findByText("Nothing recorded yet");
+      fireEvent.click(screen.getByRole("button", { name: "More filters" }));
+      const field = (
+        name === "Search activity"
+          ? screen.getByRole("searchbox", { name })
+          : screen.getByLabelText(name)
+      ) as HTMLInputElement | HTMLSelectElement;
+      const next =
+        value ??
+        [...(field as HTMLSelectElement).options].find((o) => o.value)?.value;
+      fireEvent.change(field, { target: { value: next } });
+      expect(
+        await screen.findByText("No changes for these filters"),
+      ).toBeTruthy();
+      expect(screen.queryByText("Nothing recorded yet")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("1D with nothing filtered > says nothing is recorded yet, with no Clear filters that would change nothing (#5812 review M4)", async () => {
     api.getPlatformActivity.mockResolvedValue(reply([]));
     renderPage();
-    await waitFor(() => {
-      expect(screen.getByText("No changes for these filters")).toBeTruthy();
-    });
-    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+    expect(await screen.findByText("Nothing recorded yet")).toBeTruthy();
+    expect(screen.queryByText("No changes for these filters")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 
   it("1E Could not load", async () => {
@@ -220,6 +364,105 @@ describe("PlatformActivityPage: drawn states", () => {
     expect(api.getPlatformActivity).toHaveBeenCalledWith(
       expect.objectContaining({ include_reads: true }),
     );
+  });
+
+  // The list keeps the last answer while the next loads. On a new tab that
+  // answer is the other tab's, so its rows (none of them reads) are not this
+  // tab's, and the page waits instead of saying nothing is recorded (#5812
+  // review r3, M1).
+  it("1F while Views of personal data reads > the loading rows, never 'Nothing recorded yet' from the Changes answer (#5812 review r3, M1)", async () => {
+    let answer: (value: AdminV2ActivityListResponse) => void = () => {};
+    api.getPlatformActivity.mockImplementation(
+      (query: { include_reads?: boolean }) =>
+        query.include_reads
+          ? new Promise<AdminV2ActivityListResponse>((resolve) => {
+              answer = resolve;
+            })
+          : Promise.resolve(
+              reply(FIXTURE_LIST.filter((e) => e.access_kind !== "read")),
+            ),
+    );
+    renderPage();
+    await screen.findByText("Changed the withdrawal fee");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Views of personal data" }),
+    );
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ include_reads: true }),
+      ),
+    );
+    expect(screen.queryByText("Nothing recorded yet")).toBeNull();
+    expect(screen.getByText("Loading platform activity")).toBeTruthy();
+    await act(async () => answer(reply([FIXTURE_READ])));
+    expect(await screen.findByText("Viewed a member's activity")).toBeTruthy();
+    expect(screen.queryByText("Loading platform activity")).toBeNull();
+  });
+
+  it("1D Clear filters after a size picked while filtered > the loading rows while the unfiltered read is out, never 'Nothing recorded yet' (#5812 review r3, M1)", async () => {
+    let answer: (value: AdminV2ActivityListResponse) => void = () => {};
+    api.getPlatformActivity.mockImplementation(
+      (query: { action?: string; search?: string; limit: number }) => {
+        if (query.search) return Promise.resolve(reply([]));
+        if (!query.action && query.limit === 50) {
+          return new Promise<AdminV2ActivityListResponse>((resolve) => {
+            answer = resolve;
+          });
+        }
+        return Promise.resolve({
+          ...reply(FIXTURE_LIST.filter((e) => e.access_kind !== "read")),
+          total: 80,
+          limit: query.limit,
+        });
+      },
+    );
+    renderPage();
+    await screen.findByText("Changed the withdrawal fee");
+    const actionBox = screen.getByRole("combobox", {
+      name: "Action",
+    }) as HTMLSelectElement;
+    const ACTION_OPTION =
+      [...actionBox.options].find((option) => option.value)?.value ?? "";
+    expect(ACTION_OPTION).not.toBe("");
+    fireEvent.change(actionBox, { target: { value: ACTION_OPTION } });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: ACTION_OPTION }),
+      ),
+    );
+    const nav = await screen.findByRole("navigation", {
+      name: "Platform activity pages",
+    });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: ACTION_OPTION, limit: 50 }),
+      ),
+    );
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search activity" }),
+      {
+        target: { value: "nothing like this" },
+      },
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: undefined, limit: 50 }),
+      ),
+    );
+    expect(screen.queryByText("Nothing recorded yet")).toBeNull();
+    expect(screen.queryByText("No changes for these filters")).toBeNull();
+    expect(screen.getByText("Loading platform activity")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () =>
+      answer(reply(FIXTURE_LIST.filter((e) => e.access_kind !== "read"))),
+    );
+    expect(await screen.findByText("Changed the withdrawal fee")).toBeTruthy();
   });
 
   it("1F a read the browser agent made says via browser agent; a page's read does not (#5706 S17)", async () => {
@@ -420,6 +663,111 @@ describe("PlatformActivityPage: drawn states", () => {
     );
     expect(screen.getAllByText("Waiting on the server").length).toBeGreaterThan(
       0,
+    );
+  });
+});
+
+describe("PlatformActivityPage: the kit pager (#5707)", () => {
+  it("reads 25 a page, shows the kit Pager with Show, and re-reads from page 1 at the size picked", async () => {
+    api.getPlatformActivity.mockResolvedValue({
+      ...reply(FIXTURE_LIST),
+      total: 80,
+    });
+    renderPage();
+    await loaded();
+    expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, limit: 25 }),
+    );
+    // The pager is drawn once the first read lands.
+    const nav = await screen.findByRole("navigation", {
+      name: "Platform activity pages",
+    });
+    expect(within(nav).getByText("Showing 1 to 25 of 80 results")).toBeTruthy();
+    fireEvent.click(within(nav).getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, limit: 25 }),
+      ),
+    );
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+  });
+
+  it("re-reads at the size picked on page 1, where the list opens (#5812 review, H1)", async () => {
+    api.getPlatformActivity.mockResolvedValue({
+      ...reply(FIXTURE_LIST),
+      total: 80,
+    });
+    renderPage();
+    await loaded();
+    expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, limit: 25 }),
+    );
+    // The pager is drawn once the first read lands.
+    const nav = await screen.findByRole("navigation", {
+      name: "Platform activity pages",
+    });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 10 }),
+      ),
+    );
+  });
+});
+
+describe("PlatformActivityPage: the pager after a bigger size (#5812 review r2, L4)", () => {
+  it("Show 50 that leaves one page keeps the pager, so 10 or 25 can be picked again", async () => {
+    api.getPlatformActivity.mockImplementation(
+      async (query: { limit: number }) => ({
+        ...reply(FIXTURE_LIST),
+        total: 30,
+        limit: query.limit,
+      }),
+    );
+    renderPage();
+    await loaded();
+    // The pager is drawn once the first read lands.
+    const nav = await screen.findByRole("navigation", {
+      name: "Platform activity pages",
+    });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    const after = await screen.findByRole("navigation", {
+      name: "Platform activity pages",
+    });
+    expect(
+      within(after).getByText("Showing 1 to 30 of 30 results"),
+    ).toBeTruthy();
+    fireEvent.change(within(after).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 10 }),
+      ),
     );
   });
 });

@@ -548,6 +548,8 @@ const S12_STORE_HOME_SETTINGS_FOLDERS = [
   "store-inventory",
   "store-orders",
   "alert-routing",
+  // #5723 slice 2.3: the 30-day counts on Transactional emails.
+  "transactional-emails",
 ] as const;
 
 /** Harness entries of these pages that name no stacked list, and why. */
@@ -560,10 +562,11 @@ describe("S12 Store, Home and Settings opt into stacked cards (#5780)", () => {
   const folders: readonly string[] = S12_STORE_HOME_SETTINGS_FOLDERS;
   const found = stackedTableCounts(folders);
 
-  it("finds every table of the ten pages (the scan itself works)", () => {
+  it("finds every table of the eleven pages (the scan itself works)", () => {
     expect(found.map((f) => f.file).sort()).toEqual(
       [
         "alert-routing/AlertRoutingPage.tsx",
+        "transactional-emails/EmailCountsSection.tsx",
         "dashboard/ShareTable.tsx",
         "executive-overview/ExecutiveSections.tsx",
         "product-access/ProductAccessList.tsx",
@@ -622,6 +625,7 @@ describe("S12 Store, Home and Settings opt into stacked cards (#5780)", () => {
         "/catalog/inventory",
         "/catalog/orders",
         "/notifications?tab=ops",
+        "/notifications?tab=catalog",
       ].sort(),
     );
     expect(

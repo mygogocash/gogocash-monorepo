@@ -11,6 +11,7 @@ import { formatDateTimeLine } from "../format";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import Notice from "../ui/Notice";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import { describeFeeChange, roleLabel } from "./feeModel";
 
 export const FEE_HISTORY_QUERY_KEY = ["admin", "fee-rate-history"] as const;
@@ -55,7 +56,7 @@ const COLUMNS: DataTableColumn<FeeRateHistoryEntry>[] = [
 export default function FeeChangeHistory() {
   const headingId = useId();
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const history = useQuery({
     queryKey: [...FEE_HISTORY_QUERY_KEY, page, pageSize],
     queryFn: () => apiClient.getFeeRateHistory({ page, limit: pageSize }),

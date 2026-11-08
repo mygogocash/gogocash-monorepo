@@ -12,6 +12,7 @@ import type {
 } from "@gogocash/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -103,8 +104,16 @@ vi.mock("@/hooks/usePermissions", () => ({
 import { makeQueryClient } from "@/lib/query/queryClient";
 
 import { memberLinks } from "../member/memberLinks";
+// A viewer in Manila (review M1 on #5806): the page's times are on the
+// viewer's clock, so its note must name Manila, never Bangkok time.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import TransactionsPage from "./TransactionsPage";
 
 const MEMBER_A = "665f0c0ffee0000000000001";
@@ -168,7 +177,7 @@ function answer(
 ): AdminV2TransactionsResponse {
   return {
     data: rows,
-    meta: { total, page: 1, limit: 10, totalPages: Math.ceil(total / 10) },
+    meta: { total, page: 1, limit: 25, totalPages: Math.ceil(total / 25) },
   };
 }
 
@@ -406,6 +415,9 @@ describe("1A Transactions", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Transactions" }),
     ).toBeTruthy();
+    // One zone note in the header, naming the clock the cells use.
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     const conversions = await screen.findByRole("button", {
       name: /Cashback conversions\s*1,834/,
     });
@@ -569,10 +581,21 @@ describe("1A Transactions", () => {
     expect(within(cleared).queryByText(/Flagged/)).toBeNull();
   });
 
-  it("reads page 1, 10 rows, with no filter", async () => {
+  it("reads page 1, 25 rows, with no filter", async () => {
     renderPage();
     await table();
-    expect(lastListQuery()).toEqual({ page: 1, limit: 10 });
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
+  });
+
+  it("Show on page 1, where the list opens, reads page 1 again at the size picked (#5707)", async () => {
+    renderPage();
+    await table();
+    fireEvent.change(screen.getByRole("combobox", { name: /^Show/ }), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 10 }),
+    );
   });
 
   it("marks the row open in the side panel, and no other", async () => {
@@ -761,9 +784,9 @@ describe("the pager", () => {
       "the page size",
       () =>
         fireEvent.change(screen.getByRole("combobox", { name: /^Show/ }), {
-          target: { value: "25" },
+          target: { value: "50" },
         }),
-      { limit: 25 },
+      { limit: 50 },
     ],
   ] as const)(
     "given page 2 > when %s changes > then it reads page 1",
@@ -777,12 +800,12 @@ describe("the pager", () => {
   );
 
   it("given a re-read leaves the page past the end > then it steps back to the last page", async () => {
-    // Pages 1 and 2 hold 25 matches; by page 3 the list has shrunk to 5.
+    // Pages 1 to 3 hold 60 matches; by page 3 the list has shrunk to 5.
     api.getTransactionList.mockImplementation(
       async (query: AdminV2TransactionsQuery) =>
         query.limit === 1
           ? answer([], COUNTS[query.type ?? "conversion"])
-          : answer(ROWS, (query.page ?? 1) >= 3 ? 5 : 25),
+          : answer(ROWS, (query.page ?? 1) >= 3 ? 5 : 60),
     );
     renderPage();
     await table();
@@ -851,7 +874,7 @@ describe("filters", () => {
     await waitFor(() => expect(lastListQuery()?.flagged).toBe("true"));
     expect(lastListQuery()).toEqual({
       page: 1,
-      limit: 10,
+      limit: 25,
       range: "7d",
       type: "withdrawal",
       flagged: "true",
@@ -2305,7 +2328,7 @@ describe("1E No match", () => {
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
         page: 1,
-        limit: 10,
+        limit: 25,
         search: "No such shop",
         range: "90d",
         flagged: "true",
@@ -2338,6 +2361,63 @@ describe("1E No match", () => {
     expect(
       screen.queryByText("No transactions match these filters"),
     ).toBeNull();
+  });
+
+  // The list keeps the last answer while the next loads. A size picked while
+  // filtered means the unfiltered list at that size was never read, so after
+  // Clear filters the last answer is the filtered, empty one: not this list's
+  // (#5812 review r3, M1).
+  it("given Clear filters after a size picked while filtered > then loading while the unfiltered read is out, never No transactions yet (#5812 review r3, M1)", async () => {
+    let unfiltered: (value: AdminV2TransactionsResponse) => void = () => {};
+    api.getTransactionList.mockImplementation(
+      (query: AdminV2TransactionsQuery) => {
+        if (query.limit === 1) {
+          return Promise.resolve(
+            answer([], COUNTS[query.type ?? "conversion"]),
+          );
+        }
+        if (query.flagged) return Promise.resolve(answer([]));
+        if (!query.type && query.limit === 50) {
+          return new Promise<AdminV2TransactionsResponse>((resolve) => {
+            unfiltered = resolve;
+          });
+        }
+        return Promise.resolve(answer(ROWS, 80));
+      },
+    );
+    renderPage();
+    await table();
+    fireEvent.change(screen.getByRole("combobox", { name: "Type" }), {
+      target: { value: "withdrawal" },
+    });
+    await waitFor(() => expect(lastListQuery()?.type).toBe("withdrawal"));
+    await table();
+    fireEvent.change(
+      within(screen.getByRole("navigation", { name: /pages$/ })).getByLabelText(
+        "Show",
+      ),
+      { target: { value: "50" } },
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ type: "withdrawal", limit: 50 }),
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Flags" }), {
+      target: { value: "true" },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 50 }),
+    );
+    expect(screen.queryByText("No transactions yet")).toBeNull();
+    expect(
+      screen.queryByText("No transactions match these filters"),
+    ).toBeNull();
+    expect(screen.getByText("Loading transactions")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => unfiltered(answer(ROWS, 80)));
+    expect(await table()).toBeTruthy();
   });
 
   it("given no transaction at all > then no Clear filters", async () => {

@@ -19,6 +19,7 @@ import {
   partnerStatusWords,
   settingsVersionLabel,
 } from "./partnerModel";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Page 75, Partner apps (#4267): the apps that send actions through the
@@ -77,14 +78,14 @@ export default function PartnerAppsPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Partner apps"
         icon="link"
         subtitle="Look after the apps that send actions to GoGoCash through the partner API, and their keys."
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }
 

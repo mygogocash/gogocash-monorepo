@@ -34,8 +34,8 @@ import {
   type QuestListKindUi,
   type QuestListStatusUi,
 } from "./questListModel";
-
-const PAGE_SIZE = 20;
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Page 58, Quest list (#4248): find any quest, see if it is running, and open
@@ -52,6 +52,7 @@ export default function QuestListPage() {
   const [status, setStatus] = useState<QuestListStatusUi>("");
   const [kind, setKind] = useState<QuestListKindUi>("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const listQ = useQuery({
     queryKey: questListQueryKey,
@@ -78,8 +79,8 @@ export default function QuestListPage() {
   );
 
   const paged = useMemo(
-    () => paginateQuestList(filtered, page, PAGE_SIZE),
-    [filtered, page],
+    () => paginateQuestList(filtered, page, pageSize),
+    [filtered, page, pageSize],
   );
 
   const filtersActive = Boolean(search.trim() || status || kind);
@@ -89,7 +90,8 @@ export default function QuestListPage() {
       {
         key: "quest",
         header: "Quest",
-        width: "minmax(0, 1.6fr)",
+        width: "minmax(160px, 1.6fr)",
+        pin: "start",
         cell: (quest) => (
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="text-ggc-ink font-medium">
@@ -104,7 +106,7 @@ export default function QuestListPage() {
       {
         key: "runs",
         header: "Runs",
-        width: "minmax(180px, 1.2fr)",
+        width: "minmax(150px, 1.2fr)",
         cell: (quest) => (
           <span className="text-ggc-caption text-ggc-ink-muted tabular-nums">
             {formatDateTimeLine(quest.start_date)}
@@ -154,6 +156,7 @@ export default function QuestListPage() {
         hideHeader: true,
         width: "140px",
         align: "end",
+        pin: "end",
         cell: (quest) => (
           <span className="inline-flex gap-1">
             <ButtonLink
@@ -266,7 +269,6 @@ export default function QuestListPage() {
             columns={columns}
             rows={paged.rows}
             rowKey={(row) => row._id}
-            minWidth={960}
             stacked={{
               title: questCardTitle,
               // Only the page's h1 is above this list.
@@ -277,9 +279,13 @@ export default function QuestListPage() {
             }}
             pager={{
               page: paged.page,
-              pageSize: PAGE_SIZE,
+              pageSize: pageSize,
               total: paged.total,
               onPageChange: setPage,
+              onPageSizeChange: (size: number) => {
+                setPageSize(size);
+                setPage(1);
+              },
             }}
           />
         )}
@@ -288,7 +294,7 @@ export default function QuestListPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Quest list"
         icon="grid"
@@ -315,6 +321,6 @@ export default function QuestListPage() {
         }
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

@@ -16,8 +16,9 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MotionConfigContext } from "motion/react";
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readLinkedSearch } from "@/lib/linkedSearchHandoff";
 import type { Permission } from "@/lib/rbac";
 
 const nav = { pathname: "/withdraw", search: "" };
@@ -81,6 +82,7 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 import UnsavedBar from "../ui/UnsavedBar";
 import CreateBar from "../create-brand/CreateBar";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import StateBlock from "../ui/StateBlock";
 import AdminFrame from "./AdminFrame";
 import { useFramePageCrumbs, useFramePagePlace } from "./pageCrumbs";
 
@@ -438,11 +440,33 @@ describe("admin frame > the top search and the command palette (#4354, #5796)", 
     expect(document.activeElement).toBe(paletteBox());
   });
 
-  it("given an ID typed in the top search > then Enter opens Find linked records with it, as before the palette", () => {
+  it.each([
+    ["an order number", "ORD-123 456"],
+    ["an email", "somchai@example.com"],
+    ["a phone number", "+66 81 234 5678"],
+  ])(
+    "given %s typed in the top search > then Enter opens Find linked records with it, never in the address (#5796 L4)",
+    (_label, typed) => {
+      renderFrame();
+      fireEvent.change(topBox(), { target: { value: `  ${typed}  ` } });
+      fireEvent.keyDown(paletteBox(), { key: "Enter" });
+      expect(push).toHaveBeenCalledTimes(1);
+      const pushed = String(push.mock.calls[0][0]);
+      expect(pushed).toMatch(/^\/ops-search\?ref=[0-9a-f]{16}$/);
+      expect(
+        readLinkedSearch(new URL(pushed, "http://admin.test").searchParams),
+      ).toEqual({ q: typed, lost: false });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
+
+  it("given an exact ID typed in the top search > then Enter keeps it in the address, as before the palette", () => {
     renderFrame();
-    fireEvent.change(topBox(), { target: { value: "  ORD-123 456  " } });
+    fireEvent.change(topBox(), {
+      target: { value: " 66f1c2a9e4b07d3a1c5e8f20 " },
+    });
     fireEvent.keyDown(paletteBox(), { key: "Enter" });
-    expect(push).toHaveBeenCalledWith("/ops-search?q=ORD-123%20456");
+    expect(push).toHaveBeenCalledWith("/ops-search?q=66f1c2a9e4b07d3a1c5e8f20");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -465,7 +489,7 @@ describe("admin frame > the top search and the command palette (#4354, #5796)", 
     expect(document.activeElement).toBe(icon);
   });
 
-  it("given an ID typed in the palette opened from the phone search icon > then Enter opens Find linked records with it, as the phone search row did", async () => {
+  it("given an order number typed in the palette opened from the phone search icon > then Enter opens Find linked records with it, as the phone search row did, kept out of the address (#5796 L4)", async () => {
     const user = userEvent.setup();
     renderFrame();
     await user.click(
@@ -475,7 +499,12 @@ describe("admin frame > the top search and the command palette (#4354, #5796)", 
     );
     fireEvent.change(paletteBox(), { target: { value: " ORD-1 " } });
     fireEvent.keyDown(paletteBox(), { key: "Enter" });
-    expect(push).toHaveBeenCalledWith("/ops-search?q=ORD-1");
+    expect(push).toHaveBeenCalledTimes(1);
+    const pushed = String(push.mock.calls[0][0]);
+    expect(pushed).toMatch(/^\/ops-search\?ref=[0-9a-f]{16}$/);
+    expect(
+      readLinkedSearch(new URL(pushed, "http://admin.test").searchParams),
+    ).toEqual({ q: "ORD-1", lost: false });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
   });
@@ -647,6 +676,96 @@ describe("admin frame > the top search and the command palette (#4354, #5796)", 
     expect(bar.getByRole("link", { name: "Profile" })).toBeTruthy();
     expect(bar.getByRole("link", { name: "Account settings" })).toBeTruthy();
     expect(bar.getByRole("button", { name: "Sign out" })).toBeTruthy();
+  });
+});
+
+describe("admin frame > Clear filters on a page inside the frame (#5812 review r2, L1)", () => {
+  // The top bar's "Find linked records" sits inside <main>, before the page.
+  // Clear filters hands focus to the page's own filter row, never to it.
+  function FramedList() {
+    const [frame, setFrame] = useState<string | null>(null);
+    return (
+      <section aria-label="Flash sales">
+        <button
+          type="button"
+          aria-pressed={frame === "live"}
+          onClick={() => setFrame(frame === "live" ? null : "live")}
+        >
+          Live now
+        </button>
+        {frame ? (
+          <StateBlock
+            variant="empty"
+            title="No flash sales match"
+            onClearFilters={() => setFrame(null)}
+          />
+        ) : (
+          <p>Every sale</p>
+        )}
+      </section>
+    );
+  }
+
+  function SearchedList() {
+    const [search, setSearch] = useState("");
+    return (
+      <section aria-label="Brands">
+        <div role="search" aria-label="Search brands">
+          <input
+            type="search"
+            aria-label="Search brands"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
+        {search ? (
+          <StateBlock
+            variant="empty"
+            title="No brands match"
+            onClearFilters={() => setSearch("")}
+          />
+        ) : (
+          <p>Every brand</p>
+        )}
+      </section>
+    );
+  }
+
+  it("given a list filtered by frames alone > then focus goes to its frame, not to the top bar's search", () => {
+    render(
+      <AdminFrame>
+        <FramedList />
+      </AdminFrame>,
+    );
+    const live = screen.getByRole("button", { name: "Live now" });
+    fireEvent.click(live);
+    const clear = screen.getByRole("button", { name: "Clear filters" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(screen.getByText("Every sale")).toBeTruthy();
+    expect(document.activeElement).toBe(live);
+    expect(document.activeElement).not.toBe(
+      within(screen.getByRole("banner")).getByRole("searchbox", {
+        name: "Find by ID, email, phone or order number",
+      }),
+    );
+  });
+
+  it("given a list with its own search row > then focus goes to that search box", () => {
+    render(
+      <AdminFrame>
+        <SearchedList />
+      </AdminFrame>,
+    );
+    const box = within(
+      screen.getByRole("search", { name: "Search brands" }),
+    ).getByRole("searchbox");
+    fireEvent.change(box, { target: { value: "zalora" } });
+    const clear = screen.getByRole("button", { name: "Clear filters" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(screen.getByText("Every brand")).toBeTruthy();
+    expect(document.activeElement).toBe(box);
   });
 });
 

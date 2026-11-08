@@ -21,6 +21,7 @@ import DataTable, {
 } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
 import Toast, { type ToastMessage } from "../ui/Toast";
@@ -99,7 +100,7 @@ export default function MyCashbackUsersPage() {
     search: searchFromUrl,
   });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [openedId, setOpenedId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -223,7 +224,7 @@ export default function MyCashbackUsersPage() {
       key: "balance",
       header: "Balance",
       width: "140px",
-      align: "end",
+      type: "money",
       cell: (row) => {
         const [first, ...more] = accountListBalance(row);
         return (

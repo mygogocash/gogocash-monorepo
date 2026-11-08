@@ -8,6 +8,7 @@ import {
   type UniversalSearchPayout,
   type UniversalSearchResult,
 } from "@/lib/api/universalSearchApi";
+import { linkedSearchHref } from "@/lib/linkedSearchHandoff";
 
 export type GlobalSearchMyCashbackHit = {
   _id: string;
@@ -146,9 +147,18 @@ export function resolveGlobalSearchHref(
   return `/users?search=${encodeURIComponent(search)}`;
 }
 
-/** #3132 — the linked results page for one query. */
+/**
+ * #3132 — the linked results page for a typed query. An exact ID stays in the
+ * address; anything else (an email, a phone number, a name) is handed to the
+ * page in memory, so it never sits in the address bar (#5796 L4).
+ */
 export function opsSearchHref(query: string): string {
-  return `/ops-search?q=${encodeURIComponent(query.trim())}`;
+  return linkedSearchHref(query);
+}
+
+/** The linked results page for a record ID the caller already holds. */
+export function opsSearchIdHref(id: string): string {
+  return `/ops-search?q=${encodeURIComponent(id.trim())}`;
 }
 
 /** The Conversions list, filtered to this one partner record. */

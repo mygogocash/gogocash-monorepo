@@ -9,7 +9,7 @@ import type {
   AdminV2ActivityValue,
 } from "@gogocash/contracts";
 
-import { EMPTY_VALUE, formatDateTimeLine } from "../format";
+import { EMPTY_VALUE, formatBangkokTime } from "../format";
 
 export type ActivityArea =
   | "Money"
@@ -54,6 +54,7 @@ const ACTION_LABELS: Record<string, string> = {
   "member.activity_viewed": "Viewed a member's activity",
   "member.billing_viewed": "Viewed a member's billing",
   "member.sign_ins_viewed": "Viewed a member's sign-ins",
+  "member.messages_viewed": "Viewed a member's messages",
   "member.lookup_viewed": "Looked up a member",
   "gogopass.members_viewed": "Viewed GoGoPass members",
   "gogopass.member_viewed": "Viewed a member's GoGoPass",
@@ -313,8 +314,9 @@ export function eventSentence(event: AdminV2ActivityEvent): string {
   return event.summary?.trim() || actionLabel(event.action);
 }
 
+/** `21:05` on the Bangkok clock: the day header above the row has the date. */
 export function eventTimeLabel(event: AdminV2ActivityEvent): string {
-  return formatDateTimeLine(event.occurred_at);
+  return formatBangkokTime(event.occurred_at);
 }
 
 export function isReadEvent(event: AdminV2ActivityEvent): boolean {

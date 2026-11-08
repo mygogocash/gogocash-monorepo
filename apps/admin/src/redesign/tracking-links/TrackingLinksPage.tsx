@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
 import { getTrackingLinks } from "@/lib/api/adminModulesApi";
@@ -19,8 +19,7 @@ import {
   buildTrackingLinkListRow,
   type TrackingLinkListRow,
 } from "./trackingLinksModel";
-
-const PAGE_SIZE = 20;
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /**
  * Page 40 · User tracking links (#4228).
@@ -36,6 +35,7 @@ export default function TrackingLinksPage() {
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [openId, setOpenId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -47,11 +47,24 @@ export default function TrackingLinksPage() {
   }, [search]);
 
   const listQ = useQuery({
-    queryKey: ["admin", "tracking-links", "redesign", page, debounced],
+    queryKey: [
+      "admin",
+      "tracking-links",
+      "redesign",
+      page,
+      pageSize,
+      debounced,
+    ],
     queryFn: () =>
-      getTrackingLinks({ page, limit: PAGE_SIZE, search: debounced }),
+      getTrackingLinks({ page, limit: pageSize, search: debounced }),
+    // A new page, size or search keeps the table and its pager drawn while it
+    // loads, so focus stays on Show, Next or the search (#5812 review r2 L2).
+    placeholderData: keepPreviousData,
     retry: false,
   });
+  // The last answer is not this read's: never say "No match" or "No tracking
+  // links yet" from it.
+  const settled = listQ.isSuccess && !listQ.isPlaceholderData;
 
   const rows = useMemo(
     () => (listQ.data?.data ?? []).map(buildTrackingLinkListRow),
@@ -132,7 +145,7 @@ export default function TrackingLinksPage() {
         onSearchChange={setSearch}
       />
 
-      {listQ.isLoading ? (
+      {listQ.isLoading || (listQ.isPlaceholderData && rows.length === 0) ? (
         <StateBlock
           variant="loading"
           shape="rows"
@@ -149,7 +162,7 @@ export default function TrackingLinksPage() {
         />
       ) : null}
 
-      {listQ.isSuccess && rows.length === 0 ? (
+      {settled && rows.length === 0 ? (
         <StateBlock
           variant="empty"
           title={debounced ? "No match" : "No tracking links yet"}
@@ -157,6 +170,15 @@ export default function TrackingLinksPage() {
             debounced
               ? "No tracking links match this search. Try another User ID, email or source."
               : "When members open shops through GoGoCash, their links show up here."
+          }
+          onClearFilters={
+            debounced
+              ? () => {
+                  setSearch("");
+                  setDebounced("");
+                  setPage(1);
+                }
+              : undefined
           }
         />
       ) : null}
@@ -183,9 +205,13 @@ export default function TrackingLinksPage() {
           }}
           pager={{
             page,
-            pageSize: PAGE_SIZE,
+            pageSize: pageSize,
             total,
             onPageChange: setPage,
+            onPageSizeChange: (size: number) => {
+              setPageSize(size);
+              setPage(1);
+            },
           }}
         />
       ) : null}

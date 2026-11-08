@@ -97,8 +97,6 @@ export function formatCopiedRoles(roles: readonly string[]): string {
   return roles.map(roleWord).join(", ");
 }
 
-export const ALERT_PAGE_SIZE = 10;
-
 export function pageSlice<T>(
   rows: readonly T[],
   page: number,

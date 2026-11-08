@@ -100,6 +100,24 @@ describe("page subtitle on a phone", () => {
     expectTokens(actions, "max-md:col-span-2 max-md:ml-0");
   });
 
+  it("given the kit header with a zone note > then below 768px the note spans the full row under the subtitle (#5806)", () => {
+    // `contents` lifts the note into the phone grid too; without the span it
+    // lands in the tile's auto column and widens it past the tile.
+    render(
+      <PageHeader
+        title="Executive"
+        icon="grid"
+        subtitle="Words."
+        timeZoneNote="bangkok"
+      />,
+    );
+    const subtitle = screen.getByText("Words.");
+    const note = screen.getByText(/^Times in /);
+    expect(note.parentElement).toBe(subtitle.parentElement);
+    expect(subtitle.nextElementSibling).toBe(note);
+    expectTokens(note, "max-md:col-span-2");
+  });
+
   it("given the Withdraw head > then the subtitle loses its tile indent below 768px", () => {
     render(
       <WithdrawLeadHeader title="Withdrawal requests" subtitle="Words." />,
@@ -107,6 +125,10 @@ describe("page subtitle on a phone", () => {
     const subtitle = tokens(screen.getByText("Words."));
     expect(subtitle).toContain("md:ml-14");
     expect(subtitle).not.toContain("ml-14");
+    // The zone note under it follows the same indent rule (#5806).
+    const note = tokens(screen.getByText(/^Times in /));
+    expect(note).toContain("md:ml-14");
+    expect(note).not.toContain("ml-14");
   });
 
   it("given the Withdraw head > then below 768px the title wraps beside the tile instead of dropping under it", () => {

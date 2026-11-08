@@ -26,6 +26,11 @@ import {
 import { formatDateTimeLine } from "@/redesign/format";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  chooseShow,
+  findPagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 import type { FeeRateHistoryResponse, ResponseFee } from "@/types/api";
 
 const api = vi.hoisted(() => ({
@@ -125,7 +130,7 @@ const HISTORY: FeeRateHistoryResponse = {
   ],
   total: 1,
   page: 1,
-  limit: 10,
+  limit: 25,
 };
 
 function renderPage() {
@@ -208,7 +213,21 @@ describe("1A · Fee structure (page 8, #4200)", () => {
       within(history).getByText("Minimum withdrawal · Thailand"),
     ).toBeTruthy();
     expect(within(history).getByText("100.00 THB → 50.00 THB")).toBeTruthy();
-    expect(api.getFeeRateHistory).toHaveBeenCalledWith({ page: 1, limit: 10 });
+    expect(api.getFeeRateHistory).toHaveBeenCalledWith({ page: 1, limit: 25 });
+  });
+
+  it("history: Show on page 1 reads page 1 again at the size picked (#5707)", async () => {
+    api.getFeeRateHistory.mockResolvedValue({ ...HISTORY, total: 80 });
+    renderPage();
+    const nav = await findPagerNav("Change history pages");
+    chooseShow(nav, 50);
+    await waitFor(() =>
+      expect(api.getFeeRateHistory).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 50,
+      }),
+    );
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 80 results");
   });
 
   it("loading: grey frames while the fee record is on its way", () => {
@@ -234,7 +253,7 @@ describe("1A · Fee structure (page 8, #4200)", () => {
       data: [],
       total: 0,
       page: 1,
-      limit: 10,
+      limit: 25,
     });
     renderPage();
     expect(

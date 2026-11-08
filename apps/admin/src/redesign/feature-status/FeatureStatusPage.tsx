@@ -6,6 +6,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import PageHeader from "../PageHeader";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Page 74, Feature status (#4266): which admin features are on today, and
@@ -78,13 +79,13 @@ export default function FeatureStatusPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Feature status"
         icon="flag"
         subtitle="Which admin features are switched on today, and what an off switch means for your work. Nothing to change here — engineering sets each switch."
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

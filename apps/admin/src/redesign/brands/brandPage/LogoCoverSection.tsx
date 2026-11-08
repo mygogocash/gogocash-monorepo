@@ -48,6 +48,10 @@ const WORDS: Record<Kind, { title: string; save: string; caption: string }> = {
   },
 };
 
+/**
+ * Each image fills its bordered tile's inside on both axes, so Next never
+ * sees one side changed and not the other (#5705, as `BrandLogo`).
+ */
 function Preview({ kind, src }: { kind: Kind; src: string }) {
   const box =
     kind === "logo"
@@ -73,8 +77,8 @@ function Preview({ kind, src }: { kind: Kind; src: string }) {
           height={72}
           className={
             kind === "logo"
-              ? "h-[72px] w-[72px] object-contain"
-              : "h-[72px] w-[210px] object-cover"
+              ? "h-full w-full object-contain"
+              : "h-full w-full object-cover"
           }
         />
       </span>
@@ -85,7 +89,7 @@ function Preview({ kind, src }: { kind: Kind; src: string }) {
             alt=""
             width={72}
             height={72}
-            className="h-[72px] w-[72px] object-cover"
+            className="h-full w-full object-cover"
           />
         </span>
       ) : null}

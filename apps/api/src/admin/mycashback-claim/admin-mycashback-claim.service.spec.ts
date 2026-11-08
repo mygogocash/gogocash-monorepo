@@ -13,6 +13,8 @@ import {
   emailServiceWithFakeResend,
   settleOnFakeClock,
 } from 'src/email/testing/fake-resend';
+import { EmailDeliveryError } from 'src/email/email-delivery-error';
+import { heldSends, otpRowStore } from 'src/test-support/otp-row-store';
 import { AdminMyCashbackClaimService } from './admin-mycashback-claim.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 
@@ -869,10 +871,14 @@ describe('AdminMyCashbackClaimService', () => {
 
         const outcome = await settleOnFakeClock(request);
 
+        // #5722 (#5765 review L3): only the code this request wrote.
+        const storedHash: string =
+          otpModel.findOneAndUpdate.mock.calls[0][1].$set.otpHash;
         expect(otpModel.deleteOne).toHaveBeenCalledWith({
           userId: new Types.ObjectId(USER_ID),
           channel: 'email',
           target: 'owner@gogocash.co',
+          otpHash: storedHash,
         });
         expect(adminActivity.append).not.toHaveBeenCalled();
         expect((outcome.error as Error).message).toBe(
@@ -880,5 +886,81 @@ describe('AdminMyCashbackClaimService', () => {
         );
       },
     );
+  });
+
+  /**
+   * #5722 (#5765 review L3): a double submit. The first request's send is
+   * still waiting on Resend when the second request replaces the code and
+   * its email goes out. The first send then fails for certain, and its clean
+   * up must not delete the newer code the member is holding.
+   */
+  describe('requestClaim > a double submit', () => {
+    const serviceWith = (
+      store: ReturnType<typeof otpRowStore>,
+      sends: ReturnType<typeof heldSends>,
+    ) =>
+      new AdminMyCashbackClaimService(
+        {
+          ...otpModel,
+          findOneAndUpdate: store.findOneAndUpdate,
+          deleteOne: store.deleteOne,
+        } as never,
+        userModel as never,
+        myCashbackModel as never,
+        {
+          sendMyCashbackLinkOtp: jest.fn((opts: { otp: string }) =>
+            sends.hold(opts.otp),
+          ),
+        } as never,
+        adminActivity as never,
+        connection as never,
+      );
+    const request = (claims: AdminMyCashbackClaimService) =>
+      claims.requestClaim(
+        actor,
+        { userId: USER_ID, channel: 'email', target: 'owner@gogocash.co' },
+        HQ_ACCESS,
+      );
+
+    beforeEach(() => {
+      stubFind([
+        { _id: new Types.ObjectId(ACCOUNT_ID), email: 'owner@gogocash.co' },
+      ]);
+      adminActivity.append.mockResolvedValue(undefined);
+    });
+
+    it('given the first send certainly failed after the second code was sent > then only the first code is given up, and the second code still works', async () => {
+      const store = otpRowStore();
+      const sends = heldSends();
+      const claims = serviceWith(store, sends);
+
+      const first = request(claims);
+      await sends.waitFor(1);
+      const second = request(claims);
+      await sends.waitFor(2);
+      sends.held[1].deliver();
+      await expect(second).resolves.toMatchObject({ success: true });
+      sends.held[0].fail(new EmailDeliveryError('rejected'));
+      await expect(first).rejects.toBeInstanceOf(EmailDeliveryError);
+
+      expect(store.rows).toHaveLength(1);
+      expect(store.rows[0].otpHash).toBe(store.writes[1].otpHash);
+      await expect(
+        verifyOtpHash(sends.held[1].code, store.rows[0].otpHash as string),
+      ).resolves.toBe(true);
+    });
+
+    it('given a single request whose send certainly failed > then its code is deleted', async () => {
+      const store = otpRowStore();
+      const sends = heldSends();
+      const claims = serviceWith(store, sends);
+
+      const only = request(claims);
+      await sends.waitFor(1);
+      sends.held[0].fail(new EmailDeliveryError('rejected'));
+      await expect(only).rejects.toBeInstanceOf(EmailDeliveryError);
+
+      expect(store.rows).toHaveLength(0);
+    });
   });
 });

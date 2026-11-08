@@ -122,9 +122,21 @@ describe("MemberActivityPage as board 6A draws it (owner, 25 Oct 2026)", () => {
     );
   });
 
-  it("empty > says nothing matches", async () => {
-    h.getMemberActivity.mockResolvedValue(page([]));
+  it("loading > skeleton rows with a status label, not a bare 'Loading…' (#5710 UX 17)", () => {
+    h.getMemberActivity.mockReturnValue(new Promise(() => {}));
+    const { container } = renderPage();
+    expect(screen.getByText("Loading activity")).toBeTruthy();
+    expect(container.querySelectorAll('[data-block="row"]').length).toBe(5);
+    expect(screen.queryByText("Loading…")).toBeNull();
+  });
+
+  it("empty after a filter > says nothing matches these filters", async () => {
     renderPage();
+    await screen.findByRole("list");
+    h.getMemberActivity.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "Rewards" },
+    });
     expect(
       await screen.findByText("No activity matches these filters."),
     ).toBeTruthy();
@@ -194,5 +206,102 @@ describe("MemberActivityPage: a refused read (#5363)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("list")).toBeTruthy();
     expect(h.getMemberActivity).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("MemberActivityPage: an empty list and Clear filters (#5812 review M3, M4)", () => {
+  it("empty with no filter touched > says nothing happened in the last 30 days, and offers no Clear filters that would change nothing", async () => {
+    h.getMemberActivity.mockResolvedValue(page([]));
+    renderPage();
+    expect(
+      await screen.findByText("No activity in the last 30 days."),
+    ).toBeTruthy();
+    expect(screen.queryByText("No activity matches these filters.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1).
+  it.each([
+    [
+      "Type",
+      () =>
+        fireEvent.change(screen.getByLabelText("Type"), {
+          target: { value: "Rewards" },
+        }),
+    ],
+    [
+      "Date",
+      () =>
+        fireEvent.change(screen.getByLabelText("Date"), {
+          target: { value: "Last 7 days" },
+        }),
+    ],
+    [
+      "the search",
+      () =>
+        fireEvent.change(
+          screen.getByRole("searchbox", { name: "Search activity" }),
+          { target: { value: "shopee" } },
+        ),
+    ],
+  ])(
+    "empty with only %s changed > says nothing matches these filters, and offers Clear filters",
+    async (_label, pick) => {
+      renderPage();
+      await screen.findByRole("list");
+      h.getMemberActivity.mockResolvedValue(page([]));
+      pick();
+      expect(
+        await screen.findByText("No activity matches these filters."),
+      ).toBeTruthy();
+      expect(screen.queryByText("No activity in the last 30 days.")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("Clear filters > puts Type, Date and the search back, reads the unfiltered list again, and keeps focus off the page body", async () => {
+    renderPage();
+    await screen.findByRole("list");
+    const unfiltered = h.getMemberActivity.mock.calls.at(-1);
+    const twoEvents = await h.getMemberActivity.mock.results.at(-1)?.value;
+    h.getMemberActivity.mockResolvedValue(page([]));
+    const search = screen.getByRole("searchbox", { name: "Search activity" });
+    fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "Cashback" },
+    });
+    fireEvent.change(screen.getByLabelText("Date"), {
+      target: { value: "Last 7 days" },
+    });
+    fireEvent.change(search, { target: { value: "shopee" } });
+    await waitFor(() =>
+      expect(h.getMemberActivity).toHaveBeenLastCalledWith("u1", {
+        types: ["cashback_tracked", "cashback_approved"],
+        from: "2026-10-08",
+        search: "shopee",
+        limit: 100,
+      }),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(screen.getByText("No activity matches these filters.")).toBeTruthy();
+
+    h.getMemberActivity.mockResolvedValue(twoEvents);
+    const readsBefore = h.getMemberActivity.mock.calls.length;
+    clear.focus();
+    fireEvent.click(clear);
+    expect(screen.getByLabelText("Type")).toHaveValue("");
+    expect(screen.getByLabelText("Date")).toHaveValue("Last 30 days");
+    expect(search).toHaveValue("");
+    // The unfiltered list comes back from its own key, and no read after the
+    // click carries a filter, not even for a typing pause.
+    expect(await screen.findByRole("list")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    for (const call of h.getMemberActivity.mock.calls.slice(readsBefore)) {
+      expect(call).toEqual(unfiltered);
+    }
+    expect(unfiltered).toEqual(["u1", { from: "2026-09-15", limit: 100 }]);
+    expect(document.activeElement).not.toBe(document.body);
   });
 });

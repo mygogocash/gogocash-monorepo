@@ -3,7 +3,6 @@
  * requests. The page shows every number as the API sends it.
  */
 import {
-  ADMIN_V2_GOGOPASS_DEFAULT_LIMIT,
   ADMIN_V2_GOGOPASS_MEMBER_STATUSES,
   type AdminV2GoGoPassBenefits,
   type AdminV2GoGoPassMemberResponse,
@@ -16,6 +15,7 @@ import type { AdminFeatureKey, AdminFeatureStatus } from "@/types/adminModules";
 import { formatDateTimeLine, formatMoney } from "../format";
 import type { FilterBarOption } from "../ui/FilterBar";
 import type { StatusTone } from "../ui/statusTones";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /** The feature-status key (#4362). Not in `AdminFeatureKey` yet, so cast as FloatingWidgetPage does. */
 const GOGOPASS_FEATURE = "gogopass" as AdminFeatureKey;
@@ -25,9 +25,6 @@ export const GOGOPASS_QUERY_ROOT = ["admin", "gogopass"] as const;
 
 /** The server's label for the switch, used when an older API does not report the key. */
 const GOGOPASS_SWITCH_LABEL = "GoGoPass purchases";
-
-/** The pager asks for 20 rows a page; the admin cannot change it. */
-export const GOGOPASS_PAGE_SIZE = ADMIN_V2_GOGOPASS_DEFAULT_LIMIT;
 
 export type GoGoPassStatusFilter = "" | AdminV2GoGoPassMemberStatus;
 
@@ -121,13 +118,14 @@ export function gogopassMembersQuery(input: {
   search: string;
   status: GoGoPassStatusFilter;
   page: number;
+  pageSize?: number;
 }): AdminV2GoGoPassMembersQuery {
   const q = input.search.trim();
   return {
     ...(q ? { q } : {}),
     ...(input.status ? { status: input.status } : {}),
     page: input.page,
-    limit: GOGOPASS_PAGE_SIZE,
+    limit: input.pageSize ?? DEFAULT_PAGE_SIZE,
   };
 }
 

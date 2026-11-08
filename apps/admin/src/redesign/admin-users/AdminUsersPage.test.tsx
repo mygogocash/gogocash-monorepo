@@ -23,7 +23,8 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
+import { chooseShow, findPagerNav } from "@/redesign/testing/pagerControls";
 import type { DataAdminUsers, RoleDef } from "@/types/api";
 import {
   SEA_ADMIN_REGION,
@@ -83,6 +84,7 @@ vi.mock("next/link", () => ({
 }));
 
 import AdminUsersPage from "./AdminUsersPage";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 const ROLES: RoleDef[] = [
   {
@@ -319,6 +321,207 @@ describe("AdminUsersPage boards", () => {
     await waitFor(() => {
       expect(api.resetAdminPassword).toHaveBeenCalledWith("mali.t@gogocash.co");
     });
+  });
+
+  describe.each(["Remove", "Reset password"])(
+    "#5710 UX 16: %s opened from the row's More menu",
+    (item) => {
+      it.each(["Cancel", "Escape"])(
+        "%s > focus goes back to the row's More button, not the page body",
+        async (how) => {
+          const user = userEvent.setup();
+          renderPage();
+          const more = await screen.findByRole("button", {
+            name: "More for mali.t",
+          });
+          await user.click(more);
+          await user.click(screen.getByRole("menuitem", { name: item }));
+          expect(screen.getByRole("dialog")).toBeTruthy();
+          if (how === "Cancel") {
+            await user.click(screen.getByRole("button", { name: "Cancel" }));
+          } else {
+            await user.keyboard("{Escape}");
+          }
+          expect(screen.queryByRole("dialog")).toBeNull();
+          expect(
+            screen.getByRole("button", { name: "More for mali.t" }),
+          ).toHaveFocus();
+        },
+      );
+    },
+  );
+
+  it("#5710 UX 16: Remove confirmed, the row is gone > focus goes to the page's main panel, not the body", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={makeTestQueryClient()}>
+        <main>
+          <AdminUsersPage />
+        </main>
+      </QueryClientProvider>,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "More for mali.t" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Remove admin" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(document.querySelector("main"));
+  });
+
+  describe("#5710 review r1: each confirm names its own focus target when it opens", () => {
+    function renderInMain() {
+      return render(
+        <QueryClientProvider client={makeTestQueryClient()}>
+          <main>
+            <AdminUsersPage />
+          </main>
+        </QueryClientProvider>,
+      );
+    }
+
+    async function resetThenCancel(user: UserEvent, name: string) {
+      await user.click(
+        await screen.findByRole("button", { name: `More for ${name}` }),
+      );
+      await user.click(
+        screen.getByRole("menuitem", { name: "Reset password" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(
+        screen.getByRole("button", { name: `More for ${name}` }),
+      ).toHaveFocus();
+    }
+
+    it("M2: a Reset on krit.s, then Change role for mali.t > focus goes back to mali.t's More button, never krit.s's", async () => {
+      const user = userEvent.setup();
+      renderInMain();
+      await resetThenCancel(user, "krit.s");
+      // A role changes only through its dialog now (#5705), which names its
+      // own row's More button when it closes.
+      await changeRole(user, "mali.t", "viewer");
+      expect(await screen.findByText("mali.t is now Viewer")).toBeTruthy();
+      expect(
+        screen.queryByRole("dialog", { name: "Change role for mali.t" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "More for krit.s" }),
+      ).not.toHaveFocus();
+      expect(
+        screen.getByRole("button", { name: "More for mali.t" }),
+      ).toHaveFocus();
+    });
+
+    it("sibling of UX 16: Change role saved and the re-read drops the row > focus goes to the page's main panel, not the body", async () => {
+      // The list read after the write no longer has mali.t, as when another
+      // admin removed them meanwhile; the read before the write still does.
+      let written = false;
+      api.listAdminUsers.mockImplementation(
+        async (query: { search?: string; limit?: number } = {}) => {
+          const rows =
+            written && !query.search
+              ? USERS.filter((row) => row._id !== "a2")
+              : USERS;
+          return {
+            data: rows,
+            pagination: {
+              page: 1,
+              limit: query.limit ?? 12,
+              total: rows.length,
+              totalPages: 1,
+            },
+          };
+        },
+      );
+      api.updateAdminUser.mockImplementation(
+        async (_id: string, patch: Partial<DataAdminUsers>) => {
+          written = true;
+          return { ...USERS[1]!, ...patch };
+        },
+      );
+      const user = userEvent.setup();
+      renderInMain();
+      await changeRole(user, "mali.t", "viewer");
+      expect(await screen.findByText("mali.t is now Viewer")).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "More for mali.t" }),
+      ).toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(document.querySelector("main"));
+    });
+
+    it("M2: a Reset on mali.t, then the own-countries confirm for krit.s > focus stays in krit.s's panel, never on mali.t's More button", async () => {
+      api.session = { id: "a1", email: "krit.s@gogocash.co" };
+      const user = userEvent.setup();
+      renderInMain();
+      await resetThenCancel(user, "mali.t");
+      const panel = await openCountriesPanel(user, "krit.s");
+      await user.selectOptions(
+        within(panel).getByLabelText("Which countries they see"),
+        "country",
+      );
+      const write = heldAnswer({ ...USERS[0]! });
+      api.updateAdminUser.mockReturnValue(write.promise);
+      await user.click(
+        within(panel).getByRole("button", { name: "Save countries" }),
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Change my countries" }),
+      );
+      await waitFor(() => {
+        expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+      });
+      expect(
+        screen.queryByRole("dialog", {
+          name: "Change your own countries to Thailand?",
+        }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "More for mali.t" }),
+      ).not.toHaveFocus();
+      expect(panel.contains(document.activeElement)).toBe(true);
+      write.release();
+    });
+
+    it("L1: a Remove that went through, then a Reset on another row and Cancel > focus goes back to that row's More button, not the main panel", async () => {
+      const user = userEvent.setup();
+      renderInMain();
+      await user.click(
+        await screen.findByRole("button", { name: "More for mali.t" }),
+      );
+      await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+      await user.click(screen.getByRole("button", { name: "Remove admin" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(document.activeElement).toBe(document.querySelector("main"));
+      await resetThenCancel(user, "krit.s");
+    });
+
+    it.each(["Cancel", "Escape"])(
+      "sibling of UX 16: Change countries opened from the More menu, then %s > focus goes back to the row's More button, not the page body",
+      async (how) => {
+        const user = userEvent.setup();
+        renderInMain();
+        const panel = await openCountriesPanel(user, "mali.t");
+        if (how === "Cancel") {
+          await user.click(
+            within(panel).getByRole("button", { name: "Cancel" }),
+          );
+        } else {
+          await user.keyboard("{Escape}");
+        }
+        expect(
+          screen.queryByRole("dialog", { name: "Change what mali.t sees" }),
+        ).toBeNull();
+        expect(
+          screen.getByRole("button", { name: "More for mali.t" }),
+        ).toHaveFocus();
+      },
+    );
   });
 
   it("1F Remove an admin asks first and cannot be undone", async () => {
@@ -2933,6 +3136,43 @@ describe("AdminUsersPage below 768px (#5707 S12)", () => {
     expect(document.activeElement).toBe(more);
   });
 
+  it("opens the More menu from the button's left edge on a card, under the 44px button, so its actions sit inside a 360px screen (#5789 review r1, M1)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Admin users" });
+    const card = stackedCard(list, "Admin mali.t");
+    await user.click(
+      within(card.actions()).getByRole("button", { name: "More for mali.t" }),
+    );
+    const menu = within(card.actions()).getByRole("menu", {
+      name: "Actions for mali.t",
+    });
+    const classes = menu.className.split(/\s+/);
+    // The card's action group grows only direct buttons and links (#5707),
+    // so the More wrapper is the 44px button at the card's left edge. A menu
+    // anchored to that wrapper's right edge opened 200px leftward, at x -123
+    // to 77, with Change countries, Reset password and Remove off-screen.
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "max-md:left-0",
+        "max-md:right-auto",
+        "max-md:top-full",
+        "max-md:mt-1",
+      ]),
+    );
+    // From 768px the table's menu keeps its place under the button's right
+    // edge: no unprefixed class moves it.
+    expect(classes).toEqual(expect.arrayContaining(["right-0", "top-9"]));
+    expect(classes).not.toContain("left-0");
+    // Change role joined this menu with the Change role dialog (#5705).
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Change role", "Change countries", "Reset password", "Remove"]);
+  });
+
   it("keeps the table from 768px", async () => {
     stubViewportWidth(768);
     renderPage();
@@ -2940,6 +3180,203 @@ describe("AdminUsersPage below 768px (#5707 S12)", () => {
       await screen.findByRole("table", { name: "Admin users" }),
     ).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Admin users" })).toBeNull();
+  });
+});
+
+describe("AdminUsersPage: Show on page 1 (#5707)", () => {
+  it("reads page 1 again at the size picked", async () => {
+    renderPage();
+    const nav = await findPagerNav("Admin users pages");
+    expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, limit: 25 }),
+    );
+    chooseShow(nav, 50);
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("AdminUsersPage: the pager keeps focus while the next read is out (#5812 review r2, L2)", () => {
+  const page80 = (limit: number, page = 1) => ({
+    data: USERS,
+    pagination: { page, limit, total: 80, totalPages: Math.ceil(80 / limit) },
+  });
+
+  it("Show stays focused, and the rows stay drawn, while the new size loads and after it lands", async () => {
+    api.listAdminUsers.mockResolvedValue(page80(25));
+    renderPage();
+    const nav = await findPagerNav("Admin users pages");
+    const later = deferred<ReturnType<typeof page80>>();
+    api.listAdminUsers.mockReturnValueOnce(later.promise);
+    const show = within(nav).getByLabelText("Show");
+    show.focus();
+    chooseShow(nav, 50);
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    expect(show.isConnected).toBe(true);
+    expect(document.activeElement).toBe(show);
+    expect(screen.getByRole("table", { name: "Admin users" })).toBeTruthy();
+    await act(async () => later.resolve(page80(50)));
+    expect(
+      await within(nav).findByText("Showing 1 to 50 of 80 results"),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(show);
+  });
+
+  // The pager draws the admin's own choice, not the last answer's page and
+  // size, while the read for it is out (#5812 review r3, L3).
+  it("Show reads the size picked at once, and Next the page pressed, while the read for it is out (#5812 review r3, L3)", async () => {
+    api.listAdminUsers.mockResolvedValue(page80(25));
+    renderPage();
+    const nav = await findPagerNav("Admin users pages");
+    api.listAdminUsers.mockReturnValue(new Promise(() => {}));
+    chooseShow(nav, 50);
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    expect(within(nav).getByLabelText("Show")).toHaveValue("50");
+    fireEvent.click(within(nav).getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, limit: 50 }),
+      ),
+    );
+    expect(
+      within(nav).getByText("Showing 51 to 80 of 80 results"),
+    ).toBeTruthy();
+  });
+
+  it("Show from page 2 reads page 1 at the size picked, never a page past the end (#5812 review r3, L6)", async () => {
+    api.listAdminUsers.mockImplementation(
+      async ({ page, limit }: { page: number; limit: number }) =>
+        page80(limit, page),
+    );
+    renderPage();
+    const nav = await findPagerNav("Admin users pages");
+    fireEvent.click(within(nav).getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, limit: 25 }),
+      ),
+    );
+    chooseShow(nav, 50);
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    expect(api.listAdminUsers).not.toHaveBeenCalledWith(
+      expect.objectContaining({ page: 2, limit: 50 }),
+    );
+  });
+
+  it("a new search after one that found nothing loads, and never answers with the last search's empty list", async () => {
+    api.listAdminUsers.mockImplementation(
+      async ({ search }: { search?: string }) =>
+        search
+          ? {
+              data: [],
+              pagination: { page: 1, limit: 25, total: 0, totalPages: 0 },
+            }
+          : page80(25),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "Admin users" });
+    const box = screen.getByRole("searchbox", { name: "Search admins" });
+    fireEvent.change(box, { target: { value: "nobody" } });
+    expect(await screen.findByText("No admins match this search")).toBeTruthy();
+    const later = deferred<ReturnType<typeof page80>>();
+    api.listAdminUsers.mockReturnValueOnce(later.promise);
+    fireEvent.change(box, { target: { value: "somchai" } });
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "somchai" }),
+      ),
+    );
+    expect(screen.queryByText("No admins match this search")).toBeNull();
+    expect(screen.getByText("Loading admin users")).toBeTruthy();
+    await act(async () => later.resolve(page80(25)));
+    expect(
+      await screen.findByRole("table", { name: "Admin users" }),
+    ).toBeTruthy();
+  });
+
+  it("Next stays focused while the next page loads", async () => {
+    api.listAdminUsers.mockResolvedValue(page80(25));
+    renderPage();
+    const nav = await findPagerNav("Admin users pages");
+    const later = deferred<ReturnType<typeof page80>>();
+    api.listAdminUsers.mockReturnValueOnce(later.promise);
+    const next = within(nav).getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() =>
+      expect(api.listAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, limit: 25 }),
+      ),
+    );
+    expect(document.activeElement).toBe(next);
+    await act(async () => later.resolve(page80(25, 2)));
+    expect(document.activeElement).toBe(next);
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("opens More's menu inside the pinned More cell, which rises above the next rows' pinned cells while it is open (review round 1, M1)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Admin users" });
+    await user.click(
+      within(table).getByRole("button", { name: "More for mali.t" }),
+    );
+    const menu = screen.getByRole("menu", { name: "Actions for mali.t" });
+    const cell = menu.closest<HTMLElement>('[role="cell"]');
+    expect(cell?.dataset.pin).toBe("end");
+    expect(cell?.className.split(/\s+/)).toContain(
+      "has-[[aria-expanded=true]]:z-2",
+    );
+    expect(
+      within(cell as HTMLElement)
+        .getByRole("button", { name: "More for mali.t" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+  });
+
+  it("breaks a long admin name inside its cell, and the email truncates there (review round 1, M2)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Admin users" });
+    const name = within(table).getAllByText("mali.t")[0];
+    expect(name.className.split(/\s+/)).toContain("break-words");
+    // The name and email's block is capped at the cell, so the email's
+    // truncate has a width to cut at.
+    const cell = name.closest<HTMLElement>('[role="cell"]') as HTMLElement;
+    expect(cell.className.split(/\s+/)).toContain("[&>*]:max-w-full");
+    expect(name.parentElement?.parentElement).toBe(cell);
+  });
+
+  it("pins Admin and More, and at 1280 it fits with no forced 920px", async () => {
+    renderPage();
+    expectTableFit(await screen.findByRole("table", { name: "Admin users" }), {
+      pinStart: "Admin",
+      pinEnd: "More",
+      fitsAt1280: true,
+    });
   });
 });
 

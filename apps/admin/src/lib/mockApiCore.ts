@@ -94,6 +94,7 @@ import {
   tryMockAdminV2MembersQuestRequest,
 } from "@/lib/mockAdminV2MembersQuest";
 import { tryMockAdminV2MemberMergeRequest } from "@/lib/mockAdminV2MemberMerge";
+import { tryMockMemberMessagesRequest } from "@/lib/mockMemberMessages";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
 import {
@@ -105,12 +106,15 @@ import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2Conve
 import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 import { tryMockAdminV2RewardsRequest } from "@/lib/mockAdminV2Rewards";
 import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
+import { tryMockEmailCountsRequest } from "@/lib/mockEmailCounts";
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
 import { tryMockBulkAttachTrackingRequest } from "@/lib/mockBulkAttachTracking";
 import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
 import { tryMockBrandProgramOrderRequest } from "@/lib/mockBrandProgramOrder";
+import { tryMockBrandGroupingRequest } from "@/lib/mockBrandGrouping";
+import { tryMockUntaggedOrdersRequest } from "@/lib/mockUntaggedOrders";
 import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
 import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
@@ -7022,6 +7026,9 @@ const WRITE_READ_ALLOWLIST = new Set<string>([
   "admin/getConversionInWithdraw",
   "admin/commission-management/fetch-best",
   "admin/notification-campaigns/preview",
+  // #5796: the palette lookup is a read sent as a POST so the search stays
+  // out of the address; mockAdminV2Shared checks its roles as the API does.
+  "admin/lookup",
 ]);
 
 /**
@@ -7251,6 +7258,17 @@ function requiredWritePermission(
   // (Super Admin, no permission, as brand grouping). Skipping the fail-closed
   // adminUsers:manage check keeps every other role on that module's envelope.
   if (m === "POST" && p0 === "admin" && p1 === "brand-join") return null;
+  // #5705 review round 1, L2: mockBrandGrouping checks a grouping's Undo the
+  // same way (Super Admin, no permission).
+  if (
+    m === "POST" &&
+    p0 === "admin" &&
+    p1 === "brand-grouping" &&
+    path.length === 4 &&
+    path[3] === "undo"
+  ) {
+    return null;
+  }
   // #4377: search clash dry-run and brand country list write.
   if (
     p0 === "admin" &&
@@ -7757,6 +7775,11 @@ export async function handleMockApiRequest(
   const adminV2MemberMergeHit = tryMockAdminV2MemberMergeRequest(input);
   if (adminV2MemberMergeHit) return adminV2MemberMergeHit;
 
+  // #5723 slice 2.4: the member page's Messages tab. Its own module, one
+  // route no other module answers, so this order does not matter.
+  const memberMessagesHit = tryMockMemberMessagesRequest(input);
+  if (memberMessagesHit) return memberMessagesHit;
+
   // Admin redesign v2 Phase 2 contracts (#4376). Before the older modules,
   // because it owns routes they also answer; it returns null for everything
   // else. It shares no routes with Phase 1, so their order does not matter.
@@ -7778,6 +7801,11 @@ export async function handleMockApiRequest(
     tryMockAdminV2SettingsInboxStoreRequest(input);
   if (adminV2SettingsInboxStoreHit) return adminV2SettingsInboxStoreHit;
 
+  // #5723 slice 2.3: Transactional emails' 30-day counts. Its own module, one
+  // route no other module answers, so this order does not matter.
+  const emailCountsHit = tryMockEmailCountsRequest(input);
+  if (emailCountsHit) return emailCountsHit;
+
   // Admin redesign v2 Phase 3 contracts (#4377). Before the older modules,
   // because it owns a route they also answer (the admin category list); it
   // returns null for everything else and shares no route with Phases 1 and 2.
@@ -7788,6 +7816,14 @@ export async function handleMockApiRequest(
   // fixture brands only; null for everything else.
   const brandProgramOrderHit = tryMockBrandProgramOrderRequest(input);
   if (brandProgramOrderHit) return brandProgramOrderHit;
+
+  // #5705: Group links into a brand's recent groupings and Untagged orders'
+  // weekly report. One route each that no other module answers, so this
+  // order does not matter.
+  const brandGroupingHit = tryMockBrandGroupingRequest(input);
+  if (brandGroupingHit) return brandGroupingHit;
+  const untaggedOrdersHit = tryMockUntaggedOrdersRequest(input);
+  if (untaggedOrdersHit) return untaggedOrdersHit;
 
   // #4225: Program rules report for the redesign page (empty / error / refused
   // via NEXT_PUBLIC_ADMIN_V2_MOCK=program-rules:<state>).

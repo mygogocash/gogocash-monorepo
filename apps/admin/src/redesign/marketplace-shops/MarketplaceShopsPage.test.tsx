@@ -6,7 +6,9 @@
 import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -59,10 +61,16 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+// The address the page opens on, and the replaces it asks for.
+const nav = vi.hoisted(() => ({
+  params: new URLSearchParams(),
+  replace: vi.fn(),
+}));
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: nav.replace }),
   usePathname: () => "/shops",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => nav.params,
 }));
 
 vi.mock("next-auth/react", () => ({
@@ -102,6 +110,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  nav.params = new URLSearchParams();
   perms.apiRole = "superadmin";
   perms.countrySet = "all";
   api.getShopLinks.mockResolvedValue(listOf(FIXTURE_SHOPS_1A));
@@ -223,6 +232,210 @@ describe("MarketplaceShopsPage: drawn states", () => {
     renderPage();
     expect(await screen.findByText("No shops")).toBeTruthy();
     expect(screen.getByText(/Import shops from Commissions Xtra/)).toBeTruthy();
+  });
+
+  it("1E No shops match > Clear filters takes the marketplace and country out of the address in one replace, empties the search and reads without it (#5812 review M3)", async () => {
+    nav.params = new URLSearchParams("marketplace=shopee&country=TH&tab=x");
+    api.getShopLinks.mockImplementation(async (query: { search?: string }) =>
+      query.search ? listOf([]) : listOf(FIXTURE_SHOPS_1A),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Marketplace shops" });
+    expect(api.getShopLinks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ marketplace: "shopee", country: "TH" }),
+    );
+    const box = screen.getByRole("searchbox", { name: "Find a shop" });
+    await user.type(box, "q");
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(screen.getByText("No shops match")).toBeTruthy();
+    nav.replace.mockClear();
+    const readsBefore = api.getShopLinks.mock.calls.length;
+    await user.click(clear);
+    expect(nav.replace).toHaveBeenCalledTimes(1);
+    expect(nav.replace).toHaveBeenCalledWith("/shops?tab=x", {
+      scroll: false,
+    });
+    expect(box).toHaveValue("");
+    expect(
+      await screen.findByRole("table", { name: "Marketplace shops" }),
+    ).toBeTruthy();
+    for (const [query] of api.getShopLinks.mock.calls.slice(readsBefore)) {
+      expect((query as { search?: string }).search).toBeUndefined();
+    }
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("1E No shops match under a pressed frame > Clear filters lets go of the frame and lists every shop (#5812 review r2, M1)", async () => {
+    api.getShopLinks.mockImplementation(async (query: { search?: string }) =>
+      query.search ? listOf([]) : listOf(FIXTURE_SHOPS_1A),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Marketplace shops" });
+    await user.click(screen.getByRole("button", { name: /^Off/ }));
+    expect(
+      screen.getByRole("button", { name: /^Off/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.queryByText("Xiaomi Thailand")).toBeNull();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Find a shop" }),
+      "q",
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    const table = await screen.findByRole("table", {
+      name: "Marketplace shops",
+    });
+    expect(
+      screen.getByRole("button", { name: /^Off/ }).getAttribute("aria-pressed"),
+    ).toBe("false");
+    for (const shop of [
+      "Xiaomi Thailand",
+      "Uniqlo Official",
+      "Samsung Official Store",
+    ]) {
+      expect(within(table).getAllByText(shop).length).toBeGreaterThan(0);
+    }
+  });
+
+  // One filter at a time: with the server's list empty, each filter keeps the
+  // frames, the filter row and "No shops match" with Clear filters, never the
+  // unfiltered "No shops" that hides them (#5812 review r2, M1).
+  it.each([
+    ["Marketplace", "marketplace=shopee"],
+    ["Country", "country=TH"],
+  ])(
+    "1E only %s in the address and no shop for it > No shops match, with Clear filters",
+    async (_label, address) => {
+      nav.params = new URLSearchParams(address);
+      api.getShopLinks.mockResolvedValue(listOf([]));
+      renderPage();
+      expect(await screen.findByText("No shops match")).toBeTruthy();
+      expect(screen.queryByText("No shops")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  // The list keeps the last answer on screen while the next loads. After Clear
+  // filters that answer is the filtered one, so its emptiness is not the
+  // unfiltered list's: the page waits, with the filter row kept and focus in
+  // it (#5812 review r3, M1).
+  it("1E opened on a marketplace with no shop > Clear filters keeps the filter row and focus and says it is loading while the unfiltered read is out, never No shops (#5812 review r3, M1)", async () => {
+    nav.params = new URLSearchParams("marketplace=lazada");
+    nav.replace.mockImplementation((href: string) => {
+      nav.params = new URLSearchParams(
+        href.includes("?") ? href.split("?")[1] : "",
+      );
+    });
+    let answer: (value: ReturnType<typeof listOf>) => void = () => {};
+    api.getShopLinks.mockImplementation((query: { marketplace?: string }) =>
+      query.marketplace
+        ? Promise.resolve(listOf([]))
+        : new Promise((resolve) => {
+            answer = resolve;
+          }),
+    );
+    const client = makeTestQueryClient();
+    const ui = (
+      <QueryClientProvider client={client}>
+        <MarketplaceShopsPage />
+      </QueryClientProvider>
+    );
+    const view = render(ui);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    // The address changed: the router mock does not re-render, so do it here.
+    view.rerender(ui);
+    await waitFor(() =>
+      expect(api.getShopLinks).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ marketplace: "lazada" }),
+      ),
+    );
+    expect(screen.queryByText("No shops")).toBeNull();
+    expect(screen.queryByText("No shops match")).toBeNull();
+    expect(screen.getByText("Loading marketplace shops")).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: "Find a shop" })).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => answer(listOf(FIXTURE_SHOPS_1A)));
+    expect(
+      await screen.findByRole("table", { name: "Marketplace shops" }),
+    ).toBeTruthy();
+  });
+
+  it("1E only a search and no shop for it > No shops match, with Clear filters and the search box kept (#5812 review r2, M1)", async () => {
+    api.getShopLinks.mockImplementation(async (query: { search?: string }) =>
+      query.search ? listOf([]) : listOf(FIXTURE_SHOPS_1A),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "Marketplace shops" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a shop" }), {
+      target: { value: "q" },
+    });
+    expect(await screen.findByText("No shops match")).toBeTruthy();
+    expect(screen.queryByText("No shops")).toBeNull();
+    expect(screen.getByRole("searchbox", { name: "Find a shop" })).toHaveValue(
+      "q",
+    );
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+
+  it("1E only a frame pressed when the next read comes back empty > No shops match, with Clear filters (#5812 review r2, M1)", async () => {
+    api.getShopLinks.mockImplementation(async (query: { limit: number }) =>
+      query.limit === 10
+        ? listOf([], { total: 0 })
+        : listOf(FIXTURE_SHOPS_1A, { total: 30 }),
+    );
+    renderPage();
+    await screen.findByRole("table", { name: "Marketplace shops" });
+    fireEvent.click(screen.getByRole("button", { name: /^Off/ }));
+    const nav10 = screen.getByRole("navigation", {
+      name: "Marketplace shops pages",
+    });
+    fireEvent.change(within(nav10).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    expect(await screen.findByText("No shops match")).toBeTruthy();
+    expect(screen.queryByText("No shops")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /^Off/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+
+  it("Show 50 that leaves one page keeps the pager, so 10 or 25 can be picked again (#5812 review L1)", async () => {
+    api.getShopLinks.mockImplementation(async (query: { limit: number }) =>
+      listOf(FIXTURE_SHOPS_1A, {
+        total: 30,
+        limit: query.limit,
+        totalPages: Math.ceil(30 / query.limit),
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const nav25 = await screen.findByRole("navigation", {
+      name: "Marketplace shops pages",
+    });
+    await user.selectOptions(within(nav25).getByLabelText("Show"), "50");
+    await waitFor(() =>
+      expect(api.getShopLinks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50 }),
+      ),
+    );
+    const nav50 = await screen.findByRole("navigation", {
+      name: "Marketplace shops pages",
+    });
+    expect(within(nav50).getByLabelText("Show")).toHaveValue("50");
+    await user.selectOptions(within(nav50).getByLabelText("Show"), "10");
+    await waitFor(() =>
+      expect(api.getShopLinks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 10 }),
+      ),
+    );
   });
 
   it("1F Loading", () => {

@@ -6,7 +6,9 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -21,6 +23,7 @@ import {
   type AdminV2ReferralPayoutsSummary,
   type AdminV2ReferralUnpaidResponse,
 } from "@gogocash/contracts";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type {
   ReferralPayoutPage,
   ReferralPayoutRow,
@@ -92,7 +95,7 @@ vi.mock("next/link", () => ({
 
 import { periodOf } from "./referralPayoutsModel";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import ReferralPayoutsPage from "./ReferralPayoutsPage";
 
 const INVITER = "64f2a1c9e3b07d5a1c2e9f40";
@@ -419,6 +422,28 @@ describe("1A Referral payouts", () => {
     expect(screen.getByText("Showing 1 to 25 of 1032 results")).toBeTruthy();
   });
 
+  it("Show on page 1 reads page 1 again at the size picked (#5812 review r2, L4)", async () => {
+    renderPage();
+    await table();
+    const nav = screen.getByRole("navigation", { name: "Paid bonuses pages" });
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "50" },
+    });
+    await waitFor(() =>
+      expect(h.getReferralPayouts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 50, state: "paid" }),
+      ),
+    );
+    fireEvent.change(within(nav).getByLabelText("Show"), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(h.getReferralPayouts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, limit: 10, state: "paid" }),
+      ),
+    );
+  });
+
   it("reads the paid rows of the last 30 Bangkok days, and the summary for the same window", async () => {
     renderPage();
     await table();
@@ -674,6 +699,66 @@ describe("1B Not paid, with the reason", () => {
         }) as HTMLSelectElement
       ).value,
     ).toBe("");
+  });
+});
+
+// The list keeps the last answer while the next loads. Once the app's cache
+// has let the unfiltered list go (30 minutes on, or another size), the last
+// answer after Clear filters is the reason's empty one: not this list's
+// (#5812 review r3, M1).
+describe("Not paid: after Clear filters, while the unfiltered read is out (#5812 review r3, M1)", () => {
+  it("draws the loading rows, never Nothing is owed", async () => {
+    let held = false;
+    let unfiltered: (value: AdminV2ReferralUnpaidResponse) => void = () => {};
+    h.getUnpaidReferralBonuses.mockImplementation(
+      (query: { limit?: number; reason?: string }) => {
+        if (query.reason) return Promise.resolve(owed([], 0));
+        if (query.limit === 1) {
+          return Promise.resolve(owed(OWED_ROWS.slice(0, 1), 486, 41));
+        }
+        if (held) {
+          return new Promise<AdminV2ReferralUnpaidResponse>((resolve) => {
+            unfiltered = resolve;
+          });
+        }
+        return Promise.resolve(owed(OWED_ROWS, 34.26));
+      },
+    );
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <ReferralPayoutsPage />
+      </QueryClientProvider>,
+    );
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: /^Not paid/ }));
+    await table("Not paid");
+    fireEvent.change(screen.getByRole("combobox", { name: "Why not paid" }), {
+      target: { value: "gave_up" },
+    });
+    expect(
+      await screen.findByText("Nothing is owed for this reason"),
+    ).toBeTruthy();
+    client.removeQueries({
+      predicate: (query) =>
+        query.queryKey.includes("owed") && query.queryKey.at(-1) === "",
+    });
+    held = true;
+    const before = h.getUnpaidReferralBonuses.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() =>
+      expect(
+        h.getUnpaidReferralBonuses.mock.calls
+          .slice(before)
+          .some(([query]) => !query.reason && query.limit !== 1),
+      ).toBe(true),
+    );
+    expect(screen.queryByText("Nothing is owed")).toBeNull();
+    expect(screen.queryByText("Nothing is owed for this reason")).toBeNull();
+    expect(screen.getByText("Loading referral payouts")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => unfiltered(owed(OWED_ROWS, 34.26)));
+    expect(await table("Not paid")).toBeTruthy();
   });
 });
 

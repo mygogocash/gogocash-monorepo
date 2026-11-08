@@ -636,6 +636,9 @@ describe("GroupLinksPage: parity with BrandGroupingClient", () => {
     mocks.permissions.countrySet = ["TH", "MY"];
     renderPage();
 
+    // The tool's country is a choice on this page, not a navigation landmark
+    // (#5812 review L5).
+    expect(screen.queryByRole("navigation", { name: "Country" })).toBeNull();
     const tabs = screen.getByRole("group", { name: "Country" });
     expect(
       within(tabs)
@@ -645,6 +648,9 @@ describe("GroupLinksPage: parity with BrandGroupingClient", () => {
     expect(
       within(tabs).getByRole("button", { name: "Thailand" }),
     ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(tabs).getByRole("button", { name: "Thailand" }),
+    ).not.toHaveAttribute("aria-current");
     await screen.findByRole("checkbox", { name: /Shopee TH - CPS/ });
   });
 

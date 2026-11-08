@@ -11,12 +11,14 @@ import { FrameIcon } from "./frameIcons";
 /**
  * The search box is the command palette's door (#5796): a click, Enter, the
  * down arrow or the first typed character opens the palette, with what was
- * typed, and the box itself stays empty. In the palette, Enter on an ID still
- * opens Find linked records (page 23, `/ops-search?q=`, #4354), below the
- * pages whose names match; nothing searches in place. Its look follows the
- * board to the pixel: 36px with a hairline border, the 16px icon 12px inside
- * the border, the text 2px after the icon's 8px gap, and "⌘K" as one word 8px
- * inside the border. The placeholder, in `ink-faint`: the board drew the
+ * typed, and the box itself stays empty. In the palette, Enter on a search
+ * still opens Find linked records (page 23, `/ops-search`, #4354), below the
+ * pages whose names match; nothing searches in place. Only an exact ID goes
+ * in the address (`?q=`); an email, a phone number, an order number or a name
+ * is handed to the page in memory (#5796 L4, `opsSearchHref`). Its look
+ * follows the board to the pixel: 36px with a hairline border, the 16px icon
+ * 12px inside the border, the text 2px after the icon's 8px gap, and "⌘K" as
+ * one word 8px inside the border. The placeholder, in `ink-faint`: the board drew the
  * browser's #757575, which is 3.85:1 on the dark field, and ink-faint reads
  * 5.44:1 and 6.03:1 (#5705). It says what the box finds, since "Search members,
  * orders" promised a name search it does not do: the server matches a whole
@@ -105,6 +107,9 @@ export default function FrameTopBar({
   return (
     <header
       ref={barRef}
+      // Frame chrome inside <main>: a page's Clear filters never hands focus
+      // to this bar's search (`focusFilterRow`, #5812 review r2 L1).
+      data-frame-chrome=""
       className="border-ggc-line bg-ggc-surface sticky top-0 z-40 flex items-center gap-3 border-b px-4 py-3 max-sm:flex-nowrap sm:flex-wrap sm:px-6"
     >
       <div className="min-w-0 flex-[1_1_220px]">{breadcrumb}</div>

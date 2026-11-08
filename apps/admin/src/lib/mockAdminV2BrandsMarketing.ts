@@ -20,6 +20,8 @@
  *   POST /admin/brand-match                   key brand-match (#5486 slice B)
  *   POST /admin/brand-join                    key brand-join (#5486 slice C)
  *   POST /admin/brand-join/:id/undo           key brand-join-undo (#5486 slice C)
+ *   GET  /brand                               key canonical-brands (#5705)
+ *   GET  /brand/:id                           key canonical-brand (#5705)
  * The category routes read the categories mockApiCore.ts keeps
  * (`mockCategories` and `mockCreatedCategories` in `@/app/api/mock/data`), so
  * a category created in this session is listed and must be ordered. The
@@ -91,6 +93,16 @@
  * The brand switch keeps which fixture brands are switched off, in memory
  * until reset. Brand countries keep a per-brand list the same way. Send back
  * keeps one fixture campaign waiting for approval.
+ *
+ * The canonical brand reads (#5705, `BrandController.list` and `findOne`)
+ * answer the Brands list's brands and links as Brand records, plus two
+ * parents with no link yet (Aisle and GoMining, made in Create brand only),
+ * which the Brands list never shows and No-offer brands lists. A brand
+ * switched off here carries its switch-off record, and a saved country list
+ * its `countries`. `empty` draws a list with no brands; the single read
+ * ignores it. Every fixture link sits in one country or is worldwide
+ * (`countries: "Global"`); the brand routes table is not modelled (always
+ * `routes: []`).
  *
  * Not modelled: unknown query or body keys (the API's pipe refuses them with
  * "property <key> should not exist"; the typed client cannot send one), a
@@ -232,7 +244,9 @@ type RouteKey =
   | "invite-code-journeys"
   | "brand-match"
   | "brand-join"
-  | "brand-join-undo";
+  | "brand-join-undo"
+  | "canonical-brands"
+  | "canonical-brand";
 type MockState = "empty" | "error" | "refused" | "conflict";
 const MOCK_STATES: readonly MockState[] = [
   "empty",
@@ -268,6 +282,8 @@ const REFUSED_MESSAGES: Record<RouteKey, string> = {
   "brand-match": FORBIDDEN_MESSAGE,
   "brand-join": OUT_OF_MARKETS_MESSAGE,
   "brand-join-undo": OUT_OF_MARKETS_MESSAGE,
+  "canonical-brands": OUT_OF_MARKETS_MESSAGE,
+  "canonical-brand": OUT_OF_MARKETS_MESSAGE,
 };
 
 /**
@@ -559,6 +575,27 @@ const BRANDS: BrandSeed[] = [
   { id: `${ID_PREFIX}1006`, name: "Zalora", logo: "", pick: null },
 ];
 const BRAND_BY_ID = new Map(BRANDS.map((brand) => [brand.id, brand]));
+/**
+ * #5705: brand parents with no link yet, made in Create brand only (the live
+ * list's shape on 27 Oct). The Brands list lists links, so it never shows
+ * them; No-offer brands lists them (`GET /brand?without_offer=true`). Aisle
+ * is the parent the width harness opens on /brands/parent/[id]. `country` is
+ * the brand's home country (ISO-2).
+ */
+const PARENT_ONLY_BRANDS: ReadonlyArray<{
+  id: string;
+  name: string;
+  country: string;
+  shopSlug: string;
+}> = [
+  { id: `${ID_PREFIX}1007`, name: "Aisle", country: "TH", shopSlug: "aisle" },
+  {
+    id: `${ID_PREFIX}1008`,
+    name: "GoMining",
+    country: "SG",
+    shopSlug: "gomining",
+  },
+];
 const LINKS: LinkSeed[] = [
   seed(
     "0001",
@@ -755,6 +792,10 @@ const FIXTURE_BRAND_SHOPEE = "665f0c0ffee00000000b1001";
 const TAKEN_SHOP_SLUGS: ReadonlyArray<{ id: string; slug: string }> = [
   { id: FIXTURE_BRAND_SHOPEE, slug: "shopee" },
   { id: "665f0c0ffee00000000b1002", slug: "lazada" },
+  ...PARENT_ONLY_BRANDS.map((brand) => ({
+    id: brand.id,
+    slug: brand.shopSlug,
+  })),
 ];
 
 /**
@@ -2852,6 +2893,307 @@ function undoBrandJoin(
   return ok(answer);
 }
 
+/* ---------- #5705: the canonical brand reads (`GET /brand`, `GET /brand/:id`) ---------- */
+
+/** `default_country` as the live brands store it: the country's name. */
+const CANONICAL_COUNTRY_NAMES: Readonly<Record<string, string>> = {
+  TH: "Thailand",
+  SG: "Singapore",
+  MY: "Malaysia",
+  ID: "Indonesia",
+  VN: "Vietnam",
+  PH: "Philippines",
+  LA: "Laos",
+};
+const CANONICAL_CURRENCIES: Readonly<Record<string, string>> = {
+  TH: "THB",
+  SG: "SGD",
+  MY: "MYR",
+  ID: "IDR",
+  VN: "VND",
+  PH: "PHP",
+  LA: "LAK",
+};
+/** A worldwide link's `countries`, the legacy wildcard the API matches everywhere. */
+const CANONICAL_WORLDWIDE_COUNTRIES = "Global";
+const CANONICAL_CREATED_AT = "2026-08-04T03:00:00.000Z";
+const CANONICAL_UPDATED_AT = "2026-10-28T09:00:00.000Z";
+/** `BrandService.list`'s defaults: 20 a page, never more than 200. */
+const CANONICAL_LIST_DEFAULT_LIMIT = 20;
+const CANONICAL_LIST_MAX_LIMIT = 200;
+/**
+ * One-segment paths under `/brand` that are GET routes of their own, declared
+ * before `GET :id` in `BrandController`, so Nest never reads them as a brand
+ * id. `resolve/:slug` and the bulk attach POSTs take two segments: one
+ * segment of either reaches `findOne`, which answers 400 "Invalid brand id.".
+ */
+const CANONICAL_NAMED_PATHS = new Set([
+  "shop-slug-check",
+  "integration-candidates",
+]);
+
+type CanonicalSeed = {
+  id: string;
+  name: string;
+  logo: string;
+  /** ISO-2; null for a worldwide brand. */
+  home: string | null;
+  isGlobal: boolean;
+  shopSlug: string | null;
+  links: LinkSeed[];
+};
+
+/** The Brands list's brands, then the parents with no link, as Brand records. */
+function canonicalSeeds(): CanonicalSeed[] {
+  const linked = BRANDS.map((brand): CanonicalSeed => {
+    const links = LINKS.filter((link) => link.brand === brand.id);
+    const isGlobal = links.length > 0 && links.every((link) => link.worldwide);
+    return {
+      id: brand.id,
+      name: brand.name,
+      logo: brand.logo,
+      home: isGlobal
+        ? null
+        : (links.find((link) => !link.worldwide)?.countries[0] ?? null),
+      isGlobal,
+      shopSlug:
+        TAKEN_SHOP_SLUGS.find((row) => row.id === brand.id)?.slug ?? null,
+      links,
+    };
+  });
+  const parents = PARENT_ONLY_BRANDS.map((brand): CanonicalSeed => ({
+    id: brand.id,
+    name: brand.name,
+    logo: "",
+    home: brand.country,
+    isGlobal: false,
+    shopSlug: brand.shopSlug,
+    links: [],
+  }));
+  return [...linked, ...parents];
+}
+
+function canonicalSlug(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * One link as `BrandService.list` selects it (`_id brand_id offer_name
+ * offer_name_display countries currency commission_store disabled
+ * tracking_link logo logo_circle banner extra_store`), after
+ * `projectIntegrationWithBrandPresentation` puts the brand's logo and cover on
+ * it, or the link's own logo when the brand has none (both empty here: no
+ * fixture brand or link has one yet).
+ *
+ * #5705 review round 1: `currency` is its market's; a worldwide link has no
+ * currency behind it here, so the key is left out, as `.lean()` leaves out a
+ * field the row does not hold. `disabled` is also true while the brand is
+ * switched off: the switch-off hides the brand's live programs with it.
+ */
+function canonicalListVariant(link: LinkSeed, brandLogo: string) {
+  const currency = link.worldwide
+    ? undefined
+    : CANONICAL_CURRENCIES[link.countries[0] ?? ""];
+  const logo = brandLogo || link.logo;
+  return {
+    _id: link.id,
+    brand_id: link.brand,
+    offer_name: link.name,
+    offer_name_display: link.display,
+    countries: link.worldwide
+      ? CANONICAL_WORLDWIDE_COUNTRIES
+      : link.countries.join(","),
+    ...(currency ? { currency } : {}),
+    commission_store: link.rate ?? 0,
+    disabled:
+      link.state === "inactive" ||
+      (link.brand !== null && switchedOff.has(link.brand)),
+    tracking_link: `https://track.example.com/${link.source}/${link.id}`,
+    logo,
+    logo_desktop: logo,
+    logo_mobile: logo,
+    logo_circle: logo,
+    banner: "",
+    banner_mobile: "",
+    extra_store: link.topBrand,
+  };
+}
+
+/** `GET /brand/:id` reads the whole link: the list's fields and the ones it leaves out. */
+function canonicalFullVariant(link: LinkSeed, brandLogo: string) {
+  return {
+    ...canonicalListVariant(link, brandLogo),
+    source: link.source,
+    categories: link.category,
+    status:
+      link.state === "pending_review" || link.state === "rejected"
+        ? link.state
+        : "approved",
+    cashback_allowed: link.state !== "cashback_not_allowed",
+    partner_availability:
+      link.state === "hidden_by_partner" ? "unavailable" : "available",
+  };
+}
+
+/**
+ * A Brand record as `adminBrandView(projectBrandPresentation(brand))` sends
+ * it: while switched off, `disabled: true` with the switch-off record (who,
+ * when, why, how many programs), as `switchBrand` writes both in one `$set`
+ * (#5705 review round 1, M1); the saved country list once one is saved.
+ */
+function canonicalBrandRecord(seed: CanonicalSeed) {
+  const record = switchedOff.get(seed.id);
+  const countries = brandCountries.get(seed.id);
+  return {
+    _id: seed.id,
+    brand_name: seed.name,
+    brand_slug: canonicalSlug(seed.name),
+    ...(seed.home
+      ? { default_country: CANONICAL_COUNTRY_NAMES[seed.home] ?? seed.home }
+      : {}),
+    is_global: seed.isGlobal,
+    ...(countries ? { countries: [...countries] } : {}),
+    logo: seed.logo,
+    logo_circle: seed.logo,
+    banner: "",
+    description: "",
+    categories: [] as string[],
+    ...(seed.shopSlug
+      ? { shop_slug: seed.shopSlug, shop_status: "draft" as const }
+      : {}),
+    shop_visible: false,
+    fulfillment_owner: "gogocash" as const,
+    disabled: Boolean(record),
+    route_mode: "legacy" as const,
+    ...(record ? { switched_off: { ...record } } : {}),
+    createdAt: CANONICAL_CREATED_AT,
+    updatedAt: CANONICAL_UPDATED_AT,
+    __v: 0,
+  };
+}
+
+/** A country as the API's `toIso2Server` reads it: a code or a known name; null when neither. */
+function canonicalCountry(raw: string): string | null {
+  const text = raw.trim().toUpperCase();
+  const byName = Object.entries(CANONICAL_COUNTRY_NAMES).find(
+    ([, name]) => name.toUpperCase() === text,
+  );
+  if (byName) return byName[0];
+  return /^[A-Z]{2}$/.test(text) ? text : null;
+}
+
+/** The pipe's words for `ListBrandsDto`, its keys in declaration order (the bottom decorator first). */
+function canonicalListMessages(query: URLSearchParams): string[] {
+  const messages: string[] = [];
+  for (const name of ["page", "limit"]) {
+    const raw = query.get(name);
+    if (raw === null) continue;
+    const value = Number(raw);
+    if (!(value >= 1)) messages.push(`${name} must not be less than 1`);
+    if (!Number.isInteger(value)) {
+      messages.push(`${name} must be an integer number`);
+    }
+  }
+  for (const name of ["is_global", "without_offer"]) {
+    const raw = query.get(name);
+    if (raw !== null && !["true", "false", "1", "0"].includes(raw)) {
+      messages.push(`${name} must be a boolean string`);
+    }
+  }
+  return messages;
+}
+
+/**
+ * `GET /brand` (`BrandService.list`): brands that are neither deleted nor
+ * switched off, by name, each with its links. `search` matches the name in any case; `is_global`
+ * and `without_offer` take 'true' or 'false'; `country` keeps brands with a
+ * link there (a worldwide link counts everywhere) and only those links, or,
+ * with `without_offer=true`, brands whose home country it is.
+ */
+function listCanonicalBrands(
+  query: URLSearchParams,
+  state: MockState | null,
+  path: string,
+): MockApiResult {
+  const messages = canonicalListMessages(query);
+  if (messages.length > 0) return apiError(400, messages, path);
+  const page = query.get("page") === null ? 1 : Number(query.get("page"));
+  const limit = Math.min(
+    query.get("limit") === null
+      ? CANONICAL_LIST_DEFAULT_LIMIT
+      : Number(query.get("limit")),
+    CANONICAL_LIST_MAX_LIMIT,
+  );
+  const search = (query.get("search") ?? "").toLowerCase();
+  const isGlobal = query.get("is_global");
+  const withoutOffer = query.get("without_offer");
+  const rawCountry = (query.get("country") ?? "").trim();
+  const country = rawCountry ? canonicalCountry(rawCountry) : null;
+  if (rawCountry && !country) {
+    return ok({ data: [], page, limit, total: 0, totalPages: 1 });
+  }
+  const seeds = (state === "empty" ? [] : canonicalSeeds())
+    // The API starts from `{ disabled: false }`, and a switch-off sets
+    // `disabled: true`, so a switched-off brand is never listed (#5705
+    // review round 1, M1).
+    .filter((seed) => !switchedOff.has(seed.id))
+    .filter((seed) => !search || seed.name.toLowerCase().includes(search))
+    .filter((seed) =>
+      isGlobal === "true"
+        ? seed.isGlobal
+        : isGlobal === "false"
+          ? !seed.isGlobal
+          : true,
+    )
+    .filter((seed) =>
+      withoutOffer === "true"
+        ? seed.links.length === 0
+        : withoutOffer === "false"
+          ? seed.links.length > 0
+          : true,
+    )
+    .filter((seed) => {
+      if (!country) return true;
+      if (withoutOffer === "true") return seed.home === country;
+      return seed.links.some((link) => inCountry(link, country));
+    })
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const data = seeds.slice((page - 1) * limit, page * limit).map((seed) => ({
+    ...canonicalBrandRecord(seed),
+    variants: seed.links
+      .filter(
+        (link) =>
+          !country || withoutOffer === "true" || inCountry(link, country),
+      )
+      .map((link) => canonicalListVariant(link, seed.logo)),
+  }));
+  return ok({
+    data,
+    page,
+    limit,
+    total: seeds.length,
+    totalPages: Math.max(1, Math.ceil(seeds.length / limit)),
+  });
+}
+
+/** `GET /brand/:id` (`BrandService.findOne`): the brand, every link, its routes. */
+function readCanonicalBrand(brandId: string, path: string): MockApiResult {
+  if (!/^[a-f0-9]{24}$/i.test(brandId)) {
+    return apiError(400, "Invalid brand id.", path);
+  }
+  const seed = canonicalSeeds().find((item) => item.id === brandId);
+  if (!seed) return apiError(404, "Brand not found.", path);
+  return ok({
+    ...canonicalBrandRecord(seed),
+    variants: seed.links.map((link) => canonicalFullVariant(link, seed.logo)),
+    routes: [],
+  });
+}
+
 /** The mock key of a route this module owns, or null for every other route. */
 function routeKey(method: string, path: string[]): RouteKey | null {
   const joined = path.join("/");
@@ -2892,6 +3234,15 @@ function routeKey(method: string, path: string[]): RouteKey | null {
   }
   if (method === "GET" && joined === "brand/shop-slug-check") {
     return "shop-slug-check";
+  }
+  if (method === "GET" && joined === "brand") return "canonical-brands";
+  if (
+    method === "GET" &&
+    path.length === 2 &&
+    path[0] === "brand" &&
+    !CANONICAL_NAMED_PATHS.has(path[1])
+  ) {
+    return "canonical-brand";
   }
   if (
     method === "POST" &&
@@ -2995,6 +3346,12 @@ export function tryMockAdminV2BrandsMarketingRequest(
     return inviteCodeJourneys(input.searchParams, state, path);
   }
   const query = input.searchParams;
+  if (key === "canonical-brands") {
+    return listCanonicalBrands(query, state, path);
+  }
+  if (key === "canonical-brand") {
+    return readCanonicalBrand(input.path[1] ?? "", path);
+  }
   if (key === "brand-list") return listBrands(query, state, path);
   if (key === "brand-list-summary") return brandSummary(query, state, path);
   if (key === "category-list") return listCategories(query, state);

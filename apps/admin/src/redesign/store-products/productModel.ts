@@ -11,7 +11,6 @@ import type {
 import type { StatusName } from "../ui/statusTones";
 
 export const PRODUCT_FETCH_LIMIT = 100;
-export const PRODUCT_PAGE_SIZE = 20;
 
 export const DUPLICATE_SKU_MESSAGE =
   "Two sizes share the same SKU. Give each size its own SKU before saving.";

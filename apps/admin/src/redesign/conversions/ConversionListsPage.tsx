@@ -36,6 +36,7 @@ import DataTable, {
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
@@ -163,7 +164,7 @@ export default function ConversionListsPage() {
   const [status, setStatus] = useState<StatusFilter>(fromUrl.status);
   const [market, setMarket] = useState(fromUrl.market);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [opened, setOpened] = useState<ConversionRow | null>(null);
   // Each conversion's last re-read that worked, by conversion ID.
   const [rereads, setRereads] = useState<ReadonlyMap<number, Reread>>(
@@ -373,7 +374,9 @@ export default function ConversionListsPage() {
     {
       key: "shop",
       header: "Shop",
-      width: "minmax(0, 1.4fr)",
+      width: "minmax(120px, 1.4fr)",
+      // The conversion's name and ID: kept in view while the table scrolls.
+      pin: "start",
       cell: (row) => (
         <TextCell
           strong
@@ -402,7 +405,9 @@ export default function ConversionListsPage() {
     {
       key: "order",
       header: "Order",
-      width: "minmax(0, 1fr)",
+      // The order ID and its copy button never wrap.
+      width: "minmax(144px, 1fr)",
+      type: "money",
       cell: (row) => {
         const orderId = conversionFirstOrderId(row);
         return (
@@ -425,7 +430,8 @@ export default function ConversionListsPage() {
     {
       key: "commission",
       header: "Commission",
-      width: "120px",
+      width: "minmax(100px, 120px)",
+      type: "money",
       cell: (row) => (
         <TextCell
           strong
@@ -438,7 +444,7 @@ export default function ConversionListsPage() {
     {
       key: "status",
       header: "Status",
-      width: "minmax(0, 0.9fr)",
+      width: "minmax(96px, 0.9fr)",
       // A Held row links to the page that lists its hold: Held conversions,
       // where release lives (founder, 2 Nov 2026), or Unclaimed for an
       // untagged-link order. Both pages are head office only, so a country
@@ -462,6 +468,7 @@ export default function ConversionListsPage() {
       header: "Action",
       hideHeader: true,
       width: "72px",
+      pin: "end",
       cell: (row) => (
         <Button
           size="sm"
@@ -556,7 +563,12 @@ export default function ConversionListsPage() {
         text="Your admin account has no country in its scope. Ask a super admin to add one."
       />
     );
-  } else if (listQ.isPending) {
+  } else if (
+    listQ.isPending ||
+    // The last list's answer stays on screen while this one loads; its
+    // emptiness is not this list's (#5812 review r3, M1).
+    (listQ.isPlaceholderData && rows.length === 0)
+  ) {
     body = (
       <StateBlock
         variant="loading"
@@ -615,6 +627,7 @@ export default function ConversionListsPage() {
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
+        timeZoneNote="viewer"
         title="Conversion lists"
         icon="grid"
         subtitle="Find any order a partner reported and check its status, commission and member. No admin sets a status by hand."

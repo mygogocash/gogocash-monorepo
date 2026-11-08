@@ -67,8 +67,14 @@ import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   expectOnCardFace,
   stubViewport,
-} from "@/redesign/testing/stackedViewport";
+} from "@/redesign/testing/stackedCards";
 import { formatDateTimeLine } from "@/redesign/format";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -199,5 +205,40 @@ describe("QuestListPage: on a phone, below 768px (#5707)", () => {
     expect(
       await screen.findByRole("table", { name: "Quests" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("QuestListPage: Show on page 1 (#5707)", () => {
+  it("draws the rows the chosen size says, without pressing Next first", async () => {
+    api.fetchAdminQuests.mockResolvedValue(
+      Array.from({ length: 60 }, (_, i) => ({
+        ...FIXTURE_OCTOBER,
+        _id: `q${String(i).padStart(4, "0")}`,
+        name: `Quest number ${String(i).padStart(2, "0")}`,
+      })),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Quests" });
+    await within(table).findByText("Quest number 00");
+    const bodyRows = () => within(table).getAllByRole("row").length - 1;
+    const nav = pagerNav();
+    expect(bodyRows()).toBe(25);
+    chooseShow(nav, 10);
+    expect(pagerRange(nav)).toBe("Showing 1 to 10 of 60 results");
+    expect(bodyRows()).toBe(10);
+    chooseShow(nav, 50);
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 60 results");
+    expect(bodyRows()).toBe(50);
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Quest and its links, and at 1280 it fits with no forced 960px", async () => {
+    renderPage();
+    expectTableFit(await screen.findByRole("table", { name: "Quests" }), {
+      pinStart: "Quest",
+      pinEnd: "Actions",
+      fitsAt1280: true,
+    });
   });
 });

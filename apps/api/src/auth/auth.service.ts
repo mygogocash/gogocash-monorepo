@@ -250,9 +250,12 @@ export const PHONE_ADD_SIGN_IN_MAX_AGE_MS = 5 * 60_000;
 /**
  * #2816: whether a Firebase sign-in is recent enough to prove the signer holds
  * the phone number now. `auth_time` is in seconds and survives token refreshes.
- * A missing or unreadable `auth_time` is never fresh. Both phone sign-in paths
- * that need proof of the number (the holder of a number and a match by phone
- * number) use this one test.
+ * A missing or unreadable `auth_time` is never fresh. Every path that reaches
+ * an account through a phone number, or binds a phone login and its number to
+ * one, uses this test: the holder of a number, a match by phone number, a
+ * phone registration, and linking a phone to a signed-in account
+ * (POST /auth/firebase). Proving the current number (POST /auth/reauth/phone)
+ * and the add-sign-in proof keep their own equal 5-minute checks.
  */
 function freshFirebaseSignIn(authTime: unknown, nowMs: number): boolean {
   const authTimeMs =
@@ -1450,6 +1453,22 @@ export class AuthService {
         });
       }
 
+      // #2816 (founder decision 15): Firebase keeps one login per phone
+      // number. A member who once held this number can keep a session for its
+      // login after moving to another number and mint new ID tokens for it
+      // with no SMS; auth_time stays at that old sign-in. A new account made
+      // from such a token would hold the login as id_firebase, and the
+      // number's next holder, whose SMS sign-in Firebase returns as the same
+      // login, would land in it. So a phone registration needs a sign-in made
+      // in the last few minutes, checked before any write. The app asks for a
+      // new code; anyone still refused goes to support.
+      if (isPhoneSignIn && !freshFirebaseSignIn(data.auth_time, Date.now())) {
+        this.logger.warn(
+          'Phone registration refused: a new account needs a fresh phone sign-in (#2816)',
+        );
+        throw phoneSignInStale();
+      }
+
       // Thai majority (Terms §3.1): new accounts only. Existing users above
       // already returned without needing this flag.
       assertAgeAttestedForRegistration(payload?.age_attested);
@@ -2291,6 +2310,28 @@ export class AuthService {
    */
   async verifyPhone(token: string, id: string, reauthProof?: string) {
     const decoded = await this.verifyPhoneCodeToken(token);
+
+    // #2816 (review round 1 F1): this binds a phone login and its number to
+    // the signed-in account. Firebase keeps one login per number, and a member
+    // who once held the number can keep a session for its login and mint
+    // tokens with no SMS; auth_time stays at that old sign-in. Linked to any
+    // account they control, the number's next holder, whose SMS sign-in
+    // returns the same login, would land in that account. So a link needs a
+    // sign-in made in the last few minutes, checked before any read, proof or
+    // write. 400 FRESH_PHONE_CODE_REQUIRED, as POST /auth/reauth/phone answers
+    // a stale code. The app (phoneLink.ts, since July 2026) maps a 400 with
+    // this "phone verification" message to "request a new code", never to
+    // the expired-session answer it gives an unexplained 401.
+    if (!freshFirebaseSignIn(decoded.auth_time, Date.now())) {
+      this.logger.warn(
+        'Phone link refused: linking a number needs a fresh phone sign-in (#2816)',
+      );
+      throw new BadRequestException({
+        code: 'FRESH_PHONE_CODE_REQUIRED',
+        message:
+          'Your phone verification expired. Request a new code and try again.',
+      });
+    }
 
     try {
       const user = await this.userService.findOne({

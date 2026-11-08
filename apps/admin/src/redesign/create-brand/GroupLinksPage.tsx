@@ -34,6 +34,7 @@ import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import Tabs from "../ui/Tabs";
 
 import {
   APPLY_FALLBACK,
@@ -55,8 +56,6 @@ const TITLE = "Group links into a brand";
 const SUBTITLE =
   "Pick a country, choose the links that are the same brand, and preview what customers will see before anything is saved. Every grouping can be undone.";
 
-const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
 const CARD =
   "rounded-ggc-xl border-ggc-line bg-ggc-surface flex flex-col gap-4 border px-5 py-5";
 const SUBHEAD = "text-ggc-body text-ggc-ink m-0 font-bold";
@@ -336,30 +335,16 @@ function GroupLinksTool({
     <div className="flex flex-col gap-6">
       <PageHeader title={TITLE} icon="link" subtitle={SUBTITLE} />
 
-      <div
-        role="group"
-        aria-label="Country"
-        className="border-ggc-line flex flex-wrap items-end gap-x-6 border-b"
-      >
-        {tabs.map((tab) => {
-          const current = tab.code === country;
-          return (
-            <button
-              key={tab.code}
-              type="button"
-              aria-pressed={current}
-              onClick={() => changeCountry(tab.code)}
-              className={`font-ggc text-ggc-body -mb-px border-0 border-b-2 bg-transparent px-0 pb-2.5 ${
-                current
-                  ? "border-ggc-accent text-ggc-ink font-bold"
-                  : "text-ggc-ink-muted hover:text-ggc-ink border-transparent font-medium"
-              } ${FOCUS}`}
-            >
-              {tab.name}
-            </button>
-          );
-        })}
-      </div>
+      <Tabs
+        label="Country"
+        as="group"
+        items={tabs.map((tab) => ({
+          key: tab.code,
+          label: tab.name,
+          current: tab.code === country,
+          onSelect: () => changeCountry(tab.code),
+        }))}
+      />
 
       <div className={CARD}>
         <FormField

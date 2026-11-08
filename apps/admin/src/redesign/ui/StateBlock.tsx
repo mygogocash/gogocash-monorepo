@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 
 import { FrameIcon } from "../frame/frameIcons";
 import Button from "./Button";
+import ErrorLine from "./ErrorLine";
+import { focusFilterRow } from "./focusFilterRow";
 
 /** `rows` for a table or list, `frames` for summary frames, `lines` for a text block or a panel section. */
 export type StateBlockShape = "rows" | "frames" | "lines";
@@ -35,6 +37,31 @@ export type StateBlockProps =
       what: string;
       /** The API's reason as it came: `getApiErrorMessage(error)`. */
       reason: string;
+      onRetry: () => void;
+    }
+  | {
+      /**
+       * A list's read in one place, loading or failed (#5710 UX 17): grey
+       * blocks in the content's shape while it loads, then the dashed Could
+       * not load box with the E1 error kit's line (`ErrorLine`: the case's
+       * words, the support code and only the buttons that case allows), so
+       * every list page fails in the same words. Draw it at one place for as
+       * long as the read is pending or failed. The line stays on the page in
+       * both states: its status region is there before a wait arrives
+       * (LESSONS #5226), and Try again, which turns the box back into grey
+       * blocks, hands focus to the page's main panel, never the body
+       * (`KeepFocus`, review L2).
+       */
+      variant: "read";
+      /** What did not load, after "Could not load": "claims" reads "Could not load claims". */
+      what: string;
+      shape: StateBlockShape;
+      /** How many rows, frames or lines while it loads. */
+      count?: number;
+      /** Read to screen readers while it loads: "Loading claims". Default "Loading". */
+      label?: string;
+      /** What the read failed with, as the client rejected it; null while it loads. */
+      error: unknown;
       onRetry: () => void;
     }
   | {
@@ -160,13 +187,65 @@ export default function StateBlock(props: StateBlockProps) {
         {onClearFilters || action ? (
           <div className="mt-2 flex flex-wrap justify-center gap-2">
             {onClearFilters ? (
-              <Button variant="secondary" onClick={onClearFilters}>
+              <Button
+                variant="secondary"
+                onClick={(event) => {
+                  const button = event.currentTarget;
+                  const before = document.activeElement;
+                  onClearFilters();
+                  // A page that moved focus itself (Fee coupons) keeps it.
+                  if (document.activeElement === before) {
+                    focusFilterRow(button);
+                  }
+                }}
+              >
                 Clear filters
               </Button>
             ) : null}
             {action}
           </div>
         ) : null}
+      </div>
+    );
+  }
+  if (props.variant === "read") {
+    const failed = props.error !== null && props.error !== undefined;
+    const title = `Could not load ${props.what}`;
+    // One element tree for both states: the first child swaps between the
+    // grey blocks and the box's icon and title, while the second, the error
+    // line, stays mounted across the swap.
+    return (
+      <div className={failed ? BOX : undefined}>
+        {failed ? (
+          <>
+            <FrameIcon
+              name="warning"
+              size={28}
+              className="text-ggc-ink-faint"
+            />
+            {/* Read inside the line's alert (`about`), so not twice. */}
+            <p
+              aria-hidden="true"
+              className="text-ggc-body text-ggc-ink m-0 font-bold"
+            >
+              {title}
+            </p>
+          </>
+        ) : (
+          <Loading
+            shape={props.shape}
+            count={props.count ?? DEFAULT_COUNT[props.shape]}
+            label={props.label ?? "Loading"}
+          />
+        )}
+        <div className={failed ? "max-w-[420px] text-left" : "contents"}>
+          <ErrorLine
+            error={failed ? props.error : null}
+            op="read"
+            about={`${title}.`}
+            onRetry={props.onRetry}
+          />
+        </div>
       </div>
     );
   }

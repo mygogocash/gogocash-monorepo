@@ -1,6 +1,7 @@
 import {
   ADMIN_V2_FEATURE_KEYS,
   ADMIN_V2_INBOX_SEARCH_MESSAGE,
+  ADMIN_V2_LOOKUP_INVALID_MESSAGE,
   ADMIN_V2_MEMBER_LOOKUP_INVALID_MESSAGE,
   adminV2MemberName,
 } from "@gogocash/contracts";
@@ -9,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCategories } from "@/app/api/mock/data";
 import type { MockApiResult } from "@/lib/mockApiCore";
 import { tryMockAdminV2SharedRequest } from "@/lib/mockAdminV2Shared";
+import { __resetRolesForTest, createRole } from "@/lib/rbac/roleStore";
 
 /**
  * #4375: the admin v2 mock's numbers, drawn states and role floors, one
@@ -993,5 +995,233 @@ describe("adminV2MemberName", () => {
       displayName: null,
       source: null,
     });
+  });
+});
+
+/**
+ * #5796 slice 2: POST admin/lookup, the command palette's member and record
+ * lookup, as the API answers it: the search in the body, masked contacts,
+ * the same 400s and 403s, and the drawn states under `admin-lookup`.
+ */
+describe("POST admin/lookup (#5796)", () => {
+  const LOOKUP = "admin/lookup";
+  const ALL_FOUR = [
+    "conversion:view",
+    "users:view",
+    "withdraw:view",
+    "brands:view",
+  ] as const;
+  const NOTHING = {
+    members: [],
+    membersMore: false,
+    records: [],
+    recordsMore: false,
+    orderNumbersUnavailable: false,
+  };
+
+  function post(body: unknown, role = "super_admin") {
+    return tryMockAdminV2SharedRequest({
+      method: "POST",
+      path: LOOKUP.split("/"),
+      searchParams: new URLSearchParams(),
+      body,
+      role,
+    });
+  }
+
+  type Answer = {
+    members: Obj[];
+    membersMore: boolean;
+    records: Obj[];
+    recordsMore: boolean;
+    orderNumbersUnavailable: boolean;
+  };
+  const answer = (q: string) => {
+    const r = post({ q });
+    expect(r?.status, q).toBe(200);
+    return r?.body as Answer;
+  };
+  const memberIds = (q: string) =>
+    answer(q).members.map((m) => [m.userId, m.matchedBy]);
+  const recordIds = (q: string) =>
+    answer(q).records.map((r) => [r.kind, r.id, r.matchedBy]);
+
+  afterEach(() => {
+    __resetRolesForTest();
+  });
+
+  it("finds a name inside a username, case ignored, masked, in the contract's shape", () => {
+    expect(answer("  SOMCHAI ")).toEqual({
+      ...NOTHING,
+      members: [
+        {
+          userId: "665f0c0ffee00000000000a1",
+          name: { displayName: "somchai.k", source: "username" },
+          maskedEmail: "s***@example.com",
+          maskedPhone: "***5678",
+          market: "TH",
+          status: "active",
+          matchedBy: "name",
+        },
+      ],
+    });
+  });
+
+  it("finds an email by its start, as typed or in lower case, newest account first", () => {
+    expect(memberIds("Twin@Ex")).toEqual([
+      ["665f0c0ffee00000000000a5", "email"],
+      ["665f0c0ffee00000000000a4", "email"],
+    ]);
+    expect(memberIds("twin@ex")).toEqual([
+      ["665f0c0ffee00000000000a5", "email"],
+    ]);
+  });
+
+  it("finds a phone by its start, a Thai number in both stored forms", () => {
+    expect(memberIds("086-666")).toEqual([
+      ["665f0c0ffee00000000000a5", "phone"],
+    ]);
+    expect(memberIds("+66 86 666")).toEqual([
+      ["665f0c0ffee00000000000a5", "phone"],
+    ]);
+    expect(memberIds("+66 89 876")).toEqual([
+      ["665f0c0ffee00000000000a2", "phone"],
+    ]);
+  });
+
+  it("finds a member by id, case ignored, and a name search also tries the email", () => {
+    expect(memberIds("665F0C0FFEE00000000000A2")).toEqual([
+      ["665f0c0ffee00000000000a2", "user_id"],
+    ]);
+    expect(memberIds("noname")).toEqual([
+      ["665f0c0ffee00000000000a3", "email"],
+    ]);
+  });
+
+  it("masks a username that gives the email away, and answers null for a missing contact", () => {
+    const [noName] = answer("noname").members;
+    expect(noName).toMatchObject({
+      name: { displayName: null, source: null },
+      status: "disabled",
+    });
+    const [blank] = answer("blank.contacts").members;
+    expect(blank).toMatchObject({ maskedEmail: null, maskedPhone: null });
+    const [twinB] = answer("twin.b").members;
+    expect(twinB).toMatchObject({ maskedPhone: "***6666" });
+    const [linh] = answer("linh").members;
+    expect(linh).toMatchObject({
+      name: { displayName: "l***", source: "username" },
+      maskedEmail: "l***@example.vn",
+      market: "VN",
+    });
+    const wire = JSON.stringify(answer("twin"));
+    expect(wire).not.toContain("twin@example.com");
+    expect(wire).not.toContain("866666666");
+  });
+
+  it("finds a partner record by its id, and partner records by order number newest first", () => {
+    expect(answer("763322654").records).toEqual([
+      {
+        kind: "partner_record",
+        id: "763322654",
+        userId: "665f0c0ffee00000000000a1",
+        orderNumber: "LZD-555",
+        shopName: "Lazada TH",
+        status: "approved",
+        market: "TH",
+        occurredAt: "2026-11-01T03:00:00.000Z",
+        matchedBy: "record_id",
+      },
+    ]);
+    expect(recordIds("lzd-555")).toEqual([
+      ["partner_record", "900000002", "order_number"],
+      ["partner_record", "763322654", "order_number"],
+    ]);
+    expect(answer("lzd-555").records[0]).toMatchObject({ userId: null });
+  });
+
+  it("never reads a number with a leading zero as a partner record id", () => {
+    expect(answer("0763322654").records).toEqual([]);
+  });
+
+  it("lists an id match once when the order number finds it too", () => {
+    expect(recordIds("800000001")).toEqual([
+      ["partner_record", "800000001", "record_id"],
+    ]);
+  });
+
+  it("finds a payout and a claim by id, case ignored", () => {
+    expect(recordIds("665f0c0ffee00000000000d1")).toEqual([
+      ["payout", "665f0c0ffee00000000000d1", "record_id"],
+    ]);
+    expect(recordIds("665F0C0FFEE00000000000E1")).toEqual([
+      ["claim", "665f0c0ffee00000000000e1", "record_id"],
+    ]);
+  });
+
+  it.each([
+    ["a missing q", {}],
+    ["no body", undefined],
+    ["a blank q", { q: "    " }],
+    ["a two-character q", { q: " ab " }],
+    ["a q over 120 characters", { q: "a".repeat(121) }],
+    ["an array q", { q: ["somchai"] }],
+    ["a number q", { q: 12345 }],
+    ["a control character", { q: "som\u0007chai" }],
+  ])("answers %s with the API's 400", (_label, body) => {
+    const r = post(body);
+    expect(r?.status).toBe(400);
+    expect(r?.body).toEqual({
+      statusCode: 400,
+      message: ADMIN_V2_LOOKUP_INVALID_MESSAGE,
+      timestamp: expect.any(String),
+      path: "/admin/lookup",
+    });
+  });
+
+  it("refuses any other key with the API's 400", () => {
+    const r = post({ q: "somchai", limit: 50 });
+    expect(r?.status).toBe(400);
+    expect(r?.body).toMatchObject({
+      message: "property limit should not exist",
+    });
+  });
+
+  it("admits every built-in role, and a custom role only with all four read permissions", () => {
+    for (const role of [
+      "super_admin",
+      "admin",
+      "editor",
+      "viewer",
+      "accountant",
+    ]) {
+      expect(post({ q: "somchai" }, role)?.status, role).toBe(200);
+    }
+    const all = createRole({
+      label: "Palette all four",
+      permissions: [...ALL_FOUR],
+    });
+    expect(post({ q: "somchai" }, all.id)?.status).toBe(200);
+    for (const missing of ALL_FOUR) {
+      const partial = createRole({
+        label: `Palette without ${missing}`,
+        permissions: ALL_FOUR.filter((p) => p !== missing),
+      });
+      const r = post({ q: "somchai" }, partial.id);
+      expect([missing, r?.status, r?.body]).toEqual([missing, 403, REFUSED]);
+    }
+  });
+
+  it("draws empty, error and refused", () => {
+    draw("admin-lookup:empty");
+    expect(post({ q: "somchai" })?.body).toEqual(NOTHING);
+    draw("admin-lookup:error");
+    expect(post({ q: "somchai" })?.body).toEqual(INTERNAL);
+    draw("admin-lookup:refused");
+    expect(post({ q: "somchai" })?.body).toEqual(REFUSED);
+  });
+
+  it("has no GET twin that would put the search in the address", () => {
+    expect(call(LOOKUP, { q: "somchai@example.com" })).toBeNull();
   });
 });

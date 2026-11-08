@@ -36,11 +36,13 @@ import {
 import MemberReferralReceipt from "./MemberReferralReceipt";
 import MemberRepairInviter from "./MemberRepairInviter";
 import MemberStat from "./MemberStat";
-import { useDebounced } from "./useDebounced";
+import { useDebouncedState } from "./useDebounced";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import StateBlock from "../ui/StateBlock";
+import PageContainer from "../ui/PageContainer";
 
 const CARD =
   "border-ggc-line rounded-ggc-xl bg-ggc-surface flex min-w-0 flex-col gap-0.5 border px-4 py-3.5";
-const PAGE_SIZES = [5, 10, 15, 20] as const;
 
 function friendColumns(
   open: (line: FriendLine) => void,
@@ -86,6 +88,7 @@ function friendColumns(
       key: "earn",
       header: "Earn",
       width: "120px",
+      type: "money",
       cell: (row) => (
         <span className="flex min-w-0 flex-col items-start gap-0.5">
           <span
@@ -117,7 +120,10 @@ function friendColumns(
   ];
 }
 
-/** A label, its value and the 28px tool column, as the profile cards draw it. */
+/**
+ * A label, its value and the 28px tool column (44px below 768px, the copy
+ * button's phone size, #5707), as the profile cards draw it.
+ */
 function CardRow({
   label,
   children,
@@ -128,7 +134,7 @@ function CardRow({
   tool?: React.ReactNode;
 }) {
   return (
-    <div className="grid min-h-[30px] grid-cols-[120px_minmax(0,1fr)_28px] items-start gap-3">
+    <div className="grid min-h-[30px] grid-cols-[120px_minmax(0,1fr)_28px] items-start gap-3 max-md:grid-cols-[120px_minmax(0,1fr)_44px]">
       <span className="text-ggc-body text-ggc-ink-muted pt-1">{label}</span>
       <span className="text-ggc-body text-ggc-ink flex min-w-0 flex-wrap items-center gap-1.5 pt-1">
         {children}
@@ -165,13 +171,13 @@ export default function MemberReferralsPage({
   links: MemberLinks;
 }) {
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [searchInput, setSearchInput] = useState("");
   const [conversions, setConversions] = useState("");
   const [joined, setJoined] = useState("");
   const [openFriend, setOpenFriend] = useState<string | null>(null);
   const friendsTitleRef = useRef<HTMLHeadingElement>(null);
-  const search = useDebounced(searchInput.trim());
+  const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const params = friendsQuery(
     { search, conversions, joined },
     { page, limit: pageSize },
@@ -216,11 +222,22 @@ export default function MemberReferralsPage({
       />
     );
   } else if (friends.length === 0) {
-    friendsBody = (
+    friendsBody = filtered ? (
+      <StateBlock
+        variant="empty"
+        title="No friends match the search or filters."
+        onClearFilters={() => {
+          setSearchInput("");
+          // No read goes out with the old search a typing pause later.
+          settleSearch("");
+          setConversions("");
+          setJoined("");
+          setPage(1);
+        }}
+      />
+    ) : (
       <p className="text-ggc-body text-ggc-ink-muted m-0">
-        {filtered
-          ? "No friends match the search or filters."
-          : "This member has not invited anyone yet."}
+        This member has not invited anyone yet.
       </p>
     );
   } else {
@@ -240,11 +257,16 @@ export default function MemberReferralsPage({
           page,
           pageSize,
           total,
-          pageSizeOptions: PAGE_SIZES,
-          onPageChange: setPage,
+          // A page or size read swaps the table, pager too, for "Loading…",
+          // so focus goes to the block's heading (#5812 review r2 L2).
+          onPageChange: (next) => {
+            setPage(next);
+            friendsTitleRef.current?.focus();
+          },
           onPageSizeChange: (size) => {
             setPageSize(size);
             setPage(1);
+            friendsTitleRef.current?.focus();
           },
         }}
       />
@@ -252,14 +274,14 @@ export default function MemberReferralsPage({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Referrals"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <DrillBlock title="Invite">
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-stretch gap-3">
             <div className={CARD}>
@@ -304,6 +326,9 @@ export default function MemberReferralsPage({
                       icon="download"
                       label="Download QR code"
                       size={28}
+                      // A 44px touch target below 768px, like the copy
+                      // buttons in the same column (#5707).
+                      className="max-md:min-h-11 max-md:min-w-11"
                       onClick={() => {
                         void downloadInviteQrPng(
                           invite.full,
@@ -475,6 +500,6 @@ export default function MemberReferralsPage({
           )}
         </Dialog>
       ) : null}
-    </div>
+    </PageContainer>
   );
 }
