@@ -42,7 +42,10 @@ const SESSION_USER: Record<TestRole, { name: string; email: string }> = {
   editor: { name: "editor.ed", email: "editor@gogocash.co" },
   accountant: { name: "accounts.ac", email: "accounts@gogocash.co" },
 };
-vi.mock("next-auth/react", () => ({
+// The real module stays under `useSession`: every error line draws "Report
+// this problem", which reads the session from its `SessionContext` (#5790).
+vi.mock("next-auth/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-auth/react")>()),
   useSession: () => ({
     data: { user: { ...SESSION_USER[perms.role], role: perms.role } },
   }),

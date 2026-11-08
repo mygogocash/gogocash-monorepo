@@ -64,7 +64,7 @@ export type GlobalSearchFormProps = {
    * with its own look (the redesign frame). The dropdown keeps its own.
    */
   classNames?: { input?: string; shortcut?: string; icon?: string };
-  /** The box's placeholder; the redesign frame's board says "Search members, orders". */
+  /** The box's placeholder, for a header with its own words. The redesign frame draws its own box ("Find by ID, email, phone or order no.", FrameTopBar.tsx). */
   placeholder?: string;
   /** Replaces the 20px search glyph, for a header with its own icon set. */
   icon?: ReactNode;

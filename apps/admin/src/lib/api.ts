@@ -34,6 +34,7 @@ import type {
   MobileNavDensity,
   QuestFeatureState,
   WithdrawMarket,
+  AdminV2AdminUserUpdateRequest,
   AdminV2BrandProgramOrderRequest,
 } from "@gogocash/contracts";
 import { adminV2BrandProgramOrderPath } from "@gogocash/contracts";
@@ -1531,11 +1532,18 @@ class ApiClient {
     });
   }
 
+  /**
+   * PATCH /admin/:id. #5705: `expectedRole` and `expectedScope` are the role
+   * and countries the page read; when one is sent and the stored value
+   * differs, the API saves nothing and answers 409 ADMIN_ROLE_CHANGED or
+   * ADMIN_SCOPE_CHANGED with words to show. Left out, there is no check.
+   */
   async updateAdminUser(
     userId: string,
     userData: Partial<
       Omit<DataAdminUsers, "_id" | "createdAt" | "updatedAt" | "__v">
-    >,
+    > &
+      Pick<AdminV2AdminUserUpdateRequest, "expectedRole" | "expectedScope">,
     token?: string,
   ): Promise<DataAdminUsers> {
     const headers: Record<string, string> = {};

@@ -863,13 +863,9 @@ describe("ExecutiveOverview", () => {
         .getAllByRole("cell")
         .slice(1)
         .map((cell) => cell.textContent),
-    ).toEqual([
-      "806,104.00 THB",
-      "Waiting on the server",
-      "32.5% of THB sales",
-      "30,580.00 THB",
-      "412",
-    ]);
+      // No Change cell: the server sends no brand change (#5807 review round
+      // 1, F1).
+    ).toEqual(["806,104.00 THB", "32.5% of THB sales", "30,580.00 THB", "412"]);
   });
 
   it("D22 with no sale: each currency keeps its line, and the card still says No sales", async () => {
@@ -943,20 +939,14 @@ describe("ExecutiveOverview", () => {
     expect(line).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("1A: a change or a trend line the server has nothing for yet is drawn greyed, Waiting on the server, never hidden", async () => {
+  it("1A: a change or a trend line the server has nothing for yet is not drawn at all (#5705, no placeholder noise)", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
-    const change = "Change · Waiting on the server";
-    const trend = "Trend line · Waiting on the server";
-    expect(cardText("Approved by partners")).toBe(
-      `Approved by partners62.4%${change}${trend}`,
-    );
-    expect(cardText("Members")).toBe(`Members18,240Up 1.7%${trend}`);
-    expect(cardText("Live brands")).toBe(
-      `Live brands204of 633Right now${change}${trend}`,
-    );
+    expect(cardText("Approved by partners")).toBe("Approved by partners62.4%");
+    expect(cardText("Members")).toBe("Members18,240Up 1.7%");
+    expect(cardText("Live brands")).toBe("Live brands204of 633Right now");
     expect(cardText("Withdrawal fees kept")).toBe(
-      `Withdrawal fees kept6,240.00THBAll time${change}${trend}`,
+      "Withdrawal fees kept6,240.00THBAll time",
     );
     for (const label of [
       "Approved by partners",
@@ -965,16 +955,11 @@ describe("ExecutiveOverview", () => {
       "Withdrawal fees kept",
     ]) {
       const card = cardFor(label);
-      // Greyed in the kit's faint ink, where the board draws the line: a
-      // flat placeholder hidden from screen readers, never a made-up line.
-      expect(within(card).getByText(trend)).toHaveClass("text-ggc-ink-faint");
-      expect(card.querySelector("polyline")).toBeNull();
-      const placeholder = card.querySelector("svg line")?.closest("svg");
-      expect(placeholder).toHaveAttribute("aria-hidden", "true");
+      expect(card.querySelector("polyline, svg line")).toBeNull();
+      expect(card.textContent).not.toContain("Waiting on the server");
     }
-    expect(
-      within(cardFor("Approved by partners")).getByText(change),
-    ).toHaveClass("text-ggc-ink-faint");
+    expect(screen.queryByText(/Trend line · Waiting/)).toBeNull();
+    expect(screen.queryByText(/Change · Waiting/)).toBeNull();
     // A card with its own series draws its line, and nothing waits on it.
     for (const label of [
       "Sales through GoGoCash",
@@ -983,12 +968,6 @@ describe("ExecutiveOverview", () => {
     ]) {
       expect(cardText(label)).not.toContain("Waiting on the server");
     }
-    // The placeholder is a dashed line in the line ink, never the accent of
-    // a real trend: a flat accent line would read as a real flat trend.
-    const placeholder = cardFor("Members").querySelector("svg line");
-    expect(placeholder).toHaveClass("stroke-ggc-line");
-    expect(placeholder).not.toHaveClass("stroke-ggc-accent");
-    expect(placeholder).toHaveAttribute("stroke-dasharray", "4 4");
     // The commission's parts come from the server on 30D: nothing waits.
     expect(cardText("Commission from partners")).not.toContain(
       "Waiting on the server",
@@ -1008,9 +987,8 @@ describe("ExecutiveOverview", () => {
     );
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
-    const trend = "Trend line · Waiting on the server";
     expect(cardText("Sales through GoGoCash")).toBe(
-      `Sales through GoGoCash5,000.00MYRUp 25.0%${trend}`,
+      "Sales through GoGoCash5,000.00MYRUp 25.0%",
     );
     expect(cardText("Commission from partners")).toContain(`250.00MYRUp 25.0%`);
     for (const label of [
@@ -1020,13 +998,14 @@ describe("ExecutiveOverview", () => {
       const money = cardFor(label);
       // Never the THB series' line of zeros drawn as if it were MYR's.
       expect(money.querySelector("polyline")).toBeNull();
-      expect(within(money).getByText(trend)).toHaveClass("text-ggc-ink-faint");
+      expect(money.querySelector("svg line")).toBeNull();
+      expect(money.textContent).not.toContain("Waiting on the server");
     }
     // Conversions count every currency: their line is drawn.
     expect(cardFor("Conversions").querySelector("polyline")).toBeTruthy();
   });
 
-  it("every card with a figure draws its trend line or the greyed placeholder, never nothing", async () => {
+  it("a card with no series to draw shows no trend line and no placeholder (#5705)", async () => {
     const answer = executiveAnswer();
     api.getDashboardInsights.mockImplementation(
       async (query: { range?: string }) =>
@@ -1055,8 +1034,8 @@ describe("ExecutiveOverview", () => {
       expect([
         label,
         node.querySelector("polyline, svg line") !== null,
-      ]).toEqual([label, true]);
-      expect(cardText(label)).toContain("Trend line · Waiting on the server");
+      ]).toEqual([label, false]);
+      expect(cardText(label)).not.toContain("Trend line");
     }
   });
 
@@ -1180,8 +1159,8 @@ describe("ExecutiveOverview", () => {
         "Trend line · Waiting on the server",
       );
     }
-    // A card with no series on the server still waits on it.
-    expect(cardText("Members")).toContain("Trend line · Waiting on the server");
+    // A card with no series on the server draws nothing about it.
+    expect(cardText("Members")).not.toContain("Trend line");
     expect(cardText("Members")).not.toContain(words);
   });
 
@@ -1232,18 +1211,17 @@ describe("ExecutiveOverview", () => {
     expect(bars.getAttribute("aria-label")).toContain("15/10 76,000");
     expect(within(chart).queryByText("76,000")).toBeNull();
     expect(within(chart).getByText("15/10")).toBeTruthy();
-    expect(cardText("Members")).toContain(
-      "18,240Right nowChange · Waiting on the server",
-    );
+    expect(cardText("Members")).toBe("Members18,240Right now");
     expect(cardText("Members")).not.toMatch(/Up|Down/);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
     );
     const [, csv] = api.downloadCsv.mock.calls[0] as [string, string];
-    expect(csv.split("\r\n")).toContain(
-      "Scorecard,Members,18240,,Right now; Change · Waiting on the server",
-    );
+    // The file says what the page says: no change the server cannot give
+    // (#5807 review round 1, L5).
+    expect(csv.split("\r\n")).toContain("Scorecard,Members,18240,,Right now");
+    expect(csv).not.toContain("Change · Waiting on the server");
   });
 
   it("reads again for a new set of countries", async () => {
@@ -1395,9 +1373,12 @@ describe("ExecutiveOverview", () => {
       csv.startsWith("\uFEFFSection,Item,Value,Unit,Change or note\r\n"),
     ).toBe(true);
     expect(csv.indexOf("\uFEFF", 1)).toBe(-1);
-    expect(csv).toContain(
-      "Scorecard,Approved by partners,62.4%,,Change · Waiting on the server",
+    // No "Change · Waiting on the server": the page draws no such line, so
+    // the file has none either (#5807 review round 1, L5).
+    expect(csv.split("\r\n")).toContain(
+      "Scorecard,Approved by partners,62.4%,,",
     );
+    expect(csv).not.toContain("Change · Waiting on the server");
     expect(csv).toContain("Scorecard,Sales through GoGoCash,1520.40,USD,");
     // The file holds the scorecard, By partner and Top brands, from the
     // page's own read.
@@ -1450,16 +1431,13 @@ describe("ExecutiveOverview", () => {
     ).toBeTruthy();
   });
 
-  it("on All the brand table's Change column says All time, as the cards do: there is no period before to wait on", async () => {
-    const changes = () => {
-      const brands = screen.getByRole("region", {
-        name: "Top brands by sales",
-      });
-      return within(brands)
-        .getAllByRole("row")
-        .slice(1)
-        .map((row) => within(row).getAllByRole("cell")[2]);
-    };
+  it("the brand table draws no Change column, on a window with one before it or on All: the server sends no brand change yet (#5807 review round 1, F1)", async () => {
+    const brandsRegion = () =>
+      screen.getByRole("region", { name: "Top brands by sales" });
+    const headers = () =>
+      within(brandsRegion())
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent);
     api.getDashboardInsights.mockImplementation(
       async (query: { range?: string }) => {
         if (isMonthsRead(query.range)) return monthsAnswer();
@@ -1470,22 +1448,21 @@ describe("ExecutiveOverview", () => {
     );
     renderPage();
     await screen.findByRole("region", { name: "Top brands by sales" });
-    // A window with one before it: the brand's change waits on the server,
-    // greyed.
-    expect(changes()).toHaveLength(5);
-    for (const cell of changes()) {
-      expect(cell.textContent).toBe("Waiting on the server");
-      expect(cell.firstElementChild).toHaveClass("text-ggc-ink-faint");
-    }
+    const columns = [
+      "Brand",
+      "Sales",
+      "Share of sales",
+      "Commission",
+      "Conversions",
+    ];
+    expect(within(brandsRegion()).getAllByRole("row")).toHaveLength(6);
+    expect(headers()).toEqual(columns);
+    expect(brandsRegion().textContent).not.toContain("Waiting on the server");
     fireEvent.click(screen.getByRole("radio", { name: "All" }));
     await screen.findByText(/^All time, to /);
-    expect(changes()).toHaveLength(5);
-    for (const cell of changes()) expect(cell.textContent).toBe("All time");
-    expect(
-      within(
-        screen.getByRole("region", { name: "Top brands by sales" }),
-      ).queryByText("Waiting on the server"),
-    ).toBeNull();
+    expect(headers()).toEqual(columns);
+    expect(brandsRegion().textContent).not.toContain("Waiting on the server");
+    expect(brandsRegion().textContent).not.toContain("All time");
   });
 
   it("the brand table's columns line up: no row sizes a column by its own content", async () => {
@@ -1500,17 +1477,14 @@ describe("ExecutiveOverview", () => {
     for (const track of tracks) expect(track).not.toMatch(/content/);
   });
 
-  it("the custom range waits for the period picker: greyed, it cannot be used, and says why in words on the page", async () => {
+  it("the custom range is not drawn until the period picker exists (#5705): no greyed button, no footnote", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
-    const custom = screen.getByRole("button", { name: "Custom range" });
-    expect(custom).toBeDisabled();
-    // A disabled button takes no focus and a title shows on no touch
-    // screen, so the reason is visible text the button points at.
-    const reason = "Custom range comes with the new period picker.";
-    expect(screen.getByText(reason).tagName).not.toBe("BUTTON");
-    expect(custom).toHaveAccessibleDescription(reason);
-    expect(custom).not.toHaveAttribute("title");
+    expect(screen.queryByRole("button", { name: "Custom range" })).toBeNull();
+    expect(screen.queryByText(/period picker/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Export numbers (CSV)" }),
+    ).toBeTruthy();
   });
 
   it("View all opens the conversion list only for an admin who may open it", async () => {
@@ -1710,7 +1684,7 @@ describe("ExecutiveOverview below 768px (#5707 S12)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("draws Top brands as one card per brand under the section's h2, change kept under More details", async () => {
+  it("draws Top brands as one card per brand under the section's h2, every column a fact and no More details (#5807 review round 1, F1)", async () => {
     stubViewportWidth(PHONE_WIDTH);
     renderPage();
     const region = await screen.findByRole("region", {
@@ -1726,12 +1700,15 @@ describe("ExecutiveOverview below 768px (#5707 S12)", () => {
     expect(shopee.fact("share").textContent).toMatch(/%/);
     expect(shopee.fact("commission").textContent).toMatch(/THB/);
     expect(shopee.fact("conversions").textContent).toMatch(/^\d/);
-    // Four facts at most: the change (not sent yet) waits under More details.
+    // The server sends no brand change, so there is no column to fold away:
+    // no More details control that would open a placeholder alone.
     expect(() => shopee.fact("change")).toThrow();
-    expect(shopee.card.textContent).toContain("Waiting on the server");
+    expect(shopee.card.textContent).not.toContain("Waiting on the server");
+    expect(shopee.card.textContent).not.toContain("More details");
+    expect(moreDetailsColumns(shopee.card)).toEqual([]);
   });
 
-  it("tells two offers with one shop name apart, and keeps only Change under More details (review round 1, L1 and L3)", async () => {
+  it("tells two offers with one shop name apart, with nothing under More details (review round 1, L1 and L3; #5807 review round 1, F1)", async () => {
     stubViewportWidth(PHONE_WIDTH);
     const base = executiveAnswer();
     const [shopee] = base.topOffers;
@@ -1757,9 +1734,9 @@ describe("ExecutiveOverview below 768px (#5707 S12)", () => {
       "Brand Shopee TH, involve offer 9",
     ]);
     // The Brand column holds only the name (and its logo), so the card leaves
-    // it off: More details holds the change alone.
+    // it off, and every other column is a fact: nothing is folded away.
     for (const card of cards) {
-      expect(moreDetailsColumns(card)).toEqual(["change"]);
+      expect(moreDetailsColumns(card)).toEqual([]);
     }
   });
 
@@ -1781,7 +1758,7 @@ describe("ExecutiveOverview: read only for every role", () => {
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
     for (const button of screen.getAllByRole("button")) {
       expect(button).toHaveAccessibleName(
-        /^(Export numbers \(CSV\)|Custom range|Sales through GoGoCash|Commission from partners|Conversions|New members)/,
+        /^(Export numbers \(CSV\)|Sales through GoGoCash|Commission from partners|Conversions|New members)/,
       );
     }
     for (const radio of screen.getAllByRole("radio")) {
@@ -1866,12 +1843,8 @@ describe("ExecutiveOverview: accessibility", () => {
       expect(overflowClasses(el), el.className).toEqual([]);
       if (el === scorecard) break;
     }
-    // Straight in the row with Custom range and Export, not in a box of
-    // its own.
+    // Straight in the row with Export, not in a box of its own.
     const controls = toggle.parentElement as HTMLElement;
-    expect(controls).toContainElement(
-      screen.getByRole("button", { name: "Custom range" }),
-    );
     expect(controls).toContainElement(
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
     );
@@ -1880,13 +1853,13 @@ describe("ExecutiveOverview: accessibility", () => {
   it("at 360px and 320px the toggle stays inside the column: the row of controls that holds it wraps, and may shrink below the toggle", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
-    // The row that holds the periods, Custom range and Export.
+    // The row that holds the periods and Export.
     const controls = screen.getByRole("radiogroup", { name: "Period" })
       .parentElement as HTMLElement;
     expect(controls).toContainElement(
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
     );
-    // The row wraps, so Custom range and Export go below the toggle when
+    // The row wraps, so Export goes below the toggle when
     // they do not fit beside it. Without flex-wrap, Export ran out of the
     // column at every width from 320 to 509px and the toggle squeezed to
     // four rows (measured in Chrome, #4274 cleanup review).

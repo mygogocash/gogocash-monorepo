@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { IconButton } from "./Button";
+import { escapeOwnedWithin } from "./ownsEscape";
 
 /** The widths the boards draw: 520 for a question or a short form, up to 760 for side-by-side content. */
 export type DialogWidth = 520 | 560 | 600 | 640 | 760;
@@ -30,9 +31,13 @@ export type DialogProps = {
    * the window's width, clear of the home bar, with a 44px close icon; from
    * 768px a full-height side sheet at the start edge. A press that starts and
    * ends on its scrim closes it, never while busy. Default "center", the
-   * centred dialog.
+   * centred dialog. "palette" is the frame's command palette (#5796): below
+   * 640px the whole window, clear of the notch and the home bar, with a 44px
+   * close icon; from 640px a centred box 12% down the window, at most 560px
+   * tall. Its body fills what the head leaves, so a list inside scrolls under
+   * a head that stays put. A press beside it closes it, as for a sheet.
    */
-  placement?: "center" | "sheet";
+  placement?: "center" | "sheet" | "palette";
   /** Draws a close icon in the head with this name and tooltip ("Close"). Leave it out when a footer button closes the dialog. */
   closeLabel?: string;
   /** An action is running: Escape and the close icon do nothing, and focus rests on the dialog. Tab keeps it there, even past a control the page leaves on (a copy button). */
@@ -87,7 +92,26 @@ const PLACEMENT = {
     // The body is the scroll box; the head and any footer stay put.
     body: "min-h-0 overflow-y-auto",
   },
+  palette: {
+    // Under the mock-mode banner's inset at every width (0 on a real API).
+    scrim:
+      "items-stretch justify-center pt-[var(--app-top-inset,0px)] sm:items-start sm:p-4 sm:pt-[calc(var(--app-top-inset,0px)+12dvh)]",
+    box: "h-full pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] sm:h-auto sm:max-h-[min(560px,76dvh)] sm:rounded-ggc-2xl sm:pt-0 sm:pb-0",
+    // The body takes what the head leaves; the list inside is the scroll box.
+    body: "min-h-0 flex-1",
+  },
 } as const;
+
+/** A press on the scrim puts these away, as a menu is put away. */
+const CLOSES_ON_SCRIM: ReadonlySet<NonNullable<DialogProps["placement"]>> =
+  new Set(["sheet", "palette"]);
+
+/** The close icon's touch target per placement: 44px where a finger presses it. */
+const CLOSE_TARGET: Record<NonNullable<DialogProps["placement"]>, string> = {
+  center: "",
+  sheet: "min-h-11 min-w-11",
+  palette: "max-sm:min-h-11 max-sm:min-w-11",
+};
 
 /**
  * What can take focus inside the dialog, before the ones Tab skips are
@@ -358,7 +382,9 @@ function OpenDialog({
 
     // Capture phase: this runs before the page's own handlers, such as a side
     // panel's Escape behind the dialog, and the prevented default keeps them
-    // shut.
+    // shut. An open part inside the dialog that closes on Escape (marked with
+    // `data-owns-escape`, `ownsEscape.ts`) takes that Escape; the next one is
+    // the dialog's.
     function onKeyDown(event: KeyboardEvent) {
       if (!dialog || !isTop(dialog)) return;
       if (event.key === "Tab") {
@@ -373,6 +399,7 @@ function OpenDialog({
         return;
       }
       if (event.key !== "Escape") return;
+      if (escapeOwnedWithin(event.target, dialog)) return;
       event.preventDefault();
       if (!latest.current.busy) latest.current.onClose();
     }
@@ -435,12 +462,13 @@ function OpenDialog({
       onMouseUp={(event) => {
         if (event.target !== event.currentTarget) pressOnScrim.current = false;
       }}
-      // A sheet is a menu, so a press beside it puts it away (#5707).
+      // A sheet (#5707) and the palette (#5796) are menus, so a press beside
+      // them puts them away.
       onClick={(event) => {
         const onScrim =
           pressOnScrim.current && event.target === event.currentTarget;
         pressOnScrim.current = false;
-        if (placement === "sheet" && onScrim && !latest.current.busy) {
+        if (CLOSES_ON_SCRIM.has(placement) && onScrim && !latest.current.busy) {
           latest.current.onClose();
         }
       }}
@@ -483,9 +511,7 @@ function OpenDialog({
               size={36}
               disabled={busy}
               onClick={onClose}
-              className={
-                placement === "sheet" ? "min-h-11 min-w-11" : undefined
-              }
+              className={CLOSE_TARGET[placement] || undefined}
             />
           ) : null}
         </div>
