@@ -14,6 +14,7 @@ import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   AdminMoneyOperationsService,
   MONEY_OPERATIONS_HQ_ONLY,
+  partnerRereadLockKey,
 } from './admin-money-operations.service';
 
 /**
@@ -270,6 +271,7 @@ function build(
   const syncOptimise = jest.spyOn(jobService, 'syncOptimiseConversions');
   const syncAccesstrade = jest.spyOn(jobService, 'syncAccesstradeConversions');
   const reconcile = jest.spyOn(jobService, 'reconcileInvolveHistoricalCohorts');
+  const previewMonth = jest.spyOn(jobService, 'previewInvolveCohortReRead');
   let activityWrites = 0;
   const adminActivity = {
     append: jest.fn(async (_entry: Record<string, unknown>) => {
@@ -335,6 +337,7 @@ function build(
     syncOptimise,
     syncAccesstrade,
     reconcile,
+    previewMonth,
     adminActivity,
     conversionModel,
   };
@@ -568,7 +571,7 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
     expect(ctx.operations.docs).toEqual([
       expect.objectContaining({
         operation: 'involve.reread_ids',
-        lock_key: 'involve-ids:670041412,671101377',
+        lock_key: 'reread:involve:ids:670041412,671101377',
         status: 'completed',
         reason: REASON,
       }),
@@ -1137,7 +1140,7 @@ describe('AdminMoneyOperationsService: Refresh these conversion IDs (#5211)', ()
     const run = await stoppedBatch(shared, ids, idempotencyKey);
     expect(run).toMatchObject({
       status: 'running',
-      lock_key: 'involve-ids:670041412,671101377',
+      lock_key: 'reread:involve:ids:670041412,671101377',
       progress: [row('671101377', 'changed', null, 'approved')],
     });
     run.started_at = new Date(Date.now() - 31 * 60 * 1000);
@@ -1915,7 +1918,7 @@ describe('AdminMoneyOperationsService: partner refresh logs before it works and 
     shared.operations.docs.push({
       idempotency_key: idempotencyKey,
       operation: 'partner.refresh',
-      lock_key: 'partner-refresh:involve:670041412,671101377',
+      lock_key: 'reread:involve:ids:670041412,671101377',
       status: 'running',
       actor_id: ADMIN.id,
       started_at: new Date(Date.now() - 91 * 60 * 1000),
@@ -1951,5 +1954,240 @@ describe('AdminMoneyOperationsService: partner refresh logs before it works and 
     expect(shared.operations.docs[0]).toMatchObject({ status: 'running' });
     expect(ctx.getConversionAll).not.toHaveBeenCalled();
     expect(ctx.adminActivity.append).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #5862 R-L4: the month Apply, the IDs box and partner refresh re-read the
+ * same partner targets, so they share one "one run per target" lock: one key
+ * per partner and month, and one per sorted, de-duplicated ID set. A run
+ * holds that lock for its own stale time, whichever route asks to take it
+ * over.
+ */
+describe('one lock per partner re-read target, whichever route asks (#5862 R-L4)', () => {
+  type PartnerBody = {
+    partner: 'involve' | 'optimise' | 'accesstrade';
+    cohort?: string;
+    conversion_ids?: string[];
+  };
+  const IDS = ['670041412', '671101377'];
+  const INVOLVE = { '670041412': 'approved', '671101377': 'approved' };
+
+  beforeEach(() => {
+    process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED = '1';
+  });
+
+  async function partnerApply(
+    ctx: Ctx,
+    body: PartnerBody,
+    options: { idempotencyKey?: string } = {},
+  ) {
+    const { preview_token } = await ctx.service.previewPartnerRefresh(
+      body,
+      ADMIN,
+      HQ_ACCESS,
+    );
+    return ctx.service.applyPartnerRefresh(
+      {
+        ...body,
+        reason: REASON,
+        confirm: true,
+        preview_token,
+        idempotency_key: options.idempotencyKey ?? key(),
+      },
+      ADMIN,
+      HQ_ACCESS,
+    );
+  }
+
+  async function monthApply(ctx: Ctx, cohort: string) {
+    const { preview_token } = await ctx.service.previewInvolveRefresh(
+      { cohort },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    return ctx.service.applyInvolveRefresh(
+      {
+        cohort,
+        reason: REASON,
+        confirm: true,
+        preview_token,
+        idempotency_key: key(),
+      },
+      ADMIN,
+      HQ_ACCESS,
+    );
+  }
+
+  /** Waits until a run is `running` in the shared world, and returns it. */
+  async function inFlight(shared: World): Promise<Record<string, unknown>> {
+    const running = () =>
+      shared.operations.docs.find((doc) => doc.status === 'running');
+    for (let i = 0; i < 400; i += 1) {
+      const run = running();
+      if (run && ((run.progress as unknown[] | undefined)?.length ?? 1) > 0) {
+        return run;
+      }
+      await tick();
+    }
+    throw new Error('no run in flight');
+  }
+
+  /**
+   * The month's preview reads no partner row; its re-read never comes back,
+   * like a server that stopped.
+   */
+  function hangMonth(ctx: Ctx) {
+    ctx.reconcile.mockImplementation(() => new Promise(() => {}));
+  }
+  function quietMonth(ctx: Ctx) {
+    ctx.previewMonth.mockResolvedValue({
+      rows: [],
+      cohortInLookback: true,
+      pagesRead: 1,
+      truncated: null,
+    } as never);
+  }
+
+  it('partnerRereadLockKey > one key per partner and month, and one per sorted, de-duplicated ID set', () => {
+    expect(partnerRereadLockKey('involve', { cohort: '2026-08' })).toBe(
+      'reread:involve:month:2026-08',
+    );
+    expect(
+      partnerRereadLockKey('involve', {
+        conversion_ids: ['671101377', '670041412', '671101377'],
+      }),
+    ).toBe('reread:involve:ids:670041412,671101377');
+    expect(partnerRereadLockKey('optimise', { cohort: '2026-08' })).not.toBe(
+      partnerRereadLockKey('involve', { cohort: '2026-08' }),
+    );
+    expect(
+      partnerRereadLockKey('involve', { conversion_ids: ['670041412'] }),
+    ).not.toBe(
+      partnerRereadLockKey('involve', {
+        conversion_ids: ['670041412', '671101377'],
+      }),
+    );
+  });
+
+  it('given a partner refresh ID batch in flight > then the IDs box for the same IDs, typed in another order, is refused and reads nothing', async () => {
+    const shared = world();
+    const first = build({ world: shared, involve: INVOLVE, hanging: [IDS[1]] });
+    void partnerApply(first, { partner: 'involve', conversion_ids: IDS });
+    const run = await inFlight(shared);
+    expect(run).toMatchObject({
+      operation: 'partner.refresh',
+      lock_key: 'reread:involve:ids:670041412,671101377',
+    });
+
+    const second = build({ world: shared, involve: INVOLVE });
+    const refused = await refusalOf(apply(second, [IDS[1], IDS[0]]));
+
+    expect((refused as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_IN_PROGRESS',
+    });
+    expect(second.getConversionAll).not.toHaveBeenCalled();
+  });
+
+  it('given the IDs box in flight > then a partner refresh of the same IDs, one typed twice, is refused and reads nothing', async () => {
+    const shared = world();
+    const first = build({ world: shared, involve: INVOLVE, hanging: [IDS[1]] });
+    void apply(first, IDS);
+    const run = await inFlight(shared);
+    expect(run).toMatchObject({
+      operation: 'involve.reread_ids',
+      lock_key: 'reread:involve:ids:670041412,671101377',
+    });
+
+    const second = build({ world: shared, involve: INVOLVE });
+    const refused = await refusalOf(
+      partnerApply(second, {
+        partner: 'involve',
+        conversion_ids: [IDS[1], IDS[0], IDS[1]],
+      }),
+    );
+
+    expect((refused as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_IN_PROGRESS',
+    });
+    expect(second.getConversionAll).not.toHaveBeenCalled();
+  });
+
+  it('given a month Apply in flight > then a partner refresh of the same Involve month is refused and re-reads nothing', async () => {
+    const shared = world();
+    const first = build({ world: shared });
+    quietMonth(first);
+    hangMonth(first);
+    void monthApply(first, '2026-08');
+    const run = await inFlight(shared);
+    expect(run).toMatchObject({
+      operation: 'involve.refresh',
+      lock_key: 'reread:involve:month:2026-08',
+    });
+
+    const second = build({ world: shared });
+    quietMonth(second);
+    const refused = await refusalOf(
+      partnerApply(second, { partner: 'involve', cohort: '2026-08' }),
+    );
+
+    expect((refused as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_IN_PROGRESS',
+    });
+    expect(second.reconcile).not.toHaveBeenCalled();
+  });
+
+  it('given a partner refresh of an Involve month in flight > then the month Apply for that month is refused and re-reads nothing', async () => {
+    const shared = world();
+    const first = build({ world: shared });
+    quietMonth(first);
+    hangMonth(first);
+    void partnerApply(first, { partner: 'involve', cohort: '2026-08' });
+    await inFlight(shared);
+
+    const second = build({ world: shared });
+    quietMonth(second);
+    const refused = await refusalOf(monthApply(second, '2026-08'));
+
+    expect((refused as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_IN_PROGRESS',
+    });
+    expect(second.reconcile).not.toHaveBeenCalled();
+  });
+
+  it('given a partner refresh ID batch in flight > then the IDs box cannot take its lock over until the batch is past its own 90 minutes', async () => {
+    const shared = world();
+    const first = build({ world: shared, involve: INVOLVE, hanging: [IDS[1]] });
+    void partnerApply(first, { partner: 'involve', conversion_ids: IDS });
+    const run = await inFlight(shared);
+    const second = build({ world: shared, involve: INVOLVE });
+
+    // Past the IDs box's own 30 minutes, inside the batch's 90.
+    run.started_at = new Date(Date.now() - 31 * 60 * 1000);
+    const refused = await refusalOf(apply(second, IDS));
+    expect((refused as ConflictException).getResponse()).toMatchObject({
+      code: 'OPERATION_IN_PROGRESS',
+    });
+    expect(run).toMatchObject({ status: 'running' });
+    expect(second.getConversionAll).not.toHaveBeenCalled();
+
+    // Past the batch's 90 minutes, the IDs box ends it and runs.
+    run.started_at = new Date(Date.now() - 91 * 60 * 1000);
+    await expect(apply(second, IDS)).resolves.toMatchObject({
+      operation_status: 'completed',
+    });
+    expect(run).toMatchObject({ status: 'abandoned', error: 'lock expired' });
+  });
+
+  it('different targets still run side by side: another ID set, another month, another partner', async () => {
+    const shared = world();
+    const first = build({ world: shared, involve: INVOLVE, hanging: [IDS[1]] });
+    void partnerApply(first, { partner: 'involve', conversion_ids: IDS });
+    await inFlight(shared);
+
+    const second = build({ world: shared, involve: INVOLVE });
+    await expect(apply(second, [IDS[0]])).resolves.toMatchObject({
+      operation_status: 'completed',
+    });
   });
 });

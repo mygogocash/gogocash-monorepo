@@ -1,0 +1,5 @@
+# A root `ErrorBoundary` export catches every crash on every platform: export it on web only and report in it
+
+- Lesson: An `ErrorBoundary` exported from `apps/app/app/_layout.tsx` makes expo-router wrap the whole app in its `Try` on web, iOS and Android, and `Try` reports nothing. For a web-only boundary, export `Platform.OS === "web" ? Boundary : undefined` (expo-router adds a `Try` only for a truthy export), call `captureHandledException` in the boundary for every error it keeps, and render a translated fallback that reads no provider (it sits above `AppProviders`), never expo-router's default screen.
+- Why: Before #5673 the app had no boundary, so a web render crash reached Sentry through `window.reportError` and a native one was a fatal crash. An unreported root boundary turned both into caught errors that never reached Sentry or crash-free rates, and showed members expo-router's English screen with the raw `error.message`, on phones from the next OTA too.
+- Source: #5752 (card #5673, review round 1 HIGH-1)

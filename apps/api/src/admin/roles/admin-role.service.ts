@@ -6,8 +6,8 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import type { ClientSession, Connection, Model } from 'mongoose';
 import {
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
   ADMIN_V2_RESERVED_ROLE_IDS,
@@ -55,6 +55,19 @@ function uniquePermissions(permissions: readonly string[]): string[] {
   return [...new Set(permissions)];
 }
 
+/** The custom role a catalog change wrote, as its activity row names it. */
+export type AdminRoleChange = Pick<AdminV2Role, 'id' | 'label' | 'permissions'>;
+
+/**
+ * #5862 R-M2: writes the change's Platform activity row through `session`,
+ * the transaction the change itself is written in, so a lost row aborts the
+ * change (`AdminActivityService.appendRequired`).
+ */
+export type AdminRoleChangeRecorder = (
+  role: AdminRoleChange,
+  session: ClientSession,
+) => Promise<void>;
+
 @Injectable()
 export class AdminRoleService implements OnModuleInit {
   constructor(
@@ -63,7 +76,33 @@ export class AdminRoleService implements OnModuleInit {
     @Optional()
     @InjectModel(UserAdmin.name)
     private readonly userAdminModel?: Model<UserAdmin>,
+    @Optional() @InjectConnection() private readonly connection?: Connection,
   ) {}
+
+  /**
+   * #5862 R-M2: one catalog change and its activity row, committed together
+   * or not at all. Refuses without a Mongo connection rather than write a
+   * change whose record could be lost.
+   */
+  private async inTransaction<T>(
+    work: (session: ClientSession) => Promise<T>,
+  ): Promise<T> {
+    if (!this.connection) {
+      throw new Error(
+        'Mongo connection is required to change the admin role catalog',
+      );
+    }
+    const session = await this.connection.startSession();
+    try {
+      let result: T | undefined;
+      await session.withTransaction(async () => {
+        result = await work(session);
+      });
+      return result as T;
+    } finally {
+      await session.endSession();
+    }
+  }
 
   async onModuleInit(): Promise<void> {
     for (const role of BUILT_IN_ADMIN_ROLES) {
@@ -135,7 +174,10 @@ export class AdminRoleService implements OnModuleInit {
     return Boolean(row);
   }
 
-  async create(body: AdminV2RoleCreateRequest): Promise<AdminV2Role> {
+  async create(
+    body: AdminV2RoleCreateRequest,
+    record: AdminRoleChangeRecorder,
+  ): Promise<AdminV2Role> {
     const label = this.requireLabel(body.label, false);
     const description = this.requireDescription(body.description, false);
     const permissions = this.requirePermissions(body.permissions, false);
@@ -144,12 +186,12 @@ export class AdminRoleService implements OnModuleInit {
       throw new ConflictException(ADMIN_V2_ROLE_NAME_TAKEN_MESSAGE);
     }
     const roleId = await this.allocateRoleId(baseId);
-    await this.roleModel.create({
-      roleId,
-      label,
-      description,
-      system: false,
-      permissions,
+    await this.inTransaction(async (session) => {
+      await this.roleModel.create(
+        [{ roleId, label, description, system: false, permissions }],
+        { session },
+      );
+      await record({ id: roleId, label, permissions }, session);
     });
     return {
       id: roleId,
@@ -164,6 +206,7 @@ export class AdminRoleService implements OnModuleInit {
   async update(
     id: string,
     body: AdminV2RoleUpdateRequest,
+    record: AdminRoleChangeRecorder,
   ): Promise<AdminV2Role> {
     const roleId = id.trim();
     const existing = await this.roleModel.findOne({ roleId }).lean().exec();
@@ -192,31 +235,36 @@ export class AdminRoleService implements OnModuleInit {
       patch.permissions = this.requirePermissions(body.permissions, true);
     }
 
-    const updated = await this.roleModel
-      .findOneAndUpdate(
-        { roleId, system: false },
-        { $set: patch },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
-    if (!updated) {
-      throw new NotFoundException(ADMIN_V2_ROLE_NOT_FOUND_MESSAGE);
-    }
-    const counts = await this.holderCountsByUiRole();
-    return this.withCount(
-      {
+    const role = await this.inTransaction(async (session) => {
+      const updated = await this.roleModel
+        .findOneAndUpdate(
+          { roleId, system: false },
+          { $set: patch },
+          { returnDocument: 'after', session },
+        )
+        .lean()
+        .exec();
+      if (!updated) {
+        throw new NotFoundException(ADMIN_V2_ROLE_NOT_FOUND_MESSAGE);
+      }
+      const changed: AdminRoleDef = {
         id: updated.roleId,
         label: updated.label,
         description: updated.description ?? '',
         system: false,
         permissions: [...(updated.permissions ?? [])],
-      },
-      counts,
-    );
+      };
+      await record(changed, session);
+      return changed;
+    });
+    const counts = await this.holderCountsByUiRole();
+    return this.withCount(role, counts);
   }
 
-  async remove(id: string): Promise<AdminV2RoleDeleteResponse> {
+  async remove(
+    id: string,
+    record: AdminRoleChangeRecorder,
+  ): Promise<AdminV2RoleDeleteResponse> {
     const roleId = id.trim();
     const existing = await this.roleModel.findOne({ roleId }).lean().exec();
     if (!existing) {
@@ -229,12 +277,22 @@ export class AdminRoleService implements OnModuleInit {
     if (holders > 0) {
       throw new ConflictException(ADMIN_V2_ROLE_IN_USE_MESSAGE);
     }
-    const deleted = await this.roleModel
-      .deleteOne({ roleId, system: false })
-      .exec();
-    if (deleted.deletedCount !== 1) {
-      throw new NotFoundException(ADMIN_V2_ROLE_NOT_FOUND_MESSAGE);
-    }
+    await this.inTransaction(async (session) => {
+      const deleted = await this.roleModel
+        .deleteOne({ roleId, system: false }, { session })
+        .exec();
+      if (deleted.deletedCount !== 1) {
+        throw new NotFoundException(ADMIN_V2_ROLE_NOT_FOUND_MESSAGE);
+      }
+      await record(
+        {
+          id: roleId,
+          label: existing.label,
+          permissions: [...(existing.permissions ?? [])],
+        },
+        session,
+      );
+    });
     return { ok: true, id: roleId };
   }
 

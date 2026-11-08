@@ -21,8 +21,25 @@ import { AdminMoneyOperationsService } from './admin-money-operations.service';
  * audit with actor, before, after and reason.
  */
 
-const ADMIN = { id: 'admin-1', label: 'ops@gogocash.co' };
-const OTHER_ADMIN = { id: 'admin-2', label: 'other@gogocash.co' };
+// #5862 R-L2: an order nobody claimed is attached by a Super Admin only, so
+// the admins of the cases below are Super Admins; the Admin rank (approver,
+// the route's floor) is pinned on its own at the end.
+const ADMIN = { id: 'admin-1', label: 'ops@gogocash.co', role: 'superadmin' };
+const OTHER_ADMIN = {
+  id: 'admin-2',
+  label: 'other@gogocash.co',
+  role: 'superadmin',
+};
+const APPROVER = {
+  id: 'admin-3',
+  label: 'approver@gogocash.co',
+  role: 'approver',
+};
+const NO_CLAIM_REFUSAL = {
+  code: 'CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN',
+  message:
+    'No missing-order claim names this order, so only a Super Admin can attach a member to it. Nothing was attached.',
+};
 const COUNTRY_ACCESS = {
   ...HQ_ACCESS,
   countrySet: ['TH'],
@@ -957,5 +974,99 @@ describe('claim-attach claim fence (#3108 slice 3)', () => {
       summary: { ...PARAMS, attachable: false, refusal: 'order_compensated' },
     });
     expect(ctx.claimModel.find).not.toHaveBeenCalled();
+  });
+});
+
+describe('claim-attach with no claim needs a Super Admin (#5862 R-L2)', () => {
+  it.each([
+    ['an Admin (approver)', APPROVER],
+    [
+      'a custom role holding conversion:manage',
+      { id: 'admin-4', label: 'lead@gogocash.co', role: 'ops_lead' },
+    ],
+    [
+      'the Accountant',
+      { id: 'admin-5', label: 'acc@gogocash.co', role: 'accountant' },
+    ],
+    ['an admin whose token names no role', { id: 'admin-6', label: 'x' }],
+  ])(
+    'given %s and an order nobody claimed > then the preview is refused with 403 CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN, and no preview is saved',
+    async (_who, actor) => {
+      const ctx = build();
+
+      const refusal = await ctx.service
+        .previewClaimAttach(PARAMS, actor, HQ_ACCESS)
+        .catch((error: unknown) => error);
+
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as ForbiddenException).getStatus()).toBe(403);
+      expect((refusal as ForbiddenException).getResponse()).toEqual(
+        NO_CLAIM_REFUSAL,
+      );
+      expect(ctx.previews.docs).toHaveLength(0);
+    },
+  );
+
+  it("given an Admin whose preview had the member's own claim, and the claim gone at apply > then the apply is refused with 403 before anything is attached", async () => {
+    const ctx = build({ claims: [claimDoc(CLAIM_1, USER_ID)] });
+    const token = await previewToken(ctx, APPROVER);
+    ctx.claimModel.setClaims([]);
+
+    const refusal = await ctx.service
+      .claimAttach(confirm(token), APPROVER, HQ_ACCESS)
+      .catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(ForbiddenException);
+    expect((refusal as ForbiddenException).getResponse()).toEqual(
+      NO_CLAIM_REFUSAL,
+    );
+    expect(
+      ctx.conversionIngest.attachClaimMemberToUnattributedConversion,
+    ).not.toHaveBeenCalled();
+    expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it("given an Admin and the member's own claim > then the preview and the attach go through as before", async () => {
+    const ctx = build({ claims: [claimDoc(CLAIM_1, USER_ID)] });
+    const token = await previewToken(ctx, APPROVER);
+
+    await expect(
+      ctx.service.claimAttach(confirm(token), APPROVER, HQ_ACCESS),
+    ).resolves.toMatchObject({ attached: true, operation_status: 'completed' });
+    expect(ctx.adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_id: APPROVER.id,
+        metadata: expect.objectContaining({
+          evidence_kind: 'member_claim',
+          claim_ids: [CLAIM_1],
+        }),
+      }),
+      undefined,
+    );
+  });
+
+  it("given an Admin and an order another member claimed > then the fence's own refusal answers, as before", async () => {
+    const ctx = build({ claims: [claimDoc(CLAIM_2, OTHER_USER_ID)] });
+
+    await expect(
+      ctx.service.previewClaimAttach(PARAMS, APPROVER, HQ_ACCESS),
+    ).resolves.toMatchObject({
+      summary: { attachable: false, refusal: 'claimed_by_other_member' },
+    });
+  });
+
+  it('given a Super Admin and an order nobody claimed > then it previews and attaches, recorded as no_claim', async () => {
+    const ctx = build();
+    const token = await previewToken(ctx, ADMIN);
+
+    await expect(
+      ctx.service.claimAttach(confirm(token), ADMIN, HQ_ACCESS),
+    ).resolves.toMatchObject({ attached: true, operation_status: 'completed' });
+    expect(ctx.adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ evidence_kind: 'no_claim' }),
+      }),
+      undefined,
+    );
   });
 });

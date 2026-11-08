@@ -4829,7 +4829,7 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     ctx.operations.docs.push({
       idempotency_key: 'running-run-key-0001',
       operation: 'involve.refresh',
-      lock_key: 'involve:2026-08',
+      lock_key: 'reread:involve:month:2026-08',
       status: 'running',
       actor_id: ADMIN.id,
       started_at: new Date(Date.now() - 31 * 60 * 1000),
@@ -5152,7 +5152,7 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     ctx.operations.docs.push({
       idempotency_key: 'cut-month-run-key-0001',
       operation: 'involve.refresh',
-      lock_key: 'involve:2026-08',
+      lock_key: 'reread:involve:month:2026-08',
       status: 'running',
       actor_id: ADMIN.id,
       started_at: new Date(Date.now() - 91 * 60 * 1000),

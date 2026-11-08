@@ -167,6 +167,11 @@ async function readCreditScores({
   const service = { findAll: replyWith(page, fail) };
   const controller = await controllerWith(CreditScoresController, [
     { provide: CreditScoresService, useValue: service },
+    // #5862 L-a: without the scope service the list is refused; this admin is head office.
+    {
+      provide: AdminScopeService,
+      useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+    },
   ]);
   const result = await controller.findAll(
     { search: 'ann@example.com', page: '2' } as never,
