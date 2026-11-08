@@ -20,7 +20,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
+import { cardParts, stackedCard } from "@/redesign/testing/stackedCards";
 import type {
   AppChromeView,
   ProductAccessGrantRow,
@@ -204,10 +204,14 @@ function held<T>() {
   return { promise, settle };
 }
 
+// Inside a <main>, as the frame draws every page (AdminFrame.tsx): a focus
+// move to the main panel then shows here as it does live (#5710 r1 M1).
 function renderPage(client = makeTestQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
-      <ProductAccessPage />
+      <main>
+        <ProductAccessPage />
+      </main>
     </QueryClientProvider>,
   );
 }

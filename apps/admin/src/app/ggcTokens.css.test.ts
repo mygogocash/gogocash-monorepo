@@ -305,7 +305,7 @@ describe("the ggc dark values, as compiled CSS", () => {
 
   beforeAll(async () => {
     const probes =
-      "bg-ggc-surface text-ggc-ink outline-ggc-focus shadow-ggc-panel shadow-ggc-dialog shadow-ggc-selected bg-ggc-scrim/55 bg-ggc-scrim/40 bg-ggc-ink/55 bg-ggc-ink/40";
+      "bg-ggc-surface text-ggc-ink outline-ggc-focus shadow-ggc-panel shadow-ggc-dialog shadow-ggc-selected shadow-ggc-pin-start shadow-ggc-pin-end bg-ggc-scrim/55 bg-ggc-scrim/40 bg-ggc-ink/55 bg-ggc-ink/40";
     const source = `${readFileSync(globalsPath, "utf8")}\n@source inline("${probes}");\n`;
     // The plugin ships a looser type than postcss's own `AcceptedPlugin`;
     // this is the same object Next feeds postcss at build time.
@@ -373,7 +373,7 @@ describe("the ggc dark values, as compiled CSS", () => {
     },
   );
 
-  it.each(["panel", "dialog", "selected"])(
+  it.each(["panel", "dialog", "selected", "pin-start", "pin-end"])(
     "given .shadow-ggc-%s > then it reads its --ggc-shadow variable first, so the dark value arrives",
     (key) => {
       const rules = rulesDeclaring(`.shadow-ggc-${key}`, "--tw-shadow");

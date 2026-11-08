@@ -52,6 +52,7 @@ const BILLING_COLUMNS: readonly DataTableColumn<BillingLine>[] = [
     key: "amount",
     header: "Amount",
     width: "110px",
+    type: "money",
     cell: (row) => <TextCell>{row.amount}</TextCell>,
   },
   {

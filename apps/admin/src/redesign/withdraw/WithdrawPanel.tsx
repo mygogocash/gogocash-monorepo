@@ -7,6 +7,7 @@ import { buildWithdrawRowActions } from "@/components/withdraw/withdrawRowAction
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { isValidTxHash } from "@/lib/formValidation";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { marketCellLabel } from "@/lib/marketFilter";
 import type { DataWithdrawsList } from "@/types/api";
 import { pathImage } from "@/utils/helper";
 
@@ -408,6 +409,10 @@ export default function WithdrawPanel({
         <>
           <span className="text-ggc-body text-ggc-ink-muted [overflow-wrap:anywhere]">
             {[name, row.user_id?.email?.trim()].filter(Boolean).join(" · ")}
+          </span>
+          {/* The list hides Market below 1440px (#5707 review round 1, L4). */}
+          <span className="text-ggc-caption text-ggc-ink-faint">
+            {`Market: ${marketCellLabel(row.market)}`}
           </span>
           {links.length ? (
             <span className="flex flex-wrap gap-3">

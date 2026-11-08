@@ -9,6 +9,7 @@ import {
   OpsAlertDelivery,
   OpsAlertDeliverySchema,
 } from '../../ops-alert/schemas/ops-alert-delivery.schema';
+import { User, UserSchema } from '../../user/schemas/user.schema';
 import { EmailModule } from '../email.module';
 import { ResendWebhookController } from './resend-webhook.controller';
 import { ResendWebhookService } from './resend-webhook.service';
@@ -29,6 +30,8 @@ import {
       { name: NotificationDelivery.name, schema: NotificationDeliverySchema },
       { name: OpsAlertDelivery.name, schema: OpsAlertDeliverySchema },
       { name: ResendWebhookEvent.name, schema: ResendWebhookEventSchema },
+      // #5724 slice 3.2: a hard bounce or complaint marks the member's address.
+      { name: User.name, schema: UserSchema },
     ]),
   ],
   controllers: [ResendWebhookController],

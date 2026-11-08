@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { canFetchForCountrySet } from "@/lib/rbac";
 import {
   parseWithdrawStatusFilter,
@@ -17,6 +16,7 @@ import type { DataWithdrawsList, WithdrawSummary } from "@/types/api";
 import { formatDateTimeLine, formatMoney } from "../format";
 import { frameLabel } from "../frame/frameNav";
 import Button from "../ui/Button";
+import CountBadge, { COUNT_BADGE_CLASS } from "../ui/CountBadge";
 import DataTable, {
   TextCell,
   type DataTableColumn,
@@ -24,12 +24,14 @@ import DataTable, {
 } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import FilterBar, {
   type FilterBarSelect,
   type FilterBarSelects,
 } from "../ui/FilterBar";
 import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import { useAddressView } from "../ui/useAddressView";
 import { WithdrawLeadHeader, WithdrawSubHeader } from "./WithdrawHeader";
@@ -68,13 +70,6 @@ const SEARCH_DEBOUNCE_MS = 300;
 const PAGE_SIZE = 10;
 
 /**
- * The table's least width: its 16px sides, six 12px gaps and every column at
- * its least size (192 + 140 + 160 + 64 + 100 + 140 + 108). Below it the table
- * scrolls whole, its edges and the Action column intact.
- */
-const TABLE_MIN_WIDTH = 32 + 6 * 12 + 904;
-
-/**
  * Below 768px a request is a card (#5707 S12): who asked, what is sent, where
  * it goes and when, with the status beside the heading and Review or View as
  * its action. Market sits under More details.
@@ -108,30 +103,6 @@ function requestsUnit(count: number) {
 /** One THB line: converted crypto legs make it "≈" (#3509). */
 function thbLine(amount: number, approx: boolean) {
   return `${approx ? "≈ " : ""}${formatMoney(amount)}`;
-}
-
-function ErrorLine({
-  error,
-  fallback,
-  onRetry,
-}: {
-  error: unknown;
-  fallback: string;
-  onRetry: () => void;
-}) {
-  return (
-    <div
-      role="alert"
-      className="rounded-ggc-xl border-ggc-line text-ggc-body flex flex-wrap items-center gap-3 border px-4 py-3"
-    >
-      <span className="text-ggc-danger flex-auto">
-        {getApiErrorMessage(error, fallback)}
-      </span>
-      <Button variant="secondary" size="sm" onClick={onRetry}>
-        Try again
-      </Button>
-    </div>
-  );
 }
 
 function methodBucket(summary: WithdrawSummary | undefined, key: PayoutKind) {
@@ -302,14 +273,17 @@ export default function WithdrawPage() {
 
   // The Withdraw board's columns, in its order. Member, Transfer and Pay to
   // share the room 210:160:180, which at the board's 1440 is exactly its
-  // 210, 160 and 180px; on a narrower screen they shrink to their widest line
-  // (a full member ID and its copy button is 192px), so Action is never cut
-  // off (owner, 25 Oct 2026).
+  // 210, 160 and 180px; on a narrower screen they shrink to their least size
+  // (a full member ID and its copy button is 192px). The table's least width
+  // is the columns' own, so at 1280 the board fits its frame with Market
+  // hidden, and narrower it scrolls with Member and Action pinned (owner,
+  // 25 Oct 2026; UX review, 7 Nov 2026).
   const columns: DataTableColumn<DataWithdrawsList>[] = [
     {
       key: "member",
       header: "Member",
       width: "minmax(192px, 210fr)",
+      pin: "start",
       cell: (row) =>
         row.user_id?._id ? (
           <MemberCell name={memberName(row)} id={row.user_id._id} />
@@ -320,7 +294,8 @@ export default function WithdrawPage() {
     {
       key: "transfer",
       header: "Transfer",
-      width: "minmax(140px, 160fr)",
+      width: "minmax(128px, 160fr)",
+      type: "money",
       cell: (row) => {
         const amounts = amountLines(row);
         return (
@@ -333,12 +308,13 @@ export default function WithdrawPage() {
     {
       key: "payTo",
       header: "Pay to",
-      width: "minmax(160px, 180fr)",
+      width: "minmax(140px, 180fr)",
       cell: (row) => {
         const payTo = payToSummary(row);
         return (
           <span className="flex min-w-0 flex-col items-start gap-0.5">
-            <span className="text-ggc-ink [overflow-wrap:anywhere]">
+            {/* Capped at the cell, so a long name breaks inside it. */}
+            <span className="text-ggc-ink max-w-full break-words">
               {payTo.name}
             </span>
             <span className="font-ggc-mono text-ggc-id text-ggc-ink-muted">
@@ -357,6 +333,8 @@ export default function WithdrawPage() {
       key: "market",
       header: "Market",
       width: "64px",
+      // Mostly a dash: hidden below 1440px, and on the card's More details.
+      priority: "low",
       cell: (row) => <span>{marketCellLabel(row.market)}</span>,
     },
     {
@@ -395,6 +373,7 @@ export default function WithdrawPage() {
       header: "Action",
       align: "end",
       width: "108px",
+      pin: "end",
       cell: (row) => {
         const verb = isOpenRequest(row.status) ? "Review" : "View";
         return (
@@ -415,6 +394,40 @@ export default function WithdrawPage() {
     },
   ];
 
+  // On the overview a down API fails both reads at once. One error block is
+  // drawn for them (#5710 UX 17), not two identical ones.
+  const bothFailed =
+    view.view === "overview" && summary.isError && list.isError;
+  // The totals' line, on every view (#5710 review L4): on a sub-page the
+  // chip and tab counts are dashes while the totals load or after they
+  // failed, so the line tells the two apart and offers Try again. On the
+  // Pending sub-page the Awaiting member details count is its own read and
+  // fails into the same line.
+  const awaitingFailed = view.view === "pending" && awaiting.isError;
+  const totalsError = summary.isError
+    ? summary.error
+    : awaitingFailed
+      ? awaiting.error
+      : null;
+  const totalsLine = (
+    <ErrorLine
+      error={totalsError}
+      op="read"
+      // What failed, read first in the line, so the totals and the list
+      // never read the same words (review L3).
+      about={
+        bothFailed
+          ? "Could not load the withdrawal totals or the requests."
+          : "Could not load the withdrawal totals."
+      }
+      onRetry={() => {
+        if (summary.isError) void summary.refetch();
+        if (awaitingFailed) void awaiting.refetch();
+        // One block speaks for both reads when both failed.
+        if (bothFailed) void list.refetch();
+      }}
+    />
+  );
   const overviewHref = withdrawHref(
     { view: "overview" },
     { market: filters.market },
@@ -454,13 +467,7 @@ export default function WithdrawPage() {
           subtitle="Status and method narrow the list; search matches text in the rows below."
           sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
         />
-        {summary.isError ? (
-          <ErrorLine
-            error={summary.error}
-            fallback="Couldn't load the withdrawal totals."
-            onRetry={() => void summary.refetch()}
-          />
-        ) : (
+        {summary.isError ? null : (
           <WithdrawTotals
             pending={{
               title: "Pending",
@@ -521,7 +528,7 @@ export default function WithdrawPage() {
         look="pending"
         title="Pending"
         backHref={overviewHref}
-        chip={pending ? `${pending.count} to review` : undefined}
+        chip={pending ? `${pending.count} to review` : "— to review"}
         total={
           pending
             ? {
@@ -533,13 +540,13 @@ export default function WithdrawPage() {
         tabs={[
           {
             label: "To review",
-            count: reviewCount,
+            count: reviewCount ?? "—",
             href: withdrawHref({ view: "pending", tab: "review" }, filters),
             current: view.tab === "review",
           },
           {
             label: "Awaiting member details",
-            count: awaitingCount,
+            count: awaitingCount ?? "—",
             href: withdrawHref({ view: "pending", tab: "awaiting" }, filters),
             current: view.tab === "awaiting",
           },
@@ -560,7 +567,9 @@ export default function WithdrawPage() {
       (tab) => ({
         label: tab === "all" ? "All methods" : METHOD_LABELS[tab],
         count:
-          tab === "all" ? transferred?.count : methodBucket(data, tab)?.count,
+          (tab === "all"
+            ? transferred?.count
+            : methodBucket(data, tab)?.count) ?? "—",
         href: withdrawHref({ view: "transferred", tab }, filters),
         current: view.tab === tab,
       }),
@@ -573,7 +582,7 @@ export default function WithdrawPage() {
         chip={
           transferred
             ? `${transferred.count} ${requestsUnit(transferred.count)}`
-            : undefined
+            : "—"
         }
         total={
           current
@@ -591,6 +600,9 @@ export default function WithdrawPage() {
   return (
     <div className="font-ggc text-ggc-body text-ggc-ink relative flex w-full flex-col gap-6">
       {header}
+      {/* Under the overview's header, where the frames are while the totals
+          failed, and under a sub-page's tabs. */}
+      {totalsLine}
       {view.view === "overview" ? (
         <div className="bg-ggc-line h-px" aria-hidden="true" />
       ) : null}
@@ -613,9 +625,18 @@ export default function WithdrawPage() {
           >
             {tableTitle}
           </h2>
-          <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2 py-0.5 tabular-nums">
-            {tableNote ?? `${total} total`}
-          </span>
+          {tableNote ? (
+            <span className={COUNT_BADGE_CLASS}>{tableNote}</span>
+          ) : (
+            <CountBadge
+              value={inScope ? list.data?.pagination.total : 0}
+              unit="total"
+              // The previous filter's page is held while the next one loads
+              // (keepPreviousData): its count is not this list's (review L5).
+              loading={list.isPlaceholderData}
+              failed={list.isError}
+            />
+          )}
         </div>
         <FilterBar
           searchLabel="Search requests"
@@ -625,19 +646,23 @@ export default function WithdrawPage() {
           filters={selects}
           height={36}
         />
-        {list.isError ? (
-          <ErrorLine
-            error={list.error}
-            fallback="Couldn't load the withdrawal requests."
-            onRetry={() => void list.refetch()}
-          />
-        ) : inScope && list.isPending ? (
-          <p
-            role="status"
-            className="rounded-ggc-xl border-ggc-line text-ggc-ink-muted m-0 border px-4 py-6 text-center"
-          >
-            Loading requests…
+        <ErrorLine
+          error={list.isError && !bothFailed ? list.error : null}
+          op="read"
+          about="Could not load the withdrawal requests."
+          onRetry={() => void list.refetch()}
+        />
+        {bothFailed ? (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            The requests did not load either. Try again above.
           </p>
+        ) : list.isError ? null : inScope && list.isPending ? (
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={5}
+            label="Loading withdrawal requests"
+          />
         ) : rows.length === 0 ? (
           <p className="rounded-ggc-xl border-ggc-line text-ggc-ink-muted m-0 border border-dashed px-4 py-6 text-center">
             {emptyText}
@@ -651,7 +676,6 @@ export default function WithdrawPage() {
             selectedKey={openRow?._id ?? null}
             density="comfortable"
             radius="lg"
-            minWidth={TABLE_MIN_WIDTH}
             stacked={STACKED}
             pagerPlacement="inside"
             pager={{

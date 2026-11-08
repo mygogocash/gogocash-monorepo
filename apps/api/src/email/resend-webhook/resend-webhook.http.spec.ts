@@ -10,6 +10,7 @@ import { registerApiBodyParsers } from '../../common/register-api-body-parsers';
 import { SanitisedExceptionFilter } from '../../common/sanitised-exception.filter';
 import { NotificationDelivery } from '../../notification/schemas/notification-delivery.schema';
 import { OpsAlertDelivery } from '../../ops-alert/schemas/ops-alert-delivery.schema';
+import { User } from '../../user/schemas/user.schema';
 import { RESEND_CLIENT } from '../resend.provider';
 import { ResendWebhookController } from './resend-webhook.controller';
 import { ResendWebhookService } from './resend-webhook.service';
@@ -46,6 +47,11 @@ describe('POST /webhooks/resend (#5724 slice 3.1)', () => {
     inboxCreate = jest.fn().mockResolvedValue({});
     const ledger = (updateOne: jest.Mock) => ({
       updateOne,
+      // #5724 slice 3.2: the fixture is a hard bounce, so the member row is
+      // read for its member; none here, so no address is marked.
+      findOne: jest.fn(() => ({
+        select: () => ({ lean: () => Promise.resolve(null) }),
+      })),
       collection: { createIndex: jest.fn().mockResolvedValue('ok') },
     });
     const moduleRef = await Test.createTestingModule({
@@ -71,6 +77,10 @@ describe('POST /webhooks/resend (#5724 slice 3.1)', () => {
             findOne: jest.fn(() => ({ lean: () => Promise.resolve(null) })),
             create: inboxCreate,
           },
+        },
+        {
+          provide: getModelToken(User.name),
+          useValue: { findById: jest.fn(), updateOne: jest.fn() },
         },
       ],
     }).compile();

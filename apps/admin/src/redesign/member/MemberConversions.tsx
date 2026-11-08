@@ -66,6 +66,7 @@ const COLUMNS: readonly DataTableColumn<ConversionLine>[] = [
     key: "sale",
     header: "Sale amount",
     width: "110px",
+    type: "money",
     cell: (row) =>
       row.sale === "—" ? (
         <Muted>{row.sale}</Muted>
@@ -77,6 +78,7 @@ const COLUMNS: readonly DataTableColumn<ConversionLine>[] = [
     key: "payout",
     header: "Total payout",
     width: "100px",
+    type: "money",
     cell: (row) =>
       row.payout === "—" ? (
         <Muted>{row.payout}</Muted>
@@ -88,6 +90,7 @@ const COLUMNS: readonly DataTableColumn<ConversionLine>[] = [
     key: "ggc",
     header: "GGC earning",
     width: "100px",
+    type: "money",
     cell: (row) =>
       row.ggc === "—" ? (
         <Muted>{row.ggc}</Muted>
@@ -99,6 +102,7 @@ const COLUMNS: readonly DataTableColumn<ConversionLine>[] = [
     key: "user",
     header: "User earning",
     width: "100px",
+    type: "money",
     cell: (row) => <TextCell strong>{row.user}</TextCell>,
   },
   {

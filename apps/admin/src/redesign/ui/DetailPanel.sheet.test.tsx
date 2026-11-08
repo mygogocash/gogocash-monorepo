@@ -11,18 +11,22 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState, type KeyboardEvent } from "react";
+import { hasReducedMotionListener } from "motion/react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { MotionReadyProbe, waitForMotion } from "../testing/motion";
 import { PHONE_WIDTH, stubViewportWidth } from "../testing/narrowViewport";
 import DetailPanel from "./DetailPanel";
 import DetailPanelDock, { DetailPanelLayer } from "./DetailPanelDock";
 import { pressedControl } from "./DetailPanelSheet";
+import MotionRoot from "./MotionRoot";
 
 afterEach(() => {
   cleanup();
@@ -680,3 +684,248 @@ function TwoDocks() {
     </>
   );
 }
+
+/**
+ * #5707 S10 with #5709 M2: inside the frame's MotionRoot, once motion has
+ * loaded, the phone sheet rises from the bottom edge and drops away on close,
+ * as the kit's sheets do on a phone; from 768px the panel still slides in from
+ * its right edge. The sheet lets go at its close, never at the end of its
+ * motion: the page is live again, the leaving sheet is neither modal nor taken
+ * for an open sheet, and it is inert and hidden while it drops away.
+ */
+describe("DetailPanel below 768px with the kit's motion (#5707 S10, #5709 M2)", () => {
+  afterEach(() => {
+    // motion reads the reduced-motion setting once per page.
+    hasReducedMotionListener.current = false;
+  });
+
+  async function renderInMotion(page: ReactNode) {
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        {page}
+      </MotionRoot>,
+    );
+    await waitForMotion();
+  }
+
+  /** A press on a focused row, before any frame of motion has run. */
+  function press(control: HTMLElement) {
+    control.focus();
+    fireEvent.click(control);
+  }
+
+  /** The parts around the sheet that it holds inert while it is open. */
+  function pageParts(): HTMLElement[] {
+    return [
+      ...["list", "top-bar", "rail", "dock"].map((id) =>
+        screen.getByTestId(id),
+      ),
+      screen.getByRole("link", { name: "Skip to content" }),
+    ];
+  }
+
+  it.each([
+    ["a phone", PHONE_WIDTH, "translateY(100%)", ""],
+    ["a window from 768px", 1024, "translateX(100%)", "0"],
+  ])(
+    "given %s > when a row opens the panel > then it rises as the sheet (or slides in from its right edge from 768px) with focus in it from the first frame, and rests in place",
+    async (_name, width, from, fadeFrom) => {
+      stubViewportWidth(width);
+      await renderInMotion(<FramedList />);
+
+      press(screen.getByRole("button", { name: "Review Shopee" }));
+
+      const panel = screen.getByRole("dialog", { name: TITLES.a });
+      expect(panel).toHaveFocus();
+      expect(panel.style.transform).toBe(from);
+      expect(panel.style.opacity).toBe(fadeFrom);
+      // Its CSS fallback is off, so the two never fight.
+      const classes = panel.className.split(/\s+/);
+      expect(classes).not.toContain("starting:translate-y-full");
+      expect(classes).not.toContain("starting:translate-x-full");
+      if (width === PHONE_WIDTH) {
+        expect(panel).toHaveAttribute("aria-modal", "true");
+        for (const part of pageParts()) {
+          expect(part.closest("[inert]")).not.toBeNull();
+        }
+      }
+      await waitFor(() => expect(panel.style.transform).toBe("none"), {
+        timeout: 5000,
+      });
+      expect(panel).toHaveFocus();
+    },
+  );
+
+  it("given a phone > when Back is pressed > then at once focus is on the row, the page is live, and the leaving sheet is neither modal nor a sheet, but inert and hidden while it drops away; then it is gone", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    await renderInMotion(<FramedList />);
+    const row = screen.getByRole("button", { name: "Review Lazada" });
+    press(row);
+    const sheet = screen.getByRole("dialog");
+    await waitFor(() => expect(sheet.style.transform).toBe("none"), {
+      timeout: 5000,
+    });
+
+    fireEvent.click(within(sheet).getByRole("button", { name: BACK }));
+
+    expect(row).toHaveFocus();
+    expect(sheet.isConnected).toBe(true);
+    expect(sheet).toHaveAttribute("inert");
+    expect(sheet).toHaveAttribute("aria-hidden", "true");
+    expect(sheet).not.toHaveAttribute("aria-modal");
+    expect(sheet).not.toHaveAttribute("data-panel-sheet");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Nothing but the leaving sheet is inert: the list takes focus and presses.
+    expect(Array.from(document.querySelectorAll("[inert]"))).toEqual([sheet]);
+    for (const part of pageParts()) {
+      expect(part.closest("[inert]")).toBeNull();
+    }
+    const sort = screen.getByRole("button", { name: "Sort by date" });
+    sort.focus();
+    expect(sort).toHaveFocus();
+
+    await waitFor(() => expect(sheet.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+    // It dropped away through the bottom edge.
+    expect(sheet.style.transform).toBe("translateY(100%)");
+    expect(document.querySelector("[inert]")).toBeNull();
+  });
+
+  it("given a phone > when a row is opened while the last sheet still drops away > then the new sheet holds the page and the leaving one never does, and its Back hands focus to that row with nothing left inert", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    await renderInMotion(<FramedList />);
+    press(screen.getByRole("button", { name: "Review Shopee" }));
+    const leaving = screen.getByRole("dialog", { name: TITLES.a });
+    fireEvent.click(within(leaving).getByRole("button", { name: BACK }));
+
+    const row = screen.getByRole("button", { name: "Review Lazada" });
+    press(row);
+
+    const sheet = screen.getByRole("dialog", { name: TITLES.b });
+    expect(sheet).not.toBe(leaving);
+    expect(sheet).toHaveFocus();
+    expect(sheet).toHaveAttribute("aria-modal", "true");
+    expect(sheet).toHaveAttribute("data-panel-sheet");
+    expect(sheet.closest("[inert]")).toBeNull();
+    expect(leaving).toHaveAttribute("inert");
+    expect(leaving).not.toHaveAttribute("aria-modal");
+    expect(leaving).not.toHaveAttribute("data-panel-sheet");
+    for (const part of pageParts()) {
+      expect(part.closest("[inert]")).not.toBeNull();
+    }
+
+    fireEvent.click(within(sheet).getByRole("button", { name: BACK }));
+
+    expect(row).toHaveFocus();
+    for (const part of pageParts()) {
+      expect(part.closest("[inert]")).toBeNull();
+    }
+    await waitFor(
+      () => {
+        expect(leaving.isConnected).toBe(false);
+        expect(sheet.isConnected).toBe(false);
+      },
+      { timeout: 5000 },
+    );
+    expect(document.querySelector("[inert]")).toBeNull();
+  });
+
+  it("given two sheets > when the one that took hold first closes first > then focus goes into the other sheet, never to the leaving one or the page's body, and the list stays inert until the other closes (review L1)", async () => {
+    const viewport = stubViewportWidth(1024);
+    await renderInMotion(<TwoPanels />);
+    const openInvite = screen.getByRole("button", { name: "Invite an admin" });
+    press(openInvite);
+    press(screen.getByRole("button", { name: "Change countries" }));
+    act(() => viewport.resize(PHONE_WIDTH));
+    const invite = screen.getByRole("dialog", { name: "Invite" });
+    const countries = screen.getByRole("dialog", { name: "Countries" });
+    within(invite).getByRole("button", { name: BACK }).focus();
+
+    fireEvent.click(within(invite).getByRole("button", { name: BACK }));
+
+    // The leaving sheet comes first in the page, yet is never taken for the
+    // sheet still open: focus lands in Countries.
+    expect(invite.isConnected).toBe(true);
+    expect(invite).not.toHaveAttribute("data-panel-sheet");
+    expect(countries.contains(document.activeElement)).toBe(true);
+    expect(screen.getByTestId("list").closest("[inert]")).not.toBeNull();
+    expect(screen.getByTestId("dock").closest("[inert]")).not.toBeNull();
+
+    fireEvent.click(within(countries).getByRole("button", { name: BACK }));
+
+    expect(screen.getByTestId("list").closest("[inert]")).toBeNull();
+    expect(screen.getByTestId("dock").closest("[inert]")).toBeNull();
+    await waitFor(
+      () => {
+        expect(invite.isConnected).toBe(false);
+        expect(countries.isConnected).toBe(false);
+      },
+      { timeout: 5000 },
+    );
+    expect(document.querySelector("[inert]")).toBeNull();
+  });
+
+  it("given a phone and reduced motion > then the sheet is simply in place: it never rises or fades, and Back closes it as before", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const byWidth = window.matchMedia;
+    vi.stubGlobal("matchMedia", (media: string) => {
+      const query = byWidth(media);
+      return media.includes("prefers-reduced-motion")
+        ? { ...query, matches: true }
+        : query;
+    });
+    hasReducedMotionListener.current = false;
+    await renderInMotion(<FramedList />);
+    const row = screen.getByRole("button", { name: "Review Shopee" });
+    press(row);
+
+    const sheet = screen.getByRole("dialog");
+    expect(sheet).toHaveAttribute("aria-modal", "true");
+    expect(sheet.style.transform).toBe("");
+    expect(sheet.style.opacity).toBe("");
+    fireEvent.click(within(sheet).getByRole("button", { name: BACK }));
+
+    expect(row).toHaveFocus();
+    expect(screen.getByTestId("list").closest("[inert]")).toBeNull();
+    await waitFor(() => expect(sheet.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+    expect(sheet.style.transform).toBe("");
+  });
+
+  it.each([
+    [
+      "a phone",
+      PHONE_WIDTH,
+      "starting:translate-y-full",
+      "starting:translate-x-full",
+    ],
+    [
+      "a window from 768px",
+      1024,
+      "starting:translate-x-full",
+      "starting:translate-y-full",
+    ],
+  ])(
+    "given %s before motion has loaded > then its CSS fallback moves it the same way: the sheet rises, the side panel slides in from its right edge",
+    async (_name, width, css, notCss) => {
+      stubViewportWidth(width);
+      const user = userEvent.setup();
+      render(<FramedList />);
+
+      await user.click(screen.getByRole("button", { name: "Review Shopee" }));
+
+      const classes = screen.getByRole("dialog").className.split(/\s+/);
+      expect(classes).toEqual(
+        expect.arrayContaining([
+          css,
+          "transition-transform",
+          "motion-reduce:transition-none",
+        ]),
+      );
+      expect(classes).not.toContain(notCss);
+    },
+  );
+});

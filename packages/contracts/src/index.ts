@@ -1681,6 +1681,20 @@ export type {
   AdminEmailSystemAudience,
   AdminEmailSystemEmail,
 } from "./notification-campaign.ts";
+// #5723 (email slice 2.2): a message's real preview, in one language and as
+// HTML or plain text.
+export {
+  ADMIN_V2_EMAIL_PREVIEW_BAD_FORMAT_CODE,
+  ADMIN_V2_EMAIL_PREVIEW_BAD_LOCALE_CODE,
+  ADMIN_V2_EMAIL_PREVIEW_FORMATS,
+  ADMIN_V2_EMAIL_PREVIEW_NOT_FOUND_CODE,
+  adminV2EmailPreviewPath,
+} from "./admin-v2-settings-inbox-store.ts";
+export type {
+  AdminV2EmailPreview,
+  AdminV2EmailPreviewFormat,
+  AdminV2EmailPreviewQuery,
+} from "./admin-v2-settings-inbox-store.ts";
 // #5710 E2: the correlation id the API sets on every response, and its format.
 export {
   REQUEST_ID_HEADER,

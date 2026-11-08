@@ -28,7 +28,7 @@ Not for:
 - `closeFocus`: asked on close, before the opener. A part it names that is on the page and takes focus gets focus instead of the opener; with null, the opener and `returnFocus` as usual. The frame's sheet names the page (`main`) when a link in it was followed, since the page changes under it (#5707).
 - `initialFocus`: the part that takes focus on open when it is not the body's first control (Terms' text box, under its language switch). With none, or one that cannot take focus, the first control does.
 - `children`: the body. `footer`: the buttons.
-- Mount it while it is open: `{open ? <Dialog ... /> : null}`. Everything inside starts fresh on each opening.
+- Mount it while it is open: `{open ? <Dialog ... /> : null}`. Everything inside starts fresh on each opening. For the exit motion too, put that line in `KitPresence` (`redesign/ui/MotionRoot.tsx`) and key the dialog per opening (a counter), so one opened while the last still leaves starts fresh. Without the kit's motion, `KitPresence` lets it go at once, as before. ConfirmDialog, KeyShownOnce and the ProofPhoto viewer already do this themselves. A `KitPresence` inside a part that is leaving (a dialog left open in a closing side panel) lets its own part go at the same moment.
 
 ## Anatomy and sizes
 
@@ -41,6 +41,7 @@ Not for:
 ## States
 
 - Open: focus on the part `initialFocus` names, else the body's first control, else the footer's first, else the dialog itself. The close icon is never the first stop.
+- Motion (#5709 M2; see the Motion card): in the frame, the scrim fades in and the dialog grows from 98% to 100% on the kit spring; a sheet rises on a phone and slides in from its start edge from 768px. Focus moves on the first frame. Reduced motion: only the scrim fades. Inside `KitPresence` it also leaves with motion, and the moment it is let go it hands focus back, stops hearing Tab and Escape, and turns inert and hidden from assistive tech, so an answer on the page never waits for it.
 - Busy: the controls are off and focus rests on the dialog. Tab and Shift+Tab keep it there, so nothing in it can be pressed by keyboard until the action ends.
 - Closed: focus on the part `closeFocus` names, if any, else back on the opener, or on `returnFocus` when the opener has gone or is off, or when nothing had focus as the dialog opened (one shown when a reply lands). The opener is read as the dialog first draws, so a field inside that takes focus as it mounts does not replace it. A dialog drawn anew while it is open (a new `key`, as Markets does when a read changes the question) keeps the opener of the one it replaces.
 
