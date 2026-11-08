@@ -24,6 +24,12 @@
 // the currencies it publishes. exchangerate-api.com answers whenever BOT cannot,
 // and is the only source while the switch is off. Every stored table names the
 // source that priced it.
+//
+// #5862 (F-M3) — an exchangerate-api.com table is screened before it prices
+// anything (`src/fx/fallback-fx-sanity.ts`): a rate outside its currency's band,
+// or more than 20% from the last good table stored for that base, is left out,
+// so that currency has no rate and a caller that prices money defers. A stored
+// table loaded as a fallback is held to the same bands.
 import {
   BOT_FX_SOURCE,
   fetchBotFxRates,
@@ -36,6 +42,7 @@ import {
   getFxRatePersistence,
   type FxRateSource,
 } from 'src/fx/fx-rate-persistence';
+import { screenFallbackFxRates } from 'src/fx/fallback-fx-sanity';
 
 const FX_TTL_MS = 10 * 60 * 1000;
 const FX_TIMEOUT_MS = 5000;
@@ -80,6 +87,17 @@ const fxRefreshes = new Map<string, Promise<FxTable | null>>();
  * An entry stays until a fetch succeeds, so an outage is logged once.
  */
 const fxRetryAfter = new Map<string, number>();
+/**
+ * #5862 — the last table stored as the last good one for each base, as stored:
+ * what the jump guard measures an exchangerate-api.com rate from. Kept apart
+ * from `fxRatesCache`, which also holds a table served with a refused rate
+ * left out: measuring from that table would let the refused rate in on the
+ * next fetch.
+ */
+const fxLastStored = new Map<
+  string,
+  { rates: Record<string, number>; fetchedAt: number }
+>();
 
 type FxReadOptions = {
   /**
@@ -105,6 +123,7 @@ function resetFxRatesCacheForTests(): void {
   fxRatesCache.clear();
   fxRefreshes.clear();
   fxRetryAfter.clear();
+  fxLastStored.clear();
   resetBotFxStateForTests();
 }
 
@@ -141,7 +160,7 @@ async function lastGoodExchangeRates(
     snapshot = null;
   }
   const fetchedAt = snapshot?.fetchedAt?.getTime();
-  const rates = cleanFxRates(snapshot?.rates);
+  const rates = bandedStoredRates(base, snapshot?.rates);
   if (!rates || fetchedAt === undefined || !isYoungEnough(fetchedAt, now)) {
     return null;
   }
@@ -226,7 +245,88 @@ type LiveFxTable = {
   readonly source: string;
   /** #3097 — the Bank of Thailand day of a BOT table; null for exchangerate-api.com. */
   readonly botDay: string | null;
+  /**
+   * #5862 — false when the jump guard refused a rate: the table is served
+   * without it, but the last good table stays the one stored before, so the
+   * next fetch is measured from the same rate. Once that table is older than
+   * FX_LAST_GOOD_MAX_AGE_MS the guard stops applying, so a real move is priced
+   * again within a day.
+   */
+  readonly storeAsLastGood: boolean;
 };
+
+/**
+ * #5862 — a stored table's rates, cleaned and without any rate outside its
+ * currency's band (a table stored before the bands existed may hold one).
+ * Null when nothing usable is left.
+ */
+function bandedStoredRates(
+  base: string,
+  rates: unknown,
+): Record<string, number> | null {
+  const cleaned = cleanFxRates(rates);
+  if (!cleaned) return null;
+  return cleanFxRates(screenFallbackFxRates(base, cleaned, null).rates);
+}
+
+/**
+ * #5862 — the last good table the jump guard measures from: the one this
+ * process last stored, else the stored snapshot, each only while younger than
+ * FX_LAST_GOOD_MAX_AGE_MS. Never throws; null means "band only".
+ */
+async function jumpReferenceRates(
+  base: string,
+  now: number,
+): Promise<Record<string, number> | null> {
+  const stored = fxLastStored.get(base);
+  if (stored && isYoungEnough(stored.fetchedAt, now)) return stored.rates;
+  const persistence = getFxRatePersistence();
+  if (!persistence) return null;
+  try {
+    const snapshot = await persistence.loadLastGood(base);
+    const fetchedAt = snapshot?.fetchedAt?.getTime();
+    const rates = bandedStoredRates(base, snapshot?.rates);
+    if (!rates || fetchedAt === undefined || !isYoungEnough(fetchedAt, now)) {
+      return null;
+    }
+    fxLastStored.set(base, { rates, fetchedAt });
+    return rates;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * #5862 — the exchangerate-api.com table without the rates that fail the band
+ * or the jump guard, with one warning per refused rate: the currencies and
+ * the rate only, never an order or a member.
+ */
+async function screenedExchangerateApiTable(
+  base: string,
+  now: number,
+): Promise<LiveFxTable> {
+  const fetched = await fetchExchangerateApiRates(base);
+  const screened = screenFallbackFxRates(
+    base,
+    fetched,
+    await jumpReferenceRates(base, now),
+  );
+  for (const refusal of screened.refused) {
+    console.warn(
+      `FX rates for ${base}: refused the exchangerate-api.com rate to ${refusal.code}, ` +
+        `${refusal.rate} (${refusal.detail}); ${base} to ${refusal.code} has no rate from this table, ` +
+        'so money waits for a plausible one',
+    );
+  }
+  return {
+    rates: screened.rates,
+    source: EXCHANGERATE_API_FX_SOURCE,
+    botDay: null,
+    storeAsLastGood: !screened.refused.some(
+      (refusal) => refusal.reason === 'jumped',
+    ),
+  };
+}
 
 /**
  * #3097 (D7): the Bank of Thailand first when its switch is on and it prices
@@ -241,14 +341,15 @@ async function fetchLiveRates(base: string, now: number): Promise<LiveFxTable> {
       fetchImpl: (input, init) => fetch(input, init),
     });
     if (bot) {
-      return { rates: bot.rates, source: BOT_FX_SOURCE, botDay: bot.period };
+      return {
+        rates: bot.rates,
+        source: BOT_FX_SOURCE,
+        botDay: bot.period,
+        storeAsLastGood: true,
+      };
     }
   }
-  return {
-    rates: await fetchExchangerateApiRates(base),
-    source: EXCHANGERATE_API_FX_SOURCE,
-    botDay: null,
-  };
+  return screenedExchangerateApiTable(base, now);
 }
 
 /**
@@ -304,7 +405,9 @@ async function loadExchangeRates(base: string): Promise<FxTable | null> {
       fetchedAt: now,
       source,
     });
-    persistLastGood(base, live.rates, now, live.source, live.botDay);
+    if (live.storeAsLastGood) {
+      persistLastGood(base, live.rates, now, live.source, live.botDay);
+    }
     if (fxRetryAfter.delete(base)) {
       // Name the source that priced it: with BOT on, BOT can come back while
       // exchangerate-api.com, which other currencies depend on, is still down.
@@ -343,9 +446,12 @@ function persistLastGood(
   source: string,
   botDay: string | null,
 ): void {
-  const persistence = getFxRatePersistence();
   const cleaned = cleanFxRates(rates);
-  if (!persistence || !cleaned) return;
+  if (!cleaned) return;
+  // #5862: the jump guard's reference, in this process too.
+  fxLastStored.set(base, { rates: cleaned, fetchedAt });
+  const persistence = getFxRatePersistence();
+  if (!persistence) return;
   persistence
     .saveLastGood(base, cleaned, new Date(fetchedAt), source, botDay)
     .catch(() => undefined);
