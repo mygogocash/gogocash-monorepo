@@ -749,6 +749,13 @@ describe('API route inventory', () => {
     //   country scoped and access-logged as member.merge_preview_viewed; read
     //   only. The write is a stub behind MEMBER_MERGE_ENABLED (403 while off,
     //   501 while on) that reads and moves nothing until slice B.
+    // 2026-11-07 (#5708 S18 slice 1): GET /admin/dashboard/numbers on
+    //   DashboardController (+1 path, +1 total, +1 role_gated). `viewer`,
+    //   country scoped (no head-office fallback), MCP-readable
+    //   (@AdminMcpRead, the WebMCP tool get_dashboard_numbers), the WebMCP
+    //   agent budget and 60 a minute, access-logged as
+    //   dashboard.numbers_viewed. Read only: the insights members,
+    //   conversions and withdrawal queue, cut down.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -1099,18 +1106,35 @@ describe('API route inventory', () => {
       //   and the secret is set, then 401 unless resend.webhooks.verify
       //   accepts the raw body and svix headers, before anything is read or
       //   written. Stores delivery outcomes on the two email ledgers only.
+      // +1 path / +1 total / +1 role_gated 2026-11-07 (#5708 S18 slice 1):
+      //   GET /admin/dashboard/numbers, described above.
+      // +1 path / +1 total / +1 role_gated 2026-11-07 (#5723 slice 2.2): GET
+      //   /admin/emails/templates/{key}/preview on AdminEmailsController
+      //   (controllers unchanged). `viewer` + notification:view like the
+      //   catalog, RateLimitGuard 30 a minute per admin (120 per address).
+      //   Renders one catalog message through BrandedEmailRenderer from fixed
+      //   sample values, never member data, so no market scope and no
+      //   access-log row. Not MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-11-07 (#5723 slice 2.4): GET
+      //   /admin/members/{userId}/messages on MemberActivityController
+      //   (controllers unchanged). `superadmin` on the handler, as the member
+      //   emails on Campaigns (#4232 decision 2), so no custom role; the
+      //   activity read's member lookup and country scope (403 outside the
+      //   admin's markets); access-logged as member.messages_viewed (page
+      //   numbers only); not MCP-allowlisted. Read only: the member's rows of
+      //   the member delivery ledger, no address, words or full provider id.
       // 2026-11-07 (#5723 slice 2.3): AdminEmailCountsController (+1
       //   controller) with GET /admin/emails/counts (+1 path, +1 total, +1
       //   role_gated). `viewer` + `notification:view`, like the catalog;
       //   head office only in the handler (403 EMAIL_COUNTS_COUNTRY_SCOPED),
       //   since the counts cover every country; 10 a minute per admin. Counts
       //   only, no member data, so no access-log row. Not MCP-allowlisted.
-      total: 724,
+      total: 727,
       controllers: 124,
-      paths: 628,
+      paths: 631,
       public: 98,
       authenticated: 149,
-      role_gated: 464,
+      role_gated: 467,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1748,6 +1772,20 @@ describe('API route inventory', () => {
         classification: 'role-gated',
       });
     }
+  });
+
+  // #5723 (email slice 2.2): the preview reads like the catalog, with a rate
+  // limit after the class guards.
+  it('classifies the email preview as a rate-limited viewer read (#5723)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/emails/templates/{key}/preview'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminEmailsController',
+      handler: 'preview',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
   });
 
   it('classifies admin role mutations as role-gated superadmin (#4262)', () => {
@@ -3151,6 +3189,35 @@ describe('API route inventory', () => {
     });
   });
 
+  // #5723 slice 2.4: the member's Messages tab carries the sign-ins read's
+  // class guards on the same controller, with `superadmin` on the handler
+  // (#4232 decision 2); the service applies the same member lookup and
+  // country scope.
+  it('classifies the member messages read as a Super Admin read beside the sign-ins (#5723)', () => {
+    const signIns = findRoute(
+      inventory,
+      'GET',
+      '/admin/members/{userId}/sign-ins',
+    );
+    const messages = findRoute(
+      inventory,
+      'GET',
+      '/admin/members/{userId}/messages',
+    );
+    expect(messages).toEqual({
+      ...signIns,
+      path: '/admin/members/{userId}/messages',
+      handler: 'messages',
+      roles: ['superadmin'],
+    });
+    expect(messages).toMatchObject({
+      classification: 'role-gated',
+      controller: 'MemberActivityController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    });
+  });
+
   // #4361 (BE-02 slice 4): the referral payout frames carry the ledger's
   // guards; the service keeps them Thailand-only, like the ledger.
   it('classifies the referral payouts summary exactly like its ledger (#4361)', () => {
@@ -3498,6 +3565,8 @@ describe('API route inventory', () => {
       '/admin/market-availability/summary',
       '/admin/get-fee-rate',
       '/admin/activity',
+      // #5708 S18 slice 1.
+      '/admin/dashboard/numbers',
     ]) {
       const route = findRoute(inventory, 'GET', path);
       expect({ path, ...route }).toMatchObject({
@@ -3506,6 +3575,38 @@ describe('API route inventory', () => {
         roles: ['viewer'],
       });
       expect(route.guards).toContain('WebMcpBudgetGuard');
+    }
+  });
+
+  // 2026-11-07, #5708 S18 slice 1: the dashboard numbers behind the WebMCP
+  // and Admin MCP tool get_dashboard_numbers. The class's sign-in and role
+  // guards, then the agent budget, then the route's own limit; viewer. The
+  // other dashboard reads keep exactly the class's guards.
+  it('classifies the dashboard numbers as a viewer read with the agent budget and a rate limit (#5708)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/dashboard/numbers'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      controller: 'DashboardController',
+      handler: 'getNumbers',
+      guards: [
+        'AuthAdminGuard',
+        'RolesGuard',
+        'WebMcpBudgetGuard',
+        'RateLimitGuard',
+      ],
+      roles: ['viewer'],
+    });
+    for (const path of [
+      '/admin/dashboard/stats',
+      '/admin/dashboard/summary',
+      '/admin/dashboard/insights',
+    ]) {
+      expect(findRoute(inventory, 'GET', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['viewer'],
+      });
     }
   });
 });

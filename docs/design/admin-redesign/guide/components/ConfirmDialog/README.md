@@ -39,7 +39,8 @@ Not for:
 - Reason required and empty, or tick not ticked: the result button is off.
 - Busy: all controls off; focus rests on the dialog, so Tab cannot leave it.
 - Refused: the server's words in red above the buttons; the admin can change the reason and try again.
-- Every opening starts with an empty reason and an unticked box.
+- Every opening starts with an empty reason and an unticked box, even one made while the last is still leaving.
+- Motion (#5709 M2; see the Motion card): in the frame it opens and leaves with the Dialog's motion by itself, so a page writes nothing. Focus is back on the opener at once, and the leaving dialog is inert and hidden from assistive tech while it fades. Outside the frame it goes at once, as before. The exit plays only while ConfirmDialog stays mounted and closes with `open={false}`: one the page takes off the page (`{id ? <ConfirmDialog open … /> : null}`) leaves at once.
 
 ## Keyboard and screen readers
 

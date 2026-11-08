@@ -1,0 +1,5 @@
+# Next writes the route's metadata `<title>` again on every soft navigation, after the page's effects
+
+- Lesson: A page that titles its tab from its heading must keep the title while it is mounted, not set it once: `useDocumentTitle` (`src/redesign/frame/documentTitle.ts`) watches `document.head` with one shared `MutationObserver`, puts the heading's title back when a route title lands, and on the last unmount leaves the next route's title (or puts back the one it replaced). Pin it in a real browser (the width harness's `softNavigation` step); happy-dom renders no Next metadata, so a unit test can only simulate the re-insert.
+- Why: `useEffect(() => { document.title = title }, [title])` re-runs only when the string changes, so on Withdraw > Pending a tab click (only the query changes) read "Withdraw requests" over the heading "Pending", and in a real browser even a heading change lost the race. The sweep and every unit test stayed green, because they read titles after direct renders only (#5803 review round 1, H1).
+- Source: #5803 (card #5705, review round 1 H1)

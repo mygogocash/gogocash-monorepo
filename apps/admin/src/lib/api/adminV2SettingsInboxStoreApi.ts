@@ -17,6 +17,7 @@ import {
   ADMIN_V2_SHOP_SLUG_CHECK_PATH,
   adminV2CatalogProductPath,
   adminV2CommerceOrderStatusPath,
+  adminV2EmailPreviewPath,
   adminV2InboxMemberNotePath,
   adminV2InboxMemberNotesPath,
   adminV2InboxPhotoPath,
@@ -31,6 +32,8 @@ import {
   type AdminV2CommerceOrdersQuery,
   type AdminV2CommerceOrderStatusRequest,
   type AdminV2EmailCatalogResponse,
+  type AdminV2EmailPreview,
+  type AdminV2EmailPreviewQuery,
   type AdminV2InboxAlertsRequest,
   type AdminV2InboxAlertsResponse,
   type AdminV2InboxBlockRequest,
@@ -152,6 +155,22 @@ export async function deleteCustomRole(
 export async function getEmailCatalog(): Promise<AdminV2EmailCatalogResponse> {
   const { data } = await client.get<AdminV2EmailCatalogResponse>(
     ADMIN_V2_EMAIL_CATALOG_PATH,
+  );
+  return data;
+}
+
+/**
+ * #5723 (email slice 2.2): `GET /admin/emails/templates/:key/preview`, one
+ * message as a send renders it from fixed sample values. The HTML goes into a
+ * sandboxed frame only.
+ */
+export async function getEmailPreview(
+  key: string,
+  query: Required<AdminV2EmailPreviewQuery>,
+): Promise<AdminV2EmailPreview> {
+  const { data } = await client.get<AdminV2EmailPreview>(
+    adminV2EmailPreviewPath(key),
+    { params: { locale: query.locale, format: query.format } },
   );
   return data;
 }

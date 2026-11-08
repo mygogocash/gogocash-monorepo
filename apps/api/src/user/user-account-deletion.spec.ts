@@ -483,6 +483,12 @@ describe('UserService account deletion', () => {
           // phone, and a blank is a value the second erasure collides on.
           email: '',
           email_linked_at: '',
+          // #5724 slice 3.2: the undeliverable mark, which names the address
+          // by its fingerprint, goes with the address.
+          email_undeliverable_at: '',
+          email_undeliverable_reason: '',
+          email_undeliverable_fingerprint: '',
+          email_undeliverable_cleared_at: '',
           mobile: '',
           membership_tier: '',
           revenuecat_app_user_id: '',
@@ -1470,6 +1476,10 @@ describe('UserService account deletion', () => {
       // indexes in production). Neither is a withdraw or MyCashback field.
       email: '',
       email_linked_at: '',
+      email_undeliverable_at: '',
+      email_undeliverable_reason: '',
+      email_undeliverable_fingerprint: '',
+      email_undeliverable_cleared_at: '',
       mobile: '',
       membership_tier: '',
       revenuecat_app_user_id: '',

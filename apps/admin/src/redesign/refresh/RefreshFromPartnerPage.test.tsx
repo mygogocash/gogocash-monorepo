@@ -118,7 +118,7 @@ vi.mock("next/link", () => ({
 }));
 
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import RefreshFromPartnerPage from "./RefreshFromPartnerPage";
 
 const REASON = "Involve fixed the October approvals (ticket IA-88213).";
@@ -221,11 +221,15 @@ function idsServer(
   );
 }
 
+// Inside a <main>, as the frame draws every page (AdminFrame.tsx): a focus
+// move to the main panel then shows here as it does live (#5710 r1 M1).
 function renderPage() {
   const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <RefreshFromPartnerPage />
+      <main>
+        <RefreshFromPartnerPage />
+      </main>
     </QueryClientProvider>,
   );
 }
@@ -235,7 +239,9 @@ function renderLivePage() {
   const client = makeTestQueryClient();
   const tree = () => (
     <QueryClientProvider client={client}>
-      <RefreshFromPartnerPage />
+      <main>
+        <RefreshFromPartnerPage />
+      </main>
     </QueryClientProvider>
   );
   const view = render(tree());

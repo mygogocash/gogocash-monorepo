@@ -34,7 +34,7 @@ import { EXECUTIVE_OVERVIEW_TITLE } from "./executiveTitle";
 import {
   EXEC_PERIODS,
   asksForShare,
-  bangkokStamp,
+  bangkokDateTime,
   buildBrands,
   buildCards,
   buildChart,
@@ -60,8 +60,6 @@ const VIEW_ALL_HREF = "/conversion";
 const NO_ANSWER = "The server did not answer. Try again in a moment.";
 const PURPOSE =
   "How the business did over a period: sales, money paid back, members and risks.";
-const CUSTOM_RANGE_NOTE_ID = "exec-custom-range-note";
-const CUSTOM_RANGE_NOTE = "Custom range comes with the new period picker.";
 /** The UTF-8 byte-order mark, so a spreadsheet reads Thai and Vietnamese. */
 const BOM = "\uFEFF";
 
@@ -204,14 +202,16 @@ export default function ExecutiveOverview() {
     );
   }
 
-  // On Bangkok's clock, like the window's days the sentence names, and said.
+  // On Bangkok's clock, like the window's days the sentence names; the
+  // header's zone note says so once, so the stamp carries no suffix.
   // An unreadable time is left out, as page 7 does, never "Updated —.".
-  const made = bangkokStamp(data?.lastUpdated);
+  const made = bangkokDateTime(data?.lastUpdated);
   const updated = made === EMPTY_VALUE ? "" : ` Updated ${made}.`;
 
   return (
     <div className="font-ggc text-ggc-body text-ggc-ink mx-auto flex w-full max-w-[1040px] flex-col gap-6">
       <PageHeader
+        timeZoneNote="bangkok"
         title={EXECUTIVE_OVERVIEW_TITLE}
         icon="grid"
         subtitle={`${PURPOSE}${updated}`}
@@ -248,18 +248,6 @@ export default function ExecutiveOverview() {
               onChange={setPeriod}
               label="Period"
             />
-            {/* A free range waits for the period picker of #4350: drawn
-                greyed, its reason in words below (a disabled button takes
-                no focus, and a title shows on no touch screen). */}
-            <Button
-              variant="secondary"
-              size="header"
-              icon="calendar"
-              disabled
-              aria-describedby={CUSTOM_RANGE_NOTE_ID}
-            >
-              Custom range
-            </Button>
             <Button
               variant="secondary"
               size="header"
@@ -270,12 +258,6 @@ export default function ExecutiveOverview() {
               Export numbers (CSV)
             </Button>
           </div>
-          <p
-            id={CUSTOM_RANGE_NOTE_ID}
-            className="text-ggc-caption text-ggc-ink-muted m-0 basis-full text-right"
-          >
-            {CUSTOM_RANGE_NOTE}
-          </p>
         </div>
         {body}
       </section>
@@ -307,7 +289,6 @@ export default function ExecutiveOverview() {
           <TopBrands
             brands={loaded.brands}
             sentence={loaded.brandsSentence}
-            hasBefore={period !== "All"}
             viewAllHref={mayOpen(VIEW_ALL_HREF) ? VIEW_ALL_HREF : undefined}
           />
           <Risks risks={loaded.risks} lastUpdated={data.lastUpdated} />

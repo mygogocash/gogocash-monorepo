@@ -82,6 +82,14 @@ export type BuiltPage = {
    * which the sweep never opens.
    */
   opensPanel: boolean;
+  /**
+   * The h1 the width harness waits for on this page (its entry's `heading`),
+   * so the sweep fails in CI when the two drift (#5705 review round 1, M3).
+   * Null when the harness entry has none.
+   */
+  heading: string | null;
+  /** Drawn outside the admin frame, so the h1 is not inside `main`. */
+  outsideFrame: boolean;
 };
 
 function builtPageOf(route: HarnessRoute): BuiltPage {
@@ -90,7 +98,19 @@ function builtPageOf(route: HarnessRoute): BuiltPage {
     address: route.url,
     mockGaps: route.mockGaps ?? [],
     opensPanel: route.panel !== undefined,
+    heading: route.heading,
+    outsideFrame: route.outsideFrame === true,
   };
+}
+
+/**
+ * The h1 the harness reads on a drawn page, as Playwright's `toHaveText`
+ * reads it: the first one in `main` (anywhere, outside the frame), its text
+ * with runs of space folded to one.
+ */
+export function drawnHeading(page: BuiltPage, doc: Document): string | null {
+  const h1 = doc.querySelector(page.outsideFrame ? "h1" : "main h1");
+  return h1 ? (h1.textContent ?? "").replace(/\s+/g, " ").trim() : null;
 }
 
 export const BUILT_PAGES: readonly BuiltPage[] =

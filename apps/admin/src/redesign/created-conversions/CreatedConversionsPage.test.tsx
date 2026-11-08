@@ -20,9 +20,18 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+// A viewer in Manila (review M1 on #5806): the page's times are on the
+// viewer's clock, so its note must name Manila, never Bangkok time.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
-import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCard";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import CreatedConversionsPage from "./CreatedConversionsPage";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 const SAMPLE: ResponseConversion = {
   status: "success",
@@ -116,6 +125,8 @@ describe("CreatedConversionsPage boards", () => {
       await screen.findByRole("heading", { name: "Created conversions" }),
     ).toBeTruthy();
     expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
+    expect(screen.getAllByText(MANILA_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(BANGKOK_TIME_NOTE)).toBeNull();
     expect(screen.getByText("Adidas TH - CPS")).toBeTruthy();
     expect(screen.getByText("75.00 THB")).toBeTruthy();
     expect(screen.getByText("84.00 THB")).toBeTruthy();
@@ -220,5 +231,15 @@ describe("CreatedConversionsPage: stacked cards below 768px (#5707 S12)", () => 
     expect(
       screen.queryByRole("list", { name: "Created conversions" }),
     ).toBeNull();
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Shop, Amount is money, and at 1280 it fits with no forced 1000px", async () => {
+    renderPage();
+    expectTableFit(
+      await screen.findByRole("table", { name: "Created conversions" }),
+      { pinStart: "Shop", money: ["Amount"], fitsAt1280: true },
+    );
   });
 });

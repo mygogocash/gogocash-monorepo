@@ -79,7 +79,9 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 
 import { FRAME_ICON_PATHS } from "../../frame/frameIcons";
+import { PageCrumbsProvider } from "../../frame/pageCrumbs";
 import BrandPage from "./BrandPage";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 const program = (over: Partial<BrandProgramme>): BrandProgramme => ({
   offer_id: "66f1c2a9e4b07d3a1c5e8f20",
@@ -300,6 +302,25 @@ describe("redesign brand page", () => {
     expect(
       within(alert).getByRole("link", { name: "Back to brands" }),
     ).toHaveAttribute("href", "/brands");
+  });
+
+  it("adds the brand's name to the breadcrumb and the tab title (#5705 P2-13, P1-8)", async () => {
+    const crumbs = vi.fn();
+    const client = makeTestQueryClient();
+    render(
+      createElement(
+        PageCrumbsProvider,
+        { value: crumbs },
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(BrandPage, { brandId: "brand-1", country: "TH" }),
+        ),
+      ),
+    );
+    await screen.findByRole("heading", { name: "Shopee TH", level: 1 });
+    expect(crumbs).toHaveBeenLastCalledWith(["Shopee TH"]);
+    expect(document.title).toBe("Shopee TH | GoGoCash Admin");
   });
 
   it("heads the page with the brand, its tabs and frames", async () => {
@@ -999,5 +1020,17 @@ describe("redesign brand page programs below 768px (#5707 S12)", () => {
         within(card).getByRole("link", { name: /^Open / }),
       ).toBeInTheDocument();
     }
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Program and its actions, hides Approval below 1440px, and at 1280 it fits with no forced 1000px", async () => {
+    renderPage();
+    expectTableFit(await programsTable(), {
+      pinStart: "Program",
+      pinEnd: "Actions",
+      low: ["Approval"],
+      fitsAt1280: true,
+    });
   });
 });

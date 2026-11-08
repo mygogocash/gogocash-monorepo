@@ -81,6 +81,7 @@ function WithdrawalView({ fee }: { fee: FeeStructure }) {
       key: "fee",
       header: "Withdrawal fee",
       width: "160px",
+      type: "money",
       cell: (row) => (
         <TextCell>{moneyLabel(row.feeWithdraw, row.currency)}</TextCell>
       ),
@@ -89,6 +90,7 @@ function WithdrawalView({ fee }: { fee: FeeStructure }) {
       key: "minimum",
       header: "Minimum withdrawal",
       width: "180px",
+      type: "money",
       cell: (row) => (
         <TextCell>{moneyLabel(row.minimumWithdraw, row.currency)}</TextCell>
       ),

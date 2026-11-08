@@ -655,7 +655,8 @@ export function PayToList({ lines }: { lines: readonly PayToLine[] }) {
             {line.value && line.value !== EMPTY_VALUE ? (
               <CopyButton value={line.value} label={line.copyLabel} size={28} />
             ) : (
-              <span className="w-7" aria-hidden="true" />
+              // As wide as the copy button: 28px, 44px below 768px (#5707).
+              <span className="w-7 max-md:w-11" aria-hidden="true" />
             )}
           </div>
         ))}

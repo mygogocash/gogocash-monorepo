@@ -57,7 +57,7 @@ import type {
 } from "@/types/catalog";
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
 import { mockPhoneMatchKey } from "@/lib/mockMyCashbackContact";
-import type { AdminGeoScope } from "@/lib/rbac/geoScope";
+import { parseAdminGeoScope, type AdminGeoScope } from "@/lib/rbac/geoScope";
 import { sortUsers, type UserSort } from "@/lib/userSort";
 // Customer inbox fixtures (LINE OA, Messenger, in-app) live in their own module.
 import {
@@ -94,6 +94,7 @@ import {
   tryMockAdminV2MembersQuestRequest,
 } from "@/lib/mockAdminV2MembersQuest";
 import { tryMockAdminV2MemberMergeRequest } from "@/lib/mockAdminV2MemberMerge";
+import { tryMockMemberMessagesRequest } from "@/lib/mockMemberMessages";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
 import {
@@ -161,6 +162,12 @@ import {
   ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
   adminV2ReferralHoldReasonProblem,
   adminV2ReferralHoldReasonText,
+  ADMIN_V2_ADMIN_ROLE_CHANGED_CODE,
+  ADMIN_V2_ADMIN_ROLE_CHANGED_MESSAGE,
+  ADMIN_V2_ADMIN_SCOPE_CHANGED_MESSAGE,
+  adminV2AdminUpdateConflict,
+  type AdminV2AdminGeoScope,
+  type AdminV2AdminUpdateConflictCode,
 } from "@gogocash/contracts";
 import { resolveWithdrawAmountBreakdown } from "@/components/withdraw/withdrawAmountBreakdown";
 import type { OfferTermsHistoryResponse, WithdrawSummary } from "@/types/api";
@@ -3006,6 +3013,70 @@ function mockAdminGeoScopeFromBody(
       : { error: "A country scope requires at least one ISO-2 country" };
   }
   return { error: "Invite scope must be hq, region, or country" };
+}
+
+/**
+ * #5705: what the API's UpdateAdminDto refuses in `expectedRole` and
+ * `expectedScope` (null or left out is no check), or null.
+ */
+function mockAdminExpectedFieldsProblem(
+  body: Record<string, unknown>,
+): string | null {
+  const { expectedRole, expectedScope } = body;
+  if (
+    expectedRole != null &&
+    (typeof expectedRole !== "string" || expectedRole.length > 64)
+  ) {
+    return "expectedRole must be a string of at most 64 characters";
+  }
+  if (expectedScope == null) return null;
+  const raw = (typeof expectedScope === "object" ? expectedScope : {}) as {
+    kind?: unknown;
+  };
+  if (raw.kind !== "hq" && raw.kind !== "region" && raw.kind !== "country") {
+    return "expectedScope.kind must be one of the following values: hq, region, country";
+  }
+  return null;
+}
+
+/**
+ * #5705: the API's check of a save made from an older read. The stored and
+ * expected countries are normalized as the API's `parseAdminGeoScope` does
+ * (no scope is head office, codes in upper case), then the contract's
+ * `adminV2AdminUpdateConflict` decides, as it does on the server.
+ */
+function mockAdminUpdateConflict(
+  stored: { role?: unknown; scope?: unknown },
+  body: Record<string, unknown>,
+): AdminV2AdminUpdateConflictCode | null {
+  const normalized = (value: unknown): AdminV2AdminGeoScope => {
+    const scope = parseAdminGeoScope(value);
+    if (scope.kind === "region") {
+      return {
+        kind: "region",
+        regionIds: (scope.regionIds ?? [])
+          .map((id) => id.trim())
+          .filter(Boolean),
+      };
+    }
+    if (scope.kind === "country") {
+      return {
+        kind: "country",
+        countryCodes: (scope.countryCodes ?? [])
+          .map((code) => code.trim().toUpperCase())
+          .filter(Boolean),
+      };
+    }
+    return { kind: "hq" };
+  };
+  const { expectedRole, expectedScope } = body;
+  return adminV2AdminUpdateConflict(
+    { role: stored.role, scope: normalized(stored.scope) },
+    {
+      expectedRole: typeof expectedRole === "string" ? expectedRole : null,
+      expectedScope: expectedScope == null ? null : normalized(expectedScope),
+    },
+  );
 }
 
 async function handleMockPOST(
@@ -6389,6 +6460,10 @@ async function handleMockPATCH(
   }
 
   if (path[0] === "admin" && path.length === 2) {
+    // #5705: the API's DTO checks the expected role and countries before the
+    // service reads anything.
+    const expectedProblem = mockAdminExpectedFieldsProblem(b);
+    if (expectedProblem) return jsonErr(400, { message: expectedProblem });
     // AdminService.update reads the role before anything else and refuses a
     // body without one, so a scope-only PATCH is a 400 here too.
     const role = typeof b.role === "string" ? b.role.trim() : "";
@@ -6414,6 +6489,20 @@ async function handleMockPATCH(
       if (parsedScope.scope.kind === "country") {
         patch.countrySet = parsedScope.scope.countryCodes ?? [];
       }
+    }
+    // #5705: the API's AdminService.update refuses a save made from an older
+    // read (the role or countries the page read are no longer stored), with
+    // the same contract rule and words, and writes nothing.
+    const conflict = mockAdminUpdateConflict(mockAdminUsers[idx], b);
+    if (conflict) {
+      return jsonErr(409, {
+        statusCode: 409,
+        code: conflict,
+        message:
+          conflict === ADMIN_V2_ADMIN_ROLE_CHANGED_CODE
+            ? ADMIN_V2_ADMIN_ROLE_CHANGED_MESSAGE
+            : ADMIN_V2_ADMIN_SCOPE_CHANGED_MESSAGE,
+      });
     }
     mockAdminUsers[idx] = {
       ...mockAdminUsers[idx],
@@ -7669,6 +7758,11 @@ export async function handleMockApiRequest(
   // members-quest mock. No shared routes, so this order does not matter.
   const adminV2MemberMergeHit = tryMockAdminV2MemberMergeRequest(input);
   if (adminV2MemberMergeHit) return adminV2MemberMergeHit;
+
+  // #5723 slice 2.4: the member page's Messages tab. Its own module, one
+  // route no other module answers, so this order does not matter.
+  const memberMessagesHit = tryMockMemberMessagesRequest(input);
+  if (memberMessagesHit) return memberMessagesHit;
 
   // Admin redesign v2 Phase 2 contracts (#4376). Before the older modules,
   // because it owns routes they also answer; it returns null for everything

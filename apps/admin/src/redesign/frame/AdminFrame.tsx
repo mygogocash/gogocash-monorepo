@@ -18,10 +18,14 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { publishAdminSidebarRight } from "@/lib/adminResponsive";
 
 import { DetailPanelLayer } from "../ui/DetailPanelDock";
+import MotionRoot, { KitPresence } from "../ui/MotionRoot";
+import CommandPalette from "./CommandPalette";
+import { isPaletteShortcut } from "./commandPaletteModel";
 import FrameDock, { type FrameSheetKey } from "./FrameDock";
 import { focusablePage } from "./focusablePage";
 import {
   dockSections,
+  accountPageTrail,
   frameBreadcrumbTrail,
   frameContentShell,
   frameSubPageCrumb,
@@ -36,6 +40,7 @@ import FrameThemeSwitch from "./FrameThemeSwitch";
 import FrameSectionMenu from "./FrameSectionMenu";
 import FrameTopBar, { FrameBreadcrumb } from "./FrameTopBar";
 import { PageCrumbsProvider, PagePlaceProvider } from "./pageCrumbs";
+import { useStickyBarHidesDock } from "../ui/stickyBar";
 import { useOnScreenKeyboard } from "./useOnScreenKeyboard";
 
 /**
@@ -47,6 +52,14 @@ import { useOnScreenKeyboard } from "./useOnScreenKeyboard";
  */
 const DOCK_SPACE =
   "max-md:[--admin-dock-height:calc(4rem+env(safe-area-inset-bottom,0px))]";
+
+/**
+ * While a sticky save bar shows, the dock steps aside below 768px and its
+ * space is 0, so the bar is the only thing at the screen's foot and covers no
+ * field with the dock under it (#5705 P1-6). Create brand's bar shows for the
+ * whole flow, so it leaves the dock in place (review r1 L4).
+ */
+const DOCK_OFF = "max-md:[--admin-dock-height:0px]";
 
 /** The page's `main`, which Skip to content names (#5705 S6). */
 const MAIN_ID = "admin-content";
@@ -73,8 +86,22 @@ const SKIP_LINK =
  * Phones and tablets (#5707): below 768px a bottom dock (FrameDock) and from
  * 768 to 1023px the rail alone; either opens a section's pages in a sheet
  * (FrameNavSheet). From 1024px the rail and section menu are unchanged.
+ *
+ * Motion (#5709 M2): the frame is the kit's MotionRoot, so every page in it
+ * follows the device's reduced-motion setting through `motion`, and its side
+ * panels and dialogs move once motion's lazily loaded features arrive. A
+ * section sheet rises, and drops away when it closes.
  */
 export default function AdminFrame({ children }: { children: ReactNode }) {
+  return (
+    <MotionRoot>
+      <FrameBody>{children}</FrameBody>
+    </MotionRoot>
+  );
+}
+
+/** The frame itself, inside the kit's motion root. */
+function FrameBody({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { can, apiRole } = usePermissions();
   const sections = useMemo(
@@ -94,13 +121,17 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   // it, in the same render, without an effect. It is dropped, not only hidden,
   // so Back and then Forward to that page never opens it again uninvited and
   // pulls focus into it (review round 2 M1). Only the path counts: a page's
-  // own query change leaves it open.
+  // own query change leaves it open. Each opening is numbered, so one opened
+  // while the last still drops away (#5709 M2) is a new sheet that starts
+  // fresh, as a Dialog does on each opening, never the leaving one again.
   const [sheet, setSheet] = useState<{
     key: FrameSheetKey;
     on: string;
+    opening: number;
   } | null>(null);
   if (sheet && sheet.on !== pathname) setSheet(null);
   const openSheet = sheet?.key ?? null;
+  const openings = useRef(0);
   // The sections the open sheet lists. The sheet is drawn only when it lists
   // one, and the frame behind it is inert only then, so a sheet whose
   // sections all left (a role change) never leaves the page dead.
@@ -115,7 +146,8 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   const showSheet = useCallback(
     (key: FrameSheetKey, opener: HTMLElement) => {
       sheetOpenerRef.current = opener;
-      setSheet({ key, on: pathname });
+      openings.current += 1;
+      setSheet({ key, on: pathname, opening: openings.current });
     },
     [pathname],
   );
@@ -126,11 +158,13 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   const keyboardOpen = useOnScreenKeyboard();
   // Toasts and lines drawn at the body sit outside the frame, so the window's
   // root carries the dock's space too (review L1).
+  const barHidesDock = useStickyBarHidesDock();
+  const dockSpace = barHidesDock ? DOCK_OFF : DOCK_SPACE;
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.add(DOCK_SPACE);
-    return () => root.classList.remove(DOCK_SPACE);
-  }, []);
+    root.classList.add(dockSpace);
+    return () => root.classList.remove(dockSpace);
+  }, [dockSpace]);
   // Pages outside the menu take only the rail's width (#4354).
   const outsideMenu =
     resolveFrameLocation(sections, pagePlace ?? pathname, "") === null;
@@ -140,6 +174,33 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
       group.items.some((item) => item.path === "/ops-search"),
     ),
   );
+  // The command palette (#5796): Cmd+K, Ctrl+K or the top search open it over
+  // the page they were pressed on. Like a sheet, it belongs to that page:
+  // navigating anywhere drops it in the same render.
+  const [palette, setPalette] = useState<{
+    query: string;
+    on: string;
+  } | null>(null);
+  if (palette && palette.on !== pathname) setPalette(null);
+  const openPalette = useCallback(
+    (query: string) => setPalette({ query, on: pathname }),
+    [pathname],
+  );
+  const closePalette = useCallback(() => setPalette(null), []);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isPaletteShortcut(event)) return;
+      // The frame keeps Cmd+K from the browser on every redesigned page.
+      event.preventDefault();
+      // Never over a dialog: the palette itself (one at a time), a page's
+      // pop-up or a section sheet keeps the page, and its focus stays put
+      // (#5309).
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      openPalette("");
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [openPalette]);
   // The open page's place in the menu, read with or without its query.
   const locate = (search: string) =>
     resolveFrameLocation(
@@ -200,7 +261,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
     // screen reader reaches only the sheet (#5705 S6).
     <div
       inert={sheetOpen}
-      className={`bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh pb-[var(--admin-dock-height,0px)] tabular-nums ${DOCK_SPACE}`}
+      className={`bg-ggc-page font-ggc text-ggc-body text-ggc-ink flex min-h-dvh pb-[var(--admin-dock-height,0px)] tabular-nums ${dockSpace}`}
     >
       <a
         href={`#${MAIN_ID}`}
@@ -257,6 +318,7 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
           // Below 768px the switch lives in More; a dock with no More puts it
           // in the account menu instead (#5705 S5b review L1).
           phoneThemeSwitch={dock.more.length === 0}
+          onOpenPalette={openPalette}
           breadcrumb={
             <Suspense
               fallback={
@@ -304,28 +366,45 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
                 more={dock.more}
                 currentSection={location?.section.key ?? null}
                 openSheet={openSheet}
-                hidden={keyboardOpen}
+                hidden={keyboardOpen || barHidesDock}
                 onOpen={showSheet}
               />
-              {sheetOpen ? (
-                <FrameNavSheet
-                  title={openSheet === "more" ? "More" : sheetSections[0].label}
-                  sections={sheetSections}
-                  currentPath={location?.item.path ?? null}
-                  onClose={closeSheet}
-                  returnFocus={sheetOpener}
-                  pageFocus={pageFocus}
-                  top={
-                    openSheet === "more" ? (
-                      <FrameThemeSwitch variant="row" />
-                    ) : undefined
-                  }
-                />
-              ) : null}
+              {/* The sheet drops away as it closes; focus is back on its
+                  button at once. */}
+              <KitPresence>
+                {sheet && sheetOpen ? (
+                  <FrameNavSheet
+                    key={sheet.opening}
+                    title={
+                      openSheet === "more" ? "More" : sheetSections[0].label
+                    }
+                    sections={sheetSections}
+                    currentPath={location?.item.path ?? null}
+                    onClose={closeSheet}
+                    returnFocus={sheetOpener}
+                    pageFocus={pageFocus}
+                    top={
+                      openSheet === "more" ? (
+                        <FrameThemeSwitch variant="row" />
+                      ) : undefined
+                    }
+                  />
+                ) : null}
+              </KitPresence>
             </>
           );
         }}
       </WithSearch>
+      {palette ? (
+        <CommandPalette
+          sections={sections}
+          canFindRecords={showSearch}
+          initialQuery={palette.query}
+          onClose={closePalette}
+          returnFocus={pageFocus}
+          pageFocus={pageFocus}
+        />
+      ) : null}
     </div>
   );
 }
@@ -458,10 +537,16 @@ function FrameBreadcrumbFor({
   search,
   pageCrumbs,
 }: BreadcrumbForProps) {
-  const trail = frameBreadcrumbTrail(
-    resolveFrameLocation(sections, at ?? pathname, at ? "" : search),
+  const location = resolveFrameLocation(
+    sections,
+    at ?? pathname,
+    at ? "" : search,
   );
-  if (trail.length === 0) return <FrameBreadcrumb trail={trail} />;
+  // Account settings and Profile sit outside the menu but are not nowhere.
+  const trail = location
+    ? frameBreadcrumbTrail(location)
+    : (accountPageTrail(pathname) ?? []);
+  if (!location) return <FrameBreadcrumb trail={trail} />;
   const sub = frameSubPageCrumb(pathname, search);
   return (
     <FrameBreadcrumb trail={[...trail, ...(sub ? [sub] : []), ...pageCrumbs]} />

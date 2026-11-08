@@ -17,6 +17,18 @@ import { UserContactOtpService } from './user-contact-otp.service';
 import { OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE } from 'src/admin/two-person-approval';
 import { passwordSignInRetired } from 'src/auth/retired-password-login';
 
+/**
+ * #5724 review round 2, F1: a save that stores a code-proven email lifts the
+ * undeliverable mark and stamps when (`MARK_LIFTED` in `$set`, `MARK_UNSET` in
+ * `$unset`); a save that clears the email drops the mark with it.
+ */
+const MARK_UNSET = {
+  email_undeliverable_at: '',
+  email_undeliverable_reason: '',
+  email_undeliverable_fingerprint: '',
+};
+const MARK_LIFTED = { email_undeliverable_cleared_at: expect.any(Date) };
+
 /** The `find().select().lean().exec()` chain the identity read uses. */
 const identityQuery = (rows: unknown[]) => ({
   select: jest.fn().mockReturnValue({
@@ -619,10 +631,92 @@ describe('UserContactOtpService (#424)', () => {
           email: 'new@example.com',
           email_verified: true,
         }),
+        $unset: MARK_UNSET,
       },
       { returnDocument: 'after' },
     );
     expect(otpModel.deleteOne).toHaveBeenCalled();
+  });
+
+  // #5724 review round 2, F1: this save stores an address only after a code to
+  // it (requireVerifiedProof), the same proof as the member's own change and
+  // link. So it lifts any undeliverable mark and stamps the clear time in the
+  // same write; otherwise X to Y to X brings X's old mark back and skips the
+  // save's own security alert and every later notice.
+  describe('undeliverable mark (#5724 review round 2, F1)', () => {
+    const lastUpdate = () =>
+      userModel.findOneAndUpdate.mock.lastCall?.[1] as {
+        $set?: Record<string, unknown>;
+        $unset?: Record<string, unknown>;
+      };
+    const storedMember = (fields: Record<string, unknown>) =>
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ _id: userId, ...fields }),
+      });
+
+    it('given a code-proven new email > then the same write lifts the mark and stamps email_undeliverable_cleared_at', async () => {
+      storedMember({
+        email: 'old@example.com',
+        id_firebase: 'uid-old',
+        id_password: 'uid-password',
+      });
+      otpModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          verified: true,
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      });
+      const before = Date.now();
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      const update = lastUpdate();
+      expect(update.$set).toMatchObject({
+        email: 'new@example.com',
+        email_verified: true,
+        email_undeliverable_cleared_at: expect.any(Date),
+      });
+      const clearedAt = update.$set!.email_undeliverable_cleared_at as Date;
+      expect(clearedAt.getTime()).toBeGreaterThanOrEqual(before);
+      expect(clearedAt.getTime()).toBeLessThanOrEqual(Date.now());
+      // The old address's password login goes too (#4406); the mark fields
+      // sit beside it, never in place of it.
+      expect(update.$unset).toEqual({ id_password: '', ...MARK_UNSET });
+    });
+
+    it('given a first email for a member with none > then the mark lifts too', async () => {
+      storedMember({ id_firebase: 'uid-old' });
+      otpModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          verified: true,
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      });
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      const update = lastUpdate();
+      expect(update.$set).toHaveProperty('email_undeliverable_cleared_at');
+      expect(update.$unset).toEqual(MARK_UNSET);
+    });
+
+    it('given emails: [] > then the mark goes with the address, and no clear time is stamped (no code proved anything)', async () => {
+      await service.updateWithdrawUser({ userId, emails: [] });
+
+      const update = lastUpdate();
+      expect(update.$unset).toEqual({ email: '', ...MARK_UNSET });
+      expect(update.$set).not.toHaveProperty('email_undeliverable_cleared_at');
+    });
+
+    it('given the email is left as it is > then no mark field is written', async () => {
+      await service.updateWithdrawUser({
+        userId,
+        emails: ['old@example.com'],
+        fullName: 'Ada Lovelace',
+      });
+
+      expect(lastUpdate()).toEqual({ $set: { username: 'Ada Lovelace' } });
+    });
   });
 
   it('updateWithdrawUser > given email taken by another user > then 409', async () => {
@@ -655,7 +749,7 @@ describe('UserContactOtpService (#424)', () => {
       await service.updateWithdrawUser({ userId, emails: [] });
 
       const update = lastUpdate();
-      expect(update.$unset).toEqual({ email: '' });
+      expect(update.$unset).toEqual({ email: '', ...MARK_UNSET });
       expect(update.$set).toEqual({ email_verified: false });
       expect(update.$set).not.toHaveProperty('email');
     });
@@ -677,7 +771,7 @@ describe('UserContactOtpService (#424)', () => {
       });
 
       const update = lastUpdate();
-      expect(update.$unset).toEqual({ email: '', mobile: '' });
+      expect(update.$unset).toEqual({ email: '', mobile: '', ...MARK_UNSET });
       expect(update.$set).toEqual({ email_verified: false, username: 'Ada' });
     });
 
@@ -693,7 +787,11 @@ describe('UserContactOtpService (#424)', () => {
 
       await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
 
-      expect(lastUpdate().$unset).toEqual({ email: '', mobile: '' });
+      expect(lastUpdate().$unset).toEqual({
+        email: '',
+        mobile: '',
+        ...MARK_UNSET,
+      });
     });
 
     it('given the user holds whitespace-only contacts > then a clear unsets them too', async () => {
@@ -708,7 +806,11 @@ describe('UserContactOtpService (#424)', () => {
 
       await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
 
-      expect(lastUpdate().$unset).toEqual({ email: '', mobile: '' });
+      expect(lastUpdate().$unset).toEqual({
+        email: '',
+        mobile: '',
+        ...MARK_UNSET,
+      });
     });
 
     it('given the user holds an explicit null > then a clear unsets it (sparse indexes index null too)', async () => {
@@ -724,7 +826,7 @@ describe('UserContactOtpService (#424)', () => {
       await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
 
       const update = lastUpdate();
-      expect(update.$unset).toEqual({ email: '', mobile: '' });
+      expect(update.$unset).toEqual({ email: '', mobile: '', ...MARK_UNSET });
       expect(update.$set).toEqual({ email_verified: false });
     });
 
@@ -809,7 +911,7 @@ describe('UserContactOtpService (#424)', () => {
       ).resolves.toMatchObject({ success: true });
       expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.anything(),
-        expect.objectContaining({ $unset: { email: '' } }),
+        expect.objectContaining({ $unset: { email: '', ...MARK_UNSET } }),
         expect.anything(),
       );
     });
@@ -919,8 +1021,12 @@ describe('UserContactOtpService (#424)', () => {
       expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.anything(),
         {
-          $set: { email: 'new@example.com', email_verified: true },
-          $unset: { mobile: '' },
+          $set: {
+            email: 'new@example.com',
+            email_verified: true,
+            ...MARK_LIFTED,
+          },
+          $unset: { mobile: '', ...MARK_UNSET },
         },
         { returnDocument: 'after' },
       );
@@ -957,7 +1063,7 @@ describe('UserContactOtpService (#424)', () => {
       ).resolves.toMatchObject({ success: true });
       expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.anything(),
-        expect.objectContaining({ $unset: { email: '' } }),
+        expect.objectContaining({ $unset: { email: '', ...MARK_UNSET } }),
         expect.anything(),
       );
     });
@@ -1106,8 +1212,12 @@ describe('UserContactOtpService (#424)', () => {
       await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
 
       expect(theWrite()).toEqual({
-        $set: { email: 'new@example.com', email_verified: true },
-        $unset: { id_password: '' },
+        $set: {
+          email: 'new@example.com',
+          email_verified: true,
+          ...MARK_LIFTED,
+        },
+        $unset: { id_password: '', ...MARK_UNSET },
         $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
       });
     });
@@ -1146,7 +1256,12 @@ describe('UserContactOtpService (#424)', () => {
 
       const update = theWrite();
       expect(update).toEqual({
-        $set: { email: 'new@example.com', email_verified: true },
+        $set: {
+          email: 'new@example.com',
+          email_verified: true,
+          ...MARK_LIFTED,
+        },
+        $unset: MARK_UNSET,
         $addToSet: { retired_password_uids: { $each: ['pw-signup'] } },
       });
       const next = after(stored, update);
@@ -1168,8 +1283,12 @@ describe('UserContactOtpService (#424)', () => {
 
       const update = theWrite();
       expect(update).toEqual({
-        $set: { email: 'new@example.com', email_verified: true },
-        $unset: { id_password: '' },
+        $set: {
+          email: 'new@example.com',
+          email_verified: true,
+          ...MARK_LIFTED,
+        },
+        $unset: { id_password: '', ...MARK_UNSET },
         $addToSet: { retired_password_uids: { $each: ['shared-uid'] } },
       });
       const next = after(stored, update);
@@ -1216,7 +1335,12 @@ describe('UserContactOtpService (#424)', () => {
         });
 
         expect(theWrite()).toEqual({
-          $set: { email: 'new@example.com', email_verified: true },
+          $set: {
+            email: 'new@example.com',
+            email_verified: true,
+            ...MARK_LIFTED,
+          },
+          $unset: MARK_UNSET,
         });
       },
     );
@@ -1234,7 +1358,12 @@ describe('UserContactOtpService (#424)', () => {
           service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
         ).resolves.toMatchObject({ success: true });
         expect(theWrite()).toEqual({
-          $set: { email: 'new@example.com', email_verified: true },
+          $set: {
+            email: 'new@example.com',
+            email_verified: true,
+            ...MARK_LIFTED,
+          },
+          $unset: MARK_UNSET,
         });
       },
     );
@@ -1264,7 +1393,7 @@ describe('UserContactOtpService (#424)', () => {
 
       expect(theWrite()).toEqual({
         $set: { email_verified: false },
-        $unset: { email: '', id_password: '' },
+        $unset: { email: '', id_password: '', ...MARK_UNSET },
         $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
       });
     });
@@ -1287,7 +1416,7 @@ describe('UserContactOtpService (#424)', () => {
 
       expect(theWrite()).toEqual(
         expect.objectContaining({
-          $unset: { id_password: '' },
+          $unset: { id_password: '', ...MARK_UNSET },
           $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
         }),
       );
@@ -1300,7 +1429,12 @@ describe('UserContactOtpService (#424)', () => {
       await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
 
       expect(theWrite()).toEqual({
-        $set: { email: 'new@example.com', email_verified: true },
+        $set: {
+          email: 'new@example.com',
+          email_verified: true,
+          ...MARK_LIFTED,
+        },
+        $unset: MARK_UNSET,
         $addToSet: { retired_password_uids: { $each: ['google-uid'] } },
       });
     });
@@ -1316,7 +1450,12 @@ describe('UserContactOtpService (#424)', () => {
 
       const update = theWrite();
       expect(update).toEqual({
-        $set: { email: 'new@example.com', email_verified: true },
+        $set: {
+          email: 'new@example.com',
+          email_verified: true,
+          ...MARK_LIFTED,
+        },
+        $unset: MARK_UNSET,
         $addToSet: { retired_password_uids: { $each: ['pw-signup'] } },
       });
       const next = after(stored, update);
@@ -1373,8 +1512,12 @@ describe('UserContactOtpService (#424)', () => {
           id_telegram: NOT_SET,
         },
         {
-          $set: { email: 'new@example.com', email_verified: true },
-          $unset: { id_password: '' },
+          $set: {
+            email: 'new@example.com',
+            email_verified: true,
+            ...MARK_LIFTED,
+          },
+          $unset: { id_password: '', ...MARK_UNSET },
           $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
         },
         { returnDocument: 'after' },
@@ -1425,7 +1568,10 @@ describe('UserContactOtpService (#424)', () => {
           id_firebase: 'uid-old',
           provider: NOT_SET,
         }),
-        { $set: { email_verified: false }, $unset: { email: '', mobile: '' } },
+        {
+          $set: { email_verified: false },
+          $unset: { email: '', mobile: '', ...MARK_UNSET },
+        },
         { returnDocument: 'after' },
       );
     });

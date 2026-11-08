@@ -68,7 +68,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { stackedCard } from "@/redesign/testing/stackedCard";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 
 const PLUS_ID = "64f2a1c9e3b07d5a1c2e9f99";
 const MAX_ID = "64f2a1c9e3b07d5a1c2e9f98";

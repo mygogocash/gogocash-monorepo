@@ -19,8 +19,11 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
-import { cardParts, stackedCard } from "@/redesign/testing/stackedCard";
-import { moreDetailsColumns } from "@/redesign/testing/stackedViewport";
+import {
+  cardParts,
+  moreDetailsColumns,
+  stackedCard,
+} from "@/redesign/testing/stackedCards";
 import type {
   CatalogBanner,
   CatalogProduct,
@@ -335,5 +338,15 @@ describe("StoreOverviewPage below 768px (#5707 S12)", () => {
     ).toBeTruthy();
     expect(screen.getByRole("table", { name: "Sold out" })).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Orders to do" })).toBeNull();
+  });
+
+  it("keeps both tables' 1000px least width, until the page gets its own fit pass (#5707 review round 1, L2)", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    const todo = await screen.findByRole("table", { name: "Orders to do" });
+    expect(todo.style.minWidth).toBe("1000px");
+    expect(screen.getByRole("table", { name: "Sold out" }).style.minWidth).toBe(
+      "1000px",
+    );
   });
 });

@@ -131,7 +131,7 @@ export default function AlertRoutingPage() {
           </h2>
           {adminEmails.length === 0 ? (
             <Notice tone="rule">
-              No admin emails on file. Super admin and admin-tier addresses are
+              No admin emails on file. Super Admin and admin-tier addresses are
               missing, so role copies cannot go out until they are added.
             </Notice>
           ) : (

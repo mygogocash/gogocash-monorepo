@@ -48,6 +48,16 @@ export const READ_STATUS_FILTERS = {
 export const MARKET_CODE = /^[A-Za-z]{2}$/;
 
 /**
+ * #5708 S18 slice 1: the windows `get_dashboard_numbers` takes, the
+ * dashboard's presets (`ADMIN_V2_DASHBOARD_RANGE_PRESETS`). The API refuses
+ * anything else, and so does the tool, before the API is called.
+ */
+export const DASHBOARD_RANGES = ["7d", "30d", "90d", "all"] as const;
+
+/** What the tool sends when no window is asked for (the API's default). */
+export const DASHBOARD_DEFAULT_RANGE = "30d";
+
+/**
  * #5706 S16: the rows one page of each list holds. The handler sends this as
  * `limit`, so the page size the description names is the one served.
  */
@@ -197,6 +207,16 @@ export const TOOL_DESCRIPTIONS: Record<string, string> = {
     BANGKOK_DAYS,
     SCOPED,
   ].join(" "),
+  get_dashboard_numbers: [
+    "The Platform dashboard's headline numbers for one window: members, partner conversions and the withdrawal queue.",
+    `Input: range (7d, 30d, 90d or all; 7d, 30d and 90d are that many Bangkok calendar days ending today, today included, and all is all time; default ${DASHBOARD_DEFAULT_RANGE}), ${MARKET_INPUT}.`,
+    "Not paged: one object.",
+    "Result: { range, period: { from, to }, market, members: { total, joined_in_period, joined_in_prior_period }, conversions: { count, prior_count, by_currency: [{ currency, conversions, sale_amount, payout }], prior_by_currency }, withdrawals: { currency, pending: { count, total, oldest_at }, approved: { count, total }, rejected: { count }, pending_over_48h, awaiting_bank_details: [{ currency, count, total }] }, last_updated }. market is null when you asked for none. Each prior_ field is the period just before, of the same length, and null for all.",
+    `Units: counts are whole numbers; members.total is every member in scope, all time; conversions count every status and currency, and each by_currency line is one currency: sale_amount the order value and payout the partner's commission, counting approved, pending, paid and yet-to-consume conversions only; the withdrawal totals are THB requests before the fee, and each awaiting_bank_details line is one currency's requests waiting on member bank details (null when the server could not total them, never 0); never add amounts in different currencies; ${CUT_MONEY}.`,
+    "The withdrawals are the queue right now, whatever range says.",
+    BANGKOK_DAYS,
+    `${SCOPED} A market outside them is refused (API 403). A member, conversion or withdrawal with no market counts as Thailand's. MyCashback, clicks, rewards, quests and partner names are not in this read.`,
+  ].join(" "),
   update_offer_tracking:
     "PATCH tracking_link and/or merchant_domains. Requires confirm: true.",
   set_offer_country:
@@ -295,6 +315,14 @@ export const TOOL_INPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
   list_markets: emptyObject,
   get_fee_rate: emptyObject,
   list_activity: pageObject,
+  get_dashboard_numbers: {
+    type: "object",
+    properties: {
+      range: { type: "string", enum: [...DASHBOARD_RANGES] },
+      market: marketProperty,
+    },
+    additionalProperties: false,
+  },
   update_offer_tracking: {
     type: "object",
     properties: {

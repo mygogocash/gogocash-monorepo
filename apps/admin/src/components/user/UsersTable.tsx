@@ -29,6 +29,12 @@ import { canFetchForCountrySet } from "@/lib/rbac";
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import UsersScrollRegion from "./UsersScrollRegion";
+import {
+  FRAMED_USERS_LIST,
+  type UsersListClasses as ClassSet,
+} from "@/redesign/framedClassic";
 
 /** Users-table filter dimension; each maps to a second-dropdown value set. */
 type FilterDim = "tier" | "membership" | "subscription";
@@ -62,7 +68,71 @@ const FILTER_VALUES: Record<FilterDim, [string, string][]> = {
   ],
 };
 
+/** The classic page as it is today (frame off): not one class changes. */
+const CLASSIC: ClassSet = {
+  actionButton: "",
+  card: "rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]",
+  title: "text-base font-medium text-gray-800 dark:text-white/90",
+  sub: "mt-1 text-sm text-gray-500 dark:text-gray-400",
+  label: "flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400",
+  content:
+    "border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.02]",
+  table: "min-w-full divide-y divide-gray-200 dark:divide-gray-700",
+  thead: "bg-gray-50 dark:bg-white/[0.02]",
+  th: "px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400",
+  tbody:
+    "divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900",
+  row: "cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800",
+  td: "px-6 py-4 whitespace-nowrap",
+  tdEmail: "px-6 py-4 whitespace-nowrap",
+  tdText:
+    "px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100",
+  tdAction: "relative px-6 py-4 text-sm font-medium whitespace-nowrap",
+  text: "text-sm text-gray-900 dark:text-gray-100",
+  name: "text-sm font-medium text-gray-900 dark:text-gray-100",
+  meta: "flex items-center text-xs text-gray-500 dark:text-gray-400",
+  metaValue: "",
+  avatar:
+    "flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-white/[0.03]",
+  avatarText: "text-sm font-medium text-gray-700 dark:text-gray-200",
+  rolePill:
+    "inline-flex rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800 dark:bg-green-900 dark:text-green-200",
+  plainPill:
+    "bg-gray-100 text-gray-700 dark:bg-white/[0.02] dark:text-gray-300",
+  scroll: ADMIN_TABLE_SCROLL_CLASS,
+};
+
+/**
+ * Inside the frame an address may break once, in front of its "@", and
+ * nowhere else (#5809 r1 M1). The text is unchanged: a <wbr> adds no
+ * character, so a screen reader, a search and a copy read the whole address.
+ */
+function emailWithBreak(email: string | undefined): React.ReactNode {
+  const at = email ? email.lastIndexOf("@") : -1;
+  if (!email || at <= 0) return email;
+  return (
+    <>
+      {email.slice(0, at)}
+      <wbr />
+      {email.slice(at)}
+    </>
+  );
+}
+
 export default function UsersTable() {
+  const framed = isAdminDesignMixOn("frame");
+  const c: ClassSet = framed ? FRAMED_USERS_LIST : CLASSIC;
+  const tone = framed ? "ggc" : "classic";
+  // A plain function, not a component, so the region keeps its scroll
+  // position across renders.
+  const scrollRegion = (children: React.ReactNode) =>
+    framed ? (
+      <UsersScrollRegion label="GoGoCash users" className={c.scroll}>
+        {children}
+      </UsersScrollRegion>
+    ) : (
+      <div className={c.scroll}>{children}</div>
+    );
   // Pre-launch feature-flag gating (build-time constants; see featureFlags.ts).
   // Credit tier is gated by NEXT_PUBLIC_ENABLE_CREDIT_SCORE; membership +
   // subscription by NEXT_PUBLIC_ENABLE_GOGOPASS. `availableDims` is the set of
@@ -254,7 +324,7 @@ export default function UsersTable() {
   };
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
+    <div className={c.card}>
       {/* Header */}
       <FormUpdate
         fetchData={fetchUsers}
@@ -272,19 +342,20 @@ export default function UsersTable() {
       />
       <div className="flex flex-col gap-3 px-4 py-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
         <div className="shrink-0">
-          <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
-            GoGoCash Users
-          </h3>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Total: {pagination.total} users
-          </p>
+          {framed ? (
+            <h2 className={c.title}>GoGoCash users</h2>
+          ) : (
+            <h3 className={c.title}>GoGoCash users</h3>
+          )}
+          <p className={c.sub}>Total: {pagination.total} users</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {availableDims.length > 0 && (
             <>
-              <label className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+              <label className={c.label}>
                 Sort by
                 <SortByDropdown
+                  tone={tone}
                   value={filterDim}
                   onChange={(e) => handleDimChange(e.target.value as FilterDim)}
                   aria-label="Filter dimension"
@@ -297,6 +368,7 @@ export default function UsersTable() {
                 </SortByDropdown>
               </label>
               <SortByDropdown
+                tone={tone}
                 value={query[filterDim] ?? ""}
                 onChange={(e) => applyFilter(filterDim, e.target.value)}
                 aria-label="Filter value"
@@ -315,6 +387,7 @@ export default function UsersTable() {
             those flags are off.
           */}
           <SortByDropdown
+            tone={tone}
             id="users-filter-market"
             aria-label="Market"
             value={query.market ?? ""}
@@ -327,6 +400,8 @@ export default function UsersTable() {
             ))}
           </SortByDropdown>
           <SearchBar
+            tone={tone}
+            aria-label={framed ? "Search users" : undefined}
             placeholder="Search by email, user ID, or phone"
             value={query.search}
             onChange={(e) => handleSearch(e.target.value)}
@@ -335,7 +410,7 @@ export default function UsersTable() {
       </div>
 
       {/* Content */}
-      <div className="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.02]">
+      <div className={c.content}>
         {error && (
           <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
             {error}
@@ -395,14 +470,10 @@ export default function UsersTable() {
                           <CopyButton value={user._id} title="Copy user ID" />
                         </span>
                       }
-                      status={
-                        <span className="inline-flex rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800 dark:bg-green-900 dark:text-green-200">
-                          User
-                        </span>
-                      }
+                      status={<span className={c.rolePill}>User</span>}
                       leading={
-                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-white/[0.03]">
-                          <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                        <div className={c.avatar}>
+                          <span className={c.avatarText}>
                             {user?.username &&
                               user.username.charAt(0).toUpperCase()}
                           </span>
@@ -412,6 +483,7 @@ export default function UsersTable() {
                       onClick={() => navigateToUserInfo(user)}
                       actions={
                         <RowActionsMenu
+                          buttonClassName={c.actionButton || undefined}
                           actions={[
                             {
                               key: "edit",
@@ -434,167 +506,171 @@ export default function UsersTable() {
             ) : null}
 
             {/* Users Table */}
-            {!cardList ? (
-              <div className={ADMIN_TABLE_SCROLL_CLASS}>
-                <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                  <thead className="bg-gray-50 dark:bg-white/[0.02]">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                        User
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                        Email
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                        Role
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                        Market
-                      </th>
-                      {creditScoreEnabled && (
-                        <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                          Tier
-                        </th>
-                      )}
-                      {goGoPassEnabled && (
-                        <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                          Membership
-                        </th>
-                      )}
-                      {goGoPassEnabled && (
-                        <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                          Subscription
-                        </th>
-                      )}
-                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
-                    {users &&
-                      users?.map((user) => (
-                        <tr
-                          key={user._id}
-                          className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
-                          onClick={() => navigateToUserInfo(user)}
-                        >
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <div className="flex items-center">
-                              <div className="h-10 w-10 flex-shrink-0">
-                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-white/[0.03]">
-                                  <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                                    {user?.username &&
-                                      user.username.charAt(0).toUpperCase()}
-                                  </span>
+            {!cardList
+              ? scrollRegion(
+                  <table className={c.table}>
+                    <thead className={c.thead}>
+                      <tr>
+                        <th className={c.th}>User</th>
+                        <th className={c.th}>Email</th>
+                        <th className={c.th}>Role</th>
+                        <th className={c.th}>Market</th>
+                        {creditScoreEnabled && <th className={c.th}>Tier</th>}
+                        {goGoPassEnabled && (
+                          <th className={c.th}>Membership</th>
+                        )}
+                        {goGoPassEnabled && (
+                          <th className={c.th}>Subscription</th>
+                        )}
+                        <th className={c.th}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className={c.tbody}>
+                      {users &&
+                        users?.map((user) => (
+                          <tr
+                            key={user._id}
+                            className={c.row}
+                            onClick={() => navigateToUserInfo(user)}
+                          >
+                            <td className={c.td}>
+                              <div className="flex items-center">
+                                <div className="h-10 w-10 flex-shrink-0">
+                                  <div className={c.avatar}>
+                                    <span className={c.avatarText}>
+                                      {user?.username &&
+                                        user.username.charAt(0).toUpperCase()}
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="ml-4">
+                                  <div
+                                    className={c.name}
+                                    title={
+                                      framed && user.username
+                                        ? user.username
+                                        : undefined
+                                    }
+                                  >
+                                    {user.username}
+                                  </div>
+                                  <div className={c.meta}>
+                                    <span
+                                      className={c.metaValue || undefined}
+                                      title={
+                                        framed && user._id
+                                          ? user._id
+                                          : undefined
+                                      }
+                                    >
+                                      {user._id ? `ID: ${user._id}` : "ID: -"}
+                                    </span>
+                                    <CopyButton
+                                      value={user._id}
+                                      title="Copy user ID"
+                                    />
+                                  </div>
+                                  <div className={c.meta}>
+                                    <span
+                                      className={c.metaValue || undefined}
+                                      title={
+                                        framed && user.address
+                                          ? user.address
+                                          : undefined
+                                      }
+                                    >
+                                      {user.address
+                                        ? `Wallet: ${user.address}`
+                                        : "Wallet: -"}
+                                    </span>
+                                    <CopyButton
+                                      value={user.address}
+                                      title="Copy wallet address"
+                                    />
+                                  </div>
                                 </div>
                               </div>
-                              <div className="ml-4">
-                                <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                                  {user.username}
-                                </div>
-                                <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
-                                  <span>
-                                    {user._id ? `ID: ${user._id}` : "ID: -"}
-                                  </span>
-                                  <CopyButton
-                                    value={user._id}
-                                    title="Copy user ID"
-                                  />
-                                </div>
-                                <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
-                                  <span>
-                                    {user.address
-                                      ? `Wallet: ${user.address}`
-                                      : "Wallet: -"}
-                                  </span>
-                                  <CopyButton
-                                    value={user.address}
-                                    title="Copy wallet address"
-                                  />
-                                </div>
+                            </td>
+                            <td className={c.tdEmail}>
+                              <div className={c.text}>
+                                {framed
+                                  ? emailWithBreak(user.email)
+                                  : user.email}
                               </div>
-                            </div>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <div className="text-sm text-gray-900 dark:text-gray-100">
-                              {user.email}
-                            </div>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <span className="inline-flex rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800 dark:bg-green-900 dark:text-green-200">
-                              {"User"}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
-                            {marketCellLabel(user.market)}
-                          </td>
-                          {creditScoreEnabled && (
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              {user.creditScore != null ? (
+                            </td>
+                            <td className={c.td}>
+                              <span className={c.rolePill}>{"User"}</span>
+                            </td>
+                            <td className={c.tdText}>
+                              {marketCellLabel(user.market)}
+                            </td>
+                            {creditScoreEnabled && (
+                              <td className={c.td}>
+                                {user.creditScore != null ? (
+                                  <span
+                                    className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold capitalize ${CREDIT_TIER_BADGE[tierFromScore(user.creditScore)]}`}
+                                  >
+                                    {tierFromScore(user.creditScore)}
+                                  </span>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
+                            )}
+                            {goGoPassEnabled && (
+                              <td className={c.td}>
                                 <span
-                                  className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold capitalize ${CREDIT_TIER_BADGE[tierFromScore(user.creditScore)]}`}
+                                  className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
+                                    user.membershipTier === "GoGoPass Plus"
+                                      ? "bg-pink-100 text-pink-800 dark:bg-pink-900 dark:text-pink-200"
+                                      : c.plainPill
+                                  }`}
                                 >
-                                  {tierFromScore(user.creditScore)}
+                                  {user.membershipTier ?? "—"}
                                 </span>
-                              ) : (
-                                "—"
-                              )}
-                            </td>
-                          )}
-                          {goGoPassEnabled && (
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              <span
-                                className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
-                                  user.membershipTier === "GoGoPass Plus"
-                                    ? "bg-pink-100 text-pink-800 dark:bg-pink-900 dark:text-pink-200"
-                                    : "bg-gray-100 text-gray-700 dark:bg-white/[0.02] dark:text-gray-300"
-                                }`}
-                              >
-                                {user.membershipTier ?? "—"}
-                              </span>
-                            </td>
-                          )}
-                          {goGoPassEnabled && (
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              {user.subscriptionPlan ? (
-                                <span
-                                  className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${CYCLE_BADGE[planCycle(user.subscriptionPlan)]}`}
-                                >
+                              </td>
+                            )}
+                            {goGoPassEnabled && (
+                              <td className={c.td}>
+                                {user.subscriptionPlan ? (
+                                  <span
+                                    className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${CYCLE_BADGE[planCycle(user.subscriptionPlan)]}`}
+                                  >
+                                    {
+                                      CYCLE_LABEL[
+                                        planCycle(user.subscriptionPlan)
+                                      ]
+                                    }
+                                  </span>
+                                ) : null}
+                              </td>
+                            )}
+                            <td className={c.tdAction}>
+                              <RowActionsMenu
+                                buttonClassName={c.actionButton || undefined}
+                                actions={[
                                   {
-                                    CYCLE_LABEL[
-                                      planCycle(user.subscriptionPlan)
-                                    ]
-                                  }
-                                </span>
-                              ) : null}
+                                    key: "edit",
+                                    label: "Edit",
+                                    onSelect: () =>
+                                      navigateToUserInfo(user, {
+                                        editUser: true,
+                                      }),
+                                  },
+                                  {
+                                    key: "view",
+                                    label: "View Info",
+                                    onSelect: () => navigateToUserInfo(user),
+                                  },
+                                ]}
+                              />
                             </td>
-                          )}
-                          <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
-                            <RowActionsMenu
-                              actions={[
-                                {
-                                  key: "edit",
-                                  label: "Edit",
-                                  onSelect: () =>
-                                    navigateToUserInfo(user, {
-                                      editUser: true,
-                                    }),
-                                },
-                                {
-                                  key: "view",
-                                  label: "View Info",
-                                  onSelect: () => navigateToUserInfo(user),
-                                },
-                              ]}
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>,
+                )
+              : null}
 
             {/* Pagination */}
             {pagination.totalPages > 1 && (
@@ -604,6 +680,7 @@ export default function UsersTable() {
                 total={pagination.total}
                 limit={pagination.limit}
                 onPageChange={handlePageChange}
+                tone={tone}
               />
             )}
 

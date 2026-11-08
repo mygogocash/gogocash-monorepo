@@ -11,7 +11,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Flash Sale | GoGoCash Admin",
+  title: "Flash sale | GoGoCash Admin",
   description:
     "Schedule time-boxed Flash Sale campaigns of existing coupons and brands for v2 Home.",
 };
