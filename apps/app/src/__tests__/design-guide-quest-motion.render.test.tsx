@@ -61,8 +61,14 @@ function onDay(day: Date) {
   vi.setSystemTime(day);
 }
 
-async function openTab(label: string) {
+async function openTab(label: "Leaderboard" | "Tasks") {
   fireEvent.click(await screen.findByRole("tab", { name: label }));
+}
+
+/** How to earn points is a sheet the header's "?" opens (founder decision, 8 Nov 2026, option A). */
+async function openHowToEarn() {
+  fireEvent.click(await screen.findByRole("button", { name: "How to earn points" }));
+  return screen.findByTestId("guide-quest-how-sheet");
 }
 
 /** Hex → the channel list a computed colour reports (react-native-web writes rgb() or rgba(…, 1.00)). */
@@ -133,8 +139,8 @@ describe("Quest motion (owner asks from iOS screenshots, 2026-10-18)", () => {
     it("how to earn > given 8 Oct of a 1–31 Oct round > then the line is at 23% with its labels as drawn", async () => {
       onDay(new Date(2026, 9, 8, 12));
       renderQuest();
-      // The page opens on Leaderboard (founder, 8 Nov 2026); the round line is on How to earn points.
-      await openTab("How to earn points");
+      // The round line is in the How to earn points sheet, which the header's "?" opens.
+      await openHowToEarn();
       const line = await screen.findByTestId("guide-quest-timeline");
       expect(line.getAttribute("role")).toBe("progressbar");
       expect(line.getAttribute("aria-valuenow")).toBe("23");
@@ -145,7 +151,7 @@ describe("Quest motion (owner asks from iOS screenshots, 2026-10-18)", () => {
     it("how to earn > given many days left > then today's dot pulses in Gold light", async () => {
       onDay(new Date(2026, 9, 8, 12));
       renderQuest();
-      await openTab("How to earn points");
+      await openHowToEarn();
       expect(await screen.findByTestId("guide-quest-timeline-pulse")).toBeTruthy();
       expect(channels(getComputedStyle(screen.getByTestId("guide-quest-timeline-dot")).backgroundColor)).toBe(rgb(GUIDE.goldLight));
     });
@@ -153,7 +159,7 @@ describe("Quest motion (owner asks from iOS screenshots, 2026-10-18)", () => {
     it("how to earn > given the last days of the round > then the dot turns a warmer Gold and still pulses", async () => {
       onDay(new Date(2026, 9, 29, 12));
       renderQuest();
-      await openTab("How to earn points");
+      await openHowToEarn();
       expect(await screen.findByTestId("guide-quest-timeline-pulse")).toBeTruthy();
       expect(channels(getComputedStyle(screen.getByTestId("guide-quest-timeline-dot")).backgroundColor)).toBe(rgb(GUIDE.gold));
     });
@@ -162,7 +168,7 @@ describe("Quest motion (owner asks from iOS screenshots, 2026-10-18)", () => {
       motionState.reduced = true;
       onDay(new Date(2026, 9, 8, 12));
       renderQuest();
-      await openTab("How to earn points");
+      await openHowToEarn();
       const line = await screen.findByTestId("guide-quest-timeline");
       expect(line.getAttribute("aria-valuenow")).toBe("23");
       expect(screen.queryByTestId("guide-quest-timeline-pulse")).toBeNull();

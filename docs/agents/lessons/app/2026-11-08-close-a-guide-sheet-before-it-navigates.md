@@ -1,0 +1,5 @@
+# Moving a tab's content into a GuideSheet: close the sheet before any link inside it navigates, and put band-drawn parts on their own green card
+
+- Lesson: When a screen's content moves from a tab into a `GuideSheet` (Quest's How to earn points, 8 Nov 2026), give every link inside it a hook that closes the sheet first (`onLeave` before `router.push`, as `GoGoTrackGuide`'s `openShop` does), and pin it with a render test that presses the link and expects the sheet gone. Parts drawn for the green band (white words, `onBand*` colours, such as `QuestHowBand`) go on a card filled with `GUIDE_BAND_STOPS` inside the white sheet.
+- Why: `GuideSheet` is a React Native `Modal` owned by the screen that drew it, and the (tabs) navigator keeps that screen mounted when a link goes to another tab, so a sheet left open can stay over the next page. Band words on the sheet's white card are white on white.
+- Source: founder decision 8 Nov 2026, option A (Quest's "?" button opens How to earn points), built on #5850
