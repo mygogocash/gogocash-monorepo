@@ -20,6 +20,7 @@ import {
   PHONE_WIDTH,
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
+import { gridItemWidthAt, gridRowsAt } from "@/redesign/testing/gridColumns";
 import {
   cardParts,
   moreDetailsColumns,
@@ -72,6 +73,14 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+// A viewer in Manila (review M1 on #5806): every time on this page is on the
+// Bangkok clock, so its note says Bangkok time for this viewer too.
+vi.mock("../viewerClock", () => ({
+  readViewerClock: () => ({ zone: "Asia/Manila", offsetMinutes: -480 }),
+}));
+
+import { BANGKOK_TIME_NOTE } from "../format";
+import { MANILA_NOTE } from "../testing/viewerZone";
 import ExecutiveOverview from "./ExecutiveOverview";
 
 function newClient() {
@@ -178,9 +187,10 @@ describe("ExecutiveOverview", () => {
       screen.getByRole("heading", { level: 1, name: "Executive overview" }),
     ).toBeTruthy();
     // Made at 02:30 UTC: 09:30 in Bangkok, the clock the window's days are on.
-    expect(document.body.textContent).toContain(
-      "Updated 15/10/2026 · 09:30 (Bangkok time).",
-    );
+    expect(document.body.textContent).toContain("Updated 15/10/2026 · 09:30.");
+    expect(screen.getAllByText(BANGKOK_TIME_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(MANILA_NOTE)).toBeNull();
+    expect(document.body.textContent).not.toContain("(Bangkok time)");
 
     expect(cardText("Sales through GoGoCash")).toContain(
       "2,480,320.00THBUp 8.2%",
@@ -198,12 +208,22 @@ describe("ExecutiveOverview", () => {
     expect(cardText("New members")).toContain("312Down 8.5%");
     expect(cardText("Live brands")).toContain("204of 633Right now");
     expect(cardText("Withdrawal fees kept")).toContain("6,240.00THBAll time");
-    // Four cards to a row, as drawn; two in a narrow window, so a money
-    // figure never runs off its card.
-    expect(sales.parentElement).toHaveClass(
-      "grid-cols-2",
-      "@min-[960px]:grid-cols-4",
-    );
+    // Two rows of four as drawn from 960px of room, at every wider panel too:
+    // the cards widen with the page, never 5 + 3 or 7 + 1, and never narrower
+    // than in the old 1040px page (#5707 review round 1, M1). Two to a row in
+    // a narrow window, so a money figure never runs off its card.
+    const cards = sales.parentElement?.className ?? "";
+    expect(sales.parentElement?.children).toHaveLength(8);
+    expect(gridRowsAt(cards, 600, 8)).toEqual([2, 2, 2, 2]);
+    expect(gridRowsAt(cards, 959, 8)).toEqual([2, 2, 2, 2]);
+    // The old page was 1040px wide: four cards and three 16px gaps, 248px each.
+    const oldCard = (1040 - 3 * 16) / 4;
+    for (const room of [960, 1069, 1309, 1549, 2400]) {
+      expect(gridRowsAt(cards, room, 8), `${room}px of room`).toEqual([4, 4]);
+      if (room >= 1040) {
+        expect(gridItemWidthAt(cards, room, 8)).toBeGreaterThanOrEqual(oldCard);
+      }
+    }
     // A rise in the accent ink with an arrow up, a fall in the danger ink
     // with an arrow down.
     const up = within(cardFor("Sales through GoGoCash")).getByText("Up 8.2%");
@@ -410,6 +430,8 @@ describe("ExecutiveOverview", () => {
       .getAllByRole("status")
       .find((node) => node.textContent?.includes("Withdrawal fees kept"));
     expect(cardsLoading?.textContent).toContain("Loading the numbers");
+    // The grey cards keep the board's two rows of four on a 1920px window.
+    expect(gridRowsAt(cardsLoading?.className ?? "", 1549, 8)).toEqual([4, 4]);
     expect(
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
     ).toBeDisabled();
@@ -520,6 +542,11 @@ describe("ExecutiveOverview", () => {
     expect(screen.getByText("The last 30 days.")).toBeTruthy();
     expect(screen.queryByText(/^Loading the numbers/)).toBeNull();
     expect(screen.getAllByText("Not loaded")).toHaveLength(8);
+    // The cards that did not load keep two rows of four on a 1920px window.
+    const notLoaded = screen
+      .getAllByText("Not loaded")[0]
+      .closest("[data-card]")?.parentElement?.className;
+    expect(gridRowsAt(notLoaded ?? "", 1549, 8)).toEqual([4, 4]);
     // Each card keeps its name over the kit's dash, never a number.
     for (const label of [
       "Sales through GoGoCash",
@@ -1304,9 +1331,7 @@ describe("ExecutiveOverview", () => {
     expect(within(brands).queryByText(/^Ranked by/)).toBeNull();
     expect(within(brands).queryByRole("link")).toBeNull();
     expect(screen.getByText("No risks right now")).toBeTruthy();
-    expect(
-      screen.getByText("Last checked 08/10/2026 · 12:00 (Bangkok time)."),
-    ).toBeTruthy();
+    expect(screen.getByText("Last checked 08/10/2026 · 12:00.")).toBeTruthy();
     // No count pill over no risks: never "0 active".
     const risks = screen.getByRole("region", { name: "Risks to look at" });
     expect(within(risks).queryByText(/active$/)).toBeNull();
@@ -1344,7 +1369,7 @@ describe("ExecutiveOverview", () => {
       // Made at 16:30 UTC: 23:30 on 01/11 in Bangkok, never the viewer's
       // 00:30 on 02/11.
       expect(document.body.textContent).toContain(
-        "Updated 01/11/2026 · 23:30 (Bangkok time).",
+        "Updated 01/11/2026 · 23:30.",
       );
       const [name, csv] = api.downloadCsv.mock.calls[0] as [string, string];
       expect(name).toBe("executive-overview-03-10-2026-to-01-11-2026.csv");

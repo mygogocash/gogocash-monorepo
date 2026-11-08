@@ -34,7 +34,7 @@ import { EXECUTIVE_OVERVIEW_TITLE } from "./executiveTitle";
 import {
   EXEC_PERIODS,
   asksForShare,
-  bangkokStamp,
+  bangkokDateTime,
   buildBrands,
   buildCards,
   buildChart,
@@ -53,6 +53,7 @@ import {
   type ChartKey,
   type ExecPeriod,
 } from "./executiveModel";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["redesign-executive-overview"] as const;
 const STALE_MS = 60_000;
@@ -202,14 +203,16 @@ export default function ExecutiveOverview() {
     );
   }
 
-  // On Bangkok's clock, like the window's days the sentence names, and said.
+  // On Bangkok's clock, like the window's days the sentence names; the
+  // header's zone note says so once, so the stamp carries no suffix.
   // An unreadable time is left out, as page 7 does, never "Updated —.".
-  const made = bangkokStamp(data?.lastUpdated);
+  const made = bangkokDateTime(data?.lastUpdated);
   const updated = made === EMPTY_VALUE ? "" : ` Updated ${made}.`;
 
   return (
-    <div className="font-ggc text-ggc-body text-ggc-ink mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide" className="font-ggc text-ggc-body text-ggc-ink">
       <PageHeader
+        timeZoneNote="bangkok"
         title={EXECUTIVE_OVERVIEW_TITLE}
         icon="grid"
         subtitle={`${PURPOSE}${updated}`}
@@ -294,6 +297,6 @@ export default function ExecutiveOverview() {
       ) : null}
 
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }

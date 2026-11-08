@@ -24,6 +24,7 @@ import {
   createdShopName,
   createdStatusPill,
 } from "./createdModel";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Created conversions (redesign tab 21, #4206). Behind
@@ -182,13 +183,14 @@ export default function CreatedConversionsPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
+        timeZoneNote="viewer"
         title="Created conversions"
         icon="plus"
         subtitle="Look up a conversion an admin added by hand, or an old quest reward paid as a conversion, and see why it was added. Read only — adding by hand is switched off."
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

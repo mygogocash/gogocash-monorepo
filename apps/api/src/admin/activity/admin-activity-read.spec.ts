@@ -7,6 +7,7 @@ import {
   ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION,
   ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
   ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
+  ADMIN_V2_MEMBER_MESSAGES_READ_ACTION,
   ADMIN_V2_SIGN_INS_READ_ACTION,
 } from '@gogocash/contracts';
 
@@ -331,6 +332,11 @@ describe('admin-activity-read', () => {
   it('isAdminReadAction > registers the member sign-ins read under the contract name (#3478)', () => {
     expect(ADMIN_V2_SIGN_INS_READ_ACTION).toBe('member.sign_ins_viewed');
     expect(isAdminReadAction(ADMIN_V2_SIGN_INS_READ_ACTION)).toBe(true);
+  });
+
+  it('isAdminReadAction > registers the member Messages read under the contract name (#5723)', () => {
+    expect(ADMIN_V2_MEMBER_MESSAGES_READ_ACTION).toBe('member.messages_viewed');
+    expect(isAdminReadAction(ADMIN_V2_MEMBER_MESSAGES_READ_ACTION)).toBe(true);
   });
 
   it('isAdminReadAction > registers the invite code search under the contract name (#4971)', () => {

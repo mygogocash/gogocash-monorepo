@@ -14,7 +14,11 @@ import {
 
 import type { DateInput } from "@/lib/dateFormat";
 
-import { formatDateTimeLine } from "../format";
+import {
+  formatBangkokDateTimeLine,
+  formatDateTimeLine,
+  type TimeClock,
+} from "../format";
 import {
   handFocusBack,
   opensAsPanelSheet,
@@ -36,6 +40,12 @@ type Props = {
   status?: ReactNode;
   /** Printed as "Filed 14/10/2026 · 20:41" under the title. */
   filedAt?: DateInput;
+  /**
+   * The clock `filedAt` is printed on: the viewer's (default), as the kit's
+   * list cells; `"bangkok"` on a page whose rows are on the Bangkok clock
+   * (Platform activity), so the row and its panel agree (review M2 on #5806).
+   */
+  filedClock?: TimeClock;
   /** More header lines under the title row: Page 2's member and links. */
   meta?: ReactNode;
   /**
@@ -136,6 +146,7 @@ export default function DetailPanel({
   title,
   status,
   filedAt,
+  filedClock = "viewer",
   meta,
   density = "compact",
   onClose,
@@ -262,7 +273,11 @@ export default function DetailPanel({
               </div>
               {filedAt ? (
                 <span className="text-ggc-caption text-ggc-ink-faint">
-                  {`Filed ${formatDateTimeLine(filedAt)}`}
+                  {`Filed ${
+                    filedClock === "bangkok"
+                      ? formatBangkokDateTimeLine(filedAt)
+                      : formatDateTimeLine(filedAt)
+                  }`}
                 </span>
               ) : null}
               {meta}
@@ -332,6 +347,7 @@ function PanelSurface({
       {...(ready ? surfaceMotionProps(kind, reduced) : {})}
       ref={panelRef}
       role="dialog"
+      data-detail-panel=""
       // A kit scroll box: a DataTable inside drops its window-height scroll
       // bound, since the body below already scrolls (#5707 review round 1,
       // L3). The kit Dialog carries the same mark.

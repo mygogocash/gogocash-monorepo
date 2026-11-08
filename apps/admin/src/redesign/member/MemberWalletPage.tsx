@@ -37,6 +37,7 @@ import {
   memberDetailQuery,
   walletDetailQuery,
 } from "./memberQueries";
+import PageContainer from "../ui/PageContainer";
 
 /** One claim's Submit, shared by its table row and its card (#5707). */
 const submitKey = (claimId: string) => ["admin", "mo", "submit", claimId];
@@ -175,14 +176,14 @@ export default function MemberWalletPage({
   );
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Wallet and conversions"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <DrillBlock title="Wallet" big>
           <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-3">
             <MemberStat
@@ -264,6 +265,6 @@ export default function MemberWalletPage({
           log={logQ.data?.data ?? []}
         />
       </div>
-    </div>
+    </PageContainer>
   );
 }
