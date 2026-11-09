@@ -74,8 +74,10 @@ export function GuideMoneyCard({
       <View style={{ borderColor: "rgba(255, 255, 255, 0.18)", borderRadius: GUIDE_ROUND, borderWidth: 2, height: 180, position: "absolute", right: -40, top: -30, width: 180 }} />
       <View style={{ borderColor: "rgba(255, 255, 255, 0.12)", borderRadius: GUIDE_ROUND, borderWidth: 2, height: 220, position: "absolute", right: 30, top: 40, width: 220 }} />
       <View>
-        {/* design-ok: guideTokens has no gap step; 8 between the label and its eye is the amount row's 8 just below (guide 5). */}
-        <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
+        {/* design-ok: guideTokens has no gap step; 8 between the label and its eye is the amount row's 8 just below (guide 5).
+            zIndex 1: the eye's -6 margins hang its 44 box 6 into the amount row below, and on the
+            web that later row would paint over the strip and take its taps (#5929 review R2-L1). */}
+        <View style={{ alignItems: "center", flexDirection: "row", gap: 8, zIndex: 1 }}>
           <GText bold color={g.white} size={16} style={{ flexShrink: 1 }}>
             {label}
           </GText>

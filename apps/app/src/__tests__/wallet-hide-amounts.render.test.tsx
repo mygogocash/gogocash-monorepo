@@ -216,6 +216,16 @@ describe("Wallet eye > placement and control", () => {
     expect((circle.backgroundColor.match(/[\d.]+/g) ?? []).map(Number)).toEqual([255, 255, 255, 0.2]);
     expect(box.backgroundColor).not.toContain("255");
   });
+
+  it("given phone-width web, where a later sibling paints over an earlier one > then the eye's row sits above the amount row, so the box's bottom 6 takes taps too (#5929 review R2-L1)", async () => {
+    renderWallet();
+    const eye = await screen.findByRole("button", { name: "Hide balance" });
+    // The eye's -6 margins hang its 44 box 6 below the label row, into the
+    // amount row drawn after it; without a raised row that strip hit the amount.
+    const row = eye.parentElement as HTMLElement;
+    expect(within(row).getByText(/Withdrawable cashback/i)).toBeTruthy();
+    expect(getComputedStyle(row).zIndex).toBe("1");
+  });
 });
 
 describe("Wallet eye > what hides", () => {
