@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { configureFallbackFxScreenSink } from 'src/fx/fallback-fx-sanity';
 import {
   configureFxRatePersistence,
   type FxRateSnapshotValue,
@@ -56,6 +57,7 @@ describe('fallback FX table sanity (#5862 F-M3)', () => {
     await settleFxRefreshesForTests();
     jest.restoreAllMocks();
     configureFxRatePersistence(null);
+    configureFallbackFxScreenSink(null);
     resetFxRatesCacheForTests();
     restoreEnv('BOT_FX_ENABLED', previousEnabled);
     restoreEnv('BOT_FX_API_KEY', previousKey);
@@ -420,6 +422,96 @@ describe('fallback FX table sanity (#5862 F-M3)', () => {
         usdAmount: 2,
         exchangeRate: 0.2,
       });
+    });
+  });
+
+  /**
+   * #5869 review R7: each live screen reaches the refusal alert, so a refusal
+   * that never clears is raised to ops instead of only logged. A stored table
+   * is not a new answer from the site and tells it nothing.
+   */
+  describe('the refusal alert hears each live screen', () => {
+    function screenSink() {
+      const refused = jest.fn();
+      const accepted = jest.fn();
+      configureFallbackFxScreenSink({ refused, accepted });
+      return { refused, accepted };
+    }
+
+    it('given the site slips VND to USD > then the sink hears the refused pair and the kept THB rate, at the fetch time', async () => {
+      const { refused, accepted } = screenSink();
+      freeSite({ VND: { USD: 0.04, THB: 0.0014 } });
+
+      await convertToUSD('VND', 2_000_000);
+
+      expect(refused.mock.calls).toEqual([
+        [
+          'VND',
+          expect.objectContaining({ code: 'USD', reason: 'outside_band' }),
+          new Date(NOW),
+        ],
+      ]);
+      expect(accepted.mock.calls).toEqual([['VND', ['THB'], new Date(NOW)]]);
+    });
+
+    it('given the slip is fixed on the next fetch > then the sink hears VND to USD accepted', async () => {
+      const { refused, accepted } = screenSink();
+      freeSite({ VND: { USD: 0.04, THB: 0.0014 } });
+      await convertToUSD('VND', 1);
+
+      now = NOW + ELEVEN_MINUTES;
+      freeSite({ VND: { USD: 0.00004, THB: 0.0014 } });
+      await convertToUSD('VND', 1);
+
+      expect(refused).toHaveBeenCalledTimes(1);
+      expect(accepted.mock.calls[1]).toEqual([
+        'VND',
+        ['USD', 'THB'],
+        new Date(NOW + ELEVEN_MINUTES),
+      ]);
+    });
+
+    it('given only a stored table answers (the site is down) > then the sink hears nothing', async () => {
+      const { refused, accepted } = screenSink();
+      const { saved } = memoryStore();
+      // Stored before the bands existed: the slip is screened out on load.
+      saved.set('VND', {
+        rates: { USD: 0.04, THB: 0.0014 },
+        fetchedAt: new Date(NOW - 60 * 60 * 1000),
+      });
+      fetchMock.mockRejectedValue(new Error('site down'));
+
+      await convertToTHB('VND', 1);
+
+      expect(refused).not.toHaveBeenCalled();
+      expect(accepted).not.toHaveBeenCalled();
+    });
+
+    it('given the Bank of Thailand prices the base > then the sink hears nothing', async () => {
+      const { refused, accepted } = screenSink();
+      process.env.BOT_FX_ENABLED = '1';
+      process.env.BOT_FX_API_KEY = 'test-bot-fx-key-not-a-secret';
+      const botFixture: unknown = JSON.parse(
+        readFileSync(
+          join(__dirname, '../fx/fixtures/bot-daily-avg-exg-rate.json'),
+          'utf8',
+        ),
+      );
+      // Saturday noon in Bangkok, the day after the fixture's Friday.
+      now = Date.parse('2026-10-03T05:00:00.000Z');
+      fetchMock.mockImplementation(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => botFixture,
+      }));
+
+      await expect(convertToUSD('MYR', 10)).resolves.toEqual({
+        usdAmount: 2,
+        exchangeRate: 0.2,
+      });
+
+      expect(refused).not.toHaveBeenCalled();
+      expect(accepted).not.toHaveBeenCalled();
     });
   });
 

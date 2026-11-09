@@ -1569,7 +1569,7 @@ const SYSTEM_EMAILS: AdminV2EmailSystemEmail[] = [
 ];
 
 /** The API's `OPS_ALERT_EVENT_KEYS.length`; the parity test pins it. */
-const OPS_ALERT_COUNT = 37;
+const OPS_ALERT_COUNT = 38;
 
 /** The API catalog's 17 messages in its order, with a 1,290.00 THB sample. */
 const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [

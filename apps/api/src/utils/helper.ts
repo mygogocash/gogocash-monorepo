@@ -42,7 +42,10 @@ import {
   getFxRatePersistence,
   type FxRateSource,
 } from 'src/fx/fx-rate-persistence';
-import { screenFallbackFxRates } from 'src/fx/fallback-fx-sanity';
+import {
+  reportFallbackFxScreen,
+  screenFallbackFxRates,
+} from 'src/fx/fallback-fx-sanity';
 
 const FX_TTL_MS = 10 * 60 * 1000;
 const FX_TIMEOUT_MS = 5000;
@@ -299,7 +302,8 @@ async function jumpReferenceRates(
 /**
  * #5862 — the exchangerate-api.com table without the rates that fail the band
  * or the jump guard, with one warning per refused rate: the currencies and
- * the rate only, never an order or a member.
+ * the rate only, never an order or a member. Each screen also reaches the
+ * refusal alert (#5869 review R7), which raises a pair refused for 6 hours.
  */
 async function screenedExchangerateApiTable(
   base: string,
@@ -318,6 +322,7 @@ async function screenedExchangerateApiTable(
         'so money waits for a plausible one',
     );
   }
+  reportFallbackFxScreen(base, screened, new Date(now));
   return {
     rates: screened.rates,
     source: EXCHANGERATE_API_FX_SOURCE,

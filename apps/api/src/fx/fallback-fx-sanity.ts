@@ -182,3 +182,62 @@ export function screenFallbackFxRates(
   }
   return { rates: kept, refused };
 }
+
+/**
+ * #5862 (#5869 review R7): where each live screen of an exchangerate-api.com
+ * table goes. `FallbackFxRefusalAlertService` registers itself at boot, as
+ * `BotFxOutageService` does onto `bot-fx-rates.ts`; unit tests and scripts
+ * leave it unset. A refused pair starts or continues its refusal episode; a
+ * pair a check covered and kept ends it.
+ */
+export type FallbackFxScreenSink = {
+  readonly refused: (
+    base: string,
+    refusal: FallbackFxRefusal,
+    at: Date,
+  ) => void;
+  /** The table keys a check covered and kept, never the base itself. */
+  readonly accepted: (base: string, codes: readonly string[], at: Date) => void;
+};
+
+let screenSink: FallbackFxScreenSink | null = null;
+
+/** Boot seam for `FallbackFxRefusalAlertService`; null unregisters it. */
+export function configureFallbackFxScreenSink(
+  sink: FallbackFxScreenSink | null,
+): void {
+  screenSink = sink;
+}
+
+/**
+ * Tells the sink, if any, what one live screen of the `base` table refused and
+ * kept, at `at`. Only a pair with a band counts as kept: a rate nothing checks
+ * says nothing about a refusal. A throwing sink never changes a rate.
+ */
+export function reportFallbackFxScreen(
+  base: string,
+  screened: ScreenedFallbackFxRates,
+  at: Date,
+): void {
+  const sink = screenSink;
+  if (!sink) return;
+  const baseCode = normalizeCode(base);
+  for (const refusal of screened.refused) {
+    try {
+      sink.refused(baseCode, refusal, at);
+    } catch {
+      // The alert path is best-effort; pricing goes on.
+    }
+  }
+  const accepted = Object.keys(screened.rates).filter(
+    (code) =>
+      normalizeCode(code) !== baseCode &&
+      fallbackFxRateBand(baseCode, code) !== null,
+  );
+  if (accepted.length === 0) return;
+  try {
+    sink.accepted(baseCode, accepted, at);
+  } catch {
+    // The alert path is best-effort; pricing goes on.
+  }
+}

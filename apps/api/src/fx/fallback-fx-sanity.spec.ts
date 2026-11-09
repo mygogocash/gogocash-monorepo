@@ -1,8 +1,10 @@
 import {
   BAND_DEFERRED_BASES,
+  configureFallbackFxScreenSink,
   FALLBACK_FX_BAND_FACTOR,
   FALLBACK_FX_MAX_JUMP,
   fallbackFxRateBand,
+  reportFallbackFxScreen,
   screenFallbackFxRates,
 } from './fallback-fx-sanity';
 
@@ -193,5 +195,91 @@ describe('fallback FX sanity checks (#5862 F-M3)', () => {
     expect(
       screenFallbackFxRates('MYR', { USD: 0.3 }, { THB: 7 }).refused,
     ).toEqual([]);
+  });
+});
+
+/**
+ * #5862 (#5869 review R7): what one live screen tells the refusal alert. A
+ * refused pair starts or continues its episode; a pair that was checked and
+ * kept ends it. A pair nothing checks (no band) says nothing either way.
+ */
+describe('reportFallbackFxScreen (#5869 review R7)', () => {
+  const AT = new Date('2026-11-08T05:00:00.000Z');
+
+  function sink() {
+    const refused = jest.fn();
+    const accepted = jest.fn();
+    configureFallbackFxScreenSink({ refused, accepted });
+    return { refused, accepted };
+  }
+
+  afterEach(() => configureFallbackFxScreenSink(null));
+
+  it('given a refused rate and kept rates > then the sink hears the refusal and only the kept rates a check covers', () => {
+    const { refused, accepted } = sink();
+    const screened = screenFallbackFxRates(
+      'vnd',
+      { VND: 1, USD: 0.04, THB: 0.0014, EUR: 0.00003 },
+      null,
+    );
+
+    reportFallbackFxScreen('vnd', screened, AT);
+
+    expect(refused.mock.calls).toEqual([
+      [
+        'VND',
+        expect.objectContaining({ code: 'USD', reason: 'outside_band' }),
+        AT,
+      ],
+    ]);
+    // VND itself and EUR (no band) are never checked, so they end nothing.
+    expect(accepted.mock.calls).toEqual([['VND', ['THB'], AT]]);
+  });
+
+  it('given every checked rate kept > then no refusal and one acceptance', () => {
+    const { refused, accepted } = sink();
+    const screened = screenFallbackFxRates(
+      'USD',
+      { USD: 1, THB: 35, VND: 25_000 },
+      null,
+    );
+
+    reportFallbackFxScreen('USD', screened, AT);
+
+    expect(refused).not.toHaveBeenCalled();
+    expect(accepted.mock.calls).toEqual([['USD', ['THB', 'VND'], AT]]);
+  });
+
+  it('given nothing checked was kept > then no acceptance call', () => {
+    const { accepted } = sink();
+    const screened = screenFallbackFxRates('VND', { USD: 0.04, EUR: 1 }, null);
+
+    reportFallbackFxScreen('VND', screened, AT);
+
+    expect(accepted).not.toHaveBeenCalled();
+  });
+
+  it('given a sink that throws > then reporting never throws', () => {
+    configureFallbackFxScreenSink({
+      refused: () => {
+        throw new Error('sink down');
+      },
+      accepted: () => {
+        throw new Error('sink down');
+      },
+    });
+    const screened = screenFallbackFxRates(
+      'VND',
+      { USD: 0.04, THB: 0.0014 },
+      null,
+    );
+
+    expect(() => reportFallbackFxScreen('VND', screened, AT)).not.toThrow();
+  });
+
+  it('given no sink > then reporting does nothing', () => {
+    const screened = screenFallbackFxRates('VND', { USD: 0.04 }, null);
+
+    expect(() => reportFallbackFxScreen('VND', screened, AT)).not.toThrow();
   });
 });

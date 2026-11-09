@@ -38,6 +38,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.floor_skipped_member_tag',
   'ops.fx.rate_fetch_failed',
   'ops.fx.bot_rate_unavailable',
+  'ops.fx.fallback_rate_refused',
   'ops.conversion.involve_notice_silence',
   'ops.conversion.save_failed',
   'ops.conversion.overdue_confirmation',
@@ -248,6 +249,11 @@ export interface OpsAlertVars {
    * never an error message or free text from a partner.
    */
   readonly reason?: string;
+  /**
+   * #5862 (#5869 review R7): the exchange-rate pair a refused backup rate
+   * prices, pre-formatted, e.g. `VND to USD`. Currency codes only.
+   */
+  readonly fxPair?: string;
   /** #3133 — the partner's offer id a single record belongs to. */
   readonly offerId?: string;
   /**
@@ -465,6 +471,18 @@ const BOT_FX_OUTAGE_CAUSES: ReadonlyMap<string, string> = new Map([
     'stale_rate',
     'The Bank of Thailand answered, but its newest rate is more than 6 days old',
   ],
+]);
+
+/**
+ * #5862 (#5869 review R7): why the backup site's rate was refused, from the
+ * closed `FallbackFxRefusal` reasons in `fx/fallback-fx-sanity.ts`.
+ */
+const FALLBACK_FX_REFUSAL_CAUSES: ReadonlyMap<string, string> = new Map([
+  [
+    'outside_band',
+    'The rate was far outside the range this currency can be in',
+  ],
+  ['jumped', 'The rate moved more than 20% from the last good rate we saved'],
 ]);
 
 function optionalRow(
@@ -1455,6 +1473,40 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
     closingLines: () => [
       'Send this email to a developer: the key and the server log show why. While the outage lasts, this email comes once a day.',
+    ],
+  },
+  /**
+   * #5862 (#5869 review R7): every rate the free exchange-rate website gave
+   * for one pair has been refused as implausible for 6 hours in a row, so the
+   * orders that need it wait for a rate. Raised by
+   * `FallbackFxRefusalAlertService` once per episode. The pair, times and a
+   * closed cause code only: no rate, no order, no member.
+   */
+  'ops.fx.fallback_rate_refused': {
+    key: 'ops.fx.fallback_rate_refused',
+    label: 'Exchange rate refused for 6 hours (ops)',
+    tag: 'Exchange rate',
+    subject: (vars) => {
+      const pair = vars.fxPair?.trim();
+      return pair
+        ? `The ${pair} exchange rate has looked wrong for 6 hours, so orders that need it are waiting`
+        : 'An exchange rate has looked wrong for 6 hours, so orders that need it are waiting';
+    },
+    lines: () => [
+      'For at least 6 hours in a row, every rate the free exchange-rate website gave for this pair looked wrong, so we did not use it.',
+      'No order is lost. Orders that need this rate are saved as pending in their original amount, and nobody can withdraw them until a plausible rate returns.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Rate', vars.fxPair),
+      ...optionalRow('Refused since', bangkokDateTime(vars.occurredAt)),
+      ...optionalRow('Last refused', bangkokDateTime(vars.occurredAtFailure)),
+      ...optionalRow(
+        'Cause',
+        FALLBACK_FX_REFUSAL_CAUSES.get(vars.reason?.trim() ?? ''),
+      ),
+    ],
+    closingLines: () => [
+      'Send this email to a developer: the server log shows the refused rate. While the refusals last, this email does not come again.',
     ],
   },
   /**

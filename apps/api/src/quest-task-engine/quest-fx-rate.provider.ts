@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { fallbackFxRateBand } from 'src/fx/fallback-fx-sanity';
 
 export const QUEST_FX_RATE_PROVIDER = Symbol('QUEST_FX_RATE_PROVIDER');
 
@@ -24,8 +25,21 @@ export function completedFxReferenceDate(at: Date): string | null {
   return completed.toISOString().slice(0, 10);
 }
 
+/**
+ * #5862 (#5869 review R8): true unless `rate` (THB per one `currency`) falls
+ * outside that currency's plausibility band, the same band the
+ * exchangerate-api.com fallback uses (`fx/fallback-fx-sanity.ts`). A currency
+ * with no band there is not checked, exactly as in the fallback.
+ */
+function isPlausibleThbRate(currency: string, rate: number): boolean {
+  const band = fallbackFxRateBand(currency, 'THB');
+  return band === null || (rate >= band.min && rate <= band.max);
+}
+
 @Injectable()
 export class DefaultQuestFxRateProvider implements QuestFxRateProvider {
+  private readonly logger = new Logger(DefaultQuestFxRateProvider.name);
+
   async quoteToThb(currency: string, at: Date): Promise<QuestFxQuote | null> {
     const normalized = currency.trim().toUpperCase();
     if (normalized === 'THB') {
@@ -47,6 +61,14 @@ export class DefaultQuestFxRateProvider implements QuestFxRateProvider {
       };
       const rate = Number(payload.rate);
       if (!Number.isFinite(rate) || rate <= 0) return null;
+      if (!isPlausibleThbRate(normalized, rate)) {
+        // A unit slip upstream: treated as no quote, like any unavailable
+        // answer. The currencies, the rate and the day only.
+        this.logger.warn(
+          `quest_fx_rate_refused ${normalized} to THB ${rate} on ${referenceDate}: outside the plausible band`,
+        );
+        return null;
+      }
       const asOf = payload.date
         ? new Date(`${payload.date}T00:00:00.000Z`)
         : new Date(`${referenceDate}T00:00:00.000Z`);

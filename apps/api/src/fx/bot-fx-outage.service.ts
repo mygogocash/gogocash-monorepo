@@ -43,9 +43,10 @@ function errorName(error: unknown): string {
  * first. The start restarts at `at` when the last failure is more than the gap
  * before it (or there is none); otherwise the earliest start is kept. The last
  * failure only moves forward. Every operand is a date, so no result depends on
- * how Mongo orders a missing field.
+ * how Mongo orders a missing field. `FallbackFxRefusalAlertService` keeps each
+ * refused fallback pair's episode with the same update and gap (#5869 R7).
  */
-function outageAfterFailure(at: Date): PipelineStage[] {
+export function outageAfterFailure(at: Date): PipelineStage[] {
   const quietSince = new Date(at.getTime() - BOT_FX_OUTAGE_GAP_MS);
   const lastFailed = { $ifNull: ['$last_failed_at', NO_FAILURE_YET] };
   return [

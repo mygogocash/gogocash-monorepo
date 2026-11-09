@@ -1298,6 +1298,85 @@ describe('ops.fx.bot_rate_unavailable', () => {
 });
 
 /**
+ * #5862 (#5869 review R7): the free exchange-rate website has given only
+ * implausible rates for one pair for 6 hours, so orders that need it wait for
+ * a rate. Raised by `FallbackFxRefusalAlertService` once per episode. The pair,
+ * times and a closed cause code only: no rate, no order, no member.
+ */
+describe('ops.fx.fallback_rate_refused', () => {
+  it('given the pair, the times and a cause > then it names the pair, says orders wait and nothing is lost, and to get a developer', () => {
+    expect(OPS_ALERT_EVENT_KEYS).toContain('ops.fx.fallback_rate_refused');
+    const rendered = renderOpsAlertEvent('ops.fx.fallback_rate_refused', {
+      fxPair: 'VND to USD',
+      occurredAt: '2026-11-07T23:00:00.000Z',
+      occurredAtFailure: '2026-11-08T05:00:00.000Z',
+      reason: 'outside_band',
+    });
+
+    expect(rendered.subject).toBe(
+      'The VND to USD exchange rate has looked wrong for 6 hours, so orders that need it are waiting',
+    );
+    expect(rendered.rows).toEqual([
+      expect.objectContaining({ label: 'Rate', value: 'VND to USD' }),
+      // Bangkok clock: 23:00Z is 06:00 the next day in Bangkok.
+      expect.objectContaining({
+        label: 'Refused since',
+        value: '08-11-2026 (06:00)',
+      }),
+      expect.objectContaining({
+        label: 'Last refused',
+        value: '08-11-2026 (12:00)',
+      }),
+      expect.objectContaining({
+        label: 'Cause',
+        value: 'The rate was far outside the range this currency can be in',
+      }),
+    ]);
+    expect(rendered.text).toMatch(/No order is lost/);
+    expect(rendered.text).toMatch(/until a plausible rate returns/);
+    expect(rendered.text).toMatch(/Send this email to a developer/);
+    expect(rendered.text).toMatch(
+      /While the refusals last, this email does not come again/,
+    );
+  });
+
+  it('given a jump > then the cause says the rate moved more than 20% from the last good one', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.fallback_rate_refused', {
+      fxPair: 'TWD to USD',
+      reason: 'jumped',
+    });
+
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Cause',
+          value:
+            'The rate moved more than 20% from the last good rate we saved',
+        }),
+      ]),
+    );
+  });
+
+  it('given no pair > then the subject still reads, without a blank', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.fallback_rate_refused', {});
+
+    expect(rendered.subject).toBe(
+      'An exchange rate has looked wrong for 6 hours, so orders that need it are waiting',
+    );
+  });
+
+  it('given a cause that is not one of the codes > then no cause row, so free text never reaches the email', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.fallback_rate_refused', {
+      fxPair: 'VND to USD',
+      reason: 'rate 0.04 from https://example.test',
+    });
+
+    expect(rendered.rows?.map((row) => row.label)).not.toContain('Cause');
+    expect(rendered.text).not.toContain('example.test');
+  });
+});
+
+/**
  * #3093 — the merchant-order fence held back an update because another
  * conversion already holds the same order number. The reader needs to know
  * that nothing was paid twice, that the member still sees Pending, which
