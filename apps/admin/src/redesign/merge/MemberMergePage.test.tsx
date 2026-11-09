@@ -112,6 +112,7 @@ function account(
     walletFrozen: false,
     walletFrozenBy: null,
     walletFrozenAt: null,
+    disabled: false,
     gogopass: null,
     mergedInto: null,
     deletion: "none",

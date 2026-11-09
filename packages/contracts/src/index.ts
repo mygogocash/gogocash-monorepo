@@ -1559,6 +1559,7 @@ export {
   adminV2MemberMergeAlreadyMessage,
   adminV2MemberMergeBlock,
   adminV2MemberMergeClosedLabel,
+  adminV2MemberMergeDisabledMessage,
   adminV2MemberMergeFrozenMessage,
   adminV2MemberMergeGoGoPassOutcome,
 } from "./admin-v2-member-merge.ts";

@@ -79,6 +79,7 @@ function account(
     walletFrozen: false,
     walletFrozenBy: null,
     walletFrozenAt: null,
+    disabled: false,
     gogopass: null,
     mergedInto: null,
     deletion: "none",
@@ -372,6 +373,17 @@ describe("mergeBlockView > a block code to board 10C", () => {
         }),
       ),
     ).toEqual({ kind: "other", message: ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE });
+  });
+
+  it("account_disabled (#5862 X3) > the message as sent, no frozen account", () => {
+    const message = "Can't merge: Ben Lee's account is disabled.";
+    expect(
+      mergeBlockView(
+        preview(ALICE, account({ userId: "u4", disabled: true }), {
+          blocked: { code: "account_disabled", message, userId: "u4" },
+        }),
+      ),
+    ).toEqual({ kind: "other", message });
   });
 });
 

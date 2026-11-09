@@ -9,6 +9,7 @@ import { User } from 'src/user/schemas/user.schema';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { WalletAdjustment } from '../wallets/schemas/wallet-adjustment.schema';
 import {
   runMemberMergeLateSweep,
   type MemberMergeLateSweepResult,
@@ -41,6 +42,9 @@ export class MemberMergeLateSweepCron {
     @InjectModel(User.name) private readonly userModel: Model<User>,
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
+    // #5862 X2: late take-back and restore lines move too.
+    @InjectModel(WalletAdjustment.name)
+    private readonly walletAdjustmentModel: Model<WalletAdjustment>,
     private readonly opsAlert: OpsAlertService,
     private readonly adminActivity: AdminActivityService,
   ) {}
@@ -57,7 +61,11 @@ export class MemberMergeLateSweepCron {
       result = await runMemberMergeLateSweep(
         {
           memberMergeModel: this.memberMergeModel,
-          models: { users: this.userModel, conversions: this.conversionModel },
+          models: {
+            users: this.userModel,
+            conversions: this.conversionModel,
+            walletAdjustments: this.walletAdjustmentModel,
+          },
           adminActivity: this.adminActivity,
         },
         now,

@@ -3379,6 +3379,8 @@ export class ConversionIngestService {
           offerModel: this.offerModel as never,
           feeRateModel: (this.feeRateModel ?? null) as never,
           walletAdjustmentModel: (this.walletAdjustmentModel ?? null) as never,
+          // #5862 X2: a line follows the order's owner through a merge.
+          userModel: this.userModel as never,
         },
         priced,
         {

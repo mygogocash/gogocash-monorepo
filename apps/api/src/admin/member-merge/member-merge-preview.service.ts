@@ -45,6 +45,7 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
+import { isAccountDisabled } from '../wallets/frozen-wallet-refusal';
 import {
   MEMBER_MERGE_MEMBERSHIP_PROJECTION,
   MEMBER_MERGE_SCOPE_PROJECTION,
@@ -303,6 +304,8 @@ export class MemberMergePreviewService {
       walletFrozenBy: walletFrozen ? walletFrozenBy : null,
       // An unfreeze keeps the old date (WalletsService): shown only while frozen.
       walletFrozenAt: walletFrozen ? isoOrNull(user.wallet_frozen_at) : null,
+      // #5862 X3: the credit refusals' own predicate (#5325, #5376).
+      disabled: isAccountDisabled(user),
       gogopass: membership.gogopass,
       mergedInto,
       deletion: memberMergeDeletion(user),

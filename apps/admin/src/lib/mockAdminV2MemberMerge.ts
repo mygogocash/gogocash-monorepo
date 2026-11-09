@@ -140,6 +140,8 @@ type Live = {
   walletFrozen: boolean;
   walletFrozenBy: string | null;
   walletFrozenAt: string | null;
+  /** #5862 X3: `users.disabled`; no story seeds one yet, so unset is false. */
+  disabled?: boolean;
   gogopass: AdminV2MemberMergeGoGoPass | null;
   mergedInto: { userId: string; name: string } | null;
   /** `users.market` on the API; not on the sheet. */
@@ -400,6 +402,7 @@ function toAccount(row: Live): AdminV2MemberMergeAccount {
     walletFrozen: row.walletFrozen,
     walletFrozenBy: row.walletFrozen ? row.walletFrozenBy : null,
     walletFrozenAt: row.walletFrozen ? row.walletFrozenAt : null,
+    disabled: row.disabled === true,
     gogopass: row.gogopass ? { ...row.gogopass } : null,
     mergedInto: row.mergedInto ? { ...row.mergedInto } : null,
     deletion: deletionOf(row.userId),
@@ -423,6 +426,7 @@ function zeroed(row: Live): AdminV2MemberMergeAccount {
     walletFrozen: false,
     walletFrozenBy: null,
     walletFrozenAt: null,
+    disabled: false,
     mergedInto: null,
     deletion: "none",
   };
