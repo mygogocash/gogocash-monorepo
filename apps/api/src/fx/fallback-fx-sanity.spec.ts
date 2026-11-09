@@ -1,5 +1,4 @@
 import {
-  BAND_DEFERRED_BASES,
   FALLBACK_FX_BAND_FACTOR,
   FALLBACK_FX_MAX_JUMP,
   fallbackFxRateBand,
@@ -88,6 +87,7 @@ describe('fallback FX sanity checks (#5862 F-M3)', () => {
 
   it('refuses a unit slip of 100 or 1,000 either way on every banded rate, and keeps the reference', () => {
     const references: Record<string, number> = {
+      THB: 1 / 35,
       MYR: 0.2,
       SGD: 27 / 35,
       PHP: 0.6 / 35,
@@ -130,12 +130,37 @@ describe('fallback FX sanity checks (#5862 F-M3)', () => {
     expect(screenFallbackFxRates('VND', { THB: 1.4 }, null).rates).toEqual({});
   });
 
-  it('holds the THB table to the jump guard only, until the founder-locked PR bands it (#5862)', () => {
-    expect([...BAND_DEFERRED_BASES]).toEqual(['THB']);
-    // No band yet: a founder-locked withdraw spec feeds the THB table 1 USD.
-    expect(screenFallbackFxRates('THB', { USD: 1 }, null).refused).toEqual([]);
+  it('bands the THB table: a cold-start unit slip of 1 THB = 28.6 USD is refused, a plausible THB table is kept (#5862, #5869 review)', () => {
+    // Unbanded, the #5869 review probe convertToUSD('THB', 1000) priced
+    // 28,600 USD. With no last good table only the band can catch it.
     expect(
-      screenFallbackFxRates('THB', { USD: 1 }, { USD: 0.0286 }).refused,
+      screenFallbackFxRates('THB', { USD: 28.6, MYR: 0.135 }, null),
+    ).toEqual({
+      rates: { MYR: 0.135 },
+      refused: [
+        expect.objectContaining({
+          code: 'USD',
+          rate: 28.6,
+          reason: 'outside_band',
+        }),
+      ],
+    });
+    // The old withdraw fixture's 1 THB = 1 USD is refused too.
+    expect(screenFallbackFxRates('THB', { USD: 1 }, null).refused).toEqual([
+      expect.objectContaining({ code: 'USD', reason: 'outside_band' }),
+    ]);
+    expect(
+      screenFallbackFxRates('THB', { THB: 1, USD: 0.0286, MYR: 0.135 }, null),
+    ).toEqual({ rates: { THB: 1, USD: 0.0286, MYR: 0.135 }, refused: [] });
+    // The withdraw spec's corrected table.
+    expect(
+      screenFallbackFxRates('THB', { THB: 36.5, USD: 0.0274 }, null).refused,
+    ).toEqual([]);
+  });
+
+  it('still holds the THB table to the jump guard inside its band (#5862)', () => {
+    expect(
+      screenFallbackFxRates('THB', { USD: 0.04 }, { USD: 0.0286 }).refused,
     ).toEqual([expect.objectContaining({ code: 'USD', reason: 'jumped' })]);
   });
 

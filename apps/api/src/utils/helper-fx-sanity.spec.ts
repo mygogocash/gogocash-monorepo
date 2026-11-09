@@ -169,6 +169,33 @@ describe('fallback FX table sanity (#5862 F-M3)', () => {
       expect(warnings()).toEqual([]);
     });
 
+    it('given a cold start and a THB unit slip (1 THB = 28.6 USD) > then THB to USD is refused, so 1,000 THB never prices as 28,600 USD (#5869 review probe)', async () => {
+      const { saved } = memoryStore();
+      freeSite({ THB: { THB: 1, USD: 28.6, MYR: 0.135 } });
+
+      await expect(convertToUSD('THB', 1_000)).resolves.toEqual({
+        usdAmount: null,
+        exchangeRate: null,
+      });
+      expect(warnings()).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^FX rates for THB: .*refused .*USD.*28\.6/),
+        ]),
+      );
+      await settleFxRefreshesForTests();
+      expect(saved.get('THB')?.rates).toEqual({ THB: 1, MYR: 0.135 });
+    });
+
+    it('given a plausible THB table > then THB still prices in US dollars', async () => {
+      freeSite({ THB: { THB: 1, USD: 0.0286, MYR: 0.135 } });
+
+      await expect(convertToUSD('THB', 1_000)).resolves.toEqual({
+        usdAmount: 28.6,
+        exchangeRate: 0.0286,
+      });
+      expect(warnings()).toEqual([]);
+    });
+
     it('given one refused rate in a table > then the other rates of that table still price', async () => {
       freeSite({
         VND: { USD: 0.04, THB: 0.0014 },
