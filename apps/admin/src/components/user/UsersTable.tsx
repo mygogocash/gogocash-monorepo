@@ -9,6 +9,8 @@ import { UserForm } from "@/types/user";
 import ViewMyCashback from "./ViewMyCashback";
 import { useRouter, useSearchParams } from "next/navigation";
 import { devError } from "@/lib/devConsole";
+import { LINKED_SEARCH_NOT_KEPT } from "@/lib/linkedSearchHandoff";
+import { useMemberListSearch } from "@/hooks/useHandedSearch";
 import CopyButton from "@/components/ui/CopyButton";
 import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import NoData from "@/components/common/NoData";
@@ -174,10 +176,15 @@ export default function UsersTable() {
   // and survives a refresh, exactly as it does on the withdrawals list.
   const rawMarketParam = searchParams.get("market");
   const marketFromUrl = parseMarketFilter(rawMarketParam);
+  // #5862 P-L4: `?search=<id>`, or a typed email, phone or name the top
+  // search handed over in memory (`?ref=`); `lost` after a reload. Read once
+  // per address, so a search the tab later drops from memory is not reported
+  // as lost while this list still holds it (#5862 review L2).
+  const handedSearch = useMemberListSearch(searchParams);
   const [query, setQuery] = useState<UsersQuery>(() => ({
     limit: 12,
     page: 1,
-    search: searchParams.get("search") ?? "",
+    search: handedSearch.search,
     sort: "newest",
     market: marketFromUrl,
   }));
@@ -411,6 +418,11 @@ export default function UsersTable() {
 
       {/* Content */}
       <div className={c.content}>
+        {handedSearch.lost && !query.search ? (
+          <p className="text-page-desc mb-4 text-gray-600 dark:text-gray-300">
+            {LINKED_SEARCH_NOT_KEPT}
+          </p>
+        ) : null}
         {error && (
           <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
             {error}

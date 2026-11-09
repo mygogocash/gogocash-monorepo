@@ -171,6 +171,41 @@ describe("redactForReport", () => {
     }
   });
 
+  // #5862 P-L5: an order number that mixes letters and digits, with fewer
+  // than 8 digits in a row, so LONG_NUMBER never sees it.
+  it("removes an order number that mixes letters and digits, separators included, and a number split by underscores", () => {
+    for (const [text, expected] of [
+      ["Order 2411087TABCDE not found", "Order [number] not found"],
+      ["claim for GGC1A2B3C4D5 refused", "claim for [number] refused"],
+      ["order SHP2411ABCD held", "order [number] held"],
+      ["ref ORD-2411087-ABC is held", "ref [number] is held"],
+      ["2411087tabcde", "[number]"],
+      ["(order 241108ABCDEFGH)", "(order [number])"],
+      ["user_2411087TABCDE left", "[number] left"],
+      // Underscores split it for LONG_NUMBER; the run still goes.
+      ["phone 0812_345_678 taken", "phone [number] taken"],
+    ]) {
+      expect(redactForReport(text)).toBe(expected);
+    }
+  });
+
+  it("keeps ordinary words, codes, identifiers and times that hold letters and digits", () => {
+    for (const kept of [
+      "Something went wrong. Try again in a minute.",
+      "MyCashbackUsersTable failed to render",
+      "TypeError: Uint8Array is not a constructor",
+      "Float64Array and Int32Array and base64Encode",
+      "HTTP 409 · ADMIN_V2_REWARD_BATCH_DISABLED",
+      "GET /admin-v2/quest-tasks/:id 503 in 1200 ms",
+      "at 10:15:30.000Z the save timed out",
+      "chunk 4821 failed after 3 retries",
+      "SHA256 utf8 h264 ISO8601 at 1280x720 on v14.9.0",
+      "Transactional emails: cashback.confirmed Not sent yet",
+    ]) {
+      expect(redactForReport(kept)).toBe(kept);
+    }
+  });
+
   it("removes an amount in baht words or after a money word, and a whole IP address", () => {
     expect(redactForReport("Paid 1500 บาท to member")).toBe(
       "Paid [amount] to member",

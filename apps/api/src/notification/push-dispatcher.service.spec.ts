@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import type { PushNotificationPayload } from '@gogocash/contracts';
@@ -16,6 +17,7 @@ type DeviceSeed = {
   locale?: string;
   last_seen_at?: Date;
   subscription?: PushTarget['subscription'];
+  endpoint_refused_at?: Date;
 };
 
 function device(overrides: Partial<DeviceSeed> = {}): DeviceSeed {
@@ -38,6 +40,9 @@ function buildHarness(args: {
   createFails?: boolean;
   indexErrorOnce?: Error;
   receiptReady?: boolean;
+  /** What marking refused-endpoint rows reports as modified. */
+  markedCount?: number;
+  markFails?: boolean;
 }) {
   const deleteMany = jest.fn().mockResolvedValue({ deletedCount: 1 });
   const deviceModel = {
@@ -45,6 +50,9 @@ function buildHarness(args: {
       lean: jest.fn().mockResolvedValue(args.devices),
     }),
     deleteMany,
+    updateMany: args.markFails
+      ? jest.fn().mockRejectedValue(new Error('connection lost'))
+      : jest.fn().mockResolvedValue({ modifiedCount: args.markedCount ?? 1 }),
   };
 
   const created: Record<string, unknown>[] = [];
@@ -513,5 +521,155 @@ describe('PushDispatcherService.dispatchToUser', () => {
         $set: expect.objectContaining({ error_class: 'device_pruned' }),
       }),
     );
+  });
+});
+
+/*
+ * #5862 L5 (#5886 review): a row stored before registration checked the host
+ * is refused by the web adapter. It is marked once (and logged once), kept,
+ * and not sent to again while its host stays off the list.
+ */
+describe('PushDispatcherService: web rows on a host outside the push services', () => {
+  const REFUSED = 'https://attacker.example/push/1';
+  const ALLOWED = 'https://fcm.googleapis.com/fcm/send/1';
+  let warn: jest.SpyInstance;
+
+  function webDevice(endpoint: string, overrides: Partial<DeviceSeed> = {}) {
+    return device({
+      transport: 'web',
+      token: endpoint,
+      subscription: { endpoint, keys: { p256dh: 'p', auth: 'a' } },
+      ...overrides,
+    });
+  }
+
+  const refuse = jest.fn(async (targets: PushTarget[]) =>
+    targets.map((t) => ({
+      deviceId: t.deviceId,
+      transport: t.transport,
+      outcome: 'permanent' as const,
+      reason: 'endpoint_not_allowed',
+    })),
+  );
+
+  beforeEach(() => {
+    process.env.PUSH_ENABLED = '1';
+    refuse.mockClear();
+    warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+    delete process.env.PUSH_ENABLED;
+  });
+
+  it('given a send refused as endpoint_not_allowed > then the row is marked once, kept, and not queued for retry', async () => {
+    const row = webDevice(REFUSED);
+    const h = buildHarness({ devices: [row], webSend: refuse });
+
+    const summary = await h.service.dispatchToUser(request);
+
+    expect(summary).toMatchObject({ status: 'failed', failed: 1, pruned: 0 });
+    expect(h.deviceModel.updateMany).toHaveBeenCalledTimes(1);
+    expect(h.deviceModel.updateMany).toHaveBeenCalledWith(
+      {
+        _id: { $in: [row._id] },
+        transport: 'web',
+        endpoint_refused_at: { $exists: false },
+      },
+      { $set: { endpoint_refused_at: expect.any(Date) } },
+    );
+    // Member data is kept: nothing is deleted and no retry is queued.
+    expect(h.deleteMany).not.toHaveBeenCalled();
+    expect(h.outboxModel.create).not.toHaveBeenCalled();
+  });
+
+  it('logs one warning when it marks a row, never naming the endpoint, and none when the row was already marked', async () => {
+    const first = buildHarness({
+      devices: [webDevice(REFUSED)],
+      webSend: refuse,
+      markedCount: 1,
+    });
+    await first.service.dispatchToUser(request);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toMatch(/outside the push services/);
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('attacker.example');
+
+    warn.mockClear();
+    const again = buildHarness({
+      devices: [webDevice(REFUSED)],
+      webSend: refuse,
+      markedCount: 0,
+    });
+    await again.service.dispatchToUser(request);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('given a marked row whose host is still off the list > then it is not sent again, logged again or marked again', async () => {
+    const h = buildHarness({
+      devices: [webDevice(REFUSED, { endpoint_refused_at: new Date() })],
+      webSend: refuse,
+    });
+
+    const summary = await h.service.dispatchToUser(request);
+
+    expect(summary.status).toBe('skipped_no_devices');
+    expect(refuse).not.toHaveBeenCalled();
+    expect(h.deviceModel.updateMany).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('given a marked row whose host is now on the list > then it is sent', async () => {
+    const row = webDevice(ALLOWED, { endpoint_refused_at: new Date() });
+    const webSend = jest.fn(async (targets: PushTarget[]) => targets.map(sent));
+    const h = buildHarness({ devices: [row], webSend });
+
+    const summary = await h.service.dispatchToUser(request);
+
+    expect(summary).toMatchObject({ status: 'sent', sent: 1 });
+    expect(webSend.mock.calls[0][0][0]).toMatchObject({
+      deviceId: String(row._id),
+    });
+  });
+
+  it("only marks the refused web rows, and still sends to the member's other devices", async () => {
+    const bad = webDevice(REFUSED);
+    const good = webDevice(ALLOWED);
+    const webSend = jest.fn(async (targets: PushTarget[]) =>
+      targets.map((t) =>
+        t.deviceId === String(bad._id)
+          ? {
+              deviceId: t.deviceId,
+              transport: t.transport,
+              outcome: 'permanent' as const,
+              reason: 'endpoint_not_allowed',
+            }
+          : sent(t),
+      ),
+    );
+    const h = buildHarness({ devices: [bad, good], webSend });
+
+    const summary = await h.service.dispatchToUser(request);
+
+    expect(summary).toMatchObject({ status: 'partial', sent: 1, failed: 1 });
+    expect(h.deviceModel.updateMany.mock.calls[0][0]).toMatchObject({
+      _id: { $in: [bad._id] },
+    });
+  });
+
+  it('given marking fails > then it warns and the dispatch still resolves', async () => {
+    const h = buildHarness({
+      devices: [webDevice(REFUSED)],
+      webSend: refuse,
+      markFails: true,
+    });
+
+    await expect(h.service.dispatchToUser(request)).resolves.toMatchObject({
+      status: 'failed',
+      failed: 1,
+    });
+    expect(String(warn.mock.calls[0][0])).toMatch(/Could not mark/);
   });
 });

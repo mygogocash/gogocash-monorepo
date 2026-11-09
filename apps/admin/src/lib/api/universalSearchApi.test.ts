@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/axios/client", () => ({
-  default: { get: vi.fn() },
+  default: { get: vi.fn(), post: vi.fn() },
 }));
 
 import client from "@/lib/axios/client";
@@ -14,10 +14,11 @@ import {
 describe("universalSearch (#3132)", () => {
   beforeEach(() => {
     vi.mocked(client.get).mockReset();
+    vi.mocked(client.post).mockReset();
   });
 
-  it("calls GET /admin/universal-search with q and maps the linked chain", async () => {
-    vi.mocked(client.get).mockResolvedValue({
+  it("calls POST /admin/universal-search with q in the body and maps the linked chain (#5862 P-L4)", async () => {
+    vi.mocked(client.post).mockResolvedValue({
       data: {
         query: "LZD-1",
         searched_as: ["order_number", "not_a_kind"],
@@ -49,9 +50,11 @@ describe("universalSearch (#3132)", () => {
 
     const result = await universalSearch(" LZD-1 ", { limit: 5 });
 
-    expect(client.get).toHaveBeenCalledWith(
-      "/admin/universal-search?q=LZD-1&limit=5",
-    );
+    expect(client.post).toHaveBeenCalledWith("/admin/universal-search", {
+      q: "LZD-1",
+      limit: 5,
+    });
+    expect(client.get).not.toHaveBeenCalled();
     expect(result.searched_as).toEqual(["order_number"]);
     expect(result.truncated).toBe(true);
     expect(result.taps_unavailable).toBe(false);
@@ -65,7 +68,7 @@ describe("universalSearch (#3132)", () => {
   });
 
   it("keeps the rejection code of an ended payout, and drops a code it does not know (#3473)", async () => {
-    vi.mocked(client.get).mockResolvedValue({
+    vi.mocked(client.post).mockResolvedValue({
       data: {
         query: "LZD-1",
         searched_as: ["order_number"],
@@ -106,25 +109,34 @@ describe("universalSearch (#3132)", () => {
     expect(unknown?.rejection_code).toBeUndefined();
   });
 
-  it("encodes the query instead of building the URL from raw text", async () => {
-    vi.mocked(client.get).mockResolvedValue({ data: {} });
+  it("keeps a typed email or phone out of the request address: it travels in the body (#5862 P-L4)", async () => {
+    vi.mocked(client.post).mockResolvedValue({ data: {} });
 
     await universalSearch("a+b@c.co&limit=999");
+    await universalSearch("0812345678");
 
-    expect(client.get).toHaveBeenCalledWith(
-      "/admin/universal-search?q=a%2Bb%40c.co%26limit%3D999",
-    );
+    expect(client.post).toHaveBeenNthCalledWith(1, "/admin/universal-search", {
+      q: "a+b@c.co&limit=999",
+    });
+    expect(client.post).toHaveBeenNthCalledWith(2, "/admin/universal-search", {
+      q: "0812345678",
+    });
+    for (const [url] of vi.mocked(client.post).mock.calls) {
+      expect(url).toBe("/admin/universal-search");
+    }
+    expect(client.get).not.toHaveBeenCalled();
   });
 
   it("given blank q > then does not call the API", async () => {
     const result = await universalSearch("  ");
+    expect(client.post).not.toHaveBeenCalled();
     expect(client.get).not.toHaveBeenCalled();
     expect(result.chains).toEqual([]);
     expect(hasUniversalResults(result)).toBe(false);
   });
 
   it("maps the claims-unavailable flag", async () => {
-    vi.mocked(client.get).mockResolvedValue({
+    vi.mocked(client.post).mockResolvedValue({
       data: { chains: [], claims_unavailable: true },
     });
 
@@ -135,7 +147,7 @@ describe("universalSearch (#3132)", () => {
   });
 
   it("maps each compensation to its eight fields and drops the rest (#3132)", async () => {
-    vi.mocked(client.get).mockResolvedValue({
+    vi.mocked(client.post).mockResolvedValue({
       data: {
         chains: [
           {
@@ -184,7 +196,7 @@ describe("universalSearch (#3132)", () => {
   });
 
   it("maps the compensation flags, and reads a body without them as false", async () => {
-    vi.mocked(client.get).mockResolvedValueOnce({
+    vi.mocked(client.post).mockResolvedValueOnce({
       data: {
         chains: [],
         compensations_unavailable: true,
@@ -195,14 +207,14 @@ describe("universalSearch (#3132)", () => {
     expect(flagged.compensations_unavailable).toBe(true);
     expect(flagged.compensations_hidden).toBe(true);
 
-    vi.mocked(client.get).mockResolvedValueOnce({ data: { chains: [] } });
+    vi.mocked(client.post).mockResolvedValueOnce({ data: { chains: [] } });
     const plain = await universalSearch("LZD-1");
     expect(plain.compensations_unavailable).toBe(false);
     expect(plain.compensations_hidden).toBe(false);
   });
 
   it("reads a chain with no compensations key as none, for an API that predates them", async () => {
-    vi.mocked(client.get).mockResolvedValue({
+    vi.mocked(client.post).mockResolvedValue({
       data: {
         chains: [
           {
@@ -224,7 +236,7 @@ describe("universalSearch (#3132)", () => {
   });
 
   it("maps the order-key flag, and leaves it out when the API does not send it", async () => {
-    vi.mocked(client.get).mockResolvedValueOnce({
+    vi.mocked(client.post).mockResolvedValueOnce({
       data: {
         query: "LZD-1",
         searched_as: ["order_number"],
@@ -235,7 +247,7 @@ describe("universalSearch (#3132)", () => {
     const flagged = await universalSearch("LZD-1");
     expect(flagged.order_key_unavailable).toBe(true);
 
-    vi.mocked(client.get).mockResolvedValueOnce({
+    vi.mocked(client.post).mockResolvedValueOnce({
       data: { query: "LZD-1", searched_as: ["order_number"], chains: [] },
     });
     const plain = await universalSearch("LZD-1");
@@ -243,7 +255,7 @@ describe("universalSearch (#3132)", () => {
   });
 
   it("keeps a chain matched by an order key on a partner record", async () => {
-    vi.mocked(client.get).mockResolvedValueOnce({
+    vi.mocked(client.post).mockResolvedValueOnce({
       data: {
         query: "LZD-1",
         searched_as: ["order_number"],

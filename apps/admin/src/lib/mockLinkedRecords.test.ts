@@ -9,15 +9,27 @@ import {
   tryMockLinkedRecordsRequest,
 } from "@/lib/mockLinkedRecords";
 
-/** A linked search as the page's client sends it (universalSearchApi.ts:279-283). */
-function search(q: string, method = "GET") {
-  return {
-    method,
-    path: ["admin", "universal-search"],
-    searchParams: new URLSearchParams({ q, limit: "10" }),
-    body: undefined,
-    role: "viewer",
-  };
+/**
+ * A linked search as the page's client sends it: a POST with the search in
+ * the body (#5862 P-L4), or the older GET with `?q=` an earlier admin build
+ * still sends during the rollout.
+ */
+function search(q: string, method = "POST") {
+  return method === "GET"
+    ? {
+        method,
+        path: ["admin", "universal-search"],
+        searchParams: new URLSearchParams({ q, limit: "10" }),
+        body: undefined,
+        role: "viewer",
+      }
+    : {
+        method,
+        path: ["admin", "universal-search"],
+        searchParams: new URLSearchParams(),
+        body: { q, limit: 10 },
+        role: "viewer",
+      };
 }
 
 describe("mockLinkedRecords (#4208)", () => {
@@ -46,11 +58,19 @@ describe("mockLinkedRecords (#4208)", () => {
     expect(LINKED_RECORDS_SAMPLE_1E.chains[0].conversions).toHaveLength(1);
   });
 
+  it("answers the older GET with ?q= the same way, for an admin build from before #5862", () => {
+    expect(
+      tryMockLinkedRecordsRequest(
+        search(LINKED_RECORDS_SAMPLE_MEMBER_ID, "GET"),
+      ),
+    ).toEqual({ status: 200, body: LINKED_RECORDS_SAMPLE_1A });
+  });
+
   it("leaves every other request to the general mock", () => {
     expect(tryMockLinkedRecordsRequest(search("5001"))).toBeNull();
     expect(
       tryMockLinkedRecordsRequest(
-        search(LINKED_RECORDS_SAMPLE_MEMBER_ID, "POST"),
+        search(LINKED_RECORDS_SAMPLE_MEMBER_ID, "PUT"),
       ),
     ).toBeNull();
     expect(
@@ -81,5 +101,80 @@ describe("mockLinkedRecords (#4208)", () => {
       (general.body as { chains: Array<{ matched_by: string[] }> }).chains[0]
         ?.matched_by,
     ).toContain("partner_record");
+  });
+
+  it("answers the POST for a viewer, as the API's viewer floor does, and the older GET too (#5862 P-L4)", async () => {
+    for (const method of ["POST", "GET"]) {
+      const general = await handleMockApiRequest(search("5001", method));
+      expect([method, general.status]).toEqual([method, 200]);
+      expect(
+        (general.body as { chains: Array<{ matched_by: string[] }> }).chains[0]
+          ?.matched_by,
+      ).toContain("partner_record");
+    }
+  });
+
+  /**
+   * #5862 review L4: the POST refuses what the API's UniversalSearchBodyDto
+   * and its global ValidationPipe (whitelist + forbidNonWhitelisted) refuse,
+   * with the API's 400 envelope, and searches nothing. The sample searches
+   * are refused too: the check runs before any answer.
+   */
+  it.each([
+    ["a missing q", {}, "q must be a string"],
+    ["an array q", { q: ["a", "b"] }, "q must be a string"],
+    ["a number q", { q: 5001 }, "q must be a string"],
+    [
+      "a q over 120 characters",
+      { q: "1".repeat(121) },
+      "q must be shorter than or equal to 120 characters",
+    ],
+    [
+      "a string limit",
+      { q: "5001", limit: "5" },
+      "limit must be an integer number",
+    ],
+    [
+      "a fractional limit",
+      { q: "5001", limit: 1.5 },
+      "limit must be an integer number",
+    ],
+    ["a limit of 0", { q: "5001", limit: 0 }, "limit must not be less than 1"],
+    [
+      "an unknown key",
+      { q: "5001", $where: "1" },
+      "property $where should not exist",
+    ],
+    [
+      "an unknown key beside a sample search",
+      { q: LINKED_RECORDS_SAMPLE_MEMBER_ID, extra: true },
+      "property extra should not exist",
+    ],
+    ["no body", undefined, "q must be a string"],
+  ])(
+    "answers the POST with 400 for %s, as the API does",
+    async (_label, body, message) => {
+      const res = await handleMockApiRequest({ ...search("5001"), body });
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({
+        statusCode: 400,
+        path: "/admin/universal-search",
+      });
+      expect((res.body as { message: string }).message).toContain(message);
+      expect(res.body).not.toHaveProperty("chains");
+    },
+  );
+
+  it("takes the bodies the API takes: q alone, q with a whole limit, and q of exactly 120 characters", async () => {
+    for (const body of [
+      { q: "5001" },
+      { q: "5001", limit: 1 },
+      { q: "5001", limit: 50 },
+      { q: "5001", limit: null },
+      { q: "1".repeat(120) },
+    ]) {
+      const res = await handleMockApiRequest({ ...search("5001"), body });
+      expect([body, res.status]).toEqual([body, 200]);
+    }
   });
 });

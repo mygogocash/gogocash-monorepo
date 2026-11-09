@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { mockAdminUsers, mockUsers, mockOffers } from "../data";
+import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { resolveNextAuthSecret } from "@/lib/nextAuthSecret";
 
@@ -93,6 +94,18 @@ function toNextResponse(r: { status: number; body: unknown }) {
   return NextResponse.json(r.body, { status: r.status });
 }
 
+/**
+ * #5862 P-L6: the mock serves fake in-memory data for local work with no API,
+ * and only then. With `NEXT_PUBLIC_API_URL` configured (preview, production)
+ * every method answers 404 before the session is read or the mock runs, so a
+ * signed-in admin there cannot reach it. Read per request, not at import, so
+ * a test can set it.
+ */
+function closedWhenApiConfigured(): NextResponse | null {
+  if (!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)) return null;
+  return NextResponse.json({ message: "Not Found" }, { status: 404 });
+}
+
 /** Resolve the caller's RBAC role from the NextAuth JWT for API enforcement. */
 async function roleFromRequest(request: NextRequest) {
   const token = await getToken({
@@ -110,6 +123,8 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
+  const closed = closedWhenApiConfigured();
+  if (closed) return closed;
   const { path } = await params;
   const r = await handleMockApiRequest({
     method: "GET",
@@ -125,6 +140,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
+  const closed = closedWhenApiConfigured();
+  if (closed) return closed;
   const { path } = await params;
   const contentType = request.headers.get("content-type") ?? "";
   let body: unknown;
@@ -161,6 +178,8 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
+  const closed = closedWhenApiConfigured();
+  if (closed) return closed;
   const { path } = await params;
   const body = await request.json().catch(() => ({}));
   const r = await handleMockApiRequest({
@@ -177,6 +196,8 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
+  const closed = closedWhenApiConfigured();
+  if (closed) return closed;
   const { path } = await params;
   const contentType = request.headers.get("content-type") ?? "";
   let body: unknown = {};
@@ -230,6 +251,8 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
+  const closed = closedWhenApiConfigured();
+  if (closed) return closed;
   const { path } = await params;
   const r = await handleMockApiRequest({
     method: "DELETE",

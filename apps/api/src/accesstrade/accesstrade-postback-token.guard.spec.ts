@@ -1,5 +1,13 @@
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { AccesstradePostbackTokenGuard } from './accesstrade-postback-token.guard';
+import { timingSafeEqual } from 'crypto';
+
+import { describeSharedSecretGuard } from 'src/test-support/shared-secret-guard-cases';
+
+jest.mock('crypto', () => {
+  const actual = jest.requireActual<typeof import('crypto')>('crypto');
+  return { ...actual, timingSafeEqual: jest.fn(actual.timingSafeEqual) };
+});
 
 const ctxWith = (token?: string): ExecutionContext =>
   ({
@@ -46,5 +54,14 @@ describe('AccesstradePostbackTokenGuard', () => {
         ctxWith('postback-secret'),
       ),
     ).toBe(true);
+  });
+
+  describeSharedSecretGuard({
+    secretName: 'ACCESSTRADE_POSTBACK_SECRET',
+    makeGuard: () => new AccesstradePostbackTokenGuard(),
+    ctxWith,
+    invalidMessage: 'Invalid postback token',
+    rejected: 'Postback',
+    compare: jest.mocked(timingSafeEqual),
   });
 });

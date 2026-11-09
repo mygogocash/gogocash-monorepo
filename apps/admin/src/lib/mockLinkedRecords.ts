@@ -4,7 +4,8 @@
  * (mockUniversalSearch.ts) cannot: a whole chain from click to payout (1A)
  * and a search where part of the chain could not be read (1E).
  *
- * Answers `GET /admin/universal-search` for the two sample queries below and
+ * Answers `POST /admin/universal-search` (and the older GET) for the two
+ * sample queries below and
  * returns null for every other request, so mockUniversalSearch keeps
  * answering everything else. Sample data only: example.com emails, masked
  * contacts, ids that are no real record. Fixture-only; `/api/backend` (the
@@ -233,12 +234,25 @@ export const LINKED_RECORDS_SAMPLE_1E: SampleBody = {
   compensations_hidden: false,
 };
 
+/**
+ * The search a linked-search request carries: the body's `q` on the POST the
+ * admin sends (#5862 P-L4), or `?q=` on the older GET.
+ */
+function linkedSearchQueryOf(input: MockApiInput): string {
+  if (input.method.toUpperCase() === "POST") {
+    const q = (input.body as { q?: unknown } | null | undefined)?.q;
+    return typeof q === "string" ? q.trim() : "";
+  }
+  return (input.searchParams.get("q") ?? "").trim();
+}
+
 export function tryMockLinkedRecordsRequest(
   input: MockApiInput,
 ): MockApiResult | null {
-  if (input.method.toUpperCase() !== "GET") return null;
+  const method = input.method.toUpperCase();
+  if (method !== "GET" && method !== "POST") return null;
   if (input.path.join("/") !== "admin/universal-search") return null;
-  const q = (input.searchParams.get("q") ?? "").trim();
+  const q = linkedSearchQueryOf(input);
   if (q.toLowerCase() === LINKED_RECORDS_SAMPLE_MEMBER_ID) {
     return { status: 200, body: LINKED_RECORDS_SAMPLE_1A };
   }

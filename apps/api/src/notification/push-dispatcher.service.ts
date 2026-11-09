@@ -20,6 +20,10 @@ import type {
   PushTransportAdapter,
 } from './push-transport';
 import { WebPushAdapter } from './web-push.adapter';
+import {
+  WEB_PUSH_ENDPOINT_NOT_ALLOWED,
+  isAllowedWebPushEndpoint,
+} from './web-push-endpoint';
 import { PushDevice } from './schemas/push-device.schema';
 import { PushOutbox, PushOutboxDocument } from './schemas/push-outbox.schema';
 
@@ -117,7 +121,21 @@ type DeviceRow = {
   subscription?: WebPushSubscription;
   locale?: string;
   last_seen_at?: Date;
+  endpoint_refused_at?: Date;
 };
+
+/**
+ * #5862 L5: a row the web adapter already refused for its host, and whose
+ * host is still not on the list. It is kept but not sent to, so it is not
+ * tried, or logged, on every send. Once the host is allowed it is sent again.
+ */
+function isRefusedWebEndpoint(row: DeviceRow): boolean {
+  return (
+    row.transport === 'web' &&
+    Boolean(row.endpoint_refused_at) &&
+    !isAllowedWebPushEndpoint(row.subscription?.endpoint)
+  );
+}
 
 function seenAt(row: DeviceRow): number {
   return row.last_seen_at instanceof Date ? row.last_seen_at.getTime() : 0;
@@ -303,7 +321,57 @@ export class PushDispatcherService implements PushDispatcher {
     }
 
     await this.pruneDevices(results);
+    await this.markRefusedEndpoints(results);
     return results;
+  }
+
+  /**
+   * #5862 L5: mark each web row the adapter refused for its endpoint host, so
+   * later fan-outs skip it (`isRefusedWebEndpoint`) instead of trying and
+   * logging it on every send. The row is kept, never deleted: it is member
+   * data, and a host added to the list later reaches it again. Only a row not
+   * yet marked is written, and the warning is logged only when a row was
+   * marked, so each row is logged once.
+   */
+  private async markRefusedEndpoints(
+    results: readonly PushSendResult[],
+  ): Promise<void> {
+    const ids = results
+      .filter(
+        (result) =>
+          result.transport === 'web' &&
+          result.outcome === 'permanent' &&
+          result.reason === WEB_PUSH_ENDPOINT_NOT_ALLOWED,
+      )
+      .map((result) => result.deviceId)
+      .filter((id) => EXACT_OBJECT_ID_HEX.test(id))
+      .map((id) => new Types.ObjectId(id));
+    if (ids.length === 0) return;
+
+    try {
+      const marked = await this.deviceModel.updateMany(
+        {
+          _id: { $in: ids },
+          transport: 'web',
+          endpoint_refused_at: { $exists: false },
+        },
+        { $set: { endpoint_refused_at: new Date() } },
+      );
+      const count = Number(marked?.modifiedCount ?? 0);
+      if (count > 0) {
+        this.logger.warn(
+          `Web push: ${count} device(s) with an endpoint outside the push services are kept and no longer sent to.`,
+        );
+      }
+    } catch (error) {
+      // The notification outcome is already decided; the row is marked on a
+      // later send.
+      this.logger.warn(
+        `Could not mark ${ids.length} web push device(s) with an endpoint outside the push services: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }`,
+      );
+    }
   }
 
   /**
@@ -424,6 +492,7 @@ export class PushDispatcherService implements PushDispatcher {
       if (!token) continue;
       const transport = String(row.transport ?? '');
       if (transport !== 'expo' && transport !== 'web') continue;
+      if (isRefusedWebEndpoint(row)) continue;
 
       const existing = byToken.get(token);
       if (!existing || seenAt(row) >= seenAt(existing)) {
