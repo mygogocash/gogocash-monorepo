@@ -249,9 +249,11 @@ function collection(docs: Doc[], joined?: () => Doc[]) {
         },
       }),
     ),
-    aggregate: jest.fn((pipeline: Doc[]) => ({
-      exec: async () => aggregate(docs, pipeline, joined),
-    })),
+    aggregate: jest.fn(
+      (pipeline: Doc[], _options?: { maxTimeMS?: number }) => ({
+        exec: async () => aggregate(docs, pipeline, joined),
+      }),
+    ),
     findOne: jest.fn((filter: Doc) => ({
       lean: async () => {
         const found = docs.find((doc) => matches(doc, filter));
@@ -1080,6 +1082,9 @@ describe('referral bonus clawback (18B, #4812)', () => {
     });
     // Three full pages, then the read that comes back empty.
     expect(w.adjustments.aggregate).toHaveBeenCalledTimes(4);
+    // #5862 round 3 L-2: every unfinished-line read is time-bounded.
+    for (const call of w.adjustments.aggregate.mock.calls)
+      expect(call[1]).toEqual({ maxTimeMS: 20_000 });
     for (const hex of hexes)
       expect(w.bonus(hex)).toMatchObject({ referral_bonus_reversal_count: 1 });
     w.adjustments.aggregate.mockClear();

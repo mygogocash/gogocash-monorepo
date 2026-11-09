@@ -37,6 +37,7 @@ const TWIN_A = "665f0c0ffee00000000000a4";
 const TWIN_B = "665f0c0ffee00000000000a5";
 const UNKNOWN = "665f0c0ffee00000000000ff";
 const BUSY = "665f0c0ffee00000000000f1";
+const OWN_MEMBER = "665f0c0ffee00000000000f2";
 const SEED_SCHEDULED = "665f0c0ffee0e00000000001";
 const SEED_CANCELLED = "665f0c0ffee0e00000000003";
 const SEED_NOT_GIVEN = "665f0c0ffee0e00000000004";
@@ -706,6 +707,31 @@ describe("roles, states and the history list", () => {
       const [result] = results([row({ user: id })]).results;
       expect(result.code ?? null, id).toBe(frozen ? "wallet_frozen" : null);
     }
+  });
+
+  it("a row naming the mock admin's own member account is not given as own_account, now or later, and keeps nothing", () => {
+    const now = results([row({ user: OWN_MEMBER })]);
+    expect(now.results[0]).toMatchObject({
+      outcome: "not_given",
+      code: "own_account",
+      replayed: false,
+    });
+    const later = results([
+      row({
+        user: OWN_MEMBER,
+        pay_at: new Date(Date.now() + DAY).toISOString(),
+      }),
+    ]);
+    expect(later.results[0]).toMatchObject({
+      outcome: "not_given",
+      code: "own_account",
+    });
+    expect(later.counts).toEqual({ paid: 0, scheduled: 0, not_given: 1 });
+    const mixed = results([row({ user: OWN_MEMBER }), row()]);
+    expect(mixed.results.map((r: { outcome: string }) => r.outcome)).toEqual([
+      "not_given",
+      "paid",
+    ]);
   });
 
   it("the actor header words are the single give's", () => {

@@ -69,6 +69,12 @@ import type { ReferralPayout } from './schemas/referral-payout.schema';
 
 const PAGE_SIZE = 200;
 const MAX_PAGES = 50;
+/**
+ * #5862 round 3 L-2: bounds the unfinished take-back line aggregation. Its
+ * `$lookup` runs per line before `$limit`, in the worker's cron only; 20 s
+ * matches the other worker aggregations (`ops-daily-report.service.ts`).
+ */
+const UNFINISHED_LINE_READ_MAX_TIME_MS = 20_000;
 /** The `walletadjustments.amount` schema maximum. */
 const MAX_LINE_AMOUNT = 100_000_000;
 const ADMIN_ID = 'system:referral-bonus-reversal';
@@ -171,7 +177,10 @@ export type ReferralBonusClawbackDeps = {
       options?: { sort?: Doc; limit?: number },
     ) => { lean: () => PromiseLike<unknown> };
     /** #5862 L-7: the unfinished take-back line read (`unfinishedTakeBackLinePipeline`). */
-    aggregate: (pipeline: never) => { exec: () => PromiseLike<unknown> };
+    aggregate: (
+      pipeline: never,
+      options?: { maxTimeMS?: number },
+    ) => { exec: () => PromiseLike<unknown> };
   };
   logger?: {
     log(message: string): void;
@@ -611,6 +620,7 @@ async function finishUnmarkedTakeBacks(
       found = (await deps.walletAdjustmentModel
         .aggregate(
           unfinishedTakeBackLinePipeline(run.pageSize, cursor) as never,
+          { maxTimeMS: UNFINISHED_LINE_READ_MAX_TIME_MS },
         )
         .exec()) as unknown as Doc[];
       const episodes = new Map<string, Set<number>>();

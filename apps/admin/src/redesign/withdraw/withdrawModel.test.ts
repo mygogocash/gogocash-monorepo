@@ -151,6 +151,18 @@ describe("payToLines", () => {
     ]);
   });
 
+  it("given a stored name that does not split into Thai and English > then the one Account name line is personal (#5862 round 3 M-1)", () => {
+    const line = payToLines(awaitingBank).find(
+      (l) => l.label === "Account name",
+    );
+    expect(line).toEqual({
+      label: "Account name",
+      value: "Nicha Wongsa",
+      copyLabel: "Copy account name",
+      personal: true,
+    });
+  });
+
   it("given a crypto payout > then network, token and the whole wallet", () => {
     expect(payToLines(manualCrypto).map((line) => line.value)).toEqual([
       "CELO",

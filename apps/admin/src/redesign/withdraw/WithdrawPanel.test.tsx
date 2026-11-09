@@ -1142,6 +1142,13 @@ describe("WithdrawPanel marks personal values for Copy for AI (#5862 P-L5)", () 
     ).toBeInTheDocument();
   });
 
+  it("given a bank request whose name is one piece > then the single Account name is marked (#5862 round 3 M-1)", () => {
+    renderPanel(awaitingBank);
+    const marked = personalValuesOnPage(document);
+    expect(marked).toContain("Nicha Wongsa");
+    expect(marked).not.toContain("SCB");
+  });
+
   it("given a crypto request > then the recipient wallet is marked, the network and token are not", () => {
     renderPanel(manualCrypto);
     const marked = personalValuesOnPage(document);

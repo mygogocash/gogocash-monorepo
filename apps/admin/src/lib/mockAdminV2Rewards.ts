@@ -216,6 +216,12 @@ const LEAVING = "665f0c0ffee00000000000c2";
 const MERGED = "665f0c0ffee00000000000c3";
 const CLOSED_FROZEN = "665f0c0ffee00000000000c4";
 const PIM = "665f0c0ffee00000000000f1";
+/**
+ * The mock admin's own member account (#5862 review round 3, L-1): a row that
+ * names it is answered `not_given` / `own_account`, as the real API does,
+ * with nothing kept. The members map carries it so the id is a known member.
+ */
+const OWN_MEMBER = "665f0c0ffee00000000000f2";
 
 const OPEN = { frozen: false, disabled: false, account: {}, busy: false };
 const MEMBERS: ReadonlyMap<string, Member> = new Map([
@@ -261,6 +267,7 @@ const MEMBERS: ReadonlyMap<string, Member> = new Map([
     },
   ],
   [PIM, { ...OPEN, username: "pim.r", busy: true }],
+  [OWN_MEMBER, { ...OPEN, username: "mock.admin" }],
 ]);
 
 /**
@@ -727,7 +734,7 @@ function giveRow(
 ): AdminV2RewardRowResult {
   const { row, user } = plan;
   const notGiven = (
-    code: AdminV2RewardScheduleNotGivenCode | "failed",
+    code: AdminV2RewardScheduleNotGivenCode | "own_account" | "failed",
   ): AdminV2RewardRowResult => ({
     key: row.key,
     user,
@@ -735,6 +742,9 @@ function giveRow(
     code,
     replayed: false,
   });
+  // After the key read (a replay never reaches here), before the closed,
+  // disabled and frozen checks; final for its key, nothing kept.
+  if (user === OWN_MEMBER) return notGiven("own_account");
   const member = MEMBERS.get(user);
   const refused = memberRefusal(member);
   if (!member || refused !== null) {
