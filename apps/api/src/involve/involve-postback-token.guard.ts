@@ -5,46 +5,38 @@ import {
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
-import { timingSafeEqual } from 'crypto';
 import { Request } from 'express';
 
+import {
+  firstQueryValue,
+  requireSharedSecret,
+  sharedSecretMatches,
+} from '../common/shared-secret-token';
+
 /**
- * Shared-secret guard for Involve Asia GET postbacks. The caller must send the
- * configured secret in the `token` query parameter.
+ * Shared-secret guard for Involve Asia GET postbacks. The caller must send
+ * the configured secret in the `token` query parameter.
  *
- * FAIL-CLOSED: if `INVOLVE_POSTBACK_SECRET` is unset/empty, every request is
- * rejected so an unconfigured deploy cannot accept unsigned postbacks.
+ * FAIL-CLOSED: if `INVOLVE_POSTBACK_SECRET` is unset, empty or only spaces,
+ * every request is refused, so an unconfigured deploy cannot accept unsigned
+ * postbacks; the cause is logged once per process (#5862 W-2). The token is
+ * compared with the trimmed secret as SHA-256 digests (`sharedSecretMatches`),
+ * so no length check tells a caller the secret's length. A short configured
+ * secret is still accepted: these are live partner postbacks.
  */
 @Injectable()
 export class InvolvePostbackTokenGuard implements CanActivate {
   private readonly logger = new Logger(InvolvePostbackTokenGuard.name);
 
   canActivate(context: ExecutionContext): boolean {
-    const expected = process.env.INVOLVE_POSTBACK_SECRET;
-    if (!expected || expected.length === 0) {
-      // Fail closed but keep the real cause server-side; clients get generic copy.
-      this.logger.error(
-        'Postback rejected: INVOLVE_POSTBACK_SECRET is not configured.',
-      );
-      throw new UnauthorizedException({
-        message:
-          'This service is temporarily unavailable. Please try again later.',
-      });
-    }
+    const expected = requireSharedSecret(
+      'INVOLVE_POSTBACK_SECRET',
+      this.logger,
+    );
 
     const req = context.switchToHttp().getRequest<Request>();
-    const tokenQuery = req.query.token;
-    let provided = '';
-    if (typeof tokenQuery === 'string') {
-      provided = tokenQuery;
-    } else if (Array.isArray(tokenQuery)) {
-      const first = tokenQuery[0];
-      provided = typeof first === 'string' ? first : '';
-    }
-
-    const a = Buffer.from(provided);
-    const b = Buffer.from(expected);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    const provided = firstQueryValue(req.query.token);
+    if (!sharedSecretMatches(provided, expected)) {
       throw new UnauthorizedException({ message: 'Invalid postback token' });
     }
     return true;

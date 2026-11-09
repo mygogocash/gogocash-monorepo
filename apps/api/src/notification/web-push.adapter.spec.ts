@@ -201,8 +201,9 @@ describe('WebPushAdapter', () => {
       expect(sendOne.mock.calls[0][0].subscription.endpoint).toBe(
         target(2).subscription!.endpoint,
       );
-      // The endpoint is never logged whole.
-      expect(warn.mock.calls.flat().join(' ')).not.toContain(endpoint);
+      // #5862 L5: nothing is logged per send; the dispatcher marks the row
+      // and logs once, so a stored row cannot flood the logs on every send.
+      expect(warn).not.toHaveBeenCalled();
       warn.mockRestore();
     },
   );

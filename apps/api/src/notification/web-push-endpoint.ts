@@ -28,6 +28,12 @@ const HOST_SUFFIXES: readonly string[] = [
 ];
 
 /**
+ * The web adapter's reason for a row whose endpoint is refused here; the
+ * dispatcher marks such a row so it is not tried on every send (#5862 L5).
+ */
+export const WEB_PUSH_ENDPOINT_NOT_ALLOWED = 'endpoint_not_allowed';
+
+/**
  * True only for an https URL on a browser push service host, on the default
  * port, with no user name or password. An IP literal, `localhost`, any other
  * host, another port, or a value that is not a URL is refused: no IP literal
