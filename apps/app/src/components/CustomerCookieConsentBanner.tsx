@@ -21,7 +21,7 @@ import {
   resolveConsentBannerCopy,
   resolveConsentPolicyHref,
 } from "@mobile/pdpa/consentBannerCopy";
-import { recordConsentChoice } from "@mobile/pdpa/consentChoice";
+import { saveWebBannerChoice } from "@mobile/pdpa/consentChoice";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { readCookieConsentDismissedSync } from "@mobile/pdpa/cookieConsentStorage";
@@ -153,17 +153,11 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
     // prod-readiness F13: the choice is saved through the shared record
     // (pdpa/consentChoice.ts) and the banner is marked dismissed only once the
     // server confirms the audit row. Web grants product and marketing analytics.
-    void (async () => {
-      setSubmitting(true);
-      setWriteFailed(false);
-      const saved = await recordConsentChoice(Platform.OS, "accept");
-      setSubmitting(false);
-      if (saved) {
-        dismissCookieBanner();
-        return;
-      }
-      setWriteFailed(true);
-    })();
+    void saveWebBannerChoice(Platform.OS, "accept", {
+      setSubmitting,
+      setWriteFailed,
+      dismiss: dismissCookieBanner,
+    });
   }, [dismissCookieBanner]);
 
   const openCookieSettings = useCallback(() => {
@@ -178,17 +172,11 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
       apiUrl: getMobileEnv().apiUrl,
       step: "consent_declined",
     });
-    void (async () => {
-      setSubmitting(true);
-      setWriteFailed(false);
-      const saved = await recordConsentChoice(Platform.OS, "decline");
-      setSubmitting(false);
-      if (saved) {
-        dismissCookieBanner();
-        return;
-      }
-      setWriteFailed(true);
-    })();
+    void saveWebBannerChoice(Platform.OS, "decline", {
+      setSubmitting,
+      setWriteFailed,
+      dismiss: dismissCookieBanner,
+    });
   }, [dismissCookieBanner]);
 
   const openConsentPolicyDoc = useCallback(() => {

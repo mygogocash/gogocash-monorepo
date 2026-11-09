@@ -393,6 +393,11 @@ describe("CustomerCookieConsentBanner", () => {
     expect(window.localStorage.getItem("pdpa_analytics_consent_v1")).toBe(
       "denied",
     );
+    await waitFor(() => {
+      expect(
+        screen.queryByText("We use cookies in the delivery of our services."),
+      ).toBeNull();
+    });
     push.mockRestore();
   });
 

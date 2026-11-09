@@ -1,14 +1,30 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { TRACKING_PROMPT_SETTLE_MS } from "@mobile/ads/trackingPromptOnLaunch";
+import {
+  _resetTrackingPromptSettleForTesting,
+  startTrackingPromptOnLaunch,
+  TRACKING_PROMPT_SETTLE_MS,
+} from "@mobile/ads/trackingPromptOnLaunch";
+import { reportReferralStep } from "@mobile/auth/referralStep";
+import { isRewardedAdsEnabled } from "@mobile/config/featureFlags";
 import { translateCopy } from "@mobile/i18n/messages";
+import { captureHandledException } from "@mobile/observability/client";
 import {
   iosConsentBanner,
   nativeConsentBanner,
 } from "@mobile/pdpa/consentBannerCopy";
+import {
+  readCookieConsentDismissed,
+  recordConsentDecision,
+  writeAnalyticsConsent,
+  writeCookieConsentDismissed,
+  writeGranularConsent,
+} from "@mobile/pdpa/cookieConsentStorage";
+import { Alert } from "react-native";
 
 import {
   _resetNativeConsentAlertForTesting,
+  defaultNativeConsentAlertDeps,
   shouldAskNativeConsent,
   startNativeConsentAlert,
   type ConsentAlertButton,
@@ -445,7 +461,7 @@ describe("startNativeConsentAlert > the choice", () => {
 });
 
 describe("startNativeConsentAlert > a save that fails", () => {
-  it("given the save is refused > then a second alert shows the save-failed text with one Try again button", async () => {
+  it("given the save is refused > then a second alert shows the save-failed text with Try again and Not now, both in the default style", async () => {
     const fake = fakeDeps({ recordAccept: vi.fn(async () => false) });
     startNativeConsentAlert(fake.deps);
     await settle();
@@ -455,8 +471,8 @@ describe("startNativeConsentAlert > a save that fails", () => {
     expect(fake.presented).toHaveLength(2);
     const failure = fake.presented[1];
     expect(failure?.title).toBe(SAVE_FAILED);
-    expect(failure?.buttons.map((button) => button.text)).toEqual(["Try again"]);
-    expect(failure?.buttons[0]?.style).toBe("default");
+    expect(failure?.buttons.map((button) => button.text)).toEqual(["Try again", "Not now"]);
+    expect(failure?.buttons.map((button) => button.style)).toEqual(["default", "default"]);
   });
 
   it("given the save is refused on decline > then the same save-failed alert appears", async () => {
@@ -523,5 +539,502 @@ describe("startNativeConsentAlert > a save that fails", () => {
     await settle();
 
     expect(fake.presented[1]?.options).toEqual({ cancelable: false });
+  });
+
+  // Founder decision, 9 Nov 2026 ("Yes, ask later"), on pdpa-appreview F4: a member
+  // whose save keeps failing can close the save-failed alert with "Not now".
+  it("given Not now on the save-failed alert > then it closes with nothing recorded, nothing marked, and no step reported", async () => {
+    const fake = fakeDeps({ recordAccept: vi.fn(async () => false) });
+    startNativeConsentAlert(fake.deps);
+    await settle();
+    fake.presented[0]?.buttons[1]?.onPress?.();
+    await settle();
+    const notNow = fake.presented[1]?.buttons[1];
+    expect(notNow?.text).toBe("Not now");
+    const stepsBefore = vi.mocked(fake.deps.reportStep).mock.calls.length;
+
+    notNow?.onPress?.();
+    await settle();
+
+    expect(fake.presented).toHaveLength(2);
+    expect(fake.deps.recordAccept).toHaveBeenCalledTimes(1);
+    expect(fake.deps.recordDecline).not.toHaveBeenCalled();
+    expect(fake.deps.reportStep).toHaveBeenCalledTimes(stepsBefore);
+  });
+
+  it("given Not now > then this app run does not ask again, and the next launch asks again", async () => {
+    const fake = fakeDeps({ recordAccept: vi.fn(async () => false) });
+    startNativeConsentAlert(fake.deps);
+    await settle();
+    fake.presented[0]?.buttons[1]?.onPress?.();
+    await settle();
+    const notNow = fake.presented[1]?.buttons[1];
+    expect(notNow?.text).toBe("Not now");
+    notNow?.onPress?.();
+    await settle();
+
+    const remount = fakeDeps();
+    startNativeConsentAlert(remount.deps);
+    await settle();
+    expect(remount.presented).toHaveLength(0);
+
+    // A new app launch: the once-per-run flag lives in memory, and nothing was saved.
+    _resetNativeConsentAlertForTesting();
+    const nextLaunch = fakeDeps();
+    startNativeConsentAlert(nextLaunch.deps);
+    await settle();
+    expect(nextLaunch.presented).toHaveLength(1);
+  });
+
+  for (const [locale, notNowText] of [
+    ["th", "ไว้ภายหลัง"],
+    ["vi", "Để sau"],
+  ] as const) {
+    it(`given the ${locale} locale and a refused save > then Not now reads from the catalog as "${notNowText}"`, async () => {
+      const fake = fakeDeps({
+        platformOS: "ios",
+        recordAccept: vi.fn(async () => false),
+        translate: (english: string) => translateCopy(english, locale),
+      });
+      startNativeConsentAlert(fake.deps);
+      await settle();
+      fake.presented[0]?.buttons[1]?.onPress?.();
+      await settle();
+
+      expect(translateCopy("Not now", locale)).toBe(notNowText);
+      expect(fake.presented[1]?.buttons.map((button) => button.text)).toEqual([
+        translateCopy("Try again", locale),
+        notNowText,
+      ]);
+    });
+  }
+});
+
+// Each test below counts the dependency calls, so a removed guard or a removed stop()
+// shows up as an extra call even when the alert itself still shows once.
+describe("startNativeConsentAlert > the app-state listener", () => {
+  it("given an active event while the ATT settle is still pending > then no second attempt starts, and the alert shows once", async () => {
+    const att = openGate();
+    const fake = fakeDeps({ trackingSettled: vi.fn(() => att.promise) });
+    startNativeConsentAlert(fake.deps);
+    await settle();
+    expect(fake.deps.trackingSettled).toHaveBeenCalledTimes(1);
+
+    fake.emit("active");
+    await settle();
+    expect(fake.deps.trackingSettled).toHaveBeenCalledTimes(1);
+
+    att.open();
+    await settle();
+    expect(fake.deps.wait).toHaveBeenCalledTimes(1);
+    expect(fake.presented).toHaveLength(1);
+  });
+
+  it("given the app is in the background before any attempt > then a background event starts no settle wait and reads nothing", async () => {
+    const fake = fakeDeps({}, "background");
+    startNativeConsentAlert(fake.deps);
+    await settle();
+    fake.emit("background");
+    await settle();
+
+    expect(fake.deps.trackingSettled).not.toHaveBeenCalled();
+    expect(fake.deps.wait).not.toHaveBeenCalled();
+    expect(fake.deps.readDismissed).not.toHaveBeenCalled();
+    expect(fake.presented).toHaveLength(0);
+  });
+
+  it("given the app goes to the background during the settle wait > then the stored answer is not read when the wait ends", async () => {
+    const pause = gatedWait();
+    const fake = fakeDeps({ wait: pause.wait });
+    startNativeConsentAlert(fake.deps);
+    await settle();
+    expect(pause.wait).toHaveBeenCalledTimes(1);
+
+    fake.emit("background");
+    pause.release();
+    await settle();
+
+    expect(fake.deps.readDismissed).not.toHaveBeenCalled();
+    expect(fake.presented).toHaveLength(0);
+  });
+
+  it("given another flow shows the alert while this flow waits on the stored answer > then this flow shows nothing and stops listening", async () => {
+    const answer = openGate();
+    const waiting = fakeDeps({
+      readDismissed: vi.fn(() => answer.promise.then(() => false)),
+    });
+    startNativeConsentAlert(waiting.deps);
+    await settle();
+    expect(waiting.deps.readDismissed).toHaveBeenCalledTimes(1);
+
+    const other = fakeDeps();
+    startNativeConsentAlert(other.deps);
+    await settle();
+    expect(other.presented).toHaveLength(1);
+
+    answer.open();
+    await settle();
+    expect(waiting.presented).toHaveLength(0);
+
+    waiting.emit("background");
+    waiting.emit("active");
+    await settle();
+    expect(waiting.deps.trackingSettled).toHaveBeenCalledTimes(1);
+    expect(waiting.presented).toHaveLength(0);
+  });
+});
+
+describe("startNativeConsentAlert > a flow that has finished", () => {
+  it("given the alert has shown > then a later background and active event call no further deps", async () => {
+    const fake = fakeDeps();
+    startNativeConsentAlert(fake.deps);
+    await settle();
+    expect(fake.presented).toHaveLength(1);
+
+    fake.emit("background");
+    fake.emit("active");
+    await settle();
+
+    expect(fake.deps.trackingSettled).toHaveBeenCalledTimes(1);
+    expect(fake.deps.wait).toHaveBeenCalledTimes(1);
+    expect(fake.deps.readDismissed).toHaveBeenCalledTimes(1);
+    expect(fake.presented).toHaveLength(1);
+  });
+
+  it("given a stored answer > then a later background and active event call no further deps", async () => {
+    const fake = fakeDeps({ readDismissed: vi.fn(async () => true) });
+    startNativeConsentAlert(fake.deps);
+    await settle();
+    expect(fake.deps.readDismissed).toHaveBeenCalledTimes(1);
+
+    fake.emit("background");
+    fake.emit("active");
+    await settle();
+
+    expect(fake.deps.trackingSettled).toHaveBeenCalledTimes(1);
+    expect(fake.deps.readDismissed).toHaveBeenCalledTimes(1);
+    expect(fake.presented).toHaveLength(0);
+  });
+
+  it("given the stored answer read throws > then the error is reported once and a later background and active event call no further deps", async () => {
+    const failure = new Error("secure store unavailable");
+    const fake = fakeDeps({
+      readDismissed: vi.fn(async () => {
+        throw failure;
+      }),
+    });
+    startNativeConsentAlert(fake.deps);
+    await settle();
+    expect(fake.deps.reportError).toHaveBeenCalledTimes(1);
+    expect(fake.deps.reportError).toHaveBeenCalledWith(failure);
+
+    fake.emit("background");
+    fake.emit("active");
+    await settle();
+
+    expect(fake.deps.trackingSettled).toHaveBeenCalledTimes(1);
+    expect(fake.deps.reportError).toHaveBeenCalledTimes(1);
+    expect(fake.presented).toHaveLength(0);
+  });
+});
+
+/** Lets every pending promise run. setImmediate is not faked, so this works under fake timers. */
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** A real ATT launch flow on iOS. Its settle wait runs on the fake clock. */
+function startAttFlow() {
+  return startTrackingPromptOnLaunch({
+    platformOS: "ios",
+    adsEnabled: true,
+    getStatus: vi.fn(async () => "undetermined" as const),
+    requestPrompt: vi.fn(async () => "granted" as const),
+    currentAppState: () => native.appState.currentState,
+    onAppStateChange: () => () => undefined,
+    wait: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  });
+}
+
+/** Presses one button of the Nth system alert shown through Alert.alert. */
+function pressAlertButton(alertIndex: number, buttonIndex: number) {
+  const buttons = vi.mocked(Alert.alert).mock.calls[alertIndex]?.[2] ?? [];
+  buttons[buttonIndex]?.onPress?.();
+}
+
+// The production adapter, with the real ATT flow, the real choice record (the storage
+// module is mocked underneath it) and a fake AppState that keeps its listeners.
+describe("defaultNativeConsentAlertDeps (the production adapter)", () => {
+  let subscriptions: Array<{
+    listener: (state: string) => void;
+    remove: ReturnType<typeof vi.fn>;
+  }> = [];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    _resetTrackingPromptSettleForTesting();
+    subscriptions = [];
+    vi.mocked(native.appState.addEventListener).mockImplementation(
+      (_type: string, listener: (state: string) => void) => {
+        const subscription = { listener, remove: vi.fn() };
+        subscriptions.push(subscription);
+        return subscription;
+      },
+    );
+    // Rewarded ads off: no ATT flow runs, so the settle is already done. A test that
+    // needs the ATT flow turns the flag on.
+    vi.mocked(isRewardedAdsEnabled).mockReturnValue(false);
+    vi.mocked(readCookieConsentDismissed).mockResolvedValue(false);
+    vi.mocked(recordConsentDecision).mockResolvedValue(true);
+    native.platform.OS = "ios";
+    native.appState.currentState = "active";
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.mocked(isRewardedAdsEnabled).mockReturnValue(true);
+  });
+
+  it("given iOS with rewarded ads on and the ATT launch flow running > then the settle signal stays pending until the flow stops", async () => {
+    vi.mocked(isRewardedAdsEnabled).mockReturnValue(true);
+    startAttFlow();
+    const settled = vi.fn();
+    void defaultNativeConsentAlertDeps((english) => english)
+      .trackingSettled()
+      .then(settled);
+
+    await flush();
+    expect(settled).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(TRACKING_PROMPT_SETTLE_MS);
+    await flush();
+    expect(settled).toHaveBeenCalledTimes(1);
+  });
+
+  it("given iOS and the ATT launch flow running > then the consent alert waits for the flow to stop, then one settle window", async () => {
+    vi.mocked(isRewardedAdsEnabled).mockReturnValue(true);
+    startAttFlow();
+    startNativeConsentAlert(defaultNativeConsentAlertDeps((english) => english));
+    await flush();
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    // The ATT settle wait ends here and the flow stops. The alert's own wait starts now.
+    await vi.advanceTimersByTimeAsync(TRACKING_PROMPT_SETTLE_MS);
+    await flush();
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(TRACKING_PROMPT_SETTLE_MS - 1);
+    await flush();
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await flush();
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
+  it("given Android > then the alert is passed cancelable false, so a tap outside or Back cannot skip it", async () => {
+    native.platform.OS = "android";
+    startNativeConsentAlert(defaultNativeConsentAlertDeps((english) => english));
+    await vi.advanceTimersByTimeAsync(TRACKING_PROMPT_SETTLE_MS);
+    await flush();
+
+    expect(Alert.alert).toHaveBeenCalledWith(
+      nativeConsentBanner.title,
+      `${nativeConsentBanner.bodyPart1}${nativeConsentBanner.privacyNoticeLabel}${nativeConsentBanner.bodyPart2}`,
+      expect.any(Array),
+      { cancelable: false },
+    );
+  });
+
+  it("given a translator > then the alert title and both buttons are read through it", async () => {
+    startNativeConsentAlert(
+      defaultNativeConsentAlertDeps((english) => `T:${english}`),
+    );
+    await vi.advanceTimersByTimeAsync(TRACKING_PROMPT_SETTLE_MS);
+    await flush();
+
+    const [title, , buttons] = vi.mocked(Alert.alert).mock.calls[0] ?? [];
+    expect(title).toBe(`T:${iosConsentBanner.title}`);
+    expect(buttons?.map((button) => button.text)).toEqual([
+      "T:Essential only",
+      "T:Allow analytics",
+    ]);
+  });
+
+  it("given a choice already saved on this install > then the production read reports it, and an unsaved install reads false", async () => {
+    const deps = defaultNativeConsentAlertDeps((english) => english);
+    vi.mocked(readCookieConsentDismissed).mockResolvedValueOnce(true);
+
+    await expect(deps.readDismissed()).resolves.toBe(true);
+    await expect(deps.readDismissed()).resolves.toBe(false);
+  });
+
+  it("given AppState moves > then currentAppState reports the current state, not a fixed one", () => {
+    const deps = defaultNativeConsentAlertDeps((english) => english);
+
+    native.appState.currentState = "background";
+    expect(deps.currentAppState()).toBe("background");
+    native.appState.currentState = "active";
+    expect(deps.currentAppState()).toBe("active");
+  });
+
+  it("given the alert is started > then it subscribes to AppState changes, and stop removes that subscription exactly once", () => {
+    native.appState.currentState = "background";
+    const stop = startNativeConsentAlert(
+      defaultNativeConsentAlertDeps((english) => english),
+    );
+
+    expect(native.appState.addEventListener).toHaveBeenCalledWith(
+      "change",
+      expect.any(Function),
+    );
+    stop();
+    stop();
+    expect(subscriptions).toHaveLength(1);
+    expect(subscriptions[0]?.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("given the alert shows and the steps are posted > then each step goes to the referral helper with the API base", async () => {
+    startNativeConsentAlert(defaultNativeConsentAlertDeps((english) => english));
+    await vi.advanceTimersByTimeAsync(TRACKING_PROMPT_SETTLE_MS);
+    await flush();
+    expect(reportReferralStep).toHaveBeenLastCalledWith({
+      apiUrl: "https://api.test",
+      step: "consent_shown",
+    });
+
+    pressAlertButton(0, 1);
+    await flush();
+    expect(reportReferralStep).toHaveBeenLastCalledWith({
+      apiUrl: "https://api.test",
+      step: "consent_accepted",
+    });
+  });
+
+  it("given iOS and Allow analytics > then the audit row names the system alert, grants product analytics only, and marks the choice dismissed", async () => {
+    startNativeConsentAlert(defaultNativeConsentAlertDeps((english) => english));
+    await vi.advanceTimersByTimeAsync(TRACKING_PROMPT_SETTLE_MS);
+    await flush();
+
+    pressAlertButton(0, 1);
+    await flush();
+
+    expect(recordConsentDecision).toHaveBeenCalledWith({
+      method: "IN_APP_ONBOARDING",
+      purposes: [
+        {
+          purposeCode: "CASHBACK_TRACKING",
+          granted: true,
+          consentText: "Essential cashback & contract — system alert accept (app)",
+        },
+        {
+          purposeCode: "ANALYTICS_TRACKING",
+          granted: true,
+          consentText: "Product analytics — system alert accept (app)",
+        },
+      ],
+    });
+    expect(writeGranularConsent).toHaveBeenCalledWith(
+      { product_analytics: true, marketing_analytics: false },
+      { skipRemote: true },
+    );
+    expect(writeAnalyticsConsent).not.toHaveBeenCalled();
+    expect(writeCookieConsentDismissed).toHaveBeenCalledTimes(1);
+    expect(reportReferralStep).toHaveBeenLastCalledWith({
+      apiUrl: "https://api.test",
+      step: "consent_accepted",
+    });
+  });
+
+  it("given Android and Essential only > then analytics is written off, the audit row names the system alert decline, and the choice is marked dismissed", async () => {
+    native.platform.OS = "android";
+    startNativeConsentAlert(defaultNativeConsentAlertDeps((english) => english));
+    await vi.advanceTimersByTimeAsync(TRACKING_PROMPT_SETTLE_MS);
+    await flush();
+
+    pressAlertButton(0, 0);
+    await flush();
+
+    expect(recordConsentDecision).toHaveBeenCalledWith({
+      method: "IN_APP_ONBOARDING",
+      purposes: [
+        {
+          purposeCode: "CASHBACK_TRACKING",
+          granted: true,
+          consentText: "Essential cashback & contract — system alert decline (app)",
+        },
+        {
+          purposeCode: "ANALYTICS_TRACKING",
+          granted: false,
+          consentText: "Product analytics — system alert decline (app)",
+        },
+        {
+          purposeCode: "marketing_analytics",
+          granted: false,
+          consentText: "Marketing analytics — system alert decline (app)",
+        },
+      ],
+    });
+    expect(writeAnalyticsConsent).toHaveBeenCalledWith(false, { skipRemote: true });
+    expect(writeGranularConsent).not.toHaveBeenCalled();
+    expect(writeCookieConsentDismissed).toHaveBeenCalledTimes(1);
+    expect(reportReferralStep).toHaveBeenLastCalledWith({
+      apiUrl: "https://api.test",
+      step: "consent_declined",
+    });
+  });
+
+  it("given the save is refused and the member picks Not now > then nothing is written or marked, and no step is posted", async () => {
+    vi.mocked(recordConsentDecision).mockResolvedValueOnce(false);
+    startNativeConsentAlert(defaultNativeConsentAlertDeps((english) => english));
+    await vi.advanceTimersByTimeAsync(TRACKING_PROMPT_SETTLE_MS);
+    await flush();
+
+    pressAlertButton(0, 1);
+    await flush();
+    expect(Alert.alert).toHaveBeenCalledTimes(2);
+    const failure = vi.mocked(Alert.alert).mock.calls[1];
+    expect(failure?.[0]).toBe(SAVE_FAILED);
+    expect(failure?.[2]?.map((button) => button.text)).toEqual([
+      "Try again",
+      "Not now",
+    ]);
+    const stepsBefore = vi.mocked(reportReferralStep).mock.calls.length;
+
+    pressAlertButton(1, 1);
+    await flush();
+
+    expect(Alert.alert).toHaveBeenCalledTimes(2);
+    expect(writeGranularConsent).not.toHaveBeenCalled();
+    expect(writeAnalyticsConsent).not.toHaveBeenCalled();
+    expect(writeCookieConsentDismissed).not.toHaveBeenCalled();
+    expect(vi.mocked(reportReferralStep).mock.calls).toHaveLength(stepsBefore);
+  });
+
+  it("given the audit row is saved but the local grant write throws > then the save-failed alert shows and nothing is marked dismissed", async () => {
+    vi.mocked(writeGranularConsent).mockRejectedValueOnce(
+      new Error("secure store unavailable"),
+    );
+    startNativeConsentAlert(defaultNativeConsentAlertDeps((english) => english));
+    await vi.advanceTimersByTimeAsync(TRACKING_PROMPT_SETTLE_MS);
+    await flush();
+
+    pressAlertButton(0, 1);
+    await flush();
+
+    expect(Alert.alert).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(Alert.alert).mock.calls[1]?.[0]).toBe(SAVE_FAILED);
+    expect(writeCookieConsentDismissed).not.toHaveBeenCalled();
+  });
+
+  it("given the stored answer read fails > then the error goes to the handled-exception report under the native consent area", async () => {
+    const failure = new Error("storage unavailable");
+    vi.mocked(readCookieConsentDismissed).mockRejectedValueOnce(failure);
+    startNativeConsentAlert(defaultNativeConsentAlertDeps((english) => english));
+    await vi.advanceTimersByTimeAsync(TRACKING_PROMPT_SETTLE_MS);
+    await flush();
+
+    expect(captureHandledException).toHaveBeenCalledWith(failure, {
+      area: "native_consent_alert",
+    });
+    expect(Alert.alert).not.toHaveBeenCalled();
   });
 });

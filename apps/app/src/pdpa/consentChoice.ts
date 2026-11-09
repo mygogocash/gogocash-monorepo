@@ -138,30 +138,87 @@ export async function recordConsentChoice(
   storage: ConsentChoiceStorage = cookieConsentChoiceStorage,
 ): Promise<boolean> {
   try {
-    const saved = await storage.recordDecision({
-      method: "IN_APP_ONBOARDING",
-      purposes: buildConsentPurposes(platformOS, choice),
-    });
-    if (!saved) return false;
-
-    if (choice === "accept") {
-      const grants = resolveBannerAcceptGrants(platformOS);
-      // PDPA: persist the grants so PostHog and GA may start on the next load.
-      // skipRemote: the audit row was just written above.
-      await storage.writeGranular(
-        {
-          product_analytics: grants.product_analytics,
-          marketing_analytics: grants.marketing_analytics,
-        },
-        { skipRemote: true },
-      );
-    } else {
-      await storage.writeAnalytics(false, { skipRemote: true });
-    }
-
-    await storage.markDismissed();
+    if (!(await recordConsentAudit(platformOS, choice, storage))) return false;
+    await saveConsentLocally(platformOS, choice, storage);
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * Step one of a choice: the audit row. Resolves false, and writes nothing else, when
+ * the save is refused or throws.
+ */
+async function recordConsentAudit(
+  platformOS: string,
+  choice: ConsentChoice,
+  storage: ConsentChoiceStorage,
+): Promise<boolean> {
+  try {
+    return await storage.recordDecision({
+      method: "IN_APP_ONBOARDING",
+      purposes: buildConsentPurposes(platformOS, choice),
+    });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Step two, once the audit row is saved: the local grants, then the dismissal. A throw
+ * is not caught here. Each caller decides what a failed local write means on its surface.
+ */
+async function saveConsentLocally(
+  platformOS: string,
+  choice: ConsentChoice,
+  storage: ConsentChoiceStorage,
+): Promise<void> {
+  if (choice === "accept") {
+    const grants = resolveBannerAcceptGrants(platformOS);
+    // PDPA: persist the grants so PostHog and GA may start on the next load.
+    // skipRemote: the audit row was just written above.
+    await storage.writeGranular(
+      {
+        product_analytics: grants.product_analytics,
+        marketing_analytics: grants.marketing_analytics,
+      },
+      { skipRemote: true },
+    );
+  } else {
+    await storage.writeAnalytics(false, { skipRemote: true });
+  }
+  await storage.markDismissed();
+}
+
+/** What the web banner shows while it saves a choice. */
+export type WebBannerView = {
+  setSubmitting: (submitting: boolean) => void;
+  setWriteFailed: (failed: boolean) => void;
+  dismiss: () => void;
+};
+
+/**
+ * Saves one choice for the web banner, in the order the banner has always used. A
+ * refused audit save shows the failure text and leaves the banner up. A local write that
+ * throws after the audit row is saved is not caught: the promise rejects, the banner shows
+ * no message and is not dismissed, and its buttons are enabled again. The banner let that
+ * error escape before the shared module existed too, so the web surface is unchanged.
+ */
+export async function saveWebBannerChoice(
+  platformOS: string,
+  choice: ConsentChoice,
+  view: WebBannerView,
+  storage: ConsentChoiceStorage = cookieConsentChoiceStorage,
+): Promise<void> {
+  view.setSubmitting(true);
+  view.setWriteFailed(false);
+  const recorded = await recordConsentAudit(platformOS, choice, storage);
+  view.setSubmitting(false);
+  if (!recorded) {
+    view.setWriteFailed(true);
+    return;
+  }
+  await saveConsentLocally(platformOS, choice, storage);
+  view.dismiss();
 }

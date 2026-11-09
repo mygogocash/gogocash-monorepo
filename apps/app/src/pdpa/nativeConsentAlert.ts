@@ -137,7 +137,7 @@ export function startNativeConsentAlert(deps: NativeConsentAlertDeps): () => voi
   };
 
   unsubscribe = deps.onAppStateChange((state) => {
-    if (state === "active" && !inFlight && !stopped) void attempt();
+    if (state === "active" && !inFlight) void attempt();
   });
   if (deps.currentAppState() === "active") void attempt();
   return stop;
@@ -190,7 +190,12 @@ function choose(deps: NativeConsentAlertDeps, choice: "accept" | "decline"): voi
   })();
 }
 
-/** The save failed: say so, and offer the consent alert again. Nothing is marked answered here. */
+/**
+ * The save failed: say so. "Try again" shows the question again. "Not now" closes
+ * the alert and records nothing (founder decision, 9 Nov 2026): the install stays
+ * undetermined and analytics stays off, no step is reported, this run does not ask
+ * again (shownThisRun is already set), and the next launch asks again.
+ */
 function presentSaveFailure(deps: NativeConsentAlertDeps): void {
   deps.presentAlert(
     deps.translate(SAVE_FAILED_COPY),
@@ -201,6 +206,8 @@ function presentSaveFailure(deps: NativeConsentAlertDeps): void {
         style: "default",
         onPress: () => presentConsentAlert(deps),
       },
+      // No onPress: pressing it only closes the alert.
+      { text: deps.translate("Not now"), style: "default" },
     ],
     cancelOptions(deps.platformOS),
   );

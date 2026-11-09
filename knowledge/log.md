@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-11-09**: the phone save-failed alert gained a "Not now" button (founder
+  decision, "Yes, ask later"): it records nothing, and the question returns on the
+  next launch. See [pdpa-consent](./compliance/pdpa-consent.md).
 - **2026-11-09**: material edit to [pdpa-consent](./compliance/pdpa-consent.md)
   and [system-consent](./compliance/system-consent.md): the phone apps ask the
   in-app analytics consent with the system alert (`NativeConsentAlertPrompt`),

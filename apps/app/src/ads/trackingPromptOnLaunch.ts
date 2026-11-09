@@ -50,6 +50,11 @@ export function shouldAskTrackingOnLaunch(
  * reason: answered, capped, failed, or stopped on unmount. It is module-level
  * because the provider starts the flow once and the native consent alert awaits
  * it, and the alert must not appear while the ATT prompt can still appear.
+ *
+ * It is never re-armed after a flow stops. The provider mounts once per app run, so one
+ * flow starts and this single promise is enough. A remount path that starts a second flow
+ * would need a fresh pending promise for that flow (createLaunchFlowSettled), or the
+ * consent alert would find this one already resolved and stop waiting for the ATT prompt.
  */
 let markLaunchFlowSettled: () => void = () => undefined;
 let launchFlowSettled: Promise<void> = createLaunchFlowSettled();

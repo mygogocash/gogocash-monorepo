@@ -44,7 +44,7 @@ describe("GA4 client restore wiring", () => {
     // module, which the web banner and the native alert both call (#5116
     // follow-up). The purpose row and the platform-resolved grant live there now.
     const choice = readMobileFile("src/pdpa/consentChoice.ts");
-    expect(banner).toContain('recordConsentChoice(Platform.OS, "accept")');
+    expect(banner).toContain('saveWebBannerChoice(Platform.OS, "accept"');
     expect(choice).toContain('purposeCode: "marketing_analytics"');
     // The grant is platform-resolved since App Review 5.1.2(i) (2026-08-13):
     // gtag needs a DOM, so on native the marketing grant has no destination and

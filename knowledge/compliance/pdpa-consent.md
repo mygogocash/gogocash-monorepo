@@ -24,8 +24,13 @@ alert has no link and never names cookies. Privacy settings stay at
 
 - The alert is shown at most once per app run. A provider remount does not show it again.
 - A choice counts as saved only after the server confirms its audit row. If the
-  save fails, a second alert says so and offers "Try again", which shows the
-  question again. Nothing is marked as answered until a save succeeds.
+  save fails, a second alert says so, and it cannot be cancelled on Android. It
+  offers two buttons: "Try again", which shows the question again, and "Not now".
+  Nothing is marked as answered until a save succeeds.
+- "Not now" closes the alert and records nothing (founder decision, 9 Nov 2026,
+  "Yes, ask later"). The install stays undetermined and analytics stays off, which
+  is the privacy-safe default. No referral step is reported for it, the app run
+  does not ask again, and the next launch asks again.
 - If the app closes before a choice is saved, the next launch asks again.
 - The audit row names the wording the person saw: `banner accept (web)` on the
   web, `system alert accept (app)` on the phones.

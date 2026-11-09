@@ -5,7 +5,9 @@ import type { CookieConsentPurpose } from "@mobile/pdpa/api";
 import {
   buildConsentPurposes,
   recordConsentChoice,
+  saveWebBannerChoice,
   type ConsentChoiceStorage,
+  type WebBannerView,
 } from "./consentChoice";
 
 type RecordInput = Parameters<ConsentChoiceStorage["recordDecision"]>[0];
@@ -195,4 +197,172 @@ describe("recordConsentChoice", () => {
 
     expect(storage.markDismissed).not.toHaveBeenCalled();
   });
+});
+
+describe("saveWebBannerChoice", () => {
+  /** The banner's view, with each call logged in order next to the storage writes. */
+  function viewDouble(calls: string[]): WebBannerView {
+    return {
+      setSubmitting: vi.fn((submitting: boolean) => {
+        calls.push(`setSubmitting:${submitting}`);
+      }),
+      setWriteFailed: vi.fn((failed: boolean) => {
+        calls.push(`setWriteFailed:${failed}`);
+      }),
+      dismiss: vi.fn(() => {
+        calls.push("dismiss");
+      }),
+    };
+  }
+
+  /** Storage doubles that log each write into the same sequence as the view. */
+  function loggedStorage(
+    calls: string[],
+    overrides: Partial<ConsentChoiceStorage> = {},
+  ) {
+    return fakeStorage({
+      recordDecision: vi.fn(async () => {
+        calls.push("recordDecision");
+        return true;
+      }),
+      writeGranular: vi.fn(async () => {
+        calls.push("writeGranular");
+        return {};
+      }),
+      writeAnalytics: vi.fn(async () => {
+        calls.push("writeAnalytics");
+      }),
+      markDismissed: vi.fn(async () => {
+        calls.push("markDismissed");
+      }),
+      ...overrides,
+    });
+  }
+
+  it("given web accept and the audit row is saved > then the busy flag clears after the audit row, the grants and the dismissal follow, and the banner closes", async () => {
+    const calls: string[] = [];
+    const storage = loggedStorage(calls);
+
+    await expect(
+      saveWebBannerChoice("web", "accept", viewDouble(calls), storage),
+    ).resolves.toBeUndefined();
+
+    expect(calls).toEqual([
+      "setSubmitting:true",
+      "setWriteFailed:false",
+      "recordDecision",
+      "setSubmitting:false",
+      "writeGranular",
+      "markDismissed",
+      "dismiss",
+    ]);
+    expect(storage.writeGranular).toHaveBeenCalledWith(
+      { product_analytics: true, marketing_analytics: true },
+      { skipRemote: true },
+    );
+  });
+
+  it("given web decline and the audit row is saved > then analytics is written off in the same order, and the banner closes", async () => {
+    const calls: string[] = [];
+    const storage = loggedStorage(calls);
+
+    await saveWebBannerChoice("web", "decline", viewDouble(calls), storage);
+
+    expect(calls).toEqual([
+      "setSubmitting:true",
+      "setWriteFailed:false",
+      "recordDecision",
+      "setSubmitting:false",
+      "writeAnalytics",
+      "markDismissed",
+      "dismiss",
+    ]);
+    expect(storage.writeAnalytics).toHaveBeenCalledWith(false, { skipRemote: true });
+  });
+
+  for (const choice of ["accept", "decline"] as const) {
+    it(`given web ${choice} and the audit row is refused > then the failure text shows, the banner stays, and nothing is written locally`, async () => {
+      const calls: string[] = [];
+      const storage = loggedStorage(calls, {
+        recordDecision: vi.fn(async () => {
+          calls.push("recordDecision");
+          return false;
+        }),
+      });
+
+      await saveWebBannerChoice("web", choice, viewDouble(calls), storage);
+
+      expect(calls).toEqual([
+        "setSubmitting:true",
+        "setWriteFailed:false",
+        "recordDecision",
+        "setSubmitting:false",
+        "setWriteFailed:true",
+      ]);
+      expect(storage.writeGranular).not.toHaveBeenCalled();
+      expect(storage.writeAnalytics).not.toHaveBeenCalled();
+      expect(storage.markDismissed).not.toHaveBeenCalled();
+    });
+  }
+
+  // The audit write is caught on the web, as the banner always did: a throw counts as refused.
+  for (const choice of ["accept", "decline"] as const) {
+    it(`given web ${choice} and the audit write throws > then it is treated as refused: the failure text shows and nothing is written locally`, async () => {
+      const calls: string[] = [];
+      const storage = loggedStorage(calls, {
+        recordDecision: vi.fn(async () => {
+          calls.push("recordDecision");
+          throw new Error("offline");
+        }),
+      });
+
+      await expect(
+        saveWebBannerChoice("web", choice, viewDouble(calls), storage),
+      ).resolves.toBeUndefined();
+
+      expect(calls).toEqual([
+        "setSubmitting:true",
+        "setWriteFailed:false",
+        "recordDecision",
+        "setSubmitting:false",
+        "setWriteFailed:true",
+      ]);
+      expect(storage.writeGranular).not.toHaveBeenCalled();
+      expect(storage.writeAnalytics).not.toHaveBeenCalled();
+      expect(storage.markDismissed).not.toHaveBeenCalled();
+    });
+  }
+
+  // Before the shared module, the web banner let a local write error escape: no failure
+  // text, no dismissal, buttons enabled again. The phone alert keeps its own catch.
+  for (const choice of ["accept", "decline"] as const) {
+    it(`given web ${choice} and the local write throws after the audit row is saved > then the promise rejects with that error, no failure text shows, the busy flag clears, and the banner stays`, async () => {
+      const calls: string[] = [];
+      const view = viewDouble(calls);
+      const failure = new Error("secure store unavailable");
+      const storage = loggedStorage(
+        calls,
+        choice === "accept"
+          ? {
+              writeGranular: vi.fn(async () => {
+                throw failure;
+              }),
+            }
+          : {
+              writeAnalytics: vi.fn(async () => {
+                throw failure;
+              }),
+            },
+      );
+
+      await expect(saveWebBannerChoice("web", choice, view, storage)).rejects.toBe(
+        failure,
+      );
+
+      expect(view.setWriteFailed).not.toHaveBeenCalledWith(true);
+      expect(view.setSubmitting).toHaveBeenLastCalledWith(false);
+      expect(view.dismiss).not.toHaveBeenCalled();
+      expect(storage.markDismissed).not.toHaveBeenCalled();
+    });
+  }
 });

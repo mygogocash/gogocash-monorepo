@@ -32,8 +32,8 @@ members.
 **append-only `PdpaConsent` document** via `PdpaConsentService.recordConsent`.
 
 The client calls the real API base — `${baseUrl}/pdpa/consent` in
-`apps/app/src/pdpa/api.ts` — not a web-relative path, and
-The web banner (`CustomerCookieConsentBanner`) and the phone consent alert
+`apps/app/src/pdpa/api.ts` — not a web-relative path. The web banner
+(`CustomerCookieConsentBanner`) and the phone consent alert
 (`apps/app/src/pdpa/nativeConsentAlert.ts`) only mark a choice dismissed
 **after the server confirms the write**. Dismissal cannot outrun persistence.
 

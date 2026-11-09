@@ -40,7 +40,7 @@ change belongs here.
 | **AD_ID** (Android) | Install / Play | N/A | N/A |
 | **Face ID / biometrics** (`expo-secure-store` Face ID string; no LocalAuthentication) | Account Settings biometric unlock (flagged) | Settings section | **No** |
 | **Usage Access** (`PACKAGE_USAGE_STATS`, Android GoGoTrack) | Opens system Usage Access list | **Yes** — `/gototrack/permissions`, hub banner, education | **Yes** — native Usage Access settings |
-| **PDPA consent** | First install. Web: in-app banner. Phones: system alert on first launch, after the ATT launch prompt on iOS ([pdpa-consent](./pdpa-consent.md)) | No separate primer; the alert states the choice | N/A: **not an OS permission**. The phone alert is an app alert, shown only once the OS prompts have settled |
+| **PDPA consent** | First install. Web: in-app banner. Phones: system alert on first launch, after the ATT launch prompt on iOS. If the save fails, the alert offers "Try again" or "Not now" (founder decision, 9 Nov 2026; [pdpa-consent](./pdpa-consent.md)) | No separate primer; the alert states the choice | N/A: **not an OS permission**. The phone alert is an app alert, shown only once the OS prompts have settled |
 
 Copy source of truth for push + Spend primers / denied recovery:
 `apps/app/src/consent/systemConsentCopy.ts` (EN keys + TH/VI overlays via `tc()`).
@@ -152,7 +152,7 @@ permission matrix above reflects that.
 ### Primer tone + binary gate (also locked)
 
 - Primer copy: short **why**, EN + TH (+ VI) via `tc()`; **no** “cookies” on
-  native; PDPA banner stays a separate layer.
+  native; PDPA consent stays a separate layer.
 - Any **new** Info.plist / Play declaration / Usage Access / FGS string →
   **store binary (not OTA)**. See [ota-vs-native](../delivery/ota-vs-native.md).
 
