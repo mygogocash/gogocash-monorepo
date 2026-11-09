@@ -206,10 +206,9 @@ describe("Expo SDK alignment > apps/app/expo-sdk-alignment.json", () => {
     // reviewed change here too, made with the record on #5161. A move of native
     // code inside a shipped runtime (react-native-screens 4.28.0 -> 4.30.1 in
     // 1.0.13) needs its device check listed here, not only in a PR body.
-    const REVIEWED_PROOFS: Record<string, string[]> = {
-      "android-expo-modules-v2-runtime": ["Android"],
-      "react-native-screens-4.30.1-device": ["iOS", "Android"],
-    };
+    // Both 1.0.13 proofs were recorded on #5161 on 9 Nov 2026 and deleted;
+    // a later native move inside a shipped runtime adds its own entry here.
+    const REVIEWED_PROOFS: Record<string, string[]> = {};
     const proofs = alignment.proofsBeforeProductionBuild;
     expect(Object.keys(proofs).sort()).toEqual(
       Object.keys(REVIEWED_PROOFS).sort(),

@@ -187,25 +187,8 @@ the first 1.0.13 release build:
   the list is empty. A later SDK bump that leaves packages below the matrix
   lists them there again; the app suite fails on an unlisted one, and on a
   second copy of any matrix package.
-- On a preview build of that aligned tree, run the
-  `android-expo-modules-v2-runtime` smoke, and delete the entry. Record these
-  on #5161:
-  - the result;
-  - the commit SHA;
-  - the resolved `expo-modules-core` and `expo-modules-v2-react` versions;
-  - the EAS build ID, or the Depot run URL for a `--local` build.
-
-  The build log's `[expo-sdk-alignment]` lines also prove the hooks ran.
-- On a preview build of the same commit on iOS and one on Android (the Android
-  build above can serve), run the `react-native-screens-4.30.1-device` check,
-  and delete the entry. `react-native-screens` moved 4.28.0 to 4.30.1 inside
-  1.0.13, beside the held `react-native-safe-area-context` 5.9.1 and
-  `react-native-reanimated` 4.7.0, a pairing outside the Expo matrix. On each
-  platform: cold start, switch to every tab, push and pop a stack screen, open
-  and dismiss a modal, and open a deep link and go back. Record these on #5161:
-  - the result per platform;
-  - the commit SHA and the resolved `react-native-screens` version;
-  - both EAS build IDs.
+- Done on 9 Nov 2026 (#5161): both proofs passed and their entries are
+  deleted. Android: EAS preview build `400adafe` (1.0.13, versionCode 135, minified release) from `e8efed536` passed both the six-call smoke and the navigation check. iOS: a local Release-configuration simulator build of `e8efed536` passed the navigation check, and the six calls too. Resolved: react-native-screens 4.30.1, expo-modules-core 58.0.29 with expo-modules-v2-react 0.2.7. Record: [#5161 comment](https://github.com/mygogocash/gogocash-monorepo/issues/5161#issuecomment-6739791060).
 - Build the first 1.0.13 release binaries from that proven commit, or from a
   descendant whose lockfile diff touches no native package.
 - Before the first staging OTA (`scripts/ota-update-staging.sh`) from a tree
