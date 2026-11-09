@@ -195,6 +195,50 @@ function emptyResult(query: string, searched_as: QueryKind[]): MockSearchBody {
   };
 }
 
+/** The body keys `UniversalSearchBodyDto` declares; the API refuses any other. */
+const BODY_KEYS = new Set(["q", "limit"]);
+
+/**
+ * #5862 review L4: `POST /admin/universal-search` refuses the bodies the API
+ * refuses before its service runs: the global ValidationPipe (whitelist +
+ * forbidNonWhitelisted) and `UniversalSearchBodyDto` (`q` a string of at most
+ * 120 characters; `limit`, when sent, a whole number of 1 or more). The
+ * answer is the API's 400 envelope (`SanitisedExceptionFilter`): the
+ * class-validator messages joined by ", ", with `timestamp` and `path`.
+ * `null` when the body passes.
+ */
+export function mockUniversalSearchBodyRefusal(
+  body: unknown,
+): MockResult | null {
+  const record =
+    typeof body === "object" && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : {};
+  const messages = Object.keys(record)
+    .filter((key) => !BODY_KEYS.has(key))
+    .map((key) => `property ${key} should not exist`);
+  const { q, limit } = record;
+  if (typeof q !== "string" || q.length > QUERY_MAX) {
+    messages.push(`q must be shorter than or equal to ${QUERY_MAX} characters`);
+  }
+  if (typeof q !== "string") messages.push("q must be a string");
+  if (limit !== undefined && limit !== null) {
+    if (typeof limit !== "number" || !(limit >= 1)) {
+      messages.push("limit must not be less than 1");
+    }
+    if (!Number.isInteger(limit)) {
+      messages.push("limit must be an integer number");
+    }
+  }
+  if (messages.length === 0) return null;
+  return err(400, {
+    statusCode: 400,
+    message: messages.join(", "),
+    timestamp: new Date().toISOString(),
+    path: "/admin/universal-search",
+  });
+}
+
 /**
  * Build the mock universal-search response for one query against the mock
  * partner-record catalog.

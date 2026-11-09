@@ -4,10 +4,12 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { useMemberListSearch } from "@/hooks/useHandedSearch";
 import { usePermissions } from "@/hooks/usePermissions";
 import { getMyCashbackUsersSummary } from "@/lib/api/adminV2SharedApi";
 import { listMyCashbackUsers } from "@/lib/api/myCashbackUsersApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { LINKED_SEARCH_NOT_KEPT } from "@/lib/linkedSearchHandoff";
 import { isHqCountrySet, meetsApiRoleFloor } from "@/lib/rbac";
 import { formatPhoneDisplay } from "@/utils/helper";
 
@@ -89,11 +91,14 @@ export default function MyCashbackUsersPage() {
     can("withdraw:approve"),
   );
 
-  // A link from the global search: `/users/mycashback?search=<text>`, cut to
-  // what the server takes.
-  const searchFromUrl = capSearch(
-    (searchParams?.get("search") ?? "").trim(),
-  ).trim();
+  // A link from the global search, cut to what the server takes:
+  // `?search=<id>`, or a typed email, phone or name handed over in memory
+  // (`?ref=`, #5862 P-L4), which is gone after a reload (`searchLost`).
+  // Read once per address, so a search the tab later drops from memory does
+  // not clear this page's filter (#5862 review L2).
+  const handedSearch = useMemberListSearch(searchParams);
+  const searchLost = handedSearch.lost;
+  const searchFromUrl = capSearch(handedSearch.search).trim();
   const [searchInput, setSearchInput] = useState(searchFromUrl);
   const [filters, setFilters] = useState<McbFilters>({
     ...NO_FILTERS,
@@ -465,6 +470,11 @@ export default function MyCashbackUsersPage() {
               },
             ]}
           />
+        ) : null}
+        {canFetch && searchLost && !filters.search ? (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            {LINKED_SEARCH_NOT_KEPT}
+          </p>
         ) : null}
         {body}
       </section>

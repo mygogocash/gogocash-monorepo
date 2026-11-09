@@ -4,18 +4,22 @@ import { createHash } from 'node:crypto';
  * One live scoring window. Pinning the next month while this window is still
  * open empties the current board (Sep 2026: constant still August after Sep
  * scoring went live). Playbook: knowledge/rewards/quest-month-rollover.md
- * and GH #2424. Next pin is October, only after that quest exists (~28 Sep).
+ * and GH #2424. Next pin is December: move it after November's
+ * arrival_grace_end_at (2026-12-06T17:00Z), because the grace re-read
+ * (QuestProvisionalScoreReconciliationService) only reads the pinned quest,
+ * and before 2026-12-31T17:00Z. Live scoring reads each quest's own
+ * provisional_scoring, not this constant.
  */
 export const CURRENT_QUEST_SCORE_SCOPE = Object.freeze({
-  quest_id: '6007b9532f1833859a76be24',
-  window_start_at: '2026-08-31T17:00:00.000Z',
-  window_end_exclusive_at: '2026-09-30T17:00:00.000Z',
-  arrival_grace_end_at: '2026-10-06T17:00:00.000Z',
+  quest_id: '5723351f3844748653028b40',
+  window_start_at: '2026-10-31T17:00:00.000Z',
+  window_end_exclusive_at: '2026-11-30T17:00:00.000Z',
+  arrival_grace_end_at: '2026-12-06T17:00:00.000Z',
 });
 
 export const CURRENT_QUEST_LEGACY_WINDOW_PREIMAGE = Object.freeze({
-  start_at: '2026-08-31T17:01:00.000Z',
-  end_exclusive_at: '2026-09-30T16:59:00.000Z',
+  start_at: '2026-10-31T17:00:00.000Z',
+  end_exclusive_at: '2026-11-30T16:59:00.000Z',
 });
 
 export const QUEST_SCORE_POLICY = 'tracked_pending_v1' as const;

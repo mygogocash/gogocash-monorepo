@@ -763,6 +763,14 @@ describe('API route inventory', () => {
     //   addresses; 60 a minute per admin, country scoped, access-logged as
     //   admin_lookup.viewed, not MCP-allowlisted. Read only: members by name,
     //   email or phone (masked), records by order number or ID, 10 of each.
+    // 2026-11-08 (#5862 P-L4): POST /admin/universal-search on
+    //   UniversalSearchController (+1 total, +1 role_gated; same path, same
+    //   controller). The linked search with the text in the body, so its
+    //   typed email or phone stays out of its request address. `viewer` plus
+    //   conversion:view, users:view, withdraw:view and brands:view, as the
+    //   GET, which stays for older admin builds; one shared budget of 60 a
+    //   minute per admin, country scoped, access-logged as
+    //   universal_search.viewed, not MCP-allowlisted. Read only.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -1138,12 +1146,14 @@ describe('API route inventory', () => {
       //   only, no member data, so no access-log row. Not MCP-allowlisted.
       // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-07
       //   (#5796 slice 2): AdminLookupController, described above.
-      total: 728,
+      // +1 total / +1 role_gated 2026-11-08 (#5862 P-L4): POST
+      //   /admin/universal-search, described above.
+      total: 729,
       controllers: 125,
       paths: 632,
       public: 98,
       authenticated: 149,
-      role_gated: 468,
+      role_gated: 469,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1431,6 +1441,20 @@ describe('API route inventory', () => {
     });
   });
 
+  // #5862 P-L4: the same search as a POST, the text in the body. The GET's
+  // guards and tier.
+  it('classifies the admin universal-search POST (#5862)', () => {
+    expect(
+      findRoute(inventory, 'POST', '/admin/universal-search'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      controller: 'UniversalSearchController',
+      handler: 'searchByBody',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
+  });
+
   // #3477: one member's activity timeline. Read only, the `viewer` floor of
   // the other member reads.
   it('classifies the admin member activity route', () => {
@@ -1488,6 +1512,19 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
       roles: ['viewer'],
+    });
+  });
+
+  // #5862 P-L1: the catalog picture upload. `approver` + catalog:manage,
+  // rate limited at 10 a minute; head office and region leads only (the
+  // banner writes' worldwide check) and PNG, JPEG or WebP bytes only.
+  it('classifies the admin catalog picture upload (#5862)', () => {
+    expect(
+      findRoute(inventory, 'POST', '/admin/catalog/media/uploads'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['approver'],
     });
   });
 

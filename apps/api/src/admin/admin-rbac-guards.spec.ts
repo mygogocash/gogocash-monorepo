@@ -18,6 +18,7 @@ import { AdminProductAccessController } from 'src/product-access/admin-product-a
 import { RateLimitGuard, RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { AdminLookupController } from './lookup/admin-lookup.controller';
+import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inbox.controller';
 import { AdminSupportInboxNotesController } from 'src/support-inbox/admin-support-inbox-notes.controller';
@@ -3174,6 +3175,95 @@ describe('GET /admin/dashboard/numbers is a viewer read for the admin agent (#57
       expect(Reflect.getMetadata(RATE_LIMIT_KEY, other)).toBeUndefined();
       expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, other)).toBeUndefined();
       expect(Reflect.getMetadata(ROLES_KEY, other)).toEqual(['viewer']);
+    }
+  });
+});
+
+/**
+ * #5862 P-L4: POST /admin/universal-search, the linked search with the text in
+ * the body, beside the GET older admin builds still send. Both are `viewer`
+ * on the REAL RolesGuard with every linked screen's read permission, share
+ * one per-admin budget, and are never readable through the admin MCP.
+ */
+describe('GET and POST /admin/universal-search are viewer plus every linked screen read permission (#5862)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const ALL_FOUR = [
+    'conversion:view',
+    'users:view',
+    'withdraw:view',
+    'brands:view',
+  ];
+  const handlers = {
+    GET: UniversalSearchController.prototype.search,
+    POST: UniversalSearchController.prototype.searchByBody,
+  } as const;
+  const run = (
+    handler: (typeof handlers)[keyof typeof handlers],
+    user: Record<string, unknown>,
+  ): boolean | 'refused' => {
+    try {
+      return guard.canActivate({
+        switchToHttp: () => ({ getRequest: () => ({ user }) }),
+        getHandler: () => handler,
+        getClass: () => UniversalSearchController,
+      } as unknown as ExecutionContext) as boolean;
+    } catch (error) {
+      if (error instanceof ForbiddenException) return 'refused';
+      throw error;
+    }
+  };
+
+  it('carries AuthAdminGuard, RolesGuard and RateLimitGuard on the class', () => {
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, UniversalSearchController),
+    ).toEqual([AuthAdminGuard, RolesGuard, RateLimitGuard]);
+  });
+
+  it.each(Object.entries(handlers))(
+    '%s declares viewer, the four read permissions and the shared per-admin budget, with no MCP key',
+    (_method, handler) => {
+      expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual(ALL_FOUR);
+      expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+        key: 'admin-universal-search',
+        windowMs: 60_000,
+        max: 60,
+        authenticatedPrincipal: { maxPerClient: 240 },
+      });
+      expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+      expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+    },
+  );
+
+  it.each([
+    'superadmin',
+    'super_admin',
+    'approver',
+    'admin',
+    'support',
+    'editor',
+    'viewer',
+    'accountant',
+  ])('admits the built-in %s on both', (role) => {
+    expect(run(handlers.GET, { sub: `${role}-1`, role })).toBe(true);
+    expect(run(handlers.POST, { sub: `${role}-1`, role })).toBe(true);
+  });
+
+  it('admits a custom role holding all four on both, and refuses one missing any', () => {
+    for (const handler of Object.values(handlers)) {
+      expect(
+        run(handler, { sub: 'c-1', role: 'ops_custom', permissions: ALL_FOUR }),
+      ).toBe(true);
+      for (const missing of ALL_FOUR) {
+        expect([
+          missing,
+          run(handler, {
+            sub: 'c-2',
+            role: 'ops_custom',
+            permissions: ALL_FOUR.filter((p) => p !== missing),
+          }),
+        ]).toEqual([missing, 'refused']);
+      }
     }
   });
 });

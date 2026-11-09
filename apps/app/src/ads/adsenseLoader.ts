@@ -39,9 +39,19 @@ export function shouldLoadAdSense(input: {
   return input.platformOS === "web" && input.appReady && input.marketingConsent;
 }
 
+/**
+ * Whether the AdSense script is on the page. Once added it fetches and runs
+ * whatever its load state, and removing the element does not stop it.
+ */
+export function isAdSenseScriptOnPage(
+  doc: Pick<Document, "querySelector">,
+): boolean {
+  return doc.querySelector(`script[src="${ADSENSE_SCRIPT_SRC}"]`) !== null;
+}
+
 /** Adds the AdSense script once. Returns false when it was already on the page. */
 export function injectAdSenseScript(doc: ScriptDocument): boolean {
-  if (doc.querySelector(`script[src="${ADSENSE_SCRIPT_SRC}"]`)) return false;
+  if (isAdSenseScriptOnPage(doc)) return false;
   const script = doc.createElement("script");
   script.async = true;
   script.src = ADSENSE_SCRIPT_SRC;
@@ -94,4 +104,69 @@ export function loadAdSenseAfterLaunch(host: AdSenseHost): () => void {
     cancelled = true;
     cancelWait();
   };
+}
+
+/**
+ * Tab storage key: "1" while a reload for a withdrawal has been made and no
+ * grant has followed it in this tab.
+ */
+export const ADSENSE_CONSENT_RELOAD_KEY = "gogocash.adsenseConsentReload";
+
+export type AdConsentReloadHost = {
+  document: Pick<Document, "querySelector">;
+  location: Pick<Location, "reload">;
+  sessionStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
+};
+
+/** The tab's storage, or null where reading it throws (blocked site data). */
+function tabStorage(
+  host: AdConsentReloadHost,
+): Pick<Storage, "getItem" | "setItem" | "removeItem"> | null {
+  try {
+    return host.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * #5862 P-L8: withdrawing marketing consent cancels an AdSense start still
+ * pending, but a script already on the page keeps running. On web, when the
+ * consent goes from granted to withdrawn and the script is on the page, the
+ * page reloads once; the withdrawn consent is stored, so the new page never
+ * adds the script.
+ *
+ * Nothing reloads on native (no AdSense there), with no window, when the
+ * script never loaded, or for any other change. Loop guard: one reload per
+ * withdrawal, marked in tab storage before it reloads; a grant on a later
+ * page clears the mark, so the next withdrawal reloads too. Without tab
+ * storage the mark cannot be kept, so it does not reload at all.
+ *
+ * Returns true when it reloaded.
+ */
+export function reloadIfAdConsentWithdrawn(
+  input: { platformOS: string; previous: boolean; current: boolean },
+  host: AdConsentReloadHost | undefined,
+): boolean {
+  if (input.platformOS !== "web" || !host) return false;
+  const storage = tabStorage(host);
+  if (!input.previous && input.current) {
+    try {
+      storage?.removeItem(ADSENSE_CONSENT_RELOAD_KEY);
+    } catch {
+      // Nothing to clear when the tab's storage is blocked.
+    }
+    return false;
+  }
+  if (!input.previous || input.current) return false;
+  if (!isAdSenseScriptOnPage(host.document)) return false;
+  if (!storage) return false;
+  try {
+    if (storage.getItem(ADSENSE_CONSENT_RELOAD_KEY) === "1") return false;
+    storage.setItem(ADSENSE_CONSENT_RELOAD_KEY, "1");
+  } catch {
+    return false;
+  }
+  host.location.reload();
+  return true;
 }

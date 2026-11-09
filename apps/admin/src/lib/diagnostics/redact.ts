@@ -7,7 +7,8 @@
  * again with the values the page marks as personal at that moment.
  *
  * Removed: emails, phone numbers and other numbers of 8 digits or more (a
- * digit run glued to a word, `user_0812345678`, too), IPv4 addresses, member
+ * digit run glued to a word, `user_0812345678`, too), order numbers that mix
+ * letters and digits (`2411087TABCDE`, see `isOrderLike`), IPv4 addresses, member
  * and user ids (ObjectIds, UUIDs, long hex), tokens (JWTs, bearer values,
  * long random strings, `token=` style pairs), cookie and authorization
  * headers, query values, amounts (with a currency or baht, grouped, with two
@@ -230,6 +231,17 @@ const TWO_DECIMALS = /\b\d+\.\d{2}\b/g;
  * an underscore before the run does not protect it (`user_0812345678`).
  */
 const LONG_NUMBER = /(^|[^\d.])(\+?)(\(?)(\d(?:[\s().-]{0,2}\d){7,14})(?!\d)/g;
+/**
+ * A run of letters and digits, single or repeated `-` or `_` between them
+ * allowed (`ORD-2411087-ABC`), never starting or ending on one. Each match is
+ * kept or removed by `isOrderLike`.
+ */
+const ALNUM_RUN =
+  /(^|[^A-Za-z0-9])([A-Za-z0-9]+(?:[-_]+[A-Za-z0-9]+)*)(?![A-Za-z0-9])/g;
+/** Letters and digits an order number holds, at least. */
+const ORDER_MIN_CHARACTERS = 10;
+/** Digits an order number holds, at least. */
+const ORDER_MIN_DIGITS = 4;
 
 /** Docs hosts whose short numbers are error numbers an AI can look up, never ids. */
 const DOC_HOSTS: ReadonlySet<string> = new Set([
@@ -281,6 +293,26 @@ function isCodeWord(value: string): boolean {
 
 function isToken(value: string): boolean {
   return /\d/.test(value) && /[A-Za-z]/.test(value) && !isCodeWord(value);
+}
+
+/**
+ * #5862 P-L5: an order number that mixes letters and digits, which
+ * `LONG_NUMBER` misses when no 8 digits stand in a row (`2411087TABCDE`).
+ * A run (`ALNUM_RUN`) is one when it holds at least 10 letters and digits in
+ * all, at least 4 of them digits: `2411087TABCDE`, `GGC1A2B3C4D5`,
+ * `ORD-2411087-ABC`, a username like `somchai1990x`, and a number
+ * `LONG_NUMBER` does not read because underscores split it
+ * (`0812_345_678`). `LONG_NUMBER` runs first.
+ *
+ * Kept, because each holds fewer than 4 digits or fewer than 10 characters:
+ * words, support codes (`ADMIN_V2_REWARD_BATCH_DISABLED`), route words
+ * (`admin-v2`), code names (`Uint8Array`, `Float64Array`, `base64Encode`),
+ * sizes and versions (`1280x720`, `v14.9.0`).
+ */
+function isOrderLike(run: string): boolean {
+  const characters = run.replace(/[-_]/g, "");
+  if (characters.length < ORDER_MIN_CHARACTERS) return false;
+  return characters.replace(/\D/g, "").length >= ORDER_MIN_DIGITS;
 }
 
 /**
@@ -354,5 +386,8 @@ export function redactForReport(
         paren && !digits.includes(")")
           ? `${before}([number]`
           : `${before}[number]`,
+    )
+    .replace(ALNUM_RUN, (match, before: string, run: string) =>
+      isOrderLike(run) ? `${before}[number]` : match,
     );
 }

@@ -1,6 +1,6 @@
 /**
  * Find linked records (redesign page 23, #4208): what one search shows, read
- * from `GET /admin/universal-search` through the classic page's client
+ * from `POST /admin/universal-search` (#5862) through the classic page's client
  * (`@/lib/api/universalSearchApi`). Pure functions, so the page and its tests
  * agree on one reading. Read only: nothing here changes a record.
  *
