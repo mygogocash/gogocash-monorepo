@@ -7,9 +7,13 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { createHash, timingSafeEqual } from 'crypto';
 import { Request } from 'express';
 
+import {
+  configuredSharedSecret,
+  firstQueryValue,
+  sharedSecretMatches,
+} from '../common/shared-secret-token';
 import { isImpactEnabled } from './impact.provider';
 
 const UNAVAILABLE =
@@ -38,7 +42,7 @@ export function isImpactNoticeRouteOpen(
 
 /** The configured secret, trimmed; empty when unset or only spaces. */
 function configuredSecret(env: NodeJS.ProcessEnv = process.env): string {
-  return env.IMPACT_POSTBACK_SECRET?.trim() ?? '';
+  return configuredSharedSecret('IMPACT_POSTBACK_SECRET', env);
 }
 
 /** Once per process, so anonymous hits cannot flood the alerts. */
@@ -64,7 +68,8 @@ export function resetImpactPostbackGuardLogsForTests(): void {
  *    accepts an unsigned notice. The cause is logged once per process at warn
  *    level, never on every anonymous request.
  * 3. The token is compared with the trimmed secret as SHA-256 digests through
- *    `timingSafeEqual`, so neither the comparison time nor a length check
+ *    `timingSafeEqual` (`sharedSecretMatches`, shared with the other partner
+ *    postback guards), so neither the comparison time nor a length check
  *    tells a caller anything about the secret.
  *
  * At startup a configured secret shorter than 32 characters is logged once as
@@ -106,18 +111,8 @@ export class ImpactPostbackTokenGuard implements CanActivate, OnModuleInit {
     }
 
     const req = context.switchToHttp().getRequest<Request>();
-    const tokenQuery = req.query.token;
-    let provided = '';
-    if (typeof tokenQuery === 'string') {
-      provided = tokenQuery;
-    } else if (Array.isArray(tokenQuery)) {
-      const first = tokenQuery[0];
-      provided = typeof first === 'string' ? first : '';
-    }
-
-    const digest = (value: string) =>
-      createHash('sha256').update(value).digest();
-    if (!provided || !timingSafeEqual(digest(provided), digest(expected))) {
+    const provided = firstQueryValue(req.query.token);
+    if (!sharedSecretMatches(provided, expected)) {
       throw new UnauthorizedException({ message: 'Invalid postback token' });
     }
     return true;

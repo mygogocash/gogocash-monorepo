@@ -1,5 +1,13 @@
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { ApiKeyGuard } from './api-key.guard';
+import { timingSafeEqual } from 'crypto';
+
+import { describeSharedSecretGuard } from 'src/test-support/shared-secret-guard-cases';
+
+jest.mock('crypto', () => {
+  const actual = jest.requireActual<typeof import('crypto')>('crypto');
+  return { ...actual, timingSafeEqual: jest.fn(actual.timingSafeEqual) };
+});
 
 /**
  * V-5: guards the external/AI integration route POST /involve/create-affiliate-ai
@@ -47,5 +55,14 @@ describe('ApiKeyGuard (V-5)', () => {
   it('allows when the x-api-key matches the configured key', () => {
     process.env.INVOLVE_AI_API_KEY = 'secret-123';
     expect(new ApiKeyGuard().canActivate(ctxWith('secret-123'))).toBe(true);
+  });
+
+  describeSharedSecretGuard({
+    secretName: 'INVOLVE_AI_API_KEY',
+    makeGuard: () => new ApiKeyGuard(),
+    ctxWith,
+    invalidMessage: 'Invalid API key',
+    rejected: 'Request',
+    compare: jest.mocked(timingSafeEqual),
   });
 });
