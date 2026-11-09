@@ -119,6 +119,10 @@ describe("hide amounts preference", () => {
     expect(areAmountsHidden()).toBe(true);
   });
 
+  it("given members who already hid amounts > then the device key keeps its exact name, so a rename can never show their amounts again", () => {
+    expect(HIDE_AMOUNTS_STORAGE_NAME).toBe("gogocash.hideAmounts.v1");
+  });
+
   it("given anything but hidden or shown in the store > then it reads as nothing stored", () => {
     expect(parseStoredHideAmounts("hidden")).toBe(true);
     expect(parseStoredHideAmounts("shown")).toBe(false);

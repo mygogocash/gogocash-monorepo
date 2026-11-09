@@ -18,12 +18,13 @@ vi.hoisted(() => {
 
 const seams = vi.hoisted(() => ({ push: vi.fn() }));
 
-// react-native-web drops `hitSlop` on Pressable (only the phone builds use it),
-// so this probe writes the touch area a control asks for onto the element.
+// react-native-web drops `hitSlop` and `accessibilityState` on Pressable (only
+// the phone builds read them), so this probe writes both onto the element.
 vi.mock("react-native", async () => {
   const actual = await vi.importActual<typeof import("react-native")>("react-native");
   const Pressable = forwardRef<unknown, Record<string, unknown>>(function SlopProbe(props, ref) {
-    return createElement(actual.Pressable as never, { ...props, dataSet: { hitSlop: JSON.stringify(props.hitSlop ?? null) }, ref });
+    const dataSet = { a11yState: JSON.stringify(props.accessibilityState ?? null), hitSlop: JSON.stringify(props.hitSlop ?? null) };
+    return createElement(actual.Pressable as never, { ...props, dataSet, ref });
   });
   return { ...actual, Pressable };
 });
@@ -59,9 +60,43 @@ import { HomeGuideSheet } from "@mobile/screens/guide/home/HomeGuide";
 import { ProfileGuidePage } from "@mobile/screens/guide/profile/ProfileGuide";
 import { WalletGuidePage } from "@mobile/screens/guide/wallet/WalletGuide";
 import { guideWalletSampleRows, WALLET_GUIDE_PREVIEW_ROWS } from "@mobile/screens/guide/wallet/walletGuideModel";
+import { WithdrawGuide, type WithdrawGuideProps } from "@mobile/screens/guide/withdraw/WithdrawGuide";
 import { HIDE_AMOUNTS_STORAGE_NAME, resetHideAmountsForTests } from "@mobile/wallet/hideAmounts";
 
 const MASK = "*****";
+
+/** The withdraw page's fill step with ฿3,180.24 withdrawable, as design-guide-withdraw.render.test.tsx draws it. */
+function withdrawProps(): WithdrawGuideProps {
+  const bank = { accountName: "Test", accountNo: "1234567890", bankName: "Kasikorn Bank", id: "m-kbank", isDefault: true, type: "bank" as const };
+  return {
+    amount: "500.00",
+    amountProblem: null,
+    available: 3180.24,
+    baseFee: 20,
+    coupon: { applied: null, applying: false, discount: 0, error: null, input: "", onApply: vi.fn(), onChange: vi.fn(), onRemove: vi.fn() },
+    errors: [],
+    fee: 20,
+    hasMyCashback: false,
+    mcbFloor: 50,
+    methods: [bank],
+    minimum: 50,
+    myCashback: 0,
+    onAddMethod: vi.fn(),
+    onBack: vi.fn(),
+    onBackToWallet: vi.fn(),
+    onChangeAmount: vi.fn(),
+    onConfirm: vi.fn(),
+    onHistory: vi.fn(),
+    onManageMethods: vi.fn(),
+    onNext: vi.fn(() => true),
+    onSelectMethod: vi.fn(),
+    processingDays: "3-5",
+    receipt: null,
+    receive: 480,
+    selectedMethodId: bank.id,
+    withdrawing: false,
+  };
+}
 
 const MONEY = {
   adjustments: "-฿6.36",
@@ -108,14 +143,6 @@ function renderHome() {
   return render(createElement(ToastProvider, {}, createElement(HomeGuideSheet, { brandCatalogData: null })));
 }
 
-/** The touch area each side gets beyond the drawn box (a number means every side). */
-const slopOf = (el: HTMLElement) => {
-  const raw = JSON.parse(el.getAttribute("data-hit-slop") ?? "null") as number | Partial<Record<"bottom" | "left" | "right" | "top", number>> | null;
-  const all = typeof raw === "number" ? raw : 0;
-  const sides = typeof raw === "object" && raw ? raw : {};
-  return { bottom: sides.bottom ?? all, left: sides.left ?? all, right: sides.right ?? all, top: sides.top ?? all };
-};
-
 /** Elements whose own words hold a hidden figure. */
 function maskedFigures(): HTMLElement[] {
   return Array.from(document.body.querySelectorAll<HTMLElement>("*")).filter((el) =>
@@ -153,30 +180,41 @@ describe("Wallet eye > placement and control", () => {
     expect(within(screen.getByTestId("guide-money-card")).getByRole("button", { name: "Hide balance" })).toBe(eye);
   });
 
-  it("given amounts shown > then the eye is EyeSlash, Hide balance, not pressed; hidden > Eye, Show balance, pressed", async () => {
+  it("given amounts shown > then the eye is EyeSlash named Hide balance; hidden > Eye named Show balance; the name alone tells the state", async () => {
+    // As MaskedUserIdRow: the name flips and no pressed or checked state rides along, so no screen
+    // reader hears "Show balance, pressed" while amounts are hidden (review L3 on #5929).
+    const noToggleState = (el: HTMLElement) => {
+      expect(el.hasAttribute("aria-pressed")).toBe(false);
+      expect(el.hasAttribute("aria-checked")).toBe(false);
+      expect(el.getAttribute("data-a11y-state")).toBe("null");
+    };
     renderWallet();
     const eye = await screen.findByRole("button", { name: "Hide balance" });
-    expect(eye.getAttribute("aria-pressed")).toBe("false");
     expect(within(eye).getByTestId("glyph-EyeSlash")).toBeTruthy();
     expect(within(eye).queryByTestId("glyph-Eye")).toBeNull();
+    noToggleState(eye);
 
     fireEvent.click(eye);
     const show = await screen.findByRole("button", { name: "Show balance" });
-    expect(show.getAttribute("aria-pressed")).toBe("true");
     expect(within(show).getByTestId("glyph-Eye")).toBeTruthy();
     expect(within(show).queryByTestId("glyph-EyeSlash")).toBeNull();
     expect(screen.queryByRole("button", { name: "Hide balance" })).toBeNull();
+    noToggleState(show);
   });
 
-  it("given the drawn 32pt circle > then its drawn box plus its touch margin reaches 44 each way", async () => {
+  it("given phone-width web, where hitSlop does nothing > then the eye's own box is a 44 x 44 target, pulled in 6 each side so the row lays out the 32 circle drawn inside it", async () => {
     renderWallet();
     const eye = await screen.findByRole("button", { name: "Hide balance" });
-    const style = getComputedStyle(eye);
-    const slop = slopOf(eye);
-    expect(Number.parseFloat(style.height)).toBe(32);
-    expect(Number.parseFloat(style.width)).toBe(32);
-    expect(32 + slop.top + slop.bottom).toBeGreaterThanOrEqual(44);
-    expect(32 + slop.left + slop.right).toBeGreaterThanOrEqual(44);
+    const box = getComputedStyle(eye);
+    expect([box.width, box.height]).toEqual(["44px", "44px"]);
+    expect([box.marginTop, box.marginRight, box.marginBottom, box.marginLeft]).toEqual(["-6px", "-6px", "-6px", "-6px"]);
+    // Phones get the same 44 box, so no slop reaches further over the label and the amount.
+    expect(eye.getAttribute("data-hit-slop")).toBe("null");
+    const circle = getComputedStyle(within(eye).getByTestId("guide-money-eye-circle"));
+    expect([circle.width, circle.height]).toEqual(["32px", "32px"]);
+    // The circle is the translucent white (onBandButton); the 44 box around it draws nothing.
+    expect((circle.backgroundColor.match(/[\d.]+/g) ?? []).map(Number)).toEqual([255, 255, 255, 0.2]);
+    expect(box.backgroundColor).not.toContain("255");
   });
 });
 
@@ -280,6 +318,19 @@ describe("Wallet eye > Withdraw stays", () => {
     expect(withdraw.getAttribute("aria-disabled")).not.toBe("true");
     fireEvent.click(withdraw);
     expect(seams.push).toHaveBeenCalledWith("/withdraw");
+  });
+
+  it("given amounts hidden > then the withdraw page still shows its real figures, nothing masked (rule 5)", async () => {
+    // Hidden the member's way, then the page /withdraw draws (CustomerMoneyActionScreen hands it these props).
+    const wallet = renderWallet();
+    await hideWith();
+    wallet.unmount();
+
+    render(createElement(WithdrawGuide, withdrawProps()));
+    expect(screen.getByTestId("withdraw-guide-screen")).toBeTruthy();
+    expect(screen.getByText("Withdrawable ฿3,180.24")).toBeTruthy();
+    expect(document.body.textContent).not.toContain(MASK);
+    expect(screen.queryAllByRole("img", { name: "Amount hidden" })).toEqual([]);
   });
 });
 

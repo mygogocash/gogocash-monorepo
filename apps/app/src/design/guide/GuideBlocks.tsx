@@ -103,9 +103,14 @@ export function GuideMoneyCard({
 
 /**
  * The eye after the money card's label (founder request 9 Nov 2026, option A):
- * a 32 circle in translucent white whose 6 of touch margin makes a 44 target.
- * EyeSlash while amounts show (tap to hide), Eye while they are hidden (tap to
- * show). One choice for every page that follows it, kept on this device.
+ * a 32 circle in translucent white inside a transparent 44 box. The box is the
+ * target on every platform (react-native-web drops hitSlop, so the web and the
+ * LINE mini app would get only the drawn 32), and its -6 margins keep the row
+ * laid out for the 32 circle. EyeSlash while amounts show (tap to hide), Eye
+ * while they are hidden (tap to show). Its name alone tells the state, as
+ * MaskedUserIdRow's eye: no pressed or checked state, so a screen reader never
+ * hears "Show balance, pressed". One choice for every page that follows it,
+ * kept on this device.
  */
 function GuideMoneyEye() {
   const g = useGuide();
@@ -116,16 +121,18 @@ function GuideMoneyEye() {
     <MotionPressable
       accessibilityLabel={tc(hidden ? "Show balance" : "Hide balance")}
       accessibilityRole="button"
-      accessibilityState={{ checked: hidden }}
-      // Native reads accessibilityState; react-native-web needs the attribute spelled out (as GuideSegmented).
-      aria-pressed={hidden}
-      hitSlop={6}
       hoverLift={false}
       onPress={() => void setAmountsHidden(!hidden)}
-      style={{ alignItems: "center", backgroundColor: g.onBandButton, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 32, justifyContent: "center", width: 32 }}
+      // design-ok: guideTokens has no inset step; -6 a side pulls the 44 touch box back to the 32 circle it draws (44 - 2 x 6).
+      style={{ alignItems: "center", flexShrink: 0, height: 44, justifyContent: "center", margin: -6, width: 44 }}
       testID="guide-money-eye"
     >
-      <Icon color={g.white} size={16} />
+      <View
+        style={{ alignItems: "center", backgroundColor: g.onBandButton, borderRadius: GUIDE_ROUND, height: 32, justifyContent: "center", width: 32 }}
+        testID="guide-money-eye-circle"
+      >
+        <Icon color={g.white} size={16} />
+      </View>
     </MotionPressable>
   );
 }
