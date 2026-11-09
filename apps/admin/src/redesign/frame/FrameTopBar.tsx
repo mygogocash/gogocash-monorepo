@@ -141,7 +141,8 @@ export default function FrameTopBar({
               </span>
               <input
                 type="search"
-                name="q"
+                // No `name`: a pre-hydration GET must not put a typed email or
+                // phone into `?q=` (#5816 / #5887 address rule).
                 enterKeyHint="search"
                 autoComplete="off"
                 aria-label={SEARCH_NAME}

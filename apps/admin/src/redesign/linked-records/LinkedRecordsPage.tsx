@@ -170,7 +170,9 @@ function SearchForm({
         <FormField
           label={SEARCH_LABEL}
           type="search"
-          name="q"
+          // No `name`: `preventDefault` covers the hydrated submit; without a
+          // name a pre-hydration GET cannot put a typed email or phone into
+          // `?q=` (#5816 / #5887 address rule).
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           autoComplete="off"
