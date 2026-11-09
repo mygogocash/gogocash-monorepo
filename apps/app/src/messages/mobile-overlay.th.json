@@ -1672,6 +1672,8 @@
   "guideWalletTransactions": "ธุรกรรม",
   "guideWalletTxId": "รหัสรายการ",
   "guideWalletWithdrawable": "ยอดเงินคืนที่ถอนได้",
+  "guideWalletHideBalance": "ซ่อนยอดเงิน",
+  "guideWalletShowBalance": "แสดงยอดเงิน",
   "guideWalletWithdrawalFees": "ค่าธรรมเนียมการถอน",
   "guideWalletWithdrawalsInProgress": "กำลังดำเนินการถอน",
   "guideWalletBalanceAdjustments": "ปรับยอดโดยระบบ",

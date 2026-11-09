@@ -13,11 +13,12 @@ import { timingConfig } from "@mobile/theme/reanimatedMotion";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
-import { Check, ChevronDown, Copy, Search, XCircle, type IconComponent } from "@mobile/theme/icons";
+import { Check, ChevronDown, Copy, Eye, EyeSlash, Search, XCircle, type IconComponent } from "@mobile/theme/icons";
+import { AMOUNT_HIDDEN_COPY, hiddenAmountA11y, maskAmountText, setAmountsHidden, useAmountsHidden } from "@mobile/wallet/hideAmounts";
 
 import { GuideButton } from "./GuideControls";
 import { GuideGradientFill } from "./GuideGradient";
-import { GText } from "./GuideText";
+import { GText, type GTextProps } from "./GuideText";
 import { GuidePopIn } from "./GuideMotion";
 import { guidePop } from "./guideSegmentedModel";
 import { GUIDE_BAND_STOPS, GUIDE_ON_BAND, GUIDE_ROUND, GUIDE_SHADOW } from "./guideTokens";
@@ -43,7 +44,11 @@ export function GuideTintTop({ card, header }: { card: ReactNode; header: ReactN
   );
 }
 
-/** Money card (guide 5): Band gradient, 20 corners, 20 padding, two faint rings; 16 label, 28 money, a second figure and a button. */
+/**
+ * Money card (guide 5): Band gradient, 20 corners, 20 padding, two faint rings; 16 label with the
+ * eye after it, 28 money, a second figure and a button. The eye hides both figures; the button never
+ * changes with it.
+ */
 export function GuideMoneyCard({
   action,
   amount,
@@ -66,13 +71,15 @@ export function GuideMoneyCard({
       <View style={{ borderColor: "rgba(255, 255, 255, 0.18)", borderRadius: GUIDE_ROUND, borderWidth: 2, height: 180, position: "absolute", right: -40, top: -30, width: 180 }} />
       <View style={{ borderColor: "rgba(255, 255, 255, 0.12)", borderRadius: GUIDE_ROUND, borderWidth: 2, height: 220, position: "absolute", right: 30, top: 40, width: 220 }} />
       <View>
-        <GText bold color={g.white} size={16}>
-          {label}
-        </GText>
-        <View style={{ alignItems: "baseline", flexDirection: "row", gap: 8 }}>
-          <GText bold color={g.white} size={28} testID="guide-money-amount">
-            {amount}
+        {/* design-ok: guideTokens has no gap step; 8 between the label and its eye is the amount row's 8 just below (guide 5). */}
+        <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
+          <GText bold color={g.white} size={16} style={{ flexShrink: 1 }}>
+            {label}
           </GText>
+          <GuideMoneyEye />
+        </View>
+        <View style={{ alignItems: "baseline", flexDirection: "row", gap: 8 }}>
+          <GuideMoneyText bold color={g.white} size={28} testID="guide-money-amount" value={amount} />
           <GText bold color={g.white} size={14}>
             {currency}
           </GText>
@@ -83,13 +90,57 @@ export function GuideMoneyCard({
           <GText color={g.onBandWords} size={14}>
             {subLabel}
           </GText>
-          <GText bold color={g.white} size={16}>
-            {subValue}
-          </GText>
+          <GuideMoneyText bold color={g.white} size={16} testID="guide-money-sub-amount" value={subValue} />
         </View>
         {action ? <GuideButton icon={action.icon} kind="bandSmall" label={action.label} onPress={action.onPress} /> : null}
       </View>
     </View>
+  );
+}
+
+/**
+ * The eye after the money card's label (founder request 9 Nov 2026, option A):
+ * a 32 circle in translucent white whose 6 of touch margin makes a 44 target.
+ * EyeSlash while amounts show (tap to hide), Eye while they are hidden (tap to
+ * show). One choice for every page that follows it, kept on this device.
+ */
+function GuideMoneyEye() {
+  const g = useGuide();
+  const tc = useCopy();
+  const hidden = useAmountsHidden();
+  const Icon = hidden ? Eye : EyeSlash;
+  return (
+    <MotionPressable
+      accessibilityLabel={tc(hidden ? "Show balance" : "Hide balance")}
+      accessibilityRole="button"
+      accessibilityState={{ checked: hidden }}
+      // Native reads accessibilityState; react-native-web needs the attribute spelled out (as GuideSegmented).
+      aria-pressed={hidden}
+      hitSlop={6}
+      hoverLift={false}
+      onPress={() => void setAmountsHidden(!hidden)}
+      style={{ alignItems: "center", backgroundColor: g.onBandButton, borderRadius: GUIDE_ROUND, flexShrink: 0, height: 32, justifyContent: "center", width: 32 }}
+      testID="guide-money-eye"
+    >
+      <Icon color={g.white} size={16} />
+    </MotionPressable>
+  );
+}
+
+/**
+ * A money figure that follows the money card's eye (wallet/hideAmounts): while
+ * amounts are hidden it reads "฿*****" or "***** THB", the unit kept, and a
+ * screen reader hears "Amount hidden", never the asterisks. A text with no
+ * figure ("—" while it loads) shows as it is.
+ */
+export function GuideMoneyText({ value, ...text }: Omit<GTextProps, "children"> & { value: string }) {
+  const tc = useCopy();
+  const shown = useAmountsHidden() ? maskAmountText(value) : value;
+  if (shown === value) return <GText {...text}>{value}</GText>;
+  return (
+    <GText {...text} {...hiddenAmountA11y(tc(AMOUNT_HIDDEN_COPY))}>
+      {shown}
+    </GText>
   );
 }
 

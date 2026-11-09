@@ -24,6 +24,7 @@ import {
 import { reportReferralLinkOpen } from "@mobile/auth/referralLinkOpen";
 import { getMobileEnv } from "@mobile/config/env";
 import { hydrateHapticsPreference } from "@mobile/lib/hapticsPreference";
+import { hydrateHideAmounts } from "@mobile/wallet/hideAmounts";
 import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerDesktopRouteChrome } from "@mobile/components/CustomerDesktopRouteChrome";
@@ -54,6 +55,11 @@ redirectLineAuthReturnToCallbackRoute();
 // so every haptic can check it synchronously. Never throws; until the read
 // lands, the default (on) holds.
 void hydrateHapticsPreference();
+
+// The money card's eye (Wallet, Profile, Home): a member who hid their amounts
+// must not see them while the stored choice loads, so it is read at launch too.
+// Never throws; until the read lands, the default (shown) holds.
+void hydrateHideAmounts();
 
 // Telegram Mini App launches carry signed initData in the URL fragment. Trade it
 // for a GoGoCash session so opening the app from the bot lands signed in instead

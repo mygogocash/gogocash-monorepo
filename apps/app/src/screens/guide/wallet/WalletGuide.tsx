@@ -27,6 +27,7 @@ import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import {
   GuideCopyPill,
   GuideMoneyCard,
+  GuideMoneyText,
   GuidePill,
   GuideSearch,
   GuideSegmented,
@@ -66,6 +67,7 @@ import {
 } from "@mobile/theme/icons";
 import { useGuide } from "@mobile/design/guide/useGuide";
 import { goBackOr } from "@mobile/navigation/goBackOr";
+import { useAmountsHidden } from "@mobile/wallet/hideAmounts";
 
 import {
   filterWalletRows,
@@ -415,14 +417,15 @@ function WalletGuideRow({
           {tc(status.text, status.values)}
         </GText>
       </View>
-      <GText
+      {/* Follows the money card's eye: "*****" while amounts are hidden. */}
+      <GuideMoneyText
         bold
         color={tone.color}
         size={14}
         style={tone.struck ? { textDecorationLine: "line-through" } : null}
-      >
-        {row.amount}
-      </GText>
+        testID="guide-wallet-row-amount"
+        value={row.amount}
+      />
     </MotionPressable>
   );
 }
@@ -473,16 +476,16 @@ function WalletDetailSheet({
           <View
             style={{ alignItems: "baseline", flexDirection: "row", gap: 4 }}
           >
-            <GText
+            <GuideMoneyText
               bold
               color={tone.color}
               size={28}
               style={
                 tone.struck ? { textDecorationLine: "line-through" } : null
               }
-            >
-              {row.amount}
-            </GText>
+              testID="guide-wallet-detail-amount"
+              value={row.amount}
+            />
             <GText bold color={tone.color} size={14}>
               {row.currency}
             </GText>
@@ -656,9 +659,7 @@ function StatusTile({
           {label}
         </GText>
       </View>
-      <GText bold size={16}>
-        {value}
-      </GText>
+      <GuideMoneyText bold size={16} value={value} />
     </View>
   );
 }
@@ -697,6 +698,8 @@ export function WalletGuidePage({
   const chrome = useSessionAppChrome();
   const { filter, setFilter } = useWalletGuideFilter();
   const shown = filterWalletRows(rows, filter);
+  // The money card's eye hides every figure on the page, the still-owed notice's included.
+  const amountsHidden = useAmountsHidden();
   // Same market gate as the Profile menu's missing-order entry.
   const showMissingOrder =
     filterHiddenProfileMenuItems([{ href: "/missing-orders" }], chrome.features)
@@ -771,6 +774,7 @@ export function WalletGuidePage({
       <View style={{ gap: 32, paddingHorizontal: 16, paddingTop: 32 }}>
         {corrections}
         <AmountStillOwedNotice
+          amountHidden={amountsHidden}
           owedTHB={stillOwedTHB}
           testID="wallet-amount-still-owed"
         />

@@ -1672,6 +1672,8 @@
   "guideWalletTransactions": "Transactions",
   "guideWalletTxId": "Transaction ID",
   "guideWalletWithdrawable": "Withdrawable cashback",
+  "guideWalletHideBalance": "Hide balance",
+  "guideWalletShowBalance": "Show balance",
   "guideWalletWithdrawalFees": "Withdrawal fees",
   "guideWalletWithdrawalsInProgress": "Withdrawals in progress",
   "guideWalletBalanceAdjustments": "Balance adjustments",

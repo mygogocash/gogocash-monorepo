@@ -1585,6 +1585,8 @@
   "guideWalletTransactions": "Giao dịch",
   "guideWalletTxId": "Mã giao dịch",
   "guideWalletWithdrawable": "Tiền hoàn có thể rút",
+  "guideWalletHideBalance": "Ẩn số dư",
+  "guideWalletShowBalance": "Hiện số dư",
   "guideWalletWithdrawalFees": "Phí rút tiền",
   "guideWalletWithdrawalsInProgress": "Đang xử lý rút tiền",
   "guideWalletBalanceAdjustments": "Điều chỉnh số dư",

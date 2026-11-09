@@ -36,6 +36,7 @@ import { ADD_FAVORITE_HREF, favoriteShopsOverflow, HOME_FAVORITE_SHOPS_FIT, reso
 import { useBangkokDayClock } from "@mobile/screens/v2/deals/useBangkokDayClock";
 import { ChevronRight, CircleUserRound, Gift, Info, Plus, Wallet, type IconComponent } from "@mobile/theme/icons";
 import { useGuide, useGuideIsDark } from "@mobile/design/guide/useGuide";
+import { AMOUNT_HIDDEN_COPY, maskAmountText, useAmountsHidden } from "@mobile/wallet/hideAmounts";
 
 import { guideMoneyText, useGuideWalletMetrics } from "../guideWalletMetrics";
 import { GuideFlashSaleBar } from "./GuideFlashSaleBar";
@@ -72,13 +73,27 @@ function ServiceGrid({ rates }: { rates: GuideServiceRates }) {
   );
 }
 
-/** 150 wide card: a quiet label, a bold value, a 32 Tint tile with the icon. */
-function QuickCard({ icon: Icon, label, onPress, testID, value }: { icon: IconComponent; label: string; onPress: () => void; testID?: string; value: string }) {
+/** 150 wide card: a quiet label, a bold value, a 32 Tint tile with the icon. `spoken` replaces the value for screen readers. */
+function QuickCard({
+  icon: Icon,
+  label,
+  onPress,
+  spoken,
+  testID,
+  value,
+}: {
+  icon: IconComponent;
+  label: string;
+  onPress: () => void;
+  spoken?: string;
+  testID?: string;
+  value: string;
+}) {
   const g = useGuide();
   return (
     <MotionPressable
       hoverLift={false}
-      accessibilityLabel={`${label} ${value}`}
+      accessibilityLabel={`${label} ${spoken ?? value}`}
       accessibilityRole="button"
       onPress={onPress}
       pressedTint={g.surface}
@@ -118,6 +133,9 @@ function QuickCards({ onCheckIn }: { onCheckIn: (() => void) | null }) {
   const router = useRouter();
   const metrics = useGuideWalletMetrics();
   const withdrawable = metrics?.find((metric) => metric.metricId === "gogocashWithdrawable");
+  const withdrawableText = withdrawable ? `${withdrawable.amount} ${withdrawable.currency}` : guideMoneyText(undefined);
+  // The money card's eye (Wallet, Profile) hides this balance too: "***** THB", spoken as "Amount hidden".
+  const withdrawableShown = useAmountsHidden() ? maskAmountText(withdrawableText) : withdrawableText;
   // #3101 — the invite card promises a bonus only while the admin switch is on.
   const bonus = referralCashBonusPercent(useReferralProgramme()) !== null;
   return (
@@ -126,8 +144,9 @@ function QuickCards({ onCheckIn }: { onCheckIn: (() => void) | null }) {
         icon={Wallet}
         label={tc("Withdrawable")}
         onPress={() => router.push("/wallet")}
+        spoken={withdrawableShown === withdrawableText ? undefined : tc(AMOUNT_HIDDEN_COPY)}
         testID="guide-home-withdrawable"
-        value={withdrawable ? `${withdrawable.amount} ${withdrawable.currency}` : guideMoneyText(undefined)}
+        value={withdrawableShown}
       />
       {onCheckIn ? <QuickCard icon={Gift} label={tc("Check in today")} onPress={onCheckIn} testID="guide-home-checkin" value={tc("Get points")} /> : null}
       <QuickCard icon={CircleUserRound} label={tc("Invite friends")} onPress={() => router.push("/referral")} value={bonus ? tc("Get a bonus") : tc("Share now")} />
