@@ -2,8 +2,13 @@
 /**
  * Fails the build if Git merge conflict markers remain in source files.
  * Prevents "Expression expected" / parse errors from <<<<<<< HEAD in TS/TSX.
+ *
+ * A line counts only when it STARTS with seven `<`, `|` or `>` followed by a space
+ * or the end of the line (same rule as scripts/check-conflict-markers.mjs), so a
+ * test fixture that holds the text inside a string literal does not fail the build.
  */
 import fs from "node:fs";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,18 +29,33 @@ function walk(dir, files = []) {
   return files;
 }
 
-const offenders = [];
-for (const file of walk(root)) {
-  const text = fs.readFileSync(file, "utf8");
-  if (text.includes("<<<<<<<"))
-    offenders.push(path.relative(path.join(__dirname, ".."), file));
+const MARKER = /^(?:<{7}|\|{7}|>{7})(?: |$)/;
+
+/** True when any line of `text` is a real conflict marker line. */
+export function hasConflictMarker(text) {
+  return text.split(/\r?\n/).some((line) => MARKER.test(line));
 }
 
-if (offenders.length > 0) {
-  console.error("\nMerge conflict markers (<<<<<<<) found in:\n");
-  offenders.forEach((f) => console.error(`  - ${f}`));
-  console.error(
-    "\nResolve conflicts, remove <<<<<<< / ======= / >>>>>>> lines, then rebuild.\n",
-  );
-  process.exit(1);
+function main() {
+  const offenders = [];
+  for (const file of walk(root)) {
+    const text = fs.readFileSync(file, "utf8");
+    if (hasConflictMarker(text))
+      offenders.push(path.relative(path.join(__dirname, ".."), file));
+  }
+
+  if (offenders.length > 0) {
+    console.error("\nMerge conflict markers (<<<<<<<) found in:\n");
+    offenders.forEach((f) => console.error(`  - ${f}`));
+    console.error(
+      "\nResolve conflicts, remove <<<<<<< / ======= / >>>>>>> lines, then rebuild.\n",
+    );
+    process.exit(1);
+  }
 }
+
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+)
+  main();
