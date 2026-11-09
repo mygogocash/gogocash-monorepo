@@ -45,7 +45,7 @@ function main() {
   }
 
   if (offenders.length > 0) {
-    console.error("\nMerge conflict markers (<<<<<<<) found in:\n");
+    console.error("\nGit merge conflict markers found in:\n");
     offenders.forEach((f) => console.error(`  - ${f}`));
     console.error(
       "\nResolve conflicts, remove <<<<<<< / ======= / >>>>>>> lines, then rebuild.\n",
@@ -54,8 +54,16 @@ function main() {
   }
 }
 
-if (
-  process.argv[1] &&
-  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
-)
-  main();
+/** True when node runs this file, by whatever path, symlinks included. */
+function isEntryPoint() {
+  try {
+    return (
+      realpathSync(process.argv[1] ?? "") ===
+      realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) main();
