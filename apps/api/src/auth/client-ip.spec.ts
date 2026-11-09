@@ -1,5 +1,12 @@
+import { timingSafeEqual } from 'crypto';
+
 import { resolveClientIp } from './client-ip';
 import { rateLimitClientKey } from './rate-limit.guard';
+
+jest.mock('crypto', () => {
+  const actual = jest.requireActual<typeof import('crypto')>('crypto');
+  return { ...actual, timingSafeEqual: jest.fn(actual.timingSafeEqual) };
+});
 
 /**
  * #3478: the one client-IP rule, shared by the rate limiter
@@ -72,6 +79,38 @@ describe('resolveClientIp (#3478)', () => {
       });
     }
   });
+
+  // #5862 W-2: the edge secret's length is not told by a length check; one
+  // compare of two SHA-256 digests decides every presented value.
+  it.each([
+    ['the exact secret', 'edge-secret', true],
+    ['a shorter value', 'nope', false],
+    ['a longer value', 'edge-secret-2', false],
+    ['a value of the same length', 'edge-secreT', false],
+  ])(
+    'given %s > one timingSafeEqual over two 32-byte digests decides trust',
+    (_label, presented, trusted) => {
+      process.env.CF_EDGE_SECRET = 'edge-secret';
+      jest.mocked(timingSafeEqual).mockClear();
+
+      expect(
+        resolveClientIp({
+          headers: {
+            'x-edge-auth': presented,
+            'cf-connecting-ip': '203.0.113.24',
+          },
+        }).trusted,
+      ).toBe(trusted);
+
+      const calls = jest.mocked(timingSafeEqual).mock.calls;
+      expect(calls).toHaveLength(1);
+      const [left, right] = calls[0];
+      expect(Buffer.isBuffer(left)).toBe(true);
+      expect(Buffer.isBuffer(right)).toBe(true);
+      expect(left).toHaveLength(32);
+      expect(right).toHaveLength(32);
+    },
+  );
 
   it('given the edge secret is not set > then nothing is trusted, whatever the request sends', () => {
     delete process.env.CF_EDGE_SECRET;

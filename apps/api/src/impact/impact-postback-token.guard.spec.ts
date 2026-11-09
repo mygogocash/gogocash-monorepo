@@ -8,6 +8,12 @@ import {
   ImpactPostbackTokenGuard,
   resetImpactPostbackGuardLogsForTests,
 } from './impact-postback-token.guard';
+import { timingSafeEqual } from 'crypto';
+
+jest.mock('crypto', () => {
+  const actual = jest.requireActual<typeof import('crypto')>('crypto');
+  return { ...actual, timingSafeEqual: jest.fn(actual.timingSafeEqual) };
+});
 
 const ctxWith = (token?: string): ExecutionContext =>
   ({
@@ -151,6 +157,33 @@ describe('ImpactPostbackTokenGuard (#3111 slice 2)', () => {
           },
         ).toMatchObject({ message: 'Invalid postback token' });
       }
+    },
+  );
+
+  // #5862 L3 (#5886 review): the digest compare is pinned, so a length check
+  // followed by a raw compare cannot come back unnoticed.
+  it.each([
+    ['the exact secret', SECRET, true],
+    ['a shorter token', SECRET.slice(0, 5), false],
+    ['a longer token', `${SECRET}${SECRET}`, false],
+    ['a token of the same length', `${SECRET.slice(0, -1)}X`, false],
+  ])(
+    'given %s > one timingSafeEqual over two 32-byte digests decides it',
+    (_label, token, accepted) => {
+      process.env.IMPACT_POSTBACK_SECRET = SECRET;
+      jest.mocked(timingSafeEqual).mockClear();
+      const run = () =>
+        new ImpactPostbackTokenGuard().canActivate(ctxWith(token));
+      if (accepted) expect(run()).toBe(true);
+      else expect(run).toThrow(UnauthorizedException);
+
+      const calls = jest.mocked(timingSafeEqual).mock.calls;
+      expect(calls).toHaveLength(1);
+      const [left, right] = calls[0];
+      expect(Buffer.isBuffer(left)).toBe(true);
+      expect(Buffer.isBuffer(right)).toBe(true);
+      expect(left).toHaveLength(32);
+      expect(right).toHaveLength(32);
     },
   );
 
