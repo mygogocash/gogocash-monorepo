@@ -69,3 +69,25 @@ describe("design-mix page tops clear the status bar", () => {
     expect(paddingTop(screen.getByTestId("header").parentElement)).toBe(16);
   });
 });
+
+/*
+ * #5923: the money card hangs 96 below the tint band, and the 96 spacer that
+ * reserves that room comes AFTER the band. On the web every View is
+ * `position: relative; z-index: 0`, so the later sibling paints over the
+ * card's bottom 96, where the Withdraw button sits, and takes every tap. The
+ * native app was unaffected. The spacer only reserves room, so taps pass it.
+ */
+describe("GuideTintTop > the money card's button takes the tap", () => {
+  it("given the spacer under the hanging card > then it lets taps through to the card (#5923)", () => {
+    render(
+      createElement(GuideTintTop, {
+        card: createElement(View, { testID: "card" }),
+        header: createElement(View, { testID: "header" }),
+      }),
+    );
+    const band = screen.getByTestId("header").parentElement;
+    const spacer = band?.nextElementSibling as HTMLElement | null;
+    expect(spacer?.style.height).toBe("96px");
+    expect(spacer?.style.pointerEvents).toBe("none");
+  });
+});

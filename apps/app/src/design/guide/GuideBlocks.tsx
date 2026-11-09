@@ -38,7 +38,10 @@ export function GuideTintTop({ card, header }: { card: ReactNode; header: ReactN
         {header}
         <View style={{ marginBottom: -96 }}>{card}</View>
       </View>
-      <View style={{ height: 96 }} />
+      {/* #5923: only reserves the room the card hangs into. On the web this later
+          sibling paints over the card's bottom 96 (the Withdraw button), so it
+          must let taps through. */}
+      <View style={{ height: 96, pointerEvents: "none" }} />
     </View>
   );
 }
