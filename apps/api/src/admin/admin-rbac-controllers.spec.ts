@@ -363,16 +363,19 @@ describe('Admin money/sensitive controllers enforce roles', () => {
   // #3132: the universal search returns rows from four screens, so a custom
   // role needs every one of their read permissions; built-in ranks pass on
   // the `viewer` floor.
+  // #5862 P-L4: the POST (search in the body) carries the GET's tier.
   it('universal search is viewer plus every linked screen’s read permission', () => {
-    expect(rolesOnMethod(UniversalSearchController, 'search')).toEqual([
-      'viewer',
-    ]);
-    expect(permissionsOnMethod(UniversalSearchController, 'search')).toEqual([
-      'conversion:view',
-      'users:view',
-      'withdraw:view',
-      'brands:view',
-    ]);
+    for (const method of ['search', 'searchByBody']) {
+      expect(rolesOnMethod(UniversalSearchController, method)).toEqual([
+        'viewer',
+      ]);
+      expect(permissionsOnMethod(UniversalSearchController, method)).toEqual([
+        'conversion:view',
+        'users:view',
+        'withdraw:view',
+        'brands:view',
+      ]);
+    }
     expect(classGuards(UniversalSearchController)).toContain(AuthAdminGuard);
   });
 

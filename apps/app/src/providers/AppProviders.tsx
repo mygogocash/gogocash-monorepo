@@ -1,11 +1,15 @@
 import { loadAsync, useFonts } from "expo-font";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { PropsWithChildren, useEffect, useMemo, useState } from "react";
+import { PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { createSessionQueryCacheBridge } from "@mobile/account/sessionQueryCacheBridge";
-import { loadAdSenseAfterLaunch, shouldLoadAdSense } from "@mobile/ads/adsenseLoader";
+import {
+  loadAdSenseAfterLaunch,
+  reloadIfAdConsentWithdrawn,
+  shouldLoadAdSense,
+} from "@mobile/ads/adsenseLoader";
 import { AnalyticsIdentityBridge } from "@mobile/analytics/AnalyticsIdentityBridge";
 import {
   registerAnalyticsAdapter,
@@ -164,7 +168,7 @@ export function AppProviders({ children }: PropsWithChildren) {
   // AdSense Auto ads, after the app is interactive rather than ahead of the
   // bundle (#3929). Web only: there is no AdSense SDK on native. Only after
   // marketing consent, the same gate as GA4 (#5106); withdrawing it cancels a
-  // start still pending (a script already on the page stays until reload).
+  // start still pending (a script already on the page: the effect below).
   useEffect(() => {
     if (
       !shouldLoadAdSense({
@@ -176,6 +180,23 @@ export function AppProviders({ children }: PropsWithChildren) {
       return;
     return loadAdSenseAfterLaunch(window);
   }, [appReady, consent.marketing_analytics]);
+
+  // #5862 P-L8: withdrawing marketing consent once AdSense is on the page
+  // reloads the web page once, so the running script stops. No reload on
+  // native, when the script never loaded, or twice for one withdrawal.
+  const previousMarketingConsent = useRef(consent.marketing_analytics);
+  useEffect(() => {
+    const previous = previousMarketingConsent.current;
+    previousMarketingConsent.current = consent.marketing_analytics;
+    reloadIfAdConsentWithdrawn(
+      {
+        platformOS: Platform.OS,
+        previous,
+        current: consent.marketing_analytics,
+      },
+      Platform.OS === "web" && typeof window !== "undefined" ? window : undefined,
+    );
+  }, [consent.marketing_analytics]);
 
   // Login/logout must not serve the previous identity's cached resource data.
   useEffect(

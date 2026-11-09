@@ -94,7 +94,10 @@ export default function ReviewCard({
         <Row label="Member">
           {/* Each part stays whole and keeps its dot, so a wrapped line never starts with one. */}
           <span className="flex items-center gap-1.5 whitespace-nowrap">
-            <span className="font-bold">{member.username}</span>
+            {/* data-personal: "Copy for AI" removes it (#5862 P-L5). */}
+            <span data-personal="" className="font-bold">
+              {member.username}
+            </span>
             {DOT}
           </span>
           <span className="flex items-center gap-1.5 whitespace-nowrap">

@@ -7,6 +7,8 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { personalValuesOnPage } from "@/lib/diagnostics/redact";
+
 import ReviewCard, { type ReviewCardProps } from "./ReviewCard";
 
 afterEach(() => {
@@ -160,5 +162,15 @@ describe("ReviewCard", () => {
     expect(card.className).toContain("border-ggc-accent-tint-line");
     expect(card.className).toContain("rounded-ggc-xl");
     expect(card.className).toContain("pr-13");
+  });
+});
+
+describe("ReviewCard personal data (#5862 P-L5)", () => {
+  it("marks the member's username, so Copy for AI removes it", () => {
+    renderCard();
+    expect(screen.getByText("somchai.p")).toHaveAttribute("data-personal");
+    expect(personalValuesOnPage()).toContain("somchai.p");
+    // The user ID is shaped data the redaction already removes; the country is not personal.
+    expect(personalValuesOnPage()).not.toContain("Thailand (TH)");
   });
 });

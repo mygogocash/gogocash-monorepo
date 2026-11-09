@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/axios/client", () => ({
-  default: { get: vi.fn() },
+  default: { get: vi.fn(), post: vi.fn() },
 }));
 
 import client from "@/lib/axios/client";
@@ -19,7 +19,7 @@ import {
  */
 describe("mockLinkedRecords: parity with the linked-search client", () => {
   beforeEach(() => {
-    vi.mocked(client.get).mockReset();
+    vi.mocked(client.post).mockReset();
   });
 
   it("reads back field for field (1A and 1E)", async () => {
@@ -27,7 +27,7 @@ describe("mockLinkedRecords: parity with the linked-search client", () => {
       [LINKED_RECORDS_SAMPLE_MEMBER_ID, LINKED_RECORDS_SAMPLE_1A],
       [LINKED_RECORDS_SAMPLE_PARTIAL_QUERY, LINKED_RECORDS_SAMPLE_1E],
     ] as const) {
-      vi.mocked(client.get).mockResolvedValue({ data: body });
+      vi.mocked(client.post).mockResolvedValue({ data: body });
       await expect(universalSearch(query, { limit: 10 })).resolves.toEqual(
         body,
       );
