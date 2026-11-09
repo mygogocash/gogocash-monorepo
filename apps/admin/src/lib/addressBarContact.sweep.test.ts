@@ -29,8 +29,7 @@ import { describe, expect, it } from "vitest";
 const ADMIN_SRC = resolve(process.cwd(), "src");
 
 /** Variables that hold what the admin typed into a search / lookup box. */
-const TYPED =
-  String.raw`(?:searchQuery|rawQuery|typed(?:Search|Query)?|draft|query|search|q)\b`;
+const TYPED = String.raw`(?:searchQuery|rawQuery|typed(?:Search|Query)?|draft|query|search|q)\b`;
 
 /**
  * Page-address builders that put a typed search into `?search=` / `?q=`
@@ -153,9 +152,7 @@ describe("typed email/phone stays out of the admin page address (#5816/#5887)", 
       ),
     ).toHaveLength(1);
     expect(
-      typedAddressHits(
-        "return `/users?search=${encodeURIComponent(search)}`;",
-      ),
+      typedAddressHits("return `/users?search=${encodeURIComponent(search)}`;"),
     ).toHaveLength(1);
     expect(
       typedAddressHits(
@@ -163,17 +160,13 @@ describe("typed email/phone stays out of the admin page address (#5816/#5887)", 
       ),
     ).toHaveLength(1);
     expect(
-      typedAddressHits(
-        "return `/ops-search?q=${encodeURIComponent(query)}`;",
-      ),
+      typedAddressHits("return `/ops-search?q=${encodeURIComponent(query)}`;"),
     ).toHaveLength(1);
     expect(
       typedAddressHits('<input type="search" name="q" value={draft} />'),
     ).toHaveLength(1);
     expect(
-      typedAddressHits(
-        '<FormField type="search" name="q" value={draft} />',
-      ),
+      typedAddressHits('<FormField type="search" name="q" value={draft} />'),
     ).toHaveLength(1);
 
     // Exact-ID builders that remain on main after #5887.

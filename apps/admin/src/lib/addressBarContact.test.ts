@@ -48,9 +48,7 @@ describe("contactShapedQueryValues", () => {
     expect(
       contactShapedQueryValues("/ops-search?q=t_66f1c2a9e4b07d3a1c5e8f40"),
     ).toEqual([]);
-    expect(
-      contactShapedQueryValues("/users?ref=0123456789abcdef"),
-    ).toEqual([]);
+    expect(contactShapedQueryValues("/users?ref=0123456789abcdef")).toEqual([]);
   });
 
   it("flags a withdraw link that put the member's email in ?name=", () => {
