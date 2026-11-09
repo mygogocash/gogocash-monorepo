@@ -2,7 +2,10 @@ import type { AnyBulkWriteOperation, Document, Filter } from 'mongodb';
 import type { ClientSession, Collection } from 'mongoose';
 import { Types } from 'mongoose';
 
-import { cutMoneyToMinor } from '@gogocash/contracts';
+import {
+  ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
+  cutMoneyToMinor,
+} from '@gogocash/contracts';
 
 import { buildMissionOrderDedupeKey } from 'src/offer/mission-order.contract';
 import { conversionLifecyclePayloadHash } from 'src/quest-task-engine/conversion-lifecycle.service';
@@ -13,10 +16,12 @@ import {
   resolveMergedUserId,
   type MergeLinkRow,
 } from 'src/user/merged-account';
+import { inviterChainReaches, referredByReader } from 'src/user/referral-chain';
 import {
   affSub1ForUserId,
   mergedConversionAttribution,
 } from 'src/withdraw/conversion-user-id.util';
+import { GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import { isUnsentReservedWithdrawStatus } from 'src/withdraw/withdraw-status';
 import { bangkokRewardPeriods } from '../rewards/rewards-summary';
 import type {
@@ -234,10 +239,14 @@ function modelsOf(
   return context.models;
 }
 
-/** The collections an `afterCommit` writes: the scheduled sweep has only these. */
+/**
+ * The collections an `afterCommit` writes: the scheduled sweep has only
+ * these. #5862 X2: `walletAdjustments` too, for the take-back and restore
+ * lines a lockless writer can still put on the closed account.
+ */
 export type MemberMergeAfterCommitModels = Pick<
   MemberMergeMoverModels,
-  'users' | 'conversions'
+  'users' | 'conversions' | 'walletAdjustments'
 >;
 
 function afterCommitModelsOf(
@@ -782,11 +791,12 @@ const ledgerMover: MemberMergeMover = {
   /**
    * #5196 review money L1: ingest writes conversions without the member
    * lock, so one written for the closed account while the merge ran (it read
-   * no pointer yet) is not in the merge's snapshot. After the commit every
-   * new write forwards to the kept account, so moving what still counts for
-   * the closed account converges. Each row is moved only while it is as
-   * read (`memberMergeConversionUnchanged`); one changed meanwhile is left
-   * for the next pass. It runs right after the commit and then from the
+   * no pointer yet) is not in the merge's snapshot. #5862 X2: so can a
+   * take-back or restore line (`moveLateWalletAdjustments`). After the
+   * commit every new write forwards to the kept account, so moving what
+   * still counts for the closed account converges. Each row is moved only
+   * while it is as read (`memberMergeConversionUnchanged`); one changed
+   * meanwhile is left for the next pass. It runs right after the commit and then from the
    * scheduled late sweep (`member-merge-late-sweep.ts`), which the merge
    * record's `late_sweep_due` marker drives until a pass finds nothing: a
    * row left on the closed account is money the member cannot reach, and a
@@ -835,9 +845,58 @@ const ledgerMover: MemberMergeMover = {
       target,
       undefined,
     );
-    return { found, moved: { conversions: movedIds.map(String) } };
+    const lines = await moveLateWalletAdjustments(
+      models.walletAdjustments.collection,
+      context.closedId,
+      target,
+    );
+    return {
+      found: found + lines.found,
+      moved: {
+        conversions: movedIds.map(String),
+        walletadjustments: lines.movedIds.map(String),
+      },
+    };
   },
 };
+
+/**
+ * #5862 X2: the wallet adjustments that still name the closed account after
+ * the commit. Every locked writer (admin credits, rewards) is refused there
+ * by NOT_MERGED, so these come from a writer that takes no member lock: a
+ * partner take-back or restore line (#3107 D3-B) or a referral bonus
+ * clawback line, written from an order read before the merge committed.
+ * Left there, a debit the member owes or a credit owed to them sits where
+ * nobody can sign in. Each row moves only while it still names the closed
+ * account (in its stored form), one at a time, so the trail lists exactly
+ * what moved. A key the target already holds (E11000) fails the pass: the
+ * marker stays and the alert fires, never a second line.
+ */
+async function moveLateWalletAdjustments(
+  collection: Collection,
+  closedId: Types.ObjectId,
+  target: Types.ObjectId,
+): Promise<{ found: number; movedIds: unknown[] }> {
+  const rows = (await collection
+    .find(
+      { user_id: { $in: memberMergeStoredForms(closedId) } },
+      { projection: { _id: 1, user_id: 1 } },
+    )
+    .toArray()) as Row[];
+  const movedIds: unknown[] = [];
+  for (const row of rows) {
+    try {
+      const result = await collection.updateOne(
+        { _id: row._id as Types.ObjectId, user_id: row.user_id },
+        { $set: { user_id: memberMergeKeptValueFor(row.user_id, target) } },
+      );
+      if (result.matchedCount === 1) movedIds.push(row._id);
+    } catch (error) {
+      rethrowDuplicate('walletadjustments', error);
+    }
+  }
+  return { found: rows.length, movedIds };
+}
 
 async function moveMyCashbackLinks(
   users: Collection,
@@ -971,12 +1030,27 @@ function slotKey(row: Row): string {
   return `${String(row.benefit_key)}|${start}|${String(row.slot)}`;
 }
 
+/** The waiver slots of one benefit month (`GOGOPASS_WITHDRAW_WAIVERS_PER_MONTH`). */
+const WAIVER_SLOTS = Array.from(
+  { length: ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH },
+  (_, index) => index + 1,
+);
+
 /**
  * GoGoPass fee waivers and withdrawal fee coupons follow the withdrawals
  * they paid for, so the kept account's monthly waiver slots and per-member
- * coupon caps count them. A waiver slot the kept account used in the same
- * period (`uniq_gogopass_monthly_benefit_slot`) stays on the closed account:
- * the member already used that slot, and nothing is paid back for it.
+ * coupon caps count them. Nothing is paid back or re-priced.
+ *
+ * #5862 X4: a waiver slot the kept account used in the same month
+ * (`uniq_gogopass_monthly_benefit_slot`) keeps its number: the existing
+ * slot wins, as every other clash rule here. The closed account's waiver
+ * takes a free slot of that month on the kept account instead, so the
+ * month counts every waiver the member used and gives no extra free
+ * withdrawal; the slot number is part of the owner's unique key, re-derived
+ * for the kept account as a missing-order claim's `dedupe_key` is. Only when
+ * the kept month is full does it stay on the closed account (the member
+ * already used more waivers than a month gives, and the full month gives no
+ * more). Rows without a clash move first, keeping their numbers.
  */
 const withdrawRecordsMover: MemberMergeMover = {
   fields: [
@@ -1013,7 +1087,7 @@ const withdrawRecordsMover: MemberMergeMover = {
       ).map(slotKey),
     );
     const ops: AnyBulkWriteOperation<Document>[] = [];
-    let slotsLeft = 0;
+    const clashing: Row[] = [];
     for (const row of await findRows(
       benefits,
       { user_id: { $in: memberMergeStoredForms(context.closedId) } },
@@ -1021,7 +1095,7 @@ const withdrawRecordsMover: MemberMergeMover = {
       projection,
     )) {
       if (used.has(slotKey(row))) {
-        slotsLeft += 1;
+        clashing.push(row);
         continue;
       }
       used.add(slotKey(row));
@@ -1031,6 +1105,29 @@ const withdrawRecordsMover: MemberMergeMover = {
           update: {
             $set: {
               user_id: memberMergeKeptValueFor(row.user_id, context.keptId),
+            },
+          },
+        },
+      });
+    }
+    let slotsLeft = 0;
+    for (const row of clashing) {
+      const free =
+        row.benefit_key === GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY
+          ? WAIVER_SLOTS.find((slot) => !used.has(slotKey({ ...row, slot })))
+          : undefined;
+      if (free === undefined) {
+        slotsLeft += 1;
+        continue;
+      }
+      used.add(slotKey({ ...row, slot: free }));
+      ops.push({
+        updateOne: {
+          filter: { _id: row._id, user_id: row.user_id, slot: row.slot },
+          update: {
+            $set: {
+              user_id: memberMergeKeptValueFor(row.user_id, context.keptId),
+              slot: free,
             },
           },
         },
@@ -1196,23 +1293,104 @@ const socialRewardMover: MemberMergeMover = {
 /* ---------- 6. Friends invited (AC 10) ---------- */
 
 /**
+ * #5862 X5: the inviter-chain read of the referral doors
+ * (`referredByReader`), inside the merge's transaction, with the closed
+ * account already pointing at the kept one. The merge writes that pointer
+ * after the movers, so the walk sees the chains as they will be once it
+ * commits. Friends this mover already moved read as moved (the session sees
+ * its own writes).
+ */
+function mergedReferredByReader(context: MemberMergeMoveContext) {
+  const users = modelsOf(context).users.collection;
+  return referredByReader({
+    findById: (id) => ({
+      select: () => ({
+        lean: () => ({
+          exec: async () => {
+            const row = (await users.findOne(
+              { _id: id as Types.ObjectId },
+              {
+                session: context.session,
+                projection: { _id: 1, referred_by: 1, merged_into_user_id: 1 },
+              },
+            )) as Row | null;
+            return row && context.closedId.equals(String(row._id))
+              ? { ...row, merged_into_user_id: context.keptId }
+              : row;
+          },
+        }),
+      }),
+    }),
+  });
+}
+
+/**
  * Friends whose `referred_by` names the closed account are now the kept
  * account's friends. The kept account keeps its own inviter, even when that
  * is the closed account (the referral lookups follow the merge pointer, so
  * `self_referral` stops a bonus on the member's own purchases). No bonus is
  * minted, settled, voided or redirected: referral payout records stay.
+ *
+ * #5862 X5: before a friend moves, the loop check every referral door runs
+ * (`inviterChainReaches`, #2608): does the kept account's own inviter chain
+ * reach that friend? Then the move would make the two each other's inviter,
+ * directly or through people in between, and both would earn on each other.
+ * Such a friend's inviter link is dropped instead (`referred_by` unset, as
+ * the admin repair's undo does), and the merge records it: `removed.friends`
+ * in the audit and the friend's id in `removed_ids.friends`, never a name.
+ * A walk that runs out of reads drops the link too (fail closed, as the
+ * doors refuse on it); a chain whose merge link cannot be followed aborts
+ * the merge.
  */
 const friendsMover: MemberMergeMover = {
   fields: ['user/schemas/user.schema.ts::User.referred_by'],
   async move(context) {
+    const users = modelsOf(context).users.collection;
+    const read = mergedReferredByReader(context);
+    const closedForms = memberMergeStoredForms(context.closedId);
+    const dropped: unknown[] = [];
+    for (const row of await findRows(
+      users,
+      {
+        _id: { $nin: [context.keptId, context.closedId] },
+        referred_by: { $in: closedForms },
+      },
+      context.session,
+      { _id: 1 },
+    )) {
+      if (
+        await inviterChainReaches(
+          read,
+          context.keptId.toHexString(),
+          String(row._id),
+        )
+      ) {
+        dropped.push(row._id);
+      }
+    }
+    if (dropped.length > 0) {
+      const result = await users.updateMany(
+        { _id: { $in: dropped as never[] }, referred_by: { $in: closedForms } },
+        { $unset: { referred_by: '' } },
+        { session: context.session },
+      );
+      if (result.modifiedCount !== dropped.length) {
+        throw new Error(
+          'member merge: users.referred_by links did not all drop',
+        );
+      }
+    }
     const friends = await moveOwnerField(
-      modelsOf(context).users.collection,
+      users,
       'users.referred_by',
       'referred_by',
       context,
       { _id: { $nin: [context.keptId, context.closedId] } },
     );
     context.trail?.moved('friends', friends);
+    // Listed only when a link was dropped, so a merge with no loop keeps the
+    // record it always had.
+    if (dropped.length > 0) context.trail?.removed('friends', dropped);
     return { friendsInvited: friends.length };
   },
 };

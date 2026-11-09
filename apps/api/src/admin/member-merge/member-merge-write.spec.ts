@@ -34,6 +34,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
   ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE,
   adminV2MemberMergeAlreadyMessage,
+  adminV2MemberMergeDisabledMessage,
   adminV2MemberMergeFrozenMessage,
   type AdminV2MemberMergeResponse,
 } from '@gogocash/contracts';
@@ -1197,6 +1198,22 @@ describe('member merge write frame (#4336 slice B1)', () => {
         adminV2MemberMergeAlreadyMessage(
           ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
         ),
+      ],
+      // #5862 X3 (founder decision #5376): a disabled account on either
+      // side, read from the locked row, before the frozen wallet.
+      [
+        'the kept account disabled',
+        (st) => st.users.commitUpdate({ _id: IDS.alice }, { disabled: true }),
+        adminV2MemberMergeDisabledMessage('Alice Smith'),
+      ],
+      [
+        'the closed account disabled, and its wallet frozen too (disabled first)',
+        (st) =>
+          st.users.commitUpdate(
+            { _id: IDS.ben },
+            { disabled: true, wallet_frozen: true },
+          ),
+        adminV2MemberMergeDisabledMessage('Ben Lee'),
       ],
       [
         'wallet frozen',

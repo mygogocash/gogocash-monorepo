@@ -59,7 +59,10 @@
  * renewing (`adminV2MemberMergeGoGoPassOutcome`).
  *
  * Refused at merge time, not only on the preview (re-checked on the write):
- * either wallet frozen, either account erased or waiting to be deleted, the
+ * either account disabled (#5862 X3, the founder's #5376 rule that no admin
+ * credit reaches a disabled account; the closed account's sign-ins would
+ * also forward past its hold), either wallet frozen, either account erased
+ * or waiting to be deleted, the
  * same id twice, an account already merged, an account outside Thailand
  * (founder, 1 Nov 2026, answer 1 A on #4336), or a withdrawal in progress on
  * both accounts (answer 2 A). Each write-time block answers 409 with its
@@ -300,6 +303,15 @@ export function adminV2MemberMergeFrozenMessage(name: string): string {
   return `Can't merge: ${name}'s wallet is frozen.`;
 }
 
+/**
+ * #5862 X3: "Can't merge: <name>'s account is disabled." A disabled account
+ * cannot sign in, often because of a fraud or support hold (founder
+ * decision, 3 Nov 2026, #5376: every admin credit refuses it).
+ */
+export function adminV2MemberMergeDisabledMessage(name: string): string {
+  return `Can't merge: ${name}'s account is disabled.`;
+}
+
 /** The closed account's admin line on its user id. */
 export function adminV2MemberMergeClosedLabel(keptName: string): string {
   return `Merged into ${keptName}`;
@@ -460,6 +472,11 @@ export interface AdminV2MemberMergeAccount {
   /** Who froze the wallet; null when it is not frozen. */
   walletFrozenBy: string | null;
   walletFrozenAt: string | null;
+  /**
+   * #5862 X3: the account is disabled (`users.disabled`): it cannot sign
+   * in. An erased account is also disabled; it reads `deletion: "erased"`.
+   */
+  disabled: boolean;
   gogopass: AdminV2MemberMergeGoGoPass | null;
   /** Set once this account was merged into another. */
   mergedInto: AdminV2MemberMergeClosedInto | null;
@@ -470,6 +487,8 @@ export interface AdminV2MemberMergeAccount {
  * Why Merge accounts stays off. The page shows `message` as it is.
  * Checked in this order, first hit wins: `switched_off` (only while the
  * switch is off), `erased`, `deletion_scheduled`, `already_merged`,
+ * `account_disabled` (#5862 X3: closed before disabled before frozen, as
+ * every admin credit checks them; the other account when both are),
  * `wallet_frozen` (the other account when both are frozen), `both_gogopass`,
  * `market_not_supported` (the other account when neither is in Thailand),
  * `withdrawal_in_progress` (both accounts have `pendingWithdrawals` above 0;
@@ -481,6 +500,7 @@ export const ADMIN_V2_MEMBER_MERGE_BLOCK_CODES = [
   "erased",
   "deletion_scheduled",
   "already_merged",
+  "account_disabled",
   "wallet_frozen",
   "both_gogopass",
   "market_not_supported",
@@ -506,6 +526,7 @@ export type AdminV2MemberMergeBlockFacts = Pick<
   | "name"
   | "deletion"
   | "mergedInto"
+  | "disabled"
   | "walletFrozen"
   | "gogopass"
   | "pendingWithdrawals"
@@ -568,6 +589,14 @@ export function adminV2MemberMergeBlock(
       code: "already_merged",
       message: adminV2MemberMergeAlreadyMessage(merged.mergedInto.name),
       userId: merged.userId,
+    };
+  }
+  const disabled = either.find((row) => row.disabled);
+  if (disabled) {
+    return {
+      code: "account_disabled",
+      message: adminV2MemberMergeDisabledMessage(disabled.name),
+      userId: disabled.userId,
     };
   }
   const frozen = either.find((row) => row.walletFrozen);

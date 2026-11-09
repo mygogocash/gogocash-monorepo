@@ -457,11 +457,22 @@ function assertRewardCommandWinner(
     actorId: string;
   },
 ): Record<string, unknown> {
+  // #5384 (#5862 X1): a merge moves a reward conversion to the kept account
+  // and pins the account it was granted to (`merged_from_user_id`, set only
+  // when a merge moved or forwarded the row). A retry that names that
+  // account is the same grant: it replays, never the conflict that invites
+  // a second grant.
+  const sameMember =
+    existing &&
+    (String(existing.user_id ?? '') === expected.userId ||
+      (existing.merged_from_user_id !== undefined &&
+        existing.merged_from_user_id !== null &&
+        String(existing.merged_from_user_id) === expected.userId));
   const matches =
     existing &&
     existing.reward_idempotency_effect_hash === expected.effectHash &&
     existing.reward_idempotency_actor_id === expected.actorId &&
-    String(existing.user_id ?? '') === expected.userId &&
+    sameMember &&
     existing.offer_name === 'reward_conversion_quest' &&
     existing.quest_synthetic_reward === true &&
     existing.conversion_status === 'approved' &&

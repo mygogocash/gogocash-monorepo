@@ -203,6 +203,7 @@ describe("member merge contract parity (#4379)", () => {
       "erased",
       "deletion_scheduled",
       "already_merged",
+      "account_disabled",
       "wallet_frozen",
       "both_gogopass",
       "market_not_supported",
@@ -241,6 +242,7 @@ describe("member merge contract parity (#4379)", () => {
       walletFrozen: true,
       walletFrozenBy: "krit.n",
       walletFrozenAt: "2026-10-11T04:00:00.000Z",
+      disabled: true,
       gogopass: {
         entitlementId: "gogopass" as const,
         active: true,
@@ -269,6 +271,8 @@ describe("member merge contract parity (#4379)", () => {
       () => (member.deletion = other.deletion = "scheduled"),
       () => (member.deletion = other.deletion = "none"),
       () => (member.mergedInto = other.mergedInto = null),
+      // #5862 X3 (founder decision #5376): disabled, before frozen.
+      () => (member.disabled = other.disabled = false),
       () => (member.walletFrozen = other.walletFrozen = false),
       () => (other.gogopass = null),
       () => (input.markets = { member: "TH", other: null }),

@@ -42,6 +42,7 @@ import type { AdminActor } from '../activity/admin-activity.actor';
 import { buildReadMetadata } from '../activity/admin-activity-read';
 import type { AdminActivityService } from '../activity/admin-activity.service';
 import type { Membership } from '../membership/schemas/membership.schema';
+import { isAccountDisabled } from '../wallets/frozen-wallet-refusal';
 import {
   assertInScope,
   marketCodesOf,
@@ -237,6 +238,8 @@ const LOCKED_USER_PROJECTION = {
   username: 1,
   market: 1,
   wallet_frozen: 1,
+  // #5862 X3: read from the locked row, as the frozen flag is.
+  disabled: 1,
   anonymized_at: 1,
   deletion_requested_at: 1,
   deletion_scheduled_for: 1,
@@ -735,6 +738,8 @@ async function recheckBlocks(
       name: memberMergeName(user),
       deletion: memberMergeDeletion(user),
       mergedInto,
+      // #5862 X3: the credit refusals' own predicate (#5325, #5376).
+      disabled: isAccountDisabled(user),
       walletFrozen: user.wallet_frozen === true,
       gogopass: memberMergeGoGoPassOf(memberships, now, env),
       pendingWithdrawals: withdraws.filter((row) =>

@@ -7,6 +7,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
   ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
+  adminV2MemberMergeDisabledMessage,
   cutMoneyToMinor,
 } from '@gogocash/contracts';
 
@@ -1268,7 +1269,11 @@ describeWithMongo(
       const result = await runMemberMergeLateSweep(
         {
           memberMergeModel: models.merges,
-          models: { users: models.users, conversions: models.conversions },
+          models: {
+            users: models.users,
+            conversions: models.conversions,
+            walletAdjustments: models.walletAdjustments,
+          },
           adminActivity: new AdminActivityService(models.activity),
         },
         new Date(NOW.getTime() + MEMBER_MERGE_LATE_SWEEP_SETTLE_MS + 60_000),
@@ -1310,7 +1315,11 @@ describeWithMongo(
       const result = await runMemberMergeLateSweep(
         {
           memberMergeModel: models.merges,
-          models: { users: models.users, conversions: models.conversions },
+          models: {
+            users: models.users,
+            conversions: models.conversions,
+            walletAdjustments: models.walletAdjustments,
+          },
           adminActivity: new AdminActivityService(models.activity),
         },
         new Date(NOW.getTime() + MEMBER_MERGE_LATE_SWEEP_SETTLE_MS + 60_000),
@@ -1441,6 +1450,7 @@ describeWithMongo(
             models: {
               users: models.users,
               conversions: overrides.conversions ?? models.conversions,
+              walletAdjustments: models.walletAdjustments,
             },
             adminActivity: new AdminActivityService(models.activity),
             batchSize: overrides.batchSize,
@@ -1567,6 +1577,79 @@ describeWithMongo(
         });
         expect((await record('m-restart'))?.late_sweep_due).toBe(false);
         expect(await conversionTotal(CLOSED, 'THB')).toBe(0);
+      }, 30_000);
+
+      /** A partner take-back line (#3107 D3-B): written outside any member lock. */
+      const takeBackLine = (owner: unknown, key: string) => ({
+        _id: new Types.ObjectId(),
+        user_id: owner,
+        type: 'debit',
+        amount: 12.5,
+        currency: 'THB',
+        reason: 'Lazada notice: Order was cancelled or returned',
+        admin_id: 'system:partner-reversal',
+        admin_name: 'Partner notice (automatic)',
+        idempotency_key: key,
+        idempotency_effect_hash: 'a'.repeat(64),
+      });
+
+      /** Holds the merge open while a take-back line lands on the closed account. */
+      async function mergeWithLateLine(
+        mergeId: string,
+        line: Record<string, unknown>,
+        movers?: readonly MemberMergeMover[],
+      ) {
+        const hold = held();
+        const merge = runMemberMerge(
+          deps(hold.stub, {}, movers),
+          input({ mergeId }),
+        );
+        await hold.paused;
+        await models.walletAdjustments.collection.insertOne(line);
+        hold.open();
+        return merge;
+      }
+
+      it('#5862 X2: a take-back line written for the closed account while the merge ran moves to the kept account right after the commit', async () => {
+        const line = takeBackLine(CLOSED, 'partner-reversal:late:1:take_back');
+        await mergeWithLateLine('m-line', line);
+
+        expect(await raw(models.walletAdjustments, line._id)).toMatchObject({
+          user_id: KEPT,
+          amount: 12.5,
+          idempotency_key: 'partner-reversal:late:1:take_back',
+        });
+        expect(
+          await models.walletAdjustments.collection.countDocuments({
+            user_id: { $in: [CLOSED, CLOSED.toHexString()] },
+          }),
+        ).toBe(0);
+        expect(
+          (await record('m-line'))?.moved_ids?.walletadjustments,
+        ).toContain(String(line._id));
+      }, 30_000);
+
+      it('#5862 X2: the process stops after the commit: the sweep moves the late line (its stored id form kept) and clears the marker', async () => {
+        const line = takeBackLine(
+          CLOSED.toHexString(),
+          'partner-reversal:late:2:take_back',
+        );
+        const noPass = MEMBER_MERGE_RECORD_MOVERS.map((mover) => ({
+          fields: mover.fields,
+          move: mover.move,
+        }));
+        await mergeWithLateLine('m-line-restart', line, noPass);
+        expect((await raw(models.walletAdjustments, line._id))?.user_id).toBe(
+          CLOSED.toHexString(),
+        );
+
+        const result = await sweep(LATER);
+
+        expect(result).toMatchObject({ swept: 1, cleared: 1, moved: 1 });
+        expect((await raw(models.walletAdjustments, line._id))?.user_id).toBe(
+          KEPT.toHexString(),
+        );
+        expect((await record('m-line-restart'))?.late_sweep_due).toBe(false);
       }, 30_000);
 
       it('the after-commit pass loses a race to a lifecycle change: the row is left, then swept with the new hash (review L1)', async () => {
@@ -1772,6 +1855,173 @@ describeWithMongo(
         expect((await record('m-broken'))?.late_sweep_due).toBe(true);
         expect((await raw(models.conversions, late._id))?.user_id).toEqual(
           CLOSED,
+        );
+      }, 30_000);
+    });
+
+    it('#5862 X3 (founder decision #5376): a disabled account is refused from the locked row, and nothing moves', async () => {
+      await models.users.collection.updateOne(
+        { _id: CLOSED },
+        { $set: { disabled: true } },
+      );
+      const before = await snapshot();
+
+      const refused = await settle(
+        runMemberMerge(deps(), input({ mergeId: 'm-x3' })),
+      );
+
+      expect(refused).toEqual(
+        new ConflictException(adminV2MemberMergeDisabledMessage('Closed Chai')),
+      );
+      expect(await snapshot()).toEqual(before);
+    }, 30_000);
+
+    describe('a GoGoPass waiver slot both accounts used (#5862 X4)', () => {
+      const benefitRow = (user: Types.ObjectId, slot: number) => ({
+        user_id: user,
+        membership_id: new Types.ObjectId(),
+        withdraw_id: new Types.ObjectId(),
+        benefit_key: 'withdraw_fee_waiver_v1',
+        period_start: PERIOD,
+        period_end: new Date('2026-12-01T00:00:00.000Z'),
+        slot,
+        base_fee: 20,
+        discount_amount: 20,
+        final_fee: 0,
+        policy_version: 'gogopass-v1',
+      });
+      const slotsOf = async (user: Types.ObjectId) =>
+        (
+          await models.gogopassBenefitRedemptions.collection
+            .find({ user_id: user, period_start: PERIOD })
+            .toArray()
+        )
+          .map((row) => row.slot as number)
+          .sort();
+
+      it('the clashing waiver takes the free slot of the same month, so the kept account has no extra free withdrawal', async () => {
+        await models.gogopassBenefitRedemptions.collection.deleteMany({});
+        const closedRow = benefitRow(CLOSED, 1);
+        await models.gogopassBenefitRedemptions.collection.insertMany([
+          closedRow,
+          benefitRow(KEPT, 1),
+        ]);
+
+        await runMemberMerge(deps(), input({ mergeId: 'm-x4' }));
+
+        // Both waivers the member used this month count on the kept
+        // account: its month is full (2 of 2), the existing slot kept its
+        // number, and nothing stays behind.
+        expect(await slotsOf(KEPT)).toEqual([1, 2]);
+        expect(await slotsOf(CLOSED)).toEqual([]);
+        const moved =
+          await models.gogopassBenefitRedemptions.collection.findOne({
+            withdraw_id: closedRow.withdraw_id,
+          });
+        expect(moved).toMatchObject({
+          user_id: KEPT,
+          slot: 2,
+          withdraw_id: closedRow.withdraw_id,
+          discount_amount: 20,
+        });
+        const record = await models.merges.collection.findOne({
+          merge_id: 'm-x4',
+        });
+        expect(record?.audit?.moved?.gogopass_benefit_redemptions).toBe(1);
+        expect(record?.audit?.left?.gogopass_benefit_redemptions).toBe(0);
+      }, 30_000);
+
+      it('control: a kept month already full keeps the clashing waiver on the closed account, as before', async () => {
+        await models.gogopassBenefitRedemptions.collection.deleteMany({});
+        await models.gogopassBenefitRedemptions.collection.insertMany([
+          benefitRow(CLOSED, 1),
+          benefitRow(KEPT, 1),
+          benefitRow(KEPT, 2),
+        ]);
+
+        await runMemberMerge(deps(), input({ mergeId: 'm-x4-full' }));
+
+        expect(await slotsOf(KEPT)).toEqual([1, 2]);
+        expect(await slotsOf(CLOSED)).toEqual([1]);
+        const record = await models.merges.collection.findOne({
+          merge_id: 'm-x4-full',
+        });
+        expect(record?.audit?.left?.gogopass_benefit_redemptions).toBe(1);
+      }, 30_000);
+    });
+
+    describe('a friend whose move would close a referral loop (#5862 X5)', () => {
+      it('the kept account invited by a friend of the closed one: that friend loses the inviter link instead of looping, and the merge records it', async () => {
+        // K was invited by F1, and F1 by the closed account: moving F1 to K
+        // would make K and F1 each other's inviter.
+        await models.users.collection.updateOne(
+          { _id: KEPT },
+          { $set: { referred_by: FRIEND_HEX.toHexString() } },
+        );
+
+        const answer = await runMemberMerge(deps(), input({ mergeId: 'm-x5' }));
+
+        expect(await raw(models.users, FRIEND_HEX)).not.toHaveProperty(
+          'referred_by',
+        );
+        expect((await raw(models.users, FRIEND_OID))?.referred_by).toEqual(
+          KEPT,
+        );
+        expect((await raw(models.users, KEPT))?.referred_by).toBe(
+          FRIEND_HEX.toHexString(),
+        );
+        expect(answer.moved.friendsInvited).toBe(1);
+        const record = await models.merges.collection.findOne({
+          merge_id: 'm-x5',
+        });
+        expect(record?.audit?.removed?.friends).toBe(1);
+        expect(record?.removed_ids?.friends).toEqual([
+          FRIEND_HEX.toHexString(),
+        ]);
+        expect(record?.moved_ids?.friends).toEqual([FRIEND_OID.toHexString()]);
+        const entry = await models.activity.collection.findOne({
+          action: 'member.accounts_merged',
+        });
+        expect(entry?.metadata?.audit?.removed?.friends).toBe(1);
+      }, 30_000);
+
+      it('the walk reads the closed account as merged: its own old inviter chain drops nobody', async () => {
+        // K was invited by the closed account, which (a legacy loop) was
+        // invited by F1. Once merged, the closed account is K, so K's chain
+        // stops at K and F1 moves; read raw, the closed account's own
+        // inviter would have dropped F1's link for a loop that is gone.
+        await models.users.collection.updateOne(
+          { _id: CLOSED },
+          { $set: { referred_by: FRIEND_HEX.toHexString() } },
+        );
+
+        await runMemberMerge(deps(), input({ mergeId: 'm-x5-legacy' }));
+
+        expect((await raw(models.users, FRIEND_HEX))?.referred_by).toBe(
+          KEPT.toHexString(),
+        );
+        expect((await raw(models.users, FRIEND_OID))?.referred_by).toEqual(
+          KEPT,
+        );
+      }, 30_000);
+
+      it('a loop through people in between is found too (K, then Third, then F1)', async () => {
+        await models.users.collection.updateOne(
+          { _id: KEPT },
+          { $set: { referred_by: THIRD.toHexString() } },
+        );
+        await models.users.collection.updateOne(
+          { _id: THIRD },
+          { $set: { referred_by: FRIEND_HEX.toHexString() } },
+        );
+
+        await runMemberMerge(deps(), input({ mergeId: 'm-x5-deep' }));
+
+        expect(await raw(models.users, FRIEND_HEX)).not.toHaveProperty(
+          'referred_by',
+        );
+        expect((await raw(models.users, FRIEND_OID))?.referred_by).toEqual(
+          KEPT,
         );
       }, 30_000);
     });
