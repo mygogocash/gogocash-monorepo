@@ -407,6 +407,35 @@ describe("nativePhoneAuth > confirmNativePhoneOtp", () => {
     expect(signInWithCredential).toHaveBeenCalledTimes(1);
   });
 
+  it("given a sign-in aged exactly zero seconds > then it is still reused (#2816)", async () => {
+    // The lower bound of the two-minute window. Excluding zero would drop an
+    // auto-verify that Firebase timed in the same second as the sign-in.
+    authInstance.currentUser = {
+      phoneNumber: "+66634129852",
+      getIdToken: vi.fn().mockResolvedValue("zero-age-token"),
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        token: "zero-age-token",
+        claims: { auth_time: 1_800_000_000, iat: 1_800_000_000 },
+      }),
+    };
+
+    const { confirmNativePhoneOtp } =
+      await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(
+      confirmNativePhoneOtp(
+        {
+          confirm: vi.fn(),
+          verificationId: "vid",
+          phoneE164: "+66634129852",
+        },
+        "049235",
+      ),
+    ).resolves.toEqual({ idToken: "zero-age-token" });
+    expect(signInWithCredential).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
   it("given a sign-in exactly 120 seconds old > then it is still reused (#2816)", async () => {
     authInstance.currentUser = {
       phoneNumber: "+66634129852",
@@ -493,6 +522,12 @@ describe("nativePhoneAuth > confirmNativePhoneOtp", () => {
   it.each([
     ["without auth_time or iat", {}],
     ["with null auth_time and iat", { auth_time: null, iat: null }],
+    // Each row below has exactly one bad claim, so a check on the other claim
+    // cannot mask a missing check on this one. A null auth_time reads as 0 in
+    // `iat - auth_time`: an age past the window, which would sign it out.
+    ["with a null auth_time", { auth_time: null, iat: 1_800_000_121 }],
+    // A string iat coerces to an age of 30 seconds, which would be reused.
+    ["with a string iat", { auth_time: 1_800_000_000, iat: "1800000030" }],
   ])(
     "#2816: given a device sign-in whose claims are %s > then it is neither reused nor signed out, and the typed code signs in",
     async (_label, claims) => {
@@ -525,6 +560,37 @@ describe("nativePhoneAuth > confirmNativePhoneOtp", () => {
       expect(signOut).not.toHaveBeenCalled();
     },
   );
+
+  it("#2816: given a device sign-in whose refresh returns no token and fresh claims > then it is neither reused nor signed out, and the typed code signs in", async () => {
+    // Fresh claims with nothing to send. Reusing it would return an empty
+    // token to the API as if it were the member's sign-in.
+    authInstance.currentUser = {
+      phoneNumber: "+66634129852",
+      getIdToken: vi.fn().mockResolvedValue("unclaimed-sign-in-token"),
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        claims: { auth_time: 1_800_000_000, iat: 1_800_000_030 },
+      }),
+    };
+    signInWithCredential.mockResolvedValue({
+      user: { getIdToken: vi.fn().mockResolvedValue("typed-code-id-token") },
+    });
+
+    const { confirmNativePhoneOtp } =
+      await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(
+      confirmNativePhoneOtp(
+        {
+          confirm: vi.fn(),
+          verificationId: "vid",
+          phoneE164: "+66634129852",
+        },
+        "049235",
+      ),
+    ).resolves.toEqual({ idToken: "typed-code-id-token" });
+    expect(signInWithCredential).toHaveBeenCalledTimes(1);
+    expect(signOut).not.toHaveBeenCalled();
+  });
 
   it("#2816: given a device sign-in whose iat is before its auth_time > then it is not reused", async () => {
     authInstance.currentUser = {
