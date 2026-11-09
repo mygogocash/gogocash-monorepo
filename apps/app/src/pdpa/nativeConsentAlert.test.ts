@@ -156,8 +156,9 @@ function settle() {
 }
 
 /**
- * Once a save is refused, the save-failed alert shows only after the steps are reported:
- * "consent_shown" first, then the choice. Checks the order of the calls, not just their set.
+ * Once a save is refused: "consent_shown" is reported first, then the choice. The choice is
+ * reported on the tap, before the save starts (spec item 8), so it also comes before the
+ * save-failed alert. Checks the order of the calls, not just their set.
  */
 function expectStepsReportedBeforeFailure(
   fake: ReturnType<typeof fakeDeps>,
@@ -165,7 +166,13 @@ function expectStepsReportedBeforeFailure(
 ) {
   const steps = vi.mocked(fake.deps.reportStep);
   const alerts = vi.mocked(fake.deps.presentAlert);
+  const record = vi.mocked(
+    choice === "consent_accepted" ? fake.deps.recordAccept : fake.deps.recordDecline,
+  );
   expect(steps.mock.calls).toEqual([["consent_shown"], [choice]]);
+  expect(steps.mock.invocationCallOrder[1]).toBeLessThan(
+    record.mock.invocationCallOrder[0] ?? 0,
+  );
   expect(steps.mock.invocationCallOrder[1]).toBeLessThan(
     alerts.mock.invocationCallOrder[1] ?? 0,
   );
@@ -432,9 +439,12 @@ describe("startNativeConsentAlert > translated copy", () => {
   // Literal catalog values, copied from mobile-overlay.{th,vi}.json and the web catalogs.
   // The expectations in the loop translate both sides, so a missing entry or a reworded
   // English source falls back to English on both sides and still passes. These pins read
-  // the Thai and Vietnamese text itself. The "." has no catalog entry, so it is pinned as is.
+  // the Thai and Vietnamese text itself, the save-failed sentence included. The "." has no
+  // catalog entry, so it is pinned as is.
   const literalPins = {
     th: {
+      saveFailed:
+        "ไม่สามารถบันทึกตัวเลือกของคุณได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
       nativeTitle: "เราใช้การวิเคราะห์ในแอปเพื่อพัฒนา GoGoCash",
       androidBodyPart1:
         "GoGoCash ไม่ติดตามคุณข้ามแอปหรือเว็บไซต์ของบริษัทอื่น และไม่แบ่งปันข้อมูลของคุณให้นายหน้าข้อมูลหรือผู้โฆษณา หากต้องการดูข้อมูลที่เราเก็บและเปลี่ยนการตั้งค่า โปรดอ่าน ",
@@ -443,6 +453,8 @@ describe("startNativeConsentAlert > translated copy", () => {
       tryAgain: "ลองอีกครั้ง",
     },
     vi: {
+      saveFailed:
+        "Không lưu được lựa chọn của bạn. Kiểm tra kết nối rồi thử lại.",
       nativeTitle:
         "Chúng tôi dùng phân tích trong ứng dụng để cải thiện GoGoCash.",
       androidBodyPart1:
@@ -493,6 +505,7 @@ describe("startNativeConsentAlert > translated copy", () => {
         pins.androidBodyPart2,
       );
       expect(translateCopy("Try again", locale)).toBe(pins.tryAgain);
+      expect(translateCopy(SAVE_FAILED, locale)).toBe(pins.saveFailed);
     });
   }
 

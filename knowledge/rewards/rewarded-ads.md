@@ -75,14 +75,16 @@ Founder asked to wire AdMob into the iOS app. Console app already existed
 declares `NSPrivacyTracking: true`, and App Privacy tracking is **Yes**.
 
 ATT fires once at first launch while rewarded ads are on, and on Watch only
-while the status is still undetermined. Store JS flag
-`EXPO_PUBLIC_ENABLE_REWARDED_ADS` stays `"0"` until ads are turned on; the
-native SDK is in the 1.0.8+ binary either way. Do not OTA this JS onto 1.0.7 iOS
-binaries.
+while the status is still undetermined. The store JS flag
+`EXPO_PUBLIC_ENABLE_REWARDED_ADS` is `"1"` on the `closedtest`, `beta` and
+`production` EAS profiles (and the profiles that extend them), and `"0"` on
+`development`, `preview` and `gototrack`; the native SDK is in the 1.0.8+ binary
+either way. Do not OTA this JS onto 1.0.7 iOS binaries.
 
 Privacy Notice 3.2 names Google AdMob. Legal Management published those
 bytes on production and preview on 2026-09-07
-(`PRIVACY_3_2_CONTENT_SHA256`). Store JS flag stays `"0"`.
+(`PRIVACY_3_2_CONTENT_SHA256`). The store JS flag was `"0"` then; the store
+profiles set it to `"1"` now (see above).
 
 ## Store identifiers
 

@@ -126,9 +126,10 @@ update the value here deliberately.
   OTAs that include #5954 (earlier binaries show the in-app sheet). It reads "We
   use in-app analytics to improve GoGoCash." with Essential only / Allow
   analytics, in EN, TH and VI. On iOS it appears about one second after the App
-  Tracking Transparency request is answered. The web banner keeps Privacy
-  settings / Essential only / Allow analytics. The word "cookie" must appear
-  nowhere on either prompt, nor on the Privacy center.
+  Tracking Transparency request is answered. The word "cookie" must appear
+  nowhere on the phone prompt, nor on the phone Privacy center. The web banner
+  is a separate surface: the web sets cookies, so its "Cookie settings / Reject
+  non-essential / Accept all cookies" wording stays.
   `.maestro/flows/consent-prompt-no-cookie-language.yaml` asserts the alert
   on-device; run it against a fresh install, since a saved choice makes it pass
   vacuously.
