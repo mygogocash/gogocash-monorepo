@@ -8,6 +8,11 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-11-09**: corrected [pdpa-consent](./compliance/pdpa-consent.md)
+  (Android also waits the settle window; the phones ask at each launch until a
+  choice is saved) and the ATT timing in
+  [rewarded-ads](./rewards/rewarded-ads.md) (first launch while rewarded ads are
+  on, and on Watch while still undetermined).
 - **2026-11-09**: the phone save-failed alert gained a "Not now" button (founder
   decision, "Yes, ask later"): it records nothing, and the question returns on the
   next launch. See [pdpa-consent](./compliance/pdpa-consent.md).

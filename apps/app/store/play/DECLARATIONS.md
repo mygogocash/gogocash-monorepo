@@ -176,7 +176,7 @@ PromptPay / bank payout, not the non-TH crypto tab.
 
 ```text
 1. Open GoGoCash from Google Play (production or the track under review).
-2. First launch may show an analytics consent sheet. Either choice continues.
+2. First launch may show an analytics consent prompt. Either choice continues.
 3. On Sign in, tick BOTH checkboxes:
    - Privacy Notice and Terms of Service
    - Age 20+ / legal capacity under Thai law

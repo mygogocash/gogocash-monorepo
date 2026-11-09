@@ -13,7 +13,7 @@ timestamp: 2026-11-09T00:00:00Z
 | Platform | Surface | When |
 | --- | --- | --- |
 | Web | In-app banner (`CustomerCookieConsentBanner`) | First visit, until a choice is saved |
-| iOS and Android | System alert (`apps/app/src/pdpa/nativeConsentAlert.ts`, mounted by `NativeConsentAlertPrompt`) | First launch while the app is active. On iOS only after the ATT launch prompt has stopped, then one settle window of one second |
+| iOS and Android | System alert (`apps/app/src/pdpa/nativeConsentAlert.ts`, mounted by `NativeConsentAlertPrompt`) | Each launch until a choice is saved, while the app is active, after one settle window of one second; on iOS only after the ATT launch prompt has stopped |
 
 The phone alert asks the same question as the banner, with the same two
 answers, worded for the phone: "Essential only" and "Allow analytics". Neither
@@ -49,7 +49,9 @@ key and its lifetime are the same on every platform.
 
 ## Lifetime rule
 
-Show **once per install**, until storage is cleared.
+Once a choice is saved, never ask again on this install until storage is
+cleared. Until then (for example after "Not now" on the save-failed alert), the
+phones ask again at the next launch.
 
 **Not on auth session expiry.** A user logging out and back in must not see the
 banner again — consent is a device-level decision, not a session-level one.

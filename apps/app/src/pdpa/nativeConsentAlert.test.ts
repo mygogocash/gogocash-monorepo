@@ -155,6 +155,22 @@ function settle() {
   return new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
+/**
+ * Once a save is refused, the save-failed alert shows only after the steps are reported:
+ * "consent_shown" first, then the choice. Checks the order of the calls, not just their set.
+ */
+function expectStepsReportedBeforeFailure(
+  fake: ReturnType<typeof fakeDeps>,
+  choice: "consent_accepted" | "consent_declined",
+) {
+  const steps = vi.mocked(fake.deps.reportStep);
+  const alerts = vi.mocked(fake.deps.presentAlert);
+  expect(steps.mock.calls).toEqual([["consent_shown"], [choice]]);
+  expect(steps.mock.invocationCallOrder[1]).toBeLessThan(
+    alerts.mock.invocationCallOrder[1] ?? 0,
+  );
+}
+
 const SAVE_FAILED = "We could not save your choice. Check your connection and try again.";
 
 beforeEach(() => {
@@ -247,6 +263,30 @@ describe("startNativeConsentAlert > when it asks", () => {
     pause.release();
     await settle();
     expect(fake.presented).toHaveLength(1);
+  });
+
+  it("given the app goes inactive during the settle window and stays inactive > then it presents nothing, a later inactive event starts no wait and reads nothing, and the next active event presents it once", async () => {
+    const pause = gatedWait();
+    const fake = fakeDeps({ wait: pause.wait });
+    startNativeConsentAlert(fake.deps);
+    await settle();
+    expect(pause.wait).toHaveBeenCalledTimes(1);
+
+    fake.emit("inactive");
+    pause.release();
+    await settle();
+    expect(fake.deps.presentAlert).not.toHaveBeenCalled();
+
+    fake.emit("inactive");
+    await settle();
+    expect(pause.wait).toHaveBeenCalledTimes(1);
+    expect(fake.deps.readDismissed).not.toHaveBeenCalled();
+
+    fake.emit("active");
+    await settle();
+    pause.release();
+    await settle();
+    expect(fake.deps.presentAlert).toHaveBeenCalledTimes(1);
   });
 
   it("given the consent is already answered on this install > then it never presents, and reports nothing", async () => {
@@ -342,6 +382,19 @@ describe("startNativeConsentAlert > the alert on ios", () => {
       "default",
       "default",
     ]);
+    // The whole array, so an extra key on either button fails here too.
+    expect(alert?.buttons).toEqual([
+      {
+        text: "Essential only",
+        style: "default",
+        onPress: expect.any(Function),
+      },
+      {
+        text: "Allow analytics",
+        style: "default",
+        onPress: expect.any(Function),
+      },
+    ]);
   });
 
   it("given ios > then no cancelable option is passed, because only Android has one to set", async () => {
@@ -376,8 +429,32 @@ describe("startNativeConsentAlert > the alert on android", () => {
 });
 
 describe("startNativeConsentAlert > translated copy", () => {
+  // Literal catalog values, copied from mobile-overlay.{th,vi}.json and the web catalogs.
+  // The expectations in the loop translate both sides, so a missing entry or a reworded
+  // English source falls back to English on both sides and still passes. These pins read
+  // the Thai and Vietnamese text itself. The "." has no catalog entry, so it is pinned as is.
+  const literalPins = {
+    th: {
+      nativeTitle: "เราใช้การวิเคราะห์ในแอปเพื่อพัฒนา GoGoCash",
+      androidBodyPart1:
+        "GoGoCash ไม่ติดตามคุณข้ามแอปหรือเว็บไซต์ของบริษัทอื่น และไม่แบ่งปันข้อมูลของคุณให้นายหน้าข้อมูลหรือผู้โฆษณา หากต้องการดูข้อมูลที่เราเก็บและเปลี่ยนการตั้งค่า โปรดอ่าน ",
+      androidPrivacyNotice: "ประกาศความเป็นส่วนตัว",
+      androidBodyPart2: ".",
+      tryAgain: "ลองอีกครั้ง",
+    },
+    vi: {
+      nativeTitle:
+        "Chúng tôi dùng phân tích trong ứng dụng để cải thiện GoGoCash.",
+      androidBodyPart1:
+        "GoGoCash không theo dõi bạn trên ứng dụng hay trang web của các công ty khác, và chúng tôi không bao giờ chia sẻ dữ liệu của bạn với bên môi giới dữ liệu hay nhà quảng cáo. Để xem chúng tôi thu thập gì và thay đổi lựa chọn của bạn, vui lòng đọc ",
+      androidPrivacyNotice: "Thông báo quyền riêng tư",
+      androidBodyPart2: ".",
+      tryAgain: "Thử lại",
+    },
+  } as const;
+
   for (const locale of ["th", "vi"] as const) {
-    it(`given the ${locale} locale > then the title, each message part and both buttons come from the catalogs one by one`, async () => {
+    it(`given the ${locale} locale > then the title, each message part and both buttons come from the catalogs one by one, and the catalog text is pinned literally`, async () => {
       const fake = fakeDeps({
         platformOS: "ios",
         translate: (english: string) => translateCopy(english, locale),
@@ -400,6 +477,22 @@ describe("startNativeConsentAlert > translated copy", () => {
         translateCopy("Essential only", locale),
         translateCopy("Allow analytics", locale),
       ]);
+
+      const pins = literalPins[locale];
+      expect(alert?.title).toBe(pins.nativeTitle);
+      expect(translateCopy(nativeConsentBanner.title, locale)).toBe(
+        pins.nativeTitle,
+      );
+      expect(translateCopy(nativeConsentBanner.bodyPart1, locale)).toBe(
+        pins.androidBodyPart1,
+      );
+      expect(translateCopy(nativeConsentBanner.privacyNoticeLabel, locale)).toBe(
+        pins.androidPrivacyNotice,
+      );
+      expect(translateCopy(nativeConsentBanner.bodyPart2, locale)).toBe(
+        pins.androidBodyPart2,
+      );
+      expect(translateCopy("Try again", locale)).toBe(pins.tryAgain);
     });
   }
 
@@ -461,7 +554,7 @@ describe("startNativeConsentAlert > the choice", () => {
 });
 
 describe("startNativeConsentAlert > a save that fails", () => {
-  it("given the save is refused > then a second alert shows the save-failed text with Try again and Not now, both in the default style", async () => {
+  it("given the save is refused > then consent_shown and consent_accepted are reported before a second alert shows the save-failed text with Try again and Not now, both in the default style", async () => {
     const fake = fakeDeps({ recordAccept: vi.fn(async () => false) });
     startNativeConsentAlert(fake.deps);
     await settle();
@@ -469,13 +562,14 @@ describe("startNativeConsentAlert > a save that fails", () => {
     await settle();
 
     expect(fake.presented).toHaveLength(2);
+    expectStepsReportedBeforeFailure(fake, "consent_accepted");
     const failure = fake.presented[1];
     expect(failure?.title).toBe(SAVE_FAILED);
     expect(failure?.buttons.map((button) => button.text)).toEqual(["Try again", "Not now"]);
     expect(failure?.buttons.map((button) => button.style)).toEqual(["default", "default"]);
   });
 
-  it("given the save is refused on decline > then the same save-failed alert appears", async () => {
+  it("given the save is refused on decline > then consent_shown and consent_declined are reported before the same save-failed alert appears", async () => {
     const fake = fakeDeps({ recordDecline: vi.fn(async () => false) });
     startNativeConsentAlert(fake.deps);
     await settle();
@@ -483,6 +577,7 @@ describe("startNativeConsentAlert > a save that fails", () => {
     await settle();
 
     expect(fake.presented).toHaveLength(2);
+    expectStepsReportedBeforeFailure(fake, "consent_declined");
     expect(fake.presented[1]?.title).toBe(SAVE_FAILED);
   });
 
