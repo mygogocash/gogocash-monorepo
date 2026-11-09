@@ -66,7 +66,10 @@ import {
   mockCustomerInboxWrite,
 } from "@/lib/mockCustomerInbox";
 // #3132 — linked search mock (compensations + order-number keys).
-import { mockUniversalSearch } from "@/lib/mockUniversalSearch";
+import {
+  mockUniversalSearch,
+  mockUniversalSearchBodyRefusal,
+} from "@/lib/mockUniversalSearch";
 import { filterUsers } from "@/lib/userFilter";
 import {
   filterMyCashbackByBanned,
@@ -2543,6 +2546,8 @@ function handleMockGET(
 
   // #3132 — linked search (mock preview). Exact conversion id and order-number
   // key matches; every chain carries compensations (see mockUniversalSearch).
+  // The admin now sends the POST (handleMockPOST); this GET is for an older
+  // build during the rollout (#5862 P-L4).
   if (joined === "admin/universal-search") {
     return mockUniversalSearch(
       searchParams.get("q") || search || "",
@@ -3088,6 +3093,13 @@ async function handleMockPOST(
   searchParams: URLSearchParams,
 ): Promise<MockApiResult> {
   const specificPageTarget = specificPageTargetFromPath(path, joined);
+
+  // #5862 P-L4: the linked search as the admin sends it, the search in the
+  // body; the same answer as the older GET below.
+  if (joined === "admin/universal-search") {
+    const q = (body as { q?: unknown } | null | undefined)?.q;
+    return mockUniversalSearch(typeof q === "string" ? q : "", mockConversions);
+  }
 
   if (joined === "admin/change-password") {
     const b = (body || {}) as {
@@ -7029,6 +7041,9 @@ const WRITE_READ_ALLOWLIST = new Set<string>([
   // #5796: the palette lookup is a read sent as a POST so the search stays
   // out of the address; mockAdminV2Shared checks its roles as the API does.
   "admin/lookup",
+  // #5862 P-L4: the linked search is a read sent as a POST for the same
+  // reason; viewer and up, as the API's GET and POST.
+  "admin/universal-search",
 ]);
 
 /**
@@ -7910,6 +7925,13 @@ export async function handleMockApiRequest(
   // #4237: brand-coupon Record a use (POST /offer/coupons/:id/redemptions).
   const couponRedemptionsHit = tryMockCouponRedemptionsRequest(input);
   if (couponRedemptionsHit) return couponRedemptionsHit;
+
+  // #5862 review L4: the linked search POST refuses the bodies the API's DTO
+  // refuses, before any answer (the samples below included).
+  if (m === "POST" && joined === "admin/universal-search") {
+    const refusal = mockUniversalSearchBodyRefusal(body);
+    if (refusal) return refusal;
+  }
 
   // #4208: Find linked records sample searches (1A whole chain, 1E part not
   // read). Before the GET switch, which answers every other linked search.

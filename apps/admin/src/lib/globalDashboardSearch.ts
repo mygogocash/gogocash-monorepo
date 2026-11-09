@@ -8,7 +8,10 @@ import {
   type UniversalSearchPayout,
   type UniversalSearchResult,
 } from "@/lib/api/universalSearchApi";
-import { linkedSearchHref } from "@/lib/linkedSearchHandoff";
+import {
+  linkedSearchHref,
+  memberListSearchHref,
+} from "@/lib/linkedSearchHandoff";
 
 export type GlobalSearchMyCashbackHit = {
   _id: string;
@@ -136,7 +139,7 @@ export function resolveGlobalSearchHref(
     return `/users?highlight=${encodeURIComponent(results.users[0]._id)}`;
   }
   if (results.mycashbackUsers[0]) {
-    return `/users/mycashback?search=${encodeURIComponent(search)}`;
+    return myCashbackSearchHref(search);
   }
   if (results.offers[0]?._id) {
     return `/brands/${encodeURIComponent(results.offers[0]._id)}`;
@@ -144,7 +147,21 @@ export function resolveGlobalSearchHref(
   if (results.withdraws[0]?._id) {
     return `/withdraw/${encodeURIComponent(results.withdraws[0]._id)}`;
   }
-  return `/users?search=${encodeURIComponent(search)}`;
+  return usersSearchHref(search);
+}
+
+/**
+ * #5862 P-L4: the Members list for what was typed. An exact member ID stays
+ * as `?search=<id>`; an email, phone number or name is handed over in memory
+ * (`?ref=`), as Find linked records does.
+ */
+export function usersSearchHref(query: string): string {
+  return memberListSearchHref("/users", query);
+}
+
+/** #5862 P-L4: the MyCashback list for what was typed, by the same rule. */
+export function myCashbackSearchHref(query: string): string {
+  return memberListSearchHref("/users/mycashback", query);
 }
 
 /**

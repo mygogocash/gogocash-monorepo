@@ -14,6 +14,8 @@ import {
 } from "@/lib/api/myCashbackUsersApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { devError } from "@/lib/devConsole";
+import { LINKED_SEARCH_NOT_KEPT } from "@/lib/linkedSearchHandoff";
+import { useMemberListSearch } from "@/hooks/useHandedSearch";
 import type { MyCashbackResponse } from "@/types/user";
 import { formatPhoneDisplay } from "@/utils/helper";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -43,7 +45,12 @@ export default function MyCashbackUsersTable() {
   const cardList = useAdminCardList();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const searchFromUrl = searchParams.get("search")?.trim() ?? "";
+  // #5862 P-L4: `?search=`, or a typed email, phone or name the top search
+  // handed over in memory (`?ref=`); `lost` after a reload or in a new tab.
+  // Read once per address, so a search the tab later drops from memory does
+  // not clear this list's filter (#5862 review L2).
+  const { search: searchFromUrl, lost: searchLost } =
+    useMemberListSearch(searchParams);
   const { countrySet = "all" } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const [searchInput, setSearchInput] = useState(searchFromUrl);
@@ -218,6 +225,11 @@ export default function MyCashbackUsersTable() {
       </div>
 
       <div className="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.02]">
+        {searchLost && !searchQuery ? (
+          <p className="text-page-desc mb-4 text-gray-600 dark:text-gray-300">
+            {LINKED_SEARCH_NOT_KEPT}
+          </p>
+        ) : null}
         {listError && (
           <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
             {listError}
