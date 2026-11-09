@@ -844,6 +844,21 @@ describe("defaultNativeConsentAlertDeps (the production adapter)", () => {
     );
   });
 
+  it("given Android with rewarded ads on > then no ATT launch flow holds the alert, and it shows after one settle window", async () => {
+    // Production Android builds have rewarded ads on, and the ATT launch flow runs on
+    // iOS only. The adapter must hand the real platform to the settle signal, or an
+    // Android phone would wait on an iOS flow that never starts (#5954 review C1).
+    native.platform.OS = "android";
+    vi.mocked(isRewardedAdsEnabled).mockReturnValue(true);
+    startNativeConsentAlert(defaultNativeConsentAlertDeps((english) => english));
+    await flush();
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(TRACKING_PROMPT_SETTLE_MS);
+    await flush();
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  });
+
   it("given a translator > then the alert title and both buttons are read through it", async () => {
     startNativeConsentAlert(
       defaultNativeConsentAlertDeps((english) => `T:${english}`),

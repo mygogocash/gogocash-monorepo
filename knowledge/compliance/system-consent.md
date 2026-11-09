@@ -146,7 +146,7 @@ permission matrix above reflects that.
 | 1 | Push: Settings-toggle-only forever, or also one cashback-relevant moment (still not cold start)? | **Settings-toggle-only.** Ask from Account Settings with primer + Open Settings (#2650). Not cold start. |
 | 2 | GoGoSpend camera/photos required for MVP markets, or document-picker enough when media denied? | **Document-picker is enough** when media is denied. Camera/photos stay an enhanced slip path with primer + Open Settings (#2651); CSV/XLS/file pick stays available. |
 | 3 | Store Play strips Usage Access — “supported builds” copy vs hide entry? | **Show supported-builds copy**; hide Settings deep-link (`supported_builds` checklist status). Hub uses store-safe GoGoLink posture. Shipped #2652 / GoGoTrack strip UX. |
-| 4 | Any market where ATT must stay dark even after rewarded-ads flag on? | **No extra per-market ATT dark.** ATT follows Watch / `EXPO_PUBLIC_ENABLE_REWARDED_ADS` only — never cold start, never inside PDPA. |
+| 4 | Any market where ATT must stay dark even after rewarded-ads flag on? | **No extra per-market ATT dark.** ATT follows Watch / `EXPO_PUBLIC_ENABLE_REWARDED_ADS` only — never cold start, never inside PDPA. *Superseded in part on 1 Nov 2026 (#5116): iOS now asks ATT once at first launch when rewarded ads are on (see "ATT = AdMob rewarded ads only" above); it is still never inside PDPA.* |
 | 5 | One shared `PermissionPrimer` component vs per-feature sheets? | **Shared pattern + shared copy/helper**, per-feature sheets OK (`PushPermissionPrimer`, `SpendMediaPermissionPrimer`, `systemConsentCopy`, `openAppSettings`). Do not force one mega component. |
 
 ### Primer tone + binary gate (also locked)
