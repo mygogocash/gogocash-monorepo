@@ -250,10 +250,11 @@ export interface OpsAlertVars {
    */
   readonly reason?: string;
   /**
-   * #5862 (#5869 review R7): the exchange-rate pair a refused backup rate
-   * prices, pre-formatted, e.g. `VND to USD`. Currency codes only.
+   * #5862 (#5907 review L1): the rate tables a refused backup currency was
+   * seen in, by their base, pre-formatted, e.g. `MYR, USD, VND`. Currency
+   * codes only.
    */
-  readonly fxPair?: string;
+  readonly fxBases?: string;
   /** #3133 — the partner's offer id a single record belongs to. */
   readonly offerId?: string;
   /**
@@ -1476,28 +1477,30 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
   },
   /**
-   * #5862 (#5869 review R7): every rate the free exchange-rate website gave
-   * for one pair has been refused as implausible for 6 hours in a row, so the
-   * orders that need it wait for a rate. Raised by
-   * `FallbackFxRefusalAlertService` once per episode. The pair, times and a
-   * closed cause code only: no rate, no order, no member.
+   * #5862 (#5869 review R7, #5907 review L1): the free exchange-rate website
+   * has given implausible rates for one currency for 6 hours in a row, so the
+   * orders that need them wait for a rate. Raised by
+   * `FallbackFxRefusalAlertService` once per currency per episode, however
+   * many tables the currency was refused in. The currency, the tables, times
+   * and a closed cause code only: no rate, no order, no member.
    */
   'ops.fx.fallback_rate_refused': {
     key: 'ops.fx.fallback_rate_refused',
     label: 'Exchange rate refused for 6 hours (ops)',
     tag: 'Exchange rate',
     subject: (vars) => {
-      const pair = vars.fxPair?.trim();
-      return pair
-        ? `The ${pair} exchange rate has looked wrong for 6 hours, so orders that need it are waiting`
+      const currency = vars.currency?.trim();
+      return currency
+        ? `The ${currency} exchange rate has looked wrong for 6 hours, so orders that need it are waiting`
         : 'An exchange rate has looked wrong for 6 hours, so orders that need it are waiting';
     },
     lines: () => [
-      'For at least 6 hours in a row, every rate the free exchange-rate website gave for this pair looked wrong, so we did not use it.',
-      'No order is lost. Orders that need this rate are saved as pending in their original amount, and nobody can withdraw them until a plausible rate returns.',
+      'For at least 6 hours in a row, the rates the free exchange-rate website gave for this currency looked wrong, so we did not use them.',
+      'No order is lost. Orders that need these rates are saved as pending in their original amount, and nobody can withdraw them until a plausible rate returns.',
     ],
     rows: (vars) => [
-      ...optionalRow('Rate', vars.fxPair),
+      ...optionalRow('Currency', vars.currency),
+      ...optionalRow('Refused in the rates for', vars.fxBases),
       ...optionalRow('Refused since', bangkokDateTime(vars.occurredAt)),
       ...optionalRow('Last refused', bangkokDateTime(vars.occurredAtFailure)),
       ...optionalRow(

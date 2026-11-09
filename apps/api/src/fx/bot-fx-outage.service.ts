@@ -38,23 +38,35 @@ function errorName(error: unknown): string {
 }
 
 /**
+ * The pipeline condition "a failure at `at` starts a new count": the row's
+ * last failure is more than the gap before it, or there is none. Read before
+ * `outageAfterFailure` moves `last_failed_at`; the fallback refusal row uses
+ * it to start its list of refused pairs again with the count (#5907 L1).
+ */
+export function outageRestartsAt(at: Date): Record<string, unknown> {
+  const quietSince = new Date(at.getTime() - BOT_FX_OUTAGE_GAP_MS);
+  return {
+    $lt: [{ $ifNull: ['$last_failed_at', NO_FAILURE_YET] }, quietSince],
+  };
+}
+
+/**
  * The outage row after one more BOT failure at `at`, as one aggregation
  * pipeline update, so the API and the worker agree on the start without a read
  * first. The start restarts at `at` when the last failure is more than the gap
  * before it (or there is none); otherwise the earliest start is kept. The last
  * failure only moves forward. Every operand is a date, so no result depends on
  * how Mongo orders a missing field. `FallbackFxRefusalAlertService` keeps each
- * refused fallback pair's episode with the same update and gap (#5869 R7).
+ * refused fallback currency's episode with the same update and gap (#5869 R7).
  */
 export function outageAfterFailure(at: Date): PipelineStage[] {
-  const quietSince = new Date(at.getTime() - BOT_FX_OUTAGE_GAP_MS);
   const lastFailed = { $ifNull: ['$last_failed_at', NO_FAILURE_YET] };
   return [
     {
       $set: {
         failing_since: {
           $cond: [
-            { $lt: [lastFailed, quietSince] },
+            outageRestartsAt(at),
             at,
             { $min: [{ $ifNull: ['$failing_since', at] }, at] },
           ],

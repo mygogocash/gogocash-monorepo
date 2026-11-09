@@ -4,6 +4,7 @@ import {
   FALLBACK_FX_BAND_FACTOR,
   FALLBACK_FX_MAX_JUMP,
   fallbackFxRateBand,
+  refusedFallbackFxCurrency,
   reportFallbackFxScreen,
   screenFallbackFxRates,
 } from './fallback-fx-sanity';
@@ -76,6 +77,7 @@ describe('fallback FX sanity checks (#5862 F-M3)', () => {
       refused: [
         expect.objectContaining({ code: 'THB', reason: 'outside_band' }),
       ],
+      checked: [],
     });
     expect(screenFallbackFxRates('VND', { THB: 0.000014 }, null).rates).toEqual(
       {},
@@ -114,9 +116,11 @@ describe('fallback FX sanity checks (#5862 F-M3)', () => {
           screenFallbackFxRates(code, { USD: usd / slip }, null).rates,
         ).toEqual({});
       }
+      // The band checked the kept rate (#5907 review L2).
       expect(screenFallbackFxRates(code, { USD: usd }, null)).toEqual({
         rates: { USD: usd },
         refused: [],
+        checked: ['USD'],
       });
     }
   });
@@ -154,7 +158,11 @@ describe('fallback FX sanity checks (#5862 F-M3)', () => {
   it('leaves the base itself and unbanded codes alone', () => {
     expect(
       screenFallbackFxRates('VND', { VND: 1, EUR: 123, USD: 0.00004 }, null),
-    ).toEqual({ rates: { VND: 1, EUR: 123, USD: 0.00004 }, refused: [] });
+    ).toEqual({
+      rates: { VND: 1, EUR: 123, USD: 0.00004 },
+      refused: [],
+      checked: ['USD'],
+    });
   });
 
   it('refuses a move of more than 20% from the last good rate, either way, and keeps one of 20% or less', () => {
@@ -199,9 +207,10 @@ describe('fallback FX sanity checks (#5862 F-M3)', () => {
 });
 
 /**
- * #5862 (#5869 review R7): what one live screen tells the refusal alert. A
- * refused pair starts or continues its episode; a pair that was checked and
- * kept ends it. A pair nothing checks (no band) says nothing either way.
+ * #5862 (#5869 review R7): what one live screen tells the refusal alert. The
+ * refusals go grouped by the currency they point at (#5907 review L1); a pair
+ * that was checked and kept takes that pair off its episode. A pair nothing
+ * checks says nothing either way.
  */
 describe('reportFallbackFxScreen (#5869 review R7)', () => {
   const AT = new Date('2026-11-08T05:00:00.000Z');
@@ -225,15 +234,103 @@ describe('reportFallbackFxScreen (#5869 review R7)', () => {
 
     reportFallbackFxScreen('vnd', screened, AT);
 
+    // The USD entry of the VND table is VND's own rate: VND is the one off.
     expect(refused.mock.calls).toEqual([
       [
         'VND',
-        expect.objectContaining({ code: 'USD', reason: 'outside_band' }),
+        'VND',
+        [expect.objectContaining({ code: 'USD', reason: 'outside_band' })],
         AT,
       ],
     ]);
     // VND itself and EUR (no band) are never checked, so they end nothing.
     expect(accepted.mock.calls).toEqual([['VND', ['THB'], AT]]);
+  });
+
+  it('given one currency slipped (#5907 review L1) > then its own table is one call naming it, and another table names it too', () => {
+    const { refused } = sink();
+    // VND at 0.04 USD instead of 0.00004: every banded entry of its table fails.
+    const ownTable = screenFallbackFxRates(
+      'VND',
+      { USD: 0.04, THB: 1.4, MYR: 0.19, SGD: 0.052 },
+      null,
+    );
+    const usdTable = screenFallbackFxRates(
+      'USD',
+      { THB: 35, VND: 25, MYR: 5 },
+      null,
+    );
+
+    reportFallbackFxScreen('VND', ownTable, AT);
+    reportFallbackFxScreen('USD', usdTable, AT);
+
+    expect(
+      refused.mock.calls.map(([base, currency, refusals]) => [
+        base,
+        currency,
+        (refusals as { code: string }[]).map((refusal) => refusal.code),
+      ]),
+    ).toEqual([
+      ['VND', 'VND', ['USD', 'THB', 'MYR', 'SGD']],
+      ['USD', 'VND', ['VND']],
+    ]);
+  });
+
+  it('given the USD entry kept and two other entries refused > then each refused code is its own currency', () => {
+    const { refused } = sink();
+    const screened = screenFallbackFxRates(
+      'MYR',
+      { USD: 0.21, VND: 5, TWD: 700, THB: 7 },
+      null,
+    );
+
+    reportFallbackFxScreen('MYR', screened, AT);
+
+    expect(
+      refused.mock.calls.map(([, currency, refusals]) => [
+        currency,
+        (refusals as { code: string }[]).map((refusal) => refusal.code),
+      ]),
+    ).toEqual([
+      ['VND', ['VND']],
+      ['TWD', ['TWD']],
+    ]);
+  });
+
+  it('given a refused jump of the USD entry > then the base is the one off as well', () => {
+    const screened = screenFallbackFxRates(
+      'MYR',
+      { USD: 0.3, THB: 10 },
+      { USD: 0.21, THB: 7 },
+    );
+
+    expect(
+      screened.refused.map((refusal) =>
+        refusedFallbackFxCurrency('MYR', refusal, screened.refused),
+      ),
+    ).toEqual(['MYR', 'MYR']);
+  });
+
+  it('given the band-deferred THB table (#5907 review L2) > then a kept rate with no jump reference is not reported as accepted, and one with a reference is', () => {
+    const { accepted } = sink();
+
+    const unchecked = screenFallbackFxRates(
+      'THB',
+      { USD: 0.0286, VND: 714 },
+      null,
+    );
+    reportFallbackFxScreen('THB', unchecked, AT);
+    expect(accepted).not.toHaveBeenCalled();
+    expect(unchecked.checked).toEqual([]);
+
+    const measured = screenFallbackFxRates(
+      'THB',
+      { USD: 0.0286, VND: 714 },
+      { VND: 700 },
+    );
+    reportFallbackFxScreen('THB', measured, AT);
+    expect(accepted.mock.calls).toEqual([['THB', ['VND'], AT]]);
+    expect(measured.checked).toEqual(['VND']);
   });
 
   it('given every checked rate kept > then no refusal and one acceptance', () => {

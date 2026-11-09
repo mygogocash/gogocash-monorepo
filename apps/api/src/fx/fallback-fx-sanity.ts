@@ -132,6 +132,12 @@ export type ScreenedFallbackFxRates = {
   /** The table without the refused rates. */
   readonly rates: Record<string, number>;
   readonly refused: readonly FallbackFxRefusal[];
+  /**
+   * The kept table keys a check covered: the band applied, or the jump guard
+   * had the code's last good rate to measure from. A kept rate nothing
+   * checked (no band, the THB table without a reference) is not here.
+   */
+  readonly checked: readonly string[];
 };
 
 /**
@@ -148,6 +154,7 @@ export function screenFallbackFxRates(
   const bandApplies = !BAND_DEFERRED_BASES.has(baseCode);
   const kept: Record<string, number> = {};
   const refused: FallbackFxRefusal[] = [];
+  const checked: string[] = [];
   for (const [code, rate] of Object.entries(rates)) {
     const band = code === baseCode ? null : fallbackFxRateBand(baseCode, code);
     if (band === null) {
@@ -164,10 +171,10 @@ export function screenFallbackFxRates(
       continue;
     }
     const previous = lastGood?.[code];
+    const hasReference =
+      typeof previous === 'number' && Number.isFinite(previous) && previous > 0;
     if (
-      typeof previous === 'number' &&
-      Number.isFinite(previous) &&
-      previous > 0 &&
+      hasReference &&
       Math.abs(rate - previous) > previous * FALLBACK_FX_MAX_JUMP
     ) {
       refused.push({
@@ -179,21 +186,28 @@ export function screenFallbackFxRates(
       continue;
     }
     kept[code] = rate;
+    if (bandApplies || hasReference) checked.push(code);
   }
-  return { rates: kept, refused };
+  return { rates: kept, refused, checked };
 }
 
 /**
  * #5862 (#5869 review R7): where each live screen of an exchangerate-api.com
  * table goes. `FallbackFxRefusalAlertService` registers itself at boot, as
  * `BotFxOutageService` does onto `bot-fx-rates.ts`; unit tests and scripts
- * leave it unset. A refused pair starts or continues its refusal episode; a
- * pair a check covered and kept ends it.
+ * leave it unset. A refused currency starts or continues its refusal episode;
+ * a pair a check covered and kept takes that pair off it.
  */
 export type FallbackFxScreenSink = {
+  /**
+   * One call per currency a screen refused: `currency` is the code whose rate
+   * looks wrong (`refusedFallbackFxCurrency`), `refusals` the table keys of
+   * `base` refused because of it.
+   */
   readonly refused: (
     base: string,
-    refusal: FallbackFxRefusal,
+    currency: string,
+    refusals: readonly FallbackFxRefusal[],
     at: Date,
   ) => void;
   /** The table keys a check covered and kept, never the base itself. */
@@ -210,9 +224,31 @@ export function configureFallbackFxScreenSink(
 }
 
 /**
+ * #5862 (#5907 review L1): the currency whose rate a refusal in the `base`
+ * table points at. Every table holds USD, and the band of a rate to USD is
+ * exactly the base's own band (USD is the anchor), so a refused USD entry
+ * says the table's own currency is off: one slipped currency fails every
+ * banded entry of its own table, and all of them name it. Otherwise each
+ * refused entry names its own code. The USD table's base is never the one.
+ */
+export function refusedFallbackFxCurrency(
+  base: string,
+  refusal: FallbackFxRefusal,
+  refused: readonly FallbackFxRefusal[],
+): string {
+  const baseCode = normalizeCode(base);
+  const baseIsOff =
+    baseCode !== 'USD' &&
+    refused.some((entry) => normalizeCode(entry.code) === 'USD');
+  return baseIsOff ? baseCode : normalizeCode(refusal.code);
+}
+
+/**
  * Tells the sink, if any, what one live screen of the `base` table refused and
- * kept, at `at`. Only a pair with a band counts as kept: a rate nothing checks
- * says nothing about a refusal. A throwing sink never changes a rate.
+ * kept, at `at`: the refusals grouped by the currency they point at, so one
+ * slipped currency is one call per table, and the kept rates a check covered
+ * (`checked`): a rate nothing checked says nothing about a refusal. A
+ * throwing sink never changes a rate.
  */
 export function reportFallbackFxScreen(
   base: string,
@@ -222,21 +258,28 @@ export function reportFallbackFxScreen(
   const sink = screenSink;
   if (!sink) return;
   const baseCode = normalizeCode(base);
+  const byCurrency = new Map<string, FallbackFxRefusal[]>();
   for (const refusal of screened.refused) {
+    const currency = refusedFallbackFxCurrency(
+      baseCode,
+      refusal,
+      screened.refused,
+    );
+    const group = byCurrency.get(currency);
+    if (group) group.push(refusal);
+    else byCurrency.set(currency, [refusal]);
+  }
+  for (const [currency, refusals] of byCurrency) {
     try {
-      sink.refused(baseCode, refusal, at);
+      sink.refused(baseCode, currency, refusals, at);
     } catch {
       // The alert path is best-effort; pricing goes on.
     }
   }
-  const accepted = Object.keys(screened.rates).filter(
-    (code) =>
-      normalizeCode(code) !== baseCode &&
-      fallbackFxRateBand(baseCode, code) !== null,
-  );
-  if (accepted.length === 0) return;
+  // `checked` never holds the base: its own rate has no band.
+  if (screened.checked.length === 0) return;
   try {
-    sink.accepted(baseCode, accepted, at);
+    sink.accepted(baseCode, screened.checked, at);
   } catch {
     // The alert path is best-effort; pricing goes on.
   }

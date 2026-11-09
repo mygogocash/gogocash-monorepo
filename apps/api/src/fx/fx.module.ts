@@ -23,7 +23,7 @@ import {
  *
  * `BotFxOutageService` registers the same way onto `bot-fx-rates.ts` and raises the ops alert when the Bank of Thailand rate has failed for a whole day.
  *
- * `FallbackFxRefusalAlertService` registers onto `fallback-fx-sanity.ts` and raises the ops alert when one exchangerate-api.com pair has been refused as implausible for 6 hours (#5869 review R7).
+ * `FallbackFxRefusalAlertService` registers onto `fallback-fx-sanity.ts` and raises the ops alert, once per currency, when one currency's exchangerate-api.com rates have been refused as implausible for 6 hours (#5869 review R7, #5907 review L1).
  */
 @Module({
   imports: [

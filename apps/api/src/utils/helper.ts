@@ -45,6 +45,7 @@ import {
 import {
   reportFallbackFxScreen,
   screenFallbackFxRates,
+  type ScreenedFallbackFxRates,
 } from 'src/fx/fallback-fx-sanity';
 
 const FX_TTL_MS = 10 * 60 * 1000;
@@ -242,6 +243,12 @@ function describeFxError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** A rate table and the moment our server fetched it (epoch ms). */
+type StoredFxTable = {
+  readonly rates: Record<string, number>;
+  readonly fetchedAt: number;
+};
+
 /** One live rate table and the source that priced it. */
 type LiveFxTable = {
   readonly rates: Record<string, number>;
@@ -249,13 +256,11 @@ type LiveFxTable = {
   /** #3097 — the Bank of Thailand day of a BOT table; null for exchangerate-api.com. */
   readonly botDay: string | null;
   /**
-   * #5862 — false when the jump guard refused a rate: the table is served
-   * without it, but the last good table stays the one stored before, so the
-   * next fetch is measured from the same rate. Once that table is older than
-   * FX_LAST_GOOD_MAX_AGE_MS the guard stops applying, so a real move is priced
-   * again within a day.
+   * #5862 — what to store as the last good table, or null to keep the one
+   * stored before (`lastGoodAfterScreen`). It can differ from `rates`, the
+   * table served now.
    */
-  readonly storeAsLastGood: boolean;
+  readonly lastGood: StoredFxTable | null;
 };
 
 /**
@@ -277,12 +282,12 @@ function bandedStoredRates(
  * process last stored, else the stored snapshot, each only while younger than
  * FX_LAST_GOOD_MAX_AGE_MS. Never throws; null means "band only".
  */
-async function jumpReferenceRates(
+async function jumpReferenceTable(
   base: string,
   now: number,
-): Promise<Record<string, number> | null> {
+): Promise<StoredFxTable | null> {
   const stored = fxLastStored.get(base);
-  if (stored && isYoungEnough(stored.fetchedAt, now)) return stored.rates;
+  if (stored && isYoungEnough(stored.fetchedAt, now)) return stored;
   const persistence = getFxRatePersistence();
   if (!persistence) return null;
   try {
@@ -292,28 +297,72 @@ async function jumpReferenceRates(
     if (!rates || fetchedAt === undefined || !isYoungEnough(fetchedAt, now)) {
       return null;
     }
-    fxLastStored.set(base, { rates, fetchedAt });
-    return rates;
+    const table = { rates, fetchedAt };
+    fxLastStored.set(base, table);
+    return table;
   } catch {
     return null;
   }
 }
 
 /**
+ * #5862 — the last good table to store after a screen, or null to keep the
+ * one stored before.
+ * - A jump refusal: null. The table is served without the rate, but the next
+ *   fetch is measured from the same last good rate. Once that table is older
+ *   than FX_LAST_GOOD_MAX_AGE_MS the guard stops applying, so a real move is
+ *   priced again within a day.
+ * - A band refusal whose code the last good table (`reference`, young enough)
+ *   holds (#5882 review L-1): the screened table plus that last good rate, so
+ *   a restart followed by a site outage still finds the old good rate instead
+ *   of none (a 503). The table is stamped with the reference's fetch time
+ *   plus 1 ms (the store keeps only a newer table): stamped now, each store
+ *   would carry the old rate a day further for as long as the slip lasts, so
+ *   it could price money long past the day. The trade-off: the table's fresh
+ *   rates count as old as the carried one, so after a restart they serve as a
+ *   fallback only until its day is up; then the reference is too old and the
+ *   next screen stores the table without the refused rate, stamped now.
+ * - Otherwise: the screened table, stamped now (with a band refusal, without
+ *   the refused rate, as before).
+ */
+function lastGoodAfterScreen(
+  screened: ScreenedFallbackFxRates,
+  reference: StoredFxTable | null,
+  now: number,
+): StoredFxTable | null {
+  if (screened.refused.some((refusal) => refusal.reason === 'jumped')) {
+    return null;
+  }
+  const carried: Record<string, number> = {};
+  for (const refusal of screened.refused) {
+    const previous = reference?.rates[refusal.code];
+    if (typeof previous === 'number') carried[refusal.code] = previous;
+  }
+  if (!reference || Object.keys(carried).length === 0) {
+    return { rates: screened.rates, fetchedAt: now };
+  }
+  return {
+    rates: { ...screened.rates, ...carried },
+    fetchedAt: reference.fetchedAt + 1,
+  };
+}
+
+/**
  * #5862 — the exchangerate-api.com table without the rates that fail the band
  * or the jump guard, with one warning per refused rate: the currencies and
  * the rate only, never an order or a member. Each screen also reaches the
- * refusal alert (#5869 review R7), which raises a pair refused for 6 hours.
+ * refusal alert (#5869 review R7), which raises a currency refused for 6 hours.
  */
 async function screenedExchangerateApiTable(
   base: string,
   now: number,
 ): Promise<LiveFxTable> {
   const fetched = await fetchExchangerateApiRates(base);
+  const reference = await jumpReferenceTable(base, now);
   const screened = screenFallbackFxRates(
     base,
     fetched,
-    await jumpReferenceRates(base, now),
+    reference?.rates ?? null,
   );
   for (const refusal of screened.refused) {
     console.warn(
@@ -327,9 +376,7 @@ async function screenedExchangerateApiTable(
     rates: screened.rates,
     source: EXCHANGERATE_API_FX_SOURCE,
     botDay: null,
-    storeAsLastGood: !screened.refused.some(
-      (refusal) => refusal.reason === 'jumped',
-    ),
+    lastGood: lastGoodAfterScreen(screened, reference, now),
   };
 }
 
@@ -350,7 +397,7 @@ async function fetchLiveRates(base: string, now: number): Promise<LiveFxTable> {
         rates: bot.rates,
         source: BOT_FX_SOURCE,
         botDay: bot.period,
-        storeAsLastGood: true,
+        lastGood: { rates: bot.rates, fetchedAt: now },
       };
     }
   }
@@ -410,8 +457,14 @@ async function loadExchangeRates(base: string): Promise<FxTable | null> {
       fetchedAt: now,
       source,
     });
-    if (live.storeAsLastGood) {
-      persistLastGood(base, live.rates, now, live.source, live.botDay);
+    if (live.lastGood) {
+      persistLastGood(
+        base,
+        live.lastGood.rates,
+        live.lastGood.fetchedAt,
+        live.source,
+        live.botDay,
+      );
     }
     if (fxRetryAfter.delete(base)) {
       // Name the source that priced it: with BOT on, BOT can come back while
