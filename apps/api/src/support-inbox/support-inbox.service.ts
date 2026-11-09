@@ -44,6 +44,7 @@ import {
   noSummaryPart,
 } from '../admin/summary/admin-v2-summary';
 import { escapeRegexLiteral } from '../common/escape-regex';
+import { sharedSecretMatches } from '../common/shared-secret-token';
 import { MissionOrder } from '../offer/schemas/missing-order.schema';
 import { User } from '../user/schemas/user.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
@@ -651,7 +652,15 @@ export class SupportInboxService {
         'Facebook Messenger is not configured.',
       );
     }
-    if (input.mode !== 'subscribe' || input.token !== expected) {
+    // #5862 (#5899 review I2): compared in constant time, as SHA-256 digests
+    // through one timingSafeEqual (`sharedSecretMatches`), so the time taken
+    // says nothing about the token or its length. A repeated query parameter
+    // arrives as an array: refused like any other wrong token, never a 500.
+    if (
+      input.mode !== 'subscribe' ||
+      typeof input.token !== 'string' ||
+      !sharedSecretMatches(input.token, expected)
+    ) {
       throw new ForbiddenException('Facebook Messenger verify failed.');
     }
     if (!input.challenge) {

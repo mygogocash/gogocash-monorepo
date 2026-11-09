@@ -81,6 +81,8 @@ export const MEMBER_MERGE_USER_PROJECTION = {
   wallet_frozen: 1,
   wallet_frozen_at: 1,
   wallet_frozen_by: 1,
+  // #5862 X3: a disabled account is a block (founder decision #5376).
+  disabled: 1,
   market: 1,
   anonymized_at: 1,
   deletion_requested_at: 1,
@@ -104,6 +106,7 @@ export type MemberMergeUserRow = {
   wallet_frozen?: unknown;
   wallet_frozen_at?: unknown;
   wallet_frozen_by?: unknown;
+  disabled?: unknown;
   market?: unknown;
   anonymized_at?: unknown;
   deletion_requested_at?: unknown;

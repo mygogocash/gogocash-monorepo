@@ -24,6 +24,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
   ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE,
   adminV2MemberMergeAlreadyMessage,
+  adminV2MemberMergeDisabledMessage,
   adminV2MemberMergeFrozenMessage,
   type AdminV2MemberMergeAccount,
 } from '@gogocash/contracts';
@@ -142,6 +143,7 @@ describe('MemberMergePreviewService (#4336 slice A)', () => {
       walletFrozen: false,
       walletFrozenBy: null,
       walletFrozenAt: null,
+      disabled: false,
       gogopass: {
         entitlementId: 'gogopass',
         active: true,
@@ -175,6 +177,7 @@ describe('MemberMergePreviewService (#4336 slice A)', () => {
       walletFrozen: false,
       walletFrozenBy: null,
       walletFrozenAt: null,
+      disabled: false,
       gogopass: null,
       mergedInto: null,
       deletion: 'none',
@@ -258,6 +261,18 @@ describe('MemberMergePreviewService (#4336 slice A)', () => {
         code: 'already_merged',
         message: adminV2MemberMergeAlreadyMessage('Kept Account'),
         userId: BEN,
+      });
+    });
+
+    it('#5862 X3 (founder decision #5376): account_disabled, shown on the sheet, before a frozen wallet', async () => {
+      Object.assign(userRow(store, IDS.nok), { disabled: true });
+      const sheet = await preview(ALICE, NOK);
+      expect(sheet.other.disabled).toBe(true);
+      expect(sheet.member.disabled).toBe(false);
+      expect(sheet.blocked).toEqual({
+        code: 'account_disabled',
+        message: adminV2MemberMergeDisabledMessage('Nok P.'),
+        userId: NOK,
       });
     });
 

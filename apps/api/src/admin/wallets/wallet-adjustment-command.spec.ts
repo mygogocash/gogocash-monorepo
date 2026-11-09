@@ -88,9 +88,14 @@ function harness(
       findOne: jest.fn((filter: Row) => ({
         session: () => ({
           exec: async () => {
+            // `{ user_id: { $in } }`: the replay across a merge (#5862 X1).
+            const owners = (filter.user_id as { $in?: unknown[] } | undefined)
+              ?.$in;
             const hit = adjustments.find(
               (row) =>
-                String(row.user_id) === String(filter.user_id) &&
+                (owners
+                  ? owners.map(String).includes(String(row.user_id))
+                  : String(row.user_id) === String(filter.user_id)) &&
                 row.idempotency_key === filter.idempotency_key,
             );
             return hit ? { ...hit, toObject: () => ({ ...hit }) } : null;
@@ -154,6 +159,32 @@ function adjust(
       metadata: {},
     }),
   });
+}
+
+/** `adjust`'s input, for the outcome form (`created`). */
+function adjustInput(h: ReturnType<typeof harness>, key = 'key-1') {
+  return {
+    userId: h.userId,
+    effect: {
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      reward_kind: 'prize',
+    },
+    actor: ACTOR,
+    idempotencyKey: key,
+    activity: (adjustmentId: string) => ({
+      actor_type: 'admin',
+      actor_id: ACTOR.id,
+      actor_label: ACTOR.label,
+      action: 'wallet.adjusted',
+      entity_type: 'user',
+      entity_id: adjustmentId,
+      summary: 'test',
+      metadata: {},
+    }),
+  } as never;
 }
 
 /** Create Reward's call (#3504 S0): the same credit, refusing a closed account. */
@@ -511,6 +542,44 @@ describe('a merged account takes no adjustment (#4336)', () => {
       );
     },
   );
+
+  it('#5862 X1 (#5384): given a credit paid before the merge moved it to the kept account > its retry replays that row, before the merged 409', async () => {
+    const h = harness();
+    const first = await commitWalletAdjustmentWithOutcome(
+      h.deps as never,
+      adjustInput(h),
+    );
+    // The merge: the row moves to the kept account, the pointer is written.
+    const kept = new Types.ObjectId();
+    h.adjustments[0].user_id = kept;
+    h.lockedUser.merged_into_user_id = kept;
+
+    const retry = await commitWalletAdjustmentWithOutcome(
+      h.deps as never,
+      adjustInput(h),
+    );
+
+    expect(retry.created).toBe(false);
+    expect(String(retry.adjustment._id)).toBe(String(first.adjustment._id));
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.activity).toHaveLength(1);
+  });
+
+  it('#5862 X1: the same key with another amount after the merge > still the merged 409 (not a replay), nothing written', async () => {
+    const h = harness();
+    await adjust(h);
+    const kept = new Types.ObjectId();
+    h.adjustments[0].user_id = kept;
+    h.lockedUser.merged_into_user_id = kept;
+
+    const refusal = await refusalOf(adjust(h, { amount: 51 }));
+
+    expect(refusal.getResponse()).toEqual({
+      code: 'MEMBER_ACCOUNT_MERGED',
+      message: MERGED_ACCOUNT_REFUSED_MESSAGE,
+    });
+    expect(h.adjustments).toHaveLength(1);
+  });
 
   it('control: a member that does not exist is still the 404, not the merged refusal', async () => {
     const h = harness();

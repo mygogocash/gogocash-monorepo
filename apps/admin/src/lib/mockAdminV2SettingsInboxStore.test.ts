@@ -1152,7 +1152,7 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
       "admin.invite",
       "admin.password_reset",
     ]);
-    expect(body.ops_alert_count).toBe(37);
+    expect(body.ops_alert_count).toBe(38);
   });
 
   it("email catalog: the empty, error and refused states", () => {
@@ -1160,7 +1160,7 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
     expect(answer(call("GET", "admin/emails/catalog")).body).toEqual({
       events: [],
       system_emails: [],
-      ops_alert_count: 37,
+      ops_alert_count: 38,
     });
     setState("email-catalog", "error");
     expect(answer(call("GET", "admin/emails/catalog")).status).toBe(500);

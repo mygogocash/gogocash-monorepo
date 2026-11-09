@@ -6,6 +6,7 @@ import {
   NOT_MERGED,
   hasMergePointer,
   mergedAccountRefusal,
+  mergedKeyOwners,
   refuseIfMerged,
 } from './merged-account-lock';
 
@@ -114,5 +115,75 @@ describe('merged-account lock (#4336)', () => {
         refuseIfMerged(modelReturning(row) as never, userId, session),
       ).resolves.toBeUndefined();
     });
+  });
+
+  describe('mergedKeyOwners, where a spent key may live after a merge (#5384, #5862 X1)', () => {
+    const closed = new Types.ObjectId();
+    const middle = new Types.ObjectId();
+    const kept = new Types.ObjectId();
+    const session = { id: 'session-1' } as never;
+
+    function modelOf(rows: Record<string, unknown>[]) {
+      return {
+        findOne: jest.fn(
+          async (filter: { _id: Types.ObjectId }) =>
+            rows.find((row) => String(row._id) === String(filter._id)) ?? null,
+        ),
+      };
+    }
+
+    it.each([
+      ['no such member', []],
+      ['a member never merged', [{ _id: closed }]],
+      ['a null pointer', [{ _id: closed, merged_into_user_id: null }]],
+    ])(
+      'null for %s, so the caller answers its own not found',
+      async (_label, rows) => {
+        await expect(
+          mergedKeyOwners(modelOf(rows) as never, closed, session),
+        ).resolves.toBeNull();
+      },
+    );
+
+    it('the member, then each account of its chain to the kept one, read raw in the lock transaction', async () => {
+      const model = modelOf([
+        { _id: closed, merged_into_user_id: middle },
+        { _id: middle, merged_into_user_id: kept.toHexString() },
+        { _id: kept },
+      ]);
+
+      const owners = await mergedKeyOwners(model as never, closed, session);
+
+      expect(owners?.map(String)).toEqual([closed, middle, kept].map(String));
+      expect(model.findOne).toHaveBeenCalledWith(
+        { _id: closed },
+        { _id: 1, merged_into_user_id: 1 },
+        { session, lean: true },
+      );
+    });
+
+    it.each([
+      ['a malformed pointer', [{ _id: closed, merged_into_user_id: '' }], 1],
+      [
+        'a loop',
+        [
+          { _id: closed, merged_into_user_id: middle },
+          { _id: middle, merged_into_user_id: closed },
+        ],
+        2,
+      ],
+      ['a missing account', [{ _id: closed, merged_into_user_id: kept }], 1],
+    ])(
+      'a chain that cannot be followed (%s) ends where the walk stopped, never null (fail closed)',
+      async (_label, rows, length) => {
+        const owners = await mergedKeyOwners(
+          modelOf(rows) as never,
+          closed,
+          session,
+        );
+        expect(owners).toHaveLength(length);
+        expect(String(owners?.[0])).toBe(String(closed));
+      },
+    );
   });
 });

@@ -20,10 +20,13 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { sharedSecretMatches } from 'src/common/shared-secret-token';
 
+// #5862 (#5899 review I2 sweep): compared in constant time, as SHA-256
+// digests through one timingSafeEqual, like every configured-secret check. An
+// unset or empty key never matches, as before.
 function isFirebaseCronSecret(id: string): boolean {
-  const secret = process.env.FIREBASE_API_KEY;
-  return Boolean(secret) && id === secret;
+  return sharedSecretMatches(id, process.env.FIREBASE_API_KEY ?? '');
 }
 
 // ScheduleModule (in-process @Cron) is the real scheduler. These HTTP routes

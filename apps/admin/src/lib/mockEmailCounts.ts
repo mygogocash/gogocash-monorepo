@@ -120,6 +120,7 @@ export const MOCK_OPS_ALERT_KEYS: readonly string[] = [
   "ops.conversion.floor_skipped_member_tag",
   "ops.fx.rate_fetch_failed",
   "ops.fx.bot_rate_unavailable",
+  "ops.fx.fallback_rate_refused",
   "ops.conversion.involve_notice_silence",
   "ops.conversion.save_failed",
   "ops.conversion.overdue_confirmation",

@@ -151,8 +151,15 @@ function harness({
     ? { findOne: jest.fn(() => ({ lean: async () => fee })) }
     : null;
   const lineDocs: Doc[] = [...lines];
-  const sameLine = (doc: Doc, userId: unknown, key: unknown) =>
-    String(doc.user_id) === String(userId) && doc.idempotency_key === key;
+  // `{ $in: [...] }`: a line looked up on a merged owner and its kept account (#5862 X2).
+  const sameLine = (doc: Doc, userId: unknown, key: unknown) => {
+    const owners = (userId as { $in?: unknown[] } | null)?.$in;
+    return (
+      (owners
+        ? owners.map(String).includes(String(doc.user_id))
+        : String(doc.user_id) === String(userId)) && doc.idempotency_key === key
+    );
+  };
   const walletAdjustmentModel = lineModel
     ? {
         findOne: jest.fn((filter: Doc) => ({
@@ -1642,5 +1649,200 @@ describe('a notice is judged only against its own order (#3107 D3-B, review r2 L
       episode: 1,
     });
     expect(lineDocs).toHaveLength(1);
+  });
+});
+
+/**
+ * #5862 X2: a take-back or restore line belongs on the account the order's
+ * owner ends on after merges, as conversion ingest forwards the order itself
+ * (`forwardMergedOwner`). A line written to a closed (merged) account is
+ * money nobody can reach: the late sweep is the backstop, this is the rule.
+ */
+describe('a line for an order whose owner was merged (#5862 X2)', () => {
+  const KEPT = new Types.ObjectId('64b0000000000000000058a2');
+
+  function usersWith(rows: Doc[]) {
+    return {
+      findById: jest.fn(
+        async (id: unknown) =>
+          rows.find((row) => String(row._id) === String(id)) ?? null,
+      ),
+    };
+  }
+  const merged = () =>
+    usersWith([
+      { _id: new Types.ObjectId(USER), merged_into_user_id: KEPT },
+      { _id: KEPT },
+    ]);
+
+  it('a take-back for an order still owned by the merged account goes to the account it was merged into', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+    const userModel = merged();
+
+    const verdict = await applyPartnerReversal(
+      { ...deps, userModel } as never,
+      notice(),
+      REJECT,
+    );
+
+    expect(verdict).toMatchObject({
+      refuseNotice: true,
+      outcome: 'take_back_recorded',
+      amount: 50,
+    });
+    expect(lineDocs).toHaveLength(1);
+    expect(String(lineDocs[0].user_id)).toBe(String(KEPT));
+    expect(conversions[0].partner_reversal_count).toBe(1);
+    expect(userModel.findById).toHaveBeenCalledWith(
+      new Types.ObjectId(USER),
+      { _id: 1, merged_into_user_id: 1 },
+      { lean: true },
+    );
+  });
+
+  it('a restore finds the take-back the merge moved to the kept account and gives it back there', async () => {
+    const takeBack = {
+      user_id: KEPT,
+      idempotency_key: TAKE_BACK_KEY,
+      type: 'debit',
+      amount: 50,
+      currency: 'THB',
+    };
+    const { deps, lineDocs, conversions } = harness({
+      row: confirmedRow({
+        partner_reversal_open_at: NOW,
+        partner_reversal_count: 1,
+      }),
+      lines: [takeBack],
+    });
+
+    const verdict = await applyPartnerReversal(
+      { ...deps, userModel: merged() } as never,
+      notice({
+        conversion_status: 'approved',
+        rejection_reason_type: undefined,
+      }),
+      PULL_APPROVED,
+    );
+
+    expect(verdict).toEqual({
+      refuseNotice: false,
+      outcome: 'restored',
+      episode: 1,
+      amount: 50,
+      currency: 'THB',
+    });
+    expect(lineDocs).toHaveLength(2);
+    expect(lineDocs[1]).toMatchObject({
+      type: 'credit',
+      amount: 50,
+      idempotency_key: RESTORE_KEY,
+    });
+    expect(String(lineDocs[1].user_id)).toBe(String(KEPT));
+    expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+  });
+
+  it('a take-back a racing write left on the merged account is that line: no second line on the kept account', async () => {
+    const leftBehind = {
+      user_id: new Types.ObjectId(USER),
+      idempotency_key: TAKE_BACK_KEY,
+      type: 'debit',
+      amount: 50,
+      currency: 'THB',
+    };
+    const { deps, lineDocs, conversions } = harness({
+      row: confirmedRow(),
+      lines: [leftBehind],
+    });
+
+    const verdict = await applyPartnerReversal(
+      { ...deps, userModel: merged() } as never,
+      notice(),
+      REJECT,
+    );
+
+    expect(verdict).toMatchObject({
+      refuseNotice: true,
+      outcome: 'take_back_recorded',
+    });
+    expect(lineDocs).toHaveLength(1);
+    expect(conversions[0].partner_reversal_count).toBe(1);
+  });
+
+  it('a restore a racing write left on the merged account is that restore: no second credit on the kept account', async () => {
+    const takeBack = {
+      user_id: KEPT,
+      idempotency_key: TAKE_BACK_KEY,
+      type: 'debit',
+      amount: 50,
+      currency: 'THB',
+    };
+    const leftBehind = {
+      user_id: new Types.ObjectId(USER),
+      idempotency_key: RESTORE_KEY,
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+    };
+    const { deps, lineDocs, conversions } = harness({
+      row: confirmedRow({
+        partner_reversal_open_at: NOW,
+        partner_reversal_count: 1,
+      }),
+      lines: [takeBack, leftBehind],
+    });
+
+    const verdict = await applyPartnerReversal(
+      { ...deps, userModel: merged() } as never,
+      notice({
+        conversion_status: 'approved',
+        rejection_reason_type: undefined,
+      }),
+      PULL_APPROVED,
+    );
+
+    expect(verdict).toMatchObject({ outcome: 'restored', amount: 50 });
+    expect(lineDocs).toHaveLength(2);
+    expect(deps.walletAdjustmentModel!.create).not.toHaveBeenCalled();
+    expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
+  });
+
+  it('control: an owner never merged gets the line as before, looked up by its own id only', async () => {
+    const { deps, lineDocs } = harness({ row: confirmedRow() });
+
+    await applyPartnerReversal(
+      {
+        ...deps,
+        userModel: usersWith([{ _id: new Types.ObjectId(USER) }]),
+      } as never,
+      notice(),
+      REJECT,
+    );
+
+    expect(lineDocs).toHaveLength(1);
+    expect(String(lineDocs[0].user_id)).toBe(USER);
+    for (const [filter] of deps.walletAdjustmentModel!.findOne.mock
+      .calls as unknown as [Doc][]) {
+      expect(filter.user_id).toEqual(new Types.ObjectId(USER));
+    }
+  });
+
+  it('an owner whose merge link cannot be followed writes nothing (fail closed), so the re-send tries again', async () => {
+    const { deps, lineDocs, conversions } = harness({ row: confirmedRow() });
+
+    await expect(
+      applyPartnerReversal(
+        {
+          ...deps,
+          userModel: usersWith([
+            { _id: new Types.ObjectId(USER), merged_into_user_id: 'not-an-id' },
+          ]),
+        } as never,
+        notice(),
+        REJECT,
+      ),
+    ).rejects.toThrow('Merged account link unresolved (malformed)');
+    expect(lineDocs).toHaveLength(0);
+    expect(conversions[0]).not.toHaveProperty('partner_reversal_open_at');
   });
 });

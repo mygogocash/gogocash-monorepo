@@ -11,7 +11,11 @@ import type { AdminActor } from '../activity/admin-activity.actor';
 import type { RewardKind } from '../rewards/reward-record';
 import type { CompensationOrderRecord } from '../rewards/compensation-order';
 import type { User } from 'src/user/schemas/user.schema';
-import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
+import {
+  NOT_MERGED,
+  mergedAccountRefusal,
+  mergedKeyOwners,
+} from 'src/user/merged-account-lock';
 import { assertNotOwnMemberCredit } from '../two-person-approval';
 import type { WalletAdjustment } from './schemas/wallet-adjustment.schema';
 import {
@@ -206,8 +210,28 @@ export async function commitWalletAdjustmentWithOutcome(
         .lean()
         .exec();
       if (!user) {
-        await refuseIfMerged(deps.userModel, memberId, session);
-        throw new NotFoundException(`User ${userId} not found`);
+        // #5384 (#5862 X1): a merge moved this member's adjustments to the
+        // kept account, so a key that already paid lives there now. Replay
+        // it before the merged 409, or the retry of a credit whose answer
+        // was lost reads "nothing was changed" and invites a second grant
+        // to the kept account. Only that exact replay (the same key and
+        // effect) answers here; any other send keeps the merged 409 it
+        // always had, which is final for its key too. A member that was
+        // never merged never gets here: its lock matched.
+        const owners = await mergedKeyOwners(deps.userModel, memberId, session);
+        if (!owners) throw new NotFoundException(`User ${userId} not found`);
+        const spent = await deps.walletAdjustmentModel
+          .findOne({
+            user_id: { $in: owners },
+            idempotency_key: idempotencyKey,
+          })
+          .session(session)
+          .exec();
+        if (spent?.idempotency_effect_hash !== effectHash) {
+          throw mergedAccountRefusal();
+        }
+        adjustment = spent;
+        return;
       }
 
       const existing = await deps.walletAdjustmentModel

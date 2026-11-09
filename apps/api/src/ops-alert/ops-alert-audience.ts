@@ -90,6 +90,9 @@ const AUDIENCE_BY_EVENT: Record<
   // #3097 (D7 follow-up): the Bank of Thailand rate down for a day; the same
   // people as the exchange-rate alert above.
   'ops.fx.bot_rate_unavailable': ['superadmin', 'approver'],
+  // #5862 (#5869 review R7): a backup rate refused for 6 hours, so orders
+  // wait for a rate; the same people as the exchange-rate alerts above.
+  'ops.fx.fallback_rate_refused': ['superadmin', 'approver'],
   // #3133 — notice silence, notices not saved, orders past their confirmation
   // time. The same people as the other conversion alerts until the email
   // alert plan names each audience.

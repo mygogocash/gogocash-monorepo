@@ -29,6 +29,7 @@ const ALERT_TITLES: Readonly<Record<string, string>> = {
   "ops.conversion.floor_skipped_member_tag": "Legacy row named a member",
   "ops.fx.rate_fetch_failed": "Exchange rate unavailable",
   "ops.fx.bot_rate_unavailable": "Bank of Thailand rate unavailable",
+  "ops.fx.fallback_rate_refused": "Exchange rate refused for 6 hours",
   "ops.conversion.involve_notice_silence":
     "No Involve order notices for 24 hours",
   "ops.conversion.save_failed": "Order notice could not be saved",

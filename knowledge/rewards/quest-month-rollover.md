@@ -48,9 +48,16 @@ constant stopped Sep.
 1. Create/open the new month's GGQ quest in admin. Copy `_id`.
 2. PR: pin `CURRENT_QUEST_SCORE_SCOPE` to that `quest_id` plus the Bangkok
    calendar month in UTC, and six-day `arrival_grace_end_at`. Update
-   `CURRENT_QUEST_LEGACY_WINDOW_PREIMAGE` to the +1 / −1 minute inset. Spec
+   `CURRENT_QUEST_LEGACY_WINDOW_PREIMAGE` to the quest document's own
+   `start_date` / `end_date` (read them from production; the +1 / −1 minute
+   inset is not a fixed rule). Spec
    `pins the … campaign to the full Bangkok calendar month and six-day grace`
-   must move with it.
+   must move with it. Timing: merge the new pin only after the previous
+   month's `arrival_grace_end_at` (the grace re-read in
+   `QuestProvisionalScoreReconciliationService` reads only the pinned quest,
+   so an early pin skips the previous month's grace re-read). Live scoring
+   reads each quest's own `provisional_scoring`, so steps 4 and 5 still
+   happen before the 1st.
 3. Gate 2 merge, then promote `main` → `preview` → **`production`** (Railway
    tracks `production`).
 4. Mongo: `reward_distribution_mode=after_days`, `delay_days=7`, then
@@ -144,10 +151,15 @@ constant stopped Sep.
 
 | Month | `window_start_at` | `window_end_exclusive_at` | `arrival_grace_end_at` |
 | --- | --- | --- | --- |
-| Sep 2026 (live pin) | `2026-08-31T17:00:00.000Z` | `2026-09-30T17:00:00.000Z` | `2026-10-06T17:00:00.000Z` |
-| Oct 2026 (after quest exists) | `2026-09-30T17:00:00.000Z` | `2026-10-31T17:00:00.000Z` | `2026-11-06T17:00:00.000Z` |
+| Sep 2026 | `2026-08-31T17:00:00.000Z` | `2026-09-30T17:00:00.000Z` | `2026-10-06T17:00:00.000Z` |
+| Oct 2026 | `2026-09-30T17:00:00.000Z` | `2026-10-31T17:00:00.000Z` | `2026-11-06T17:00:00.000Z` |
+| Nov 2026 (live pin, quest `5723351f3844748653028b40`) | `2026-10-31T17:00:00.000Z` | `2026-11-30T17:00:00.000Z` | `2026-12-06T17:00:00.000Z` |
 
-Legacy preimage is +1 minute on start, −1 minute on end exclusive.
+Legacy preimage is the quest document's own `start_date` / `end_date` as read
+from production, not a fixed rule. Sep used +1 minute on start and −1 minute on
+end exclusive; Nov 2026 starts exactly on the window start
+(`2026-10-31T17:00:00.000Z`) and ends at `2026-11-30T16:59:00.000Z`. Read the
+new quest's dates before pinning.
 
 The quest document's own `start_date` / `end_date` may use that inset (Sep
 live end is `2026-09-30T16:59:00.000Z`). The **scope constant** uses the

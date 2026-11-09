@@ -25,7 +25,12 @@ import {
   type UniversalSearchResult,
 } from "@/lib/api/universalSearchApi";
 import { opsSearchHref } from "@/lib/globalDashboardSearch";
-import { LINKED_SEARCH_NOT_KEPT as SEARCH_NOT_KEPT } from "@/lib/linkedSearchHandoff";
+import {
+  LINKED_SEARCH_NOT_KEPT as SEARCH_NOT_KEPT,
+  LINKED_SEARCH_PARKED_MAX,
+  linkedSearchHref,
+  readLinkedSearch,
+} from "@/lib/linkedSearchHandoff";
 import {
   LINKED_RECORDS_SAMPLE_1A,
   LINKED_RECORDS_SAMPLE_1E,
@@ -562,6 +567,26 @@ describe("LinkedRecordsPage: the address is the search", () => {
     expect(navigation.push).toHaveBeenCalledWith(
       `/ops-search?q=${LINKED_RECORDS_SAMPLE_MEMBER_ID}`,
     );
+  });
+
+  // #5862 review L2: the tab keeps only the last LINKED_SEARCH_PARKED_MAX
+  // typed searches, so typing in the top search box can drop the one this
+  // page opened with while it is still on screen.
+  it("keeps the handed-over search when the top search drops it from memory", async () => {
+    const address = addressFor(LINKED_RECORDS_SAMPLE_PARTIAL_QUERY);
+    api.universalSearch.mockResolvedValue(LINKED_RECORDS_SAMPLE_1E);
+    const page = renderAt(address);
+    await waitFor(() => expect(api.universalSearch).toHaveBeenCalledTimes(1));
+
+    for (let n = 0; n < LINKED_SEARCH_PARKED_MAX; n += 1) {
+      linkedSearchHref(`typed${n}@example.com`);
+    }
+    expect(readLinkedSearch(new URLSearchParams(address)).lost).toBe(true);
+
+    page.rerenderAt(address);
+    expect(searchBox().value).toBe(LINKED_RECORDS_SAMPLE_PARTIAL_QUERY);
+    expect(screen.queryByText(SEARCH_NOT_KEPT)).toBeNull();
+    expect(api.universalSearch).toHaveBeenCalledTimes(1);
   });
 
   it("a search this tab no longer holds (a reload, a new tab) says so and asks nothing", async () => {

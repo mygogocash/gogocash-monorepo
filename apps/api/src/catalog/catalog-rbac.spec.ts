@@ -5,7 +5,7 @@ import { PERMISSIONS_KEY } from '../admin/permissions.decorator';
 import { ROLES_KEY } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
-import { RateLimitGuard } from '../auth/rate-limit.guard';
+import { RATE_LIMIT_KEY, RateLimitGuard } from '../auth/rate-limit.guard';
 import {
   AdminCatalogController,
   AdminCommerceController,
@@ -24,6 +24,10 @@ const rolesOnMethod = (target: ControllerClass, method: string) =>
   Reflect.getMetadata(ROLES_KEY, target.prototype[method]) ?? [];
 const permissionsOnMethod = (target: ControllerClass, method: string) =>
   Reflect.getMetadata(PERMISSIONS_KEY, target.prototype[method]) ?? [];
+const guardsOnMethod = (target: ControllerClass, method: string) =>
+  Reflect.getMetadata(GUARDS_METADATA, target.prototype[method]) ?? [];
+const rateLimitOnMethod = (target: ControllerClass, method: string) =>
+  Reflect.getMetadata(RATE_LIMIT_KEY, target.prototype[method]);
 
 describe('catalog and commerce route guards', () => {
   it('leaves public catalog and payment webhook routes unauthenticated', () => {
@@ -90,6 +94,15 @@ describe('catalog and commerce route guards', () => {
         'catalog:manage',
       ]);
     }
+  });
+
+  it('#5862 P-L1 rate-limits the catalog picture upload at 10 a minute', () => {
+    expect(guardsOnMethod(AdminCatalogController, 'createMediaUpload')).toEqual(
+      [RateLimitGuard],
+    );
+    expect(
+      rateLimitOnMethod(AdminCatalogController, 'createMediaUpload'),
+    ).toEqual({ windowMs: 60_000, max: 10 });
   });
 
   it('does not open order-status writes through catalog:manage', () => {
