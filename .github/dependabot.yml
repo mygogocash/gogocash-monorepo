@@ -155,10 +155,10 @@ updates:
           - "version-update:semver-patch"
       # react-native-screens stays pinned (~4.30.1 in apps/app, root
       # devDependency 4.30.1). It moved from 4.28.0 with expo-router 58.0.29,
-      # which depends on ^4.30.1, inside app version 1.0.13 (#5161). The
-      # react-native-screens-4.30.1-device proof in
-      # apps/app/expo-sdk-alignment.json refuses release builds until that move
-      # is device-checked on iOS and Android.
+      # which depends on ^4.30.1, inside app version 1.0.13 (#5161). Its iOS
+      # and Android device check gated the first 1.0.13 release builds and is
+      # recorded on #5161. The next move needs its own entry under
+      # proofsBeforeProductionBuild in apps/app/expo-sdk-alignment.json.
       # expo-go-compatibility.test.ts records the pin. All update types: any
       # bump rewrites the spec and fails that assertion, so the next move
       # happens with expo-router in an SDK alignment change, not in a

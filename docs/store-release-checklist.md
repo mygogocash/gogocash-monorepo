@@ -187,8 +187,20 @@ the first 1.0.13 release build:
   the list is empty. A later SDK bump that leaves packages below the matrix
   lists them there again; the app suite fails on an unlisted one, and on a
   second copy of any matrix package.
-- Done on 9 Nov 2026 (#5161): both proofs passed and their entries are
-  deleted. Android: EAS preview build `400adafe` (1.0.13, versionCode 135, minified release) from `e8efed536` passed both the six-call smoke and the navigation check. iOS: a local Release-configuration simulator build of `e8efed536` passed the navigation check, and the six calls too. Resolved: react-native-screens 4.30.1, expo-modules-core 58.0.29 with expo-modules-v2-react 0.2.7. Record: [#5161 comment](https://github.com/mygogocash/gogocash-monorepo/issues/5161#issuecomment-6739791060). The first 1.0.13 store builds come from `release/1.0.13` at `d8215fd7c`.
+- Recorded on 9 Nov 2026 (#5161), and both entries deleted:
+  - `android-expo-modules-v2-runtime`: passed on EAS preview build
+    `400adafe` (1.0.13, versionCode 135, minified release) from `e8efed536`.
+  - `react-native-screens-4.30.1-device` on Android: passed on the same build.
+  - `react-native-screens-4.30.1-device` on iOS: a local Release-configuration
+    simulator build of `e8efed536` passed. A simulator is not the device build
+    this check asks for, so the check is repeated on a physical iPhone with
+    TestFlight build 51 (EAS `afb42867`, from `d8215fd7c`) before App Store
+    submission. Status: pending.
+  - Resolved: react-native-screens 4.30.1, and expo-modules-core 58.0.29 with
+    expo-modules-v2-react 0.2.7.
+  - Record:
+    [#5161 comment](https://github.com/mygogocash/gogocash-monorepo/issues/5161#issuecomment-6739791060).
+    The first 1.0.13 store builds come from `release/1.0.13` at `d8215fd7c`.
 - Build the first 1.0.13 release binaries from that proven commit, or from a
   descendant whose lockfile diff touches no native package.
 - Before the first staging OTA (`scripts/ota-update-staging.sh`) from a tree
