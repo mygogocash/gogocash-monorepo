@@ -97,7 +97,7 @@ export const SYSTEM_EMAILS: readonly SystemEmailDefinition[] = [
     when: 'A member asks for a copy of their data; the email carries the file or a link to it.',
     languages: ['en', 'th'],
     sentFrom: [
-      { file: 'pdpa/pdpa-export.service.ts', method: 'requestDataExport' },
+      { file: 'pdpa/pdpa-export.service.ts', method: 'exportForMember' },
     ],
   },
   {

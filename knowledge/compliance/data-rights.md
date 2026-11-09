@@ -16,6 +16,16 @@ Account Settings → **Request data export** must call the session-bound
 **Not a fake "Request submitted" toast.** A UI that claims a statutory request
 was filed when no request was filed is a compliance failure, not a cosmetic one.
 
+One export runs at a time per member (P-M1, #5862). A request first claims the
+member's slot in `data-export-claim` (one document, `_id` = the member id, with
+the claim time) and gives it back when it ends. A request that finds the slot
+held is told an export is already being prepared (429); a request within 24
+hours of a sent export is told to try again tomorrow (429). A slot left by a
+crash stays until the member's next request after 15 minutes takes it over and
+gives it back, or until the account's erasure deletes it. The route allows 2
+requests a minute per signed-in member, and 10 a minute per address across
+members.
+
 ## Consent audit trail — implemented
 
 `POST /pdpa/consent` (`apps/api/src/pdpa/pdpa.controller.ts`) persists an
@@ -77,6 +87,38 @@ the wallet next to the erased account, nothing reads released rows, and the
 money history keeps its own copy (`withdraws`, partner event receipts).
 Accounts erased before #4644 can still hold rows; the read-only count is on
 the ticket.
+
+## Notification ledger purge (account deletion)
+
+`notificationdeliveries` records every notice sent to a member, by email,
+push, LINE and the in-app Activity list: which notice, when, and how it went.
+In-app rows keep the notice's amounts and shop names (`vars`), and some keys
+hold an email address (`security.email_changed` is keyed on the new address).
+The admin Messages tab lists these rows. The anonymizing purge deletes every
+row of the member before it blanks PII, and once more, best effort, after the
+anonymizing write, for a notice that landed during the erasure (P-L2, #5862).
+A failed first delete skips the anonymize so the next cron retries.
+
+## Notification channels and export claim purge (account deletion)
+
+Before it blanks PII, the anonymizing purge also deletes, with the same retry
+rule (#5862 review round 1):
+
+- `pushdevices`: the member's push tokens and web push subscriptions;
+- `notificationpreferences`: the member's push, email and LINE opt-ins;
+- `push_outbox`: every push retry of the member, whatever its status. The
+  rows hold the rendered notice text. The consumer never prunes `quarantined`
+  rows (the operator's record of a device that stopped accepting pushes) and
+  keeps `completed` ones for 7 days; an erased member needs none of them;
+- `data-export-claim`: a data export slot a crash left.
+
+`NotificationService.dispatch` reads the member once (by `_id`, the fields its
+channels need) and sends nothing on any channel, the in-app Activity row
+included, when `anonymized_at` is set. Erasure deletes the ledger, and with it
+the duplicate-send check, so without this a late money event after erasure
+wrote a new in-app row and pushed again. The skip is logged with the last 6
+characters of the member id. A failed read stops nothing: each channel then
+reads the member itself, as before.
 
 ## Terms acceptance and decision history
 

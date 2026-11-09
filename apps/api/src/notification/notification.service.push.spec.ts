@@ -1,5 +1,8 @@
+import { Logger } from '@nestjs/common';
 import { resolveNotificationActivityPath } from '@gogocash/contracts';
 import { Types } from 'mongoose';
+
+import { projectFields } from 'src/test-support/project-fields';
 
 import {
   NOTIFICATION_EVENT_CATALOG,
@@ -51,15 +54,14 @@ function buildHarness(
     omitDispatcher?: boolean;
   } = {},
 ) {
+  const user = args.user === undefined ? { market: 'TH' } : args.user;
+  // Answers with only the fields the projection asks for, as Mongo does, so
+  // a field dropped from it reaches push as `undefined` (#5862 R2-M1).
   const userModel = {
     findById: jest.fn().mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        lean: jest
-          .fn()
-          .mockResolvedValue(
-            args.user === undefined ? { market: 'TH' } : args.user,
-          ),
-      }),
+      select: jest.fn((fields: unknown) => ({
+        lean: jest.fn().mockResolvedValue(projectFields(user, fields)),
+      })),
     }),
   };
   const deliveryModel = {
@@ -393,5 +395,87 @@ describe('NotificationService push channel', () => {
     await expect(h.service.dispatch(input)).resolves.toEqual({
       status: 'sent',
     });
+  });
+});
+
+/** #5862 review round 1, follow-up A: the push channel for an erased member. */
+describe('NotificationService push channel > an erased member (#5862 follow-up A)', () => {
+  const original = NOTIFICATION_EVENT_CATALOG[EVENT];
+
+  beforeEach(() => {
+    (NOTIFICATION_EVENT_CATALOG as unknown as Record<string, unknown>)[EVENT] =
+      { ...original, channels: [...original.channels, 'push'] };
+    process.env.PUSH_ENABLED = '1';
+    process.env.PUSH_INTERNAL_USER_IDS = USER_ID;
+  });
+
+  afterEach(() => {
+    (NOTIFICATION_EVENT_CATALOG as unknown as Record<string, unknown>)[EVENT] =
+      original;
+    delete process.env.PUSH_ENABLED;
+    delete process.env.PUSH_INTERNAL_USER_IDS;
+  });
+
+  it('given an erased account > then no push claim, no push and no in-app row', async () => {
+    const h = buildHarness({
+      user: {
+        market: 'TH',
+        anonymized_at: new Date('2026-08-11T00:00:00Z'),
+      } as {
+        market?: string;
+      },
+    });
+    const logs = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+
+    try {
+      await h.service.dispatch(input);
+    } finally {
+      logs.mockRestore();
+    }
+
+    expect(h.dispatchToUser).not.toHaveBeenCalled();
+    expect(h.deliveryModel.create).not.toHaveBeenCalled();
+    expect(h.preferenceModel.findOne).not.toHaveBeenCalled();
+  });
+
+  it('given the first member read fails and push then reads an erased account > then no push claim and no push', async () => {
+    const h = buildHarness({
+      user: {
+        market: 'TH',
+        anonymized_at: new Date('2026-08-11T00:00:00Z'),
+      } as {
+        market?: string;
+      },
+    });
+    h.userModel.findById.mockImplementationOnce(() => {
+      throw new Error('mongo blip');
+    });
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      await h.service.dispatch(input);
+    } finally {
+      errors.mockRestore();
+    }
+
+    expect(pushClaims(h.deliveryModel.create)).toHaveLength(0);
+    expect(h.dispatchToUser).not.toHaveBeenCalled();
+  });
+
+  it('given a live member > then the email and push channels share one read of the member', async () => {
+    const h = buildHarness();
+    // The real email channel: the member has no address, so it skips with no
+    // provider call, after reading the member as it always has.
+    delete (h.service as unknown as { dispatchEmail?: unknown }).dispatchEmail;
+
+    const result = await h.service.dispatch(input);
+
+    expect(result.status).toBe('skipped_no_verified_email');
+    expect(h.dispatchToUser).toHaveBeenCalledTimes(1);
+    expect(h.userModel.findById).toHaveBeenCalledTimes(1);
   });
 });

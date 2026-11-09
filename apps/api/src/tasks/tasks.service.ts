@@ -50,6 +50,7 @@ import {
   CANONICAL_APPROVED_CONVERSION_STATUS,
 } from 'src/common/conversion-status';
 import { partnerPaidWordToKeep } from 'src/common/partner-paid';
+import { memberLogRef } from 'src/common/member-log-ref';
 import {
   canonicalConversionAddress,
   type CanonicalConversionAddress,
@@ -359,7 +360,8 @@ export class TasksService {
           this.logger.warn({
             event: 'purchase_points_held',
             conversion: String(conversion._id),
-            member: result.member_id,
+            // P-L3 (#5862): the last 6 characters, never the whole id.
+            member: memberLogRef(result.member_id),
             reason: result.hold_reason,
           });
         }

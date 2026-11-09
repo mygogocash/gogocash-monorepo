@@ -90,6 +90,26 @@ import {
   ReferralProgramme,
   ReferralProgrammeSchema,
 } from 'src/point/schemas/referral-programme.schema';
+import {
+  NotificationDelivery,
+  NotificationDeliverySchema,
+} from 'src/notification/schemas/notification-delivery.schema';
+import {
+  NotificationPreference,
+  NotificationPreferenceSchema,
+} from 'src/notification/schemas/notification-preference.schema';
+import {
+  PushDevice,
+  PushDeviceSchema,
+} from 'src/notification/schemas/push-device.schema';
+import {
+  PushOutbox,
+  PushOutboxSchema,
+} from 'src/notification/schemas/push-outbox.schema';
+import {
+  DataExportClaim,
+  DataExportClaimSchema,
+} from 'src/pdpa/schemas/data-export-claim.schema';
 
 @Module({
   imports: [
@@ -135,6 +155,21 @@ import {
       // here as PointModule and QuestTaskEngineModule do, rather than
       // importing PointModule into UserModule.
       { name: ReferralProgramme.name, schema: ReferralProgrammeSchema },
+      // P-L2 (#5862): account erasure deletes the member's notification
+      // ledger rows. Registered here, as AdminModule does, rather than
+      // importing NotificationModule into UserModule.
+      { name: NotificationDelivery.name, schema: NotificationDeliverySchema },
+      // #5862 review round 1: account erasure also deletes the member's push
+      // devices, notification preferences and pending push retries
+      // (follow-up B) and a data export claim a crash left (R1-L3).
+      // Registered here for the same reason as the ledger above.
+      {
+        name: NotificationPreference.name,
+        schema: NotificationPreferenceSchema,
+      },
+      { name: PushDevice.name, schema: PushDeviceSchema },
+      { name: PushOutbox.name, schema: PushOutboxSchema },
+      { name: DataExportClaim.name, schema: DataExportClaimSchema },
     ]),
     MediaModule,
     EmailModule,
