@@ -45,6 +45,39 @@ export function shouldAskTrackingOnLaunch(
   return platformOS === "ios" && adsEnabled;
 }
 
+/**
+ * The launch flow's settle signal. It resolves when a started flow stops for any
+ * reason: answered, capped, failed, or stopped on unmount. It is module-level
+ * because the provider starts the flow once and the native consent alert awaits
+ * it, and the alert must not appear while the ATT prompt can still appear.
+ */
+let markLaunchFlowSettled: () => void = () => undefined;
+let launchFlowSettled: Promise<void> = createLaunchFlowSettled();
+
+function createLaunchFlowSettled(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    markLaunchFlowSettled = resolve;
+  });
+}
+
+/**
+ * Resolves once the launch ask can no longer appear: when the flow stops, or at
+ * once when no launch ask runs (Android, web, or rewarded ads off).
+ */
+export function trackingPromptOnLaunchSettled(
+  platformOS: string,
+  adsEnabled: boolean,
+): Promise<void> {
+  return shouldAskTrackingOnLaunch(platformOS, adsEnabled)
+    ? launchFlowSettled
+    : Promise.resolve();
+}
+
+/** Test seam: a fresh pending settle signal for the next flow in a test. */
+export function _resetTrackingPromptSettleForTesting(): void {
+  launchFlowSettled = createLaunchFlowSettled();
+}
+
 /** Starts the first-launch ask. Returns a stop function (idempotent). */
 export function startTrackingPromptOnLaunch(
   deps: TrackingPromptOnLaunchDeps,
@@ -57,11 +90,13 @@ export function startTrackingPromptOnLaunch(
   let inFlight = false;
   let asks = 0;
   let unsubscribe: (() => void) | undefined;
+  const markSettled = markLaunchFlowSettled;
 
   const stop = () => {
     stopped = true;
     unsubscribe?.();
     unsubscribe = undefined;
+    markSettled();
   };
 
   const attempt = async () => {

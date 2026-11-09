@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { router } from "expo-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,6 +13,30 @@ import {
   CONSENT_POLICY_VERSION,
   _resetConsentCacheForTesting,
 } from "@mobile/pdpa/cookieConsentStorage";
+
+// The render harness aliases react-native to react-native-web, so Platform.OS is
+// "web" unless a test moves it. The phone cases switch it per test.
+const platformState = vi.hoisted(() => ({
+  OS: "web" as "web" | "ios" | "android",
+}));
+const referralSteps = vi.hoisted(() => [] as string[]);
+
+vi.mock("react-native", async () => {
+  const actual =
+    await vi.importActual<typeof import("react-native")>("react-native");
+  return {
+    ...actual,
+    get Platform() {
+      return { ...actual.Platform, OS: platformState.OS };
+    },
+  };
+});
+
+vi.mock("@mobile/auth/referralStep", () => ({
+  reportReferralStep: ({ step }: { step: string }) => {
+    referralSteps.push(step);
+  },
+}));
 
 const cookieBannerSource = fs.readFileSync(
   path.join(__dirname, "../components/CustomerCookieConsentBanner.tsx"),
@@ -52,10 +76,21 @@ describe("CustomerCookieConsentBanner", () => {
   beforeEach(() => {
     _resetConsentCacheForTesting();
     window.localStorage.clear();
+    platformState.OS = "web";
+    referralSteps.length = 0;
     vi.mocked(globalThis.fetch).mockReset();
     vi.mocked(globalThis.fetch).mockResolvedValue(
       new Response(JSON.stringify({ recorded: true }), { status: 200 }),
     );
+  });
+
+  it("web > given no saved choice > then it shows once and reports consent_shown once", () => {
+    renderCookieBanner();
+
+    expect(
+      screen.getByText("We use cookies in the delivery of our services."),
+    ).toBeTruthy();
+    expect(referralSteps).toEqual(["consent_shown"]);
   });
 
   it("mobile layout > given narrow viewport actions > then Accept is never clipped", () => {
@@ -380,6 +415,34 @@ describe("CustomerCookieConsentBanner", () => {
     expect(
       screen.getByText("We use cookies in the delivery of our services."),
     ).toBeTruthy();
+  });
+
+  // The phone apps ask with the system alert (NativeConsentAlertPrompt), so the
+  // banner must not mount there at all: no sheet, no storage read, no consent_shown.
+  describe("on the phone apps", () => {
+    for (const platform of ["ios", "android"] as const) {
+      it(`${platform} > given no saved choice > then the banner renders nothing, because the phone asks with the system alert`, async () => {
+        platformState.OS = platform;
+        const { container } = renderCookieBanner();
+        // The banner used to read its dismissal flag asynchronously on native and
+        // then appear. Let that read finish, so the check sees the settled state.
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(container.querySelector('[role="alert"]')).toBeNull();
+        expect(
+          screen.queryByText("We use in-app analytics to improve GoGoCash."),
+        ).toBeNull();
+        expect(screen.queryByText("Allow analytics")).toBeNull();
+        expect(screen.queryByText("Essential only")).toBeNull();
+        expect(consentFetchCalls()).toHaveLength(0);
+        expect(referralSteps).toEqual([]);
+        expect(
+          window.localStorage.getItem(webCookieConsentBanner.dismissedStorageKey),
+        ).toBeNull();
+      });
+    }
   });
 
   it("native runtime > given CustomEvent is unavailable > accepts cookies without crashing", async () => {

@@ -33,8 +33,9 @@ members.
 
 The client calls the real API base — `${baseUrl}/pdpa/consent` in
 `apps/app/src/pdpa/api.ts` — not a web-relative path, and
-`CustomerCookieConsentBanner` only marks itself dismissed **after the server
-confirms the write**. Dismissal cannot outrun persistence.
+The web banner (`CustomerCookieConsentBanner`) and the phone consent alert
+(`apps/app/src/pdpa/nativeConsentAlert.ts`) only mark a choice dismissed
+**after the server confirms the write**. Dismissal cannot outrun persistence.
 
 This meets the immutable-audit-trail bar in
 [security-baseline](../practice/security-baseline.md).

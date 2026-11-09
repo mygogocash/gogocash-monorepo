@@ -91,9 +91,9 @@ Money-path concepts. Getting these wrong costs real money.
 - **Fail-open feature flags (postmortem class)** — EXPO_PUBLIC_* flags treat unset as enabled — the repeating leak class. `knowledge/compliance/fail-open-feature-flags.md`
 - **GoGoTrack detection data** — Only enabled-merchant packages are uploaded, unmatched rows keep no observation fields, and detection events expire after 90 days. `knowledge/compliance/gototrack-detection-data.md`
 - **My Rating Score** — First-party loyalty rating — not credit — and how consent and disclosure work. `knowledge/compliance/my-rating-score.md`
-- **PDPA consent banner** — Dismissal is per-install, stored client-side, and must not reappear on session expiry. `knowledge/compliance/pdpa-consent.md`
+- **PDPA consent** — Dismissal is per-install, stored client-side, and must not reappear on session expiry. The web shows an in-app banner; the phone apps show a system alert after the ATT launch prompt. `knowledge/compliance/pdpa-consent.md`
 - **Phase 1 channels** — LINE OA + Facebook + X + Discord + Telegram + Product Hunt. LINE OA HITL is CS-only. Promo OUT until Krit writes the LINE PDPA pack. `knowledge/compliance/phase-1-channels.md`
-- **Mobile system consent (OS permissions)** — Phase 0 Option A lock — JIT primer + Open Settings for push and Spend media; ATT on Watch only; PDPA stays a separate in-app layer; Usage Access store-stripped on Play. `knowledge/compliance/system-consent.md`
+- **Mobile system consent (OS permissions)** — Phase 0 Option A lock — JIT primer + Open Settings for push and Spend media; ATT at first launch on iOS (rewarded ads) and on Watch; PDPA stays a separate layer (web banner, phone system alert); Usage Access store-stripped on Play. `knowledge/compliance/system-consent.md`
 
 ## content
 

@@ -40,13 +40,18 @@ describe("GA4 client restore wiring", () => {
     const banner = readMobileFile(
       "src/components/CustomerCookieConsentBanner.tsx",
     );
-    expect(banner).toContain('purposeCode: "marketing_analytics"');
+    // The record logic moved out of the banner into the shared consent-choice
+    // module, which the web banner and the native alert both call (#5116
+    // follow-up). The purpose row and the platform-resolved grant live there now.
+    const choice = readMobileFile("src/pdpa/consentChoice.ts");
+    expect(banner).toContain('recordConsentChoice(Platform.OS, "accept")');
+    expect(choice).toContain('purposeCode: "marketing_analytics"');
     // The grant is platform-resolved since App Review 5.1.2(i) (2026-08-13):
     // gtag needs a DOM, so on native the marketing grant has no destination and
     // recording it would contradict the "we do not track" reply to Apple. The
     // literal `marketing_analytics: true` moved into pdpa/consentBannerCopy.ts —
     // assert the wiring here and the value behaviourally below.
-    expect(banner).toContain("resolveBannerAcceptGrants(Platform.OS)");
+    expect(choice).toContain("resolveBannerAcceptGrants(platformOS)");
     expect(resolveBannerAcceptGrants("web").marketing_analytics).toBe(true);
     expect(resolveBannerAcceptGrants("ios").marketing_analytics).toBe(false);
   });

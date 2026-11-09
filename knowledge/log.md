@@ -8,6 +8,12 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-11-09**: material edit to [pdpa-consent](./compliance/pdpa-consent.md)
+  and [system-consent](./compliance/system-consent.md): the phone apps ask the
+  in-app analytics consent with the system alert (`NativeConsentAlertPrompt`),
+  after the ATT launch prompt settles on iOS. The web banner is unchanged, and
+  the storage key and lifetime rule are unchanged. ATT wording now reflects the
+  first-launch ask (R120, #5116).
 - **2026-11-01** — Added [card-claim-lock](./practice/card-claim-lock.md) and
   the label convention in [docs/agents/claim-lock.md](../docs/agents/claim-lock.md).
   Before starting a card, stop if an open PR says `Part of #n` or a `claimed:`

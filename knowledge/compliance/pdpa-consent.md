@@ -1,12 +1,34 @@
 ---
 type: Policy
-title: PDPA consent banner
-description: Dismissal is per-install, stored client-side, and must not reappear on session expiry.
+title: PDPA consent
+description: Dismissal is per-install, stored client-side, and must not reappear on session expiry. The web shows an in-app banner; the phone apps show a system alert after the ATT launch prompt.
 tags: [audience:internal, compliance]
-timestamp: 2026-08-12T00:00:00Z
+timestamp: 2026-11-09T00:00:00Z
 ---
 
-# PDPA consent banner
+# PDPA consent
+
+## Where the question is asked
+
+| Platform | Surface | When |
+| --- | --- | --- |
+| Web | In-app banner (`CustomerCookieConsentBanner`) | First visit, until a choice is saved |
+| iOS and Android | System alert (`apps/app/src/pdpa/nativeConsentAlert.ts`, mounted by `NativeConsentAlertPrompt`) | First launch while the app is active. On iOS only after the ATT launch prompt has stopped, then one settle window of one second |
+
+The phone alert asks the same question as the banner, with the same two
+answers, worded for the phone: "Essential only" and "Allow analytics". Neither
+button is styled as cancel or destructive. On Android the alert cannot be
+cancelled, so a tap outside it or the Back key cannot skip the choice. The
+alert has no link and never names cookies. Privacy settings stay at
+`/privacy-center`.
+
+- The alert is shown at most once per app run. A provider remount does not show it again.
+- A choice counts as saved only after the server confirms its audit row. If the
+  save fails, a second alert says so and offers "Try again", which shows the
+  question again. Nothing is marked as answered until a save succeeds.
+- If the app closes before a choice is saved, the next launch asks again.
+- The audit row names the wording the person saw: `banner accept (web)` on the
+  web, `system alert accept (app)` on the phones.
 
 ## Storage
 
@@ -15,7 +37,10 @@ timestamp: 2026-08-12T00:00:00Z
 | Native | `expo-secure-store`, key `pdpa_consent_banner_dismissed_v1` |
 | Web | `localStorage` |
 
-Implementation: `apps/app/src/pdpa/cookieConsentStorage.ts`.
+Implementation: `apps/app/src/pdpa/cookieConsentStorage.ts` (storage),
+`apps/app/src/pdpa/consentChoice.ts` (saving a choice, shared by both surfaces),
+and `apps/app/src/pdpa/nativeConsentAlert.ts` (the phone alert). The storage
+key and its lifetime are the same on every platform.
 
 ## Lifetime rule
 
@@ -48,5 +73,6 @@ inferred historical backfill.
 [data-rights](./data-rights.md) — the accept action's audit trail is still incomplete.
 
 [system-consent](./system-consent.md) — OS permissions (push, camera/photos, ATT,
-Usage Access). Orthogonal layer: never mix PDPA banner copy with system dialogs;
-native must never say “cookies.”
+Usage Access). Orthogonal layer: never mix PDPA copy with OS permission prompts.
+The phone alert is an app alert, not a permission, and it waits for the ATT
+prompt to settle first; native must never say “cookies.”
