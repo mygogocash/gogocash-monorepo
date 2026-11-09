@@ -125,8 +125,8 @@ type ExistingPhoneSignIn =
  * The device's current Firebase sign-in for this number, if any, and whether
  * it is recent enough to reuse. Its age is `iat - auth_time` of a token
  * refreshed now. Both are Firebase's clock, so a wrong device clock cannot
- * make an old sign-in look new. An unknown age is never reused, and never
- * signed out either.
+ * make an old sign-in look new. A claim that is not a number, or an age below
+ * zero, is never reused, and never signed out either.
  */
 async function existingPhoneSignIn(
   auth: { currentUser?: NativePhoneUser | null },
@@ -145,22 +145,27 @@ async function existingPhoneSignIn(
     return { kind: "none" };
   }
   let token = "";
-  let authTime = Number.NaN;
-  let issuedAt = Number.NaN;
+  let claims: { auth_time?: unknown; iat?: unknown } | null | undefined;
   try {
     const result = await user.getIdTokenResult(true);
     token = typeof result?.token === "string" ? result.token : "";
-    authTime = Number(result?.claims?.auth_time);
-    issuedAt = Number(result?.claims?.iat);
+    claims = result?.claims;
   } catch {
     return { kind: "none" };
   }
-  if (!token || !Number.isFinite(authTime) || !Number.isFinite(issuedAt)) {
+  const authTime = claims?.auth_time;
+  const issuedAt = claims?.iat;
+  if (!token || typeof authTime !== "number" || typeof issuedAt !== "number") {
     return { kind: "none" };
   }
-  return issuedAt - authTime <= PHONE_SIGN_IN_REUSE_MAX_AGE_SECONDS
-    ? { kind: "fresh", idToken: token }
-    : { kind: "stale" };
+  const ageSeconds = issuedAt - authTime;
+  if (0 <= ageSeconds && ageSeconds <= PHONE_SIGN_IN_REUSE_MAX_AGE_SECONDS) {
+    return { kind: "fresh", idToken: token };
+  }
+  if (ageSeconds > PHONE_SIGN_IN_REUSE_MAX_AGE_SECONDS) {
+    return { kind: "stale" };
+  }
+  return { kind: "none" };
 }
 
 /**

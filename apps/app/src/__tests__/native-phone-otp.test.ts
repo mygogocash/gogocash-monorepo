@@ -384,6 +384,8 @@ describe("nativePhoneAuth > confirmNativePhoneOtp", () => {
         claims: { auth_time: 1_800_000_000, iat: 1_800_000_121 },
       }),
     };
+    // #2816 LOW-3: a refused sign-out must not block the typed code.
+    signOut.mockRejectedValueOnce(new Error("sign-out failed"));
     signInWithCredential.mockResolvedValue({
       user: { getIdToken: vi.fn().mockResolvedValue("typed-code-id-token") },
     });
@@ -485,6 +487,72 @@ describe("nativePhoneAuth > confirmNativePhoneOtp", () => {
         "049235",
       ),
     ).resolves.toEqual({ idToken: "typed-code-id-token" });
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["without auth_time or iat", {}],
+    ["with null auth_time and iat", { auth_time: null, iat: null }],
+  ])(
+    "#2816: given a device sign-in whose claims are %s > then it is neither reused nor signed out, and the typed code signs in",
+    async (_label, claims) => {
+      authInstance.currentUser = {
+        phoneNumber: "+66634129852",
+        getIdToken: vi.fn().mockResolvedValue("unclaimed-sign-in-token"),
+        getIdTokenResult: vi.fn().mockResolvedValue({
+          token: "unclaimed-sign-in-token",
+          claims,
+        }),
+      };
+      signInWithCredential.mockResolvedValue({
+        user: { getIdToken: vi.fn().mockResolvedValue("typed-code-id-token") },
+      });
+
+      const { confirmNativePhoneOtp } =
+        await import("@mobile/auth/nativePhoneAuth");
+
+      await expect(
+        confirmNativePhoneOtp(
+          {
+            confirm: vi.fn(),
+            verificationId: "vid",
+            phoneE164: "+66634129852",
+          },
+          "049235",
+        ),
+      ).resolves.toEqual({ idToken: "typed-code-id-token" });
+      expect(signInWithCredential).toHaveBeenCalledTimes(1);
+      expect(signOut).not.toHaveBeenCalled();
+    },
+  );
+
+  it("#2816: given a device sign-in whose iat is before its auth_time > then it is not reused", async () => {
+    authInstance.currentUser = {
+      phoneNumber: "+66634129852",
+      getIdToken: vi.fn().mockResolvedValue("clock-skew-token"),
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        token: "clock-skew-token",
+        claims: { auth_time: 1_800_000_100, iat: 1_800_000_000 },
+      }),
+    };
+    signInWithCredential.mockResolvedValue({
+      user: { getIdToken: vi.fn().mockResolvedValue("typed-code-id-token") },
+    });
+
+    const { confirmNativePhoneOtp } =
+      await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(
+      confirmNativePhoneOtp(
+        {
+          confirm: vi.fn(),
+          verificationId: "vid",
+          phoneE164: "+66634129852",
+        },
+        "049235",
+      ),
+    ).resolves.toEqual({ idToken: "typed-code-id-token" });
+    expect(signInWithCredential).toHaveBeenCalledTimes(1);
     expect(signOut).not.toHaveBeenCalled();
   });
 });
