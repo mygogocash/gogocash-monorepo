@@ -48,9 +48,16 @@ constant stopped Sep.
 1. Create/open the new month's GGQ quest in admin. Copy `_id`.
 2. PR: pin `CURRENT_QUEST_SCORE_SCOPE` to that `quest_id` plus the Bangkok
    calendar month in UTC, and six-day `arrival_grace_end_at`. Update
-   `CURRENT_QUEST_LEGACY_WINDOW_PREIMAGE` to the +1 / −1 minute inset. Spec
+   `CURRENT_QUEST_LEGACY_WINDOW_PREIMAGE` to the quest document's own
+   `start_date` / `end_date` (read them from production; the +1 / −1 minute
+   inset is not a fixed rule). Spec
    `pins the … campaign to the full Bangkok calendar month and six-day grace`
-   must move with it.
+   must move with it. Timing: merge the new pin only after the previous
+   month's `arrival_grace_end_at` (the grace re-read in
+   `QuestProvisionalScoreReconciliationService` reads only the pinned quest,
+   so an early pin skips the previous month's grace re-read). Live scoring
+   reads each quest's own `provisional_scoring`, so steps 4 and 5 still
+   happen before the 1st.
 3. Gate 2 merge, then promote `main` → `preview` → **`production`** (Railway
    tracks `production`).
 4. Mongo: `reward_distribution_mode=after_days`, `delay_days=7`, then
