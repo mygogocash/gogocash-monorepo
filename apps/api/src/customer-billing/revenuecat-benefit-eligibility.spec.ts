@@ -63,6 +63,31 @@ describe('RevenueCat benefit eligibility', () => {
     });
   });
 
+  it('builds the historical filter the Quest bonus reads: the current one without status and dates, freshness kept (#2867)', () => {
+    expect(
+      revenueCatHistoricalBenefitMembershipFilter(options, verifiedAt),
+    ).toEqual({
+      last_verified_at: {
+        $gte: new Date(
+          verifiedAt.getTime() - GOGOPASS_ENTITLEMENT_FRESHNESS_MS,
+        ),
+      },
+      provider_entitlement_id: 'gogopass',
+      provider_environment: 'production',
+      provider_product_id: {
+        $in: ['gogopass_annual_thb', 'gogopass_monthly_thb'],
+      },
+      source: 'revenuecat',
+      tier_id: tierId.toHexString(),
+    });
+    expect(
+      revenueCatHistoricalBenefitMembershipFilter(
+        { ...options, tierId: '' },
+        verifiedAt,
+      ),
+    ).toEqual({ _id: { $exists: false } });
+  });
+
   it.each([
     [
       'stale verification',
