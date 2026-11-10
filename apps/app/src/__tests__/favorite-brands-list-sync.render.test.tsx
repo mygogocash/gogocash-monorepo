@@ -25,8 +25,10 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
   useMobileSessionSnapshot: () => ({ _id: "favorites-user", access_token: "session-token" }),
 }));
 
+let sessionUsable = true;
+
 vi.mock("@mobile/auth/sessionValidity", () => ({
-  hasUsableMobileSessionToken: () => true,
+  hasUsableMobileSessionToken: () => sessionUsable,
 }));
 
 function brand(id: string) {
@@ -60,7 +62,9 @@ async function renderProvider() {
     );
   }
 
-  return render(createElement(FavoriteBrandsProvider, {}, createElement(Probe)));
+  const tree = () => createElement(FavoriteBrandsProvider, {}, createElement(Probe));
+  const view = render(tree());
+  return { ...view, rerenderTree: () => view.rerender(tree()) };
 }
 
 async function flush() {
@@ -74,7 +78,29 @@ describe("FavoriteBrandsProvider keeps the favorites list in step with the heart
   beforeEach(() => {
     fetchFavoriteOffers.mockReset();
     toggleFavoriteOffer.mockReset();
+    sessionUsable = true;
     vi.resetModules();
+  });
+
+  it("given a loaded list > when the session ends and a new sign-in is still loading > then the list is loading, not empty", async () => {
+    fetchFavoriteOffers
+      .mockResolvedValueOnce(serverList("a"))
+      .mockReturnValueOnce(new Promise(() => {}));
+
+    const view = await renderProvider();
+    await flush();
+    expect(view.getByTestId("favorite-brands").textContent).toBe("a");
+
+    sessionUsable = false;
+    await act(async () => {
+      view.rerenderTree();
+    });
+    sessionUsable = true;
+    await act(async () => {
+      view.rerenderTree();
+    });
+
+    expect(view.getByTestId("favorite-brands").textContent).toBe("null");
   });
 
   it("given a loaded list > when the member hearts a new brand and the save succeeds > then the list re-reads and includes it", async () => {

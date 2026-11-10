@@ -129,6 +129,7 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
       initialFetchInFlightRef.current = false;
       pendingTogglesRef.current.clear();
       setFavoriteIds([]);
+      setFavoriteBrands(null);
       return () => {
         cancelled = true;
       };
