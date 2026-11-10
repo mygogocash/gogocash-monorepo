@@ -13,7 +13,11 @@ import {
 
 export type QuestPrizeConfirmation =
   | { confirmed: true }
-  | { confirmed: false; reason: 'projection_not_served' | 'board_not_frozen' }
+  | {
+      confirmed: false;
+      reason:
+        'projection_not_served' | 'board_not_frozen' | 'check_unavailable';
+    }
   | {
       confirmed: false;
       reason: 'orders_not_confirmed';
@@ -33,10 +37,10 @@ export class QuestPrizeConfirmationService {
   /**
    * Whether a rank prize on a provisional-score quest may be paid. The board
    * counts pending orders and stops re-scoring at the grace boundary, so a
-   * prize waits until every order scored for the members at ranks 1..rank is
-   * approved by the partner today, on the frozen board only. Members ranked above are included because
-   * their later losses would move this member up to a prize that can no longer
-   * be paid. An order rejected after the freeze holds the prize for good.
+   * prize waits until every order scored for the rank holder is approved by
+   * the partner today, on the frozen board only. A frozen board never
+   * re-ranks, so members ranked above are not checked. An order rejected after
+   * the freeze holds that rank's prize for good.
    */
   async check(
     quest: Partial<Quest> & { _id?: unknown },
@@ -50,10 +54,10 @@ export class QuestPrizeConfirmationService {
     }
     const questId = new Types.ObjectId(String(quest._id));
     const projectionVersion = quest.provisional_scoring.projection_version;
-    // Ranks must come from the same board the payout reads its holder from,
+    // The holder must come from the same board the payout reads it from,
     // which drops projection rows whose user no longer exists.
     const ranked = (await this.read.leaderboard(quest))
-      .slice(0, rank)
+      .slice(rank - 1, rank)
       .map((row) => new Types.ObjectId(String(row.user_id)));
     const states = (await this.stateModel
       .find(

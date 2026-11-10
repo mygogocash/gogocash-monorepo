@@ -8101,7 +8101,7 @@ export class WithdrawService {
     if ((quest as { provisional_scoring?: unknown }).provisional_scoring) {
       const confirmation = this.prizeConfirmation
         ? await this.prizeConfirmation.check(quest as never, rank)
-        : ({ confirmed: false, reason: 'projection_not_served' } as const);
+        : ({ confirmed: false, reason: 'check_unavailable' } as const);
       if (confirmation.confirmed === false) {
         if (confirmation.reason === 'orders_not_confirmed') {
           throw new ConflictException({
@@ -8118,10 +8118,17 @@ export class WithdrawService {
               "This quest's scored board has not been frozen yet, so its ranks can still change.",
           });
         }
+        if (confirmation.reason === 'check_unavailable') {
+          throw new ConflictException({
+            code: 'QUEST_PRIZE_CHECK_UNAVAILABLE',
+            message:
+              'The order check for quest prizes is not available on this server, so the prize is held.',
+          });
+        }
         throw new ConflictException({
           code: 'QUEST_PRIZE_BOARD_NOT_AUTHORITATIVE',
           message:
-            "This quest's scored board is not being served, so its orders cannot be checked before paying.",
+            "This quest's scored board is not being served, so its orders cannot be checked before paying. Scoring must be live with this quest on the allowlist.",
         });
       }
     }

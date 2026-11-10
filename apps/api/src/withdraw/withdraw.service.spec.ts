@@ -2282,7 +2282,7 @@ describe('WithdrawService', () => {
           mocks.service.distributeQuestRank(body, commandKey, actor),
         ).rejects.toMatchObject({
           status: 409,
-          response: { code: 'QUEST_PRIZE_BOARD_NOT_AUTHORITATIVE' },
+          response: { code: 'QUEST_PRIZE_CHECK_UNAVAILABLE' },
         });
         expect(mocks.conversionModel.create).not.toHaveBeenCalled();
       });

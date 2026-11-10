@@ -64,8 +64,8 @@ function order(user: Types.ObjectId, status: string) {
 }
 
 describe('QuestPrizeConfirmationService', () => {
-  it('given every order behind ranks 1..R is approved or paid > then the prize is confirmed', async () => {
-    const a = order(first, 'approved');
+  it('given every order of the rank holder is approved or paid > then the prize is confirmed', async () => {
+    const a = order(second, 'approved');
     const b = order(second, 'paid');
     const { service } = build({
       states: [a.state, b.state],
@@ -90,17 +90,20 @@ describe('QuestPrizeConfirmationService', () => {
     });
   });
 
-  it('given a member ranked above still has a pending order > then a lower prize is held too', async () => {
-    const a = order(first, 'pending');
+  it('given only a member ranked above has a rejected order > then a lower prize is still paid', async () => {
+    const a = order(first, 'rejected');
     const b = order(second, 'approved');
-    const { service } = build({
+    const { service, stateModel } = build({
       states: [a.state, b.state],
       conversions: [a.conversion, b.conversion],
     });
-    await expect(service.check(quest, 2)).resolves.toMatchObject({
-      confirmed: false,
-      unconfirmedOrders: 1,
+    await expect(service.check(quest, 2)).resolves.toEqual({
+      confirmed: true,
     });
+    expect(stateModel.find).toHaveBeenCalledWith(
+      expect.objectContaining({ user_id: { $in: [second] } }),
+      expect.anything(),
+    );
   });
 
   it('given only a member ranked below has a pending order > then the prize is paid', async () => {
