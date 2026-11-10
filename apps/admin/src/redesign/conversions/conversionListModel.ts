@@ -24,6 +24,7 @@ import { meetsApiRoleFloor, type Permission } from "@/lib/rbac";
 import type { DataConversion } from "@/types/api";
 
 import { EMPTY_VALUE, formatMoney } from "../format";
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from "../ui/Pager";
 import type { StatusName, StatusTone } from "../ui/statusTones";
 
 /**
@@ -130,20 +131,42 @@ export function filtersFromUrl(
   };
 }
 
+/** The address key for the pager's Show choice. */
+export const PAGE_SIZE_KEY = "size";
+
+/** `size`: one of Show's sizes, written exactly; anything else, or none, reads as 25. */
+export function parseConversionPageSize(params: URLSearchParams): number {
+  const raw = params.get(PAGE_SIZE_KEY);
+  return (
+    PAGE_SIZE_OPTIONS.find((size) => String(size) === raw) ?? DEFAULT_PAGE_SIZE
+  );
+}
+
+/** The `size` to write: none for the default 25 or a size Show does not offer. */
+export function conversionPageSizeParam(size: number): number | null {
+  return size !== DEFAULT_PAGE_SIZE && PAGE_SIZE_OPTIONS.includes(size)
+    ? size
+    : null;
+}
+
 /**
  * The address for these filters, so a Country or Status view is linkable and
- * survives a refresh (#1890). Keeps the tab and leaves out what is not set;
- * the parts are in name order, so one view has one address. The search and
- * "Search by" are never written: a member's User ID or a partner's order ID
- * would reach browser history and the admin host's request logs. A link that
- * carries them (the global search) is still read, by `filtersFromUrl`.
+ * survives a refresh (#1890). Keeps the tab and the Show size when it is not
+ * 25, and leaves out what is not set; the parts are in name order, so one
+ * view has one address. The search and "Search by" are never written: a
+ * member's User ID or a partner's order ID would reach browser history and
+ * the admin host's request logs. A link that carries them (the global search)
+ * is still read, by `filtersFromUrl`.
  */
 export function conversionListHref(
   tab: string | null,
   filters: ConversionFilters,
+  pageSize: number = DEFAULT_PAGE_SIZE,
 ): string {
   const params = new URLSearchParams();
   if (filters.market) params.set("market", filters.market);
+  const size = conversionPageSizeParam(pageSize);
+  if (size !== null) params.set(PAGE_SIZE_KEY, String(size));
   if (filters.status) params.set("status", filters.status);
   if (tab) params.set("tab", tab);
   params.sort();

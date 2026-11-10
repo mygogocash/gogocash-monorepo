@@ -10,8 +10,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -37,6 +36,7 @@ import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import { useAddressView } from "../ui/useAddressView";
 import MemberCell from "../ui/MemberCell";
 import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
@@ -57,6 +57,7 @@ import {
   conversionFirstOrderId,
   conversionHoldLink,
   conversionListHref,
+  conversionPageSizeParam,
   conversionMemberId,
   conversionMemberName,
   conversionMoney,
@@ -64,9 +65,10 @@ import {
   exportFileName,
   exportQuery,
   filtersFromUrl,
+  PAGE_SIZE_KEY,
   panelCopy,
+  parseConversionPageSize,
   pressedFrame,
-  sameAddress,
   summaryQuery,
   type ConversionFilters,
   type ConversionRow,
@@ -144,11 +146,17 @@ const CONVERSION_STACKED: DataTableStacked<ConversionRow> = {
  * check its status, commission and member. Read only: no admin sets a status
  * by hand; "Read again from the partner" re-pulls one row. The status counts
  * (#4361) and Export (#4364, BE-23) read the server.
+ *
+ * The view lives in the address (#5707 S13): status, country, Show size,
+ * page and the open conversion, so a link reproduces it and Back steps
+ * through views. Search words stay out of it: they can be a member's User
+ * ID or a partner's order ID. A link that carries them is read, then they
+ * leave the address.
  */
 export default function ConversionListsPage() {
   const queryClient = useQueryClient();
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const address = useAddressView();
+  const params = address.params;
   const { apiRole, can, countrySet = "all", isHq } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const { countries, options: marketOptions } = useLiveMarketFilterOptions();
@@ -158,76 +166,64 @@ export default function ConversionListsPage() {
   const mayExport = canExportConversions(apiRole);
   const mayReadAgain = canReadAgainFromPartner(apiRole, can);
 
-  // Links from other pages: `?search=<user id>`, `?key=conversion_id&search=`,
-  // `?status=`, `?market=`.
-  const fromUrl = filtersFromUrl((name) => searchParams?.get(name) ?? null);
-  const tab = searchParams?.get("tab") ?? null;
-  const currentQuery = searchParams?.toString() ?? "";
-  const currentHref = currentQuery
-    ? `/conversion?${currentQuery}`
-    : "/conversion";
+  // Status, country, page and Show size are the address. Search words and
+  // Search by stay in the page: a link may carry them, and that render reads
+  // both from the link so a typed search is never asked under the link's key.
+  const fromUrl = filtersFromUrl((name) => params.get(name));
+  const tab = params.get("tab");
+  const page = address.page;
+  const pageSize = parseConversionPageSize(params);
+  const status = fromUrl.status;
+  const market = fromUrl.market;
+  const linked = params.has("search") || params.has("key");
   const [searchInput, setSearchInput] = useState(fromUrl.search);
-  const [search, setSearch] = useState(fromUrl.search);
+  const [appliedSearch, setAppliedSearch] = useState(fromUrl.search);
+  const appliedRef = useRef(fromUrl.search);
   const [key, setKey] = useState<AdminV2ConversionSearchKey>(fromUrl.key);
-  const [status, setStatus] = useState<StatusFilter>(fromUrl.status);
-  const [market, setMarket] = useState(fromUrl.market);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [opened, setOpened] = useState<ConversionRow | null>(null);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  if (linked) {
+    if (searchInput !== fromUrl.search) setSearchInput(fromUrl.search);
+    if (appliedSearch !== fromUrl.search) setAppliedSearch(fromUrl.search);
+    if (key !== fromUrl.key) setKey(fromUrl.key);
+  }
+  const search = linked ? fromUrl.search : appliedSearch;
+  const searchKey = linked ? fromUrl.key : key;
+
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    },
+    [],
+  );
+  const onSearchChange = (value: string) => {
+    setSearchInput(value);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      const next = value.trim();
+      if (next === appliedRef.current) return;
+      appliedRef.current = next;
+      setAppliedSearch(next);
+      // A new search is a new list: page 1, and the open conversion closes.
+      address.replace({ page: null, open: null });
+    }, SEARCH_DEBOUNCE_MS);
+  };
+
   // Each conversion's last re-read that worked, by conversion ID.
   const [rereads, setRereads] = useState<ReadonlyMap<number, Reread>>(
     () => new Map(),
   );
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  // The address follows the Country and Status, so that view is linkable and
-  // survives a refresh; a part the page does not offer is dropped (#1890).
-  // The search is never written (see `conversionListHref`).
-  const href = conversionListHref(tab, { search, key, status, market });
-
-  // A link to this page while it is open (the global search's
-  // `/conversion?key=conversion_id&search=N`) changes only the address: take
-  // all its filters, from page 1. The page's own writes come back as its own
-  // address, so they change nothing here.
-  const [seenQuery, setSeenQuery] = useState(currentQuery);
-  if (currentQuery !== seenQuery) {
-    setSeenQuery(currentQuery);
-    if (!sameAddress(currentHref, href)) {
-      setSearchInput(fromUrl.search);
-      setSearch(fromUrl.search);
-      setKey(fromUrl.key);
-      setStatus(fromUrl.status);
-      setMarket(fromUrl.market);
-      setPage(1);
-    }
-  }
-
-  useEffect(() => {
-    if (!sameAddress(href, currentHref)) {
-      router.replace(href, { scroll: false });
-    }
-  }, [href, currentHref, router]);
-
-  useEffect(() => {
-    const timer = setTimeout(
-      () => setSearch(searchInput.trim()),
-      SEARCH_DEBOUNCE_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [searchInput]);
-
-  // A new search starts at page 1.
-  const [searched, setSearched] = useState(search);
-  if (searched !== search) {
-    setSearched(search);
-    setPage(1);
-  }
-
-  const filters: ConversionFilters = { search, key, status, market };
+  const filters: ConversionFilters = {
+    search,
+    key: searchKey,
+    status,
+    market,
+  };
   const listParams: ConversionQuery = { page, limit: pageSize };
   if (search) {
     listParams.search = search;
-    listParams.key = key;
+    listParams.key = searchKey;
   }
   if (status) listParams.status = status;
   if (market) listParams.market = market;
@@ -321,23 +317,90 @@ export default function ConversionListsPage() {
     : [];
   const total = canFetch ? (listQ.data?.pagination?.total ?? 0) : 0;
 
-  // A page past the end (a re-read moved its last row out of the filter):
-  // step back to the last page that has rows, pager and all.
-  const lastPage = Math.max(1, Math.ceil(total / pageSize));
-  if (
-    canFetch &&
-    listQ.isSuccess &&
-    !listQ.isPlaceholderData &&
-    page > lastPage
-  ) {
-    setPage(lastPage);
+  // The open conversion is `open=<id>` in the address. It opens only from a
+  // row the server sent (this list, or the row the admin picked when a
+  // re-read dropped it), so an id in a link is never fetched on its own.
+  // The picked row is forgotten only when the address names another
+  // conversion or none. A click renders once before that address lands, and
+  // on that render `openId` is still the previous value.
+  const [picked, setPicked] = useState<ConversionRow | null>(null);
+  const openId = address.openId;
+  const [shownOpenId, setShownOpenId] = useState(openId);
+  if (openId !== shownOpenId) {
+    setShownOpenId(openId);
+    if (picked !== null && String(picked.conversion_id) !== openId) {
+      setPicked(null);
+    }
   }
+  const listed = openId
+    ? (rows.find((row) => String(row.conversion_id) === openId) ?? null)
+    : null;
+  const pickedHere =
+    picked !== null &&
+    (openId === null || String(picked.conversion_id) === openId);
+  const openRow = listed ?? (pickedHere ? picked : null);
 
-  const panel = opened
+  // A page past the end (a re-read moved its last row out of the filter)
+  // steps back to the last page that has rows. The open conversion stays:
+  // the panel keeps the partner's latest copy even when that row has left
+  // the filtered list. An open id this list never had is dropped in place.
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  const settled = canFetch && listQ.isSuccess && !listQ.isPlaceholderData;
+  const stalePage = settled && page > lastPage;
+  const staleOpen = settled && openId !== null && openRow === null;
+  const staleId = staleOpen ? openId : null;
+  const { replace, dropRecord } = address;
+  useEffect(() => {
+    if (stalePage) replace({ page: lastPage });
+    else if (staleId !== null) dropRecord(staleId);
+  }, [stalePage, lastPage, staleId, replace, dropRecord]);
+
+  // A status, country or size the page does not offer reads as the default
+  // and leaves the address, as a bad page does. So does size 25, which is
+  // never written. A linked search is taken into the box, then stripped:
+  // the words never stay in the address.
+  const stripStatus = params.get("status") !== null && status === "";
+  const stripMarket = params.get("market") !== null && market === "";
+  const stripSize =
+    params.get(PAGE_SIZE_KEY) !== null && pageSize === DEFAULT_PAGE_SIZE;
+  const hasSearch = params.has("search");
+  const hasKey = params.has("key");
+  const linkedSearch = fromUrl.search;
+  useEffect(() => {
+    if (hasSearch || hasKey) {
+      // The link's words are the applied search. Set here, not during render:
+      // a ref write in render fails the react-hooks/refs gate.
+      appliedRef.current = linkedSearch;
+      if (searchTimer.current) {
+        clearTimeout(searchTimer.current);
+        searchTimer.current = null;
+      }
+    }
+    if (!stripStatus && !stripMarket && !stripSize && !hasSearch && !hasKey) {
+      return;
+    }
+    replace({
+      ...(stripStatus ? { status: null } : {}),
+      ...(stripMarket ? { market: null } : {}),
+      ...(stripSize ? { [PAGE_SIZE_KEY]: null } : {}),
+      ...(hasSearch ? { search: null } : {}),
+      ...(hasKey ? { key: null } : {}),
+    });
+  }, [
+    stripStatus,
+    stripMarket,
+    stripSize,
+    hasSearch,
+    hasKey,
+    linkedSearch,
+    replace,
+  ]);
+
+  const panel = openRow
     ? panelCopy(
-        opened,
+        openRow,
         { rows, loadedAt: listQ.dataUpdatedAt },
-        rereads.get(opened.conversion_id),
+        rereads.get(openRow.conversion_id),
       )
     : null;
   const shown = panel?.row ?? null;
@@ -348,9 +411,17 @@ export default function ConversionListsPage() {
       ? getApiErrorMessage(readAgain.error, NO_ANSWER)
       : null;
 
+  // A Country or Status change keeps Show's size, the tab and the open
+  // conversion (the panel follows the new list), and starts again at page 1.
+  // Search words are not part of that address.
+  const writeFilters = (next: { status: StatusFilter; market: string }) =>
+    replace({
+      market: next.market,
+      status: next.status,
+      page: null,
+    });
   const pickStatus = (next: StatusFilter) => {
-    setStatus(next);
-    setPage(1);
+    writeFilters({ status: next, market });
   };
   // A finished re-read's failure is cleared on a new row; a running one is
   // kept, so its result still arrives (as a toast) and the button stays off.
@@ -361,18 +432,26 @@ export default function ConversionListsPage() {
   };
   const open = (row: ConversionRow) => {
     forgetFinishedReadAgain();
-    setOpened(row);
+    setPicked(row);
+    address.openRecord(String(row.conversion_id));
   };
   const close = () => {
     forgetFinishedReadAgain();
-    setOpened(null);
+    address.closeRecord();
   };
   const clearFilters = () => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
     setSearchInput("");
-    setSearch("");
-    setStatus("");
-    setMarket("");
-    setPage(1);
+    setAppliedSearch("");
+    // The same words typed again are a new search after this.
+    appliedRef.current = "";
+    replace(
+      conversionListHref(
+        tab,
+        { search: "", key: searchKey, status: "", market: "" },
+        pageSize,
+      ),
+    );
   };
 
   const countryOptions = [
@@ -666,11 +745,13 @@ export default function ConversionListsPage() {
           page,
           pageSize,
           total,
-          onPageChange: setPage,
-          onPageSizeChange: (size) => {
-            setPageSize(size);
-            setPage(1);
-          },
+          onPageChange: (next) => replace({ page: next, open: null }),
+          onPageSizeChange: (size) =>
+            replace({
+              [PAGE_SIZE_KEY]: conversionPageSizeParam(size),
+              page: null,
+              open: null,
+            }),
         }}
       />
     );
@@ -698,16 +779,13 @@ export default function ConversionListsPage() {
               searchLabel="Search conversions"
               searchPlaceholder={searchBy.label}
               searchValue={searchInput}
-              onSearchChange={setSearchInput}
+              onSearchChange={onSearchChange}
               filters={[
                 {
                   label: "Country",
                   value: market,
                   options: countryOptions,
-                  onChange: (value) => {
-                    setMarket(value);
-                    setPage(1);
-                  },
+                  onChange: (value) => writeFilters({ status, market: value }),
                 },
                 {
                   label: "Status",
@@ -721,7 +799,8 @@ export default function ConversionListsPage() {
                   options: SEARCH_BY_OPTIONS,
                   onChange: (value) => {
                     setKey(value as AdminV2ConversionSearchKey);
-                    setPage(1);
+                    // The field is not written. Page 1, and the open row closes.
+                    replace({ page: null, open: null });
                   },
                 },
               ]}

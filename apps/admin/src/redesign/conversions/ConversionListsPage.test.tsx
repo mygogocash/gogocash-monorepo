@@ -50,10 +50,6 @@ const perms = vi.hoisted(() => ({
   countrySet: "all" as string | string[],
 }));
 
-const url = vi.hoisted(() => ({ params: {} as Record<string, string> }));
-
-const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-
 /** Switches the counts or Export gate off again, as a rollback PR would (#5291). */
 const gate = vi.hoisted(() => ({ countsOff: false, exportOff: false }));
 
@@ -73,14 +69,12 @@ vi.mock("@/lib/csvExport", () => ({ downloadCsv: api.downloadCsv }));
 
 vi.mock("@/lib/axios/client", () => ({ default: http }));
 
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => ({
-    get: (key: string) => url.params[key] ?? null,
-    toString: () => new URLSearchParams(url.params).toString(),
-  }),
-  useRouter: () => nav,
-  usePathname: () => "/conversion",
-}));
+// The page keeps its view in the address (#5707 S13): history writes and
+// Back re-render it, as Next's router does in the app.
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
@@ -126,6 +120,7 @@ vi.mock("../viewerClock", () => ({
 }));
 
 import { BANGKOK_TIME_NOTE } from "../format";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import { renderWithAppQueryClient } from "../testing/appQueryClient";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
@@ -223,14 +218,33 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const tree = () => (
+  const utils = render(
     <QueryClientProvider client={client}>
       <ConversionListsPage />
-    </QueryClientProvider>
+    </QueryClientProvider>,
   );
-  const utils = render(tree());
-  // The same page after a navigation to its own route (a new `url.params`).
-  return { ...utils, navigate: () => utils.rerender(tree()) };
+  return { ...utils, client };
+}
+
+/** Another page sends the admin here while this one is already open. */
+function goTo(href: string) {
+  act(() => {
+    window.history.pushState(null, "", href);
+  });
+}
+
+/** Every address the page writes with replace, for the privacy pin. */
+function recordReplaces(): string[] {
+  const written: string[] = [];
+  const patched = window.history.replaceState.bind(window.history);
+  window.history.replaceState = (data, unused, url) => {
+    if (url != null) written.push(String(url));
+    patched(data, unused, url);
+  };
+  onTestFinished(() => {
+    window.history.replaceState = patched;
+  });
+  return written;
 }
 
 async function table() {
@@ -280,11 +294,9 @@ beforeEach(() => {
   perms.role = "super_admin";
   perms.apiRole = "superadmin";
   perms.countrySet = "all";
-  url.params = {};
   gate.countsOff = false;
   gate.exportOff = false;
-  nav.push.mockReset();
-  nav.replace.mockReset();
+  startAt("/conversion");
   // Dates print in the viewer's zone, and admins work in Bangkok.
   vi.stubEnv("TZ", "Asia/Bangkok");
   vi.stubEnv("NEXT_PUBLIC_API_URL", "");
@@ -477,7 +489,7 @@ describe("1A Conversion lists", () => {
   });
 
   it("opens with a linked search: ?key=conversion_id&search=600100", async () => {
-    url.params = { key: "conversion_id", search: "600100" };
+    startAt("/conversion?key=conversion_id&search=600100");
     renderPage();
     await table();
     expect(lastListQuery()).toEqual({
@@ -921,7 +933,7 @@ describe("1B One opened", () => {
       reread = true;
       return { data: { message: "ok" } };
     });
-    url.params = { status: "pending" };
+    startAt("/conversion?status=pending");
     renderPage();
     await table();
     await user.click(
@@ -967,7 +979,7 @@ describe("1B One opened", () => {
       reread = true;
       return { data: { message: "ok" } };
     });
-    url.params = { status: "pending" };
+    startAt("/conversion?status=pending");
     renderPage();
     await table();
     await user.click(
@@ -1269,7 +1281,7 @@ describe("1B One opened", () => {
 describe("1C No match", () => {
   it("says nothing matches and Clear filters shows every conversion", async () => {
     const user = userEvent.setup();
-    url.params = { search: "nobody", status: "pending", market: "VN" };
+    startAt("/conversion?search=nobody&status=pending&market=VN");
     api.getConversion.mockResolvedValue(listOf([]));
     renderPage();
 
@@ -1310,7 +1322,7 @@ describe("1C No match", () => {
   // last answer after Clear filters is the filtered, empty one: not the
   // unfiltered list's, so the page waits (#5812 review r3, M1).
   it("opened filtered with no match > Clear filters shows the loading rows while the unfiltered read is out, never No conversions yet (#5812 review r3, M1)", async () => {
-    url.params = { search: "nobody" };
+    startAt("/conversion?search=nobody");
     let unfiltered: (value: ResponseConversion) => void = () => {};
     api.getConversion.mockImplementation((query: { search?: string }) =>
       query.search
@@ -1335,7 +1347,7 @@ describe("1C No match", () => {
   });
 
   it("a Country alone with no rows is a filter that matches nothing, not an empty store", async () => {
-    url.params = { market: "VN" };
+    startAt("/conversion?market=VN");
     api.getConversion.mockResolvedValue(listOf([]));
     renderPage();
 
@@ -1478,7 +1490,7 @@ describe("paging", () => {
       reread = true;
       return { data: { message: "ok" } };
     });
-    url.params = { status: "pending" };
+    startAt("/conversion?status=pending");
     renderPage();
     await table();
 
@@ -1513,24 +1525,28 @@ describe("paging", () => {
       await screen.findByText("Showing 1 to 25 of 25 results"),
     ).toBeTruthy();
     expect(screen.queryByText("No conversions match these filters")).toBeNull();
+    // The step back is the page fixing itself. The open conversion stays.
+    expect(
+      screen.getByRole("dialog", { name: "Adidas VN - CPS" }),
+    ).toBeTruthy();
+    expect(address()).toMatch(/open=600101/);
+    expect(address()).not.toMatch(/page=/);
   });
 });
 
 describe("the address follows the filters", () => {
   it("a Country or Status change is written to the address; a search never is", async () => {
     const user = userEvent.setup();
+    const written = recordReplaces();
     renderPage();
     await table();
-    expect(nav.replace).not.toHaveBeenCalled();
+    expect(written).toEqual([]);
+    expect(address()).toBe("/conversion");
 
     fireEvent.change(screen.getByRole("combobox", { name: "Country" }), {
       target: { value: "VN" },
     });
-    await waitFor(() =>
-      expect(nav.replace).toHaveBeenLastCalledWith("/conversion?market=VN", {
-        scroll: false,
-      }),
-    );
+    await waitFor(() => expect(address()).toBe("/conversion?market=VN"));
 
     fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
       target: { value: "yet to consume" },
@@ -1552,23 +1568,16 @@ describe("the address follows the filters", () => {
         market: "VN",
       }),
     );
-    expect(nav.replace).toHaveBeenLastCalledWith(
-      "/conversion?market=VN&status=yet+to+consume",
-      { scroll: false },
-    );
+    expect(address()).toBe("/conversion?market=VN&status=yet+to+consume");
     // A member's User ID or a partner's order ID never reaches the address,
     // so it stays out of browser history and the admin host's request logs.
-    for (const [written] of nav.replace.mock.calls) {
-      expect(String(written)).not.toMatch(/search=|key=/);
+    for (const href of written) {
+      expect(href).not.toMatch(/search=|key=/);
     }
   });
 
   it("a linked search is taken in, then left out of the address", async () => {
-    url.params = {
-      key: "conversion_id",
-      search: "600100",
-      status: "pending",
-    };
+    startAt("/conversion?key=conversion_id&search=600100&status=pending");
     renderPage();
     await table();
 
@@ -1579,12 +1588,7 @@ describe("the address follows the filters", () => {
       key: "conversion_id",
       status: "pending",
     });
-    await waitFor(() =>
-      expect(nav.replace).toHaveBeenLastCalledWith(
-        "/conversion?status=pending",
-        { scroll: false },
-      ),
-    );
+    await waitFor(() => expect(address()).toBe("/conversion?status=pending"));
     const box = screen.getByRole("searchbox", {
       name: "Search conversions",
     }) as HTMLInputElement;
@@ -1593,7 +1597,7 @@ describe("the address follows the filters", () => {
 
   it("the page's own address coming back keeps the search, which the address never carries", async () => {
     const user = userEvent.setup();
-    const page = renderPage();
+    renderPage();
     await table();
     const box = screen.getByRole("searchbox", {
       name: "Search conversions",
@@ -1603,16 +1607,10 @@ describe("the address follows the filters", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
       target: { value: "pending" },
     });
-    await waitFor(() =>
-      expect(nav.replace).toHaveBeenLastCalledWith(
-        "/conversion?status=pending",
-        { scroll: false },
-      ),
-    );
+    await waitFor(() => expect(address()).toBe("/conversion?status=pending"));
 
     // The router lands the address the page wrote.
-    url.params = { status: "pending" };
-    page.navigate();
+    goTo("/conversion?status=pending");
 
     expect(box.value).toBe("600100");
     await waitFor(() =>
@@ -1629,13 +1627,12 @@ describe("the address follows the filters", () => {
   it("a link while open takes its Country and Status too, from page 1", async () => {
     const user = userEvent.setup();
     api.getConversion.mockResolvedValue(listOf([ROW_A, ROW_B], 60));
-    const page = renderPage();
+    renderPage();
     await table();
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(lastListQuery().page).toBe(2));
 
-    url.params = { market: "VN", status: "pending" };
-    page.navigate();
+    goTo("/conversion?market=VN&status=pending");
 
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
@@ -1656,12 +1653,11 @@ describe("the address follows the filters", () => {
   });
 
   it("a link to this page while it is open (the global search) takes its filters", async () => {
-    const page = renderPage();
+    renderPage();
     await table();
     expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
 
-    url.params = { key: "conversion_id", search: "600101" };
-    page.navigate();
+    goTo("/conversion?key=conversion_id&search=600101");
 
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
@@ -1683,7 +1679,7 @@ describe("the address follows the filters", () => {
 
   it("a link while open swaps the search at once, so the list is never asked for the typed search under the link's Search by", async () => {
     const user = userEvent.setup();
-    const page = renderPage();
+    renderPage();
     await table();
     await user.type(
       screen.getByRole("searchbox", { name: "Search conversions" }),
@@ -1691,8 +1687,7 @@ describe("the address follows the filters", () => {
     );
     await waitFor(() => expect(lastListQuery().search).toBe("SO-77812"));
 
-    url.params = { key: "conversion_id", search: "600101" };
-    page.navigate();
+    goTo("/conversion?key=conversion_id&search=600101");
 
     await waitFor(() =>
       expect(lastListQuery()).toEqual({
@@ -1706,6 +1701,314 @@ describe("the address follows the filters", () => {
     expect(listCalls()).not.toContainEqual(
       expect.objectContaining({ search: "SO-77812", key: "conversion_id" }),
     );
+  });
+});
+
+describe("the address is the view (#5707 S13)", () => {
+  const landed = () =>
+    act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+  it("a page past the end steps back to the last page with rows, keeping the page size", async () => {
+    // 60 rows at 50 per page is two pages. Page 5 is past the end, so the
+    // address lands on page 2, not page 1, and Show stays 50.
+    api.getConversion.mockResolvedValue(listOf([ROW_A], 60));
+    startAt("/conversion?page=5&size=50");
+    renderPage();
+
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 2, limit: 50 }),
+    );
+    expect(address()).toBe("/conversion?page=2&size=50");
+  });
+
+  it("a deep link reproduces the status, country, page, page size and open conversion", async () => {
+    api.getConversion.mockResolvedValue(listOf([ROW_A], 100));
+    startAt("/conversion?market=VN&open=600100&page=2&size=50&status=pending");
+    renderPage();
+
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({
+        page: 2,
+        limit: 50,
+        status: "pending",
+        market: "VN",
+      }),
+    );
+    expect(
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+        .value,
+    ).toBe("pending");
+    expect(
+      (screen.getByRole("combobox", { name: "Country" }) as HTMLSelectElement)
+        .value,
+    ).toBe("VN");
+    expect(
+      await screen.findByRole("dialog", { name: "Banana IT TH - CPS" }),
+    ).toBeTruthy();
+    expect(
+      (screen.getByRole("combobox", { name: /^Show/ }) as HTMLSelectElement)
+        .value,
+    ).toBe("50");
+    expect(address()).toBe(
+      "/conversion?market=VN&open=600100&page=2&size=50&status=pending",
+    );
+  });
+
+  it("opening a conversion is the one new history entry, and Back closes it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    const before = window.history.length;
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "pending" },
+    });
+    await waitFor(() => expect(address()).toBe("/conversion?status=pending"));
+    expect(window.history.length).toBe(before);
+
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600100" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Banana IT TH - CPS" }),
+    ).toBeTruthy();
+    expect(window.history.length).toBe(before + 1);
+    // `open` is added to the address already shown, so it follows status.
+    expect(address()).toBe("/conversion?status=pending&open=600100");
+
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600101" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Adidas VN - CPS" }),
+    ).toBeTruthy();
+    expect(window.history.length).toBe(before + 1);
+    expect(address()).toBe("/conversion?status=pending&open=600101");
+
+    await act(async () => {
+      window.history.back();
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Adidas VN - CPS" }),
+      ).toBeNull(),
+    );
+    expect(address()).toBe("/conversion?status=pending");
+  });
+
+  it("a page change and a page size change replace the address and do not add a history entry", async () => {
+    const user = userEvent.setup();
+    api.getConversion.mockResolvedValue(listOf([ROW_A], 100));
+    renderPage();
+    await table();
+    const before = window.history.length;
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(address()).toBe("/conversion?page=2"));
+    expect(window.history.length).toBe(before);
+    expect(lastListQuery().page).toBe(2);
+
+    fireEvent.change(screen.getByRole("combobox", { name: /^Show/ }), {
+      target: { value: "50" },
+    });
+    await waitFor(() => expect(address()).toBe("/conversion?size=50"));
+    expect(window.history.length).toBe(before);
+    expect(lastListQuery()).toEqual({ page: 1, limit: 50 });
+  });
+
+  it("typing a search does not add a history entry, and the words never reach the address", async () => {
+    const user = userEvent.setup();
+    const written = recordReplaces();
+    renderPage();
+    await table();
+    const before = window.history.length;
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search conversions" }),
+      "600100",
+    );
+    await waitFor(() => expect(lastListQuery().search).toBe("600100"));
+    expect(window.history.length).toBe(before);
+    expect(address()).toBe("/conversion");
+    for (const href of written) expect(href).not.toMatch(/search=|key=/);
+  });
+
+  it("Clear filters keeps a page size that is not 25", async () => {
+    const user = userEvent.setup();
+    // Rows until a filter is set, so Show can be changed, then nothing, so
+    // Clear filters is offered. Clearing must keep the size.
+    api.getConversion.mockImplementation(
+      async (query: { status?: string; market?: string; search?: string }) =>
+        query.status || query.market || query.search
+          ? listOf([])
+          : listOf([ROW_A], 100),
+    );
+    renderPage();
+    await table();
+    fireEvent.change(screen.getByRole("combobox", { name: /^Show/ }), {
+      target: { value: "50" },
+    });
+    await waitFor(() => expect(lastListQuery().limit).toBe(50));
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "rejected" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Country" }), {
+      target: { value: "VN" },
+    });
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search conversions" }),
+      "600100",
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({
+        page: 1,
+        limit: 50,
+        search: "600100",
+        key: "aff_sub1",
+        status: "rejected",
+        market: "VN",
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 50 }),
+    );
+    expect(address()).toBe("/conversion?size=50");
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search conversions",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("");
+  });
+
+  it("a status change on page 2 keeps the page size in the address", async () => {
+    const user = userEvent.setup();
+    api.getConversion.mockResolvedValue(listOf([ROW_A], 100));
+    startAt("/conversion?page=2&size=50");
+    renderPage();
+    await table();
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 2, limit: 50 }),
+    );
+
+    await user.click(screen.getByRole("button", { name: /Rejected\s*757/ }));
+
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({
+        page: 1,
+        limit: 50,
+        status: "rejected",
+      }),
+    );
+    expect(address()).toBe("/conversion?size=50&status=rejected");
+  });
+
+  it("unknown status, market, page, size and open fall back and leave the address", async () => {
+    startAt(
+      "/conversion?status=nope&market=x&page=0&size=7&open=!!!&key=email",
+    );
+    renderPage();
+    await table();
+
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
+    expect(
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Country" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Search by" }) as HTMLSelectElement)
+        .value,
+    ).toBe("aff_sub1");
+    expect(
+      (screen.getByRole("combobox", { name: /^Show/ }) as HTMLSelectElement)
+        .value,
+    ).toBe("25");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(address()).toBe("/conversion"));
+  });
+
+  it("an open id the list does not have is dropped, and never fetched on its own", async () => {
+    startAt("/conversion?open=999999");
+    renderPage();
+    await table();
+    await waitFor(() => expect(address()).toBe("/conversion"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      api.getConversion.mock.calls.map((call) => call[0]),
+    ).not.toContainEqual(expect.objectContaining({ limit: 1 }));
+  });
+
+  it("export sends exactly the filters on screen, including a search the address does not carry", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    fireEvent.change(screen.getByRole("combobox", { name: "Search by" }), {
+      target: { value: "conversion_id" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "rejected" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Country" }), {
+      target: { value: "VN" },
+    });
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search conversions" }),
+      "600100",
+    );
+    await waitFor(() => expect(lastListQuery().search).toBe("600100"));
+    expect(address()).not.toMatch(/search=|key=/);
+
+    await user.click(screen.getByRole("button", { name: "Export" }));
+
+    await waitFor(() =>
+      expect(api.exportConversionListCsv).toHaveBeenCalledWith({
+        search: "600100",
+        key: "conversion_id",
+        status: "rejected",
+        market: "VN",
+      }),
+    );
+    expect(api.getConversionListSummary).toHaveBeenLastCalledWith({
+      search: "600100",
+      key: "conversion_id",
+      market: "VN",
+    });
+  });
+
+  it("a row picked as the address is still landing stays open when the list drops it", async () => {
+    const { client } = renderPage();
+    await table();
+    lagAddress();
+    // A click, not a keystroke wait: the address is written now and the page
+    // is told a task later. The panel has to be open on that render.
+    fireEvent.click(
+      screen.getByRole("button", { name: "View conversion 600100" }),
+    );
+    expect(address()).toBe("/conversion?open=600100");
+    expect(
+      screen.getByRole("dialog", { name: "Banana IT TH - CPS" }),
+    ).toBeTruthy();
+
+    client.setQueryData(
+      ["conversion", "lists", "list", { page: 1, limit: 25 }, "all"],
+      listOf([]),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Banana IT TH - CPS" }),
+    ).toBeTruthy();
+
+    await landed();
+    expect(address()).toBe("/conversion?open=600100");
+    expect(
+      screen.getByRole("dialog", { name: "Banana IT TH - CPS" }),
+    ).toBeTruthy();
   });
 });
 
