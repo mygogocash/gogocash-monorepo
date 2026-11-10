@@ -17,7 +17,9 @@ customer [catalog WebMCP](../cashback/webmcp.md).
 
 The [admin-mcp](./admin-mcp.md) read catalog, minus `ping`: whoami, offers,
 users, conversions, withdrawals, missing orders, banners, quests, markets,
-fee-rate GET, activity, and the dashboard numbers (#5708, below).
+fee-rate GET, activity (the Platform activity page's search, action, actor,
+record and date filters; reads stay out unless `include_reads` is true;
+#5708, below), and the dashboard numbers (#5708, below).
 Descriptions, input schemas, input limits and
 **redaction** come from `@gogocash/admin-mcp/browser`, so both AI paths strip
 the same fields (emails, phones, account numbers, remarks). Every tool is
@@ -178,7 +180,7 @@ The second read in the Q7 order. `get_withdrawal_detail` reads
 
 The third read in the Q7 order. `get_member_summary` reads
 `GET /admin/members/:id/summary` (`ADMIN_V2_MEMBER_SUMMARY_PATH` in
-`@gogocash/contracts`). Activity filters are the next unread in that order.
+`@gogocash/contracts`). Activity filters are the last read in that order.
 
 - Input: `id`, 24 hex characters. Any other id is refused by the tool before
   the API is called, and by the API with 400.
@@ -203,6 +205,37 @@ The third read in the Q7 order. `get_member_summary` reads
   read was held to, the member id as the only subject, `via: webmcp` for
   the in-page agent), written before the summary is sent. The entry does
   not carry the summary.
+
+## Activity filters (#5708 S18 slice 4)
+
+The last read in the Q7 order. `list_activity` still reads
+`GET /admin/activity`. That route already took the Platform activity page's
+filters, so this slice only teaches the tool those filters. The viewer floor,
+`@AdminMcpRead()`, `WebMcpBudgetGuard` and row redaction are unchanged.
+
+- Input: `page` (from 1), `search` (at most 100 characters), `action`,
+  `actor_id` and `entity_id` (each at most 200 characters), `from` and `to`
+  (`YYYY-MM-DD` or an ISO-8601 time, and `from` is not after `to`), and
+  `include_reads` (true includes views of personal data). An unknown key,
+  including `via`, `limit`, `status`, `market`, `entity_type` and `brand_id`,
+  is refused before the API is called. Empty text is left off the query.
+  Page size stays 20.
+- `action` is the activity code, not the page dropdown. That dropdown
+  (`ACTIVITY_ACTION_FILTERS`) is a subset; a code such as `wallet.adjusted`
+  still matches. Search is 100 characters here, shorter than the other tools'
+  search. An impossible calendar day such as `2026-02-31` is refused by the
+  tool. The API's date check uses `new Date`, which rolls that day forward,
+  so the tool does not rely on the API for it.
+- Reads stay out unless `include_reads` is true. The page's "Views of
+  personal data" tab is that switch. `via` is how a row is labelled ("via
+  browser agent"), not a filter. `entity_type` and `brand_id` are API filters
+  the page does not offer, so the tool does not take them.
+- Result: the same redacted page. Actor names, summaries and metadata are
+  stripped. `_id`, `occurred_at`, `actor_type`, `action`, `entity_type`,
+  `entity_id` and `access_kind` stay.
+- `viewer` and up, no custom role. The API still bounds the same text and
+  dates for the page and for the CSV export, which extends this query. The
+  export stays `support` and off MCP.
 
 ## Attribution: "via browser agent"
 

@@ -559,12 +559,41 @@ describe('AdminActivityService', () => {
     });
   });
 
+  it('list > applies the platform activity page filters, including an action the dropdown omits', async () => {
+    await service.list({
+      page: 2,
+      limit: 20,
+      action: 'wallet.adjusted',
+      actor_id: 'admin-1',
+      entity_id: 'returned item',
+      from: '2026-11-01',
+      to: '2026-11-10',
+      include_reads: true,
+    });
+
+    expect(activityModel.find).toHaveBeenCalledWith({
+      action: 'wallet.adjusted',
+      actor_id: 'admin-1',
+      $or: [
+        { entity_id: 'returned item' },
+        { 'metadata.subject_ids': 'returned item' },
+      ],
+      occurred_at: {
+        $gte: new Date('2026-11-01'),
+        $lte: new Date('2026-11-10'),
+      },
+    });
+  });
+
   it.each([
     [{ page: 0 }, 'page'],
     [{ limit: 101 }, 'limit'],
     [{ from: 'not-a-date' }, 'from'],
+    [{ to: 'not-a-date' }, 'to'],
     [{ from: '2026-02-01', to: '2026-01-01' }, 'range'],
     [{ search: 'x'.repeat(101) }, 'search'],
+    [{ action: 'x'.repeat(201) }, 'action'],
+    [{ entity_id: 'x'.repeat(201) }, 'entity_id'],
   ])('list > rejects unsafe %s query input', async (query, _field) => {
     await expect(service.list(query)).rejects.toBeInstanceOf(
       BadRequestException,

@@ -449,3 +449,195 @@ describe("result shapes the descriptions name (#5706 S16)", () => {
     assert.equal(body.totalPages, 4);
   });
 });
+
+describe("activity filters (#5708 S18 slice 4)", () => {
+  it("sends the platform activity page filters and keeps the page size at 20", async () => {
+    const { result, paths } = await run("list_activity", {
+      page: 2,
+      search: "coupon",
+      action: "wallet.adjusted",
+      actor_id: "admin-1",
+      entity_id: "returned item",
+      from: "2026-11-01",
+      to: "2026-11-10",
+      include_reads: true,
+    });
+    assert.equal(result.isError, undefined);
+    const sent = query(paths[0]);
+    assert.equal(sent.get("page"), "2");
+    assert.equal(sent.get("limit"), "20");
+    assert.equal(sent.get("search"), "coupon");
+    assert.equal(sent.get("action"), "wallet.adjusted");
+    assert.equal(sent.get("actor_id"), "admin-1");
+    assert.equal(sent.get("entity_id"), "returned item");
+    assert.equal(sent.get("from"), "2026-11-01");
+    assert.equal(sent.get("to"), "2026-11-10");
+    assert.equal(sent.get("include_reads"), "true");
+    assert.equal(sent.has("via"), false);
+    assert.equal(sent.has("entity_type"), false);
+    assert.equal(sent.has("brand_id"), false);
+  });
+
+  it("leaves the filters out when they are not asked for", async () => {
+    const { paths } = await run("list_activity", {});
+    const sent = query(paths[0]);
+    for (const key of [
+      "search",
+      "action",
+      "actor_id",
+      "entity_id",
+      "from",
+      "to",
+      "include_reads",
+    ]) {
+      assert.equal(sent.has(key), false, key);
+    }
+  });
+
+  it("does not send include_reads when it is false", async () => {
+    const { result, paths } = await run("list_activity", {
+      include_reads: false,
+    });
+    assert.equal(result.isError, undefined);
+    assert.equal(query(paths[0]).has("include_reads"), false);
+  });
+
+  it("trims text filters and forwards an action the page dropdown omits", async () => {
+    const { result, paths } = await run("list_activity", {
+      search: "  coupon  ",
+      action: "  fee.rate_updated  ",
+      actor_id: "  admin-1  ",
+      entity_id: "  w1  ",
+    });
+    assert.equal(result.isError, undefined);
+    const sent = query(paths[0]);
+    assert.equal(sent.get("search"), "coupon");
+    assert.equal(sent.get("action"), "fee.rate_updated");
+    assert.equal(sent.get("actor_id"), "admin-1");
+    assert.equal(sent.get("entity_id"), "w1");
+  });
+
+  it("refuses unknown keys, over-long text, a bad date and an inverted range before calling the API", async () => {
+    const cases: unknown[] = [
+      { via: "webmcp" },
+      { actor: "admin-1" },
+      { subject: "w1" },
+      { entity_type: "withdraw" },
+      { brand_id: "brand-1" },
+      { limit: 50 },
+      { search: "x".repeat(101) },
+      { action: "a".repeat(201) },
+      { actor_id: "a".repeat(201) },
+      { entity_id: "e".repeat(201) },
+      { from: "not-a-date" },
+      { to: "2026-02-31" },
+      { from: "2026-11-10", to: "2026-11-01" },
+      { include_reads: "true" },
+    ];
+    for (const input of cases) {
+      const { result, paths } = await run("list_activity", input);
+      assert.equal(result.isError, true, JSON.stringify(input));
+      assert.equal(paths.length, 0, JSON.stringify(input));
+      assert.match(result.content[0]?.text ?? "", /Invalid tool arguments/);
+    }
+  });
+
+  it("accepts a 100-character search, a 200-character filter and equal date bounds", async () => {
+    const { result, paths } = await run("list_activity", {
+      search: "s".repeat(100),
+      action: "a".repeat(200),
+      actor_id: "b".repeat(200),
+      entity_id: "e".repeat(200),
+      from: "2026-11-10",
+      to: "2026-11-10T00:00:00.000Z",
+    });
+    assert.equal(result.isError, undefined);
+    const sent = query(paths[0]);
+    assert.equal(sent.get("search")?.length, 100);
+    assert.equal(sent.get("action")?.length, 200);
+    assert.equal(sent.get("actor_id")?.length, 200);
+    assert.equal(sent.get("entity_id")?.length, 200);
+    assert.equal(sent.get("from"), "2026-11-10");
+    assert.equal(sent.get("to"), "2026-11-10T00:00:00.000Z");
+  });
+
+  it("advertises the page filters with bounds and rejects unknown properties", () => {
+    const schema = TOOL_INPUT_SCHEMAS.list_activity ?? {};
+    assert.equal(schema.additionalProperties, false);
+    const props = schema.properties as Record<
+      string,
+      { maxLength?: number; type?: string }
+    >;
+    assert.equal(props.search?.maxLength, 100);
+    assert.equal(props.action?.maxLength, 200);
+    assert.equal(props.actor_id?.maxLength, 200);
+    assert.equal(props.entity_id?.maxLength, 200);
+    assert.equal(typeof props.from?.maxLength, "number");
+    assert.equal(typeof props.to?.maxLength, "number");
+    assert.ok((props.from?.maxLength ?? 0) <= 40);
+    assert.equal(props.include_reads?.type, "boolean");
+    assert.equal(props.via, undefined);
+    assert.equal(props.actor, undefined);
+    assert.equal(props.subject, undefined);
+    assert.equal(props.entity_type, undefined);
+    assert.equal(props.brand_id, undefined);
+    assert.equal(props.limit, undefined);
+  });
+
+  it("says reads stay out unless include_reads is true", () => {
+    const text = TOOL_DESCRIPTIONS.list_activity ?? "";
+    assert.match(text, /reads are left out unless include_reads is true/);
+    assert.match(text, /\bsearch\b/);
+    assert.match(text, /\bactor_id\b/);
+    assert.match(text, /\bentity_id\b/);
+    assert.match(text, /\baction\b/);
+    assert.match(text, /\bfrom\b/);
+    assert.match(text, /\bto\b/);
+    assert.match(text, /Page size: 20/);
+    assert.match(text, /Units: none/);
+  });
+
+  it("still strips actor names, summaries and metadata when filters are set", async () => {
+    const { result } = await run(
+      "list_activity",
+      { action: "withdraw.approve", include_reads: true },
+      {
+        data: [
+          {
+            _id: "e1",
+            occurred_at: "2026-09-04T00:00:00.000Z",
+            actor_type: "admin",
+            actor_id: "a1",
+            actor_label: "ops.person@gogocash.co",
+            action: "withdraw.approve",
+            entity_type: "withdraw",
+            entity_id: "w1",
+            summary: "Approved payout for Somchai Jaidee",
+            metadata: { email: "member@example.com", market: "TH" },
+            access_kind: "write",
+          },
+        ],
+        total: 1,
+        page: 1,
+        limit: 20,
+      },
+    );
+    assert.equal(result.isError, undefined);
+    const text = result.content[0]?.text ?? "";
+    for (const leaked of ["ops.person", "Somchai", "member@example.com"]) {
+      assert.equal(text.includes(leaked), false, `leaked ${leaked}`);
+    }
+    const payloadBody = JSON.parse(text) as {
+      data: Array<Record<string, unknown>>;
+    };
+    assert.deepEqual(payloadBody.data[0], {
+      _id: "e1",
+      occurred_at: "2026-09-04T00:00:00.000Z",
+      actor_type: "admin",
+      action: "withdraw.approve",
+      entity_type: "withdraw",
+      entity_id: "w1",
+      access_kind: "write",
+    });
+  });
+});
