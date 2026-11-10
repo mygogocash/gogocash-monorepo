@@ -14,6 +14,7 @@ import { ACCOUNT_PAGES, frameLabel } from "./frameNav";
 import FrameThemeSwitch from "./FrameThemeSwitch";
 import { isPhoneWindow } from "./phoneWindow";
 import { isPlainClick } from "./plainClick";
+import { clearRecentRecords } from "./recentPaletteRecords";
 
 /** The profile menu as page 80 · 1D draws it (owner, 28 Oct 2026). */
 const ENTRIES = [
@@ -114,11 +115,15 @@ export default function FrameProfileMenu({
         revokeDirectSession: () => apiClient.logoutDirectAdminSession(),
         revokeBffSession: () => apiClient.logoutBffAdminSession(),
         nextAuthSignOut: async () => {
+          // The server session is already revoked. A sign-out that cannot be
+          // confirmed never reaches here, so the recent ids stay (#5796).
+          clearRecentRecords(session?.user?.id ?? "");
           await signOut({ callbackUrl: "/signin" });
         },
         clearMockSession: () =>
           window.localStorage.removeItem("mock_authenticated"),
         redirectToSignIn: () => {
+          clearRecentRecords(session?.user?.id ?? "");
           window.location.href = "/signin";
         },
       });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import {
   useEffect,
   useId,
@@ -10,13 +11,23 @@ import {
   type KeyboardEvent,
 } from "react";
 
-import { opsSearchHref } from "@/lib/globalDashboardSearch";
+import { opsSearchHref, opsSearchIdHref } from "@/lib/globalDashboardSearch";
 
 import Dialog from "../ui/Dialog";
+import RefusalLine from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
+import { isRefusal } from "../ui/refusal";
 import { matchPalettePages, palettePages } from "./commandPaletteModel";
 import { FrameIcon, type FrameIconName } from "./frameIcons";
 import type { FrameNavSection } from "./frameNav";
+import {
+  forgetRecentRecord,
+  isMissingRecord,
+  missingRecordWords,
+  probeRecentRecord,
+  readRecentRecords,
+  rememberRecentRecord,
+} from "./recentPaletteRecords";
 
 /**
  * The combobox: 36px, the top search's hairline box and `field` fill, its
@@ -48,6 +59,8 @@ type Option = {
    */
   href: () => string;
   icon: FrameIconName;
+  /** Set on a Recent row: opening it checks the record still opens. */
+  recentId?: string;
 };
 
 type Props = {
@@ -68,8 +81,14 @@ function statusLine(
   pageCount: number,
   typed: boolean,
   canSearch: boolean,
+  recentCount: number,
 ): string {
-  if (!typed) return `${pageCount} ${pageCount === 1 ? "page" : "pages"}`;
+  if (!typed) {
+    const pages = `${pageCount} ${pageCount === 1 ? "page" : "pages"}`;
+    if (recentCount === 0) return pages;
+    const recent = `${recentCount} recent ${recentCount === 1 ? "record" : "records"}`;
+    return `${recent}, ${pages}`;
+  }
   const pages =
     pageCount === 0
       ? "No page matches"
@@ -98,11 +117,17 @@ export default function CommandPalette({
   pageFocus,
 }: Props) {
   const router = useRouter();
+  const { data: session } = useSession();
+  const adminId = session?.user?.id;
   const [query, setQuery] = useState(initialQuery);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [openError, setOpenError] = useState<unknown>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const alertRef = useRef<HTMLParagraphElement>(null);
   // Set as an option is opened; the Dialog reads it as it closes.
   const followed = useRef(false);
+  const opening = useRef(false);
+  const mounted = useRef(true);
   const baseId = useId();
   const listId = `${baseId}-list`;
   const optionId = (index: number) => `${baseId}-option-${index}`;
@@ -113,7 +138,17 @@ export default function CommandPalette({
     () => matchPalettePages(pages, query),
     [pages, query],
   );
+  // Recent is this browser's ids for this admin, and only while the box is empty.
+  const recentIds = adminId && trimmed === "" ? readRecentRecords(adminId) : [];
   const options: Option[] = [
+    ...recentIds.map((id) => ({
+      key: `recent:${id}`,
+      label: id,
+      description: "Opened in this browser",
+      href: () => opsSearchIdHref(id),
+      icon: "clock" as const,
+      recentId: id,
+    })),
     ...matched.map((page) => ({
       key: page.path,
       label: page.label,
@@ -137,13 +172,55 @@ export default function CommandPalette({
     options.length === 0 ? -1 : Math.min(activeIndex, options.length - 1);
   const activeId = active === -1 ? undefined : optionId(active);
 
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   // The active option stays in view as the arrows move it.
   useEffect(() => {
     if (!activeId) return;
     document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" });
   }, [activeId]);
 
+  // A record that no longer opens takes focus onto its alert.
+  useEffect(() => {
+    if (!openError) return;
+    alertRef.current?.focus();
+  }, [openError]);
+
+  const openRecent = async (id: string, href: () => string) => {
+    if (!adminId || opening.current) return;
+    opening.current = true;
+    setOpenError(null);
+    try {
+      await probeRecentRecord(id);
+      if (!mounted.current) return;
+      rememberRecentRecord(adminId, id);
+      followed.current = true;
+      router.push(href());
+      onClose();
+    } catch (error) {
+      if (!mounted.current) return;
+      if (isRefusal(error) || isMissingRecord(error)) {
+        forgetRecentRecord(adminId, id);
+      }
+      setOpenError(error);
+    } finally {
+      opening.current = false;
+    }
+  };
+
   const open = (option: Option) => {
+    if (option.recentId) {
+      void openRecent(option.recentId, option.href);
+      return;
+    }
+    if (option.key === "find-linked-records" && adminId) {
+      rememberRecentRecord(adminId, trimmed);
+    }
     followed.current = true;
     router.push(option.href());
     onClose();
@@ -227,13 +304,39 @@ export default function CommandPalette({
           pageCount,
           trimmed !== "",
           canFindRecords && trimmed !== "",
+          recentIds.length,
         )}
       </p>
+      {openError ? (
+        isRefusal(openError) ? (
+          <RefusalLine
+            ref={alertRef}
+            error={openError}
+            about="Could not open this record."
+          />
+        ) : (
+          <p
+            ref={alertRef}
+            role="alert"
+            tabIndex={-1}
+            className="text-ggc-body text-ggc-ink-muted m-0"
+          >
+            {isMissingRecord(openError)
+              ? missingRecordWords(openError)
+              : "This record could not be opened."}
+          </p>
+        )
+      ) : null}
+      {recentIds.length > 0 ? (
+        <p className="text-ggc-caption text-ggc-ink-muted m-0">Recent</p>
+      ) : null}
       {options.length > 0 ? (
         <ul
           id={listId}
           role="listbox"
-          aria-label="Pages"
+          aria-label={
+            recentIds.length > 0 ? "Recent records and pages" : "Pages"
+          }
           className="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto p-0"
         >
           {options.map((option, index) => {
