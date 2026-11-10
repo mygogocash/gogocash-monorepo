@@ -202,4 +202,8 @@ export const FEATURE_ERROR_CODES = [
   // src/admin/money-operations/admin-money-operations.service.ts): the
   // Unclaimed panel shows the message as written, with no Try again.
   'CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN',
+  // A compensation marked not for an order while the reward record switch is
+  // off (#4179, src/admin/rewards/compensation-order.ts): nothing was written,
+  // so Give a reward releases its request key and says the kind is off.
+  'COMPENSATION_NOT_FOR_ORDER_OFF',
 ] as const;

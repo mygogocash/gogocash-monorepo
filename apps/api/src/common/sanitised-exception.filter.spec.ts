@@ -15,6 +15,8 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE,
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE,
   DAILY_CHECKIN_ERROR_CODES,
   NOTIFICATION_CAMPAIGN_ERROR_CODES,
   SUPPORT_CHAT_ERROR_CODES,
@@ -25,6 +27,7 @@ import { AUTH_FLOW_ERROR_CODES } from '../auth/auth-flow-error-codes';
 import { FEATURE_ERROR_CODES } from './feature-error-codes';
 import { selfVoidedWithdrawConflict } from '../withdraw/withdraw-dual-payout';
 import { offerDeleteBlockedBody } from '../offer/offer-delete-guard';
+import { compensationNotForOrderOffRefusal } from '../admin/rewards/compensation-order';
 import {
   assertCashbackAllowedAnswered,
   CASHBACK_ALLOWED_ALREADY_ANSWERED,
@@ -219,6 +222,7 @@ const PINNED_FEATURE_ERROR_CODES = [
   'EMAIL_PREVIEW_FORMAT_INVALID',
   'PDPA_EXPORT_EMAIL_UNCONFIRMED',
   'CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN',
+  'COMPENSATION_NOT_FOR_ORDER_OFF',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
@@ -1329,6 +1333,28 @@ describe('SanitisedExceptionFilter', () => {
       });
     },
   );
+
+  // #4179: Give a reward releases its request key only on this exact code,
+  // so the filter must pass it through and drop everything else.
+  it('given the compensation not-for-order 503 > then the admin gets the code and the words only', () => {
+    const refusal = compensationNotForOrderOffRefusal();
+    const { status, body } = invoke(
+      new ServiceUnavailableException({
+        ...(refusal.getResponse() as object),
+        reference: 'CS-2041',
+        user_id: 'must-not-leak',
+      }),
+      '/withdraw/create-reward',
+    );
+    expect(status).toBe(503);
+    expect(body).toEqual({
+      statusCode: 503,
+      code: ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE,
+      message: ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE,
+      timestamp: expect.any(String),
+      path: '/withdraw/create-reward',
+    });
+  });
 
   it('given a Play Integrity refusal > then no verdict internals leak alongside the code', () => {
     const { body } = invoke(
