@@ -1903,6 +1903,26 @@ function MissingOrderClaimCard({
     if (copied) playHaptic("valueCopied");
   };
 
+  const handleLongPressOrderId = () => {
+    playHaptic("longPressMenu");
+    void copyOrderId();
+  };
+
+  const handleOrderIdAccessibilityAction = (event: {
+    nativeEvent: { actionName: string };
+  }) => {
+    if (event.nativeEvent.actionName === "copy") {
+      void copyOrderId();
+    }
+  };
+
+  const copyAction = [
+    {
+      name: "copy",
+      label: tc(webMissingOrdersPage.claimOrderIdCopyAria),
+    },
+  ] as const;
+
   return (
     <View style={styles.claimCard}>
       <View style={styles.claimCardHeader}>
@@ -1911,13 +1931,24 @@ function MissingOrderClaimCard({
             {claim.merchantName || tc("Merchant")}
           </Text>
           <View style={styles.claimOrderIdRow}>
-            <Text numberOfLines={1} style={styles.claimOrderId}>
-              {claim.orderId}
-            </Text>
             <Pressable
+              accessibilityActions={copyAction}
+              accessibilityLabel={claim.orderId}
+              onAccessibilityAction={handleOrderIdAccessibilityAction}
+              onLongPress={handleLongPressOrderId}
+              style={styles.claimOrderIdPressable}
+            >
+              <Text numberOfLines={1} style={styles.claimOrderId}>
+                {claim.orderId}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityActions={copyAction}
               accessibilityLabel={tc(webMissingOrdersPage.claimOrderIdCopyAria)}
               accessibilityRole="button"
               hitSlop={10}
+              onAccessibilityAction={handleOrderIdAccessibilityAction}
+              onLongPress={handleLongPressOrderId}
               onPress={() => void copyOrderId()}
               style={styles.claimOrderIdCopyButton}
             >
@@ -2541,6 +2572,10 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       alignItems: "center",
       flexDirection: "row",
       gap: 4,
+      minWidth: 0,
+    },
+    claimOrderIdPressable: {
+      flexShrink: 1,
       minWidth: 0,
     },
     /** Fitted to the 14px glyph, the same as the app's other copy buttons. */

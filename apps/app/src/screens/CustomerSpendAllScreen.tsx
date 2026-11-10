@@ -803,7 +803,22 @@ export function CustomerSpendAllScreen() {
                            * another.
                            */
                           <Text
+                            accessibilityActions={[
+                              {
+                                name: "copy",
+                                label: `${tc("Copy")} ${line.refMasked}`,
+                              },
+                            ]}
                             accessibilityLabel={`${tc("Copy")} ${line.refMasked}`}
+                            onAccessibilityAction={(event) => {
+                              if (event.nativeEvent.actionName === "copy") {
+                                void onCopyRef(row.id, line.ref!);
+                              }
+                            }}
+                            onLongPress={() => {
+                              playHaptic("longPressMenu");
+                              void onCopyRef(row.id, line.ref!);
+                            }}
                             onPress={() => void onCopyRef(row.id, line.ref!)}
                             style={styles.rowRef}
                             suppressHighlighting

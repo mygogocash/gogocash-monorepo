@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import {
   findNodeHandle,
   Image,
+  Pressable,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -469,38 +470,74 @@ function WalletTxIdentifierSlots({
 
   if (identifiers.length === 0) return null;
 
+  const copySlot = (value: string) => {
+    void copyToClipboard(value).then((copied) => {
+      if (!copied) return;
+      toast.show(tc("Copied to clipboard"));
+      playHaptic("valueCopied");
+    });
+  };
+
+  const handleLongPress = (value: string) => {
+    playHaptic("longPressMenu");
+    copySlot(value);
+  };
+
+  const handleAccessibilityAction = (
+    value: string,
+    event: { nativeEvent: { actionName: string } },
+  ) => {
+    if (event.nativeEvent.actionName === "copy") {
+      copySlot(value);
+    }
+  };
+
   return (
     <View style={styles.txIdRow}>
-      {identifiers.map((slot, index) => (
-        <View key={`${slot.title}:${slot.value}`} style={styles.txIdSlot}>
-          {index > 0 ? <Text style={styles.txIdSep}>|</Text> : null}
-          <Text numberOfLines={1} style={styles.txInfo}>
-            {`${tc(slot.title)} : ${slot.value}`}
-          </Text>
-          <MotionPressable
-            accessibilityLabel={`${tc("Copied to clipboard")} ${tc(slot.title)}`}
-            accessibilityRole="button"
-            hitSlop={TAP_TARGET_HIT_SLOP}
-            onPress={() => {
-              void copyToClipboard(slot.value).then((copied) => {
-                if (!copied) return;
-                toast.show(tc("Copied to clipboard"));
-                playHaptic("valueCopied");
-              });
-            }}
-            pressScale={0.96}
-            // #1749 — the glyph stays 14pt, the CONTROL does not: it painted a
-            // 14x14 box, well under half the 24pt SC 2.5.8 area.
-            style={[minimumTapTargetStyle, styles.txIdCopyButton]}
-          >
-            <CopyIcon
-              color={colors.muted}
-              size={14}
-              strokeWidth={typography.iconStrokeWidth}
-            />
-          </MotionPressable>
-        </View>
-      ))}
+      {identifiers.map((slot, index) => {
+        const copyAction = [
+          {
+            name: "copy",
+            label: `${tc("Copy")} ${tc(slot.title)}`,
+          },
+        ] as const;
+
+        return (
+          <View key={`${slot.title}:${slot.value}`} style={styles.txIdSlot}>
+            {index > 0 ? <Text style={styles.txIdSep}>|</Text> : null}
+            <Pressable
+              accessibilityActions={copyAction}
+              accessibilityLabel={`${tc(slot.title)} : ${slot.value}`}
+              onAccessibilityAction={(e) => handleAccessibilityAction(slot.value, e)}
+              onLongPress={() => handleLongPress(slot.value)}
+              style={styles.txInfoPressable}
+            >
+              <Text numberOfLines={1} style={styles.txInfo}>
+                {`${tc(slot.title)} : ${slot.value}`}
+              </Text>
+            </Pressable>
+            <MotionPressable
+              accessibilityActions={copyAction}
+              accessibilityLabel={`${tc("Copied to clipboard")} ${tc(slot.title)}`}
+              accessibilityRole="button"
+              hitSlop={TAP_TARGET_HIT_SLOP}
+              onAccessibilityAction={(e) => handleAccessibilityAction(slot.value, e)}
+              onLongPress={() => handleLongPress(slot.value)}
+              onPress={() => copySlot(slot.value)}
+              pressScale={0.96}
+              // #1749 — the glyph stays 14pt, the CONTROL does not: it painted a
+              // 14x14 box, well under half the 24pt SC 2.5.8 area.
+              style={[minimumTapTargetStyle, styles.txIdCopyButton]}
+            >
+              <CopyIcon
+                color={colors.muted}
+                size={14}
+                strokeWidth={typography.iconStrokeWidth}
+              />
+            </MotionPressable>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -1673,6 +1710,10 @@ function createWalletScreenStyles(colors: ThemeColors) {
     flexDirection: "row",
     flexShrink: 1,
     gap: 4,
+    minWidth: 0,
+  },
+  txInfoPressable: {
+    flexShrink: 1,
     minWidth: 0,
   },
   txIdCopyButton: {

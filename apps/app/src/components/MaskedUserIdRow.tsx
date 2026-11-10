@@ -54,6 +54,26 @@ export function MaskedUserIdRow({
     if (copied) playHaptic("valueCopied");
   };
 
+  const onLongPress = () => {
+    playHaptic("longPressMenu");
+    void copyUserId();
+  };
+
+  const onAccessibilityAction = (event: {
+    nativeEvent: { actionName: string };
+  }) => {
+    if (event.nativeEvent.actionName === "copy") {
+      void copyUserId();
+    }
+  };
+
+  const copyAction = [
+    {
+      name: "copy",
+      label: tc(webProfileHeroCard.userIdCopyAria),
+    },
+  ] as const;
+
   return (
     <View style={[styles.row, rowStyle]}>
       {label ? (
@@ -61,9 +81,17 @@ export function MaskedUserIdRow({
           {label}
         </Text>
       ) : null}
-      <Text numberOfLines={1} style={[textStyle, styles.idText]}>
-        {displayValue}
-      </Text>
+      <Pressable
+        accessibilityActions={copyAction}
+        accessibilityLabel={`${label ? `${label} ` : ""}${displayValue}`}
+        onAccessibilityAction={onAccessibilityAction}
+        onLongPress={onLongPress}
+        style={styles.idPressable}
+      >
+        <Text numberOfLines={1} style={[textStyle, styles.idText]}>
+          {displayValue}
+        </Text>
+      </Pressable>
       {showReveal ? (
       <Pressable
         accessibilityLabel={tc(
@@ -83,9 +111,12 @@ export function MaskedUserIdRow({
       </Pressable>
       ) : null}
       <Pressable
+        accessibilityActions={copyAction}
         accessibilityLabel={tc(webProfileHeroCard.userIdCopyAria)}
         accessibilityRole="button"
         hitSlop={10}
+        onAccessibilityAction={onAccessibilityAction}
+        onLongPress={onLongPress}
         onPress={() => void copyUserId()}
         style={styles.iconButton}
       >
@@ -102,6 +133,10 @@ function createStyles() {
       flexDirection: "row",
       gap: 4,
       maxWidth: "100%",
+      minWidth: 0,
+    },
+    idPressable: {
+      flexShrink: 1,
       minWidth: 0,
     },
     idText: {
