@@ -8,7 +8,7 @@
  * has to pass with no mutant. A mutant the assertion still passes is reported
  * in `survived`.
  */
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 export type Mutant = {
   /** Shown when this mutant survives. */
@@ -36,6 +36,15 @@ async function restoreOf(apply: Mutant["apply"]): Promise<() => Promise<void>> {
   return async () => {
     await restore();
   };
+}
+
+/**
+ * A spy or stubbed env must not outlive its mutant, even when `apply` or its
+ * restore throws partway. A `vi.doMock` mutant still undoes its own mock.
+ */
+function resetPatches() {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 }
 
 /**
@@ -71,6 +80,7 @@ export async function runMutants(input: {
     try {
       restore = await restoreOf(mutant.apply);
     } catch (error) {
+      resetPatches();
       throw new Error(`mutant ${mutant.name} failed to apply`, {
         cause: error,
       });
@@ -81,7 +91,11 @@ export async function runMutants(input: {
     } catch {
       killed.push(mutant.name);
     } finally {
-      await restore();
+      try {
+        await restore();
+      } finally {
+        resetPatches();
+      }
     }
   }
   return { killed, survived };
