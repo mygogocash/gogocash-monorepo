@@ -36,8 +36,9 @@ import { WithdrawalDetailService } from './withdrawal-detail.service';
  *   Admin MCP readable. The agent budget (22 calls a minute per admin's
  *   agents, across tabs) and then 60 a minute per client.
  * - Country admins and region leads read a request in their own markets.
- *   A missing market counts as Thailand. Any other market is 403. An
- *   admin whose countries resolve to none is 403 before anything is read.
+ *   A missing market counts as Thailand. A request in any other market
+ *   gets the same 404 as a missing id, so its existence is not revealed.
+ *   An admin whose countries resolve to none is 403 before anything is read.
  * - No head-office fallback: without the country-scope or access-log
  *   service it refuses, so it can never read every country, or read
  *   unlogged.

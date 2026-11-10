@@ -7,7 +7,7 @@
  * Reads only. `viewer` and up, no custom role, Admin MCP readable, the
  * agent budget and 60 a minute. Country admins and region leads read a
  * request in their own markets; a missing market counts as Thailand. A
- * request outside those markets is 403. One access-log entry
+ * request outside those markets gets the missing-id 404. One access-log entry
  * (`ADMIN_V2_WITHDRAWAL_DETAIL_READ_ACTION`) per call, before the answer.
  *
  * `adminV2WithdrawalDetail` copies only the fields below. Account numbers,

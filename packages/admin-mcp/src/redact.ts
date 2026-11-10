@@ -312,8 +312,13 @@ function detailTime(value: unknown): string | null {
     : null;
 }
 
+/** The API cuts money to 2 decimals; anything finer is dropped, not shown. */
 function detailMoney(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    Math.round(value * 100) / 100 === value
+    ? value
+    : null;
 }
 
 /**

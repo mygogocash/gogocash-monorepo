@@ -13,6 +13,7 @@ import {
   type AdminV2WithdrawalDetail,
 } from '@gogocash/contracts';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { toIso2Server } from 'src/utils/country';
 import { liveCompanionMongoFilter } from 'src/withdraw/withdraw-dual-payout';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
@@ -24,13 +25,23 @@ import {
 const OBJECT_ID = /^[a-fA-F0-9]{24}$/;
 
 /**
- * A missing market is Thailand's, the same fold `marketScopeFilter` uses
- * for the withdrawal queue. Any other two-letter code is that market.
+ * A missing or blank market is Thailand's, the same fold `marketScopeFilter`
+ * uses for the withdrawal queue. A stored label such as "Vietnam" is that
+ * country's code; an unknown one matches no country admin's markets.
  */
 function scopeMarket(value: unknown): string {
   if (typeof value !== 'string') return 'TH';
-  const code = value.trim().toUpperCase();
-  return /^[A-Z]{2}$/.test(code) ? code : 'TH';
+  return toIso2Server(value) || 'TH';
+}
+
+/** A country admin learns nothing about a row outside their markets. */
+function inScope(market: string, access: AdminGeoAccess): boolean {
+  try {
+    assertInScope([market], access.countrySet);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -57,11 +68,11 @@ export class WithdrawalDetailService {
       throw new BadRequestException(ADMIN_V2_WITHDRAWAL_DETAIL_ID_MESSAGE);
     }
     const row = await this.withdrawModel.findOne({ _id: id }).lean().exec();
-    if (!row) {
-      throw new NotFoundException(ADMIN_V2_WITHDRAWAL_DETAIL_NOT_FOUND_MESSAGE);
-    }
-    assertInScope([scopeMarket(row.market)], access.countrySet);
-    if (row.parent_withdraw_id) {
+    if (
+      !row ||
+      !inScope(scopeMarket(row.market), access) ||
+      row.parent_withdraw_id
+    ) {
       throw new NotFoundException(ADMIN_V2_WITHDRAWAL_DETAIL_NOT_FOUND_MESSAGE);
     }
     const companion = await this.withdrawModel

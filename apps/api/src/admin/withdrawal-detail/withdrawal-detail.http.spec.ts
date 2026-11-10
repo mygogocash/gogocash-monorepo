@@ -44,6 +44,8 @@ const USER = '66f1c2a9e4b07d3a1c5e8f21';
 const VN_ID = '66f1c2a9e4b07d3a1c5e8f22';
 const COMPANION_ID = '66f1c2a9e4b07d3a1c5e8f23';
 const NULL_MARKET_ID = '66f1c2a9e4b07d3a1c5e8f24';
+const VN_LABEL_ID = '66f1c2a9e4b07d3a1c5e8f26';
+const VN_COMPANION_ID = '66f1c2a9e4b07d3a1c5e8f27';
 const MISSING_ID = '66f1c2a9e4b07d3a1c5e8f99';
 const FORBIDDEN =
   "You don't have permission for this action. Ask an administrator if you need access.";
@@ -132,6 +134,30 @@ const ROWS: Record<string, Record<string, unknown>> = {
     createdAt: new Date('2026-07-18T16:30:00.000Z'),
     updatedAt: new Date('2026-07-18T16:30:00.000Z'),
     parent_withdraw_id: ID,
+  }),
+  [VN_LABEL_ID]: poison({
+    _id: VN_LABEL_ID,
+    status: 'pending',
+    market: 'Vietnam',
+    method: 'bank_transfer',
+    currency: 'VND',
+    amount_total: 10,
+    amount_net: 9,
+    createdAt: new Date('2026-07-18T16:30:00.000Z'),
+    updatedAt: new Date('2026-07-18T16:30:00.000Z'),
+    parent_withdraw_id: null,
+  }),
+  [VN_COMPANION_ID]: poison({
+    _id: VN_COMPANION_ID,
+    status: 'pending',
+    market: 'VN',
+    method: 'bank_transfer',
+    currency: 'VND',
+    amount_total: 5,
+    amount_net: 5,
+    createdAt: new Date('2026-07-18T16:30:00.000Z'),
+    updatedAt: new Date('2026-07-18T16:30:00.000Z'),
+    parent_withdraw_id: VN_ID,
   }),
   [NULL_MARKET_ID]: poison({
     _id: NULL_MARKET_ID,
@@ -354,13 +380,37 @@ describe('GET /admin/withdrawals/:id (#5708 S18 slice 2)', () => {
   });
 
   describe('country scope', () => {
-    it('refuses a country admin a withdrawal in another market, and leaks nothing', async () => {
+    it('answers a country admin the missing-id 404 for a withdrawal in another market', async () => {
       const response = await get(h, VN_ID, { 'x-test-scope': 'th' });
 
-      expect(response.status).toBe(403);
-      expect(response.body.message).toBe(ADMIN_GEO_OUT_OF_SCOPE);
+      expect(response.status).toBe(404);
+      expect(response.body.message).toBe(
+        ADMIN_V2_WITHDRAWAL_DETAIL_NOT_FOUND_MESSAGE,
+      );
       expect(h.stored).toHaveLength(0);
       noSecrets(response.body);
+    });
+
+    it('answers the same 404 for a companion in another market', async () => {
+      const response = await get(h, VN_COMPANION_ID, { 'x-test-scope': 'th' });
+
+      expect(response.status).toBe(404);
+      expect(response.body.message).toBe(
+        ADMIN_V2_WITHDRAWAL_DETAIL_NOT_FOUND_MESSAGE,
+      );
+      expect(h.stored).toHaveLength(0);
+    });
+
+    it('scopes a stored country label by its code, not as Thailand', async () => {
+      const th = await get(h, VN_LABEL_ID, { 'x-test-scope': 'th' });
+      expect(th.status).toBe(404);
+      expect(th.body.message).toBe(
+        ADMIN_V2_WITHDRAWAL_DETAIL_NOT_FOUND_MESSAGE,
+      );
+      expect(h.stored).toHaveLength(0);
+
+      const vn = await get(h, VN_LABEL_ID, { 'x-test-scope': 'vn' });
+      expect(vn.status).toBe(200);
     });
 
     it('lets a region lead read a market in the region, and refuses one outside it', async () => {
@@ -369,8 +419,10 @@ describe('GET /admin/withdrawals/:id (#5708 S18 slice 2)', () => {
       expect(inside.body.market).toBe('TH');
 
       const outside = await get(h, VN_ID, { 'x-test-scope': 'mekong' });
-      expect(outside.status).toBe(403);
-      expect(outside.body.message).toBe(ADMIN_GEO_OUT_OF_SCOPE);
+      expect(outside.status).toBe(404);
+      expect(outside.body.message).toBe(
+        ADMIN_V2_WITHDRAWAL_DETAIL_NOT_FOUND_MESSAGE,
+      );
       noSecrets(outside.body);
     });
 
@@ -380,8 +432,10 @@ describe('GET /admin/withdrawals/:id (#5708 S18 slice 2)', () => {
       expect(th.body.market).toBeNull();
 
       const vn = await get(h, NULL_MARKET_ID, { 'x-test-scope': 'vn' });
-      expect(vn.status).toBe(403);
-      expect(vn.body.message).toBe(ADMIN_GEO_OUT_OF_SCOPE);
+      expect(vn.status).toBe(404);
+      expect(vn.body.message).toBe(
+        ADMIN_V2_WITHDRAWAL_DETAIL_NOT_FOUND_MESSAGE,
+      );
       noSecrets(vn.body);
     });
 

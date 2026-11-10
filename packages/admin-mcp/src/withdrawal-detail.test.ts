@@ -43,6 +43,8 @@ const DETAIL = {
 
 const SECRETS = [
   "1234567890",
+  "9876543210",
+  "Bangkok Bank",
   "Somchai Rakdee",
   "somchai@example.com",
   "+66812345678",
@@ -115,6 +117,7 @@ describe("get_withdrawal_detail is a read tool (#5708)", () => {
         account_no: "1234567890",
         account_number: "9876543210",
         account_name: "Somchai Rakdee",
+        bank_name: "Bangkok Bank",
         email: "somchai@example.com",
         phone: "+66812345678",
         national_id: "1103700123456",
@@ -138,6 +141,18 @@ describe("get_withdrawal_detail is a read tool (#5708)", () => {
     const body = payload(result) as { status: string; user_id: string };
     assert.equal(body.status, "unknown");
     assert.equal(body.user_id, DETAIL.user_id);
+  });
+
+  it("withholds the answer when money is finer than 2 decimals", async () => {
+    const uncut = await run({ id: ID }, { ...DETAIL, amount_total: 1500.759 });
+    assert.equal(payload(uncut.result), null);
+    assert.equal(
+      JSON.stringify(payload(uncut.result)).includes("1500.759"),
+      false,
+    );
+
+    const cut = await run({ id: ID }, { ...DETAIL, fee: 15.6 });
+    assert.equal((payload(cut.result) as { fee: unknown }).fee, 15.6);
   });
 
   it("advertises the same id the handler requires", () => {
