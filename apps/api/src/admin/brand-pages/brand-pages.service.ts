@@ -529,8 +529,10 @@ function brandAfterPrimary(brand: PageBrand, change: PrimaryChange): PageBrand {
       ...change.mainLinks,
     ],
     program_orders: [
+      // #6002 review L1: a stored null entry stays, as the write keeps it;
+      // `savedOrderFor` skips it.
       ...(brand.program_orders ?? []).filter(
-        (o) => !orderCountries.includes(o.country),
+        (o) => !orderCountries.includes(o?.country),
       ),
       ...change.orders,
     ],

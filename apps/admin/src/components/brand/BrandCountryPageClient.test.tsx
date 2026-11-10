@@ -823,6 +823,48 @@ describe("BrandCountryPageClient", () => {
         ).toBeInTheDocument();
       }
     });
+
+    // #6002 review M3: the API's flags ignore the role and the programme's
+    // state, so the page's notes must check both.
+    it("PIN: given can_edit_info false and the support role > then Brand info says only a Super Admin can change it, not the markets note", async () => {
+      mocks.apiRole = "support";
+      mocks.getBrandPage.mockResolvedValue({ ...SHOPEE, can_edit_info: false });
+      renderPage();
+      const card = await brandInfoCard();
+
+      expect(card.queryByRole("button", { name: "Edit" })).toBeNull();
+      expect(
+        card.getByText("Only a Super Admin can change brand info."),
+      ).toBeInTheDocument();
+      expect(card.queryByText(/outside your markets/)).toBeNull();
+    });
+
+    it("PIN: given the live programmes outside this admin's markets and an inactive one inside them > then the note still says to ask head office (only live programmes count)", async () => {
+      mocks.getBrandPage.mockResolvedValue({
+        ...LAZADA,
+        programmes: [
+          ...LAZADA.programmes.map((p) => ({ ...p, can_make_main: false })),
+          {
+            ...LAZADA.programmes[0],
+            offer_id: "o-old",
+            name: "Lazada TH (old) - CPS",
+            state: "inactive",
+            can_make_main: true,
+          },
+        ],
+      });
+      renderPage("b-lazada");
+
+      expect(
+        await screen.findByText(
+          "No main link for TH yet. Picking one would change links outside your markets, so ask head office to pick it. Until then the app keeps showing each link as its own card, like today.",
+        ),
+      ).toBeInTheDocument();
+      await programmeRow("Lazada TH (old) - CPS");
+      expect(
+        screen.queryAllByRole("button", { name: /Make main link/ }),
+      ).toHaveLength(0);
+    });
   });
 
   describe("suggested main link (#2879)", () => {
