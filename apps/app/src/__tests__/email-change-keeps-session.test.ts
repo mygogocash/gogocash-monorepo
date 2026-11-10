@@ -98,7 +98,7 @@ describe("email change keeps this device signed in (#4430 item 2)", () => {
           body: {
             user: { email: NEW_EMAIL },
             token: " fresh-access ",
-            refresh_token: "fresh-refresh",
+            refresh_token: " fresh-refresh ",
           },
         },
       ],
@@ -178,6 +178,14 @@ describe("email change keeps this device signed in (#4430 item 2)", () => {
     ["only a refresh token", { refresh_token: "fresh-refresh" }],
     ["a blank token", { token: "   ", refresh_token: "fresh-refresh" }],
     ["a token that is not text", { token: 42, refresh_token: "fresh-refresh" }],
+    [
+      "a blank refresh token",
+      { token: "fresh-access", refresh_token: "   " },
+    ],
+    [
+      "a refresh token that is not text",
+      { token: "fresh-access", refresh_token: 42 },
+    ],
   ])(
     "PIN: given %s > then the stored tokens are not touched",
     async (_name, pair) => {

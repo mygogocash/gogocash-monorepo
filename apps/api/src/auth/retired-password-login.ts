@@ -56,13 +56,18 @@ export function oldPasswordLoginsOf(
   const candidates = new Set<string>();
   const linked = text(user.id_password);
   if (linked) candidates.add(linked);
-  // #4430 item 1: every Firebase sign-in rewrites `provider`, so 'password'
-  // there only says how the last sign-in went. A password sign-up whose last
-  // sign-in was Google reads 'google.com' and its password still reaches the
-  // account through id_firebase, so the main login is retired whatever
-  // `provider` says. A row with no provider at all is a legacy row no sign-in
-  // has touched since; the admin save's last-sign-in guard counts its main
-  // login as a way in, so it keeps the old answer.
+  // #4430 item 1: a sign-in that finds the account through its main login
+  // (`id_firebase`) and is not a phone sign-in rewrites `provider` to its own
+  // (signInFirebase), so 'password' there only says how the last such sign-in
+  // went. A password sign-up whose last sign-in was Google reads 'google.com'
+  // and its password still reaches the account through id_firebase, so the
+  // main login is retired whatever `provider` says. Other sign-ins write
+  // `provider` without going through it (a phone sign-in or a login linked
+  // from Profile fills a blank one; MiniPay, LINE, Telegram and email code
+  // never use id_firebase): see mainLoginHiddenByProvider, #5169. A row with
+  // no provider at all is a legacy row no sign-in has touched since; the
+  // admin save's last-sign-in guard counts its main login as a way in, so it
+  // keeps the old answer.
   if (text(user.provider) !== '') {
     const registered = text(user.id_firebase);
     if (registered) candidates.add(registered);
@@ -79,6 +84,41 @@ export function oldPasswordLoginsOf(
     else result.remove.push(uid);
   }
   return result;
+}
+
+/**
+ * #5169: `provider` values that no sign-in through the main Firebase login
+ * (`id_firebase`) writes. MiniPay, LINE, Telegram and email-code sign-ins find
+ * an account some other way, so on an account that already had a Firebase
+ * login they only fill a blank `provider` (MiniPay overwrote it until #5169).
+ */
+const PROVIDERS_OFF_THE_MAIN_LOGIN: ReadonlySet<string> = new Set([
+  'minipay',
+  'line',
+  'telegram',
+  'email',
+]);
+
+/**
+ * #5169: whether the main login (`id_firebase`) may be a password login that
+ * `provider` no longer says so. A real Firebase uid next to one of those
+ * providers means the row had a Firebase login before that sign-in filled the
+ * provider, and nothing says which kind it was. An email change retires that
+ * login for password sign-ins, so a password sign-up would be left with no way
+ * in unless it sets the new address's password: the member path asks for it,
+ * as for provider 'password'.
+ *
+ * An account whose main login is a stand-in (`minipay:`, `line_`, `telegram_`,
+ * `email_`, `deleted:`) was made by that sign-in and has no password to lose.
+ */
+export function mainLoginHiddenByProvider(
+  user: { id_firebase?: unknown; provider?: unknown } | null | undefined,
+): boolean {
+  if (!user) return false;
+  return (
+    isFirebaseLogin(text(user.id_firebase)) &&
+    PROVIDERS_OFF_THE_MAIN_LOGIN.has(text(user.provider).toLowerCase())
+  );
 }
 
 /**
