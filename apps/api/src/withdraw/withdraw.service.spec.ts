@@ -2233,6 +2233,20 @@ describe('WithdrawService', () => {
         expect(mocks.conversionModel.create).not.toHaveBeenCalled();
       });
 
+      it('given the board is served but not yet frozen > then 409 QUEST_PRIZE_BOARD_NOT_FROZEN and nothing is minted', async () => {
+        mocks.prizeConfirmation.check.mockResolvedValue({
+          confirmed: false,
+          reason: 'board_not_frozen',
+        });
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'QUEST_PRIZE_BOARD_NOT_FROZEN' },
+        });
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      });
+
       it('given every order is confirmed > then the prize is paid as before', async () => {
         mocks.prizeConfirmation.check.mockResolvedValue({ confirmed: true });
         await expect(

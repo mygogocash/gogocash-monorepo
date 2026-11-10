@@ -17,6 +17,7 @@ const quest = { _id: questId, provisional_scoring: scoring };
 
 const first = new Types.ObjectId();
 const second = new Types.ObjectId();
+const third = new Types.ObjectId();
 
 function lean<T>(value: T) {
   return { lean: jest.fn().mockResolvedValue(value) };
@@ -24,7 +25,7 @@ function lean<T>(value: T) {
 
 function build({
   serves = true,
-  ranked = [first, second],
+  board = [first, second, third],
   states = [] as Array<{
     user_id: Types.ObjectId;
     conversion_id: Types.ObjectId;
@@ -33,26 +34,25 @@ function build({
 } = {}) {
   const read = {
     shouldServeProjection: jest.fn().mockReturnValue(serves),
+    leaderboard: jest
+      .fn()
+      .mockResolvedValue(board.map((user_id) => ({ _id: user_id, user_id }))),
   } as unknown as QuestProvisionalScoreReadService;
-  const limit = jest.fn((count: number) =>
-    lean(ranked.slice(0, count).map((user_id) => ({ user_id }))),
-  );
-  const projectionModel = {
-    find: jest.fn().mockReturnValue({
-      sort: jest.fn().mockReturnValue({ limit }),
+  const stateModel = {
+    find: jest.fn((filter: { user_id: { $in: Types.ObjectId[] } }) => {
+      const users = new Set(filter.user_id.$in.map(String));
+      return lean(states.filter((state) => users.has(String(state.user_id))));
     }),
   };
-  const stateModel = { find: jest.fn().mockReturnValue(lean(states)) };
   const conversionModel = {
     find: jest.fn().mockReturnValue(lean(conversions)),
   };
   const service = new QuestPrizeConfirmationService(
     read,
-    projectionModel as never,
     stateModel as never,
     conversionModel as never,
   );
-  return { service, projectionModel, stateModel, conversionModel, limit };
+  return { service, read, stateModel, conversionModel };
 }
 
 function order(user: Types.ObjectId, status: string) {
@@ -93,7 +93,7 @@ describe('QuestPrizeConfirmationService', () => {
   it('given a member ranked above still has a pending order > then a lower prize is held too', async () => {
     const a = order(first, 'pending');
     const b = order(second, 'approved');
-    const { service, limit } = build({
+    const { service } = build({
       states: [a.state, b.state],
       conversions: [a.conversion, b.conversion],
     });
@@ -101,7 +101,32 @@ describe('QuestPrizeConfirmationService', () => {
       confirmed: false,
       unconfirmedOrders: 1,
     });
-    expect(limit).toHaveBeenCalledWith(2);
+  });
+
+  it('given only a member ranked below has a pending order > then the prize is paid', async () => {
+    const a = order(first, 'approved');
+    const c = order(second, 'pending');
+    const { service } = build({
+      states: [a.state, c.state],
+      conversions: [a.conversion, c.conversion],
+    });
+    await expect(service.check(quest, 1)).resolves.toEqual({
+      confirmed: true,
+    });
+  });
+
+  it('ranks members exactly as the served board does, so a member the board drops is not checked', async () => {
+    const pending = order(second, 'pending');
+    const holder = order(third, 'approved');
+    const { service, read } = build({
+      board: [first, third],
+      states: [pending.state, holder.state],
+      conversions: [pending.conversion, holder.conversion],
+    });
+    await expect(service.check(quest, 2)).resolves.toEqual({
+      confirmed: true,
+    });
+    expect(read.leaderboard).toHaveBeenCalledWith(quest);
   });
 
   it('given an order the partner rejected after the freeze > then the prize is held, not paid', async () => {
@@ -148,11 +173,24 @@ describe('QuestPrizeConfirmationService', () => {
   });
 
   it('given the quest board is not served from the projection > then the prize is held', async () => {
-    const { service, projectionModel } = build({ serves: false });
+    const { service, read } = build({ serves: false });
     await expect(service.check(quest, 1)).resolves.toEqual({
       confirmed: false,
       reason: 'projection_not_served',
     });
-    expect(projectionModel.find).not.toHaveBeenCalled();
+    expect(read.leaderboard).not.toHaveBeenCalled();
+  });
+
+  it('given the board is served but not yet frozen > then the prize is held', async () => {
+    const { service, read } = build();
+    const live = {
+      ...quest,
+      provisional_scoring: { ...scoring, state: 'live' as const },
+    };
+    await expect(service.check(live, 1)).resolves.toEqual({
+      confirmed: false,
+      reason: 'board_not_frozen',
+    });
+    expect(read.leaderboard).not.toHaveBeenCalled();
   });
 });

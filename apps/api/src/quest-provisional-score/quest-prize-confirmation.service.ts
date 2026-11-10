@@ -10,14 +10,10 @@ import {
   QuestConversionScoreState,
   QuestConversionScoreStateDocument,
 } from './schemas/quest-conversion-score-state.schema';
-import {
-  QuestUserScoreProjection,
-  QuestUserScoreProjectionDocument,
-} from './schemas/quest-user-score-projection.schema';
 
 export type QuestPrizeConfirmation =
   | { confirmed: true }
-  | { confirmed: false; reason: 'projection_not_served' }
+  | { confirmed: false; reason: 'projection_not_served' | 'board_not_frozen' }
   | {
       confirmed: false;
       reason: 'orders_not_confirmed';
@@ -28,8 +24,6 @@ export type QuestPrizeConfirmation =
 export class QuestPrizeConfirmationService {
   constructor(
     private readonly read: QuestProvisionalScoreReadService,
-    @InjectModel(QuestUserScoreProjection.name)
-    private readonly projectionModel: Model<QuestUserScoreProjectionDocument>,
     @InjectModel(QuestConversionScoreState.name)
     private readonly stateModel: Model<QuestConversionScoreStateDocument>,
     @InjectModel(Conversion.name)
@@ -40,7 +34,7 @@ export class QuestPrizeConfirmationService {
    * Whether a rank prize on a provisional-score quest may be paid. The board
    * counts pending orders and stops re-scoring at the grace boundary, so a
    * prize waits until every order scored for the members at ranks 1..rank is
-   * approved by the partner today. Members ranked above are included because
+   * approved by the partner today, on the frozen board only. Members ranked above are included because
    * their later losses would move this member up to a prize that can no longer
    * be paid. An order rejected after the freeze holds the prize for good.
    */
@@ -51,26 +45,22 @@ export class QuestPrizeConfirmationService {
     if (!this.read.shouldServeProjection(quest)) {
       return { confirmed: false, reason: 'projection_not_served' };
     }
+    if (quest.provisional_scoring?.state !== 'frozen') {
+      return { confirmed: false, reason: 'board_not_frozen' };
+    }
     const questId = new Types.ObjectId(String(quest._id));
-    const projectionVersion = quest.provisional_scoring!.projection_version;
-    const ranked = (await this.projectionModel
-      .find(
-        {
-          quest_id: questId,
-          projection_version: projectionVersion,
-          score: { $gt: 0 },
-        },
-        { user_id: 1 },
-      )
-      .sort({ score: -1, user_id: 1 })
-      .limit(rank)
-      .lean()) as Array<{ user_id: Types.ObjectId }>;
+    const projectionVersion = quest.provisional_scoring.projection_version;
+    // Ranks must come from the same board the payout reads its holder from,
+    // which drops projection rows whose user no longer exists.
+    const ranked = (await this.read.leaderboard(quest))
+      .slice(0, rank)
+      .map((row) => new Types.ObjectId(String(row.user_id)));
     const states = (await this.stateModel
       .find(
         {
           quest_id: questId,
           projection_version: projectionVersion,
-          user_id: { $in: ranked.map((row) => row.user_id) },
+          user_id: { $in: ranked },
           score_active: true,
         },
         { user_id: 1, conversion_id: 1 },

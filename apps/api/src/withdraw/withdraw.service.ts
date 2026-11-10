@@ -8111,6 +8111,13 @@ export class WithdrawService {
             unconfirmed_orders: confirmation.unconfirmedOrders,
           });
         }
+        if (confirmation.reason === 'board_not_frozen') {
+          throw new ConflictException({
+            code: 'QUEST_PRIZE_BOARD_NOT_FROZEN',
+            message:
+              "This quest's scored board has not been frozen yet, so its ranks can still change.",
+          });
+        }
         throw new ConflictException({
           code: 'QUEST_PRIZE_BOARD_NOT_AUTHORITATIVE',
           message:
