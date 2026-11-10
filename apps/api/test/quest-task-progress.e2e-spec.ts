@@ -15,6 +15,7 @@ import { Test } from '@nestjs/testing';
 import { Db, MongoClient } from 'mongodb';
 import { Connection, Model, Types } from 'mongoose';
 
+import { AnalyticsService } from '../src/analytics/analytics.service';
 import { AccountRegistrationService } from '../src/quest-task-engine/account-registration.service';
 import { QuestConversionLifecycleService } from '../src/quest-task-engine/conversion-lifecycle.service';
 import {
@@ -90,11 +91,40 @@ import {
 } from '../src/admin/membership/schemas/membership-tier.schema';
 import { MembershipService } from '../src/admin/membership/membership.service';
 import { HQ_ACCESS } from '../src/admin/scope/admin-geo-scope';
+import {
+  AdminRegion,
+  AdminRegionSchema,
+} from '../src/admin/scope/admin-region.schema';
 import { AdminActivityService } from '../src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
   AdminActivityEventSchema,
 } from '../src/admin/activity/schemas/admin-activity-event.schema';
+import { CountriesService } from '../src/countries/countries.service';
+import {
+  CountryEntry,
+  CountryEntrySchema,
+} from '../src/countries/schemas/country.schema';
+import { createRevenueCatOptions } from '../src/customer-billing/revenuecat.options';
+import { REVENUECAT_OPTIONS } from '../src/customer-billing/revenuecat.types';
+import {
+  LegalDocument,
+  LegalDocumentSchema,
+} from '../src/legal-documents/schemas/legal-document.schema';
+import {
+  TermsAcceptance,
+  TermsAcceptanceSchema,
+} from '../src/legal-documents/schemas/terms-acceptance.schema';
+import {
+  TermsDecision,
+  TermsDecisionSchema,
+} from '../src/legal-documents/schemas/terms-decision.schema';
+import { MarketAvailabilityService } from '../src/market-availability/market-availability.service';
+import {
+  MarketAvailabilityEntry,
+  MarketAvailabilityEntrySchema,
+} from '../src/market-availability/schemas/market-availability.schema';
+import { FeeRate, FeeRateSchema } from '../src/withdraw/schemas/feeRate.schema';
 
 jest.setTimeout(120_000);
 
@@ -128,6 +158,40 @@ class TestFxProvider implements QuestFxRateProvider {
     return { rate: currency === 'USD' ? 35 : 1, as_of: at, source: 'e2e' };
   }
 }
+
+/**
+ * QuestOutboxConsumerService emits `quest_task_completed` and `quest_completed`
+ * through AnalyticsService. The real one builds a PostHog client and needs the
+ * consent service, so the test keeps the events in memory instead.
+ */
+class TestAnalytics {
+  events: Array<{ event: string; properties: unknown }> = [];
+
+  async capture(event: string, _context: unknown, properties?: unknown) {
+    this.events.push({ event, properties });
+  }
+}
+
+/**
+ * The Terms evidence every verified sign-up carries. AccountRegistrationService
+ * refuses a registration without it and records it as a TermsAcceptance and a
+ * TermsDecision. Same shape as account-registration.service.spec.ts.
+ */
+function registrationTerms() {
+  return {
+    terms_version_accepted: '2.2',
+    terms_content_sha256_accepted: 'a'.repeat(64),
+    terms_accepted_at: new Date('2026-07-17T00:00:00.000Z'),
+  };
+}
+
+/**
+ * When the referred friends in these tests joined. The engine places a
+ * `friend_referral` task in a quest by the day the friend JOINED (their
+ * `createdAt`), which Mongoose stamps with the wall clock, so a quest fixed in
+ * July 2026 would never see a friend created today.
+ */
+const FRIEND_JOINED_AT = new Date('2026-07-10T00:00:00.000Z');
 
 function deferred() {
   let resolve!: () => void;
@@ -307,7 +371,10 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
       audience: options.audience ?? { kind: 'all', tier_ids: [] },
       reward_caps: {
         max_awards_per_user: null,
-        max_referrals_per_user: null,
+        // A referral task pays only when the quest sets this cap to 1 or more
+        // (#2819 C4); a quest without it records max_referrals_per_user_missing
+        // and pays nothing. Tests that probe the cap pass their own.
+        max_referrals_per_user: 10,
         ...options.caps,
       },
       start_date: options.start ?? new Date('2026-07-01T00:00:00.000Z'),
@@ -351,6 +418,26 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
       wording_th: 'ใช้จ่าย',
       notes: '',
     };
+  }
+
+  /**
+   * A friend the referrer invited, who joined at FRIEND_JOINED_AT. Mongoose
+   * stamps `createdAt` itself on create, so the join date is set on the stored
+   * row afterwards.
+   */
+  async function createReferredFriend(
+    idFirebase: string,
+    referrer: { _id: Types.ObjectId },
+  ) {
+    const friend = await userModel.create({
+      id_firebase: idFirebase,
+      referred_by: String(referrer._id),
+    });
+    await userModel.collection.updateOne(
+      { _id: friend._id },
+      { $set: { createdAt: FRIEND_JOINED_AT } },
+    );
+    return friend;
   }
 
   function conversionInput(
@@ -450,6 +537,20 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
           { name: Membership.name, schema: MembershipSchema },
           { name: MembershipTier.name, schema: MembershipTierSchema },
           { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
+          // AccountRegistrationService records the Terms a member accepted at
+          // sign-up, and reads the launched markets through
+          // MarketAvailabilityService (entries, fee rates, legal documents and
+          // the country list). Same registrations as quest-task-engine.module.
+          { name: TermsAcceptance.name, schema: TermsAcceptanceSchema },
+          { name: TermsDecision.name, schema: TermsDecisionSchema },
+          {
+            name: MarketAvailabilityEntry.name,
+            schema: MarketAvailabilityEntrySchema,
+          },
+          { name: FeeRate.name, schema: FeeRateSchema },
+          { name: LegalDocument.name, schema: LegalDocumentSchema },
+          { name: CountryEntry.name, schema: CountryEntrySchema },
+          { name: AdminRegion.name, schema: AdminRegionSchema },
           { name: Point.name, schema: PointSchema },
           { name: Quest.name, schema: QuestSchema },
           { name: Offer.name, schema: OfferSchema },
@@ -490,6 +591,12 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         QuestTaskStateInspectorService,
         MembershipService,
         AdminActivityService,
+        CountriesService,
+        MarketAvailabilityService,
+        { provide: AnalyticsService, useValue: new TestAnalytics() },
+        // QuestTaskProgressService reads the GoGoPass options. An empty
+        // environment is the integration off, as in the other module specs.
+        { provide: REVENUECAT_OPTIONS, useValue: createRevenueCatOptions({}) },
         { provide: QuestEngineFailureInjectionHook, useValue: failureHook },
         { provide: QUEST_FX_RATE_PROVIDER, useValue: fx },
       ],
@@ -550,12 +657,18 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     // flag-off traffic must retain the legacy source path.
     await connection.db!.dropDatabase();
     const user = await userModel.create({ id_firebase: 'legacy-flag-off' });
-    await conversionModel.create(
-      conversionInput(user._id, 7001, 'pending', {
-        provider_conversion_id: undefined,
-        provider_account: undefined,
-      }),
+    // The row as production holds it before the migration: no provider
+    // identity at all. `conversionModel.create` would add the schema default
+    // `provider_account: 'default'`, which ingest then treats as the row's
+    // immutable identity, so the legacy row is written raw.
+    const legacyRow: Record<string, unknown> = conversionInput(
+      user._id,
+      7001,
+      'pending',
     );
+    delete legacyRow.provider_account;
+    delete legacyRow.provider_conversion_id;
+    await conversionModel.collection.insertOne(legacyRow as never);
     process.env.QUEST_TASK_V2_ENABLED = 'false';
     try {
       await expect(
@@ -573,16 +686,21 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     expect(await conversionModel.countDocuments({ conversion_id: 7001 })).toBe(
       1,
     );
-    expect(
-      await conversionModel.findOne({ conversion_id: 7001 }),
-    ).toMatchObject({
+    const stored = await conversionModel
+      .findOne({ conversion_id: 7001 })
+      .lean();
+    expect(stored).toMatchObject({
       conversion_status: 'approved',
-      provider_account: 'publisher-th',
       provider_conversion_id: '7001',
+      network_account: 'publisher-th',
     });
+    // Identity is write-once on the legacy path (34197990b): the postback's
+    // network account is kept as data but never rebinds the row, and a legacy
+    // row belongs to the `default` account namespace.
+    expect(stored?.provider_account ?? 'default').toBe('default');
   });
 
-  it('uses a partial Point key index and atomically emits base + quest referral once', async () => {
+  it('uses a partial Point key index and emits the quest referral once, with no flat signup bonus', async () => {
     const referrer = await userModel.create({ id_firebase: 'referrer' });
     await pointModel.create([
       {
@@ -631,7 +749,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     );
     const result = await registration.registerVerified({
       source: 'firebase:google.com',
-      user: { id_firebase: 'new-referee' },
+      user: { id_firebase: 'new-referee', ...registrationTerms() },
       referral_id: String(referrer._id),
       occurred_at: new Date('2026-07-17T02:00:00.000Z'),
     });
@@ -646,21 +764,22 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     await processEvent(result.source_event_id!);
     await processEvent(result.source_event_id!);
     const refereeId = (result.user as { _id: Types.ObjectId })._id;
+    // The flat 50-point signup bonus (`action: 'referral'`) is gone for new
+    // sign-ups (#2538): the inviter's only ledger row is the quest award, and a
+    // replayed event must not write it twice.
     expect(
       await pointModel.countDocuments({
         user_id: referrer._id,
         referral_id: refereeId,
         action: { $in: ['referral', 'quest_task_v2'] },
       }),
-    ).toBe(2);
+    ).toBe(1);
     expect(
       await pointModel.countDocuments({
         user_id: referrer._id,
-        referral_id: refereeId,
         action: 'referral',
-        point: 50,
       }),
-    ).toBe(1);
+    ).toBe(0);
     expect(
       await pointModel.countDocuments({
         user_id: referrer._id,
@@ -683,7 +802,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     ]);
     const result = await registration.registerVerified({
       source: 'firebase:google.com',
-      user: { id_firebase: 'lease-race-referee' },
+      user: { id_firebase: 'lease-race-referee', ...registrationTerms() },
       referral_id: String(referrer._id),
       occurred_at: new Date('2026-07-17T02:30:00.000Z'),
     });
@@ -737,7 +856,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     ]);
     const result = await registration.registerVerified({
       source: 'line',
-      user: { id_firebase: 'line_fault' },
+      user: { id_firebase: 'line_fault', ...registrationTerms() },
       referral_id: String(referrer._id),
       occurred_at: new Date('2026-07-17T03:00:00.000Z'),
     });
@@ -840,10 +959,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     const referrer = await userModel.create({
       id_firebase: 'earning-referrer',
     });
-    const referee = await userModel.create({
-      id_firebase: 'earning-referee',
-      referred_by: String(referrer._id),
-    });
+    const referee = await createReferredFriend('earning-referee', referrer);
     const quest = await createQuest(
       [
         referralTask('first-earning-a', 'first_earning_conversion', 30),
@@ -908,14 +1024,13 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     const referrer = await userModel.create({
       id_firebase: 'collision-referrer',
     });
-    const referee = await userModel.create({
-      id_firebase: 'collision-referee',
-      referred_by: String(referrer._id),
-    });
+    const referee = await createReferredFriend('collision-referee', referrer);
     const quest = await createQuest([
       referralTask('collision-task', 'first_earning_conversion', 30),
     ]);
-    const awardKey = `quest:${String(quest._id)}:task:collision-task:referrer:${String(referrer._id)}:referee:${String(referee._id)}:epoch:0`;
+    // An approved conversion pays the PURCHASED half of a first-earning
+    // referral, and only that half carries the stage in its ledger key (#2538).
+    const awardKey = `quest:${String(quest._id)}:task:collision-task:referrer:${String(referrer._id)}:referee:${String(referee._id)}:stage:purchased:epoch:0`;
     const approved = await lifecycle.ingest(
       conversionInput(referee._id, 9001, 'approved'),
       {
@@ -1194,13 +1309,16 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
       { name: 'Historical tier B', is_active: true },
     ]);
     const billingStart = new Date('2026-07-01T00:00:00.000Z');
+    // changeTier stamps the assignment with the wall clock, and the quest below
+    // is built around that stamp, so the billing period has to reach past today.
+    const billingEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000);
     await membershipModel.create({
       user_id: user._id,
       tier_id: tierA._id,
       status: 'active',
       start_date: billingStart,
       tier_assignment_started_at: billingStart,
-      end_date: new Date('2026-07-31T16:59:59.999Z'),
+      end_date: billingEnd,
     });
 
     const concurrentResults = await Promise.all(
@@ -1245,7 +1363,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
       tier_id: tierB._id,
       status: 'active',
       start_date: billingStart,
-      end_date: new Date('2026-07-31T16:59:59.999Z'),
+      end_date: billingEnd,
     });
     const legacySameTierResult = await membershipService.changeTier(
       legacySameTierUser._id.toHexString(),
@@ -1602,8 +1720,12 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
           await membershipModel.create(document);
         }
       }
+      // The audience is judged at the PURCHASE time (#1662), so the purchase
+      // is made at the moment each membership below is already denied.
       const transition = await lifecycle.ingest(
-        conversionInput(user._id, 9160 + index, 'approved'),
+        conversionInput(user._id, 9160 + index, 'approved', {
+          datetime_conversion: occurredAt,
+        }),
         { provider_transition_version: 1, occurred_at: occurredAt },
       );
       await processEvent(transition.source_event_id!);
@@ -1727,7 +1849,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     await configEntered.promise;
     const source = registration.registerVerified({
       source: 'firebase:google.com',
-      user: { id_firebase: 'race-config-first' },
+      user: { id_firebase: 'race-config-first', ...registrationTerms() },
       occurred_at: sourceAt,
     });
     await sourceReachedFence.promise;
@@ -1787,7 +1909,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
 
     const source = registration.registerVerified({
       source: 'firebase:google.com',
-      user: { id_firebase: 'race-source-first' },
+      user: { id_firebase: 'race-source-first', ...registrationTerms() },
       occurred_at: sourceAt,
     });
     await sourceTouchedFence.promise;

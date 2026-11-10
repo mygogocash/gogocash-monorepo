@@ -1120,8 +1120,8 @@ export async function runMongoTests(argv, deps = {}) {
       testsSignal = signal;
       if (interrupted || signal) return 130;
       // The report is judged whenever jest wrote one, so a spec that ran no
-      // test is named in a run that is red for another reason too (on main,
-      // #5418 and #5419 fail every run with no paths). A failed run keeps
+      // test is named in a run that is red for another reason too (a spec
+      // already failing on main, as #5418 and #5419 did). A failed run keeps
       // jest's code.
       let result;
       if (code === 0) {
