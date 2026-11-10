@@ -175,7 +175,7 @@ import { QuestProvisionalScoreReadService } from 'src/quest-provisional-score/qu
 import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
 import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
 import { orderLiveQuests } from './quest-live-list';
-import { maskPublicDisplayName } from './public-display-name';
+import { publicLeaderboardName } from './public-display-name';
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { assertNotOwnMemberCredit } from '../admin/two-person-approval';
 import {
@@ -2090,7 +2090,7 @@ export class PointService {
   private toPublicQuestLeaderboardRow(row: Record<string, any>, index: number) {
     return {
       _id: `rank-${index + 1}`,
-      username: maskPublicDisplayName(row.username),
+      username: publicLeaderboardName(row.username, row.user_id ?? row._id),
       point: row.point ?? 0,
       extra_point_received: row.extra_point_received ?? 0,
       extra_point_referral: row.extra_point_referral ?? 0,
