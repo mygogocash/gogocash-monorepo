@@ -2215,7 +2215,22 @@ describe('WithdrawService', () => {
         expect(mocks.prizeConfirmation.check).toHaveBeenCalledWith(
           expect.objectContaining({ _id: questId }),
           1,
+          body.user,
         );
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      });
+
+      it('given the board moved between the holder read and the order check > then 409 QUEST_RANK_HOLDER_CHANGED and nothing is minted', async () => {
+        mocks.prizeConfirmation.check.mockResolvedValue({
+          confirmed: false,
+          reason: 'holder_changed',
+        });
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'QUEST_RANK_HOLDER_CHANGED' },
+        });
         expect(mocks.conversionModel.create).not.toHaveBeenCalled();
       });
 

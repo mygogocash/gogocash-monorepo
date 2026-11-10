@@ -71,7 +71,7 @@ describe('QuestPrizeConfirmationService', () => {
       states: [a.state, b.state],
       conversions: [a.conversion, b.conversion],
     });
-    await expect(service.check(quest, 2)).resolves.toEqual({
+    await expect(service.check(quest, 2, String(second))).resolves.toEqual({
       confirmed: true,
     });
   });
@@ -83,7 +83,7 @@ describe('QuestPrizeConfirmationService', () => {
       states: [a.state, b.state],
       conversions: [a.conversion, b.conversion],
     });
-    await expect(service.check(quest, 1)).resolves.toEqual({
+    await expect(service.check(quest, 1, String(first))).resolves.toEqual({
       confirmed: false,
       reason: 'orders_not_confirmed',
       unconfirmedOrders: 1,
@@ -97,7 +97,7 @@ describe('QuestPrizeConfirmationService', () => {
       states: [a.state, b.state],
       conversions: [a.conversion, b.conversion],
     });
-    await expect(service.check(quest, 2)).resolves.toEqual({
+    await expect(service.check(quest, 2, String(second))).resolves.toEqual({
       confirmed: true,
     });
     expect(stateModel.find).toHaveBeenCalledWith(
@@ -113,7 +113,7 @@ describe('QuestPrizeConfirmationService', () => {
       states: [a.state, c.state],
       conversions: [a.conversion, c.conversion],
     });
-    await expect(service.check(quest, 1)).resolves.toEqual({
+    await expect(service.check(quest, 1, String(first))).resolves.toEqual({
       confirmed: true,
     });
   });
@@ -126,10 +126,31 @@ describe('QuestPrizeConfirmationService', () => {
       states: [pending.state, holder.state],
       conversions: [pending.conversion, holder.conversion],
     });
-    await expect(service.check(quest, 2)).resolves.toEqual({
+    await expect(service.check(quest, 2, String(third))).resolves.toEqual({
       confirmed: true,
     });
     expect(read.leaderboard).toHaveBeenCalledWith(quest);
+  });
+
+  it('given the board now shows someone else at the rank > then the prize is held as holder changed', async () => {
+    const a = order(first, 'approved');
+    const { service, stateModel } = build({
+      states: [a.state],
+      conversions: [a.conversion],
+    });
+    await expect(service.check(quest, 1, String(second))).resolves.toEqual({
+      confirmed: false,
+      reason: 'holder_changed',
+    });
+    expect(stateModel.find).not.toHaveBeenCalled();
+  });
+
+  it('given the rank is past the end of the board > then the prize is held as holder changed', async () => {
+    const { service } = build({ board: [first] });
+    await expect(service.check(quest, 2, String(second))).resolves.toEqual({
+      confirmed: false,
+      reason: 'holder_changed',
+    });
   });
 
   it('given an order the partner rejected after the freeze > then the prize is held, not paid', async () => {
@@ -138,19 +159,23 @@ describe('QuestPrizeConfirmationService', () => {
       states: [a.state],
       conversions: [a.conversion],
     });
-    await expect(service.check(quest, 1)).resolves.toMatchObject({
-      confirmed: false,
-      reason: 'orders_not_confirmed',
-    });
+    await expect(service.check(quest, 1, String(first))).resolves.toMatchObject(
+      {
+        confirmed: false,
+        reason: 'orders_not_confirmed',
+      },
+    );
   });
 
   it('given a scored order whose conversion row is missing > then the prize is held', async () => {
     const a = order(first, 'approved');
     const { service } = build({ states: [a.state], conversions: [] });
-    await expect(service.check(quest, 1)).resolves.toMatchObject({
-      confirmed: false,
-      unconfirmedOrders: 1,
-    });
+    await expect(service.check(quest, 1, String(first))).resolves.toMatchObject(
+      {
+        confirmed: false,
+        unconfirmedOrders: 1,
+      },
+    );
   });
 
   it('reads the live conversion status, not the frozen score state', async () => {
@@ -159,7 +184,7 @@ describe('QuestPrizeConfirmationService', () => {
       states: [a.state],
       conversions: [a.conversion],
     });
-    await service.check(quest, 1);
+    await service.check(quest, 1, String(first));
     expect(stateModel.find).toHaveBeenCalledWith(
       {
         quest_id: questId,
@@ -177,7 +202,7 @@ describe('QuestPrizeConfirmationService', () => {
 
   it('given the quest board is not served from the projection > then the prize is held', async () => {
     const { service, read } = build({ serves: false });
-    await expect(service.check(quest, 1)).resolves.toEqual({
+    await expect(service.check(quest, 1, String(first))).resolves.toEqual({
       confirmed: false,
       reason: 'projection_not_served',
     });
@@ -190,7 +215,7 @@ describe('QuestPrizeConfirmationService', () => {
       ...quest,
       provisional_scoring: { ...scoring, state: 'live' as const },
     };
-    await expect(service.check(live, 1)).resolves.toEqual({
+    await expect(service.check(live, 1, String(first))).resolves.toEqual({
       confirmed: false,
       reason: 'board_not_frozen',
     });

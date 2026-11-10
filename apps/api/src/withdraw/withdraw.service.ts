@@ -8100,7 +8100,11 @@ export class WithdrawService {
 
     if ((quest as { provisional_scoring?: unknown }).provisional_scoring) {
       const confirmation = this.prizeConfirmation
-        ? await this.prizeConfirmation.check(quest as never, rank)
+        ? await this.prizeConfirmation.check(
+            quest as never,
+            rank,
+            reviewedUserId,
+          )
         : ({ confirmed: false, reason: 'check_unavailable' } as const);
       if (confirmation.confirmed === false) {
         if (confirmation.reason === 'orders_not_confirmed') {
@@ -8116,6 +8120,13 @@ export class WithdrawService {
             code: 'QUEST_PRIZE_BOARD_NOT_FROZEN',
             message:
               "This quest's scored board has not been frozen yet, so its ranks can still change.",
+          });
+        }
+        if (confirmation.reason === 'holder_changed') {
+          throw new ConflictException({
+            code: 'QUEST_RANK_HOLDER_CHANGED',
+            message:
+              'The board changed while this prize was being checked. Reload and review the rank again.',
           });
         }
         if (confirmation.reason === 'check_unavailable') {

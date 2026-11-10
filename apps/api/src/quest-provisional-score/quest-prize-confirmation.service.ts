@@ -16,7 +16,10 @@ export type QuestPrizeConfirmation =
   | {
       confirmed: false;
       reason:
-        'projection_not_served' | 'board_not_frozen' | 'check_unavailable';
+        | 'projection_not_served'
+        | 'board_not_frozen'
+        | 'holder_changed'
+        | 'check_unavailable';
     }
   | {
       confirmed: false;
@@ -45,6 +48,7 @@ export class QuestPrizeConfirmationService {
   async check(
     quest: Partial<Quest> & { _id?: unknown },
     rank: number,
+    holderUserId: string,
   ): Promise<QuestPrizeConfirmation> {
     if (!this.read.shouldServeProjection(quest)) {
       return { confirmed: false, reason: 'projection_not_served' };
@@ -56,9 +60,11 @@ export class QuestPrizeConfirmationService {
     const projectionVersion = quest.provisional_scoring.projection_version;
     // The holder must come from the same board the payout reads it from,
     // which drops projection rows whose user no longer exists.
-    const ranked = (await this.read.leaderboard(quest))
-      .slice(rank - 1, rank)
-      .map((row) => new Types.ObjectId(String(row.user_id)));
+    const holder = (await this.read.leaderboard(quest))[rank - 1];
+    if (!holder || String(holder.user_id) !== holderUserId) {
+      return { confirmed: false, reason: 'holder_changed' };
+    }
+    const ranked = [new Types.ObjectId(holderUserId)];
     const states = (await this.stateModel
       .find(
         {
