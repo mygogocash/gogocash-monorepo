@@ -1,5 +1,8 @@
 import { haptics, type HapticKind } from "@mobile/lib/haptics";
+import { admitValueChanged } from "@mobile/lib/hapticThrottle";
 import { motion } from "@mobile/theme/motion";
+
+export { VALUE_CHANGED_MIN_GAP_MS } from "@mobile/lib/hapticThrottle";
 
 /*
  * The policy, read out loud.
@@ -33,9 +36,11 @@ export type HapticEngine = {
 export function playHaptic(
   moment: HapticMoment,
   engine: HapticEngine = haptics,
+  now: () => number = Date.now,
 ): void {
   const kind = POLICY[moment];
   if (kind === "none") return;
+  if (kind === "valueChanged" && !admitValueChanged(engine, now())) return;
   /*
    * Fire-and-forget, and caught here as well as inside the wrapper: a press
    * must never wait on the haptics engine, and must never fail because of it

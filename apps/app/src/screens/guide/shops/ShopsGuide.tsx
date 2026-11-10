@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Image,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
 } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";

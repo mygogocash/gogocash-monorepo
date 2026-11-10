@@ -1,4 +1,5 @@
-import { RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import { useRouter } from "expo-router";
 
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";

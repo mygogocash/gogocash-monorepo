@@ -2,11 +2,11 @@ import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "expo-router";
 import { designMixPageTitle } from "@mobile/design/designMixType";
 import {
-  RefreshControl,
   ScrollView,
   useWindowDimensions,
   View,
 } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { useSpecificPageBanner } from "@mobile/account/specificPageBannerResource";

@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "expo-router";
 import {
-  RefreshControl,
   ScrollView,
   useWindowDimensions,
   View,
 } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Search as SearchIcon } from "@mobile/theme/icons";
 import { Text, TextInput } from "@mobile/theme/AppText";

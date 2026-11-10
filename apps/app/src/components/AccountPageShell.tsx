@@ -19,7 +19,6 @@ import {
   type RefObject,
 } from "react";
 import {
-  RefreshControl,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -27,6 +26,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path as SvgPath } from "react-native-svg";
 
