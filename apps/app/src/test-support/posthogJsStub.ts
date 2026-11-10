@@ -1,16 +1,16 @@
 // Test stub for posthog-js used by the render-test config when the web
 // createPostHogClient path is exercised. Spy-able like the RN stub.
 //
-// Consent follows posthog-js 1.438.12. posthog-reset-consent-contract.test.ts
-// runs the same sequences against the real package, so a drift shows up there:
+// Consent follows posthog-js. posthog-reset-consent-contract.test.ts runs the
+// same sequences against the installed package, so a drift shows up there:
 // - opt_in_capturing() stores "granted"; opt_out_capturing() stores "denied".
 // - reset() removes the stored value ("pending") and clears persistence
-//   (posthog-core.js _reset: consent.reset(), persistence.clear()).
+//   (PostHog._reset: consent.reset(), persistence.clear()).
 // - "pending" counts as opted out when init got opt_out_capturing_by_default
-//   (consent.js isRejected), and so does an uninitialised client.
-// - capture() returns early while opted out (posthog-core.js capture), so
-//   `sent` holds only what the real SDK would have queued. `calls` keeps every
-//   call, dropped or not.
+//   (ConsentManager.isRejected), and so does an uninitialised client.
+// - capture() returns early while opted out (PostHog.capture), so `sent` holds
+//   only what the real SDK would have queued. `calls` keeps every call,
+//   dropped or not.
 // - A capture that is not dropped stores the landing pair once
 //   (persistence.set_initial_person_info, register_once). The $opt_in capture
 //   inside opt_in_capturing() is such a capture.

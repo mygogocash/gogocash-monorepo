@@ -2,19 +2,18 @@
 import posthog, { type PostHog } from "posthog-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Vendor contract behind #5059, run against the REAL posthog-js (the render
-// suite aliases that package to src/test-support/posthogJsStub.ts, which can
-// only mirror what this file proves). posthog-js 1.438.12 keeps consent in its
-// own store (lib/src/consent.js). reset() removes the stored value
-// (posthog-core.js _reset -> consent.reset()), and a client with no stored
-// value is opted out when `opt_out_capturing_by_default` is set (consent.js
-// isRejected). capture() returns before before_send while opted out
-// (posthog-core.js capture -> is_capturing()). createPostHogClient.web.ts sets
-// that option, so a reset() on logout or an account switch switched capture
-// off for the rest of the session.
+// Vendor contract behind #5059, run against whichever posthog-js is installed
+// (the render suite aliases that package to src/test-support/posthogJsStub.ts,
+// which can only mirror what this file proves). No version is named here:
+// every assertion is about behaviour, so a posthog-js bump passes or fails on
+// what the library does. posthog-js keeps consent in its own store. reset()
+// removes the stored value, and a client with no stored value is opted out when
+// `opt_out_capturing_by_default` is set. capture() returns before before_send
+// while opted out. createPostHogClient.web.ts sets that option, so a reset() on
+// logout or an account switch switched capture off for the rest of the session.
 //
-// If a posthog-js bump changes any of this, fix the stub and the web client
-// together instead of editing these expectations to fit.
+// If a bump changes any of this, fix the stub and the web client together
+// instead of editing these expectations to fit.
 
 let instanceCounter = 0;
 
