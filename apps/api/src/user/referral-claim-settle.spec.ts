@@ -41,7 +41,10 @@ function deps(
           exec: jest.fn().mockResolvedValue(claim),
         }),
       }),
-      updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+      // What Mongoose answers a stamp that matched the claim (#5225).
+      updateOne: jest
+        .fn()
+        .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
     },
     userModel: {
       findById: jest.fn().mockReturnValue({
@@ -165,13 +168,12 @@ describe('settleReferralClaim', () => {
   });
 
   /*
-   * The member write is the one that moves future money, so it goes FIRST. If
-   * stamping the claim then fails, an operator sees a claim still waiting and
-   * tries again — and the second attempt finds the friend already referred and
-   * refuses. The opposite order would mark a claim approved with no inviter
-   * written, and nothing would ever notice.
+   * The stamp goes first now (#5225), so an approval the member write refuses
+   * has already stamped the claim. It puts the claim back as it found it, so
+   * an operator still sees a claim waiting. The put-back matches only the
+   * stamp this call made; the race spec runs the whole sequence.
    */
-  it('given the member write fails > then the claim stays waiting', async () => {
+  it('given the member write is refused > then the claim is put back to waiting', async () => {
     const d = deps();
     d.userModel.updateOne.mockResolvedValue({ modifiedCount: 0 });
 
@@ -184,7 +186,80 @@ describe('settleReferralClaim', () => {
       }),
     ).resolves.toEqual({ settled: false, status: 'already_referred' });
 
-    expect(d.claimModel.updateOne).not.toHaveBeenCalled();
+    expect(d.claimModel.updateOne).toHaveBeenCalledTimes(2);
+    const [stampFilter, stampUpdate] = d.claimModel.updateOne.mock.calls[0];
+    expect(stampFilter).toEqual({
+      _id: new Types.ObjectId(CLAIM_ID),
+      status: 'pending',
+    });
+    expect(stampUpdate.$set.status).toBe('approved');
+    const [putBackFilter, putBackUpdate] = d.claimModel.updateOne.mock.calls[1];
+    expect(putBackFilter).toEqual({
+      _id: new Types.ObjectId(CLAIM_ID),
+      decided_at: NOW,
+      decided_by: 'ops@gogocash.co',
+      status: 'approved',
+    });
+    expect(putBackUpdate.$set).toEqual({ status: 'pending' });
+    expect(putBackUpdate.$unset).toEqual({
+      decided_at: '',
+      decided_by: '',
+      decided_reason: '',
+    });
+  });
+
+  /*
+   * The stamp is the arbiter (#5225). A claim that two decisions both read
+   * waiting is matched by only one of their stamps, and the other writes
+   * nothing: the read said pending, the stamp says it was not.
+   */
+  describe('a stamp that matched nothing', () => {
+    it.each([
+      ['an approval', true],
+      ['a rejection', false],
+    ])(
+      'given %s that lost the claim > then not_pending, and no member or queue is touched',
+      async (_label, approve) => {
+        const d = deps();
+        d.claimModel.updateOne.mockResolvedValue({
+          matchedCount: 0,
+          modifiedCount: 0,
+        });
+        const questOutboxModel = { updateOne: jest.fn() };
+
+        await expect(
+          settleReferralClaim(
+            { ...d, questOutboxModel },
+            {
+              adminId: 'ops@gogocash.co',
+              approve,
+              claimId: CLAIM_ID,
+              now: NOW,
+            },
+          ),
+        ).resolves.toEqual({ settled: false, status: 'not_pending' });
+
+        expect(d.userModel.updateOne).not.toHaveBeenCalled();
+        expect(questOutboxModel.updateOne).not.toHaveBeenCalled();
+        // Only the stamp itself: nothing to put back, it never held the claim.
+        expect(d.claimModel.updateOne).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('given a stamp whose answer says nothing > then it counts as lost', async () => {
+      const d = deps();
+      d.claimModel.updateOne.mockResolvedValue(undefined);
+
+      await expect(
+        settleReferralClaim(d, {
+          adminId: 'ops@gogocash.co',
+          approve: true,
+          claimId: CLAIM_ID,
+          now: NOW,
+        }),
+      ).resolves.toEqual({ settled: false, status: 'not_pending' });
+      expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    });
   });
 
   /*
@@ -386,12 +461,19 @@ describe('settleReferralClaim', () => {
 
     /*
      * The consumer trusts the row's inviter and never re-reads the member, so
-     * a row queued before the write landed would pay whoever lost the race.
-     * The claim stamp comes last for the reason the header gives.
+     * a row queued before the write landed would pay whoever lost the race, and
+     * a row queued by a decision that lost the claim would pay an inviter whose
+     * claim reads Rejected (#5225). So the stamp comes first, the credit
+     * second and the queue last: each step is only reached by the call that
+     * won the one before it.
      */
-    it('given an approval > then the order is credit, then queue, then stamp', async () => {
+    it('given an approval > then the order is stamp, then credit, then queue', async () => {
       const { d, questOutboxModel } = withOutbox();
       const order: string[] = [];
+      d.claimModel.updateOne.mockImplementation(() => {
+        order.push('stamp');
+        return Promise.resolve({ matchedCount: 1, modifiedCount: 1 });
+      });
       d.userModel.updateOne.mockImplementation(() => {
         order.push('credit');
         return Promise.resolve({ modifiedCount: 1 });
@@ -399,10 +481,6 @@ describe('settleReferralClaim', () => {
       questOutboxModel.updateOne.mockImplementation(() => {
         order.push('queue');
         return Promise.resolve({});
-      });
-      d.claimModel.updateOne.mockImplementation(() => {
-        order.push('stamp');
-        return Promise.resolve({ modifiedCount: 1 });
       });
 
       await settleReferralClaim(d, {
@@ -412,7 +490,7 @@ describe('settleReferralClaim', () => {
         now: NOW,
       });
 
-      expect(order).toEqual(['credit', 'queue', 'stamp']);
+      expect(order).toEqual(['stamp', 'credit', 'queue']);
     });
 
     it('given a rejection > then nothing is queued', async () => {
@@ -1313,7 +1391,9 @@ describe('referral loops (#2608)', () => {
     const CLAIM = '507f1f77bcf86cd799439077';
 
     function settleDeps(store: ReturnType<typeof memberStore>) {
-      const claimUpdate = jest.fn().mockResolvedValue({ modifiedCount: 1 });
+      const claimUpdate = jest
+        .fn()
+        .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
       const outbox = jest.fn().mockResolvedValue({ upsertedCount: 1 });
       return {
         claimUpdate,
@@ -1388,7 +1468,11 @@ describe('referral loops (#2608)', () => {
         status: 'referral_cycle',
       });
       expect(store.users.get(B)?.referred_by).toBeUndefined();
-      expect(claimUpdate).not.toHaveBeenCalled();
+      // The stamp comes first (#5225), so the claim keeping its waiting
+      // status is the put-back that follows it.
+      expect(claimUpdate).toHaveBeenCalledTimes(2);
+      expect(claimUpdate.mock.calls[0][1].$set.status).toBe('approved');
+      expect(claimUpdate.mock.calls[1][1].$set).toEqual({ status: 'pending' });
       expect(outbox).not.toHaveBeenCalled();
     });
 

@@ -37,7 +37,10 @@ function makeService(outbox?: { updateOne: jest.Mock }) {
         status: 'pending',
       }),
     ),
-    updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+    // What Mongoose answers a stamp that matched the claim (#5225).
+    updateOne: jest
+      .fn()
+      .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
   };
   const service = new ReferralsService(
     userModel as never,
@@ -232,7 +235,9 @@ describe('ReferralsService missing-friend review queue (#3672)', () => {
           status: 'unmatched',
         }),
       ),
-      updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+      updateOne: jest
+        .fn()
+        .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
     };
     const service = new ReferralsService(
       userModel as never,

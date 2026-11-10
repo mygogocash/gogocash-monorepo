@@ -194,12 +194,21 @@ describe('UserService missing-friend reports wait for review (#3672)', () => {
       findOne: jest.fn((filter: object) =>
         chain(() => claims.find((row) => matches(row, filter)) ?? null),
       ),
+      // Answers as Mongoose does: how many documents the filter matched (the
+      // settle reads it to learn it won the claim, #5225) and how many changed.
       updateOne: jest.fn(
-        async (filter: object, update: { $set: Record<string, unknown> }) => {
+        async (
+          filter: object,
+          update: {
+            $set?: Record<string, unknown>;
+            $unset?: Record<string, unknown>;
+          },
+        ) => {
           const row = claims.find((doc) => matches(doc, filter));
-          if (!row) return { modifiedCount: 0 };
+          if (!row) return { matchedCount: 0, modifiedCount: 0 };
           Object.assign(row, update.$set);
-          return { modifiedCount: 1 };
+          for (const key of Object.keys(update.$unset ?? {})) delete row[key];
+          return { matchedCount: 1, modifiedCount: 1 };
         },
       ),
     };
