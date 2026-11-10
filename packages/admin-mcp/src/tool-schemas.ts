@@ -227,6 +227,16 @@ export const TOOL_DESCRIPTIONS: Record<string, string> = {
     BANGKOK_DAYS,
     `${SCOPED} A withdrawal outside them is refused (API 403). A withdrawal with no market counts as Thailand's. A companion half is not a request of its own.`,
   ].join(" "),
+  get_member_summary: [
+    "One member's summary, by the member id.",
+    "Input: id (the 24-character member id).",
+    "Not paged: one object, or null when the API's answer is not that object.",
+    "Result: { id, market, member_since_day, status, membership, counts: { conversions, withdrawals }, money: [{ currency, cashback_total, withdrawn_total }], flags: { wallet_frozen, deletion_scheduled, email_verified, phone_verified, linked_mycashback } }. market is null when the member was stored without a two-letter market. status is active, disabled, merged or anonymized. membership is none, gogopass or gogopass-pro.",
+    `Units: counts are whole numbers; cashback_total is the member's locked cashback and withdrawn_total is parent withdrawal amount after the fee, each in currency; never add amounts in different currencies; ${CUT_MONEY}. member_since_day is the Bangkok calendar day the member joined.`,
+    "Name, email, phone, national id, address, bank, account number, wallet address, tokens and device ids are not in this read.",
+    BANGKOK_DAYS,
+    `${SCOPED} A member outside them answers 404, the same as a missing id. An admin with no assigned countries is refused before the read (API 403). A member with no market counts as Thailand's.`,
+  ].join(" "),
   update_offer_tracking:
     "PATCH tracking_link and/or merchant_domains. Requires confirm: true.",
   set_offer_country:
@@ -334,6 +344,19 @@ export const TOOL_INPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
     additionalProperties: false,
   },
   get_withdrawal_detail: {
+    type: "object",
+    properties: {
+      id: {
+        type: "string",
+        pattern: "^[a-fA-F0-9]{24}$",
+        minLength: 24,
+        maxLength: 24,
+      },
+    },
+    required: ["id"],
+    additionalProperties: false,
+  },
+  get_member_summary: {
     type: "object",
     properties: {
       id: {

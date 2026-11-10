@@ -125,6 +125,11 @@ export const ADMIN_READ_ACTIONS = [
   // withdrawal id and the market it was held to, never the account, name,
   // phone, email, national id, address, slip or token.
   'withdraw.detail_viewed',
+  // #5708 S18 slice 3: one member an admin agent opens through the WebMCP
+  // or Admin MCP tool get_member_summary. The entry holds the member id and
+  // the market the read was held to, never the name, email, phone, national
+  // id, address, bank, account, wallet or token.
+  'member.summary_viewed',
   // #5723 slice 2.4: one member's Messages tab (Super Admin): the event,
   // channel, status and time of each message the member was sent. The entry
   // holds the page numbers, never a row.

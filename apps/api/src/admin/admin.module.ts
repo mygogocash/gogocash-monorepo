@@ -44,6 +44,8 @@ import {
 } from './schemas/admin-invite-state.schema';
 import { DashboardController } from './dashboard/dashboard.controller';
 import { DashboardService } from './dashboard/dashboard.service';
+import { MemberSummaryController } from './member-summary/member-summary.controller';
+import { MemberSummaryService } from './member-summary/member-summary.service';
 import { WithdrawalDetailController } from './withdrawal-detail/withdrawal-detail.controller';
 import { WithdrawalDetailService } from './withdrawal-detail/withdrawal-detail.service';
 
@@ -535,6 +537,8 @@ import {
     DashboardController,
     // #5708 S18 slice 2: one redacted withdrawal for the admin agent.
     WithdrawalDetailController,
+    // #5708 S18 slice 3: one redacted member summary for the admin agent.
+    MemberSummaryController,
     TransactionsController,
     WalletsController,
     // #3483: the server-side Rewards and compensation history (read only).
@@ -618,6 +622,7 @@ import {
     ClosedBetaInviteService,
     DashboardService,
     WithdrawalDetailService,
+    MemberSummaryService,
     TransactionsService,
     WalletsService,
     RewardsService,

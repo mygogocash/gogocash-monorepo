@@ -1168,6 +1168,14 @@ export {
 } from "./admin-v2-withdrawal-detail.ts";
 export type { AdminV2WithdrawalDetail } from "./admin-v2-withdrawal-detail.ts";
 export {
+  ADMIN_V2_MEMBER_SUMMARY_ID_MESSAGE,
+  ADMIN_V2_MEMBER_SUMMARY_NOT_FOUND_MESSAGE,
+  ADMIN_V2_MEMBER_SUMMARY_PATH,
+  ADMIN_V2_MEMBER_SUMMARY_READ_ACTION,
+  adminV2MemberSummary,
+} from "./admin-v2-member-summary.ts";
+export type { AdminV2MemberSummary } from "./admin-v2-member-summary.ts";
+export {
   ADMIN_V2_ADMIN_ROLE_CHANGED_CODE,
   ADMIN_V2_ADMIN_ROLE_CHANGED_MESSAGE,
   ADMIN_V2_ADMIN_SCOPE_CHANGED_CODE,

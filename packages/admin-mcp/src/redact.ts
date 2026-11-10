@@ -428,3 +428,105 @@ export function redactWithdrawalDetail(body: unknown): unknown {
         : null,
   };
 }
+
+const MEMBER_SUMMARY_STATUSES = new Set([
+  "active",
+  "disabled",
+  "merged",
+  "anonymized",
+]);
+const MEMBER_SUMMARY_MEMBERSHIPS = new Set([
+  "none",
+  "gogopass",
+  "gogopass-pro",
+]);
+/**
+ * The same closed set the contracts projector names. Case is not folded
+ * here: the API already sends upper case, and a label or an account
+ * fragment becomes `unknown` without being echoed.
+ */
+const MEMBER_SUMMARY_CURRENCIES = new Set([
+  "THB",
+  "USD",
+  "VND",
+  "LAK",
+  "PHP",
+  "MYR",
+  "IDR",
+  "SGD",
+  "KHR",
+  "MMK",
+  "USDC",
+  "USDT",
+  "CUSD",
+  "ETH",
+  "BTC",
+]);
+
+/** A whole count. A fraction or a negative withholds the answer. */
+function wholeCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
+/**
+ * #5708 S18 slice 3: one member, allowlist only. The API already drops the
+ * name, email, phone, national id, address, bank, account, wallet and
+ * token; this keeps a field it adds later from reaching the model. It does
+ * not call `adminV2MemberSummary`. A body that is not one object, or whose
+ * money or counts are not already cut, becomes null.
+ */
+export function redactMemberSummary(body: unknown): unknown {
+  if (!isFields(body)) return null;
+  const id = detailId(body.id);
+  const day = detailDay(body.member_since_day);
+  if (!id || !day) return null;
+  const counts = isFields(body.counts) ? body.counts : null;
+  const conversions = wholeCount(counts?.conversions);
+  const withdrawals = wholeCount(counts?.withdrawals);
+  if (conversions === null || withdrawals === null) return null;
+  const moneyIn = Array.isArray(body.money) ? body.money : [];
+  const money = [];
+  for (const line of moneyIn) {
+    if (!isFields(line)) return null;
+    const cash = detailMoney(line.cashback_total);
+    const withdrawn = detailMoney(line.withdrawn_total);
+    if (cash === null || withdrawn === null) return null;
+    money.push({
+      currency:
+        typeof line.currency === "string" &&
+        MEMBER_SUMMARY_CURRENCIES.has(line.currency)
+          ? line.currency
+          : "unknown",
+      cashback_total: cash,
+      withdrawn_total: withdrawn,
+    });
+  }
+  const flags = isFields(body.flags) ? body.flags : {};
+  return {
+    id,
+    market:
+      body.market === null
+        ? null
+        : typeof body.market === "string" && /^[A-Z]{2}$/.test(body.market)
+          ? body.market
+          : null,
+    member_since_day: day,
+    status: detailKnown(body.status, MEMBER_SUMMARY_STATUSES, "unknown"),
+    membership: detailKnown(
+      body.membership,
+      MEMBER_SUMMARY_MEMBERSHIPS,
+      "none",
+    ),
+    counts: { conversions, withdrawals },
+    money,
+    flags: {
+      wallet_frozen: flags.wallet_frozen === true,
+      deletion_scheduled: flags.deletion_scheduled === true,
+      email_verified: flags.email_verified === true,
+      phone_verified: flags.phone_verified === true,
+      linked_mycashback: flags.linked_mycashback === true,
+    },
+  };
+}

@@ -174,6 +174,36 @@ The second read in the Q7 order. `get_withdrawal_detail` reads
   for the in-page agent), written before the detail is sent. The entry
   does not carry the detail.
 
+## Member summary (#5708 S18 slice 3)
+
+The third read in the Q7 order. `get_member_summary` reads
+`GET /admin/members/:id/summary` (`ADMIN_V2_MEMBER_SUMMARY_PATH` in
+`@gogocash/contracts`). Activity filters are the next unread in that order.
+
+- Input: `id`, 24 hex characters. Any other id is refused by the tool before
+  the API is called, and by the API with 400.
+- Result: one object, not paged: member id, market (null when the stored
+  value is not two letters), the Bangkok day the member joined, status
+  (`active`, `disabled`, `merged` or `anonymized`, derived from flags),
+  membership (`none`, `gogopass` or `gogopass-pro`), conversion and parent
+  withdrawal counts, money totals per currency, and flags (wallet frozen,
+  deletion scheduled, email verified, phone verified, linked MyCashback).
+- Name, email, phone, national id, address, bank, account number, wallet
+  address, tokens and device ids are not in the answer. Money is cut to 2
+  decimals once, after lines in the same currency are added, never rounded.
+  `member_since_day` is a Bangkok calendar day (UTC+7).
+- `viewer` and up, no custom role, Admin MCP readable (`@AdminMcpRead()`),
+  the agent budget (`WebMcpBudgetGuard`) and 60 a minute. Country admins
+  and region leads read their own markets. A missing market counts as
+  Thailand for that check. A member outside them answers 404, the same
+  message as a missing id, so the read is not an existence oracle. An admin
+  with no countries is 403 before the member is read. No head-office
+  fallback: without the scope or access-log service the route refuses.
+- Logged: one `member.summary_viewed` read entry per call (the market the
+  read was held to, the member id as the only subject, `via: webmcp` for
+  the in-page agent), written before the summary is sent. The entry does
+  not carry the summary.
+
 ## Attribution: "via browser agent"
 
 The browser client sends `x-admin-agent: webmcp` on every call (#5706 S17,

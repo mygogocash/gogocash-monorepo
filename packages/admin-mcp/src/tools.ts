@@ -11,6 +11,7 @@ import {
   redactConversionPage,
   redactDashboardNumbers,
   redactMissingOrderPage,
+  redactMemberSummary,
   redactWithdrawalDetail,
   redactUserRow,
   redactWithdrawPage,
@@ -111,6 +112,8 @@ const READ_TOOLS = [
   "get_dashboard_numbers",
   // #5708 S18 slice 2: one withdrawal, redacted.
   "get_withdrawal_detail",
+  // #5708 S18 slice 3: one member, redacted.
+  "get_member_summary",
 ] as const;
 
 type ToolHandler = (
@@ -277,6 +280,19 @@ const handlers: Record<string, ToolHandler> = {
       `/admin/withdrawals/${encodeURIComponent(id)}`,
     );
     return jsonResult(redactWithdrawalDetail(body));
+  },
+
+  // #5708 S18 slice 3: one member, redacted before it is returned.
+  get_member_summary: async (ctx, input) => {
+    const { id } = z
+      .object({
+        id: z.string().regex(/^[a-fA-F0-9]{24}$/),
+      })
+      .parse(input);
+    const body = await ctx.client.request(
+      `/admin/members/${encodeURIComponent(id)}/summary`,
+    );
+    return jsonResult(redactMemberSummary(body));
   },
 
   update_offer_tracking: async (ctx, input) => {

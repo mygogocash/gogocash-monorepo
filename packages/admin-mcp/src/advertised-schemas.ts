@@ -102,3 +102,8 @@ export const advertisedDashboardNumbersSchema = z3.object({
 export const advertisedWithdrawalDetailSchema = z3.object({
   id: z3.string().regex(/^[a-fA-F0-9]{24}$/),
 });
+
+/** #5708 S18 slice 3: `get_member_summary`, one 24-character member id. */
+export const advertisedMemberSummarySchema = z3.object({
+  id: z3.string().regex(/^[a-fA-F0-9]{24}$/),
+});

@@ -3,6 +3,7 @@ import 'reflect-metadata';
 import { AdminActivityController } from 'src/admin/activity/admin-activity.controller';
 import { AdminController } from 'src/admin/admin.controller';
 import { DashboardController } from 'src/admin/dashboard/dashboard.controller';
+import { MemberSummaryController } from 'src/admin/member-summary/member-summary.controller';
 import { WithdrawalDetailController } from 'src/admin/withdrawal-detail/withdrawal-detail.controller';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { MissingOrdersController } from 'src/admin/missing-orders/missing-orders.controller';
@@ -43,6 +44,8 @@ const WEBMCP_ROUTES: Array<[tool: string, Controller, handler: string]> = [
   ['get_dashboard_numbers', DashboardController, 'getNumbers'],
   // #5708 S18 slice 2: one redacted withdrawal.
   ['get_withdrawal_detail', WithdrawalDetailController, 'getOne'],
+  // #5708 S18 slice 3: one redacted member.
+  ['get_member_summary', MemberSummaryController, 'getOne'],
 ];
 
 /** The guards Nest runs for one handler, in order: the class's, then its own. */
@@ -57,8 +60,8 @@ function guardsOf(controller: Controller, handler: string): unknown[] {
 }
 
 describe('WebMcpBudgetGuard on every WebMCP read route (#5706 L1)', () => {
-  it('names the 14 read tools', () => {
-    expect(WEBMCP_ROUTES).toHaveLength(14);
+  it('names the 15 read tools', () => {
+    expect(WEBMCP_ROUTES).toHaveLength(15);
   });
 
   it.each(WEBMCP_ROUTES)(
