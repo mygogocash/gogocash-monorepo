@@ -57,6 +57,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## admin
 
 - **Admin MCP** — Cloudflare-hosted operator MCP — Access OAuth, Railway session exchange, no money-path tools by default. `knowledge/admin/admin-mcp.md`
+- **Admin agent contract** — The accessibility tree is the agent API. The four page rules every admin redesign page keeps, the axe rules behind them, and the two sweeps that hold every page to them. `knowledge/admin/agent-contract.md`
 - **App menu** — Per-country features and how they show on the mobile bar and desktop header. `knowledge/admin/app-menu.md`
 - **Fee Structure** — Admin FeeRate knobs — system cashback fee percent, withdraw mins/fees, and global Max cap fallback. `knowledge/admin/fee-structure.md`
 - **Admin form conventions** — 24-hour time, real API error messages, no generic failure toasts. `knowledge/admin/form-conventions.md`

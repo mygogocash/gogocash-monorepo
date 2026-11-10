@@ -24,3 +24,5 @@ an admin change "works" locally and changes nothing for real users.
 - [uploads](./uploads.md) — multipart and the axios content-type trap
 - [admin-mcp](./admin-mcp.md) — Cloudflare-hosted operator MCP; Access OAuth then Railway session exchange
 - [webmcp](./webmcp.md) — in-page read tools for a signed-in operator's browser agent; off unless `NEXT_PUBLIC_ENABLE_WEBMCP=1`
+- [agent-contract](./agent-contract.md): the accessibility tree is the agent API; one h1, one main, named controls, and the two sweeps that hold every redesign page to it
+- Widths and themes (a design guide page, not a concept): [widths-and-themes](../../docs/design/admin-redesign/guide/widths-and-themes.md), what changes at each width and in each theme, and how both are checked

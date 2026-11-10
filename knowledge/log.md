@@ -8,6 +8,14 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-11-11**: added [agent-contract](./admin/agent-contract.md) (the
+  accessibility tree is the agent API, #5708 S20) and a tool-to-page map in
+  [webmcp](./admin/webmcp.md), pinned to the tool catalog, the role floors, the
+  handlers' routes and the built pages by `toolPageMap.doc.test.ts`. The same
+  edit corrects two stale lines in webmcp: the tool count (every tool in the
+  map, not "14") and the routes limited to 60 a minute (the member summary was
+  missing). The design guide gained
+  [widths-and-themes](../docs/design/admin-redesign/guide/widths-and-themes.md).
 - **2026-11-09**: corrected [pdpa-consent](./compliance/pdpa-consent.md)
   (Android also waits the settle window; the phones ask at each launch until a
   choice is saved) and the ATT timing in

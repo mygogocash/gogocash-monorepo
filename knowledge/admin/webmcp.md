@@ -3,7 +3,7 @@ type: Policy
 title: Admin WebMCP
 description: In-page read tools for a signed-in operator's browser agent — Admin MCP catalog and redaction, no writes, off unless NEXT_PUBLIC_ENABLE_WEBMCP is "1".
 tags: [audience:internal, admin, webmcp]
-timestamp: 2026-11-07T00:00:00Z
+timestamp: 2026-11-11T00:00:00Z
 ---
 
 # Admin WebMCP
@@ -15,11 +15,14 @@ customer [catalog WebMCP](../cashback/webmcp.md).
 
 ## What it offers
 
-The [admin-mcp](./admin-mcp.md) read catalog, minus `ping`: whoami, offers,
-users, conversions, withdrawals, missing orders, banners, quests, markets,
-fee-rate GET, activity (the Platform activity page's search, action, actor,
-record and date filters; reads stay out unless `include_reads` is true;
-#5708, below), and the dashboard numbers (#5708, below).
+The [admin-mcp](./admin-mcp.md) read catalog, minus `ping`: whoami, offers
+(the list and one offer), users, conversions, withdrawals, missing orders,
+banners, quests, markets, fee-rate GET, activity (the Platform activity page's
+search, action, actor, record and date filters; reads stay out unless
+`include_reads` is true; #5708, below), and the three #5708 reads that follow:
+the dashboard numbers, one withdrawal's detail and one member's summary
+(below). The [tool-to-page map](#tool-to-page-map) lists every tool with its
+route, its page and its role floor.
 Descriptions, input schemas, input limits and
 **redaction** come from `@gogocash/admin-mcp/browser`, so both AI paths strip
 the same fields (emails, phones, account numbers, remarks). Every tool is
@@ -33,6 +36,56 @@ the BFF (`/api/backend/*`), so the API's MCP write gate
 (`ADMIN_MCP_WRITES_ENABLED`, `@AdminMcpWrite()`) never applies, and WebMCP has
 no confirmation primitive. Adding a write tool needs its own review.
 
+## Tool-to-page map
+
+Every tool reads data that an admin page shows. For each tool this table gives
+the API route its handler requests (the catalog is
+`packages/admin-mcp/src/tools.ts`), the admin page that shows the same data
+(its heading and address), and the role floor that gates the tool
+(`WEBMCP_TOOL_ROLE_FLOORS`, see "Who can use it"). The tool answers with the
+redacted form of that data (see "What it offers"). Use the table to check what
+an agent read against what the operator sees, and to know which page to open to
+confirm a number.
+
+| Tool | API route | Page that shows the same data | Role floor |
+| --- | --- | --- | --- |
+| `admin_whoami` | `GET /admin/profile` | Profile (`/profile`); Account settings (`/account-settings`) | `viewer` |
+| `list_offers` | `GET /offer/admin` | Brands (`/brands`) | `viewer` |
+| `get_offer` | `GET /offer/admin/:id` | Program page (`/brands/[id]`) | `viewer` |
+| `search_users` | `GET /user` | GoGoCash users (`/users`) | `viewer` |
+| `list_conversions` | `GET /admin/conversion-all` | Conversion lists (`/conversion`) | `viewer` |
+| `list_withdrawals` | `GET /admin/withdraw-all` | Withdraw requests (`/withdraw`) | `viewer` |
+| `list_missing_orders` | `GET /admin/missing-orders` | Missing conversions (`/missing-orders`) | `viewer` |
+| `list_banners` | `GET /admin/banner-home` | Home page banner (`/banner`) | `viewer` |
+| `list_quests` | `GET /point/admin-get-quest` | Quest list (`/quest`) | `viewer` |
+| `list_markets` | `GET /admin/market-availability` | Markets (`/markets`) | `viewer` |
+| `get_fee_rate` | `GET /admin/get-fee-rate` | Fee structure (`/fee`) | `viewer` |
+| `list_activity` | `GET /admin/activity` | Platform activity (`/activity`) | `viewer` |
+| `get_dashboard_numbers` | `GET /admin/dashboard/numbers` | Platform dashboard (`/dashboard`) | `viewer` |
+| `get_withdrawal_detail` | `GET /admin/withdrawals/:id` | Withdraw requests (`/withdraw`) | `viewer` |
+| `get_member_summary` | `GET /admin/members/:id/summary` | Member page (`/withdraw/[id]`) | `viewer` |
+
+Most rows name a page that calls the tool's own route. These do not, so a page
+and a tool can show different shapes of the same data:
+
+- `list_offers`: the redesigned Brands page lists brands and their programs
+  from `GET /admin/brand-pages`, and each program is one offer. The classic
+  offers table on `/brands` (the `brands` design-mix piece off) reads the
+  tool's route.
+- `get_dashboard_numbers`, `get_withdrawal_detail` and `get_member_summary`
+  call routes that no page calls. Each contract in `@gogocash/contracts` says
+  so ("No admin page reads it"). The Platform dashboard reads
+  `GET /admin/dashboard/insights`, and the tool's route is that read cut down
+  to the members, conversions and withdrawal queue. The Withdraw requests queue
+  reads `GET /admin/withdraw-all`, the route `list_withdrawals` reads. The
+  member page reads other member routes, not the summary.
+
+The tools return data. They do not drive a page. An agent that opens a page and
+acts on it works from the page's accessibility tree, which every redesigned
+page keeps to the [agent contract](./agent-contract.md). `toolPageMap.doc.test.ts`
+in `src/lib/webmcp/` pins this table to the tool catalog, the role floors, the
+handlers' routes and the built pages, so a tool added without a row fails.
+
 ## Who can use it
 
 - Mounted inside `AuthGuard` in `src/app/(admin)/layout.tsx`. Sign-out or
@@ -41,8 +94,9 @@ no confirmation primitive. Adding a write tool needs its own review.
 - Only the tools the operator's API role may call are registered (#5706):
   `WEBMCP_TOOL_ROLE_FLOORS` in `src/lib/webmcp/toolRoleFloors.ts` holds each
   tool's API `@Roles(...)` floor, ranked by `meetsApiRoleFloor`. Every backing
-  route is `@Roles('viewer')` today, so each built-in role gets all 14 tools
-  and a custom role gets none (no backing route takes a permission instead).
+  route is `@Roles('viewer')` today, so each built-in role gets every tool in
+  the map above and a custom role gets none (no backing route takes a
+  permission instead).
   `toolRoleFloors.test.ts` reads the API controllers and pins every row; a
   tool with no row is never offered. When the session's role changes, the
   signal is aborted and the new role's tools register under a fresh one.
@@ -74,7 +128,8 @@ running call. One budget serves the page, so a role change or remount keeps
 what was spent. `toolRoleFloors.test.ts` reads the API and pins the budget at
 no more than half of each backing route's `@RateLimit` (60 a minute on
 `/user`, `/admin/withdraw-all`, `/admin/missing-orders`,
-`/admin/dashboard/numbers` and `/admin/withdrawals/:id` today), so agent
+`/admin/dashboard/numbers`, `/admin/withdrawals/:id` and
+`/admin/members/:id/summary` today), so agent
 load alone never answers the page with a 429. A route with `RateLimitGuard`
 but no `@RateLimit` counts at the guard's default (20 a minute), which fails
 that check.
@@ -263,5 +318,5 @@ a separate decision. The browser also needs WebMCP: Chrome's origin trial
 
 ## Related
 
-[admin-mcp](./admin-mcp.md), [catalog WebMCP](../cashback/webmcp.md),
-[mock-mode](./mock-mode.md).
+[admin-mcp](./admin-mcp.md), [agent-contract](./agent-contract.md),
+[catalog WebMCP](../cashback/webmcp.md), [mock-mode](./mock-mode.md).
