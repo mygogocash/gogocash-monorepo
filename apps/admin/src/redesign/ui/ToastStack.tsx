@@ -20,7 +20,7 @@ import {
 } from "./ErrorLine";
 import { describeError, type ErrorCase, type ErrorOp } from "./errorCases";
 import KeepFocus, { KEEP_FOCUS_TARGET, keepFocusItem } from "./KeepFocus";
-import { ListMotionStyle, SLIDE_IN } from "./listMotion";
+import { SLIDE_IN } from "./listMotion";
 import ReportProblem from "./ReportProblem";
 import { ReportOutcomeSlot } from "./reportOutcomeSlot";
 
@@ -430,7 +430,6 @@ export default function ToastStack({
   // stay reachable (#5710 E3 review round 1, L6).
   const stack = (
     <KeepFocus className="pointer-events-none fixed inset-x-0 bottom-[var(--admin-dock-height,0px)] z-50 flex max-h-[calc(100dvh-var(--admin-dock-height,0px)-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain px-4 pt-2 pb-4 lg:inset-x-auto lg:top-18 lg:right-2 lg:max-h-none lg:w-[452px]">
-      <ListMotionStyle />
       <ReportOutcomeSlot.Provider value={outcomes}>
         <div role="alert" aria-atomic="false" className="flex flex-col gap-2">
           {urgent}

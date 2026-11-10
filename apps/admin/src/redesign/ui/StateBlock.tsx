@@ -6,7 +6,7 @@ import { FrameIcon } from "../frame/frameIcons";
 import Button from "./Button";
 import ErrorLine from "./ErrorLine";
 import { focusFilterRow } from "./focusFilterRow";
-import { ListMotionStyle, SHIMMER } from "./listMotion";
+import { SHIMMER } from "./listMotion";
 
 /** `rows` for a table or list, `frames` for summary frames, `lines` for a text block or a panel section. */
 export type StateBlockShape = "rows" | "frames" | "lines";
@@ -110,56 +110,53 @@ function Loading({
   const keys = Array.from({ length: count }, (_, index) => index);
   const sheen = <span aria-hidden="true" data-shimmer="" className={SHIMMER} />;
   return (
-    <>
-      <div role="status" className="font-ggc">
-        <span className="sr-only">{label}</span>
-        {shape === "rows" ? (
-          <div className="rounded-ggc-xl border-ggc-line relative overflow-hidden border">
-            <div className="bg-ggc-subtle h-9" />
-            {keys.map((key) => (
-              <div
-                key={key}
-                data-block="row"
-                className="border-ggc-line flex items-center gap-3 border-t px-4 py-3.5"
-              >
-                <span className="rounded-ggc-lg bg-ggc-subtle size-10 shrink-0" />
-                <span className="flex min-w-0 flex-auto flex-col gap-2">
-                  <span className="rounded-ggc-pill bg-ggc-line h-3 w-3/5" />
-                  <span className="rounded-ggc-pill bg-ggc-subtle h-2.5 w-2/5" />
-                </span>
-              </div>
-            ))}
-            {sheen}
-          </div>
-        ) : shape === "frames" ? (
-          <div className="relative flex flex-wrap gap-3">
-            {keys.map((key) => (
-              <div
-                key={key}
-                data-block="frame"
-                className="rounded-ggc-xl border-ggc-line flex min-w-[180px] flex-1 flex-col gap-3 border px-4 py-3.5"
-              >
-                <span className="rounded-ggc-pill bg-ggc-line h-3 w-1/2" />
-                <span className="rounded-ggc-pill bg-ggc-subtle h-6 w-2/3" />
-              </div>
-            ))}
-            {sheen}
-          </div>
-        ) : (
-          <div className="relative flex flex-col gap-2">
-            {keys.map((key) => (
-              <span
-                key={key}
-                data-block="line"
-                className={`rounded-ggc-pill bg-ggc-line block h-3 ${LINE_WIDTHS[key % LINE_WIDTHS.length]}`}
-              />
-            ))}
-            {sheen}
-          </div>
-        )}
-      </div>
-      <ListMotionStyle />
-    </>
+    <div role="status" className="font-ggc">
+      <span className="sr-only">{label}</span>
+      {shape === "rows" ? (
+        <div className="rounded-ggc-xl border-ggc-line relative overflow-hidden border">
+          <div className="bg-ggc-subtle h-9" />
+          {keys.map((key) => (
+            <div
+              key={key}
+              data-block="row"
+              className="border-ggc-line flex items-center gap-3 border-t px-4 py-3.5"
+            >
+              <span className="rounded-ggc-lg bg-ggc-subtle size-10 shrink-0" />
+              <span className="flex min-w-0 flex-auto flex-col gap-2">
+                <span className="rounded-ggc-pill bg-ggc-line h-3 w-3/5" />
+                <span className="rounded-ggc-pill bg-ggc-subtle h-2.5 w-2/5" />
+              </span>
+            </div>
+          ))}
+          {sheen}
+        </div>
+      ) : shape === "frames" ? (
+        <div className="relative flex flex-wrap gap-3">
+          {keys.map((key) => (
+            <div
+              key={key}
+              data-block="frame"
+              className="rounded-ggc-xl border-ggc-line flex min-w-[180px] flex-1 flex-col gap-3 border px-4 py-3.5"
+            >
+              <span className="rounded-ggc-pill bg-ggc-line h-3 w-1/2" />
+              <span className="rounded-ggc-pill bg-ggc-subtle h-6 w-2/3" />
+            </div>
+          ))}
+          {sheen}
+        </div>
+      ) : (
+        <div className="relative flex flex-col gap-2">
+          {keys.map((key) => (
+            <span
+              key={key}
+              data-block="line"
+              className={`rounded-ggc-pill bg-ggc-line block h-3 ${LINE_WIDTHS[key % LINE_WIDTHS.length]}`}
+            />
+          ))}
+          {sheen}
+        </div>
+      )}
+    </div>
   );
 }
 

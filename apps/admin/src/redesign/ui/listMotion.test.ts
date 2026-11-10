@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 import {
   CONTENT_IN,
   FADE_OUT,
-  LIST_MOTION_CSS,
   ROW_CASCADE_CAP,
   ROW_CASCADE_STEP_S,
   ROW_ENTER_Y,
@@ -21,6 +20,16 @@ import {
 import { DURATION_MS, KIT_SPRING } from "./motionTokens";
 
 const ui = (name: string) => readFileSync(resolve(__dirname, name), "utf8");
+
+/** The list-motion block of the app stylesheet, between its markers. */
+const globals = readFileSync(
+  resolve(__dirname, "../../app/globals.css"),
+  "utf8",
+);
+const LIST_MOTION_CSS = globals.slice(
+  globals.indexOf("/* list-motion:start"),
+  globals.indexOf("/* list-motion:end */"),
+);
 
 function rule(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -162,7 +171,7 @@ describe("list motion wiring (#5709 M4)", () => {
     expect(source).not.toMatch(/<m\.(?:tr|li)[^>]*\blayout=/);
   });
 
-  it("a toast and the waiting line slide in, and the style sits outside both live regions", () => {
+  it("a toast and the waiting line slide in", () => {
     const source = ui("ToastStack.tsx");
     const box = source.slice(
       source.indexOf("const BOX"),
@@ -174,9 +183,19 @@ describe("list motion wiring (#5709 M4)", () => {
       source.indexOf('role="status"'),
     );
     expect(waiting).toContain("SLIDE_IN");
-    expect(source.indexOf("<ListMotionStyle")).toBeLessThan(
-      source.indexOf('role="alert"'),
-    );
+  });
+
+  it("lives in the app stylesheet, never in a style tag a page would read as text", () => {
+    expect(LIST_MOTION_CSS).toContain("@keyframes ggc-shimmer-sweep");
+    for (const file of [
+      "DataTable.tsx",
+      "StateBlock.tsx",
+      "ToastStack.tsx",
+      "ErrorLine.tsx",
+      "listMotion.tsx",
+    ]) {
+      expect(ui(file), file).not.toMatch(/<style\b/);
+    }
   });
 
   it("the wait line slides in and a decision line does not", () => {
@@ -191,10 +210,5 @@ describe("list motion wiring (#5709 M4)", () => {
     );
     expect(wait).toContain("${SLIDE_IN}");
     expect(decision).not.toContain("SLIDE_IN");
-    const back = source.slice(source.lastIndexOf("return ("));
-    expect(back).toContain("{waitLine ? <ListMotionStyle /> : null}");
-    expect(back.indexOf("ListMotionStyle")).toBeLessThan(
-      back.indexOf('role="status"'),
-    );
   });
 });

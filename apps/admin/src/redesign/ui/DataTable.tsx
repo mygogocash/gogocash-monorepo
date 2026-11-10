@@ -26,7 +26,6 @@ import {
 } from "./interactiveMotion";
 import {
   CONTENT_IN,
-  ListMotionStyle,
   LoadingCover,
   useRowMotion,
   type RowMotion,
@@ -702,7 +701,6 @@ export default function DataTable<Row>({
         .filter(Boolean)
         .join(" ")}
     >
-      <ListMotionStyle />
       {showSkeleton ? (
         <span role="status" className="sr-only">
           {pendingLabel}

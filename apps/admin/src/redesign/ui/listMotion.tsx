@@ -9,9 +9,10 @@ import { DURATION_MS, KIT_SPRING } from "./motionTokens";
  * List and loading motion (#5709 M4). The sheen, the slide and the fades are
  * CSS on the M1 tokens, so they run on the first paint and do not wait for
  * the motion chunk. A row that arrives after that chunk is ready springs in.
- * The classes are injected by `ListMotionStyle`, which sits outside every
- * live region: a style tag inside `role="status"` would be read out with the
- * label.
+ * The classes live in `app/globals.css` (between the list-motion markers),
+ * not in a style tag: a tag's CSS text is part of the page's text, where a
+ * live region would read it out and a page's "no address shown" check sees
+ * the `@` of every keyframe.
  *
  * A row that leaves is removed in the same paint. Keeping it in the flow
  * until an exit ends, then unmounting it, moves the rows under it and the
@@ -28,83 +29,6 @@ export const ROW_ENTER_Y = 8;
 /** Seconds between one row and the next. Capped so a long page does not wait. */
 export const ROW_CASCADE_STEP_S = 0.04;
 export const ROW_CASCADE_CAP = 4;
-
-export const LIST_MOTION_CSS = `
-@keyframes ggc-shimmer-sweep {
-  from { transform: translate3d(-120%, 0, 0); }
-  to { transform: translate3d(320%, 0, 0); }
-}
-.ggc-shimmer {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  border-radius: inherit;
-}
-.ggc-shimmer::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 45%;
-  left: 0;
-  /* design-ok: a 45% white sheen over any surface. No token is this highlight. */
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent);
-  transform: translate3d(-120%, 0, 0);
-  animation: ggc-shimmer-sweep calc(var(--duration-ggc-page) * 4) linear infinite;
-}
-@keyframes ggc-slide-in {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes ggc-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@keyframes ggc-fade-out {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
-.ggc-slide-in {
-  animation: ggc-slide-in var(--duration-ggc-small) var(--easing-ggc-enter) both;
-}
-.ggc-content-in {
-  animation: ggc-fade-in var(--duration-ggc-small) var(--easing-ggc-enter) both;
-}
-.ggc-fade-out {
-  animation: ggc-fade-out var(--duration-ggc-small) var(--easing-ggc-exit) both;
-}
-.ggc-fade-out.ggc-shimmer::before,
-.ggc-fade-out .ggc-shimmer::before {
-  animation: none;
-  opacity: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .ggc-shimmer::before {
-    animation: none;
-    opacity: 0;
-  }
-  .ggc-slide-in {
-    animation-name: ggc-fade-in;
-    animation-duration: var(--duration-ggc-micro);
-    animation-timing-function: linear;
-  }
-  .ggc-content-in {
-    animation-duration: var(--duration-ggc-micro);
-    animation-timing-function: linear;
-  }
-  .ggc-fade-out {
-    animation-name: ggc-fade-out;
-    animation-duration: var(--duration-ggc-micro);
-    animation-timing-function: linear;
-  }
-}
-`.trim();
-
-/** The shared rules. Render it beside a live region, never inside one. */
-export function ListMotionStyle() {
-  return <style data-ggc-list-motion="">{LIST_MOTION_CSS}</style>;
-}
 
 type EnterMotion = ReturnType<typeof rowEnterProps>;
 
