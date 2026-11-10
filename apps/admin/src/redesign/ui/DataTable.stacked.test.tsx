@@ -46,6 +46,18 @@ const listening = () =>
   [...liveQueries].reduce((sum, query) => sum + query.listenerCount(), 0);
 
 function fakeMatchMedia(media: string) {
+  // The row kit asks this on every table. It is not the width query the
+  // listener leak counts, so it stays out of `liveQueries`.
+  if (media === "(prefers-reduced-motion)") {
+    return {
+      media,
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      notify: () => {},
+      listenerCount: () => 0,
+    };
+  }
   const found = /^\(min-width: (\d+)px\)$/.exec(media);
   if (!found || found[1] !== "768") {
     throw new Error(`unexpected media query ${media}`);
@@ -972,6 +984,8 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
         "transition-ggc",
         "duration-ggc-micro",
         "hover:bg-ggc-subtle",
+        // The row fades in. Opacity only, so the layout tokens above stay put.
+        "ggc-content-in",
       ].sort(),
     );
     // A long title with no spaces wraps inside the card.

@@ -67,7 +67,7 @@ export function bounceForOvershoot(overshoot: number): number {
 /**
  * The kit's spring: it lands in `duration-medium` and passes the end by as
  * much as the `ease-spring` curve does (about 3%), then settles. A dialog's
- * scale rides it, and the dock indicator rides it from M3. List rows will
+ * scale rides it, and the dock indicator rides it from M3. List rows ride it
  * from M4. The spring's visual duration stays `duration-medium`; retuning it
  * would change the dialog.
  */

@@ -29,6 +29,11 @@ describe("StateBlock", () => {
     expect(status.textContent).toBe("Loading brands");
     expect(status.querySelectorAll('[data-block="row"]')).toHaveLength(3);
     expect(status.innerHTML).not.toContain("animate-");
+    const sheen = status.querySelector("[data-shimmer]");
+    expect(sheen).not.toBeNull();
+    expect(sheen).toHaveAttribute("aria-hidden", "true");
+    expect(sheen?.className).toContain("ggc-shimmer");
+    expect(status.querySelector("style")).toBeNull();
   });
 
   it("loading > frames and lines take their default counts and the default label", () => {
