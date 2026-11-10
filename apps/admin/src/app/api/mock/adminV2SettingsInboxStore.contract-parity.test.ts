@@ -525,7 +525,7 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
       languages: [...m[6]!.matchAll(/'([a-z]+)'/g)].map((l) => l[1]!),
       sent_by_code: m[7]!.trim().length > 0,
     }));
-    expect(rows.length, "rows parsed from the API source").toBe(9);
+    expect(rows.length, "rows parsed from the API source").toBe(10);
     expect(body.system_emails).toEqual(rows);
     for (const email of body.system_emails) {
       expectShape(

@@ -1171,12 +1171,22 @@ describe('API route inventory', () => {
       //   day, status, membership, counts and money cut to 2 decimals, and
       //   flags. No name, email, phone, national id, address, bank, account,
       //   wallet or token.
-      total: 731,
-      controllers: 127,
-      paths: 634,
+      // +1 controller / +3 paths / +4 total / +4 role_gated 2026-11-11
+      //   (#5710 E7): AdminProblemReportsController. POST
+      //   /admin/problem-reports (`viewer`, any signed-in admin; 5 an hour
+      //   per admin, 50 a day for everyone; not scoped, not MCP, no member
+      //   data, writes one activity row without the report), GET
+      //   /admin/problem-reports/availability (`viewer`, `{ available }`,
+      //   never the address), and GET and PUT /admin/problem-reports/email
+      //   (`superadmin`; the write is head office only, 403
+      //   GLOBAL_SETTING_COUNTRY_SCOPED, one activity row with the address
+      //   masked). The two email routes share one path.
+      total: 735,
+      controllers: 128,
+      paths: 637,
       public: 98,
       authenticated: 149,
-      role_gated: 471,
+      role_gated: 475,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1843,6 +1853,33 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       roles: ['viewer'],
     });
+  });
+
+  it('classifies the Send to Super Admin routes by who may reach each (#5710 E7)', () => {
+    expect(
+      findRoute(inventory, 'POST', '/admin/problem-reports'),
+    ).toMatchObject({
+      controller: 'AdminProblemReportsController',
+      classification: 'role-gated',
+      roles: ['viewer'],
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/admin/problem-reports/availability'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+    });
+    for (const method of ['GET', 'PUT']) {
+      expect(
+        findRoute(inventory, method, '/admin/problem-reports/email'),
+      ).toMatchObject({
+        classification: 'role-gated',
+        roles: ['superadmin'],
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+      });
+    }
   });
 
   it('classifies AdminEmails GET members/catalog/ops-routing as role-gated', () => {

@@ -1,0 +1,5 @@
+# A daily cap needs its own ledger: the shared rate-limit store keeps one hour
+
+- Lesson: Do not give `RateLimitGuard` a `windowMs` of 24 hours for a daily budget (for example "50 a day for everyone"). `MongoRateLimitHitStore` sets each bucket's `expiresAt` to one hour after its last hit (`RATE_LIMIT_MAX_TRACKED_WINDOW_MS`), so a quiet hour makes it forget the count. Keep the guard for budgets of an hour or less (per admin, `authenticatedPrincipal`) and pin its metadata exactly, and count the day from a ledger the route already writes: here the send's own minimal record, counted with a range on `_id` (the default index, so no migration), written before the work as the claim and taken back by its own id only when the work certainly did not happen. Pin it with rows 25 hours old that must not count.
+- Why: Send to Super Admin asked for 50 a day overall. A 24-hour guard would have held for a burst and forgotten after an hour with no hit, so the mailbox could still get more than 50 over a day. The same store explains why no existing route uses a window longer than 60 minutes.
+- Source: #5710 (E7, `problem-report.service.ts`)

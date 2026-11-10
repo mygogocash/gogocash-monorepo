@@ -110,6 +110,7 @@ import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 import { tryMockAdminV2RewardsRequest } from "@/lib/mockAdminV2Rewards";
 import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
 import { tryMockEmailCountsRequest } from "@/lib/mockEmailCounts";
+import { tryMockProblemReportsRequest } from "@/lib/mockProblemReports";
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
@@ -7820,6 +7821,12 @@ export async function handleMockApiRequest(
   // route no other module answers, so this order does not matter.
   const emailCountsHit = tryMockEmailCountsRequest(input);
   if (emailCountsHit) return emailCountsHit;
+
+  // #5710 E7: Send to Super Admin (the address setting and the send). Its own
+  // module and paths under /admin/problem-reports, which no other module
+  // answers, so this order does not matter.
+  const problemReportsHit = tryMockProblemReportsRequest(input);
+  if (problemReportsHit) return problemReportsHit;
 
   // Admin redesign v2 Phase 3 contracts (#4377). Before the older modules,
   // because it owns a route they also answer (the admin category list); it

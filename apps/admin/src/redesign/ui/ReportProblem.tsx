@@ -16,15 +16,31 @@ import { resolveAccessFromSession } from "@/lib/rbac/geoScope";
 
 import Button from "./Button";
 import type { ErrorCase, ErrorOp } from "./errorCases";
+import { CopyButton } from "./IdCopy";
 import {
   buildProblemReport,
   loadBuildSha,
   readReportEnvironment,
   type ReportAdmin,
 } from "./problemReport";
+import {
+  describeSendFailure,
+  knownProblemReportAvailability,
+  loadProblemReportAvailability,
+  sendProblemReport,
+  type SendFailure,
+} from "./problemReportSend";
 import { ReportOutcomeSlot } from "./reportOutcomeSlot";
 
 type CopyState = "idle" | "copied" | "failed";
+type SendState = "idle" | "sending" | "sent" | "failed";
+
+/** What Send to Super Admin says, while it runs and once it is done. */
+const SEND_WORDS: Record<Exclude<SendState, "failed">, string> = {
+  idle: "",
+  sending: "Sending to a Super Admin…",
+  sent: "Sent to a Super Admin.",
+};
 
 export type ReportProblemProps = {
   /** The failure, as the client rejected it. */
@@ -59,11 +75,45 @@ const STATUS_WORDS: Record<CopyState, string> = {
 };
 
 /**
+ * "Ref: <id>" for a send that did not go through (E7): the failed call's
+ * correlation id, which support finds on the server's log lines, and a 36px
+ * "Copy reference" button that copies exactly the id. The same two parts the
+ * error line draws under its support code (E2).
+ */
+function SendRef({ id }: { id: string }) {
+  const textId = useId();
+  return (
+    <div className="flex min-w-0 items-center gap-0.5">
+      <p
+        id={textId}
+        className="text-ggc-caption text-ggc-ink-muted m-0 min-w-0 [overflow-wrap:anywhere]"
+      >
+        {`Ref: ${id}`}
+      </p>
+      <CopyButton
+        value={id}
+        label="Copy reference"
+        describedBy={textId}
+        size={36}
+      />
+    </div>
+  );
+}
+
+/**
  * "Report this problem" (#5710 E3), under every error line and in every
  * error toast of the kit: a disclosure that offers Copy for AI, which copies
  * the redacted problem report (`problemReport.ts`) to the clipboard. Nothing
- * is sent anywhere. E4's Capture screen and E7's Send to Super Admin join the
- * same panel.
+ * is sent anywhere by Copy. E4's Capture screen joins the same panel.
+ *
+ * Send to Super Admin (E7) emails that same report, only when pressed, to the
+ * address a head-office Super Admin set. It is offered only while the server
+ * says an address is set (asked each time the panel opens; any failure reads
+ * as not set, so Copy for AI is then the only button). While it runs and once
+ * it has sent, the button stays focused and says so (`aria-disabled`, never
+ * `disabled`, so focus never drops to the page); a failed send says what the
+ * server said, the support code and "Ref: <id>" of the failed call, and can
+ * be pressed again.
  *
  * - The toggle is a text button with a 36px target; the panel opens under it
  *   in the flow, so it fits a phone-width toast and a dialog alike.
@@ -92,6 +142,19 @@ export default function ReportProblem({
   const toggleRef = useRef<HTMLButtonElement>(null);
   const reportRef = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
+  // Whether an address is set: the last answer at once, then asked again on
+  // every open. Null until the first answer; Send shows only on true.
+  const [available, setAvailable] = useState<boolean | null>(
+    knownProblemReportAvailability,
+  );
+  const alive = useRef(true);
+  const sendingNow = useRef(false);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   // The calls as they were when this error arrived (the failing call is the
   // newest of them), read again only for a new error: React's "adjust state
   // when a prop changes" pattern, so no effect paints the old list first.
@@ -108,6 +171,16 @@ export default function ReportProblem({
   // A copy belongs to the error it was made for.
   const current =
     copy.error === error ? copy : { error, state: "idle" as const, text: "" };
+  // So does a send.
+  const [send, setSend] = useState<{
+    error: unknown;
+    state: SendState;
+    failure: SendFailure | null;
+  }>({ error, state: "idle", failure: null });
+  const currentSend =
+    send.error === error
+      ? send
+      : { error, state: "idle" as const, failure: null };
 
   useEffect(() => {
     if (current.state !== "failed") return;
@@ -116,7 +189,12 @@ export default function ReportProblem({
   }, [current.state, current.text]);
 
   const toggle = () => {
-    if (!open) void loadBuildSha();
+    if (!open) {
+      void loadBuildSha();
+      void loadProblemReportAvailability().then((value) => {
+        if (alive.current) setAvailable(value);
+      });
+    }
     setOpen(!open);
   };
 
@@ -134,6 +212,34 @@ export default function ReportProblem({
     }
   };
 
+  const sendToSuperAdmin = async () => {
+    // One send at a time, and nothing after it went: a press while it runs or
+    // once it has sent is ignored (the button is `aria-disabled`, not off).
+    if (sendingNow.current || currentSend.state === "sent") return;
+    sendingNow.current = true;
+    // The copy outcome belongs to the other button: Send starts a new line.
+    setCopy({ error, state: "idle", text: "" });
+    setSend({ error, state: "sending", failure: null });
+    try {
+      const report = buildProblemReport(
+        { error, shown, op, subject, delivery: "send" },
+        readReportEnvironment(admin, { error, calls: atError.calls }),
+      );
+      await sendProblemReport(report);
+      if (alive.current) setSend({ error, state: "sent", failure: null });
+    } catch (failure) {
+      if (alive.current) {
+        setSend({
+          error,
+          state: "failed",
+          failure: describeSendFailure(failure),
+        });
+      }
+    } finally {
+      sendingNow.current = false;
+    }
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !open) return;
     event.preventDefault();
@@ -142,8 +248,17 @@ export default function ReportProblem({
     toggleRef.current?.focus();
   };
 
-  const outcome = STATUS_WORDS[current.state];
+  const sendOutcome =
+    currentSend.state === "failed"
+      ? `Could not send. ${currentSend.failure?.words ?? ""}`.trim()
+      : SEND_WORDS[currentSend.state];
+  const outcome = [sendOutcome, STATUS_WORDS[current.state]]
+    .filter(Boolean)
+    .join(" ");
   const outcomeClass = "text-ggc-caption text-ggc-ink m-0";
+  const sendBusy =
+    currentSend.state === "sending" || currentSend.state === "sent";
+  const refId = currentSend.failure?.requestId ?? null;
 
   return (
     <div
@@ -174,10 +289,25 @@ export default function ReportProblem({
             >
               Copy for AI
             </Button>
+            {available === true ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="chat"
+                aria-disabled={sendBusy || undefined}
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                onClick={() => void sendToSuperAdmin()}
+              >
+                {currentSend.state === "sending"
+                  ? "Sending…"
+                  : "Send to Super Admin"}
+              </Button>
+            ) : null}
           </div>
           <p className="text-ggc-caption text-ggc-ink-muted m-0">
-            Copies a report for an AI to read, with personal data removed.
-            Nothing is sent.
+            {available === true
+              ? "Copy for AI copies a report with personal data removed; nothing is sent. Send to Super Admin emails that same report to the address head office set. Nothing is sent unless you press it."
+              : "Copies a report for an AI to read, with personal data removed. Nothing is sent."}
           </p>
           {region ? (
             // Shown here, said once by the status in the region's slot.
@@ -189,6 +319,14 @@ export default function ReportProblem({
               {outcome}
             </p>
           )}
+          {currentSend.state === "failed" && currentSend.failure ? (
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <p className="text-ggc-caption text-ggc-ink-muted m-0">
+                {currentSend.failure.code}
+              </p>
+              {refId ? <SendRef id={refId} /> : null}
+            </div>
+          ) : null}
           {current.state === "failed" ? (
             <textarea
               ref={reportRef}

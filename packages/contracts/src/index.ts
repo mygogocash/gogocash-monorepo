@@ -1753,6 +1753,38 @@ export {
   REQUEST_ID_LENGTH,
   normalizeRequestId,
 } from "./request-id.ts";
+// #5710 E7: Send to Super Admin. The routes, limits, error codes and the
+// shared checks (one email address, a route template, the personal data the
+// API still refuses in a report).
+export {
+  ADMIN_V2_PROBLEM_REPORTS_PATH,
+  ADMIN_V2_PROBLEM_REPORT_AVAILABILITY_PATH,
+  ADMIN_V2_PROBLEM_REPORT_DAILY_LIMIT_CODE,
+  ADMIN_V2_PROBLEM_REPORT_EMAIL_MAX_LENGTH,
+  ADMIN_V2_PROBLEM_REPORT_EMAIL_PATH,
+  ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS,
+  ADMIN_V2_PROBLEM_REPORT_MESSAGES,
+  ADMIN_V2_PROBLEM_REPORT_NOT_CONFIGURED_CODE,
+  ADMIN_V2_PROBLEM_REPORT_NOT_REDACTED_CODE,
+  ADMIN_V2_PROBLEM_REPORT_PER_ADMIN_PER_HOUR,
+  ADMIN_V2_PROBLEM_REPORT_PER_DAY,
+  ADMIN_V2_PROBLEM_REPORT_SEND_FAILED_CODE,
+  ADMIN_V2_PROBLEM_REPORT_SEND_UNCONFIRMED_CODE,
+  ADMIN_V2_PROBLEM_REPORT_TOO_LARGE_CODE,
+  findProblemReportLeaks,
+  isProblemReportEmail,
+  isProblemReportErrorCode,
+  isProblemReportRouteTemplate,
+  normalizeProblemReportRequestId,
+} from "./admin-v2-problem-reports.ts";
+export type {
+  AdminV2ProblemReportAvailability,
+  AdminV2ProblemReportEmailSetting,
+  AdminV2ProblemReportEmailUpdate,
+  AdminV2ProblemReportLeak,
+  AdminV2ProblemReportRequest,
+  AdminV2ProblemReportResponse,
+} from "./admin-v2-problem-reports.ts";
 // #5723 (email slice 2.4): the member record's Messages tab, the member's
 // deliveries from the member ledger (Super Admin, access-logged).
 export {

@@ -5,6 +5,7 @@ import {
   EmptyAnswerError,
   describeError,
   requestKey,
+  serverWordsOf,
   settleRequestKey,
   type ErrorCaseKind,
 } from "./errorCases";
@@ -1199,6 +1200,27 @@ describe("the correlation id (#5710 E2)", () => {
     ).toBeNull();
     expect(
       describeError(clientAnswer(500, envelope(500, "x"))).requestId,
+    ).toBeNull();
+  });
+});
+
+describe("serverWordsOf (#5710 E7)", () => {
+  it("returns the words the server sent, even where the kit draws none (a 429)", () => {
+    expect(
+      serverWordsOf(clientAnswer(429, envelope(429, "50 reports were sent."))),
+    ).toBe("50 reports were sent.");
+    expect(
+      describeError(clientAnswer(429, envelope(429, "50 reports were sent.")))
+        .detail,
+    ).toBeNull();
+  });
+
+  it("returns null when the server sent no words, or only the client's own line", () => {
+    expect(serverWordsOf(new Error("Network Error"))).toBeNull();
+    expect(serverWordsOf("nope")).toBeNull();
+    expect(serverWordsOf(undefined)).toBeNull();
+    expect(
+      serverWordsOf(clientAnswer(503, "<html>Bad gateway</html>")),
     ).toBeNull();
   });
 });

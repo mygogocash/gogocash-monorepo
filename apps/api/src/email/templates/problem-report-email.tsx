@@ -1,0 +1,89 @@
+import { Section, Text } from '@react-email/components';
+
+import { emailTheme } from '../theme';
+import { BrandedLayout } from './branded-layout';
+import { BodyHeading, BodyText, DetailRows, FineText } from './ui';
+
+const c = emailTheme.color;
+
+type Props = {
+  logoUrl: string;
+  /** The redacted Markdown report the admin pressed Send on. */
+  report: string;
+  /** The page's route template. */
+  route: string;
+  errorCode: string | null;
+  /** The failing answer's correlation id; null when it carried none. */
+  requestId: string | null;
+};
+
+/**
+ * #5710 E7: the "Problem report" email a Super Admin gets when an admin
+ * presses Send to Super Admin. The graphite `admin` variant of the branded
+ * shell, like every internal mail.
+ *
+ * The report is placed as text, so React escapes every character of it, a
+ * `<script>` included. The page, the error code and the reference come from
+ * facts the API checked by shape; the reporter is deliberately not named
+ * here: Platform activity says who sent it, and the email stays as clean as
+ * the copied report, so it can be pasted to an AI as it is.
+ */
+export function ProblemReportEmail({
+  logoUrl,
+  report,
+  route,
+  errorCode,
+  requestId,
+}: Props) {
+  return (
+    <BrandedLayout
+      logoUrl={logoUrl}
+      previewText="A problem report from the admin"
+      variant="admin"
+      locale="en"
+      tag="Problem report"
+    >
+      <BodyHeading>Problem report</BodyHeading>
+      <BodyText>
+        An admin pressed Send to Super Admin in Report this problem. Personal
+        data is removed from the report below. Use the reference to find the
+        matching lines in the API log.
+      </BodyText>
+      <DetailRows
+        rows={[
+          { label: 'Reference', value: requestId ?? 'None' },
+          { label: 'Error code', value: errorCode ?? 'None' },
+          { label: 'Page', value: route },
+        ]}
+      />
+      <Section
+        style={{
+          backgroundColor: c.graphiteSoft,
+          border: `1px solid ${c.line}`,
+          borderRadius: emailTheme.radius.sm,
+          padding: '14px 16px',
+          margin: '4px 0 18px',
+        }}
+      >
+        <Text
+          style={{
+            margin: 0,
+            fontFamily:
+              "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",
+            fontSize: '12.5px',
+            lineHeight: '1.55',
+            color: c.ink,
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+          }}
+        >
+          {report}
+        </Text>
+      </Section>
+      <FineText>
+        Sent only because an admin pressed Send. Platform activity says who sent
+        it. This is an automated internal message; do not reply.
+      </FineText>
+    </BrandedLayout>
+  );
+}
