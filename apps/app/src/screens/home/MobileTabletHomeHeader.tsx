@@ -46,6 +46,7 @@ function HomeHeaderOverscroll() {
       aria-hidden
       importantForAccessibility="no-hide-descendants"
       style={{
+        backgroundColor: mobileTabletHeaderGradientStops[1][1],
         bottom: "100%",
         height: HEADER_OVERSCROLL,
         left: 0,
