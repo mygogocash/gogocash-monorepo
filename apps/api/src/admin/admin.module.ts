@@ -44,6 +44,8 @@ import {
 } from './schemas/admin-invite-state.schema';
 import { DashboardController } from './dashboard/dashboard.controller';
 import { DashboardService } from './dashboard/dashboard.service';
+import { WithdrawalDetailController } from './withdrawal-detail/withdrawal-detail.controller';
+import { WithdrawalDetailService } from './withdrawal-detail/withdrawal-detail.service';
 
 // Phase 2A: Transactions
 import { TransactionsController } from './transactions/transactions.controller';
@@ -531,6 +533,8 @@ import {
   controllers: [
     AdminController,
     DashboardController,
+    // #5708 S18 slice 2: one redacted withdrawal for the admin agent.
+    WithdrawalDetailController,
     TransactionsController,
     WalletsController,
     // #3483: the server-side Rewards and compensation history (read only).
@@ -613,6 +617,7 @@ import {
     AdminInviteService,
     ClosedBetaInviteService,
     DashboardService,
+    WithdrawalDetailService,
     TransactionsService,
     WalletsService,
     RewardsService,

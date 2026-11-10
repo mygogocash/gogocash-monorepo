@@ -25,6 +25,8 @@ export const WEBMCP_TOOL_ROLE_FLOORS: Readonly<Record<string, ApiRoleFloor>> =
     list_activity: "viewer",
     // #5708 S18 slice 1: GET /admin/dashboard/numbers.
     get_dashboard_numbers: "viewer",
+    // #5708 S18 slice 2: GET /admin/withdrawals/:id.
+    get_withdrawal_detail: "viewer",
   });
 
 /**

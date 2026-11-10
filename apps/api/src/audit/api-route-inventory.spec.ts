@@ -1123,6 +1123,15 @@ describe('API route inventory', () => {
       //   written. Stores delivery outcomes on the two email ledgers only.
       // +1 path / +1 total / +1 role_gated 2026-11-07 (#5708 S18 slice 1):
       //   GET /admin/dashboard/numbers, described above.
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-10
+      //   (#5708 S18 slice 2): WithdrawalDetailController with
+      //   GET /admin/withdrawals/{id}. `viewer`, country scoped (a missing
+      //   market counts as Thailand; no head-office fallback), MCP-readable
+      //   (@AdminMcpRead, the WebMCP tool get_withdrawal_detail), the WebMCP
+      //   agent budget and 60 a minute, access-logged as withdraw.detail_viewed.
+      //   Read only: one parent withdrawal, money cut to 2 decimals, Bangkok
+      //   days, no account number, name, phone, email, national id, address,
+      //   slip or token.
       // +1 path / +1 total / +1 role_gated 2026-11-07 (#5723 slice 2.2): GET
       //   /admin/emails/templates/{key}/preview on AdminEmailsController
       //   (controllers unchanged). `viewer` + notification:view like the
@@ -1148,12 +1157,14 @@ describe('API route inventory', () => {
       //   (#5796 slice 2): AdminLookupController, described above.
       // +1 total / +1 role_gated 2026-11-08 (#5862 P-L4): POST
       //   /admin/universal-search, described above.
-      total: 729,
-      controllers: 125,
-      paths: 632,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-10
+      //   (#5708 S18 slice 2): GET /admin/withdrawals/{id}, described above.
+      total: 730,
+      controllers: 126,
+      paths: 633,
       public: 98,
       authenticated: 149,
-      role_gated: 469,
+      role_gated: 470,
       partner_scoped: 1,
       internal: 12,
     });
@@ -3633,6 +3644,8 @@ describe('API route inventory', () => {
       '/admin/activity',
       // #5708 S18 slice 1.
       '/admin/dashboard/numbers',
+      // #5708 S18 slice 2.
+      '/admin/withdrawals/{id}',
     ]) {
       const route = findRoute(inventory, 'GET', path);
       expect({ path, ...route }).toMatchObject({
@@ -3674,5 +3687,25 @@ describe('API route inventory', () => {
         roles: ['viewer'],
       });
     }
+  });
+
+  // 2026-11-10, #5708 S18 slice 2: one redacted withdrawal behind
+  // get_withdrawal_detail. Sign-in and role, then the agent budget, then
+  // its own 60-a-minute limit; viewer. Account numbers never leave the API.
+  it('classifies the withdrawal detail as a viewer read with the agent budget and a rate limit (#5708)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/withdrawals/{id}'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      controller: 'WithdrawalDetailController',
+      handler: 'getOne',
+      guards: [
+        'AuthAdminGuard',
+        'RolesGuard',
+        'WebMcpBudgetGuard',
+        'RateLimitGuard',
+      ],
+      roles: ['viewer'],
+    });
   });
 });

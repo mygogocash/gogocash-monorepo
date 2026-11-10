@@ -1160,6 +1160,14 @@ export type {
   AdminV2TransactionType,
 } from "./admin-v2-money-home.ts";
 export {
+  ADMIN_V2_WITHDRAWAL_DETAIL_ID_MESSAGE,
+  ADMIN_V2_WITHDRAWAL_DETAIL_NOT_FOUND_MESSAGE,
+  ADMIN_V2_WITHDRAWAL_DETAIL_PATH,
+  ADMIN_V2_WITHDRAWAL_DETAIL_READ_ACTION,
+  adminV2WithdrawalDetail,
+} from "./admin-v2-withdrawal-detail.ts";
+export type { AdminV2WithdrawalDetail } from "./admin-v2-withdrawal-detail.ts";
+export {
   ADMIN_V2_ADMIN_ROLE_CHANGED_CODE,
   ADMIN_V2_ADMIN_ROLE_CHANGED_MESSAGE,
   ADMIN_V2_ADMIN_SCOPE_CHANGED_CODE,

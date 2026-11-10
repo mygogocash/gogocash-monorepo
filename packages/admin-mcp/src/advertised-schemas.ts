@@ -97,3 +97,8 @@ export const advertisedDashboardNumbersSchema = z3.object({
   range: z3.enum(DASHBOARD_RANGES).optional(),
   market: advertisedMarket,
 });
+
+/** #5708 S18 slice 2: `get_withdrawal_detail`, one 24-character withdrawal id. */
+export const advertisedWithdrawalDetailSchema = z3.object({
+  id: z3.string().regex(/^[a-fA-F0-9]{24}$/),
+});

@@ -39,7 +39,7 @@ no confirmation primitive. Adding a write tool needs its own review.
 - Only the tools the operator's API role may call are registered (#5706):
   `WEBMCP_TOOL_ROLE_FLOORS` in `src/lib/webmcp/toolRoleFloors.ts` holds each
   tool's API `@Roles(...)` floor, ranked by `meetsApiRoleFloor`. Every backing
-  route is `@Roles('viewer')` today, so each built-in role gets all 13 tools
+  route is `@Roles('viewer')` today, so each built-in role gets all 14 tools
   and a custom role gets none (no backing route takes a permission instead).
   `toolRoleFloors.test.ts` reads the API controllers and pins every row; a
   tool with no row is never offered. When the session's role changes, the
@@ -71,8 +71,8 @@ gives its place back, when the agent cancels it or the tools are withdrawn
 running call. One budget serves the page, so a role change or remount keeps
 what was spent. `toolRoleFloors.test.ts` reads the API and pins the budget at
 no more than half of each backing route's `@RateLimit` (60 a minute on
-`/user`, `/admin/withdraw-all`, `/admin/missing-orders` and
-`/admin/dashboard/numbers` today), so agent
+`/user`, `/admin/withdraw-all`, `/admin/missing-orders`,
+`/admin/dashboard/numbers` and `/admin/withdrawals/:id` today), so agent
 load alone never answers the page with a 429. A route with `RateLimitGuard`
 but no `@RateLimit` counts at the guard's default (20 a minute), which fails
 that check.
@@ -97,8 +97,7 @@ role `RolesGuard` refuses never reaches it.
 The API's 22 is the page's 20 plus 2 calls of headroom (#5706 review r1 L3).
 The page counts a call when it sends it and the API when it arrives, so with
 equal figures a call that arrived late could still be in the API's minute when
-the page's 21st call landed, and one tab that kept the page's budget got a
-429. `toolRoleFloors.test.ts` pins the API's figure above the page's by at
+the page's 21st call landed, and one tab that kept the page's budget got a 429. `toolRoleFloors.test.ts` pins the API's figure above the page's by at
 most 2, and at no more than half of each limited backing route's limit.
 
 The API bounds calls a minute, not calls at once (#5706 review r1 L1): the cap
@@ -115,8 +114,7 @@ production branch (#5706 review r1 M1).
 
 ## Dashboard numbers (#5708 S18 slice 1)
 
-The first new read after S14 to S17, in the order founder decision Q7 (7 Nov
-2026) set: dashboard numbers, then withdrawal detail, member summary and
+The first new read after S14 to S17, in the order founder decision Q7 (7 Nov 2026) set: dashboard numbers, then withdrawal detail, member summary and
 activity filters, one slice each. `get_dashboard_numbers` reads
 `GET /admin/dashboard/numbers` (`ADMIN_V2_DASHBOARD_NUMBERS_PATH` in
 `@gogocash/contracts`), a route only the agent tools read:
@@ -144,6 +142,37 @@ activity filters, one slice each. `get_dashboard_numbers` reads
   S18).
 - The admin mock answers it from its own insights answer through the same
   contract function (`mockAdminV2MoneyHome.ts`, key `dashboard-numbers`).
+
+## Withdrawal detail (#5708 S18 slice 2)
+
+The second read in the Q7 order. `get_withdrawal_detail` reads
+`GET /admin/withdrawals/:id` (`ADMIN_V2_WITHDRAWAL_DETAIL_PATH` in
+`@gogocash/contracts`), one parent withdrawal behind the `/withdraw` queue
+(`list_withdrawals` on `GET /admin/withdraw-all`). The member page
+`/withdraw/[id]` is the user hub and is not this tool.
+
+- Input: `id`, 24 hex characters. Any other id is refused by the tool before
+  the API is called, and by the API with 400.
+- Result: one object, not paged: status, market (null when the row stored
+  none), method, currency, `amount_total`, `amount_net`, `fee`,
+  `mycashback_amount` (null when there is no live companion), the member id,
+  created and updated times, Bangkok days, flagged, a rejection code token,
+  withdraw mode, and payout-correction field names with an expiry day.
+- Account numbers, names, phone, email, national id, address, bank, slip
+  images and URLs, and tokens are not in the answer. Money is cut to 2
+  decimals, never rounded, including USD. Days are Bangkok calendar days
+  (UTC+7). A companion row (`parent_withdraw_id` set) is 404; its amount is
+  only a number on the parent.
+- `viewer` and up, no custom role, Admin MCP readable (`@AdminMcpRead()`),
+  the agent budget (`WebMcpBudgetGuard`) and 60 a minute. Country admins
+  and region leads read their own markets. A missing market counts as
+  Thailand. A market outside them is 403, and an admin with no countries
+  is 403 before the row is read. No head-office fallback: without the
+  scope or access-log service the route refuses.
+- Logged: one `withdraw.detail_viewed` read entry per call (the market the
+  request was held to, Thailand when the row stored none, `via: webmcp`
+  for the in-page agent), written before the detail is sent. The entry
+  does not carry the detail.
 
 ## Attribution: "via browser agent"
 

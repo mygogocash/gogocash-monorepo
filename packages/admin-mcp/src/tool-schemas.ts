@@ -217,6 +217,16 @@ export const TOOL_DESCRIPTIONS: Record<string, string> = {
     BANGKOK_DAYS,
     `${SCOPED} A market outside them is refused (API 403). A member, conversion or withdrawal with no market counts as Thailand's. MyCashback, clicks, rewards, quests and partner names are not in this read.`,
   ].join(" "),
+  get_withdrawal_detail: [
+    "One member withdrawal request, by its record id.",
+    "Input: id (the 24-character withdrawal id).",
+    "Not paged: one object, or null when the API's answer is not that object.",
+    "Result: { id, status, market, method, currency, amount_total, amount_net, fee, mycashback_amount, user_id, created_at, updated_at, created_day, updated_day, flagged, rejection_code, withdraw_mode, payout_correction: { fields, expires_day } }. market is null when the request was stored without one. mycashback_amount is null when there is no live MyCashback half. payout_correction is null when the member has nothing to correct; fields are the names account_number, account_name or bank_name, never the values.",
+    `Units: amount_total is what the member asked for, amount_net what they receive after the fee, fee the difference, mycashback_amount the MyCashback half when there is one, each in currency; ${CUT_MONEY}. created_day, updated_day and expires_day are Bangkok calendar days.`,
+    "Account numbers, names, phone, email, national id, address, bank, slip images and tokens are not in this read.",
+    BANGKOK_DAYS,
+    `${SCOPED} A withdrawal outside them is refused (API 403). A withdrawal with no market counts as Thailand's. A companion half is not a request of its own.`,
+  ].join(" "),
   update_offer_tracking:
     "PATCH tracking_link and/or merchant_domains. Requires confirm: true.",
   set_offer_country:
@@ -321,6 +331,19 @@ export const TOOL_INPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
       range: { type: "string", enum: [...DASHBOARD_RANGES] },
       market: marketProperty,
     },
+    additionalProperties: false,
+  },
+  get_withdrawal_detail: {
+    type: "object",
+    properties: {
+      id: {
+        type: "string",
+        pattern: "^[a-fA-F0-9]{24}$",
+        minLength: 24,
+        maxLength: 24,
+      },
+    },
+    required: ["id"],
     additionalProperties: false,
   },
   update_offer_tracking: {

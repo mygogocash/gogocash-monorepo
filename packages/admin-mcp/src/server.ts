@@ -15,6 +15,7 @@ import {
   advertisedRejectOfferSchema,
   advertisedSaveTopBrandsSchema,
   advertisedSearchUsersSchema,
+  advertisedWithdrawalDetailSchema,
   advertisedSetCountrySchema,
   advertisedUpdateTrackingSchema,
 } from "./advertised-schemas.js";
@@ -40,6 +41,7 @@ const ADVERTISED_SCHEMAS: Record<string, unknown> = {
   get_fee_rate: advertisedEmptySchema,
   list_activity: advertisedPageSchema,
   get_dashboard_numbers: advertisedDashboardNumbersSchema,
+  get_withdrawal_detail: advertisedWithdrawalDetailSchema,
   update_offer_tracking: advertisedUpdateTrackingSchema,
   set_offer_country: advertisedSetCountrySchema,
   approve_offer: advertisedApproveOfferSchema,

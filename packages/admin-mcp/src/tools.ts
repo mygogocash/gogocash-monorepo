@@ -11,6 +11,7 @@ import {
   redactConversionPage,
   redactDashboardNumbers,
   redactMissingOrderPage,
+  redactWithdrawalDetail,
   redactUserRow,
   redactWithdrawPage,
 } from "./redact.ts";
@@ -108,6 +109,8 @@ const READ_TOOLS = [
   "list_activity",
   // #5708 S18 slice 1 (founder decision Q7, 7 Nov 2026): reads only.
   "get_dashboard_numbers",
+  // #5708 S18 slice 2: one withdrawal, redacted.
+  "get_withdrawal_detail",
 ] as const;
 
 type ToolHandler = (
@@ -261,6 +264,19 @@ const handlers: Record<string, ToolHandler> = {
     if (market) params.set("market", market);
     const body = await ctx.client.request(`/admin/dashboard/numbers?${params}`);
     return jsonResult(redactDashboardNumbers(body));
+  },
+
+  // #5708 S18 slice 2: one parent withdrawal, redacted before it is returned.
+  get_withdrawal_detail: async (ctx, input) => {
+    const { id } = z
+      .object({
+        id: z.string().regex(/^[a-fA-F0-9]{24}$/),
+      })
+      .parse(input);
+    const body = await ctx.client.request(
+      `/admin/withdrawals/${encodeURIComponent(id)}`,
+    );
+    return jsonResult(redactWithdrawalDetail(body));
   },
 
   update_offer_tracking: async (ctx, input) => {

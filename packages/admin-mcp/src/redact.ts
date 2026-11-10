@@ -273,3 +273,123 @@ export function redactDashboardNumbers(body: unknown): unknown {
     last_updated: scalar(body.last_updated),
   };
 }
+
+const WITHDRAWAL_DETAIL_TOKEN = /^[a-z0-9_]{1,40}$/;
+const WITHDRAWAL_DETAIL_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const WITHDRAWAL_DETAIL_TIME =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const WITHDRAWAL_DETAIL_ID = /^[a-f0-9]{24}$/;
+const WITHDRAWAL_DETAIL_FIELDS = new Set([
+  "account_number",
+  "account_name",
+  "bank_name",
+]);
+
+function detailToken(value: unknown, fallback: string): string {
+  return typeof value === "string" && WITHDRAWAL_DETAIL_TOKEN.test(value)
+    ? value
+    : fallback;
+}
+
+function detailId(value: unknown): string | null {
+  if (typeof value === "string" && WITHDRAWAL_DETAIL_ID.test(value))
+    return value;
+  if (!value || typeof value !== "object") return null;
+  const record = value as { _id?: unknown; id?: unknown };
+  const nested = record._id ?? record.id;
+  return nested && nested !== value ? detailId(nested) : null;
+}
+
+function detailDay(value: unknown): string | null {
+  return typeof value === "string" && WITHDRAWAL_DETAIL_DAY.test(value)
+    ? value
+    : null;
+}
+
+function detailTime(value: unknown): string | null {
+  return typeof value === "string" && WITHDRAWAL_DETAIL_TIME.test(value)
+    ? value
+    : null;
+}
+
+function detailMoney(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * #5708 S18 slice 2: one withdrawal, allowlist only. The API already drops
+ * the account, name, phone, email, national id, address, slip and token;
+ * this keeps a field it adds later from reaching the model. A value that is
+ * not the shape the description names is left out, never passed through.
+ * A body that is not one object becomes null.
+ */
+export function redactWithdrawalDetail(body: unknown): unknown {
+  if (!isFields(body)) return null;
+  const id = detailId(body.id);
+  const userId = detailId(body.user_id);
+  const createdAt = detailTime(body.created_at);
+  const updatedAt = detailTime(body.updated_at);
+  const createdDay = detailDay(body.created_day);
+  const updatedDay = detailDay(body.updated_day);
+  const amountTotal = detailMoney(body.amount_total);
+  const amountNet = detailMoney(body.amount_net);
+  const fee = detailMoney(body.fee);
+  if (
+    !id ||
+    !userId ||
+    !createdAt ||
+    !updatedAt ||
+    !createdDay ||
+    !updatedDay ||
+    amountTotal === null ||
+    amountNet === null ||
+    fee === null
+  ) {
+    return null;
+  }
+  const correction = isFields(body.payout_correction)
+    ? body.payout_correction
+    : null;
+  const fields = Array.isArray(correction?.fields)
+    ? correction.fields.flatMap((field) =>
+        typeof field === "string" && WITHDRAWAL_DETAIL_FIELDS.has(field)
+          ? [field]
+          : [],
+      )
+    : [];
+  return {
+    id,
+    status: detailToken(body.status, "unknown"),
+    market:
+      body.market === null
+        ? null
+        : typeof body.market === "string" && /^[A-Z]{2}$/.test(body.market)
+          ? body.market
+          : null,
+    method: detailToken(body.method, "unknown"),
+    currency:
+      typeof body.currency === "string" && /^[A-Z0-9]{2,8}$/.test(body.currency)
+        ? body.currency
+        : "unknown",
+    amount_total: amountTotal,
+    amount_net: amountNet,
+    fee,
+    mycashback_amount: detailMoney(body.mycashback_amount),
+    user_id: userId,
+    created_at: createdAt,
+    updated_at: updatedAt,
+    created_day: createdDay,
+    updated_day: updatedDay,
+    flagged: body.flagged === true,
+    rejection_code:
+      typeof body.rejection_code === "string" &&
+      WITHDRAWAL_DETAIL_TOKEN.test(body.rejection_code)
+        ? body.rejection_code
+        : null,
+    withdraw_mode: body.withdraw_mode === "manual" ? "manual" : "auto",
+    payout_correction:
+      fields.length > 0
+        ? { fields, expires_day: detailDay(correction?.expires_day) }
+        : null,
+  };
+}
