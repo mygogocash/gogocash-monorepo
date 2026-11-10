@@ -115,7 +115,7 @@ describe("Home from the design guide (owner approved, 2026-10-08)", () => {
   it("sections > given the sheet > then favourites, deals and popular brands follow, and the old Promos block is gone", () => {
     setViewportWidth(390);
     renderLegacyHome();
-    expect(screen.getByText("My favorite shops")).toBeTruthy();
+    expect(screen.getByText("My favorite brands")).toBeTruthy();
     expect(screen.getByText("Deals and coupons")).toBeTruthy();
     // Owner, 2026-10-22: the section lists brands, so it is named for them.
     expect(screen.getByText("Popular brands")).toBeTruthy();

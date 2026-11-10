@@ -182,7 +182,7 @@ function HowItWorksStrip() {
 }
 
 /**
- * "ร้านโปรดของฉัน": every saved shop as a 56 logo circle, then a dashed add button.
+ * "แบรนด์โปรดของฉัน": every saved brand as a 56 logo circle, then a dashed add button.
  * Four and Add fill the width as drawn; with more, the row swipes sideways
  * (founder report 2026-11-08: it showed four at most and could not swipe).
  */
@@ -225,7 +225,7 @@ function FavoriteShops({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
   );
   const full = chips.length === HOME_FAVORITE_SHOPS_FIT;
   return (
-    <GuideSection action={{ label: tc("See all"), onPress: () => router.push("/favorite") }} title={tc("My favorite shops")}>
+    <GuideSection action={{ label: tc("See all"), onPress: () => router.push("/favorite") }} title={tc("My favorite brands")}>
       {favoriteShopsOverflow(chips.length) ? (
         <SideScrollRow gap={FAVORITE_SCROLL_GAP} testID="guide-home-favorite-shops">
           {tiles}
