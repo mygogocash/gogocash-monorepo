@@ -266,6 +266,29 @@ function scrubSensitiveUrlParams<
   return event;
 }
 
+/**
+ * Clear the live client's identity for a logout or an account switch.
+ *
+ * posthog-js reset() also removes its stored consent, and with
+ * opt_out_capturing_by_default that leaves the client opted out until the next
+ * page load (#5059). So the library's own opt-in state is read first, and
+ * capture is opted in again afterwards only when the library had it on and the
+ * app still holds product_analytics consent (`live`). A decline or a
+ * revocation, in this tab or in another one, is never undone: posthog-js reads
+ * its consent from a store the tabs share, so its state can say opted out
+ * while `live` is still true.
+ */
+function resetLiveIdentity(): void {
+  // `live` goes first so the library is only asked once it has been initialised.
+  const keepCapturing = live && posthog.has_opted_in_capturing();
+  posthog.reset();
+  if (!keepCapturing) return;
+  posthog.opt_in_capturing();
+  // reset() cleared the stored landing pair, and the $opt_in capture above
+  // stores a new raw one. Scrub it before the first /flags request (#4941).
+  scrubStoredLandingInfo();
+}
+
 function asSurface(): PostHogClientSurface {
   return {
     capture: (event, properties) => {
@@ -286,7 +309,7 @@ function asSurface(): PostHogClientSurface {
       posthog.identify(distinctId, properties);
     },
     reset: () => {
-      posthog.reset();
+      resetLiveIdentity();
     },
     optIn: () => {
       posthog.opt_in_capturing();
@@ -496,7 +519,7 @@ export const posthogAnalytics: PostHogAnalyticsContract = {
   },
   reset(): void {
     if (!live) return;
-    posthog.reset();
+    resetLiveIdentity();
   },
   getFeatureFlag(
     key: string,
