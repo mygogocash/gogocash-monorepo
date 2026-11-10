@@ -144,8 +144,10 @@ function apiMember(over: Record<string, unknown> = {}) {
       currency: "THB",
     },
     status: "active",
-    start_date: "2026-10-14T02:12:00.000Z",
-    end_date: "2099-11-14T02:12:00.000Z",
+    // 12:12 UTC is the same calendar day in Bangkok, UTC and Los Angeles; the
+    // kit draws an instant in the viewer's own zone (`npm run test:redesign:tz`).
+    start_date: "2026-10-14T12:12:00.000Z",
+    end_date: "2099-11-14T12:12:00.000Z",
     will_renew: true,
     source: "admin",
     ...over,
@@ -157,7 +159,7 @@ const PLOY_ROW = apiMember({
   user_id: { _id: PLOY, username: "ploy.k", email: "ploy@example.com" },
   status: "cancelled",
   will_renew: false,
-  end_date: "2026-11-01T00:00:00.000Z",
+  end_date: "2026-11-01T12:00:00.000Z",
 });
 
 type Route = { status?: number; body: unknown } | "pending";
@@ -209,7 +211,7 @@ const BILLING = {
       id: "b1",
       user_id: SOMCHAI,
       event_type: "renewal",
-      occurred_at: "2026-10-14T02:12:00.000Z",
+      occurred_at: "2026-10-14T12:12:00.000Z",
       price_minor: 4900,
       currency: "THB",
       store: "app_store",

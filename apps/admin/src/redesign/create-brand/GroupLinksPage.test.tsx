@@ -271,7 +271,9 @@ const RECORD: BrandGroupingRecord = {
   ],
   status: "applied",
   applied_by: { id: "admin-1", label: "ops@gogocash.co" },
-  applied_at: "2026-09-28T03:00:00.000Z",
+  // 12:00 UTC reads as 28/09/2026 in Bangkok, UTC and Los Angeles alike; the kit
+  // draws an instant in the viewer's own zone (`npm run test:redesign:tz`).
+  applied_at: "2026-09-28T12:00:00.000Z",
   undone_by: null,
   undone_at: null,
   undo_result: null,

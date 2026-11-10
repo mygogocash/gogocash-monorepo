@@ -52,6 +52,8 @@ export default function CountryPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const pickedInMenu = more.find((c) => c.code === current) ?? null;
 
   useEffect(() => {
@@ -60,7 +62,17 @@ export default function CountryPicker({
       if (!boxRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      // The search box takes focus as the menu opens, and closing removes it,
+      // so focus would fall to the page. Hand it back to the button that
+      // opened the menu, unless the admin has moved it to another control.
+      const active = document.activeElement;
+      const heldHere =
+        !active ||
+        active === document.body ||
+        (menuRef.current?.contains(active) ?? false);
+      setOpen(false);
+      if (heldHere) triggerRef.current?.focus();
     };
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
@@ -91,6 +103,7 @@ export default function CountryPicker({
         more.length > 0 ? (
           <div ref={boxRef} className={`relative ${TAB_SLOT}`}>
             <button
+              ref={triggerRef}
               type="button"
               aria-expanded={open}
               aria-haspopup="true"
@@ -110,6 +123,7 @@ export default function CountryPicker({
             </button>
             {open ? (
               <div
+                ref={menuRef}
                 role="dialog"
                 aria-label="Pick a country"
                 className="rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog absolute top-full right-0 z-20 mt-2 flex w-80 flex-col gap-1 border p-2"
@@ -146,7 +160,10 @@ export default function CountryPicker({
                             href={hrefFor(c.code)}
                             scroll={false}
                             aria-current={isCurrent ? "page" : undefined}
-                            onClick={() => setOpen(false)}
+                            onClick={() => {
+                              setOpen(false);
+                              triggerRef.current?.focus();
+                            }}
                             className={`rounded-ggc-md text-ggc-body text-ggc-ink hover:bg-ggc-subtle block px-2.5 py-2 ${
                               isCurrent ? "bg-ggc-accent-tint font-bold" : ""
                             } ${FOCUS}`}
