@@ -274,7 +274,35 @@ export function redactDashboardNumbers(body: unknown): unknown {
   };
 }
 
-const WITHDRAWAL_DETAIL_TOKEN = /^[a-z0-9_]{1,40}$/;
+/**
+ * Same lists as `packages/contracts/src/admin-v2-withdrawal-detail.ts`.
+ * This redactor does not call that projector: the API answer is already
+ * projected, and this pass only keeps the named fields. A digit payout
+ * string is not a status, a method, or a rejection code.
+ */
+const WITHDRAWAL_DETAIL_STATUSES = new Set([
+  "pending",
+  "awaiting_payout_details",
+  "approved",
+  "paid",
+  "completed",
+  "rejected",
+  "returned",
+]);
+const WITHDRAWAL_DETAIL_METHODS = new Set([
+  "bank_transfer",
+  "minipay_manual",
+  "on_chain",
+  "on_chain_signature",
+  "bank",
+  "crypto",
+  "metamask",
+  "coinbase",
+  "minipay",
+  "minipay_auto",
+]);
+/** `packages/contracts/src/withdraw-rejection-code.ts` `WITHDRAW_REJECTION_CODES`. */
+const WITHDRAWAL_DETAIL_REJECTION_CODES = new Set(["payout_details_expired"]);
 const WITHDRAWAL_DETAIL_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const WITHDRAWAL_DETAIL_TIME =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
@@ -285,10 +313,12 @@ const WITHDRAWAL_DETAIL_FIELDS = new Set([
   "bank_name",
 ]);
 
-function detailToken(value: unknown, fallback: string): string {
-  return typeof value === "string" && WITHDRAWAL_DETAIL_TOKEN.test(value)
-    ? value
-    : fallback;
+function detailKnown(
+  value: unknown,
+  allowed: ReadonlySet<string>,
+  fallback: string,
+): string {
+  return typeof value === "string" && allowed.has(value) ? value : fallback;
 }
 
 function detailId(value: unknown): string | null {
@@ -364,14 +394,14 @@ export function redactWithdrawalDetail(body: unknown): unknown {
     : [];
   return {
     id,
-    status: detailToken(body.status, "unknown"),
+    status: detailKnown(body.status, WITHDRAWAL_DETAIL_STATUSES, "unknown"),
     market:
       body.market === null
         ? null
         : typeof body.market === "string" && /^[A-Z]{2}$/.test(body.market)
           ? body.market
           : null,
-    method: detailToken(body.method, "unknown"),
+    method: detailKnown(body.method, WITHDRAWAL_DETAIL_METHODS, "unknown"),
     currency:
       typeof body.currency === "string" && /^[A-Z0-9]{2,8}$/.test(body.currency)
         ? body.currency
@@ -388,7 +418,7 @@ export function redactWithdrawalDetail(body: unknown): unknown {
     flagged: body.flagged === true,
     rejection_code:
       typeof body.rejection_code === "string" &&
-      WITHDRAWAL_DETAIL_TOKEN.test(body.rejection_code)
+      WITHDRAWAL_DETAIL_REJECTION_CODES.has(body.rejection_code)
         ? body.rejection_code
         : null,
     withdraw_mode: body.withdraw_mode === "manual" ? "manual" : "auto",

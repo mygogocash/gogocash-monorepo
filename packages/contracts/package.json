@@ -12,7 +12,7 @@
     }
   },
   "scripts": {
-    "test": "node --experimental-strip-types --test src/money.test.ts",
+    "test": "node --experimental-strip-types --test src/money.test.ts src/admin-v2-withdrawal-detail.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {

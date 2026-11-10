@@ -491,7 +491,7 @@ describe('GET /admin/withdrawals/:id (#5708 S18 slice 2)', () => {
         entity_id: ID,
         summary: 'Viewed a withdrawal',
         access_kind: 'read',
-        metadata: { market: 'TH' },
+        metadata: { market: 'TH', subject_ids: [USER] },
       });
       expect(h.stored[0]).not.toHaveProperty('via');
       noSecrets(h.stored[0]);

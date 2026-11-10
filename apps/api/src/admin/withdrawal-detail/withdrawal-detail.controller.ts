@@ -46,9 +46,9 @@ import { WithdrawalDetailService } from './withdrawal-detail.service';
  *   Bangkok days, and no account number, name, phone, email, national id,
  *   address, slip or token.
  * - One access-log entry (`withdraw.detail_viewed`, the market the request
- *   was held to, `via: webmcp` for the in-page agent) before the detail is
- *   sent. The entry does not carry the detail. If it cannot be written,
- *   the read fails.
+ *   was held to, the member id as the only subject, `via: webmcp` for the
+ *   in-page agent) before the detail is sent. The entry does not carry the
+ *   detail. If it cannot be written, the read fails.
  */
 @ApiTags('Withdrawals')
 @Controller('admin/withdrawals')
@@ -85,6 +85,8 @@ export class WithdrawalDetailController {
       entity_id: detail.id,
       summary: 'Viewed a withdrawal',
       market: detail.market ?? 'TH',
+      result: [{ user_id: detail.user_id }],
+      subjectField: 'user_id',
     });
     return detail;
   }

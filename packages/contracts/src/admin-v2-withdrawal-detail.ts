@@ -17,6 +17,7 @@
  */
 import { bangkokDayKey } from "./bangkok-day.ts";
 import { cutMoney2 } from "./money-cut.ts";
+import { isWithdrawRejectionCode } from "./withdraw-rejection-code.ts";
 
 /** `GET /admin/withdrawals/:id`. */
 export const ADMIN_V2_WITHDRAWAL_DETAIL_PATH = "/admin/withdrawals";
@@ -33,8 +34,43 @@ export const ADMIN_V2_WITHDRAWAL_DETAIL_NOT_FOUND_MESSAGE =
   "No withdrawal with that id.";
 
 const OBJECT_ID = /^[a-fA-F0-9]{24}$/;
-const TOKEN = /^[a-z0-9_]{1,40}$/;
 const CURRENCY = /^[A-Za-z0-9]{2,8}$/;
+
+/**
+ * Stored `withdraws.status` values. Copied from
+ * `apps/api/src/withdraw/withdraw-status.ts` `WITHDRAW_KNOWN_STATUSES`
+ * (reserved plus released). Exact match: a digit string is not a status.
+ */
+const WITHDRAWAL_DETAIL_STATUSES = new Set([
+  "pending",
+  "awaiting_payout_details",
+  "approved",
+  "paid",
+  "completed",
+  "rejected",
+  "returned",
+]);
+
+/**
+ * Method strings the withdraw service writes itself:
+ * `bank_transfer`, `minipay_manual`, the on-chain default `on_chain`, and
+ * `SIGNATURE_RESERVATION_METHOD` (`on_chain_signature`), plus the older
+ * labels still found on stored rows (`bank`, `crypto`, `metamask`,
+ * `coinbase`, `minipay`, `minipay_auto`). The schema leaves `method` an open
+ * string, so any other stored label becomes `unknown`.
+ */
+const WITHDRAWAL_DETAIL_METHODS = new Set([
+  "bank_transfer",
+  "minipay_manual",
+  "on_chain",
+  "on_chain_signature",
+  "bank",
+  "crypto",
+  "metamask",
+  "coinbase",
+  "minipay",
+  "minipay_auto",
+]);
 const MARKET = /^[A-Za-z]{2}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -131,12 +167,12 @@ function asNumber(value: unknown): number {
   return Number.NaN;
 }
 
-function token(value: unknown, fallback: string): string {
-  return typeof value === "string" && TOKEN.test(value) ? value : fallback;
-}
-
-function tokenOrNull(value: unknown): string | null {
-  return typeof value === "string" && TOKEN.test(value) ? value : null;
+function knownToken(
+  value: unknown,
+  allowed: ReadonlySet<string>,
+  fallback: string,
+): string {
+  return typeof value === "string" && allowed.has(value) ? value : fallback;
 }
 
 function currencyOf(value: unknown): string {
@@ -192,9 +228,9 @@ export function adminV2WithdrawalDetail(
   const expires = asDate(source.payout_correction_expires_at);
   return {
     id,
-    status: token(source.status, "unknown"),
+    status: knownToken(source.status, WITHDRAWAL_DETAIL_STATUSES, "unknown"),
     market: marketOf(source.market),
-    method: token(source.method, "unknown"),
+    method: knownToken(source.method, WITHDRAWAL_DETAIL_METHODS, "unknown"),
     currency: currencyOf(source.currency),
     amount_total: amountTotal,
     amount_net: amountNet,
@@ -207,7 +243,9 @@ export function adminV2WithdrawalDetail(
     created_day: createdDay,
     updated_day: updatedDay,
     flagged: source.flagged === true,
-    rejection_code: tokenOrNull(source.rejection_code),
+    rejection_code: isWithdrawRejectionCode(source.rejection_code)
+      ? source.rejection_code
+      : null,
     withdraw_mode: source.withdraw_mode === "manual" ? "manual" : "auto",
     payout_correction:
       fields.length > 0

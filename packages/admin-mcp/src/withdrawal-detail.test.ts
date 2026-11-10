@@ -155,6 +155,29 @@ describe("get_withdrawal_detail is a read tool (#5708)", () => {
     assert.equal((payload(cut.result) as { fee: unknown }).fee, 15.6);
   });
 
+  it("does not echo a digit payout string as status, method, or rejection_code", async () => {
+    const payout = "9876543210";
+    const { result } = await run(
+      { id: ID },
+      {
+        ...DETAIL,
+        status: payout,
+        method: payout,
+        rejection_code: payout,
+      },
+    );
+
+    const body = payload(result) as {
+      status: string;
+      method: string;
+      rejection_code: string | null;
+    };
+    assert.equal(JSON.stringify(body).includes(payout), false);
+    assert.equal(body.status, "unknown");
+    assert.equal(body.method, "unknown");
+    assert.equal(body.rejection_code, null);
+  });
+
   it("advertises the same id the handler requires", () => {
     assert.equal(
       advertisedWithdrawalDetailSchema.safeParse({ id: ID }).success,
