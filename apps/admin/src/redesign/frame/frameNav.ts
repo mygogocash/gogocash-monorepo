@@ -20,8 +20,8 @@ import type { FrameIconName } from "./frameIcons";
  * sidebar page sits in exactly one item, and every item opens a page the app
  * has (frameNav.test.ts pins both). Cash flow and Quest home are drawn but not
  * built: their routes render nothing until their server is ready (owner, 25 Oct
- * 2026; blankPages.test.tsx pins them), so each line is hidden while its piece
- * (`cash-flow`, `quest-home`) is off. Quest tasks (#4250) opens `/quest/tasks`
+ * 2026; blankPages.test.tsx pins them). Cash flow's line stays hidden until its
+ * page is built, and Quest home's while its piece is off. Quest tasks (#4250) opens `/quest/tasks`
  * while its piece is on and is hidden while it is off (#5128). Winners and
  * Rank prizes open their redesigned pages while their pieces are on
  * (`PIECE_ROUTED_PATHS`): Winners opens `/quest/winners` (#4251), and Rank
@@ -504,14 +504,21 @@ function frameGate(path: string): NavSubItem {
  * while the piece is off, so the line is hidden until it is on (#5128).
  */
 const PIECE_GATED_PATHS: Readonly<
-  Record<string, "quest-tasks" | "cash-flow" | "quest-home">
+  Record<string, "quest-tasks" | "quest-home">
 > = {
   "/quest/tasks": "quest-tasks",
-  "/transactions/cash-flow": "cash-flow",
   "/quest/home": "quest-home",
 };
 
+/**
+ * Lines whose route renders nothing whatever the mix: the page is drawn but not
+ * built (Cash flow waits on #4198 and #5360). Hidden until the route renders a
+ * page; then move the line to PIECE_GATED_PATHS.
+ */
+const UNBUILT_PATHS: ReadonlySet<string> = new Set(["/transactions/cash-flow"]);
+
 function pieceIsOn(item: FrameNavItem): boolean {
+  if (UNBUILT_PATHS.has(item.path)) return false;
   const piece = PIECE_GATED_PATHS[item.path];
   return !piece || isAdminDesignMixOn(piece);
 }

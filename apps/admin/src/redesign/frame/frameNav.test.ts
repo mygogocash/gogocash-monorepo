@@ -421,10 +421,10 @@ describe("visibleFrameSections > Cash flow and Quest home follow their pieces", 
     expect(visiblePaths()).toContain("/quest");
   });
 
-  it("given cash-flow on > then the Cash flow line shows", () => {
-    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,cash-flow");
-    expect(visiblePaths()).toContain("/transactions/cash-flow");
-    expect(visiblePaths()).not.toContain("/quest/home");
+  it("given every piece on > then Cash flow stays hidden, because its route still renders nothing", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
+    expect(visiblePaths()).not.toContain("/transactions/cash-flow");
+    expect(visiblePaths()).toContain("/quest/home");
   });
 
   it("given quest-home on > then the Quest home line shows", () => {
@@ -696,7 +696,7 @@ describe("frameBreadcrumbTrail", () => {
 });
 
 describe("visibleFrameSections > uses the sidebar's own gates", () => {
-  it("given every permission and every piece on > then the whole menu shows", () => {
+  it("given every permission and every piece on > then the whole menu shows except unbuilt Cash flow", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
     // Every line, with Winners (#4251) and Rank prizes (#4252) on their
     // redesigned pages.
@@ -705,7 +705,9 @@ describe("visibleFrameSections > uses the sidebar's own gates", () => {
       "/quest?panel=rewards": "/quest/rank-prizes",
     };
     expect(framePaths(visibleFrameSections(allowAll, "superadmin"))).toEqual(
-      framePaths(FRAME_SECTIONS).map((path) => redesigned[path] ?? path),
+      framePaths(FRAME_SECTIONS)
+        .filter((path) => path !== "/transactions/cash-flow")
+        .map((path) => redesigned[path] ?? path),
     );
   });
 
