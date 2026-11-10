@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { GradientFillStop } from "@mobile/components/GradientFill";
 import { SpringPressable } from "@mobile/components/SpringPressable";
+import { buttonHaptic, type ButtonHapticProps } from "@mobile/lib/buttonHaptic";
 import { Text } from "@mobile/theme/AppText";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { elevationCss } from "@mobile/theme/elevation";
@@ -327,7 +328,7 @@ export function GoLinkSheetScaffoldV2({
   );
 }
 
-export type GoLinkPillV2Props = {
+export type GoLinkPillV2Props = ButtonHapticProps & {
   readonly label: string;
   readonly onPress: () => void;
   readonly testID: string;
@@ -340,7 +341,10 @@ export type GoLinkPillV2Props = {
   readonly trailingIcon?: IconComponent;
 };
 
-/** Full-width 52dp primary pill: deep green with a light label (see palette). */
+/**
+ * Full-width 52dp primary pill: deep green with a light label (see palette).
+ * A tap plays `primaryPress` unless the caller says otherwise (`lib/buttonHaptic`).
+ */
 export function GoLinkPrimaryPillV2(props: GoLinkPillV2Props) {
   const { colors } = useTheme();
   const palette = goLinkV2Palette(colors);
@@ -348,13 +352,14 @@ export function GoLinkPrimaryPillV2(props: GoLinkPillV2Props) {
     <GoLinkPill
       {...props}
       fill={palette.ctaFill}
+      haptic={buttonHaptic(props, "primary")}
       ink={palette.ctaInk}
       pressScale={motion.scale.press}
     />
   );
 }
 
-/** Full-width 52dp secondary pill: card fill, control-line border, ink label. */
+/** Full-width 52dp secondary pill: card fill, control-line border, ink label. Silent unless the caller names a moment. */
 export function GoLinkSecondaryPillV2(props: GoLinkPillV2Props) {
   const { colors } = useTheme();
   const palette = goLinkV2Palette(colors);
@@ -363,6 +368,7 @@ export function GoLinkSecondaryPillV2(props: GoLinkPillV2Props) {
       {...props}
       border={palette.secondaryBorder}
       fill={palette.secondaryFill}
+      haptic={buttonHaptic(props, "secondary")}
       ink={palette.secondaryInk}
       pressScale={motion.scale.press}
     />
@@ -374,6 +380,7 @@ function GoLinkPill({
   accessibilityLabel,
   border,
   fill,
+  haptic,
   ink,
   label,
   leadingIcon: LeadingIcon,
@@ -397,6 +404,7 @@ function GoLinkPill({
         { backgroundColor: fill },
         border ? [styles.pillBordered, { borderColor: border }] : null,
       ]}
+      haptic={haptic}
       onPress={() => onPress()}
       pressScale={pressScale}
       style={styles.pillBox}

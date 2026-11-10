@@ -63,7 +63,8 @@ export function InviteStepsSheet({
         {/* The live percent only: with none payable, the step promises nothing. */}
         {percent !== null ? <Step line={tc(COPY.step3Line, { limit })} number={3} title={tc(COPY.step3, { percent })} /> : null}
       </View>
-      <GuideButton label={tc(COPY.understood)} onPress={onClose} style={{ marginTop: 32 }} />
+      {/* Closing a sheet is silent (motion.haptic), so no press either. */}
+      <GuideButton haptic={undefined} label={tc(COPY.understood)} onPress={onClose} style={{ marginTop: 32 }} />
     </GuideSheet>
   );
 }
@@ -155,7 +156,8 @@ export function InviteCodeSheet({
               {answer}
             </GText>
           </View>
-          <GuideButton label={tc(COPY.understood)} onPress={onClose} />
+          {/* Closing a sheet is silent (motion.haptic), so no press either. */}
+          <GuideButton haptic={undefined} label={tc(COPY.understood)} onPress={onClose} />
         </View>
       ) : (
         <View style={{ gap: 12, paddingTop: 16 }}>

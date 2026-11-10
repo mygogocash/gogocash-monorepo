@@ -189,6 +189,9 @@ export function AuthOtpStepV2({
       <AuthPrimaryButtonV2
         busy={busy}
         disabled={!canSubmit}
+        // The code step is answer-only (haptic language, 2026-10-24): the sign-in plays success
+        // or failure itself, as it does when the last digit is typed, so no press on top.
+        haptic={undefined}
         label={submitLabel}
         onPress={onSubmit}
       />
