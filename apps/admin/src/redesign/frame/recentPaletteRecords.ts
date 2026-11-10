@@ -44,7 +44,7 @@ function keyFor(adminId: string): string | null {
  * prefix), a partner record id, or an order number. Emails, phones and
  * names are searchable, and they are not stored.
  */
-export function isStorableRecordId(raw: string): boolean {
+function isStorableRecordId(raw: string): boolean {
   const id = raw.trim();
   if (id.length < 3 || id.length > 120) return false;
   if (/\s/.test(id) || id.includes("@")) return false;
