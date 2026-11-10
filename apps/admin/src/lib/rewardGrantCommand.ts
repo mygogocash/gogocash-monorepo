@@ -1,3 +1,5 @@
+import { ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE } from "@gogocash/contracts";
+
 export const REWARD_KINDS = ["prize", "giveaway", "compensation"] as const;
 export type RewardKind = (typeof REWARD_KINDS)[number];
 
@@ -14,6 +16,8 @@ export type RewardGrantPayload = {
   reward_kind?: RewardKind;
   reason?: string;
   reference?: string;
+  /** #4179: true only on a compensation that is not for an order. */
+  not_for_order?: boolean;
 };
 
 export type StagedRewardGrantCommand = Readonly<{
@@ -87,13 +91,16 @@ export function normalizeRewardGrantIntent(
     return JSON.stringify({ version: 2, ...base });
   }
   // #3483: type, reason and reference are part of what was reviewed, so a
-  // change to any of them is a new command with a new key.
+  // change to any of them is a new command with a new key. #4179: the mark
+  // is part of that effect too, and is written only when true so an unmarked
+  // intent stays byte-identical.
   return JSON.stringify({
     version: 3,
     ...base,
     reward_kind: payload.reward_kind,
     reason: (payload.reason ?? "").trim(),
     reference: (payload.reference ?? "").trim(),
+    ...(payload.not_for_order === true ? { not_for_order: true } : {}),
   });
 }
 
@@ -316,6 +323,8 @@ type NormalizedRewardGrantIntent = {
   reward_kind?: RewardKind;
   reason?: string;
   reference?: string;
+  /** Present only when the reviewed grant was marked not for an order. */
+  not_for_order?: true;
 };
 
 function isRewardKind(value: unknown): value is RewardKind {
@@ -339,7 +348,9 @@ function parseNormalizedRewardGrantIntent(
     value.version === 3 &&
     (!isRewardKind(value.reward_kind) ||
       typeof value.reason !== "string" ||
-      typeof value.reference !== "string")
+      typeof value.reference !== "string" ||
+      (value.not_for_order !== undefined &&
+        typeof value.not_for_order !== "boolean"))
   ) {
     throw new Error("invalid normalized reward intent");
   }
@@ -367,6 +378,9 @@ function parseNormalizedRewardGrantIntent(
           reward_kind: value.reward_kind as RewardKind,
           reason: value.reason as string,
           reference: value.reference as string,
+          ...(value.not_for_order === true
+            ? { not_for_order: true as const }
+            : {}),
         }
       : {}),
   };
@@ -400,6 +414,7 @@ function buildRewardRecordReceipt(
     source.reward_kind !== expected.reward_kind ||
     source.reason !== expected.reason ||
     reference !== (expected.reference ?? "") ||
+    (source.not_for_order === true) !== (expected.not_for_order === true) ||
     !adjustmentId
   ) {
     throw new Error(
@@ -568,12 +583,28 @@ const RETRY_RELEASES: readonly number[] = [400, 422];
  * - a retry of a key already sent is released only on a 400 or a 422, which
  *   refuse the same body the first send carried; every other refusal keeps
  *   it (#5410).
+ * - 503 COMPENSATION_NOT_FOR_ORDER_OFF is the one exception (#4179). The
+ *   route answers it after the replay and spent-key checks, and it writes
+ *   nothing, on a first send and on a retry. Releasing the key is safe. Any
+ *   other 503, and a timeout, still keeps the key.
  */
+export function isCompensationNotForOrderOff(error: unknown): boolean {
+  const failure = (error && typeof error === "object" ? error : {}) as {
+    status?: unknown;
+    code?: unknown;
+  };
+  return (
+    failure.status === 503 &&
+    failure.code === ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE
+  );
+}
+
 export function rewardKeyReleased(error: unknown, retry: boolean): boolean {
   const failure = (error && typeof error === "object" ? error : {}) as {
     status?: unknown;
     code?: unknown;
   };
+  if (isCompensationNotForOrderOff(error)) return true;
   if (!retry) {
     return (
       isDefiniteRewardGrantRefusal(error) ||
