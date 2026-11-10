@@ -19,7 +19,6 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import {
   findNodeHandle,
   Image,
-  Pressable,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -505,7 +504,7 @@ function WalletTxIdentifierSlots({
         return (
           <View key={`${slot.title}:${slot.value}`} style={styles.txIdSlot}>
             {index > 0 ? <Text style={styles.txIdSep}>|</Text> : null}
-            <Pressable
+            <MotionPressable
               accessibilityActions={copyAction}
               accessibilityLabel={`${tc(slot.title)} : ${slot.value}`}
               onAccessibilityAction={(e) => handleAccessibilityAction(slot.value, e)}
@@ -515,7 +514,7 @@ function WalletTxIdentifierSlots({
               <Text numberOfLines={1} style={styles.txInfo}>
                 {`${tc(slot.title)} : ${slot.value}`}
               </Text>
-            </Pressable>
+            </MotionPressable>
             <MotionPressable
               accessibilityActions={copyAction}
               accessibilityLabel={`${tc("Copied to clipboard")} ${tc(slot.title)}`}
