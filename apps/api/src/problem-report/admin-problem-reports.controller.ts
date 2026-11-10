@@ -102,8 +102,11 @@ export class AdminProblemReportsController {
     @Req() req: Request,
   ): Promise<AdminV2ProblemReportResponse> {
     const actor = requireAdminActor(req);
-    const { reportId } = await this.problemReports.send(actor, body);
-    await this.recordSent(actor, reportId, body);
+    const { reportId, hasScreenshot } = await this.problemReports.send(
+      actor,
+      body,
+    );
+    await this.recordSent(actor, reportId, body, hasScreenshot === true);
     return { ok: true, report_id: reportId };
   }
 
@@ -156,8 +159,9 @@ export class AdminProblemReportsController {
 
   /**
    * One Platform activity row for a send: the page, the error code, the
-   * correlation id and how long the report was. Never the report, the
-   * address or a screenshot. The email is already out when this runs, so a
+   * correlation id, how long the report was and whether a masked screenshot
+   * went with it (a yes or no, #5710 E4). Never the report, the address or
+   * the screenshot. The email is already out when this runs, so a
    * lost row is logged, never turned into "could not send": the admin would
    * send it again and the Super Admin would get two.
    */
@@ -165,6 +169,7 @@ export class AdminProblemReportsController {
     actor: AdminActor,
     reportId: string,
     body: SendProblemReportDto,
+    hasScreenshot: boolean,
   ): Promise<void> {
     try {
       await this.adminActivity.append({
@@ -180,6 +185,7 @@ export class AdminProblemReportsController {
           error_code: body.error_code ?? null,
           request_id: body.request_id?.toLowerCase() ?? null,
           report_length: body.report.length,
+          has_screenshot: hasScreenshot,
         },
       });
     } catch (error) {

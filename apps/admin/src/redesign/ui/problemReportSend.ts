@@ -2,6 +2,8 @@ import {
   ADMIN_V2_PROBLEM_REPORT_DAILY_LIMIT_CODE,
   ADMIN_V2_PROBLEM_REPORT_NOT_CONFIGURED_CODE,
   ADMIN_V2_PROBLEM_REPORT_NOT_REDACTED_CODE,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_TOO_LARGE_CODE,
   ADMIN_V2_PROBLEM_REPORT_SEND_FAILED_CODE,
   ADMIN_V2_PROBLEM_REPORT_SEND_UNCONFIRMED_CODE,
   ADMIN_V2_PROBLEM_REPORT_TOO_LARGE_CODE,
@@ -79,8 +81,16 @@ export function resetProblemReportSendForTests(): void {
  * Sends the report and the three facts the API keeps. Each fact is sent only
  * in the shape the API checks (`@gogocash/contracts`), else as "not known",
  * so a value the redaction reshaped never turns a good report into a 400.
+ *
+ * `screenshot` (E4) is the masked picture the admin added, as a PNG data URL;
+ * the key is left out of the body when there is none, so a send without one is
+ * exactly the E7 body. The picture goes nowhere else: not into the report text
+ * (`ProblemReport.text` is what Copy for AI copies) and not into a log.
  */
-export async function sendProblemReport(report: ProblemReport): Promise<void> {
+export async function sendProblemReport(
+  report: ProblemReport,
+  screenshot?: string,
+): Promise<void> {
   const { route, errorCode, requestId } = report.summary;
   await postProblemReport({
     report: report.text,
@@ -90,6 +100,7 @@ export async function sendProblemReport(report: ProblemReport): Promise<void> {
         ? errorCode
         : null,
     request_id: normalizeProblemReportRequestId(requestId),
+    ...(screenshot ? { screenshot } : {}),
   });
 }
 
@@ -101,6 +112,8 @@ const OWN_CODES: ReadonlySet<string> = new Set([
   ADMIN_V2_PROBLEM_REPORT_DAILY_LIMIT_CODE,
   ADMIN_V2_PROBLEM_REPORT_SEND_FAILED_CODE,
   ADMIN_V2_PROBLEM_REPORT_SEND_UNCONFIRMED_CODE,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_TOO_LARGE_CODE,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
 ]);
 
 export type SendFailure = {

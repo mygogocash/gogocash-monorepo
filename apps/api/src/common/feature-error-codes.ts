@@ -218,4 +218,9 @@ export const FEATURE_ERROR_CODES = [
   'PROBLEM_REPORT_DAILY_LIMIT',
   'PROBLEM_REPORT_SEND_FAILED',
   'PROBLEM_REPORT_SEND_UNCONFIRMED',
+  // The masked screenshot of a report (#5710 E4): it decodes to more than 2 MiB
+  // (413), or its bytes are not a PNG whatever its data URL says (400). Both
+  // stop the send ("Nothing was sent") and the admin can send without it.
+  'PROBLEM_REPORT_SCREENSHOT_TOO_LARGE',
+  'PROBLEM_REPORT_SCREENSHOT_INVALID',
 ] as const;

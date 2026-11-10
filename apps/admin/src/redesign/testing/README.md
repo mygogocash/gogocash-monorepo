@@ -104,3 +104,12 @@ expect(
 ).toBeTruthy();
 expect(screen.getByText(`Ref: ${REF_ID}`)).toBeTruthy();
 ```
+
+## PNG fixtures
+
+`makePng` and `pngDataUrl` (`pngFixture.ts`, #5710 E4) build a real PNG from
+bytes at run time: a real signature, an IHDR with the size you ask for, a padding
+chunk to an exact `totalBytes`, and IEND, each with its checksum. The result
+passes `checkProblemReportScreenshot` from `@gogocash/contracts`, the check the
+API runs, so a test can send "a screenshot" without a picture or a base64
+literal in the source.

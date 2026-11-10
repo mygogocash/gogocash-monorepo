@@ -20,6 +20,16 @@ export class SendProblemReportDto {
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()
   request_id?: string | null;
+
+  /**
+   * #5710 E4: the masked screenshot, a PNG data URL. Only its type is checked
+   * here; the size cap and the bytes are the service's
+   * (`checkProblemReportScreenshot`), so a refusal carries a code the admin
+   * can act on, and the picture is never echoed back in a validation message.
+   */
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsString()
+  screenshot?: string | null;
 }
 
 /** `PUT /admin/problem-reports/email`: an address, or null to clear it. */

@@ -15,6 +15,8 @@ import {
   ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS,
   ADMIN_V2_PROBLEM_REPORT_MESSAGES as MESSAGES,
   ADMIN_V2_PROBLEM_REPORT_PER_DAY,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX,
+  checkProblemReportScreenshot,
   findProblemReportLeaks,
   isProblemReportEmail,
   isProblemReportErrorCode,
@@ -29,6 +31,7 @@ import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary'
 import { BrandedEmailRenderer } from '../email/branded-email.renderer';
 import { EmailDeliveryError } from '../email/email-delivery-error';
 import { EmailService } from '../email/email.service';
+import { publicObjectHttpMetadata } from '../media/public-media-type';
 
 import type {
   SendProblemReportDto,
@@ -52,6 +55,9 @@ const PROBLEM_REPORT_NOT_CONFIGURED = 'PROBLEM_REPORT_NOT_CONFIGURED';
 const PROBLEM_REPORT_DAILY_LIMIT = 'PROBLEM_REPORT_DAILY_LIMIT';
 const PROBLEM_REPORT_SEND_FAILED = 'PROBLEM_REPORT_SEND_FAILED';
 const PROBLEM_REPORT_SEND_UNCONFIRMED = 'PROBLEM_REPORT_SEND_UNCONFIRMED';
+const PROBLEM_REPORT_SCREENSHOT_TOO_LARGE =
+  'PROBLEM_REPORT_SCREENSHOT_TOO_LARGE';
+const PROBLEM_REPORT_SCREENSHOT_INVALID = 'PROBLEM_REPORT_SCREENSHOT_INVALID';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -64,6 +70,12 @@ const EMAIL_TAGS = {
   event: 'admin.problem_report',
   category: 'admin_problem_report',
 } as const;
+
+/**
+ * The attached file's name, fixed here: nothing the admin sent ever names a
+ * file the Super Admin opens.
+ */
+const SCREENSHOT_FILENAME = 'problem-report-screenshot.png';
 
 type SettingsRow = {
   email?: string | null;
@@ -169,15 +181,61 @@ export class ProblemReportService {
   }
 
   /**
+   * Reads the masked screenshot of a report (#5710 E4): null when there is
+   * none, else the PNG's bytes. 413 over 2 MiB and 400 for anything that is
+   * not a PNG, each with its own code and "Nothing was sent".
+   *
+   * Two readers decide, not the label. The contract reads the data URL's
+   * prefix, its alphabet and the PNG chunks at its two ends; then the text is
+   * decoded and `publicObjectHttpMetadata` (the reader the media uploads use)
+   * names the type from the real bytes. The picture is never logged, echoed
+   * or stored, and it is not read by the personal data check: that scans the
+   * report's words, and a picture's base64 would look like a token to it.
+   */
+  private readScreenshot(value: string | null): Buffer | null {
+    if (value === null) return null;
+    const checked = checkProblemReportScreenshot(value);
+    // `=== false`, not `!checked.ok`: this program is not strict, and only an
+    // explicit comparison narrows the answer to the refusal.
+    if (checked.ok === false) {
+      if (checked.reason === 'too_large') {
+        throw new PayloadTooLargeException({
+          code: PROBLEM_REPORT_SCREENSHOT_TOO_LARGE,
+          message: MESSAGES.screenshotTooLarge,
+        });
+      }
+      throw new BadRequestException({
+        code: PROBLEM_REPORT_SCREENSHOT_INVALID,
+        message: MESSAGES.screenshotInvalid,
+      });
+    }
+    const bytes = Buffer.from(
+      value.slice(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX.length),
+      'base64',
+    );
+    if (
+      bytes.length !== checked.bytes ||
+      publicObjectHttpMetadata(bytes).contentType !== 'image/png'
+    ) {
+      throw new BadRequestException({
+        code: PROBLEM_REPORT_SCREENSHOT_INVALID,
+        message: MESSAGES.screenshotInvalid,
+      });
+    }
+    return bytes;
+  }
+
+  /**
    * Sends one report to the stored address. In this order, each step before
-   * anything costs more: the size cap, the shape of the facts, the personal
-   * data check, the address, the 50-a-day ceiling, then the claim and the
-   * send. Never logs or echoes the report: the refusals carry fixed words.
+   * anything costs more: the size cap, the shape of the facts, the
+   * screenshot (size, then bytes), the personal data check, the address, the
+   * 50-a-day ceiling, then the claim and the send. Never logs or echoes the
+   * report or the screenshot: the refusals carry fixed words.
    */
   async send(
     actor: AdminActor,
     body: SendProblemReportDto,
-  ): Promise<{ reportId: string }> {
+  ): Promise<{ reportId: string; hasScreenshot: boolean }> {
     const report = body.report;
     if (report.length > ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS) {
       throw new PayloadTooLargeException({
@@ -203,6 +261,8 @@ export class ProblemReportService {
     ) {
       throw new BadRequestException(MESSAGES.badFacts);
     }
+
+    const screenshot = this.readScreenshot(body.screenshot ?? null);
 
     if (findProblemReportLeaks(report).length > 0) {
       throw new UnprocessableEntityException({
@@ -238,8 +298,9 @@ export class ProblemReportService {
 
     // The record is the claim: it is written before the send so the ceiling
     // counts a send that is still running, and taken back below only when
-    // the email certainly did not go out. Never the body, the address or a
-    // screenshot: the keys are pinned in problem-report.http.spec.ts.
+    // the email certainly did not go out. Never the body, the address or the
+    // screenshot (only whether there was one): the keys are pinned in
+    // problem-report.http.spec.ts.
     const recordId = new Types.ObjectId();
     await this.recordModel.create({
       _id: recordId,
@@ -247,6 +308,7 @@ export class ProblemReportService {
       route,
       error_code: errorCode,
       request_id: requestId,
+      has_screenshot: screenshot !== null,
     });
 
     try {
@@ -255,6 +317,7 @@ export class ProblemReportService {
         route,
         errorCode,
         requestId,
+        hasScreenshot: screenshot !== null,
       });
       await this.emailService.sendEmail({
         to: address,
@@ -268,9 +331,25 @@ export class ProblemReportService {
           `Reference: ${requestId ?? 'None'}`,
           `Error code: ${errorCode ?? 'None'}`,
           `Page: ${route}`,
+          ...(screenshot
+            ? [`A masked screenshot is attached: ${SCREENSHOT_FILENAME}`]
+            : []),
           '',
           report,
         ].join('\n'),
+        // A file on the email, never a link and never inline: the bytes go
+        // with the send and nothing is fetched from anywhere.
+        ...(screenshot
+          ? {
+              attachments: [
+                {
+                  filename: SCREENSHOT_FILENAME,
+                  content: screenshot,
+                  contentType: 'image/png',
+                },
+              ],
+            }
+          : {}),
         tags: EMAIL_TAGS,
         idempotencyKey: `problem-report:${recordId.toHexString()}`,
       });
@@ -292,7 +371,10 @@ export class ProblemReportService {
       throw error;
     }
 
-    return { reportId: recordId.toHexString() };
+    return {
+      reportId: recordId.toHexString(),
+      hasScreenshot: screenshot !== null,
+    };
   }
 
   /** Deletes only the row this request wrote, by its own id. */

@@ -2,6 +2,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_BUSY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_PATH,
   ADMIN_V2_MEMBER_MERGE_RETRY_AFTER_SECONDS,
+  ADMIN_V2_PROBLEM_REPORTS_PATH,
 } from '@gogocash/contracts';
 import { ServiceUnavailableException } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -237,6 +238,111 @@ function parseInSlot(
 }
 
 /**
+ * #5710 E4: the JSON limit for `POST /admin/problem-reports` only. The send
+ * (`packages/contracts/src/admin-v2-problem-reports.ts`) may carry a masked
+ * screenshot of up to 2 MiB, as base64 in a data URL in the JSON body. Base64
+ * of 2 MiB is 2,796,204 characters, so with the 22-character prefix that is
+ * 2,796,226 bytes. The other fields (a report of at most 12,000 characters, a
+ * route of 200, an error code of 64 and a request id of 64) stay under 80 KB
+ * even if every character were \u-escaped. 3 MiB leaves about 270 KB of room
+ * above that worst case. A send with no screenshot is a few kilobytes and is
+ * read at this limit too: the route is widened, not its callers.
+ *
+ * The cost of a parse depends on the body's shape, not only its size (see
+ * `MEMBER_MERGE_JSON_LIMIT_BYTES`): 3 MiB of `[{},..]` holds about 64 MB of
+ * heap. So, like the merge, this limit applies only to the admin server's own
+ * calls and is capped at PROBLEM_REPORT_MAX_CONCURRENT_PARSES at a time. It
+ * has no switch of its own: an admin who never adds a screenshot sends a few
+ * kilobytes, and turning the route off would turn off Send, not the size.
+ */
+export const PROBLEM_REPORT_JSON_LIMIT_BYTES = 3 * 1024 * 1024;
+
+/**
+ * At most this many sends may be read at the 3 MiB limit at once. Reports are
+ * rare (5 an hour per admin, 50 a day for everyone), so two is plenty; a third
+ * is refused with 503 before any byte of its body is read.
+ */
+export const PROBLEM_REPORT_MAX_CONCURRENT_PARSES = 2;
+
+const PROBLEM_REPORT_BUSY_MESSAGE =
+  'The server is busy receiving another problem report. Nothing was sent. Try again in a few seconds.';
+const PROBLEM_REPORT_RETRY_AFTER_SECONDS = 5;
+
+/**
+ * In-flight 3 MiB parses on the send path. The counter is the merge's
+ * (`memberMergeParseSlots`, whose name is historical: it holds no merge
+ * logic), kept apart, so two screenshots in flight never turn away a merge and
+ * the other way round.
+ */
+export function problemReportParseSlots(
+  max: number = PROBLEM_REPORT_MAX_CONCURRENT_PARSES,
+  holdLimitMs: number = MEMBER_MERGE_PARSE_SLOT_LIMIT_MS,
+): MemberMergeParseSlots {
+  return memberMergeParseSlots(max, holdLimitMs);
+}
+
+/**
+ * True only for the send itself, coming from the admin server. Anything else
+ * keeps the 256 KB limit, which fails closed (413) rather than open.
+ *
+ * - The exact path and method: a trailing slash, another case, the address and
+ *   availability reads and every other route are not widened. Express 5's
+ *   router ignores case and a trailing slash, so those spellings reach the
+ *   same handler through the 256 KB parser, and a screenshot sent that way is
+ *   refused with a 413 rather than read.
+ * - Guards run after the body is parsed, so this check is what stops a caller
+ *   on the open internet from making the API read and parse 3 MiB. It is the
+ *   merge's rule (`memberMergeJsonLimitApplies`): the admin server sends
+ *   `x-admin-forwarder` on every call it proxies, a deployed API has the
+ *   secret, and without it the larger limit applies only where the secret may
+ *   be unset (local development, unit tests).
+ */
+export function problemReportJsonLimitApplies(
+  req: Pick<Request, 'method' | 'path' | 'headers'>,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (req.method !== 'POST' || req.path !== ADMIN_V2_PROBLEM_REPORTS_PATH) {
+    return false;
+  }
+  if (env.ADMIN_FORWARDER_SECRET?.trim()) {
+    return presentsAdminForwarderSecret(req.headers, env);
+  }
+  return adminForwarderSecretProblem(env) === null;
+}
+
+function problemReportJsonParser(
+  slots: MemberMergeParseSlots,
+  // No rawBody here: nothing on this route verifies a signature, and keeping
+  // a copy would double the memory each request holds.
+  parse: RequestHandler = json({
+    limit: PROBLEM_REPORT_JSON_LIMIT_BYTES,
+    inflate: false,
+  }),
+): RequestHandler {
+  // Not "jsonParser": Nest's registerParserMiddleware looks for that name,
+  // and it must keep finding the global parser below.
+  return function problemReportJsonParser(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): void {
+    if (!problemReportJsonLimitApplies(req)) {
+      next();
+      return;
+    }
+    const release = slots.tryAcquire();
+    if (!release) {
+      // Decided before any byte of the body is read. Node discards the unread
+      // body after the answer; nothing is buffered or parsed.
+      res.setHeader('Retry-After', String(PROBLEM_REPORT_RETRY_AFTER_SECONDS));
+      next(new ServiceUnavailableException(PROBLEM_REPORT_BUSY_MESSAGE));
+      return;
+    }
+    parseInSlot(release, slots.holdLimitMs, parse, req, res, next);
+  };
+}
+
+/**
  * #5862 W-4: the most `POST /webhooks/resend` reads. A Resend delivery event
  * (ids, a time, two tags, the recipients, a bounce reason) is a few KB; 64 KiB
  * leaves wide room and caps the HMAC the signature check runs per request at
@@ -302,16 +408,21 @@ function resendWebhookBodyParser(
  * Calling express.json() directly before app.init() consumes the stream first.
  * The member-merge parser is one exception, on purpose: it reads only its
  * own route, which verifies no signature, so that route has no rawBody. The
- * Resend webhook's parser is the other: it reads only its own route and sets
- * rawBody itself, with the callback Nest would supply (`keepRawBody`).
+ * problem report's is the same (#5710 E4). The Resend webhook's parser is the
+ * other: it reads only its own route and sets rawBody itself, with the
+ * callback Nest would supply (`keepRawBody`).
  */
 export function registerApiBodyParsers(
   app: BodyParserRegistrar,
   memberMergeSlots: MemberMergeParseSlots = memberMergeParseSlots(),
+  problemReportSlots: MemberMergeParseSlots = problemReportParseSlots(),
 ): void {
   // #5129: before the global parser, so the merge write is read once at its
   // own limit. Every other request passes straight through.
   app.use(memberMergeJsonParser(memberMergeSlots));
+  // #5710 E4: the same for the problem report's send, which may carry a
+  // screenshot, at 3 MiB.
+  app.use(problemReportJsonParser(problemReportSlots));
   // #5862 W-4: the Resend webhook's body, capped at 64 KiB, with its raw bytes.
   app.use(resendWebhookBodyParser());
   // inflate: false refuses Content-Encoding gzip/deflate bodies with 415. No

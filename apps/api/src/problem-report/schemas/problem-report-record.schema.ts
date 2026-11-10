@@ -3,8 +3,9 @@ import { Types } from 'mongoose';
 
 /**
  * #5710 E7: the minimal record of one report sent to the Super Admin address:
- * who, when (`createdAt`, and the time inside `_id`), which page, which error
- * and which request. Never the report body, a screenshot or the address:
+ * who, when (`createdAt`, and the time inside `_id`), which page, which error,
+ * which request and whether a masked screenshot went with it (#5710 E4, a yes
+ * or no). Never the report body, the screenshot or the address:
  * `problem-report.http.spec.ts` pins the exact keys.
  *
  * The 50-a-day ceiling counts these rows by `_id` (the default index), so no
@@ -38,6 +39,13 @@ export class ProblemReportRecord {
   /** The correlation id of the failing answer (`x-request-id`), when it had one. */
   @Prop({ type: String, required: false, default: null })
   request_id?: string | null;
+
+  /**
+   * Whether a masked screenshot was attached to the email. A yes or no only:
+   * the picture is neither stored nor logged. Rows from before E4 read false.
+   */
+  @Prop({ type: Boolean, required: false, default: false })
+  has_screenshot?: boolean;
 }
 
 export const ProblemReportRecordSchema =

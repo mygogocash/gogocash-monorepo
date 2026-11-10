@@ -15,15 +15,23 @@ import {
   ADMIN_V2_MEMBER_MERGE_PATH,
   ADMIN_V2_MEMBER_MERGE_REASON_MAX_LENGTH,
   ADMIN_V2_MEMBER_MERGE_SWITCH,
+  ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX,
+  ADMIN_V2_PROBLEM_REPORTS_PATH,
 } from '@gogocash/contracts';
 import request from 'supertest';
 import {
   MEMBER_MERGE_JSON_LIMIT_BYTES,
   MEMBER_MERGE_MAX_CONCURRENT_PARSES,
   MEMBER_MERGE_PARSE_SLOT_LIMIT_MS,
+  PROBLEM_REPORT_JSON_LIMIT_BYTES,
+  PROBLEM_REPORT_MAX_CONCURRENT_PARSES,
   memberMergeJsonLimitApplies,
   memberMergeJsonParser,
   memberMergeParseSlots,
+  problemReportJsonLimitApplies,
+  problemReportParseSlots,
   registerApiBodyParsers,
 } from './register-api-body-parsers';
 
@@ -172,6 +180,129 @@ describe('member-merge JSON limit (#5129)', () => {
         RAILWAY_SERVICE_NAME: 'gogocash-api',
       } as NodeJS.ProcessEnv),
     ).toBe(false);
+  });
+});
+
+/**
+ * #5710 E4: `POST /admin/problem-reports` may carry a masked screenshot of up
+ * to 2 MiB, sent as base64 in a data URL in the JSON body. That is more than
+ * the 256 KB every other JSON route reads, so this one route reads 3 MiB.
+ */
+describe('problem-report JSON limit (#5710 E4)', () => {
+  it("covers the contract's largest send with room for JSON escaping", () => {
+    // If the contract allows a larger picture or report, this fails first, so
+    // the limit is resized on purpose and not found by a 413 in the admin.
+    const base64Chars =
+      Math.ceil(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES / 3) * 4;
+    // The report at its cap and the three facts at their longest (a route of
+    // 200, an error code of 64, a request id of 64), every character
+    // \u-escaped (6 bytes).
+    const textBytes =
+      6 * (ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS + 200 + 64 + 64);
+    const keysAndPunctuation = 4 * 1024;
+    const worstCase =
+      ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX.length +
+      base64Chars +
+      textBytes +
+      keysAndPunctuation;
+
+    expect(worstCase).toBeLessThan(PROBLEM_REPORT_JSON_LIMIT_BYTES);
+  });
+
+  it('stays at 3 MiB: a larger limit is a security review, not a drive-by', () => {
+    expect(PROBLEM_REPORT_JSON_LIMIT_BYTES).toBe(3 * 1024 * 1024);
+  });
+
+  const send = (
+    overrides: Partial<{
+      method: string;
+      path: string;
+      headers: Record<string, string>;
+    }> = {},
+  ) => ({
+    method: 'POST',
+    path: ADMIN_V2_PROBLEM_REPORTS_PATH,
+    headers: {},
+    ...overrides,
+  });
+  const localEnv = { NODE_ENV: 'test' } as NodeJS.ProcessEnv;
+  const deployedEnv = {
+    NODE_ENV: 'production',
+    ADMIN_FORWARDER_SECRET: 'secret',
+  } as NodeJS.ProcessEnv;
+
+  it('applies to the exact send only: one method, one spelling of the path', () => {
+    expect(problemReportJsonLimitApplies(send(), localEnv)).toBe(true);
+    for (const method of ['GET', 'PUT', 'PATCH', 'DELETE', 'post']) {
+      expect(problemReportJsonLimitApplies(send({ method }), localEnv)).toBe(
+        false,
+      );
+    }
+    for (const path of [
+      `${ADMIN_V2_PROBLEM_REPORTS_PATH}/`,
+      `${ADMIN_V2_PROBLEM_REPORTS_PATH}/email`,
+      `${ADMIN_V2_PROBLEM_REPORTS_PATH}/availability`,
+      ADMIN_V2_PROBLEM_REPORTS_PATH.toUpperCase(),
+      '/admin/problem-reports-x',
+      '/echo',
+    ]) {
+      expect(problemReportJsonLimitApplies(send({ path }), localEnv)).toBe(
+        false,
+      );
+    }
+  });
+
+  it('on a deployed API, applies only with the admin forwarder secret', () => {
+    expect(problemReportJsonLimitApplies(send(), deployedEnv)).toBe(false);
+    expect(
+      problemReportJsonLimitApplies(
+        send({ headers: { 'x-admin-forwarder': 'wrong' } }),
+        deployedEnv,
+      ),
+    ).toBe(false);
+    expect(
+      problemReportJsonLimitApplies(
+        send({ headers: { 'x-admin-forwarder': 'secret' } }),
+        deployedEnv,
+      ),
+    ).toBe(true);
+  });
+
+  it('fails closed when a deployed API has no forwarder secret', () => {
+    expect(
+      problemReportJsonLimitApplies(send(), {
+        NODE_ENV: 'production',
+      } as NodeJS.ProcessEnv),
+    ).toBe(false);
+    expect(
+      problemReportJsonLimitApplies(send(), {
+        NODE_ENV: 'test',
+        RAILWAY_SERVICE_NAME: 'gogocash-api',
+      } as NodeJS.ProcessEnv),
+    ).toBe(false);
+  });
+
+  it('has no switch of its own: the screenshot is optional, and a send without one is small', () => {
+    // No `*_ENABLED` flag is read, so the kill-switch inventory has nothing new.
+    expect(
+      problemReportJsonLimitApplies(send(), {
+        NODE_ENV: 'test',
+        MEMBER_MERGE_ENABLED: '0',
+      } as NodeJS.ProcessEnv),
+    ).toBe(true);
+  });
+});
+
+describe('problem-report parse slots (#5710 E4)', () => {
+  it('allows two parses at once, apart from the merge slots', () => {
+    expect(PROBLEM_REPORT_MAX_CONCURRENT_PARSES).toBe(2);
+    const slots = problemReportParseSlots();
+    const merge = memberMergeParseSlots();
+    expect(slots.tryAcquire()).toEqual(expect.any(Function));
+    expect(slots.tryAcquire()).toEqual(expect.any(Function));
+    expect(slots.tryAcquire()).toBeNull();
+    // Two screenshots in flight never turn away a merge, nor the other way round.
+    expect(merge.tryAcquire()).toEqual(expect.any(Function));
   });
 });
 

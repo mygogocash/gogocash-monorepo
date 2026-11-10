@@ -8,10 +8,13 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   PERSONAL_DATA_ATTRIBUTE,
+  markedTextsOnPage,
+  personalValuePattern,
   personalValues,
   personalValuesOnPage,
   redactForReport,
   routeTemplate,
+  usablePersonalValues,
 } from "./redact";
 
 afterEach(() => {
@@ -336,5 +339,128 @@ describe("personalValuesOnPage", () => {
         personal: values,
       }),
     ).toBe("Could not load [personal]'s wallet ([personal])");
+  });
+});
+
+/*
+ * #5710 E4: the masked screenshot acts on the same marked values the report
+ * removes, so the three pieces it shares with `redactForReport` are exported
+ * and pinned here, not copied: which text the page marks, which of it is safe
+ * to act on everywhere, and the whole-word pattern that finds it.
+ */
+describe("markedTextsOnPage", () => {
+  it("reads the text of every marked element and the value of every field in one", () => {
+    document.body.innerHTML = `
+      <p ${PERSONAL_DATA_ATTRIBUTE}>Somchai Jaidee</p>
+      <div ${PERSONAL_DATA_ATTRIBUTE}><span>0812345678</span> <input value="typed@example.com" /></div>
+      <input ${PERSONAL_DATA_ATTRIBUTE} value="Napat" />
+      <p>Not marked</p>`;
+
+    const texts = markedTextsOnPage(document);
+
+    expect(texts).toContain("Somchai Jaidee");
+    expect(texts.some((text) => text.includes("0812345678"))).toBe(true);
+    expect(texts).toContain("typed@example.com");
+    expect(texts).toContain("Napat");
+    expect(texts.join("|")).not.toContain("Not marked");
+  });
+
+  it("reads nothing when no element is marked, and nothing without a document", () => {
+    document.body.innerHTML = "<p>Somchai Jaidee</p>";
+    expect(markedTextsOnPage(document)).toEqual([]);
+    expect(markedTextsOnPage(null)).toEqual([]);
+  });
+
+  it("is what personalValuesOnPage is built from", () => {
+    document.body.innerHTML = `<p ${PERSONAL_DATA_ATTRIBUTE}>Somchai Jaidee</p>`;
+    expect(personalValuesOnPage(document)).toEqual(
+      personalValues(markedTextsOnPage(document)),
+    );
+  });
+});
+
+describe("usablePersonalValues", () => {
+  it("drops a short value, a role or route word and anything that is not text; trims, de-duplicates and puts the longest first", () => {
+    expect(
+      usablePersonalValues([
+        " Somchai ",
+        "Somchai Jaidee",
+        "Somchai",
+        "a",
+        "",
+        "Admin",
+        "test",
+        "Super Admin",
+        null,
+        undefined,
+        "Napat",
+      ]),
+    ).toEqual(["Somchai Jaidee", "Somchai", "Napat"]);
+  });
+
+  it("is what redactForReport removes: nothing it drops is removed from a report", () => {
+    expect(
+      redactForReport("Admin test Somchai", {
+        personal: ["Admin", "test", "Somchai"],
+      }),
+    ).toBe("Admin test [personal]");
+  });
+});
+
+describe("personalValuePattern", () => {
+  it("has no pattern for no values", () => {
+    expect(personalValuePattern([])).toBeNull();
+  });
+
+  it("finds a value as a whole word, in any case, and never inside a longer word", () => {
+    const pattern = personalValuePattern(["Anna", "Somchai Jaidee"]);
+    expect(pattern).not.toBeNull();
+    const found = (text: string) =>
+      [...text.matchAll(pattern as RegExp)].map((match) => match[2]);
+
+    expect(found("Saved ANNA and somchai jaidee, then Anna.")).toEqual([
+      "ANNA",
+      "somchai jaidee",
+      "Anna",
+    ]);
+    expect(found("Annabelle and Joanna")).toEqual([]);
+  });
+
+  it("gives the edge and the value as two groups, so a caller can tell where the value starts", () => {
+    const pattern = personalValuePattern(["Napat"]) as RegExp;
+    const match = [...`Hello Napat!`.matchAll(pattern)][0];
+
+    expect(match[1]).toBe(" ");
+    expect(match[2]).toBe("Napat");
+    expect(match.index! + match[1].length).toBe(6);
+  });
+
+  it("reads a Thai name with combining marks as one word, and stops at its edges", () => {
+    const pattern = personalValuePattern(["สมชาย ใจดี"]) as RegExp;
+    const found = (text: string) =>
+      [...text.matchAll(pattern)].map((match) => match[2]);
+
+    expect(found("คุณ สมชาย ใจดี ครับ")).toEqual(["สมชาย ใจดี"]);
+    expect(found("สมชาย ใจดีมาก")).toEqual([]);
+  });
+
+  it("reads a space inside a value as any run of whitespace, so a line break or a double space does not hide a name", () => {
+    const pattern = personalValuePattern(["Somchai Jaidee"]) as RegExp;
+    const found = (text: string) =>
+      [...text.matchAll(pattern)].map((match) => match[2]);
+
+    expect(found("Somchai  Jaidee")).toEqual(["Somchai  Jaidee"]);
+    expect(found("Somchai\n   Jaidee")).toEqual(["Somchai\n   Jaidee"]);
+    expect(found("SomchaiJaidee")).toEqual([]);
+  });
+
+  it("escapes what a pattern treats as syntax", () => {
+    const pattern = personalValuePattern(["a.b+c@x.co", "(081) 234"]) as RegExp;
+    const found = (text: string) =>
+      [...text.matchAll(pattern)].map((match) => match[2]);
+
+    expect(found("mail a.b+c@x.co now")).toEqual(["a.b+c@x.co"]);
+    expect(found("mail aXb+c@x.co now")).toEqual([]);
+    expect(found("call (081) 234.")).toEqual(["(081) 234"]);
   });
 });

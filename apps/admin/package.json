@@ -37,6 +37,7 @@
     "test:e2e:width": "playwright test --config playwright.width.config.ts",
     "test:axe": "playwright test --config playwright.axe.config.ts",
     "test:motion": "playwright test --config playwright.motion.config.ts",
+    "test:capture": "playwright test --config playwright.capture.config.ts",
     "test:e2e:table-fit": "playwright test --config playwright.table-fit.config.ts",
     "analyze": "cross-env ANALYZE=true next build",
     "build:firebase": "cross-env BUILD_FOR_FIREBASE=1 NEXT_PUBLIC_FIREBASE_STATIC=1 next build",

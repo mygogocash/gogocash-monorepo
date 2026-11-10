@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { crc32 } from 'node:zlib';
 import {
   ExecutionContext,
   INestApplication,
@@ -8,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { getModelToken } from '@nestjs/mongoose';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 import request from 'supertest';
@@ -16,6 +18,9 @@ import {
   ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS,
   ADMIN_V2_PROBLEM_REPORT_PER_ADMIN_PER_HOUR,
   ADMIN_V2_PROBLEM_REPORT_PER_DAY,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX,
+  findProblemReportLeaks,
 } from '@gogocash/contracts';
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
@@ -24,6 +29,7 @@ import { RolesGuard } from '../admin/roles.guard';
 import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
+import { registerApiBodyParsers } from '../common/register-api-body-parsers';
 import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
 import { BrandedEmailRenderer } from '../email/branded-email.renderer';
@@ -44,6 +50,10 @@ import { ProblemReportRecord } from './schemas/problem-report-record.schema';
  * real controller and service, and the real branded renderer; only the
  * database, the mailer and the activity log are stand-ins. Who is signed in
  * comes from the `x-test-admin` and `x-test-role` headers.
+ *
+ * #5710 E4: the body parsers are the API's own (`registerApiBodyParsers`), not
+ * Nest's defaults, so a screenshot of 2 MiB reaches the route the way it does
+ * in production, or is refused the way it is there.
  */
 
 const SEA_REGION: AdminGeoAccess = {
@@ -63,6 +73,56 @@ const ACCESS_BY_ADMIN: Record<string, AdminGeoAccess> = {
 const ADDRESS = 'ops@gogocash.co';
 const REQUEST_ID = '0b1f4d1e-6f0a-4a63-9a48-3f1d2c9a7b10';
 const MARKER = 'PLANTED-MARKER-7f3a';
+
+/*
+ * PNGs for the screenshot tests are built from bytes at run time: a real chunk
+ * layout with real CRCs, so no picture is a literal and nothing here can be
+ * mistaken for a secret by a scanner.
+ */
+const PNG_SIGNATURE = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length, 0);
+  head.write(type, 4, 'latin1');
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+  return Buffer.concat([head, data, crc]);
+}
+
+/** A PNG with its size in the header, padded with a text chunk to `totalBytes`. */
+function makePng(totalBytes = 0): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(1280, 0);
+  ihdr.writeUInt32BE(720, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const head = Buffer.concat([PNG_SIGNATURE, pngChunk('IHDR', ihdr)]);
+  const end = pngChunk('IEND', Buffer.alloc(0));
+  const base = head.length + end.length;
+  const size = totalBytes > base + 12 ? totalBytes - base - 12 : 0;
+  // Varied bytes, so the base64 reads like a picture and not a run of one letter.
+  const filler = Buffer.alloc(size || 36);
+  if (size === 0) filler.write('Comment\0a masked screenshot, as bytes');
+  else
+    for (let i = 0; i < size; i += 1)
+      filler[i] = 0x30 + ((i * 7 + (i >> 5)) % 74);
+  return Buffer.concat([head, pngChunk('tEXt', filler), end]);
+}
+
+const asDataUrl = (
+  bytes: Buffer,
+  prefix = ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX,
+) => `${prefix}${bytes.toString('base64')}`;
+
+/** Pieces of a data URL that must never be seen in a log, a record or an answer. */
+function slicesOf(dataUrl: string): string[] {
+  const body = dataUrl.slice(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX.length);
+  const mid = Math.floor(body.length / 2);
+  return [body.slice(0, 48), body.slice(mid, mid + 48), body.slice(-48)];
+}
 
 /** A report as the admin's `buildProblemReport` writes it, personal data removed. */
 function reportText(
@@ -204,12 +264,28 @@ const signedIn = {
   },
 };
 
+const FORWARDER_ENV_KEYS = [
+  'ADMIN_FORWARDER_SECRET',
+  'RAILWAY_ENVIRONMENT',
+  'RAILWAY_ENVIRONMENT_NAME',
+  'RAILWAY_SERVICE_NAME',
+  'RAILWAY_PROJECT_ID',
+] as const;
+
 describe('Send to Super Admin (#5710 E7)', () => {
-  let app: INestApplication;
+  let app: NestExpressApplication;
   let fakes: ReturnType<typeof buildFakes>;
   let logged: string[];
+  const savedEnv: Partial<Record<(typeof FORWARDER_ENV_KEYS)[number], string>> =
+    {};
 
   beforeAll(async () => {
+    // Local development: no forwarder secret and not on Railway, so the route's
+    // own body limit applies the way it does on a developer's machine.
+    for (const key of FORWARDER_ENV_KEYS) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
     fakes = buildFakes();
     const moduleRef = await Test.createTestingModule({
       controllers: [AdminProblemReportsController],
@@ -241,7 +317,10 @@ describe('Send to Super Admin (#5710 E7)', () => {
       .overrideGuard(RateLimitGuard)
       .useValue({ canActivate: () => true })
       .compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication<NestExpressApplication>({
+      rawBody: true,
+    });
+    registerApiBodyParsers(app);
     app.useGlobalFilters(new SanitisedExceptionFilter());
     app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
     await app.init();
@@ -249,10 +328,22 @@ describe('Send to Super Admin (#5710 E7)', () => {
 
   afterAll(async () => {
     await app?.close();
+    for (const key of FORWARDER_ENV_KEYS) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
   });
 
   beforeEach(() => {
     jest.clearAllMocks();
+    // `clearAllMocks` keeps a queued `mockRejectedValueOnce`: one a refused
+    // request never consumed would fail the next test that really sends.
+    fakes.mailer.sendEmail.mockReset();
+    fakes.mailer.sendEmail.mockImplementation(async () => ({
+      providerMessageId: 'msg_1',
+    }));
+    fakes.activity.append.mockReset();
+    fakes.activity.append.mockImplementation(async () => undefined);
     fakes.state.settings = {
       _id: PROBLEM_REPORT_SETTINGS_ID,
       email: ADDRESS,
@@ -530,13 +621,21 @@ describe('Send to Super Admin (#5710 E7)', () => {
       const [record] = fakes.state.records;
       expect(record._id.toHexString()).toBe(response.body.report_id);
       expect(Object.keys(record).sort()).toEqual(
-        ['_id', 'admin_id', 'error_code', 'request_id', 'route'].sort(),
+        [
+          '_id',
+          'admin_id',
+          'error_code',
+          'has_screenshot',
+          'request_id',
+          'route',
+        ].sort(),
       );
       expect(record).toMatchObject({
         admin_id: 'th-admin',
         route: '/brands/:id',
         error_code: 'OFFER_CHANGED',
         request_id: REQUEST_ID,
+        has_screenshot: false,
       });
       expect(JSON.stringify(record)).not.toContain(MARKER);
       expect(JSON.stringify(record)).not.toContain(ADDRESS);
@@ -557,6 +656,7 @@ describe('Send to Super Admin (#5710 E7)', () => {
           error_code: 'OFFER_CHANGED',
           request_id: REQUEST_ID,
           report_length: BODY.report.length,
+          has_screenshot: false,
         },
       });
       const everything = JSON.stringify(fakes.activity.append.mock.calls);
@@ -676,6 +776,386 @@ describe('Send to Super Admin (#5710 E7)', () => {
     });
   });
 
+  describe('POST /admin/problem-reports: the masked screenshot (#5710 E4)', () => {
+    const shotBytes = makePng();
+    const shot = asDataUrl(shotBytes);
+    const imageTags = (html: string) => (html.match(/<img\b/g) ?? []).length;
+
+    /** No piece of the picture, and no data URL at all, in `text`. */
+    const neverShows = (text: string, dataUrl: string = shot) => {
+      expect(text).not.toContain('data:image');
+      for (const piece of slicesOf(dataUrl)) expect(text).not.toContain(piece);
+    };
+
+    it('given a PNG > then it goes on the email as an attached file: the bytes, a fixed name and type, never a link', async () => {
+      const response = await send({ ...BODY, screenshot: shot }, 'th-admin');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        ok: true,
+        report_id: expect.stringMatching(/^[0-9a-f]{24}$/),
+      });
+      const mail = fakes.mailer.sendEmail.mock.calls[0][0] as {
+        attachments?: Array<Record<string, unknown>>;
+        html: string;
+        text: string;
+        subject: string;
+        idempotencyKey: string;
+      };
+      expect(mail.attachments).toHaveLength(1);
+      const [attachment] = mail.attachments!;
+      expect(Object.keys(attachment).sort()).toEqual([
+        'content',
+        'contentType',
+        'filename',
+      ]);
+      expect(attachment).toMatchObject({
+        filename: 'problem-report-screenshot.png',
+        contentType: 'image/png',
+      });
+      expect(Buffer.isBuffer(attachment.content)).toBe(true);
+      expect((attachment.content as Buffer).equals(shotBytes)).toBe(true);
+
+      // Said in words, never drawn: no picture in the body of the email.
+      expect(mail.text).toContain('A masked screenshot is attached');
+      expect(mail.html).toContain('A masked screenshot is attached');
+      expect(mail.html).not.toContain('cid:');
+      neverShows(mail.html);
+      neverShows(mail.text);
+      neverShows(mail.subject);
+      neverShows(mail.idempotencyKey);
+    });
+
+    it('given a PNG > then the email draws no more pictures than one without it (only the logo)', async () => {
+      await send(BODY, 'th-admin');
+      await send({ ...BODY, screenshot: shot }, 'th-admin');
+
+      const [plain, withShot] = fakes.mailer.sendEmail.mock.calls.map(
+        (call) => (call[0] as { html: string }).html,
+      );
+      expect(imageTags(plain)).toBeGreaterThan(0);
+      expect(imageTags(withShot)).toBe(imageTags(plain));
+      expect(plain).not.toContain('A masked screenshot is attached');
+    });
+
+    it('given a PNG > then the record and the activity row say only that one was there', async () => {
+      const response = await send({ ...BODY, screenshot: shot }, 'th-admin');
+
+      const [record] = fakes.state.records;
+      expect(Object.keys(record).sort()).toEqual(
+        [
+          '_id',
+          'admin_id',
+          'error_code',
+          'has_screenshot',
+          'request_id',
+          'route',
+        ].sort(),
+      );
+      expect(record.has_screenshot).toBe(true);
+      expect(record._id.toHexString()).toBe(response.body.report_id);
+      expect(fakes.activity.append.mock.calls[0][0]).toMatchObject({
+        action: 'problem_report.sent',
+        metadata: { has_screenshot: true, report_length: BODY.report.length },
+      });
+      neverShows(JSON.stringify(fakes.state.records));
+      neverShows(JSON.stringify(fakes.activity.append.mock.calls));
+    });
+
+    it('given a PNG > then the picture is never logged or echoed, on any level', async () => {
+      const response = await send({ ...BODY, screenshot: shot }, 'th-admin');
+
+      neverShows(JSON.stringify(response.body));
+      neverShows(JSON.stringify(response.headers));
+      neverShows(logged.join('\n'));
+    });
+
+    it.each([
+      ['left out', undefined],
+      ['null', null],
+    ])(
+      'given the screenshot is %s > then nothing is attached and the record says so',
+      async (_name, screenshot) => {
+        const response = await send({ ...BODY, screenshot }, 'th-admin');
+
+        expect(response.status).toBe(200);
+        const mail = fakes.mailer.sendEmail.mock.calls[0][0] as {
+          attachments?: unknown;
+          html: string;
+          text: string;
+        };
+        expect(mail.attachments).toBeUndefined();
+        expect(mail.html).not.toContain('masked screenshot');
+        expect(mail.text).not.toContain('masked screenshot');
+        expect(fakes.state.records[0].has_screenshot).toBe(false);
+        expect(fakes.activity.append.mock.calls[0][0]).toMatchObject({
+          metadata: { has_screenshot: false },
+        });
+      },
+    );
+
+    it("given a picture whose base64 looks like a token > then the report's personal data check does not read it", async () => {
+      // The premise: run over the report, this text would be refused.
+      expect(findProblemReportLeaks(shot).length).toBeGreaterThan(0);
+
+      const response = await send({ ...BODY, screenshot: shot }, 'th-admin');
+
+      expect(response.status).toBe(200);
+    });
+
+    const jpeg = Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+      Buffer.alloc(120, 7),
+    ]);
+    it.each<[string, unknown]>([
+      ['a JPEG under a PNG label', asDataUrl(jpeg)],
+      [
+        'a GIF under a PNG label',
+        asDataUrl(Buffer.from(`GIF89a${'\u0001'.repeat(100)}`, 'latin1')),
+      ],
+      [
+        'an SVG under a PNG label',
+        asDataUrl(
+          Buffer.from(
+            `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)">${' '.repeat(80)}</svg>`,
+          ),
+        ),
+      ],
+      [
+        'an HTML page under a PNG label',
+        asDataUrl(
+          Buffer.from(
+            `<html><script>alert(1)</script>${' '.repeat(80)}</html>`,
+          ),
+        ),
+      ],
+      [
+        'a PNG with a page appended after it',
+        asDataUrl(
+          Buffer.concat([shotBytes, Buffer.from('<script>alert(1)</script>')]),
+        ),
+      ],
+      [
+        'a PNG cut short',
+        asDataUrl(shotBytes.subarray(0, shotBytes.length - 20)),
+      ],
+      [
+        'PNG bytes under a JPEG label',
+        asDataUrl(shotBytes, 'data:image/jpeg;base64,'),
+      ],
+      ['a web address', 'https://example.test/screenshot.png'],
+      ['bare base64 with no prefix', shotBytes.toString('base64')],
+      [
+        'base64 with a line break in it',
+        `${shot.slice(0, 60)}\n${shot.slice(61)}`,
+      ],
+    ])(
+      'given %s > then 400 PROBLEM_REPORT_SCREENSHOT_INVALID, and nothing is read, sent, stored or logged',
+      async (_name, screenshot) => {
+        const response = await send({ ...BODY, screenshot }, 'th-admin');
+
+        expect(response.status).toBe(400);
+        expect(response.body).toMatchObject({
+          statusCode: 400,
+          code: 'PROBLEM_REPORT_SCREENSHOT_INVALID',
+          message: expect.stringContaining('Nothing was sent'),
+        });
+        expect(fakes.settingsModel.findById).not.toHaveBeenCalled();
+        expect(fakes.mailer.sendEmail).not.toHaveBeenCalled();
+        expect(fakes.state.records).toHaveLength(0);
+        expect(fakes.activity.append).not.toHaveBeenCalled();
+        if (typeof screenshot === 'string' && screenshot.length > 80) {
+          neverShows(JSON.stringify(response.body), screenshot);
+          neverShows(logged.join('\n'), screenshot);
+        }
+      },
+    );
+
+    it.each<[string, unknown]>([
+      ['a number', 5],
+      ['true', true],
+      ['an array', [shot]],
+      ['an object', { data: shot }],
+    ])(
+      'given the screenshot is %s > then 400, nothing is sent, and the picture is not echoed',
+      async (_name, screenshot) => {
+        const response = await send({ ...BODY, screenshot }, 'th-admin');
+
+        expect(response.status).toBe(400);
+        // The validation pipe says which field, and never what was in it.
+        expect(response.body.message).toMatch(/screenshot must be a string/);
+        expect(fakes.mailer.sendEmail).not.toHaveBeenCalled();
+        expect(fakes.state.records).toHaveLength(0);
+        neverShows(JSON.stringify(response.body));
+        neverShows(logged.join('\n'));
+      },
+    );
+
+    it('given a PNG of exactly the cap > then it is sent whole, through the real body parser', async () => {
+      const atCap = makePng(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES);
+      expect(atCap.length).toBe(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES);
+
+      const response = await send({ ...BODY, screenshot: asDataUrl(atCap) });
+
+      expect(response.status).toBe(200);
+      const mail = fakes.mailer.sendEmail.mock.calls[0][0] as {
+        attachments: Array<{ content: Buffer }>;
+      };
+      expect(mail.attachments[0].content.length).toBe(
+        ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES,
+      );
+      expect(mail.attachments[0].content.equals(atCap)).toBe(true);
+    });
+
+    it('given a PNG one byte over the cap > then 413 PROBLEM_REPORT_SCREENSHOT_TOO_LARGE, and nothing is read, sent, stored, logged or echoed', async () => {
+      const over = asDataUrl(
+        makePng(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES + 1),
+      );
+
+      const response = await send({ ...BODY, screenshot: over });
+
+      expect(response.status).toBe(413);
+      expect(response.body).toMatchObject({
+        statusCode: 413,
+        code: 'PROBLEM_REPORT_SCREENSHOT_TOO_LARGE',
+        message: expect.stringContaining('Nothing was sent'),
+      });
+      expect(response.body.message).toContain('over 2 MB');
+      expect(fakes.settingsModel.findById).not.toHaveBeenCalled();
+      expect(fakes.mailer.sendEmail).not.toHaveBeenCalled();
+      expect(fakes.state.records).toHaveLength(0);
+      expect(fakes.activity.append).not.toHaveBeenCalled();
+      neverShows(JSON.stringify(response.body), over);
+      neverShows(logged.join('\n'), over);
+    });
+
+    it('given the report is over its cap and the screenshot is bad > then the report is refused first', async () => {
+      const filler = 'x'.repeat(ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS);
+
+      const response = await send({
+        ...BODY,
+        report: reportText(filler),
+        screenshot: asDataUrl(jpeg),
+      });
+
+      expect(response.status).toBe(413);
+      expect(response.body).toMatchObject({ code: 'PROBLEM_REPORT_TOO_LARGE' });
+    });
+
+    it('given a good screenshot and a report that still holds personal data > then 422, nothing is sent, and the picture is not echoed', async () => {
+      const response = await send({
+        ...BODY,
+        report: reportText('Call 081-234-5678 to confirm'),
+        screenshot: shot,
+      });
+
+      expect(response.status).toBe(422);
+      expect(fakes.mailer.sendEmail).not.toHaveBeenCalled();
+      expect(fakes.state.records).toHaveLength(0);
+      neverShows(JSON.stringify(response.body));
+      neverShows(logged.join('\n'));
+    });
+
+    it('given a good screenshot and a bad fact > then 400 and nothing is sent', async () => {
+      const response = await send({
+        ...BODY,
+        route: '/members/66f1c2a9e4b07d3a1c5e8f20',
+        screenshot: shot,
+      });
+
+      expect(response.status).toBe(400);
+      expect(fakes.mailer.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('given no address is set > then 503 and the picture is neither stored nor logged', async () => {
+      fakes.state.settings = null;
+
+      const response = await send({ ...BODY, screenshot: shot });
+
+      expect(response.status).toBe(503);
+      expect(fakes.state.records).toHaveLength(0);
+      neverShows(JSON.stringify(response.body));
+      neverShows(logged.join('\n'));
+    });
+
+    it('given the provider refused an email with a screenshot > then 503 SEND_FAILED, the record is taken back, and the picture is not logged', async () => {
+      fakes.mailer.sendEmail.mockRejectedValueOnce(
+        new EmailDeliveryError('rejected'),
+      );
+
+      const response = await send({ ...BODY, screenshot: shot });
+
+      expect(response.status).toBe(503);
+      expect(response.body).toMatchObject({
+        code: 'PROBLEM_REPORT_SEND_FAILED',
+      });
+      expect(fakes.state.records).toHaveLength(0);
+      neverShows(JSON.stringify(response.body));
+      neverShows(logged.join('\n'));
+    });
+
+    it('given the provider did not answer for an email with a screenshot > then the record stays and says a screenshot was there', async () => {
+      fakes.mailer.sendEmail.mockRejectedValueOnce(
+        new EmailDeliveryError('network'),
+      );
+
+      const response = await send({ ...BODY, screenshot: shot });
+
+      expect(response.status).toBe(503);
+      expect(response.body).toMatchObject({
+        code: 'PROBLEM_REPORT_SEND_UNCONFIRMED',
+      });
+      expect(fakes.state.records).toHaveLength(1);
+      expect(fakes.state.records[0].has_screenshot).toBe(true);
+      neverShows(logged.join('\n'));
+    });
+
+    it('given something else fails after a screenshot was read > then 500, and the picture is not in the answer or the logs', async () => {
+      fakes.mailer.sendEmail.mockRejectedValueOnce(new Error('render broke'));
+
+      const response = await send({ ...BODY, screenshot: shot });
+
+      expect(response.status).toBe(500);
+      expect(fakes.state.records).toHaveLength(0);
+      neverShows(JSON.stringify(response.body));
+      neverShows(logged.join('\n'));
+    });
+  });
+
+  describe('POST /admin/problem-reports: the body limit is this route’s own', () => {
+    it('given a body just over the route’s limit > then 413 from the parser, and nothing is read, sent or stored', async () => {
+      // A few hundred bytes over 3 MiB: the parser has read the limit by the
+      // time it answers, so there is almost nothing left for the client to write.
+      const response = await send({
+        ...BODY,
+        screenshot: `${ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX}${'A'.repeat(
+          3 * 1024 * 1024,
+        )}`,
+      });
+
+      expect(response.status).toBe(413);
+      expect(response.body).toMatchObject({
+        statusCode: 413,
+        message: 'Request body is too large',
+      });
+      expect(fakes.settingsModel.findById).not.toHaveBeenCalled();
+      expect(fakes.mailer.sendEmail).not.toHaveBeenCalled();
+      expect(fakes.state.records).toHaveLength(0);
+      expect(logged.join('\n')).not.toContain('AAAAAAAAAAAAAAAA');
+    });
+
+    it('given another route in the same controller with a 300 KB body > then it is still 413: only the send is widened', async () => {
+      const response = await putEmail({ email: 'a'.repeat(300 * 1024) });
+
+      expect(response.status).toBe(413);
+      expect(fakes.settingsModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given the send with no screenshot > then a small body is parsed as it always was', async () => {
+      expect((await send(BODY)).status).toBe(200);
+    });
+  });
+
   describe('POST /admin/problem-reports: the API checks the redaction again', () => {
     const PLANTED: Array<[string, string]> = [
       ['an email', 'Ask somchai.jaidee@gogocash.co about it'],
@@ -760,9 +1240,15 @@ describe('Send to Super Admin (#5710 E7)', () => {
       ['no route', { report: reportText() }],
       ['a route that is not text', { report: reportText(), route: 7 }],
       ['a request id that is not text', { ...BODY, request_id: 7 }],
+      ['an unknown field', { ...BODY, attachment: 'x' }],
       [
-        'an unknown field',
-        { ...BODY, screenshot: 'data:image/png;base64,AAAA' },
+        'an unknown field that looks like the record',
+        { ...BODY, has_screenshot: true },
+      ],
+      ['a screenshot sent under another name', { ...BODY, screenshots: [] }],
+      [
+        'a screenshot address instead of the picture',
+        { ...BODY, screenshot_url: 'https://example.test/a.png' },
       ],
     ])('given %s > then 400 and nothing is sent', async (_name, body) => {
       const response = await send(body);

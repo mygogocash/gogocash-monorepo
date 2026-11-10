@@ -126,6 +126,8 @@ export class BrandedEmailRenderer {
     route: string;
     errorCode: string | null;
     requestId: string | null;
+    /** A masked screenshot is attached to the email (E4): said in words, never drawn. */
+    hasScreenshot: boolean;
   }): Promise<string> {
     return renderEmailHtml(
       createElement(ProblemReportEmail, { logoUrl: this.logoUrl, ...opts }),

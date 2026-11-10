@@ -171,8 +171,14 @@ export function personalValues(
   return [...values].sort((a, b) => b.length - a.length);
 }
 
-/** Every value the page marks as personal data (`data-personal`), longest first. */
-export function personalValuesOnPage(
+/**
+ * The text of every element the page marks as personal data (`data-personal`),
+ * and the value of every field inside one, as the page shows them: no
+ * trimming, no splitting into words. The report removes them word by word
+ * (`personalValuesOnPage`); the masked screenshot (#5710 E4) acts on each
+ * whole value.
+ */
+export function markedTextsOnPage(
   root: ParentNode | null = typeof document === "undefined" ? null : document,
 ): string[] {
   if (!root) return [];
@@ -196,7 +202,14 @@ export function personalValuesOnPage(
       }
     }
   }
-  return personalValues(texts);
+  return texts;
+}
+
+/** Every value the page marks as personal data (`data-personal`), longest first. */
+export function personalValuesOnPage(
+  root: ParentNode | null = typeof document === "undefined" ? null : document,
+): string[] {
+  return personalValues(markedTextsOnPage(root));
 }
 
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
@@ -316,17 +329,50 @@ function isOrderLike(run: string): boolean {
 }
 
 /**
- * Every value in one pass, longest first, so a whole name goes before its
- * words. Whole words only, in any case: "Anna" stays inside "Annabelle".
+ * The values `redactForReport` and the masked screenshot act on wherever they
+ * appear: trimmed, two characters or more, never a role, route or test-account
+ * word (`NOT_A_NAME`), each once, longest first, so a whole name is tried
+ * before its words.
  */
-function removeValues(text: string, values: readonly string[]): string {
-  if (values.length === 0) return text;
+export function usablePersonalValues(
+  personal: ReadonlyArray<string | null | undefined> = [],
+): string[] {
+  return [
+    ...new Set(
+      personal
+        .filter((value): value is string => typeof value === "string")
+        .map((value) => value.trim())
+        .filter(
+          (value) => value.length >= 2 && !NOT_A_NAME.has(value.toLowerCase()),
+        ),
+    ),
+  ].sort((a, b) => b.length - a.length);
+}
+
+/**
+ * A pattern that finds any of `values` as a whole word, in any case ("Anna"
+ * stays inside "Annabelle"; a Thai word ends at a space, not at a vowel mark).
+ * A space inside a value matches any run of whitespace, so a name the page
+ * breaks over two lines, or spaces twice, is still found. Group 1 is the
+ * character before the value (or nothing at the start), group 2 the value as
+ * written, so a caller can tell where the value starts. Null for no values.
+ * Pass `usablePersonalValues`, longest first.
+ */
+export function personalValuePattern(values: readonly string[]): RegExp | null {
+  if (values.length === 0) return null;
   const edge = "[^\\p{L}\\p{M}\\p{N}]";
-  const pattern = new RegExp(
-    `(^|${edge})(?:${values.map(escapeRegExp).join("|")})(?=$|${edge})`,
+  return new RegExp(
+    `(^|${edge})(${values
+      .map((value) => escapeRegExp(value).replace(/ +/g, "\\s+"))
+      .join("|")})(?=$|${edge})`,
     "giu",
   );
-  return text.replace(pattern, "$1[personal]");
+}
+
+/** Every value in one pass, longest first, so a whole name goes before its words. */
+function removeValues(text: string, values: readonly string[]): string {
+  const pattern = personalValuePattern(values);
+  return pattern ? text.replace(pattern, "$1[personal]") : text;
 }
 
 export type RedactOptions = {
@@ -354,17 +400,7 @@ export function redactForReport(
     .replace(JWT, "[token]")
     .replace(URL_IN_TEXT, (url) => urlInText(url))
     .replace(EMAIL, "[email]");
-  const personal = [
-    ...new Set(
-      (options.personal ?? [])
-        .filter((value) => typeof value === "string")
-        .map((value) => value.trim())
-        .filter(
-          (value) => value.length >= 2 && !NOT_A_NAME.has(value.toLowerCase()),
-        ),
-    ),
-  ].sort((a, b) => b.length - a.length);
-  out = removeValues(out, personal);
+  out = removeValues(out, usablePersonalValues(options.personal));
   return out
     .replace(SECRET_PAIR, "$1$2[redacted]")
     .replace(QUERY_VALUE, "$1$2=…")

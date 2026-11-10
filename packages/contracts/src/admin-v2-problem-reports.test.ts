@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { crc32 } from "node:zlib";
 
 import {
   ADMIN_V2_PROBLEM_REPORT_EMAIL_MAX_LENGTH,
   ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS,
   ADMIN_V2_PROBLEM_REPORT_MESSAGES,
   ADMIN_V2_PROBLEM_REPORT_PER_DAY,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_SIDE,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_TOO_LARGE_CODE,
+  checkProblemReportScreenshot,
   findProblemReportLeaks,
   isProblemReportEmail,
   isProblemReportErrorCode,
@@ -401,5 +408,342 @@ describe("ADMIN_V2_PROBLEM_REPORT_MESSAGES", () => {
       ADMIN_V2_PROBLEM_REPORT_MESSAGES.notAnEmail,
       /Nothing was saved\./,
     );
+  });
+});
+
+/*
+ * #5710 E4: the masked screenshot an admin may add to a report. The API and the
+ * admin's mock run `checkProblemReportScreenshot` on the same text, so these
+ * tests are the one place the rule is written down. Every PNG here is built
+ * from bytes at run time (a real chunk layout with real CRCs), never a literal.
+ */
+
+const PNG_SIGNATURE = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
+
+function chunk(type: string, data: Buffer): Buffer {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length, 0);
+  head.write(type, 4, "latin1");
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+  return Buffer.concat([head, data, crc]);
+}
+
+/** A PNG with the given size in its header, padded with an ancillary chunk to `totalBytes`. */
+function png(
+  options: { width?: number; height?: number; totalBytes?: number } = {},
+): Buffer {
+  const { width = 2, height = 2, totalBytes = 0 } = options;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // colour type: RGBA
+  const parts = [PNG_SIGNATURE, chunk("IHDR", ihdr)];
+  const end = chunk("IEND", Buffer.alloc(0));
+  const base = parts.reduce((n, p) => n + p.length, 0) + end.length;
+  if (totalBytes > base) {
+    // A chunk is 12 bytes of framing plus its data.
+    parts.push(chunk("tEXt", Buffer.alloc(totalBytes - base - 12, 0x61)));
+  }
+  parts.push(end);
+  return Buffer.concat(parts);
+}
+
+const asDataUrl = (
+  bytes: Buffer,
+  prefix = ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX,
+) => `${prefix}${bytes.toString("base64")}`;
+
+describe("the screenshot limits", () => {
+  it("allows 2 MiB once decoded, as a PNG data URL", () => {
+    assert.equal(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES, 2 * 1024 * 1024);
+    assert.equal(
+      ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX,
+      "data:image/png;base64,",
+    );
+    assert.equal(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_SIDE, 16_384);
+  });
+
+  it("has its own two codes, apart from the report's", () => {
+    assert.equal(
+      ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_TOO_LARGE_CODE,
+      "PROBLEM_REPORT_SCREENSHOT_TOO_LARGE",
+    );
+    assert.equal(
+      ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
+      "PROBLEM_REPORT_SCREENSHOT_INVALID",
+    );
+  });
+});
+
+describe("checkProblemReportScreenshot", () => {
+  it("accepts a PNG data URL and says only how many bytes it decodes to", () => {
+    const bytes = png();
+    assert.deepEqual(checkProblemReportScreenshot(asDataUrl(bytes)), {
+      ok: true,
+      bytes: bytes.length,
+    });
+  });
+
+  it("counts the decoded bytes for every padding length", () => {
+    // 0, 1 and 2 padding characters: the size is not the base64 length.
+    const sizes = new Set<number>();
+    for (let extra = 0; extra < 3; extra += 1) {
+      const bytes = png({ totalBytes: 200 + extra });
+      sizes.add(bytes.length % 3);
+      assert.deepEqual(checkProblemReportScreenshot(asDataUrl(bytes)), {
+        ok: true,
+        bytes: bytes.length,
+      });
+    }
+    assert.equal(sizes.size, 3, "the three paddings were all exercised");
+  });
+
+  it("accepts a PNG of exactly the cap and refuses one byte more as too large", () => {
+    const atCap = png({
+      totalBytes: ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES,
+    });
+    assert.equal(atCap.length, ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES);
+    assert.deepEqual(checkProblemReportScreenshot(asDataUrl(atCap)), {
+      ok: true,
+      bytes: ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES,
+    });
+
+    const over = png({
+      totalBytes: ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES + 1,
+    });
+    assert.deepEqual(checkProblemReportScreenshot(asDataUrl(over)), {
+      ok: false,
+      reason: "too_large",
+    });
+  });
+
+  it("reads the size from the text, so a huge body of rubbish is too large and is never decoded", () => {
+    const huge = `${ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX}${"A".repeat(
+      Math.ceil(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES / 3) * 4 + 4,
+    )}`;
+    assert.deepEqual(checkProblemReportScreenshot(huge), {
+      ok: false,
+      reason: "too_large",
+    });
+  });
+
+  it("refuses anything that is not a string, and anything without the exact PNG prefix", () => {
+    const body = png().toString("base64");
+    const refused: unknown[] = [
+      undefined,
+      null,
+      7,
+      {},
+      ["data:image/png;base64,AAAA"],
+      "",
+      body,
+      `data:image/jpeg;base64,${body}`,
+      `data:image/svg+xml;base64,${body}`,
+      `data:text/html;base64,${body}`,
+      `data:image/png;charset=utf-8;base64,${body}`,
+      `data:image/png,${body}`,
+      `DATA:image/png;base64,${body}`,
+      `data:image/PNG;base64,${body}`,
+      ` data:image/png;base64,${body}`,
+      "https://example.test/screenshot.png",
+      "data:image/png;base64,",
+    ];
+    for (const value of refused) {
+      assert.deepEqual(
+        checkProblemReportScreenshot(value),
+        { ok: false, reason: "invalid" },
+        String(value).slice(0, 40),
+      );
+    }
+  });
+
+  it("decides by the bytes, not the prefix: a PNG label over another format is refused", () => {
+    const other: Array<[string, Buffer]> = [
+      [
+        "a JPEG",
+        Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...new Array(80).fill(1)]),
+      ],
+      ["a GIF", Buffer.from(`GIF89a${"\u0001".repeat(80)}`, "latin1")],
+      [
+        "an SVG",
+        Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg">${" ".repeat(80)}</svg>`,
+        ),
+      ],
+      [
+        "an HTML page",
+        Buffer.from(`<html><script>alert(1)</script>${" ".repeat(80)}</html>`),
+      ],
+      [
+        "a zip",
+        Buffer.from([0x50, 0x4b, 0x03, 0x04, ...new Array(80).fill(2)]),
+      ],
+      ["plain text", Buffer.from("not an image at all, ".repeat(10))],
+    ];
+    for (const [name, bytes] of other) {
+      assert.deepEqual(
+        checkProblemReportScreenshot(asDataUrl(bytes)),
+        { ok: false, reason: "invalid" },
+        name,
+      );
+    }
+  });
+
+  it("refuses a PNG with a damaged signature, header chunk or trailer", () => {
+    const good = png();
+    // A header's data with a plausible 2 x 2 size, so that only the chunk's own
+    // type or length can refuse these two, never the size check behind them.
+    const plausible = Buffer.alloc(13);
+    plausible.writeUInt32BE(2, 0);
+    plausible.writeUInt32BE(2, 4);
+    plausible[8] = 8;
+    plausible[9] = 6;
+    const damaged: Array<[string, Buffer]> = [
+      [
+        "the signature, one byte off",
+        Buffer.concat([Buffer.from([0x88]), good.subarray(1)]),
+      ],
+      [
+        "the line-ending bytes of the signature",
+        Buffer.concat([
+          good.subarray(0, 4),
+          Buffer.from([0x0a, 0x0d]),
+          good.subarray(6),
+        ]),
+      ],
+      ["signature only", PNG_SIGNATURE],
+      [
+        "a first chunk that is not IHDR",
+        Buffer.concat([
+          PNG_SIGNATURE,
+          chunk("tEXt", plausible),
+          chunk("IEND", Buffer.alloc(0)),
+        ]),
+      ],
+      [
+        "an IHDR of the wrong length",
+        Buffer.concat([
+          PNG_SIGNATURE,
+          chunk("IHDR", plausible.subarray(0, 12)),
+          chunk("tEXt", Buffer.alloc(8)),
+          chunk("IEND", Buffer.alloc(0)),
+        ]),
+      ],
+      ["no IEND trailer", good.subarray(0, good.length - 12)],
+      [
+        "an IEND with the wrong type",
+        Buffer.concat([
+          good.subarray(0, good.length - 8),
+          Buffer.from("IEN\u0000", "latin1"),
+          good.subarray(good.length - 4),
+        ]),
+      ],
+      [
+        "bytes after IEND",
+        Buffer.concat([good, Buffer.from("<script>alert(1)</script>")]),
+      ],
+      ["a truncated file", good.subarray(0, 20)],
+    ];
+    for (const [name, bytes] of damaged) {
+      assert.deepEqual(
+        checkProblemReportScreenshot(asDataUrl(bytes)),
+        { ok: false, reason: "invalid" },
+        name,
+      );
+    }
+  });
+
+  it("refuses a header that declares no picture or a picture no screen has", () => {
+    const side = ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_SIDE;
+    for (const [width, height] of [
+      [0, 10],
+      [10, 0],
+      [side + 1, 10],
+      [10, side + 1],
+      [0xffffffff, 0xffffffff],
+    ]) {
+      assert.deepEqual(
+        checkProblemReportScreenshot(asDataUrl(png({ width, height }))),
+        { ok: false, reason: "invalid" },
+        `${width} x ${height}`,
+      );
+    }
+    for (const [width, height] of [
+      [1, 1],
+      [side, 1],
+      [1, side],
+    ]) {
+      assert.equal(
+        checkProblemReportScreenshot(asDataUrl(png({ width, height }))).ok,
+        true,
+        `${width} x ${height}`,
+      );
+    }
+  });
+
+  it("refuses base64 that is not the standard padded alphabet in one piece", () => {
+    const body = png().toString("base64");
+    const prefix = ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX;
+    // Each of these keeps the length a multiple of 4 (a character is replaced,
+    // not added), so the alphabet check is the only rule that can refuse it.
+    const refused: Array<[string, string]> = [
+      [
+        "a line break in place of a character",
+        `${prefix}${body.slice(0, 40)}\n${body.slice(41)}`,
+      ],
+      [
+        "a space in place of a character",
+        `${prefix}${body.slice(0, 40)} ${body.slice(41)}`,
+      ],
+      [
+        "a newline in place of the last character",
+        `${prefix}${body.slice(0, -1)}\n`,
+      ],
+      [
+        "the URL-safe alphabet",
+        `${prefix}${body.slice(0, 40)}-_${body.slice(42)}`,
+      ],
+      ["a length that is not a multiple of 4", `${prefix}${body}A`],
+      ["a trailing newline added", `${prefix}${body}\n`],
+      [
+        "padding in the middle",
+        `${prefix}${body.slice(0, 40)}==${body.slice(42)}`,
+      ],
+      ["three padding characters", `${prefix}${body.slice(0, -4)}A===`],
+      [
+        "a character outside the alphabet",
+        `${prefix}${body.slice(0, 40)}!${body.slice(41)}`,
+      ],
+      ["a second data URL", `${prefix}${body}${prefix}${body}`],
+    ];
+    for (const [name, value] of refused) {
+      assert.deepEqual(
+        checkProblemReportScreenshot(value),
+        { ok: false, reason: "invalid" },
+        name,
+      );
+    }
+  });
+});
+
+describe("the screenshot messages", () => {
+  it("say nothing was sent, and the size message names the real cap", () => {
+    assert.match(
+      ADMIN_V2_PROBLEM_REPORT_MESSAGES.screenshotTooLarge,
+      /Nothing was sent\./,
+    );
+    assert.match(
+      ADMIN_V2_PROBLEM_REPORT_MESSAGES.screenshotTooLarge,
+      /over 2 MB/,
+    );
+    assert.match(
+      ADMIN_V2_PROBLEM_REPORT_MESSAGES.screenshotInvalid,
+      /Nothing was sent\./,
+    );
+    assert.match(ADMIN_V2_PROBLEM_REPORT_MESSAGES.screenshotInvalid, /PNG/);
   });
 });
