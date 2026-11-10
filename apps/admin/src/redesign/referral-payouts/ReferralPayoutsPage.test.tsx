@@ -93,7 +93,14 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { periodOf } from "./referralPayoutsModel";
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
+import { address, lagAddress, startAt } from "../testing/addressHistory";
+import { chooseShow } from "../testing/pagerControls";
+import { periodOf, QUERY_ROOT } from "./referralPayoutsModel";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import ReferralPayoutsPage from "./ReferralPayoutsPage";
@@ -314,6 +321,17 @@ function apiError(status: number, message: string) {
   });
 }
 
+/** The hrefs this test's clicks hand to `history.replaceState`, in order. */
+function recordReplaces(): string[] {
+  const urls: string[] = [];
+  const current = window.history.replaceState.bind(window.history);
+  window.history.replaceState = (data, unused, url) => {
+    if (typeof url === "string") urls.push(url);
+    return current(data, unused, url);
+  };
+  return urls;
+}
+
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -330,6 +348,7 @@ async function table(name = "Paid bonuses") {
 }
 
 beforeEach(() => {
+  startAt("/referral-payouts");
   vi.stubEnv("NEXT_PUBLIC_API_URL", "");
   h.perms.role = "super_admin";
   h.perms.apiRole = "superadmin";
@@ -2031,5 +2050,317 @@ describe("Referral payouts: stacked cards below 768px (#5707 S12)", () => {
     renderPage();
     expect(await table()).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Paid bonuses" })).toBeNull();
+  });
+});
+
+describe("the view in the address (#5707 S13)", () => {
+  it("opens a bonus as its own history entry, and Back closes it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    const before = window.history.length;
+    await user.click(
+      screen.getByRole("button", { name: "View bonus for conversion 4419023" }),
+    );
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(address()).toBe("/referral-payouts?open=pay_1");
+    expect(window.history.length).toBe(before + 1);
+
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(address()).toBe("/referral-payouts");
+  });
+
+  it("a deep link opens the bonus, and Close rewrites this entry", async () => {
+    startAt("/referral-payouts?open=pay_1");
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await screen.findByRole("dialog");
+    expect(h.getReferralReceipt).toHaveBeenCalledWith(FRIEND);
+    const before = window.history.length;
+    await user.click(
+      within(panel).getByRole("button", { name: "Close bonus" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(address()).toBe("/referral-payouts");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("a frame is a new entry and keeps the window and Show size", async () => {
+    startAt("/referral-payouts?range=7D&size=10&page=2&open=pay_1");
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("dialog");
+    const before = window.history.length;
+    await user.click(
+      screen.getByRole("button", { name: /^Waiting or voided/ }),
+    );
+    await table("Waiting or voided");
+    expect(address()).toBe("/referral-payouts?view=not_paid&range=7D&size=10");
+    expect(window.history.length).toBe(before + 1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    window.history.back();
+    await waitFor(() =>
+      expect(address()).toBe(
+        "/referral-payouts?range=7D&size=10&page=2&open=pay_1",
+      ),
+    );
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("a period change rewrites this entry and clears the page and the open bonus", async () => {
+    startAt("/referral-payouts?size=10&page=2&open=pay_1");
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("dialog");
+    const before = window.history.length;
+    const writes = recordReplaces();
+    await user.click(screen.getByRole("radio", { name: "7D" }));
+    expect(writes[0]).toBe("/referral-payouts?size=10&range=7D");
+    expect(address()).toBe("/referral-payouts?size=10&range=7D");
+    expect(window.history.length).toBe(before);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("Show on a later page rewrites this entry without the page or the open bonus", async () => {
+    startAt("/referral-payouts?size=10&page=2&open=pay_1");
+    renderPage();
+    await screen.findByRole("dialog");
+    const before = window.history.length;
+    const writes = recordReplaces();
+    chooseShow(
+      await screen.findByRole("navigation", { name: "Paid bonuses pages" }),
+      50,
+    );
+    expect(writes[0]).toBe("/referral-payouts?size=50");
+    expect(address()).toBe("/referral-payouts?size=50");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("the next page rewrites this entry and closes the bonus", async () => {
+    startAt("/referral-payouts?size=10&open=pay_1");
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("dialog");
+    const before = window.history.length;
+    const writes = recordReplaces();
+    const pager = screen.getByRole("navigation", {
+      name: "Paid bonuses pages",
+    });
+    await user.click(within(pager).getByRole("button", { name: "Next" }));
+    expect(writes[0]).toBe("/referral-payouts?size=10&page=2");
+    expect(address()).toBe("/referral-payouts?size=10&page=2");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("Why not paid rewrites this entry and clears the page and the open bonus", async () => {
+    startAt("/referral-payouts?view=owed&size=10&page=2&open=b1");
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("dialog");
+    const before = window.history.length;
+    const writes = recordReplaces();
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Why not paid" }),
+      "gave_up",
+    );
+    expect(writes[0]).toBe(
+      "/referral-payouts?view=owed&size=10&reason=gave_up",
+    );
+    expect(address()).toBe(
+      "/referral-payouts?view=owed&size=10&reason=gave_up",
+    );
+    expect(window.history.length).toBe(before);
+  });
+
+  it("unknown filters read as the defaults and leave the address", async () => {
+    startAt(
+      "/referral-payouts?view=nope&range=7d&reason=nope&size=7&page=0&open=../../admin",
+    );
+    renderPage();
+    await table();
+    await waitFor(() => expect(address()).toBe("/referral-payouts"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a sloppy frame and window are rewritten in place", async () => {
+    startAt("/referral-payouts?view=%20NOT_PAID%20&range=%207D%20");
+    renderPage();
+    await table("Waiting or voided");
+    await waitFor(() =>
+      expect(address()).toBe("/referral-payouts?view=not_paid&range=7D"),
+    );
+  });
+
+  it("a well-formed id that is not on this page is dropped, and the panel never opens", async () => {
+    startAt("/referral-payouts?open=pay_missing");
+    renderPage();
+    await table();
+    await waitFor(() => expect(address()).toBe("/referral-payouts"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.getReferralReceipt).not.toHaveBeenCalled();
+  });
+
+  it("keeps an id that is on this page, including one that is not 24 hex", async () => {
+    startAt("/referral-payouts?size=10&page=2&open=pay_1");
+    renderPage();
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(address()).toBe("/referral-payouts?size=10&page=2&open=pay_1");
+  });
+
+  it("an owed bonus that is on this page stays open", async () => {
+    startAt("/referral-payouts?view=owed&open=b1");
+    renderPage();
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(address()).toBe("/referral-payouts?view=owed&open=b1");
+  });
+
+  it("search words stay out of the address", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.type(
+      screen.getByRole("searchbox", {
+        name: "Search User ID or conversion ID",
+      }),
+      INVITER,
+    );
+    await waitFor(() =>
+      expect(h.getReferralPayouts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: INVITER }),
+      ),
+    );
+    expect(address()).toBe("/referral-payouts");
+  });
+
+  it("an inbound search fills the box and leaves once the words change", async () => {
+    startAt("/referral-payouts?search=agoda");
+    const user = userEvent.setup();
+    renderPage();
+    const box = (await screen.findByRole("searchbox", {
+      name: "Search User ID or conversion ID",
+    })) as HTMLInputElement;
+    expect(box.value).toBe("agoda");
+    expect(address()).toBe("/referral-payouts?search=agoda");
+    await user.type(box, "x");
+    await waitFor(() => expect(address()).toBe("/referral-payouts"));
+  });
+
+  it("a page past the end falls back to page 1", async () => {
+    h.getReferralPayouts.mockImplementation(
+      async (query: { page?: number; state?: string }) =>
+        query.state === undefined
+          ? friendLedger(query.state ?? "")
+          : (query.page ?? 1) > 1
+            ? page([], 1032)
+            : page(PAID_ROWS, 1032),
+    );
+    startAt("/referral-payouts?page=9&open=pay_1");
+    renderPage();
+    await table();
+    await waitFor(() => expect(address()).toBe("/referral-payouts"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not drop an open id while the next page is still the previous rows", async () => {
+    h.getReferralPayouts.mockImplementation(
+      (query: { page?: number; state?: string }) => {
+        if (query.state === undefined) {
+          return Promise.resolve(friendLedger(""));
+        }
+        // Page 2 never answers on its own. The test settles it while the
+        // click's address is still a task behind.
+        if (query.page === 2) return new Promise<ReferralPayoutPage>(() => {});
+        return Promise.resolve(page(PAID_ROWS, 1032));
+      },
+    );
+    const client = makeTestQueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <ReferralPayoutsPage />
+      </QueryClientProvider>,
+    );
+    await table();
+    startAt("/referral-payouts?page=2&open=missing");
+    expect(
+      await screen.findByRole("button", {
+        name: "View bonus for conversion 4419023",
+      }),
+    ).toBeTruthy();
+    expect(address()).toBe("/referral-payouts?page=2&open=missing");
+
+    lagAddress();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "View bonus for conversion 4419023",
+      }),
+    );
+    expect(address()).toBe("/referral-payouts?page=2&open=pay_1");
+
+    const pageTwo = client
+      .getQueryCache()
+      .findAll({ queryKey: [...QUERY_ROOT, "ledger"] })
+      .find((query) => query.queryKey.includes(2));
+    expect(pageTwo).toBeTruthy();
+    // Settle page 2 while the page still reads open=missing. That id is not
+    // on the rows. Dropping it must leave pay_1. Replacing open outright
+    // would clear the id the click just wrote.
+    act(() => {
+      client.setQueryData(pageTwo!.queryKey, page(PAID_ROWS, 1032));
+    });
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <ReferralPayoutsPage />
+      </QueryClientProvider>,
+    );
+    expect(address()).toBe("/referral-payouts?page=2&open=pay_1");
+  });
+
+  it("a failed page still rewrites filters it does not know", async () => {
+    h.getReferralPayoutsSummary.mockRejectedValue(
+      apiError(500, "The summary broke"),
+    );
+    startAt("/referral-payouts?view=nope&size=7");
+    renderPage();
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    await waitFor(() => expect(address()).toBe("/referral-payouts"));
+  });
+
+  it("keeps the bonus open on the click's render, then closes it once the address lands without that row", async () => {
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <ReferralPayoutsPage />
+      </QueryClientProvider>,
+    );
+    await table();
+    lagAddress();
+    fireEvent.click(
+      screen.getByRole("button", { name: "View bonus for conversion 4419023" }),
+    );
+    // The click's address has not landed. The panel is the picked row.
+    expect(address()).toBe("/referral-payouts?open=pay_1");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    h.getReferralPayouts.mockImplementation(
+      async (query: { state?: string }) =>
+        query.state === undefined
+          ? friendLedger("")
+          : page(
+              PAID_ROWS.filter((row) => row.id !== "pay_1"),
+              1032,
+            ),
+    );
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    // A re-read during the lag must not strip the open id just written.
+    expect(address()).toBe("/referral-payouts?open=pay_1");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    await waitFor(() => expect(address()).toBe("/referral-payouts"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

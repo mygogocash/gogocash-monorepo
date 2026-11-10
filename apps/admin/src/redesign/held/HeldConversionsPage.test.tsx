@@ -1,6 +1,14 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +30,10 @@ const h = vi.hoisted(() => ({
 vi.mock("./useHeldConversions", () => ({
   useHeldConversions: h.useHeldConversions,
 }));
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/moneyOperationsApi")>()),
   previewHeldConversion: h.previewHeldConversion,
@@ -42,6 +54,18 @@ import { formatDateTimeLine } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import { chooseShow } from "../testing/pagerControls";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
+
+/** The hrefs this test's clicks hand to `history.replaceState`, in order. */
+function recordReplaces(): string[] {
+  const urls: string[] = [];
+  const current = window.history.replaceState.bind(window.history);
+  window.history.replaceState = (data, unused, url) => {
+    if (typeof url === "string") urls.push(url);
+    return current(data, unused, url);
+  };
+  return urls;
+}
 import HeldConversionsPage from "./HeldConversionsPage";
 import {
   BOARD_ROWS,
@@ -57,20 +81,39 @@ type HookAnswer = {
   isPending?: boolean;
   isError?: boolean;
   error?: unknown;
+  isSuccess?: boolean;
+  isPlaceholderData?: boolean;
 };
 
 /** The data hook's answer for this test only, so loading and error really render. */
 function answer(next: HookAnswer) {
   const refetch = vi.fn().mockResolvedValue(undefined);
+  const isPending = next.isPending ?? false;
+  const isError = next.isError ?? false;
   h.useHeldConversions.mockReturnValue({
     data: undefined,
-    isPending: false,
-    isError: false,
+    isPending,
+    isError,
     error: null,
+    isSuccess: next.data != null && !isPending && !isError,
+    isPlaceholderData: false,
     refetch,
     ...next,
   });
   return refetch;
+}
+
+/** The board plus two small rows, so Show 10 has a second page (90491, 90480). */
+function twelveList(): HeldConversionList {
+  return {
+    ...boardList,
+    rows: [
+      ...BOARD_ROWS,
+      heldRow({ conversion_id: "90490", payout: "10.00" }),
+      heldRow({ conversion_id: "90491", payout: "5.00" }),
+    ],
+    total: 12,
+  };
 }
 
 function renderPage() {
@@ -108,6 +151,7 @@ beforeEach(() => {
   h.perms.role = "super_admin";
   h.perms.apiRole = undefined;
   h.perms.isHq = true;
+  startAt("/conversion/held");
 });
 
 afterEach(() => {
@@ -508,5 +552,346 @@ describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
         fitsAt1280: true,
       },
     );
+  });
+});
+
+describe("the held queue in the address (#5707 S13)", () => {
+  const landed = () =>
+    act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+  it("Review adds one entry, and Back closes the panel", async () => {
+    startAt("/conversion/held?reason=unmatched_attribution");
+    answer({ data: boardList });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Held conversions" });
+    const before = window.history.length;
+    await user.click(
+      screen.getByRole("button", { name: "View held conversion 90401" }),
+    );
+    expect(address()).toBe(
+      "/conversion/held?reason=unmatched_attribution&open=90401",
+    );
+    expect(window.history.length).toBe(before + 1);
+    expect(
+      screen.getByRole("dialog", { name: "Shopee TH · 1,290.00 THB" }),
+    ).toBeInTheDocument();
+    act(() => window.history.back());
+    expect(address()).toBe("/conversion/held?reason=unmatched_attribution");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Close on a deep link rewrites this entry, so Back does not open it again", async () => {
+    startAt("/conversion/held?reason=unmatched_attribution&open=90401");
+    answer({ data: boardList });
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await screen.findByRole("dialog", {
+      name: "Shopee TH · 1,290.00 THB",
+    });
+    const before = window.history.length;
+    await user.click(
+      within(panel).getByRole("button", { name: "Close held conversion" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(address()).toBe("/conversion/held?reason=unmatched_attribution");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("a reason frame rewrites this entry, and picking it again clears it", async () => {
+    answer({ data: boardList });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Held conversions" });
+    const before = window.history.length;
+    await user.click(
+      screen.getByRole("button", { name: /Order before the first link/ }),
+    );
+    expect(address()).toBe("/conversion/held?reason=predates_mint");
+    expect(window.history.length).toBe(before);
+    await user.click(
+      screen.getByRole("button", { name: /Order before the first link/ }),
+    );
+    expect(address()).toBe("/conversion/held");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("a reason frame closes the open conversion and returns to page 1, in place", async () => {
+    startAt("/conversion/held?size=10&page=2&open=90491");
+    answer({ data: twelveList() });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("dialog", { name: "Shopee TH · 5.00 THB" });
+    const before = window.history.length;
+    await user.click(
+      screen.getByRole("button", { name: /Order before the first link/ }),
+    );
+    expect(address()).toBe("/conversion/held?size=10&reason=predates_mint");
+    expect(window.history.length).toBe(before);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Show writes 50 and drops 25, in place, and a frame keeps the size", async () => {
+    answer({ data: boardList });
+    const user = userEvent.setup();
+    renderPage();
+    const pager = await screen.findByRole("navigation", {
+      name: "Held conversions pages",
+    });
+    const before = window.history.length;
+    chooseShow(pager, 50);
+    expect(address()).toBe("/conversion/held?size=50");
+    chooseShow(pager, 25);
+    expect(address()).toBe("/conversion/held");
+    expect(window.history.length).toBe(before);
+    startAt("/conversion/held?size=50");
+    cleanup();
+    answer({ data: boardList });
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", {
+        name: /Order before the first link/,
+      }),
+    );
+    expect(address()).toBe("/conversion/held?size=50&reason=predates_mint");
+    expect(window.history.length).toBe(before);
+    cleanup();
+    startAt("/conversion/held?size=10&page=2");
+    answer({ data: twelveList() });
+    renderPage();
+    const writes = recordReplaces();
+    chooseShow(
+      await screen.findByRole("navigation", { name: "Held conversions pages" }),
+      50,
+    );
+    // The click itself leaves page 1. A later fallback must not be what
+    // clears a page the new size no longer has.
+    expect(writes[0]).toBe("/conversion/held?size=50");
+    expect(address()).toBe("/conversion/held?size=50");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("a page change rewrites this entry and closes the open conversion", async () => {
+    answer({ data: twelveList() });
+    const user = userEvent.setup();
+    renderPage();
+    const pager = await screen.findByRole("navigation", {
+      name: "Held conversions pages",
+    });
+    chooseShow(pager, 10);
+    await user.click(
+      screen.getByRole("button", { name: "View held conversion 90401" }),
+    );
+    expect(address()).toBe("/conversion/held?size=10&open=90401");
+    const before = window.history.length;
+    const writes = recordReplaces();
+    await user.click(within(pager).getByRole("button", { name: "Next" }));
+    // Next closes the conversion in that same write. Dropping it afterwards,
+    // because the row is not on page 2, is a different path.
+    expect(writes[0]).toBe("/conversion/held?size=10&page=2");
+    expect(address()).toBe("/conversion/held?size=10&page=2");
+    expect(window.history.length).toBe(before);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("unknown and malformed values read as the defaults", async () => {
+    startAt(
+      `/conversion/held?reason=nope&size=7&page=0&open=${encodeURIComponent("../../admin")}`,
+    );
+    answer({ data: boardList });
+    renderPage();
+    await screen.findByRole("table", { name: "Held conversions" });
+    await waitFor(() => expect(address()).toBe("/conversion/held"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(shownIds()).toHaveLength(10);
+  });
+
+  it("a 24-hex id is not a conversion id, so the panel stays closed", async () => {
+    // Still a placeholder, so a well-formed id would be kept. A 24-hex id is
+    // not a partner conversion id and leaves before the list settles.
+    startAt("/conversion/held?open=66f1c2a9e4b07d3a1c5e8f11");
+    answer({
+      data: boardList,
+      isSuccess: true,
+      isPlaceholderData: true,
+    });
+    renderPage();
+    await screen.findByRole("table", { name: "Held conversions" });
+    await waitFor(() => expect(address()).toBe("/conversion/held"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a conversion id that is not on this page leaves the address and opens nothing", async () => {
+    startAt("/conversion/held?open=99999");
+    answer({ data: boardList });
+    renderPage();
+    await screen.findByRole("table", { name: "Held conversions" });
+    await waitFor(() => expect(address()).toBe("/conversion/held"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.previewHeldConversion).not.toHaveBeenCalled();
+  });
+
+  it("an id on another page of this list is dropped; the same id on its page stays open", async () => {
+    startAt("/conversion/held?size=10&open=90491");
+    answer({ data: twelveList() });
+    const { unmount } = renderPage();
+    await screen.findByRole("table", { name: "Held conversions" });
+    await waitFor(() => expect(address()).toBe("/conversion/held?size=10"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    unmount();
+    startAt("/conversion/held?size=10&page=2&open=90491");
+    answer({ data: twelveList() });
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Shopee TH · 5.00 THB" }),
+    ).toBeInTheDocument();
+    expect(address()).toBe("/conversion/held?size=10&page=2&open=90491");
+  });
+
+  it("search words stay out of the address", async () => {
+    answer({ data: boardList });
+    const user = userEvent.setup();
+    renderPage();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search held conversions" }),
+      "agoda",
+    );
+    expect(shownIds()).toEqual(["90452"]);
+    expect(address()).toBe("/conversion/held");
+  });
+
+  it("an inbound search fills the box until the words change", async () => {
+    startAt("/conversion/held?search=agoda");
+    answer({ data: boardList });
+    const user = userEvent.setup();
+    renderPage();
+    const box = screen.getByRole("searchbox", {
+      name: "Search held conversions",
+    });
+    expect(box).toHaveValue("agoda");
+    expect(shownIds()).toEqual(["90452"]);
+    expect(address()).toBe("/conversion/held?search=agoda");
+    await user.type(box, "x");
+    expect(address()).toBe("/conversion/held");
+    expect(box).toHaveValue("agodax");
+  });
+
+  it("Clear filters keeps the Show size and drops the search", async () => {
+    startAt("/conversion/held?size=50&search=zzz");
+    answer({ data: boardList });
+    const user = userEvent.setup();
+    renderPage();
+    expect(
+      screen.getByText("No held conversions match these filters"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(address()).toBe("/conversion/held?size=50");
+    expect(shownIds()).toHaveLength(10);
+    expect(
+      screen.getByRole("searchbox", { name: "Search held conversions" }),
+    ).toHaveValue("");
+  });
+
+  it("a page past the end falls back to page 1", async () => {
+    startAt("/conversion/held?page=9");
+    answer({ data: boardList });
+    renderPage();
+    await screen.findByRole("table", { name: "Held conversions" });
+    await waitFor(() => expect(address()).toBe("/conversion/held"));
+    expect(shownIds()).toHaveLength(10);
+  });
+
+  it("a placeholder list does not drop an open id that is not on this page yet", async () => {
+    startAt("/conversion/held?size=10&open=90491");
+    answer({
+      data: twelveList(),
+      isSuccess: true,
+      isPlaceholderData: true,
+    });
+    renderPage();
+    await screen.findByRole("table", { name: "Held conversions" });
+    await landed();
+    expect(address()).toBe("/conversion/held?size=10&open=90491");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a row picked before its address lands stays open when a re-read drops it", async () => {
+    answer({ data: boardList });
+    const view = renderPage();
+    const review = await screen.findByRole("button", {
+      name: "View held conversion 90401",
+    });
+    lagAddress();
+    fireEvent.click(review);
+    // The click's address has not landed. The panel is the picked row, and
+    // a re-read that drops that row must not strip the open id just written.
+    expect(address()).toBe("/conversion/held?open=90401");
+    expect(
+      screen.getByRole("dialog", { name: "Shopee TH · 1,290.00 THB" }),
+    ).toBeInTheDocument();
+    answer({
+      data: {
+        ...boardList,
+        rows: BOARD_ROWS.filter((row) => row.conversion_id !== "90401"),
+      },
+    });
+    view.rerender(
+      <QueryClientProvider client={makeTestQueryClient()}>
+        <HeldConversionsPage />
+      </QueryClientProvider>,
+    );
+    expect(address()).toBe("/conversion/held?open=90401");
+    expect(
+      screen.getByRole("dialog", { name: "Shopee TH · 1,290.00 THB" }),
+    ).toBeInTheDocument();
+    await landed();
+    // Once the address lands on a list that no longer has the row, the panel
+    // closes. It cannot load a conversion the server did not send.
+    await waitFor(() => expect(address()).toBe("/conversion/held"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a stale id already in the address does not wipe the conversion just opened", async () => {
+    startAt("/conversion/held?open=99999");
+    answer({
+      data: boardList,
+      isSuccess: true,
+      isPlaceholderData: true,
+    });
+    const view = renderPage();
+    await screen.findByRole("table", { name: "Held conversions" });
+    expect(address()).toBe("/conversion/held?open=99999");
+    lagAddress();
+    fireEvent.click(
+      screen.getByRole("button", { name: "View held conversion 90401" }),
+    );
+    answer({ data: boardList, isSuccess: true, isPlaceholderData: false });
+    view.rerender(
+      <QueryClientProvider client={makeTestQueryClient()}>
+        <HeldConversionsPage />
+      </QueryClientProvider>,
+    );
+    // 99999 is not on the page. Dropping it must leave the open id the click
+    // just wrote. Replacing `open` outright would clear 90401 too.
+    expect(address()).toBe("/conversion/held?open=90401");
+    await landed();
+    expect(
+      screen.getByRole("dialog", { name: "Shopee TH · 1,290.00 THB" }),
+    ).toBeInTheDocument();
+    expect(address()).toBe("/conversion/held?open=90401");
+  });
+
+  it("an admin outside head office can open a link with a conversion id and nothing is asked of the server", () => {
+    startAt("/conversion/held?open=90401");
+    h.perms.isHq = false;
+    answer({});
+    renderPage();
+    expect(
+      screen.getByText(
+        "Held conversions are visible to head-office admins only.",
+      ),
+    ).toBeInTheDocument();
+    expect(h.useHeldConversions).toHaveBeenCalledWith(false);
+    expect(address()).toBe("/conversion/held?open=90401");
   });
 });
