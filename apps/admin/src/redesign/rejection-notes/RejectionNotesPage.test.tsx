@@ -65,7 +65,6 @@ const SAVED: AdminV2SavedRejectionNote[] = [
 ];
 
 const h = vi.hoisted(() => ({
-  search: "",
   waiting: [] as unknown[],
   getUnmappedRejectionNotes: vi.fn(),
   getSavedRejectionNotes: vi.fn(),
@@ -77,13 +76,27 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(h.search),
-}));
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 
 vi.mock("next/link", () => ({
   default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
-    <a href={String(href)} {...props}>
+    <a
+      href={String(href)}
+      {...props}
+      onClick={(event) => {
+        props.onClick?.(event);
+        if (event.defaultPrevented) return;
+        event.preventDefault();
+        const next = new URL(String(href), window.location.href);
+        const target = `${next.pathname}${next.search}`;
+        const here = `${window.location.pathname}${window.location.search}`;
+        if (target === here) return;
+        window.history.pushState(null, "", target);
+      }}
+    >
       {children}
     </a>
   ),
@@ -105,6 +118,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 import RejectionNotesPage from "./RejectionNotesPage";
 
+import { address, startAt } from "../testing/addressHistory";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   expectOnCardFace,
@@ -193,7 +207,7 @@ async function waitForList() {
 }
 
 beforeEach(() => {
-  h.search = "";
+  startAt("/conversion/rejection-notes");
   h.perms.apiRole = "approver";
   h.perms.isHq = true;
   h.perms.denied.clear();
@@ -430,7 +444,7 @@ describe("RejectionNotesPage: drawn boards (#4204)", () => {
 
   it("1D Saved notes: who saved each type and when, and Change sends the row's note key", async () => {
     const user = userEvent.setup();
-    h.search = "tab=saved";
+    startAt("/conversion/rejection-notes?tab=saved");
     h.mapRejectionNoteType.mockResolvedValueOnce({
       note_key: "returned item",
       type: "repeat",
@@ -478,7 +492,7 @@ describe("RejectionNotesPage: drawn boards (#4204)", () => {
   });
 
   it("1D on a server without the saved list: greyed with Waiting on the server, not Could not load", async () => {
-    h.search = "tab=saved";
+    startAt("/conversion/rejection-notes?tab=saved");
     h.getSavedRejectionNotes.mockRejectedValue(
       refusal(404, "Cannot GET /admin/rejection-reasons/mapped"),
     );
@@ -489,7 +503,7 @@ describe("RejectionNotesPage: drawn boards (#4204)", () => {
   });
 
   it("1D a saved list that fails to load says so, with the reason", async () => {
-    h.search = "tab=saved";
+    startAt("/conversion/rejection-notes?tab=saved");
     h.getSavedRejectionNotes.mockRejectedValue(
       refusal(500, "Internal server error"),
     );
@@ -575,7 +589,7 @@ describe("RejectionNotesPage: review round 1 (#4204)", () => {
 
   it("L2 one change at a time on Saved notes", async () => {
     const user = userEvent.setup();
-    h.search = "tab=saved";
+    startAt("/conversion/rejection-notes?tab=saved");
     const answer = holdNextSave();
     renderPage();
     await screen.findByText("“Returned item”");
@@ -640,7 +654,7 @@ describe("RejectionNotesPage: review round 1 (#4204)", () => {
   });
 
   it("L4 Saved notes at the 200 cap says only the most recent show; under it, nothing is said", async () => {
-    h.search = "tab=saved";
+    startAt("/conversion/rejection-notes?tab=saved");
     h.getSavedRejectionNotes.mockResolvedValue({ items: manySaved(200) });
     const view = renderPage();
     await screen.findByText("“Saved 0”");
@@ -696,13 +710,12 @@ describe("RejectionNotesPage: review round 1 (#4204)", () => {
 
   it("1B the message shows only on the tab it was made from", async () => {
     const user = userEvent.setup();
-    const view = renderPage();
+    renderPage();
     await waitForList();
     await chooseAndSave(user, "Due to fraudulent activity detected.", "repeat");
     await screen.findByText(FRAUD_SAVED);
 
-    h.search = "tab=saved";
-    view.redraw();
+    await user.click(screen.getByRole("link", { name: "Saved notes" }));
     expect(await screen.findByText("“Returned item”")).toBeTruthy();
     expect(screen.queryByText(/^Saved as/)).toBe(null);
   });
@@ -724,7 +737,7 @@ describe("RejectionNotesPage: review round 1 (#4204)", () => {
   });
 
   it("1D Saved notes, nothing saved yet", async () => {
-    h.search = "tab=saved";
+    startAt("/conversion/rejection-notes?tab=saved");
     h.getSavedRejectionNotes.mockResolvedValue({ items: [] });
     renderPage();
 
@@ -737,7 +750,7 @@ describe("RejectionNotesPage: review round 1 (#4204)", () => {
   });
 
   it("1D Saved notes loading", () => {
-    h.search = "tab=saved";
+    startAt("/conversion/rejection-notes?tab=saved");
     h.getSavedRejectionNotes.mockReturnValue(new Promise(() => undefined));
     renderPage();
 
@@ -747,7 +760,7 @@ describe("RejectionNotesPage: review round 1 (#4204)", () => {
 
   it("1D Could not change: the pop-up says the note keeps the type it had", async () => {
     const user = userEvent.setup();
-    h.search = "tab=saved";
+    startAt("/conversion/rejection-notes?tab=saved");
     h.mapRejectionNoteType.mockRejectedValueOnce(
       refusal(500, "Internal server error"),
     );
@@ -788,7 +801,7 @@ describe("RejectionNotesPage: permissions (#4204)", () => {
     ).toBeTruthy();
     cleanup();
 
-    h.search = "tab=saved";
+    startAt("/conversion/rejection-notes?tab=saved");
     renderPage();
     expect(await screen.findByText("“Returned item”")).toBeTruthy();
     expect(screen.getByText("Cancelled or returned")).toBeTruthy();
@@ -938,7 +951,7 @@ describe("RejectionNotesPage: on a phone, below 768px (#5707)", () => {
 
   it("saved notes are cards with who saved them and the same Change control", async () => {
     stubViewport(390);
-    h.search = "tab=saved";
+    startAt("/conversion/rejection-notes?tab=saved");
     renderPage();
     const list = await screen.findByRole("list", { name: "Saved notes" });
     expect(screen.queryByRole("table")).toBeNull();
@@ -975,7 +988,7 @@ describe("RejectionNotesPage: on a phone, below 768px (#5707)", () => {
     stubViewport(390);
     h.perms.apiRole = "viewer";
     h.perms.denied.add("conversion:manage");
-    h.search = "tab=saved";
+    startAt("/conversion/rejection-notes?tab=saved");
     renderPage();
     const list = await screen.findByRole("list", { name: "Saved notes" });
     const returned = within(list)
@@ -1015,4 +1028,157 @@ function expectReasonTypeOnCard(card: HTMLElement, select: HTMLElement) {
   const group = select.closest<HTMLElement>('[role="group"]');
   expect(group).toHaveAccessibleName(/^Actions for /);
   expect(group?.className.split(/\s+/)).toContain("[&_select]:min-h-11");
+}
+
+describe("Rejection notes: the view in the address (#5707 S13)", () => {
+  it("a partner rewrites this entry, and Back stays on it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitForList();
+    const before = window.history.length;
+
+    await user.selectOptions(screen.getByLabelText("Partner"), "optimise");
+
+    expect(address()).toBe("/conversion/rejection-notes?partner=optimise");
+    expect(window.history.length).toBe(before);
+    expect(screen.queryByText("“Due to fraudulent activity detected.”")).toBe(
+      null,
+    );
+    expect(
+      screen.getByRole("link", { name: "Waiting" }).getAttribute("href"),
+    ).toBe("/conversion/rejection-notes?partner=optimise");
+    expect(
+      screen.getByRole("link", { name: "Saved notes" }).getAttribute("href"),
+    ).toBe("/conversion/rejection-notes?tab=saved");
+  });
+
+  it("Saved notes adds one entry, and Back returns to the partner", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitForList();
+    await user.selectOptions(screen.getByLabelText("Partner"), "optimise");
+    const before = window.history.length;
+
+    await user.click(screen.getByRole("link", { name: "Saved notes" }));
+    expect(address()).toBe("/conversion/rejection-notes?tab=saved");
+    expect(window.history.length).toBe(before + 1);
+    expect(await screen.findByText("“Returned item”")).toBeTruthy();
+
+    window.history.back();
+    await waitFor(() =>
+      expect(address()).toBe("/conversion/rejection-notes?partner=optimise"),
+    );
+    expect(screen.getByText("“Duplicate order”")).toBeTruthy();
+    expect(screen.queryByText("“Due to fraudulent activity detected.”")).toBe(
+      null,
+    );
+  });
+
+  it("an inbound search fills the box and stays until the words change", async () => {
+    startAt("/conversion/rejection-notes?search=fraud");
+    const user = userEvent.setup();
+    renderPage();
+    await waitForList();
+
+    const box = screen.getByRole("searchbox", { name: "Search notes" });
+    expect(box).toHaveValue("fraud");
+    expect(address()).toBe("/conversion/rejection-notes?search=fraud");
+    expect(screen.queryByText("“Duplicate order”")).toBe(null);
+
+    await user.type(box, "z");
+    await waitFor(() => expect(address()).toBe("/conversion/rejection-notes"));
+    expect(box).toHaveValue("fraudz");
+  });
+
+  it("Clear filters drops the partner and an inbound search", async () => {
+    startAt("/conversion/rejection-notes?partner=no-such&search=zzz");
+    const user = userEvent.setup();
+    renderPage();
+    expect(
+      await screen.findByText("No notes match these filters"),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("“Duplicate order”")).toBeTruthy();
+    await waitFor(() => expect(address()).toBe("/conversion/rejection-notes"));
+    expect(screen.getByRole("searchbox", { name: "Search notes" })).toHaveValue(
+      "",
+    );
+  });
+
+  it("Clear filters on a listed partner drops that partner", async () => {
+    startAt("/conversion/rejection-notes?partner=optimise&search=zzz");
+    const user = userEvent.setup();
+    renderPage();
+    expect(
+      await screen.findByText("No notes match these filters"),
+    ).toBeTruthy();
+    expect(address()).toBe(
+      "/conversion/rejection-notes?partner=optimise&search=zzz",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(address()).toBe("/conversion/rejection-notes"));
+    expect(screen.getByText("“Duplicate order”")).toBeTruthy();
+  });
+
+  it("an unknown tab reads as Waiting and is stripped", async () => {
+    startAt("/conversion/rejection-notes?tab=waiting&partner=optimise");
+    const before = window.history.length;
+    renderPage();
+    expect(await screen.findByText("“Duplicate order”")).toBeTruthy();
+
+    await waitFor(() =>
+      expect(address()).toBe("/conversion/rejection-notes?partner=optimise"),
+    );
+    expect(window.history.length).toBe(before);
+    expect(
+      screen
+        .getByRole("link", { name: "Waiting" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
+    expect(screen.queryByText("“Due to fraudulent activity detected.”")).toBe(
+      null,
+    );
+  });
+
+  it("an unknown partner is kept while the list loads, then stripped", async () => {
+    let release: (value: { items: typeof WAITING }) => void = () => undefined;
+    h.getUnmappedRejectionNotes.mockReturnValue(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    startAt("/conversion/rejection-notes?partner=nope");
+    renderPage();
+
+    expect(screen.getByText("Loading rejection notes")).toBeTruthy();
+    await actTick();
+    expect(address()).toBe("/conversion/rejection-notes?partner=nope");
+
+    release({ items: WAITING });
+    await waitForList();
+    await waitFor(() => expect(address()).toBe("/conversion/rejection-notes"));
+    expect((screen.getByLabelText("Partner") as HTMLSelectElement).value).toBe(
+      "",
+    );
+  });
+
+  it("a partner is kept only in its exact shape", async () => {
+    h.waiting = [{ ...WAITING[0], source: "NewNet" }, WAITING[1]];
+    startAt("/conversion/rejection-notes?partner=NewNet");
+    renderPage();
+    await screen.findByText("“Due to fraudulent activity detected.”");
+    expect(address()).toBe("/conversion/rejection-notes?partner=NewNet");
+    expect((screen.getByLabelText("Partner") as HTMLSelectElement).value).toBe(
+      "NewNet",
+    );
+  });
+});
+
+async function actTick() {
+  const { act } = await import("@testing-library/react");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }

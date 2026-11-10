@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -29,6 +29,7 @@ import SummaryFrames, {
   type SummaryTotal,
   type SummaryType,
 } from "../ui/SummaryFrames";
+import { useAddressView } from "../ui/useAddressView";
 import {
   clearBatchLabel,
   clearConfirmConsequence,
@@ -41,8 +42,13 @@ import {
   stuckForWords,
   stuckFrameCounts,
   stuckShopLine,
-  type StuckFrameKey,
 } from "./stuckLinksModel";
+import {
+  parseStuckFrame,
+  stuckFrameCorrection,
+  stuckFramePatch,
+  type StuckAddressFrame,
+} from "./stuckLinkAddress";
 import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["admin", "stuck-links", "redesign"] as const;
@@ -63,7 +69,9 @@ export default function StuckLinksPage() {
   const mayClear =
     can("adminUsers:manage") && canMutateGlobal && role === "super_admin";
 
-  const [frame, setFrame] = useState<StuckFrameKey | null>(null);
+  const address = useAddressView();
+  const frame = parseStuckFrame(address.params);
+  const { replace } = address;
   const [confirm, setConfirm] = useState<ConfirmTarget | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [result, setResult] =
@@ -82,6 +90,17 @@ export default function StuckLinksPage() {
   const counts = useMemo(() => stuckFrameCounts(rows), [rows]);
   const visible = useMemo(() => filterByStuckFrame(rows, frame), [rows, frame]);
   const batchIds = useMemo(() => clearableIds(rows), [rows]);
+
+  // A frame that is not exactly clearable or review reads as every link
+  // and leaves the address. The page does not own page, size or open.
+  useEffect(() => {
+    const patch = stuckFrameCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
+
+  function showFrame(next: StuckAddressFrame | null) {
+    replace(stuckFramePatch(next));
+  }
 
   const clearMutation = useMutation({
     mutationFn: (ids: string[]) =>
@@ -198,10 +217,10 @@ export default function StuckLinksPage() {
           totals={totals}
           types={frames}
           typeMinWidth={180}
-          pressedKey={frame === "stuck" ? null : frame}
+          pressedKey={frame}
           onToggle={(key) => {
-            const next = key as StuckFrameKey;
-            setFrame((current) => (current === next ? null : next));
+            const next = key as StuckAddressFrame;
+            showFrame(frame === next ? null : next);
           }}
         />
         {visible.length === 0 ? (
@@ -209,7 +228,7 @@ export default function StuckLinksPage() {
             variant="empty"
             title="No stuck links in this view"
             text="Clear the frame filter to see every stuck link again."
-            onClearFilters={() => setFrame(null)}
+            onClearFilters={() => showFrame(null)}
           />
         ) : (
           <DataTable

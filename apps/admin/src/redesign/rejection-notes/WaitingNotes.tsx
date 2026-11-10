@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   AdminV2UnmappedRejectionNote,
@@ -13,6 +13,8 @@ import FilterBar from "../ui/FilterBar";
 import IdCopy from "../ui/IdCopy";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryTotal } from "../ui/SummaryFrames";
+import { useAddressView } from "../ui/useAddressView";
+import { notesPartnerPatch } from "./rejectionNotesAddress";
 import ReasonTypeSelect from "./ReasonTypeSelect";
 import {
   REJECTION_NOTES_LIMIT,
@@ -50,8 +52,12 @@ export default function WaitingNotes({
   savingKey,
   onSave,
 }: Props) {
-  const [partner, setPartner] = useState("");
-  const [search, setSearch] = useState("");
+  const address = useAddressView();
+  const { replace } = address;
+  const partner = address.params.get("partner") ?? "";
+  const inboundSearch = address.params.get("search") ?? "";
+  const [search, setSearch] = useState(inboundSearch);
+  const appliedSearch = useRef(inboundSearch);
   const [choices, setChoices] = useState<
     Readonly<Record<string, ConversionRejectionReasonType>>
   >({});
@@ -62,6 +68,22 @@ export default function WaitingNotes({
   const activePartner = options.some((option) => option.value === partner)
     ? partner
     : "";
+
+  // Search words stay out of the address. An inbound `?search=` fills the
+  // box and stays until the words themselves change.
+  useEffect(() => {
+    if (search === appliedSearch.current) return;
+    appliedSearch.current = search;
+    replace({ search: null });
+  }, [search, replace]);
+
+  // A partner the loaded list does not name reads as All and is stripped.
+  // This list is already settled: the page draws this board only then.
+  useEffect(() => {
+    if (partner === "") return;
+    if (options.some((option) => option.value === partner)) return;
+    replace({ partner: null });
+  }, [partner, options, replace]);
   const visible = useMemo(
     () => filterWaitingNotes(rows, { partner: activePartner, search }),
     [rows, activePartner, search],
@@ -192,7 +214,7 @@ export default function WaitingNotes({
             label: "Partner",
             value: activePartner,
             options,
-            onChange: setPartner,
+            onChange: (value) => replace(notesPartnerPatch(value)),
           },
         ]}
       />
@@ -202,8 +224,8 @@ export default function WaitingNotes({
           title="No notes match these filters"
           text="Check the spelling, or choose All partners."
           onClearFilters={() => {
-            setPartner("");
             setSearch("");
+            replace({ partner: null, search: null });
           }}
         />
       ) : (
