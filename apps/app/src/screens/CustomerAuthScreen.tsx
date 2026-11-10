@@ -4315,7 +4315,10 @@ function createAuthScreenStyles(colors: ThemeColors) {
     marginVertical: -11,
     outlineColor: "transparent",
     outlineWidth: 0,
+    // RN-web: every View is z-index 0, so the later privacy-copy sibling would
+    // paint over this 44 box's -11 hang and steal edge taps (#5928 / #5938 class).
     width: 44,
+    zIndex: 1,
   },
   checkbox: {
     alignItems: "center",
