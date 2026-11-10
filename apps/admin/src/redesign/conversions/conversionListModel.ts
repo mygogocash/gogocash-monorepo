@@ -13,7 +13,6 @@ import {
   type AdminV2SummaryQuery,
 } from "@gogocash/contracts";
 
-import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import {
   canonicalConversionStatus,
   conversionStatusOverride,
@@ -247,13 +246,13 @@ export function conversionCountsReady(): boolean {
 }
 
 /**
- * The CSV export (#4364) works on the admin mock only. On a real API
- * (`NEXT_PUBLIC_API_URL` set) the page never calls it and greys Export
- * "Waiting on the server": never a failed file, never "Could not export".
- * A one-line admin PR makes this gate true.
+ * The CSV export (#4364) reads `GET /admin/conversion-all/export` (BE-23,
+ * #5213) on the mock and on a real API alike. Should it prove wrong on
+ * preview, making this false again greys Export "Waiting on the server", and
+ * the page then never calls it.
  */
 export function conversionExportReady(): boolean {
-  return !isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL);
+  return true;
 }
 
 /* ---------- Who may act ---------- */

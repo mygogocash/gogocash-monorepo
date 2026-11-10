@@ -446,10 +446,10 @@ describe("server gates (#4361 counts, #4364 export)", () => {
     expect(conversionExportReady()).toBe(true);
   });
 
-  it("on a real API the counts are drawn and Export waits on the server", () => {
+  it("on a real API the counts are drawn and Export reads the server's file (BE-23, #5213)", () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
     expect(conversionCountsReady()).toBe(true);
-    expect(conversionExportReady()).toBe(false);
+    expect(conversionExportReady()).toBe(true);
   });
 });
 

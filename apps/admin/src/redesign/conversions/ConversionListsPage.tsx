@@ -38,9 +38,11 @@ import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import MemberCell from "../ui/MemberCell";
+import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
 import Toast, { type ToastMessage } from "../ui/Toast";
+import { isRefusal } from "../ui/refusal";
 import ConversionPanel, { ConversionStatus } from "./ConversionPanel";
 import { readConversionAgain, readOneConversion } from "./conversionListApi";
 import {
@@ -95,16 +97,23 @@ function conversions(count: number) {
   return count === 1 ? "conversion" : "conversions";
 }
 
-/** The three status frames; `counts` null draws them without numbers. */
-function frameTypes(counts: AdminV2ConversionListCounts | null): SummaryType[] {
+/**
+ * The three status frames. A count the server did not send (an answer with no
+ * `summary`, or a frame left out of it) is drawn "—", never 0 (#5375 review);
+ * `counts` null draws all three without numbers.
+ */
+function frameTypes(
+  counts: Partial<AdminV2ConversionListCounts> | null,
+): SummaryType[] {
   return FRAMES.map((frame) => {
-    const count = counts?.[frame.key] ?? 0;
+    const count = counts?.[frame.key];
+    const known = typeof count === "number" && Number.isFinite(count);
     return {
       key: frame.key,
       label: frame.label,
       color: frame.color,
-      value: counts ? COUNT.format(count) : EMPTY_VALUE,
-      unit: conversions(count),
+      value: known ? COUNT.format(count) : EMPTY_VALUE,
+      unit: conversions(known ? count : 0),
       title: `Show only ${frame.label.toLowerCase()} conversions`,
       pressedTitle: "Show all conversions",
     };
@@ -134,8 +143,7 @@ const CONVERSION_STACKED: DataTableStacked<ConversionRow> = {
  * 1E Could not load. Support and ops find any order a partner reported and
  * check its status, commission and member. Read only: no admin sets a status
  * by hand; "Read again from the partner" re-pulls one row. The status counts
- * (#4361) read the server; Export (#4364) waits on it on a real API until its
- * gate is switched on.
+ * (#4361) and Export (#4364, BE-23) read the server.
  */
 export default function ConversionListsPage() {
   const queryClient = useQueryClient();
@@ -229,6 +237,9 @@ export default function ConversionListsPage() {
     queryFn: () => apiClient.getConversion(listParams),
     enabled: canFetch,
     placeholderData: keepPreviousData,
+    // Partners and other pages (Held conversions, Read again) move these
+    // rows, and the frames are read on every visit: so is the list.
+    refetchOnMount: "always",
     retry: false,
   });
 
@@ -237,8 +248,23 @@ export default function ConversionListsPage() {
     queryKey: [...QUERY_ROOT, "summary", countsParams, countrySet],
     queryFn: () => getConversionListSummary(countsParams),
     enabled: countsReady && canFetch,
+    // Read on every visit, and the frames wait for that read (see `frames`),
+    // so a frame never shows the last visit's count beside a list read now
+    // (#5375 review). `staleTime: 0` reads again a search the page comes back
+    // to, which the frames would otherwise wait on for good.
+    staleTime: 0,
+    refetchOnMount: "always",
     retry: false,
   });
+
+  // A Try again that comes back refused takes the button away with it, so
+  // focus goes to the refusal's words (rules 8 and 11, #5363).
+  const countsRefused = countsQ.isError && isRefusal(countsQ.error);
+  const { ref: countsRefusalRef, retried: retriedCounts } =
+    useRefusalFocus(countsRefused);
+  const listRefused = listQ.isError && isRefusal(listQ.error);
+  const { ref: listRefusalRef, retried: retriedList } =
+    useRefusalFocus(listRefused);
 
   // One re-read at a time, whichever conversion is open: switching rows never
   // re-enables the button or loses the first one's outcome.
@@ -500,16 +526,29 @@ export default function ConversionListsPage() {
         </StateBlock>
       </div>
     );
+  } else if (countsRefused) {
+    // Trying again cannot change a refusal (rule 11).
+    frames = (
+      <RefusalLine
+        ref={countsRefusalRef}
+        error={countsQ.error}
+        about="Could not load the status counts."
+      />
+    );
   } else if (countsQ.isError) {
     frames = (
       <StateBlock
         variant="error"
         what="the status counts"
         reason={getApiErrorMessage(countsQ.error, NO_ANSWER)}
-        onRetry={() => void countsQ.refetch()}
+        onRetry={() => {
+          retriedCounts();
+          void countsQ.refetch();
+        }}
       />
     );
-  } else if (!countsQ.data) {
+  } else if (!countsQ.isSuccess || !countsQ.isFetchedAfterMount) {
+    // Until this visit's read answers, never the cached counts (#5375 review).
     frames = (
       <StateBlock
         variant="loading"
@@ -522,7 +561,8 @@ export default function ConversionListsPage() {
     frames = (
       <SummaryFrames
         totals={[]}
-        types={frameTypes(countsQ.data?.summary.counts ?? null)}
+        // An answer with no `summary` draws the frames without numbers.
+        types={frameTypes(countsQ.data?.summary?.counts ?? null)}
         typeMinWidth={180}
         pressedKey={pressedFrame(status)}
         onToggle={(next) =>
@@ -577,13 +617,25 @@ export default function ConversionListsPage() {
         label="Loading conversions"
       />
     );
+  } else if (listRefused) {
+    // Trying again cannot change a refusal (rule 11).
+    body = (
+      <RefusalLine
+        ref={listRefusalRef}
+        error={listQ.error}
+        about="Could not load conversions."
+      />
+    );
   } else if (listQ.isError) {
     body = (
       <StateBlock
         variant="error"
         what="conversions"
         reason={getApiErrorMessage(listQ.error, NO_ANSWER)}
-        onRetry={() => void listQ.refetch()}
+        onRetry={() => {
+          retriedList();
+          void listQ.refetch();
+        }}
       />
     );
   } else if (rows.length === 0) {

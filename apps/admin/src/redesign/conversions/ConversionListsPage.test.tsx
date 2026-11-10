@@ -2,7 +2,7 @@
 /**
  * Conversion lists (tab 20, #4205): one render test per drawn board 1A to 1E,
  * the permission rules, and a real API: the counts drawn (#4361, #5291) and
- * Export waiting on the server (#4364).
+ * Export reading the server's file (#4364, BE-23).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -54,8 +54,8 @@ const url = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 
-/** Switches the counts gate off again, as a rollback PR would (#5291). */
-const gate = vi.hoisted(() => ({ countsOff: false }));
+/** Switches the counts or Export gate off again, as a rollback PR would (#5291). */
+const gate = vi.hoisted(() => ({ countsOff: false, exportOff: false }));
 
 vi.mock("@/lib/api", () => ({
   apiClient: { getConversion: api.getConversion },
@@ -114,6 +114,8 @@ vi.mock("./conversionListModel", async (importOriginal) => {
     ...actual,
     conversionCountsReady: () =>
       !gate.countsOff && actual.conversionCountsReady(),
+    conversionExportReady: () =>
+      !gate.exportOff && actual.conversionExportReady(),
   };
 });
 
@@ -124,6 +126,7 @@ vi.mock("../viewerClock", () => ({
 }));
 
 import { BANGKOK_TIME_NOTE } from "../format";
+import { renderWithAppQueryClient } from "../testing/appQueryClient";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import { MANILA_NOTE } from "../testing/viewerZone";
@@ -262,12 +265,24 @@ function valueOf(scope: HTMLElement, label: string) {
   return (term.nextElementSibling?.textContent ?? "").trim();
 }
 
+/** The one alert whose words match `words`: a refusal or a Could not load. */
+async function alertSaying(words: RegExp): Promise<HTMLElement> {
+  return waitFor(() => {
+    const matches = screen
+      .getAllByRole("alert")
+      .filter((alert) => words.test(alert.textContent ?? ""));
+    expect(matches).toHaveLength(1);
+    return matches[0];
+  });
+}
+
 beforeEach(() => {
   perms.role = "super_admin";
   perms.apiRole = "superadmin";
   perms.countrySet = "all";
   url.params = {};
   gate.countsOff = false;
+  gate.exportOff = false;
   nav.push.mockReset();
   nav.replace.mockReset();
   // Dates print in the viewer's zone, and admins work in Bangkok.
@@ -1730,13 +1745,108 @@ describe("1E Could not load", () => {
     expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
   });
 
-  it("a list the server refuses shows its words, not a generic failure", async () => {
+  it("a list the server refuses shows its words with no Try again: trying again cannot change a refusal (rule 11)", async () => {
     api.getConversion.mockRejectedValue(
       apiError(403, "You do not have access to this market."),
     );
     renderPage();
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toMatch(/You do not have access to this market/);
+    const refusal = await alertSaying(/You do not have access to this market/);
+    // A screen reader hears what was refused first.
+    expect(refusal.textContent).toMatch(/^Could not load conversions\. /);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("table", { name: "Conversions" })).toBeNull();
+  });
+
+  it("a Try again on the list that comes back refused puts focus on the server's words, never the page body", async () => {
+    const user = userEvent.setup();
+    api.getConversion.mockRejectedValue(
+      apiError(503, "Conversion store is offline."),
+    );
+    renderPage();
+    await alertSaying(/Conversion store is offline/);
+
+    api.getConversion.mockRejectedValue(
+      apiError(403, "You do not have access to this market."),
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    const refusal = await alertSaying(/You do not have access to this market/);
+    await waitFor(() => expect(document.activeElement).toBe(refusal));
+  });
+
+  it("status counts the server refuses show its words with no Try again, and the list still shows (#5375 review)", async () => {
+    api.getConversionListSummary.mockRejectedValue(
+      apiError(403, "This record is outside your assigned markets."),
+    );
+    renderPage();
+    await table();
+
+    const refusal = await alertSaying(
+      /This record is outside your assigned markets/,
+    );
+    expect(refusal.textContent).toMatch(/^Could not load the status counts\. /);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Pending/ })).toBeNull();
+  });
+
+  it("a Try again on the counts that comes back refused puts focus on the server's words, never the page body", async () => {
+    const user = userEvent.setup();
+    api.getConversionListSummary.mockRejectedValue(
+      apiError(500, "Counts store is offline."),
+    );
+    renderPage();
+    await table();
+    await alertSaying(/Counts store is offline/);
+
+    api.getConversionListSummary.mockRejectedValue(
+      apiError(403, "This record is outside your assigned markets."),
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    const refusal = await alertSaying(
+      /This record is outside your assigned markets/,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(refusal));
+  });
+
+  it("a count the server leaves out is a dash, never 0 (#5375 review)", async () => {
+    api.getConversionListSummary.mockResolvedValue({
+      summary: {
+        ...SUMMARY.summary,
+        counts: { pending: 1834, approved: 83120 },
+      },
+    });
+    renderPage();
+    await table();
+
+    const rejected = await screen.findByRole("button", {
+      name: /^Rejected\s*—\s*conversions$/,
+    });
+    expect(rejected.textContent).not.toMatch(/\d/);
+    expect(
+      screen.getByRole("button", { name: /Pending\s*1,834/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Approved\s*83,120/ }),
+    ).toBeTruthy();
+  });
+
+  it("a 200 with no summary in it draws the frames with dashes and the page keeps working (#5375 review)", async () => {
+    const user = userEvent.setup();
+    api.getConversionListSummary.mockResolvedValue({});
+    renderPage();
+    await table();
+
+    for (const label of ["Pending", "Approved", "Rejected"]) {
+      expect(
+        await screen.findByRole("button", {
+          name: new RegExp(`^${label}\\s*—\\s*conversions$`),
+        }),
+      ).toBeTruthy();
+    }
+    // A frame still filters the list.
+    await user.click(screen.getByRole("button", { name: /^Rejected/ }));
+    await waitFor(() => expect(lastListQuery().status).toBe("rejected"));
   });
 
   it("status counts that do not load say so, with Try again, and the list still shows", async () => {
@@ -1760,8 +1870,8 @@ describe("1E Could not load", () => {
   });
 });
 
-describe("on a real API (#4361 counts on, #4364 Export waits)", () => {
-  it("the frames draw the server's counts and filter the list; only Export is greyed 'Waiting on the server', with no call", async () => {
+describe("on a real API (#4361 counts and #4364 Export read the server)", () => {
+  it("the frames draw the server's counts and filter the list, and Export saves the server's file with the list's filters", async () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
     const user = userEvent.setup();
     renderPage();
@@ -1775,9 +1885,10 @@ describe("on a real API (#4361 counts on, #4364 Export waits)", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: /Rejected\s*757/ })).toBeTruthy();
     expect(api.getConversionListSummary).toHaveBeenLastCalledWith({});
-    // Only Export waits on the server, and nothing says Could not load.
-    expect(screen.getAllByText("Waiting on the server")).toHaveLength(1);
+    // Nothing waits on the server, and nothing says Could not load.
+    expect(screen.queryByText("Waiting on the server")).toBeNull();
     expect(screen.queryByRole("group", { name: "Status counts" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Export" })).toBeNull();
     expect(screen.queryByText(/Could not load/)).toBeNull();
 
     // A frame filters the list; the counts never take its status.
@@ -1792,18 +1903,28 @@ describe("on a real API (#4361 counts on, #4364 Export waits)", () => {
     expect(pending.getAttribute("aria-pressed")).toBe("true");
     expect(api.getConversionListSummary).toHaveBeenLastCalledWith({});
 
-    // The greyed Export is inert: it cannot be pressed and sends nothing.
-    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
-    expect(api.exportConversionListCsv).not.toHaveBeenCalled();
+    // Export asks the server (BE-23, #5213) for the list's filters, once.
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(api.downloadCsv).toHaveBeenCalledTimes(1));
+    expect(api.exportConversionListCsv).toHaveBeenCalledTimes(1);
+    expect(api.exportConversionListCsv).toHaveBeenCalledWith({
+      status: "pending",
+    });
+    expect(await screen.findByText("Export done")).toBeTruthy();
   });
 
-  it("the greyed Export names what is waiting, for a screen reader", async () => {
+  it("with Export switched off again, it is greyed, named for a screen reader, and sends nothing", async () => {
+    gate.exportOff = true;
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
     renderPage();
     await table();
 
     const exporting = screen.getByRole("group", { name: "Export" });
     expect(within(exporting).getByText("Waiting on the server")).toBeTruthy();
+    expect(screen.getAllByText("Waiting on the server")).toHaveLength(1);
+    // The greyed Export is inert: it cannot be pressed and sends nothing.
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    expect(api.exportConversionListCsv).not.toHaveBeenCalled();
   });
 
   it("with the counts switched off again, the frames are greyed and named, and the counts are never asked for", async () => {
@@ -1814,12 +1935,83 @@ describe("on a real API (#4361 counts on, #4364 Export waits)", () => {
 
     const counts = screen.getByRole("group", { name: "Status counts" });
     expect(within(counts).getByText("Waiting on the server")).toBeTruthy();
-    expect(screen.getAllByText("Waiting on the server")).toHaveLength(2);
+    // Export reads the server, so the counts are all that wait.
+    expect(screen.getAllByText("Waiting on the server")).toHaveLength(1);
     expect(api.getConversionListSummary).not.toHaveBeenCalled();
     // Greyed frames are inert: no press, no zeros, no Could not load.
     expect(screen.queryByRole("button", { name: /^Pending/ })).toBeNull();
     expect(screen.queryByText("0")).toBeNull();
     expect(screen.queryByText(/Could not load/)).toBeNull();
+  });
+});
+
+/**
+ * On the app's own query client (a 2 minute `staleTime`, no read on mount, a
+ * 30 minute cache), a page left and opened again must not draw the counts it
+ * read last time beside a list read now (#5375 review: stale counts).
+ */
+describe("a revisit on the app's query client (#5291)", () => {
+  it("reads the counts and the list again, and never draws the last visit's counts while it does", async () => {
+    const first = renderWithAppQueryClient(<ConversionListsPage />);
+    expect(
+      await screen.findByRole("button", { name: /Pending\s*1,834/ }),
+    ).toBeTruthy();
+    expect(api.getConversionListSummary).toHaveBeenCalledTimes(1);
+    expect(listCalls()).toHaveLength(1);
+    first.unmount();
+
+    // Since then a partner reported one more pending conversion.
+    let answer: (value: typeof SUMMARY) => void = () => undefined;
+    api.getConversionListSummary.mockReturnValue(
+      new Promise<typeof SUMMARY>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderWithAppQueryClient(<ConversionListsPage />, first.client);
+
+    expect(await screen.findByText("Loading the status counts")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Pending/ })).toBeNull();
+    expect(api.getConversionListSummary).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(listCalls()).toHaveLength(2));
+
+    answer({
+      summary: {
+        ...SUMMARY.summary,
+        counts: { ...SUMMARY.summary.counts, pending: 1835 },
+      },
+    });
+    expect(
+      await screen.findByRole("button", { name: /Pending\s*1,835/ }),
+    ).toBeTruthy();
+  });
+
+  it("a search cleared on the same visit reads the unfiltered counts again, and is never left loading", async () => {
+    const user = userEvent.setup();
+    renderWithAppQueryClient(<ConversionListsPage />);
+    expect(
+      await screen.findByRole("button", { name: /Pending\s*1,834/ }),
+    ).toBeTruthy();
+
+    const box = screen.getByRole("searchbox", { name: "Search conversions" });
+    await user.type(box, "600100");
+    await waitFor(() =>
+      expect(api.getConversionListSummary).toHaveBeenLastCalledWith({
+        search: "600100",
+        key: "aff_sub1",
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: /Pending\s*1,834/ }),
+    ).toBeTruthy();
+
+    await user.clear(box);
+    await waitFor(() =>
+      expect(api.getConversionListSummary).toHaveBeenLastCalledWith({}),
+    );
+    expect(api.getConversionListSummary).toHaveBeenCalledTimes(3);
+    expect(
+      await screen.findByRole("button", { name: /Pending\s*1,834/ }),
+    ).toBeTruthy();
   });
 });
 
