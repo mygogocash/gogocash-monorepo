@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { playHaptic, type HapticMoment } from "@mobile/lib/hapticMoment";
 import { configureStageChange } from "@mobile/theme/stageChange";
 import { Text } from "@mobile/theme/AppText";
 import type { IconComponent } from "@mobile/theme/icons";
@@ -50,10 +51,19 @@ const SECTION_TAB_ICON_SIZE = 15;
  * truncates the label.
  */
 export function CustomerSectionTabs<TValue extends string>({
+  haptic = "segmentChange",
   items,
   onValueChange,
   value,
 }: {
+  /**
+   * The moment a switch plays (#6058). Tabs that swap the panel below are a
+   * segmented control, so the default is `segmentChange`; a strip whose tabs go
+   * to another screen names a silent moment (`navigate`), because navigation is
+   * silent in the haptic language. Only a real switch plays: the tab you are on
+   * and a locked tab change nothing.
+   */
+  readonly haptic?: HapticMoment;
   readonly items: readonly CustomerSectionTabItem<TValue>[];
   readonly onValueChange: (value: TValue) => void;
   readonly value: TValue;
@@ -85,9 +95,12 @@ export function CustomerSectionTabs<TValue extends string>({
             onFocus={() => setFocusedTab(item.id)}
             onPress={() => {
               if (disabled) return;
-              // Selection redistributes tab widths (the selected tab keeps its
-              // full label) and usually swaps the panel below — one layout pass.
-              if (!selected) configureStageChange(reducedMotion);
+              if (!selected) {
+                // Selection redistributes tab widths (the selected tab keeps its
+                // full label) and usually swaps the panel below — one layout pass.
+                configureStageChange(reducedMotion);
+                playHaptic(haptic);
+              }
               onValueChange(item.id);
             }}
             pressScale={0.98}

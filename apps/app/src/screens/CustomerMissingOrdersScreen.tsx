@@ -1171,6 +1171,8 @@ function MissingOrdersFormPanel({
                     accessibilityState={{ selected }}
                     key={option.offerId || option.label}
                     onPress={() => {
+                      // Only a real change ticks: the store already chosen changes nothing.
+                      if (!selected) playHaptic("segmentChange");
                       setShop(option.label);
                       setSelectedOfferId(option.offerId);
                       setShopOpen(false);

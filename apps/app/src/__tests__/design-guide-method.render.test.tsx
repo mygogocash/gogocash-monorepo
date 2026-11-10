@@ -13,6 +13,10 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// #6058: the moment each pick plays (the picks below are pinned at the end of the file).
+const playHaptic = vi.hoisted(() => vi.fn());
+vi.mock("@mobile/lib/hapticMoment", () => ({ playHaptic }));
+
 // The icon stub drops colour; these probes write each icon's colour onto the element.
 vi.mock("@mobile/theme/icons", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/theme/icons")>();
@@ -304,5 +308,39 @@ describe("Add payout method · design B", () => {
       "Account number is required.",
     );
     expect(screen.getByText("Payout method saved successfully!")).toBeTruthy();
+  });
+});
+
+/*
+ * #6058 task 4: the kind cards show no selected state, so each tap is a fresh
+ * choice and ticks `segmentChange`; the bank list ticks only when the bank
+ * really changes. Opening the bank sheet is silent.
+ */
+describe("Add payout method · pickers tick segmentChange", () => {
+  it("kind > given a kind card > one tick, then the form opens", () => {
+    playHaptic.mockClear();
+    const { value } = renderGuide();
+
+    fireEvent.click(screen.getByTestId("method-kind-bank"));
+
+    expect(playHaptic.mock.calls).toEqual([["segmentChange"]]);
+    expect(value.onChooseKind).toHaveBeenCalledWith("bank");
+  });
+
+  it("bank > given the bank already on then another > only the other ticks", () => {
+    const { value } = renderGuide({ bank: { ...props().bank, name: "Kasikorn Bank" } });
+    fireEvent.click(screen.getByTestId("method-kind-bank"));
+    playHaptic.mockClear();
+
+    fireEvent.click(screen.getByTestId("method-bank-picker"));
+    expect(playHaptic).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByTestId("method-bank-sheet")).getByTestId("method-bank-kbank"));
+    expect(playHaptic).not.toHaveBeenCalled();
+    expect(value.bank.onPickBank).toHaveBeenLastCalledWith("Kasikorn Bank");
+
+    fireEvent.click(screen.getByTestId("method-bank-picker"));
+    fireEvent.click(within(screen.getByTestId("method-bank-sheet")).getByTestId("method-bank-scb"));
+    expect(playHaptic.mock.calls).toEqual([["segmentChange"]]);
+    expect(value.bank.onPickBank).toHaveBeenLastCalledWith("Siam Commercial Bank");
   });
 });

@@ -12,6 +12,7 @@ import {
 import { GText } from "@mobile/design/guide/GuideText";
 import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import {
@@ -116,9 +117,20 @@ function Column({
     [],
   );
 
+  /*
+   * A wheel is a picker: the value changes once, when a row is picked (a tap) or
+   * when a scroll settles on a new one, so that is the one tick (#6058). Rows
+   * passing under the band while it spins are scrolling, which is silent, and
+   * settling back on the picked row or tapping it changes nothing.
+   */
+  const pick = (next: number) => {
+    if (next !== picked) playHaptic("segmentChange");
+    onPick(next);
+  };
+
   const settle = (offsetY: number) => {
     const row = Math.min(items.length - 1, Math.max(0, Math.round(offsetY / ROW)));
-    if (items[row] && items[row].value !== picked) onPick(items[row].value);
+    if (items[row] && items[row].value !== picked) pick(items[row].value);
   };
   const settleEvent = (event: NativeSyntheticEvent<NativeScrollEvent>) =>
     settle(event.nativeEvent.contentOffset.y);
@@ -157,7 +169,7 @@ function Column({
             // RN Web does not turn accessibilityState into aria-selected (as GuideSegmented).
             aria-selected={on}
             key={item.value}
-            onPress={() => onPick(item.value)}
+            onPress={() => pick(item.value)}
             style={[styles.row, isWeb ? webSnapRow : null, { opacity: away >= 2 ? 0.45 : 1 }]}
             testID={`age-wheel-${name}-${item.value}`}
           >

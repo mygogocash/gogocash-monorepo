@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
 import { Text, TextInput } from "@mobile/theme/AppText";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
@@ -153,7 +154,12 @@ export function SpendNewCategorySheet({
                     SPEND_CATEGORY_HUES.indexOf(option) + 1
                   }`}
                   key={option}
-                  onPress={() => setHue(hue === option ? null : option)}
+                  onPress={() => {
+                    // Every press changes the colour: it picks this one, or
+                    // clears it when it was already the pick.
+                    playHaptic("segmentChange");
+                    setHue(hue === option ? null : option);
+                  }}
                   style={[
                     styles.swatchTarget,
                     hue === option ? styles.swatchTargetOn : null,

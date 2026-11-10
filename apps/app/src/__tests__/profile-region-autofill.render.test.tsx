@@ -6,6 +6,10 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// #6058: the moment each dropdown pick plays (pinned at the end of the file).
+const playHaptic = vi.hoisted(() => vi.fn());
+vi.mock("@mobile/lib/hapticMoment", () => ({ playHaptic }));
+
 import { ToastProvider } from "@mobile/components/Toast";
 import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
 import {
@@ -248,5 +252,32 @@ describe("Country & region — zip drives State and City", () => {
     renderPanel();
     enterEditMode();
     await selectCountry();
+  });
+});
+
+/*
+ * #6058 task 4: country, state and city share one dropdown. Choosing a
+ * different option ticks `segmentChange`; choosing the one already chosen, or
+ * opening the list, is silent.
+ */
+describe("Country & region: the dropdown ticks segmentChange", () => {
+  it("given a country picked, picked again, then another > then only the real changes tick", async () => {
+    playHaptic.mockClear();
+    renderPanel();
+    enterEditMode();
+
+    fireEvent.click(screen.getByLabelText("Country"));
+    expect(playHaptic).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByText("Thailand"));
+    expect(playHaptic.mock.calls).toEqual([["segmentChange"]]);
+
+    // The same country again: nothing changes, so nothing is felt. The box now
+    // shows "Thailand" as well as the list, so take the list's option (the later one).
+    fireEvent.click(screen.getByLabelText("Country"));
+    const thailands = await screen.findAllByText("Thailand");
+    expect(thailands.length).toBeGreaterThan(1);
+    fireEvent.click(thailands[thailands.length - 1] as HTMLElement);
+    expect(playHaptic).toHaveBeenCalledTimes(1);
   });
 });

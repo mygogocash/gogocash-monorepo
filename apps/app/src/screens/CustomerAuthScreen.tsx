@@ -2969,7 +2969,11 @@ if (
                                   disabled={authOperationBusy}
                                   hoverLift={false}
                                   key={country.code}
-                                  onPress={() => handleCountrySelect(country)}
+                                  onPress={() => {
+                                    // Only a real change ticks: the country already in use changes nothing.
+                                    if (!isSelected) playHaptic("segmentChange");
+                                    handleCountrySelect(country);
+                                  }}
                                   pressScale={motion.scale.subtlePress}
                                   style={[
                                     styles.countryMenuItem,

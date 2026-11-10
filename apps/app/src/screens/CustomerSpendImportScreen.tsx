@@ -12,6 +12,7 @@ import { SpendSectionTabs } from "@mobile/spend/SpendSectionTabs";
 import { isSpendEnabled } from "@mobile/config/featureFlags";
 import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { elevationCss } from "@mobile/theme/elevation";
@@ -601,6 +602,8 @@ function ImportPicker({
                 accessibilityState={{ selected: app.id === chosen.id }}
                 key={app.id}
                 onPress={() => {
+                  // Only a real change ticks: the app already chosen changes nothing.
+                  if (app.id !== chosen.id) playHaptic("segmentChange");
                   setAppId(app.id);
                   setOpen(false);
                 }}

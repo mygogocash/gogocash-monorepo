@@ -1334,6 +1334,9 @@ function ProfileDropdownDisplay({
               accessibilityState={{ selected: option.value === value }}
               key={option.value}
               onPress={() => {
+                // Country, province and district share this dropdown (#6058).
+                // Only a real change ticks: the option already chosen changes nothing.
+                if (option.value !== value) playHaptic("segmentChange");
                 onSelect?.(option.value);
                 setOpen(false);
               }}

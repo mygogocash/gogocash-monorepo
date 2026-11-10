@@ -14,6 +14,7 @@ import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_BAND_STOPS, GUIDE_ROUND, GUIDE_ON_BAND } from "@mobile/design/guide/guideTokens";
 import { webReferralPage } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT } from "@mobile/referral/referralRewardCards";
 import type { useNameInviter } from "@mobile/referral/useNameInviter";
 import { ArrowLeft, BadgePercent, ChevronRight, Gift, HelpCircle, Info, ShareNetwork, Ticket, UserPlus, type IconComponent } from "@mobile/theme/icons";
@@ -134,7 +135,11 @@ function Tabs({ onChange, value }: { onChange(tab: Tab): void; value: Tab }) {
             accessibilityState={{ selected: on }}
             aria-selected={on}
             key={tab.id}
-            onPress={() => onChange(tab.id)}
+            onPress={() => {
+              // Only a real switch ticks: the tab you are on changes nothing.
+              if (!on) playHaptic("segmentChange");
+              onChange(tab.id);
+            }}
             style={{ alignItems: "center", borderRadius: GUIDE_ROUND, flex: 1, height: 40, justifyContent: "center" }}
           >
             <GuideSelectedFill color={g.raised} radius={GUIDE_ROUND} selected={on} style={{ boxShadow: "0px 1px 3px rgba(16, 24, 20, 0.12)" }} />
