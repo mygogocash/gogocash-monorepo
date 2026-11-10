@@ -1399,6 +1399,95 @@ describe("RewardsPage (#4373 slice 1)", () => {
     );
   });
 
+  // #4179: Retry rebuilds the review from the stored intent. A compensation
+  // marked not for an order must post that same body again, mark included.
+  it("after a marked compensation times out, Retry posts the same body and the same key", async () => {
+    const markedBody = {
+      reward_type: REASON,
+      reward_amount: 30,
+      reward_currency: "THB",
+      user: MEMBER_A,
+      reward_kind: "compensation",
+      reason: REASON,
+      reference: TICKET,
+      not_for_order: true,
+    };
+    mocks.createConversionReward
+      .mockRejectedValueOnce(refused(NO_ANSWER, 0))
+      .mockImplementationOnce(
+        async (
+          payload: {
+            reward_kind?: string;
+            reason?: string;
+            reference?: string;
+            reward_amount?: number;
+            not_for_order?: boolean;
+          },
+          key: string,
+        ) =>
+          recordAnswer(key, {
+            reward_kind: payload.reward_kind,
+            reason: payload.reason,
+            reference: payload.reference,
+            amount: payload.reward_amount,
+            ...(payload.not_for_order === true ? { not_for_order: true } : {}),
+          }),
+      );
+    const user = userEvent.setup();
+    const first = renderPage();
+    await typeMember(user, MEMBER_A);
+    await within(form()).findByText("Member found by member ID.");
+    await user.selectOptions(
+      within(form()).getByRole("combobox", { name: "Type" }),
+      "compensation",
+    );
+    await user.click(
+      within(form()).getByRole("checkbox", { name: "Not for an order" }),
+    );
+    fireEvent.change(
+      within(form()).getByRole("textbox", { name: "Ticket reference" }),
+      { target: { value: TICKET } },
+    );
+    await user.type(
+      within(form()).getByRole("textbox", { name: "Amount" }),
+      "30",
+    );
+    await user.type(
+      within(form()).getByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await waitFor(() => expect(reviewButton()).toBeEnabled());
+    await user.click(reviewButton());
+    await user.click(tick());
+    await user.click(giveButton());
+    await within(card()).findByRole("alert");
+    first.unmount();
+
+    renderPage();
+    const pending = await screen.findByRole("region", {
+      name: "Waiting for an answer",
+    });
+    await user.click(
+      within(pending).getByRole("button", { name: "Retry that exact reward" }),
+    );
+    await user.click(tick());
+    await user.click(giveButton());
+    await waitFor(() =>
+      expect(mocks.createConversionReward).toHaveBeenCalledTimes(2),
+    );
+    expect(mocks.createConversionReward.mock.calls[1][0]).toEqual(
+      mocks.createConversionReward.mock.calls[0][0],
+    );
+    expect(mocks.createConversionReward.mock.calls[0][0]).toEqual(markedBody);
+    expect(mocks.createConversionReward.mock.calls[1][1]).toBe(
+      mocks.createConversionReward.mock.calls[0][1],
+    );
+    expect(mocks.createConversionReward.mock.calls[1][1]).toMatch(
+      /^admin-reward:/,
+    );
+    expect(await screen.findByText(/^Given\. 1 reward/)).toBeInTheDocument();
+  });
+
   // #5383 (review I2): retry is read from the staged command, so an owner
   // value with surrounding spaces is still a retry and keeps its key.
   it("a retry by an owner with surrounding spaces keeps the key on an uncoded 403", async () => {

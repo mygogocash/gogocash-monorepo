@@ -11,6 +11,7 @@ import {
   stageRewardGrantCommand,
   withRewardGrantCommandLock,
 } from "./rewardGrantCommand";
+import type { RewardGrantPayload } from "./rewardGrantCommand";
 
 const intent = {
   reward_type: "  Manual quest grant  ",
@@ -342,6 +343,101 @@ describe("reward grant command staging", () => {
         ),
       ).toThrow(/outcome remains unresolved/);
       expect(readDurableRewardGrantCommand(durable)?.status).toBe("pending");
+    });
+
+    // #4179: the mark is part of the reviewed effect. A confirmed command
+    // keeps it only when the reward record echoes it, and an unmarked send
+    // never picks the mark up from a response that adds one.
+    it("keeps not_for_order on a marked receipt and does not add it to an unmarked one", () => {
+      const markedPayload: RewardGrantPayload = {
+        ...recordIntent,
+        not_for_order: true,
+      };
+      const confirmOf = (
+        payload: RewardGrantPayload,
+        responsePatch: Record<string, unknown>,
+      ) => {
+        const durable = storage();
+        const command = stageDurableRewardGrantCommand(
+          durable,
+          "admin-1",
+          payload,
+          () => "admin-reward:record",
+        );
+        if (command.status !== "pending") throw new Error("expected pending");
+        const confirmed = confirmDurableRewardGrantCommand(
+          durable,
+          command,
+          recordResponse(command, responsePatch),
+          new Date("2026-10-24T10:20:30.000Z"),
+        );
+        return { durable, confirmed };
+      };
+
+      const marked = confirmOf(markedPayload, { not_for_order: true });
+      expect(JSON.parse(marked.confirmed.intent)).toEqual(
+        expect.objectContaining({ not_for_order: true }),
+      );
+      expect(marked.confirmed.receipt).toEqual({
+        confirmedAt: "2026-10-24T10:20:30.000Z",
+        adjustmentId: "6717a0c0ffee1234567890ab",
+      });
+      expect(readDurableRewardGrantCommand(marked.durable)).toEqual(
+        marked.confirmed,
+      );
+
+      const dropped = storage();
+      const droppedCommand = stageDurableRewardGrantCommand(
+        dropped,
+        "admin-1",
+        markedPayload,
+        () => "admin-reward:record",
+      );
+      if (droppedCommand.status !== "pending") {
+        throw new Error("expected pending");
+      }
+      expect(() =>
+        confirmDurableRewardGrantCommand(
+          dropped,
+          droppedCommand,
+          recordResponse(droppedCommand),
+        ),
+      ).toThrow(/outcome remains unresolved/);
+      expect(JSON.parse(droppedCommand.intent)).toEqual(
+        expect.objectContaining({ not_for_order: true }),
+      );
+      expect(readDurableRewardGrantCommand(dropped)?.status).toBe("pending");
+
+      const unmarked = confirmOf({ ...recordIntent, not_for_order: false }, {});
+      expect(JSON.parse(unmarked.confirmed.intent)).not.toHaveProperty(
+        "not_for_order",
+      );
+      expect(unmarked.confirmed.receipt).toEqual({
+        confirmedAt: "2026-10-24T10:20:30.000Z",
+        adjustmentId: "6717a0c0ffee1234567890ab",
+      });
+
+      const gained = storage();
+      const gainedCommand = stageDurableRewardGrantCommand(
+        gained,
+        "admin-1",
+        recordIntent,
+        () => "admin-reward:record",
+      );
+      if (gainedCommand.status !== "pending") {
+        throw new Error("expected pending");
+      }
+      expect(() =>
+        confirmDurableRewardGrantCommand(
+          gained,
+          gainedCommand,
+          recordResponse(gainedCommand, { not_for_order: true }),
+        ),
+      ).toThrow(/outcome remains unresolved/);
+      expect(JSON.parse(gainedCommand.intent)).not.toHaveProperty(
+        "not_for_order",
+      );
+      expect(readDurableRewardGrantCommand(gained)?.status).toBe("pending");
     });
   });
 
