@@ -80,6 +80,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { HideAmountsEye, MaskedAmountPair } from "@mobile/wallet/MaskedAmount";
 
 // Re-export validators for CustomerProfileDetailScreen / existing test imports.
 export {
@@ -754,7 +755,12 @@ export function ProfileCashbackSummaryCard() {
               <WalletIcon color={colors.primaryDark} size={22} strokeWidth={typography.iconStrokeWidth} />
             </View>
             <View style={styles.profileCashbackTitleCopy}>
-              <Text style={styles.profileCashbackTitle}>{tc(webProfileInfoCashbackCard.title)}</Text>
+              <View style={styles.profileCashbackTitleRow}>
+                <Text style={[styles.profileCashbackTitle, styles.profileCashbackTitleInRow]}>
+                  {tc(webProfileInfoCashbackCard.title)}
+                </Text>
+                <HideAmountsEye />
+              </View>
               {!isCompact ? (
                 <Text style={styles.profileCashbackHint}>{tc(webProfileInfoCashbackCard.hint)}</Text>
               ) : null}
@@ -779,17 +785,15 @@ export function ProfileCashbackSummaryCard() {
             {tc(webProfileInfoCashbackCard.availableLabel)}
           </Text>
           <View style={styles.profileCashbackAvailableAmountRow}>
-            <Text
-              style={[
+            <MaskedAmountPair
+              amount={availableAmount}
+              amountStyle={[
                 styles.profileCashbackAvailableAmount,
                 isCompact ? styles.profileCashbackAvailableAmountCompact : null,
               ]}
-            >
-              {availableAmount}
-            </Text>
-            <Text style={styles.profileCashbackCurrencyPill}>
-              {webProfileInfoCashbackCard.currency}
-            </Text>
+              currency={webProfileInfoCashbackCard.currency}
+              currencyStyle={styles.profileCashbackCurrencyPill}
+            />
           </View>
         </View>
       </View>
@@ -805,10 +809,12 @@ export function ProfileCashbackSummaryCard() {
               <Text style={styles.profileCashbackBreakdownSubtitle}>{tc(row.subtitle)}</Text>
             </View>
             <View style={styles.profileCashbackBreakdownAmountWrap}>
-              <Text style={styles.profileCashbackBreakdownAmount}>{row.amount}</Text>
-              <Text style={styles.profileCashbackBreakdownCurrency}>
-                {webProfileInfoCashbackCard.currency}
-              </Text>
+              <MaskedAmountPair
+                amount={row.amount}
+                amountStyle={styles.profileCashbackBreakdownAmount}
+                currency={webProfileInfoCashbackCard.currency}
+                currencyStyle={styles.profileCashbackBreakdownCurrency}
+              />
             </View>
           </View>
         ))}
@@ -1429,6 +1435,13 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 20,
     fontWeight: "600",
+  },
+  profileCashbackTitleRow: {
+    alignItems: "center",
+    flexDirection: "row",
+  },
+  profileCashbackTitleInRow: {
+    flex: 1,
   },
   profileCashbackHint: {
     color: colors.muted,

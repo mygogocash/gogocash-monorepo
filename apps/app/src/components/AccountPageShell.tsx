@@ -31,6 +31,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path as SvgPath } from "react-native-svg";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { HideAmountsEye, MaskedAmountPair } from "@mobile/wallet/MaskedAmount";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { MaskedUserIdRow } from "@mobile/components/MaskedUserIdRow";
 import { getProfileMenuIcon } from "@mobile/components/profileMenuIcons";
@@ -810,12 +811,17 @@ export function AccountWalletHeroCard({
               />
             </Svg>
           ) : null}
-        <Text style={styles.walletKicker}>{tc("Total Cashback Available")}</Text>
+        <View style={styles.walletKickerRow}>
+          <Text style={styles.walletKicker}>{tc("Total Cashback Available")}</Text>
+          <HideAmountsEye />
+        </View>
         <View style={styles.walletAmountRow}>
-          <Text style={[styles.walletAmount, isCompact ? styles.walletAmountCompact : null]}>
-            {amount}
-          </Text>
-          <Text style={styles.walletCurrency}>{currency}</Text>
+          <MaskedAmountPair
+            amount={amount}
+            amountStyle={[styles.walletAmount, isCompact ? styles.walletAmountCompact : null]}
+            currency={currency}
+            currencyStyle={styles.walletCurrency}
+          />
         </View>
         {lastUpdated ? <Text style={styles.walletUpdated}>{lastUpdated}</Text> : null}
         <Link asChild href="/withdraw">
@@ -1186,6 +1192,11 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     fontSize: 15,
     fontWeight: "500",
     textAlign: "center",
+  },
+  walletKickerRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "center",
   },
   walletAmountRow: {
     alignItems: "flex-end",
