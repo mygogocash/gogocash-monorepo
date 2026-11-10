@@ -31,6 +31,7 @@ import {
   THB_NOW,
   USD_BEFORE,
   USD_NOW,
+  customAnswer,
   executiveAnswer,
   monthsAnswer,
   noSalesAnswer,
@@ -129,6 +130,59 @@ function rangesAsked(): string[] {
 
 function chartRegion(name: string): HTMLElement {
   return screen.getByRole("region", { name });
+}
+
+/**
+ * The row of controls that holds the periods and Export, and the boxes
+ * between the periods and it, nearest first.
+ */
+function controlsRow(): { row: HTMLElement; between: HTMLElement[] } {
+  const toggle = screen.getByRole("radiogroup", { name: "Period" });
+  const exportButton = screen.getByRole("button", {
+    name: "Export numbers (CSV)",
+  });
+  const between: HTMLElement[] = [];
+  let row = toggle.parentElement;
+  while (row && !row.contains(exportButton)) {
+    between.push(row);
+    row = row.parentElement;
+  }
+  if (!row) throw new Error("no row holds the periods and Export");
+  return { row, between };
+}
+
+/** 15/09 to 31/10/2026: 47 Bangkok days, so the page charts it by month. */
+const LONG_DAYS = { from: "2026-09-15", to: "2026-10-31" };
+const LONG_RANGE = "custom:2026-09-15:2026-10-31";
+/** 06/10 to 15/10/2026: 10 Bangkok days, so the page charts it by day. */
+const SHORT_DAYS = { from: "2026-10-06", to: "2026-10-15" };
+const SHORT_RANGE = "custom:2026-10-06:2026-10-15";
+
+/**
+ * The kit's Custom range (#4350), as an admin applies it: open the boxes,
+ * pick From and To as the browser's date picker sends them, then Apply.
+ */
+function applyCustomRange(days: { from: string; to: string }) {
+  fireEvent.click(screen.getByRole("button", { name: /^Custom range/ }));
+  fireEvent.change(screen.getByLabelText("From"), {
+    target: { value: days.from },
+  });
+  fireEvent.change(screen.getByLabelText("To"), {
+    target: { value: days.to },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+}
+
+/** The API's answers, with each custom range's own numbers. */
+function answerCustomRanges() {
+  api.getDashboardInsights.mockImplementation(
+    async (query: { range?: string }) => {
+      if (query.range === LONG_RANGE) return customAnswer(LONG_DAYS);
+      if (query.range === SHORT_RANGE) return customAnswer(SHORT_DAYS);
+      if (isMonthsRead(query.range)) return monthsAnswer();
+      return executiveAnswer();
+    },
+  );
 }
 
 /**
@@ -518,6 +572,121 @@ describe("ExecutiveOverview", () => {
       }),
     ).toBeTruthy();
     expect(rangesAsked().filter(isMonthsRead)).toHaveLength(1);
+  });
+
+  it("a custom range (#4350): Apply asks for its Bangkok days with GoGoCash's share, says what loads, then names them, and no period reads as picked", async () => {
+    let answer: ((value: unknown) => void) | undefined;
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) => {
+        if (query.range === LONG_RANGE) {
+          return new Promise((resolve) => {
+            answer = resolve;
+          });
+        }
+        if (isMonthsRead(query.range)) return monthsAnswer();
+        return executiveAnswer();
+      },
+    );
+    renderPage();
+    await screen.findByRole("img", { name: /May 1,620,400/ });
+    const sixMonths = rangesAsked().find(isMonthsRead);
+
+    applyCustomRange(LONG_DAYS);
+    await waitFor(() =>
+      expect(api.getDashboardInsights).toHaveBeenLastCalledWith({
+        range: LONG_RANGE,
+        include: "share",
+      }),
+    );
+    expect(
+      screen.getByText("Loading the numbers for 15/09/2026 to 31/10/2026."),
+    ).toBeTruthy();
+    for (const radio of screen.getAllByRole("radio")) {
+      expect(radio).toHaveAttribute("aria-checked", "false");
+    }
+    expect(
+      screen.getByRole("button", {
+        name: "Custom range, 15/09/2026 to 31/10/2026",
+      }),
+    ).toBeTruthy();
+
+    answer?.(customAnswer(LONG_DAYS));
+    expect(
+      await screen.findByText(
+        "15/09 to 31/10/2026, against the 47 days before. Pick a number to chart it.",
+      ),
+    ).toBeTruthy();
+    // 47 days: by month, from the range's own read, never the six months to
+    // today the windows chart.
+    expect(
+      await screen.findByRole("img", {
+        name: "Sales through GoGoCash by month: Sep 1,240,160, Oct 1,240,159.",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(chartRegion("Sales through GoGoCash by month")).getByText(
+        "15/09/2026 to 31/10/2026. Amounts in THB.",
+      ),
+    ).toBeTruthy();
+    expect(rangesAsked().filter((range) => range === sixMonths)).toHaveLength(
+      1,
+    );
+
+    // 1G for the range: the file is named by its days.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Export numbers (CSV)" }),
+    );
+    expect(api.downloadCsv).toHaveBeenCalledWith(
+      "executive-overview-15-09-2026-to-31-10-2026.csv",
+      expect.any(String),
+    );
+  });
+
+  it("a custom range of a month or less charts every day of it, from its own read", async () => {
+    answerCustomRanges();
+    renderPage();
+    await screen.findByRole("img", { name: /May 1,620,400/ });
+
+    applyCustomRange(SHORT_DAYS);
+    expect(
+      await screen.findByRole("img", {
+        name: "Sales through GoGoCash by day: 06/10 0, 07/10 0, 08/10 0, 09/10 0, 10/10 0, 11/10 0, 12/10 0, 13/10 0, 14/10 80,000, 15/10 76,000.",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(chartRegion("Sales through GoGoCash by day")).getByText(
+        "06/10/2026 to 15/10/2026. Amounts in THB.",
+      ),
+    ).toBeTruthy();
+    expect(api.getDashboardInsights).toHaveBeenLastCalledWith({
+      range: SHORT_RANGE,
+      include: "share",
+    });
+  });
+
+  it("picking a period after a custom range shows that period again, even the one picked before it", async () => {
+    answerCustomRanges();
+    renderPage();
+    await screen.findByRole("img", { name: /May 1,620,400/ });
+    applyCustomRange(LONG_DAYS);
+    await screen.findByText(
+      "15/09 to 31/10/2026, against the 47 days before. Pick a number to chart it.",
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "30D" }));
+    expect(
+      await screen.findByText(
+        "16/09 to 15/10/2026, against the same dates one period earlier. Pick a number to chart it.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "30D" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Custom range" })).toBeTruthy();
+    expect(
+      await screen.findByRole("img", { name: /May 1,620,400/ }),
+    ).toBeTruthy();
   });
 
   it("1D: could not load shows the reason and Try again; the cards say Not loaded and export is off", async () => {
@@ -1505,14 +1674,32 @@ describe("ExecutiveOverview", () => {
     for (const track of tracks) expect(track).not.toMatch(/content/);
   });
 
-  it("the custom range is not drawn until the period picker exists (#5705): no greyed button, no footnote", async () => {
+  it("draws the kit's 36px Custom range after the six periods and before Export (#4350), with no footnote; Escape closes its boxes and focus returns to it", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
-    expect(screen.queryByRole("button", { name: "Custom range" })).toBeNull();
-    expect(screen.queryByText(/period picker/)).toBeNull();
+    const button = screen.getByRole("button", { name: "Custom range" });
+    expect(button).toBeEnabled();
+    expect(button.className).toContain("h-9");
+    const periods = screen.getByRole("radiogroup", { name: "Period" });
+    const exportButton = screen.getByRole("button", {
+      name: "Export numbers (CSV)",
+    });
     expect(
-      screen.getByRole("button", { name: "Export numbers (CSV)" }),
+      periods.compareDocumentPosition(button) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(
+      button.compareDocumentPosition(exportButton) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByText(/period picker/)).toBeNull();
+
+    const user = userEvent.setup();
+    await user.click(button);
+    expect(screen.getByLabelText("From")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Custom range" })).toBeNull();
+    expect(button).toHaveFocus();
   });
 
   it("View all opens the conversion list only for an admin who may open it", async () => {
@@ -1784,9 +1971,11 @@ describe("ExecutiveOverview: read only for every role", () => {
   it("viewer analyst@gogocash.co: the page loads with no edit or decision control", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    // Read controls only: Export, the cards that chart a number, and the
+    // Custom range, which only picks the days the page reads (#4350).
     for (const button of screen.getAllByRole("button")) {
       expect(button).toHaveAccessibleName(
-        /^(Export numbers \(CSV\)|Sales through GoGoCash|Commission from partners|Conversions|New members)/,
+        /^(Export numbers \(CSV\)|Custom range|Sales through GoGoCash|Commission from partners|Conversions|New members)/,
       );
     }
     for (const radio of screen.getAllByRole("radio")) {
@@ -1871,39 +2060,42 @@ describe("ExecutiveOverview: accessibility", () => {
       expect(overflowClasses(el), el.className).toEqual([]);
       if (el === scorecard) break;
     }
-    // Straight in the row with Export, not in a box of its own.
-    const controls = toggle.parentElement as HTMLElement;
-    expect(controls).toContainElement(
-      screen.getByRole("button", { name: "Export numbers (CSV)" }),
+    // In the row with Export. The one box between them is the kit's own,
+    // which holds the periods and their Custom range button (#4350); no box
+    // of the page's own comes in between.
+    const { between } = controlsRow();
+    expect(between).toHaveLength(1);
+    expect(between[0]).toContainElement(
+      screen.getByRole("button", { name: "Custom range" }),
     );
   });
 
   it("at 360px and 320px the toggle stays inside the column: the row of controls that holds it wraps, and may shrink below the toggle", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
-    // The row that holds the periods and Export.
-    const controls = screen.getByRole("radiogroup", { name: "Period" })
-      .parentElement as HTMLElement;
-    expect(controls).toContainElement(
-      screen.getByRole("button", { name: "Export numbers (CSV)" }),
-    );
+    // The row that holds the periods and Export, and the kit's box that
+    // holds the periods and the Custom range button inside it.
+    const { row, between } = controlsRow();
     // The row wraps, so Export goes below the toggle when
     // they do not fit beside it. Without flex-wrap, Export ran out of the
     // column at every width from 320 to 509px and the toggle squeezed to
-    // four rows (measured in Chrome, #4274 cleanup review).
-    expect(controls).toHaveClass("flex-wrap");
-    expect(
-      [...controls.classList].filter((name) =>
-        /^flex-(nowrap|wrap-reverse)$/.test(utilityOf(name)),
-      ),
-    ).toEqual([]);
-    // Measured in Chrome (#5372 review): a flex item keeps its content's
-    // width unless told otherwise, so the row held the toggle's 328px in
-    // the old scrolling box. It hung 16px over the column at 360px, and at
-    // 320px the frame cut 40px off a picked "Last month". The kit's toggle
-    // now wraps (#4350); min-width 0 stays as the guard that keeps the row,
-    // and the toggle wrapping inside it, within the column.
-    expect(controls).toHaveClass("min-w-0");
+    // four rows (measured in Chrome, #4274 cleanup review). The kit's box
+    // wraps too, so Custom range goes below the periods.
+    for (const box of [row, ...between]) {
+      expect(box, box.className).toHaveClass("flex-wrap");
+      expect(
+        [...box.classList].filter((name) =>
+          /^flex-(nowrap|wrap-reverse)$/.test(utilityOf(name)),
+        ),
+      ).toEqual([]);
+      // Measured in Chrome (#5372 review): a flex item keeps its content's
+      // width unless told otherwise, so the row held the toggle's 328px in
+      // the old scrolling box. It hung 16px over the column at 360px, and
+      // at 320px the frame cut 40px off a picked "Last month". The kit's
+      // toggle now wraps (#4350); min-width 0 stays as the guard that keeps
+      // the row, and the toggle wrapping inside it, within the column.
+      expect(box, box.className).toHaveClass("min-w-0");
+    }
   });
 
   it("a card picked from the keyboard shows the kit's focus ring", async () => {

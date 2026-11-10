@@ -4,6 +4,7 @@ import { DASHBOARD_ANSWER_INCOMPLETE } from "../dashboard/dashboardAnswer";
 import { readExecutiveAnswer } from "./executiveAnswer";
 import {
   CARD_LABELS,
+  EXEC_PERIODS,
   NOT_YET,
   WAITING,
   asksForShare,
@@ -21,6 +22,8 @@ import {
   loadingSentence,
   monthsRange,
   periodRange,
+  periodSentence,
+  readsSixMonths,
   scorecardSentence,
   type ScoreCard,
 } from "./executiveModel";
@@ -29,6 +32,7 @@ import {
   THB_NOW,
   USD_BEFORE,
   USD_NOW,
+  customAnswer,
   executiveAnswer,
   monthsAnswer,
   noSalesAnswer,
@@ -432,6 +436,219 @@ describe("the scorecard sentence", () => {
     expect(loadingSentence("Last month")).toBe(
       "Loading the numbers for last month.",
     );
+  });
+});
+
+describe("a custom range (the kit's Custom range, #4350)", () => {
+  /** 15/09 to 31/10/2026: 47 Bangkok days, so it is charted by month. */
+  const LONG = { from: "2026-09-15", to: "2026-10-31" };
+  /** 06/10 to 15/10/2026: 10 Bangkok days, so it is charted by day. */
+  const SHORT = { from: "2026-10-06", to: "2026-10-15" };
+  const ONE_DAY = { from: "2026-11-01", to: "2026-11-01" };
+  // 09:30 on 10/11/2026 in Bangkok.
+  const now = new Date("2026-11-10T02:30:00.000Z");
+
+  /** A month bundle with only the sales series, as the API names it. */
+  function salesByMonth(months: string[], sales: number[]) {
+    const base = executiveAnswer();
+    return {
+      ...base.statistics,
+      month: {
+        description: "",
+        categories: months,
+        series: [{ name: "Sale Amount", data: sales }],
+      },
+    } as typeof base.statistics;
+  }
+
+  it("asks the API for the Bangkok days applied, whatever the clock says, and for GoGoCash's share", () => {
+    expect(periodRange(LONG, now)).toBe("custom:2026-09-15:2026-10-31");
+    expect(periodRange(ONE_DAY, now)).toBe("custom:2026-11-01:2026-11-01");
+    expect(asksForShare(LONG)).toBe(true);
+    expect(asksForShare(ONE_DAY)).toBe(true);
+  });
+
+  it("names its days, as the kit's button does, before the numbers come", () => {
+    expect(loadingSentence(LONG)).toBe(
+      "Loading the numbers for 15/09/2026 to 31/10/2026.",
+    );
+    expect(periodSentence(LONG)).toBe("15/09/2026 to 31/10/2026.");
+    expect(loadingSentence(ONE_DAY)).toBe(
+      "Loading the numbers for 01/11/2026.",
+    );
+    expect(periodSentence(ONE_DAY)).toBe("01/11/2026.");
+  });
+
+  it("charts up to 31 days by day and a longer range by month, always from its own read, never the six-month one", () => {
+    const cases = [
+      [{ from: "2026-10-01", to: "2026-10-31" }, false],
+      [{ from: "2026-10-01", to: "2026-11-01" }, true],
+      // 31 days over a year's end and over a leap February; 32 over a
+      // common February.
+      [{ from: "2026-12-15", to: "2027-01-14" }, false],
+      [{ from: "2028-02-01", to: "2028-03-02" }, false],
+      [{ from: "2026-02-01", to: "2026-03-04" }, true],
+      [ONE_DAY, false],
+      [SHORT, false],
+      [LONG, true],
+    ] as const;
+    for (const [days, byMonth] of cases) {
+      expect([days, chartsByMonth(days)]).toEqual([days, byMonth]);
+      expect([days, readsSixMonths(days)]).toEqual([days, false]);
+    }
+    // 30D, 90D and All chart the last six months from their own read.
+    expect(EXEC_PERIODS.map((period) => readsSixMonths(period))).toEqual([
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(chartTitle(SHORT, "sales")).toBe("Sales through GoGoCash by day");
+    expect(chartTitle(LONG, "conversions")).toBe("Conversions by month");
+  });
+
+  it("compares with as many days before, on Bangkok days in every viewer's zone", () => {
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        expect([zone, scorecardSentence(LONG, customAnswer(LONG))]).toEqual([
+          zone,
+          "15/09 to 31/10/2026, against the 47 days before. Pick a number to chart it.",
+        ]);
+        expect([
+          zone,
+          scorecardSentence(ONE_DAY, customAnswer(ONE_DAY)),
+        ]).toEqual([
+          zone,
+          "01/11/2026, against the day before. Pick a number to chart it.",
+        ]);
+      });
+    }
+  });
+
+  it("draws a range of a month or less by day, every day of it, named by its days", () => {
+    const chart = buildChart(customAnswer(SHORT), SHORT, "sales");
+    expect(chart.title).toBe("Sales through GoGoCash by day");
+    expect(chart.bars.map((b) => [b.label, b.text])).toEqual([
+      ["06/10", "0"],
+      ["07/10", "0"],
+      ["08/10", "0"],
+      ["09/10", "0"],
+      ["10/10", "0"],
+      ["11/10", "0"],
+      ["12/10", "0"],
+      ["13/10", "0"],
+      ["14/10", "80,000"],
+      ["15/10", "76,000"],
+    ]);
+    expect(chart.sentence).toBe("06/10/2026 to 15/10/2026. Amounts in THB.");
+  });
+
+  it("draws a longer range by its own months, each by its name, and names its days: never 'so far' on a range that has closed", () => {
+    const days = { from: "2026-08-15", to: "2026-10-20" };
+    const chart = buildChart(
+      customAnswer(days, {
+        statistics: salesByMonth(
+          ["2026-08", "2026-09", "2026-10"],
+          [100, 200, 300],
+        ),
+      }),
+      days,
+      "sales",
+    );
+    expect(chart.title).toBe("Sales through GoGoCash by month");
+    expect(chart.bars.map((b) => [b.label, b.text])).toEqual([
+      ["Aug", "100"],
+      ["Sep", "200"],
+      ["Oct", "300"],
+    ]);
+    expect(chart.sentence).toBe("15/08/2026 to 20/10/2026. Amounts in THB.");
+  });
+
+  it("never says 'so far' on a month a range still running has not reached", () => {
+    // 01/09 to 31/12/2026, read at 09:30 on 10/11/2026.
+    const days = { from: "2026-09-01", to: "2026-12-31" };
+    const chart = buildChart(
+      customAnswer(days, {
+        statistics: salesByMonth(
+          ["2026-09", "2026-10", "2026-11"],
+          [100, 200, 300],
+        ),
+      }),
+      days,
+      "sales",
+    );
+    expect(chart.bars.map((b) => [b.label, b.text])).toEqual([
+      ["Sep", "100"],
+      ["Oct", "200"],
+      ["Nov", "300"],
+      ["Dec", "0"],
+    ]);
+    expect(chart.sentence).toBe("01/09/2026 to 31/12/2026. Amounts in THB.");
+  });
+
+  it("draws only the last six months of a longer range, and says so", () => {
+    const days = { from: "2025-01-01", to: "2026-10-20" };
+    const months = Array.from({ length: 22 }, (_, index) => {
+      const month = index % 12;
+      return `${2025 + Math.floor(index / 12)}-${String(month + 1).padStart(2, "0")}`;
+    });
+    const chart = buildChart(
+      customAnswer(days, {
+        statistics: salesByMonth(
+          months,
+          months.map((_, index) => index + 1),
+        ),
+      }),
+      days,
+      "sales",
+    );
+    expect(chart.bars.map((b) => [b.key, b.label, b.text])).toEqual([
+      ["2026-05", "May", "17"],
+      ["2026-06", "Jun", "18"],
+      ["2026-07", "Jul", "19"],
+      ["2026-08", "Aug", "20"],
+      ["2026-09", "Sep", "21"],
+      ["2026-10", "Oct", "22"],
+    ]);
+    expect(chart.sentence).toBe(
+      "01/01/2025 to 20/10/2026. The chart shows its last 6 months. Amounts in THB.",
+    );
+  });
+
+  it("splits the commission (it asked for the share), compares with the days before, and counts members as now once the range has closed", () => {
+    const cards = buildCards(customAnswer(LONG), LONG);
+    expect(
+      card(cards, "commission")?.parts.map((part) => [
+        part.label,
+        part.note,
+        part.lines.map((line) => `${line.value} ${line.unit}`),
+      ]),
+    ).toEqual([
+      ["Cashback to members", null, ["67,488.75 THB"]],
+      ["GoGoCash's share", null, ["28,923.75 THB"]],
+    ]);
+    expect(read(card(cards, "sales"))).toEqual(["2,480,320.00 THB Up 8.2%"]);
+    // The range closed on 31/10 and its numbers were made on 10/11: the
+    // count is today's, never the range's own.
+    expect(read(card(cards, "members"))).toEqual(["18,240 Right now"]);
+  });
+
+  it("names its days in the export's file name and Period line", () => {
+    const answer = customAnswer(LONG);
+    expect(exportFileName(LONG, answer.period)).toBe(
+      "executive-overview-15-09-2026-to-31-10-2026.csv",
+    );
+    const csv = buildExportCsv({
+      range: LONG,
+      period: answer.period,
+      cards: buildCards(answer, LONG),
+      partners: buildPartners(answer),
+      brands: buildBrands(answer),
+      brandsSentence: brandsSentence(answer.topOffers.length),
+    });
+    expect(csv.split("\r\n")[1]).toBe("Period,15/09/2026 to 31/10/2026,,,");
   });
 });
 

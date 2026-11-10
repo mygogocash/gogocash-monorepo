@@ -15,7 +15,7 @@ import { canFetchForCountrySet, permissionForRoute } from "@/lib/rbac";
 import PageHeader from "../PageHeader";
 import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
-import RangeToggle from "../ui/RangeToggle";
+import RangeToggle, { type PeriodDays } from "../ui/RangeToggle";
 import StateBlock from "../ui/StateBlock";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import {
@@ -43,14 +43,15 @@ import {
   brandsSentence,
   buildRisks,
   chartTitle,
-  chartsByMonth,
   exportFileName,
   loadingSentence,
   monthsRange,
   periodRange,
   periodSentence,
+  readsSixMonths,
   scorecardSentence,
   type ChartKey,
+  type ExecChoice,
   type ExecPeriod,
 } from "./executiveModel";
 import PageContainer from "../ui/PageContainer";
@@ -73,7 +74,9 @@ const BOM = "\uFEFF";
  * It reads `GET /admin/dashboard/insights` through the Phase 4 typed client
  * (#4378), whose money blocks give each currency its own line (#4416): once
  * for the period, and once more for the month chart's last six months
- * (`monthsRange`) while the chart is by month (30D, 90D, All). The period's
+ * (`monthsRange`) while 30D, 90D or All is picked (`readsSixMonths`). The
+ * period is a window or a custom range of Bangkok days, applied in the kit's
+ * Custom range (#4350), whose chart comes from its own read. The period's
  * read asks for GoGoCash's share (`include=share`, #4366) on every period
  * but All (`asksForShare`); the month chart's read never does. Mock
  * mode answers from the Phase 4 mock (key `dashboard-insights`); a
@@ -83,7 +86,10 @@ const BOM = "\uFEFF";
  * and exports only: it has no edit or decision control for any role.
  */
 export default function ExecutiveOverview() {
-  const [period, setPeriod] = useState<ExecPeriod>("30D");
+  const [preset, setPreset] = useState<ExecPeriod>("30D");
+  // The custom range in use; while it is set, no window reads as picked.
+  const [custom, setCustom] = useState<PeriodDays | null>(null);
+  const period: ExecChoice = custom ?? preset;
   const [picked, setPicked] = useState<ChartKey>("sales");
   const [toast, setToast] = useState<ToastMessage | null>(null);
   // This month and Last month are fixed when the page opens, so one visit
@@ -92,7 +98,7 @@ export default function ExecutiveOverview() {
   const { countrySet = "all", can } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const range = periodRange(period, openedAt);
-  const byMonth = chartsByMonth(period);
+  const sixMonths = readsSixMonths(period);
   const monthsWindow = monthsRange(openedAt);
   // GoGoCash's share (#4366) is one more read on the server, bounded at 3 s;
   // on All it runs out of that bound, so All does not ask for it.
@@ -124,10 +130,17 @@ export default function ExecutiveOverview() {
         await getDashboardInsights({ range: monthsWindow }),
       );
     },
-    enabled: canFetch && byMonth,
+    enabled: canFetch && sixMonths,
     staleTime: STALE_MS,
     refetchOnMount: "always" as const,
   });
+
+  function pickWindow(next: ExecPeriod) {
+    // A window replaces the custom range in use. The kit calls this for any
+    // window picked while a range is in use, the one picked before it too.
+    setCustom(null);
+    setPreset(next);
+  }
 
   const mayOpen = (path: string) => {
     const permission = permissionForRoute(path);
@@ -139,7 +152,7 @@ export default function ExecutiveOverview() {
   // exported under "Could not load" (board 1D).
   const data = query.isError ? undefined : query.data;
   const monthsData = months.isError ? undefined : months.data;
-  const chartAnswer = byMonth ? monthsData : data;
+  const chartAnswer = sixMonths ? monthsData : data;
   const loaded = data
     ? {
         cards: buildCards(data, period),
@@ -245,9 +258,10 @@ export default function ExecutiveOverview() {
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <RangeToggle
               options={EXEC_PERIODS}
-              value={period}
-              onChange={setPeriod}
+              value={preset}
+              onChange={pickWindow}
               label="Period"
+              custom={{ value: custom, onChange: setCustom }}
             />
             <Button
               variant="secondary"

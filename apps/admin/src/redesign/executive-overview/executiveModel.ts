@@ -28,6 +28,7 @@ import {
   type KpiLine,
 } from "../dashboard/dashboardModel";
 import { EMPTY_VALUE, formatMoney } from "../format";
+import { periodDaysWords, type PeriodDays } from "../ui/RangeToggle";
 import type { StatusTone } from "../ui/statusTones";
 
 type Answer = AdminV2DashboardInsightsAnswer;
@@ -39,7 +40,7 @@ type Money = Pick<AdminV2DashboardCurrencyMoney, "currency" | "gmv" | "payout">;
 
 /**
  * The period control: the board's windows plus All (Ready check, 1 Nov
- * 2026). A free custom range waits for the period picker of #4350.
+ * 2026), then the kit's Custom range (#4350), see `ExecChoice`.
  */
 export const EXEC_PERIODS = [
   "7D",
@@ -50,6 +51,17 @@ export const EXEC_PERIODS = [
   "Last month",
 ] as const;
 export type ExecPeriod = (typeof EXEC_PERIODS)[number];
+
+/**
+ * What the page reads: a window from the toggle, or a custom range, the
+ * Bangkok days (`YYYY-MM-DD`, both included) applied in the kit's Custom
+ * range, which has already checked them (`checkCustomRange`, #4350).
+ */
+export type ExecChoice = ExecPeriod | PeriodDays;
+
+function isCustom(period: ExecChoice): period is PeriodDays {
+  return typeof period !== "string";
+}
 
 const PRESET_RANGE = {
   "7D": "7d",
@@ -131,12 +143,14 @@ function lastDateOf(index: number): number {
  * (`custom:<from>:<to>`), which the API reads as Bangkok days with both days
  * included, and compares with the same number of days before. Today is
  * Bangkok's today: at 01:00 on 1 November in Bangkok, This month is November
- * even where the viewer's clock still says 31 October.
+ * even where the viewer's clock still says 31 October. A custom range is
+ * sent as the days it was applied with, which are Bangkok days already.
  */
 export function periodRange(
-  period: ExecPeriod,
+  period: ExecChoice,
   now: Date,
 ): AdminV2DashboardRange {
+  if (isCustom(period)) return `custom:${period.from}:${period.to}`;
   if (period === "This month" || period === "Last month") {
     const today = bangkokDay(now);
     const month = monthIndex(today);
@@ -152,9 +166,11 @@ export function periodRange(
  * #4366). The share is one more database read that prices every counted
  * order, bounded at 3 seconds on the server; on All it runs out of that bound
  * and the read waits the whole 3 s for nothing, so All does not ask, and its
- * commission parts wait on the server.
+ * commission parts wait on the server. A custom range asks: a range long
+ * enough to run out of the bound is answered without the share, and its
+ * parts say Not available yet (`commissionParts`).
  */
-export function asksForShare(period: ExecPeriod): boolean {
+export function asksForShare(period: ExecChoice): boolean {
   return period !== "All";
 }
 
@@ -183,14 +199,22 @@ const PERIOD_WORDS: Record<ExecPeriod, string> = {
   "Last month": "last month",
 };
 
+/**
+ * "the last 30 days", or a custom range's days as the kit's Custom range
+ * button names them ("15/09/2026 to 31/10/2026").
+ */
+function periodWords(period: ExecChoice): string {
+  return isCustom(period) ? periodDaysWords(period) : PERIOD_WORDS[period];
+}
+
 /** Board 1C, before the server has named the dates. */
-export function loadingSentence(period: ExecPeriod): string {
-  return `Loading the numbers for ${PERIOD_WORDS[period]}.`;
+export function loadingSentence(period: ExecChoice): string {
+  return `Loading the numbers for ${periodWords(period)}.`;
 }
 
 /** "The last 30 days.": the period while there are no numbers to date it. */
-export function periodSentence(period: ExecPeriod): string {
-  const words = PERIOD_WORDS[period];
+export function periodSentence(period: ExecChoice): string {
+  const words = periodWords(period);
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 }
 
@@ -260,19 +284,20 @@ const LIKE_FOR_LIKE: ReadonlySet<ExecPeriod> = new Set(["7D", "30D", "90D"]);
 
 /**
  * "16/09 to 15/10/2026, against the same dates one period earlier. Pick a
- * number to chart it." This month and Last month are whole days, against as
- * many days before.
+ * number to chart it." This month, Last month and a custom range are whole
+ * days, against as many days before.
  */
 export function scorecardSentence(
-  period: ExecPeriod,
+  period: ExecChoice,
   answer: Pick<Answer, "period" | "kpis">,
 ): string {
   if (period === "All") return `All time, to ${day(answer.period.to)}. ${PICK}`;
   const days = daysIn(answer.period);
   if (!answer.kpis.prior || !days) return `${span(answer.period)}. ${PICK}`;
-  const before = LIKE_FOR_LIKE.has(period)
-    ? "the same dates one period earlier"
-    : `the ${days === 1 ? "day" : `${days} days`} before`;
+  const before =
+    !isCustom(period) && LIKE_FOR_LIKE.has(period)
+      ? "the same dates one period earlier"
+      : `the ${days === 1 ? "day" : `${days} days`} before`;
   return `${span(answer.period)}, against ${before}. ${PICK}`;
 }
 
@@ -384,7 +409,7 @@ export type ScoreCard = {
 
 /**
  * dashboardModel reads its range only to know that All has no period
- * before; a calendar month compares like any other window.
+ * before; a calendar month or a custom range compares like any other window.
  */
 const FRAME_RANGE: Record<ExecPeriod, DashboardRangeLabel> = {
   "7D": "7D",
@@ -394,6 +419,10 @@ const FRAME_RANGE: Record<ExecPeriod, DashboardRangeLabel> = {
   "This month": "30D",
   "Last month": "30D",
 };
+
+function frameRange(period: ExecChoice): DashboardRangeLabel {
+  return isCustom(period) ? "30D" : FRAME_RANGE[period];
+}
 
 function isNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -563,7 +592,7 @@ function approvedCard(answer: Answer): ScoreCard {
  * instants: a rolling window ends when its numbers are made, and a clock a
  * few milliseconds on must not turn it into a closed one.
  */
-function closedBefore(answer: Answer, period: ExecPeriod): boolean {
+function closedBefore(answer: Answer, period: ExecChoice): boolean {
   if (period === "Last month") return true;
   const to = Date.parse(answer.period.to);
   const made = Date.parse(answer.lastUpdated ?? "");
@@ -572,7 +601,7 @@ function closedBefore(answer: Answer, period: ExecPeriod): boolean {
 }
 
 /** The server sends no member count by day: the card draws no trend line. */
-function membersCard(answer: Answer, period: ExecPeriod): ScoreCard {
+function membersCard(answer: Answer, period: ExecChoice): ScoreCard {
   const members = answer.kpis.current.gogocashUsers;
   if (!isNumber(members)) return notYetCard("members");
   // Said as Right now, like Live brands: a count today under "01/10 to
@@ -619,7 +648,7 @@ function isPriced(line: PeriodLine): boolean {
  *   alone while the piece is on.
  * - A period with no sales has nothing to split, and says so.
  */
-function commissionParts(answer: Answer, period: ExecPeriod): CommissionPart[] {
+function commissionParts(answer: Answer, period: ExecChoice): CommissionPart[] {
   const lines = answer.currencyBreakdown ?? [];
   let note: string | null = null;
   if (!asksForShare(period)) note = WAITING;
@@ -644,8 +673,8 @@ function commissionParts(answer: Answer, period: ExecPeriod): CommissionPart[] {
   }));
 }
 
-export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
-  const range = FRAME_RANGE[period];
+export function buildCards(answer: Answer, period: ExecChoice): ScoreCard[] {
+  const range = frameRange(period);
   const money = dashboardMoney({
     range,
     market: "",
@@ -771,12 +800,20 @@ export type ChartView = {
   summary: string;
 };
 
-/** Windows of a month or less are drawn by day; longer ones by month. */
+/**
+ * 7D, This month and Last month are drawn by day; 30D, 90D and All by month
+ * (board 1A).
+ */
 const BY_DAY: ReadonlySet<ExecPeriod> = new Set([
   "7D",
   "This month",
   "Last month",
 ]);
+/**
+ * The longest custom range drawn by day: a month, as long as This month
+ * and Last month can be. A longer one is drawn by month.
+ */
+const CUSTOM_DAYS_BY_DAY = 31;
 const MAX_DAYS = 62;
 const MAX_VALUES_SHOWN = 12;
 
@@ -891,27 +928,61 @@ function hasOtherMoney(answer: Answer): boolean {
   );
 }
 
-/** 30D, 90D and All chart the last six months from their own read. */
-export function chartsByMonth(period: ExecPeriod): boolean {
+/** A custom range's Bangkok days, both counted: 1 for a range of one day. */
+function customLength(days: PeriodDays): number {
+  const dayNumber = (key: string) => {
+    const [year, month, date] = key.split("-").map(Number);
+    return Date.UTC(year, month - 1, date) / MS_DAY;
+  };
+  return dayNumber(days.to) - dayNumber(days.from) + 1;
+}
+
+/** 30D, 90D and All chart by month, as does a custom range over a month. */
+export function chartsByMonth(period: ExecChoice): boolean {
+  if (isCustom(period)) return customLength(period) > CUSTOM_DAYS_BY_DAY;
   return !BY_DAY.has(period);
 }
 
+/**
+ * Whether the chart comes from the month chart's own read (`monthsRange`):
+ * 30D, 90D and All chart the six months to today from it. A custom range is
+ * charted from its own read, by day or by month, because the six months to
+ * today need not be its months.
+ */
+export function readsSixMonths(period: ExecChoice): boolean {
+  return !isCustom(period) && chartsByMonth(period);
+}
+
 /** "Conversions by month": the chart's title, also drawn while it loads. */
-export function chartTitle(period: ExecPeriod, key: ChartKey): string {
+export function chartTitle(period: ExecChoice, key: ChartKey): string {
   return `${CARD_LABELS[key]} by ${chartsByMonth(period) ? "month" : "day"}`;
+}
+
+/** How many Bangkok months a window touches; null when its dates cannot be read. */
+function monthsIn(period: PeriodDates): number | null {
+  const from = Date.parse(period.from);
+  const to = Date.parse(period.to);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return null;
+  return (
+    monthIndex(bangkokDay(new Date(to))) -
+    monthIndex(bangkokDay(new Date(from))) +
+    1
+  );
 }
 
 /**
  * The picked number's chart. By day, `answer` is the page's own read; by
- * month, it is the month chart's read (`monthsRange`), so every period draws
- * the same six months (board 1A).
+ * month, it is the month chart's read (`monthsRange`), so every window draws
+ * the same six months (board 1A). A custom range's chart, by day or by
+ * month, is its own read (`readsSixMonths`).
  */
 export function buildChart(
   answer: Answer,
-  period: ExecPeriod,
+  period: ExecChoice,
   key: ChartKey,
 ): ChartView {
   const byDay = !chartsByMonth(period);
+  const custom = isCustom(period);
   const title = chartTitle(period, key);
   const isMoney = key === "sales" || key === "commission";
 
@@ -939,9 +1010,10 @@ export function buildChart(
     ? fillDays(answer.period, points)
     : fillMonths(answer.period, points);
 
-  const partial = byDay
-    ? null
-    : partialMonth(answer.period.to, answer.lastUpdated);
+  // A custom range's sentence names its days, so each of its months goes by
+  // its name: never "so far" on a month the range cut, or has not reached.
+  const partial =
+    byDay || custom ? null : partialMonth(answer.period.to, answer.lastUpdated);
   const max = Math.max(0, ...entries.map(([, value]) => value));
   const bars: ChartBar[] = entries.map(([bucket, value]) => {
     const label = byDay
@@ -957,10 +1029,14 @@ export function buildChart(
   });
 
   const to = day(answer.period.to);
-  // Board 1A: "Last 6 months. October runs to 15/10/2026."
-  let sentence = byDay
-    ? `${fullSpan(answer.period)}.`
-    : `Last ${bars.length} months.`;
+  // Board 1A: "Last 6 months. October runs to 15/10/2026." A custom range
+  // names its own days, and says when it holds more months than are drawn.
+  let sentence = `Last ${bars.length} months.`;
+  if (byDay || custom) sentence = `${fullSpan(answer.period)}.`;
+  const touched = custom && !byDay ? monthsIn(answer.period) : null;
+  if (touched !== null && touched > bars.length) {
+    sentence += ` The chart shows its last ${bars.length} months.`;
+  }
   const lastBar = bars[bars.length - 1];
   if (partial && lastBar?.key === partial) {
     sentence += ` ${MONTH_LONG.format(monthDate(partial))} runs to ${to}.`;
@@ -1318,9 +1394,10 @@ export function buildRisks(
  * "executive-overview-16-09-2026-to-15-10-2026.csv" (board 1G), or
  * "executive-overview-01-11-2026.csv" for a window of one day. All starts
  * at the server's 01/01/1970, which is no date anyone picked, so it is named
- * "all-time", as the page says "All time".
+ * "all-time", as the page says "All time". A custom range is named by the
+ * days the server read, like any other window.
  */
-export function exportFileName(range: ExecPeriod, period: PeriodDates): string {
+export function exportFileName(range: ExecChoice, period: PeriodDates): string {
   const dashed = (value: string) => day(value).replace(/\//g, "-");
   const to = dashed(period.to);
   const from = range === "All" ? "all-time" : dashed(period.from);
@@ -1330,7 +1407,7 @@ export function exportFileName(range: ExecPeriod, period: PeriodDates): string {
 }
 
 /** The report's Period line: the dates, or "All time, to 02/11/2026". */
-function periodLine(range: ExecPeriod, period: PeriodDates): string {
+function periodLine(range: ExecChoice, period: PeriodDates): string {
   return range === "All" ? `All time, to ${day(period.to)}` : fullSpan(period);
 }
 
@@ -1358,7 +1435,7 @@ function plain(value: string): string {
  * The chart's bars and the risks are not in it.
  */
 export function buildExportCsv(input: {
-  range: ExecPeriod;
+  range: ExecChoice;
   period: { from: string; to: string };
   cards: readonly ScoreCard[];
   partners: PartnerList;
