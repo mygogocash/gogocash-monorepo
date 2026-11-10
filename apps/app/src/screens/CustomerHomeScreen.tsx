@@ -357,8 +357,11 @@ export function CustomerHomeScreen() {
   const homeRefreshControl = (
     <RefreshControl
       onRefresh={onPullToRefresh}
+      // The header's green runs up into the overscroll, so the spinner is drawn white over it, below the status bar.
+      progressViewOffset={insets.top}
       refreshing={refreshing}
-      tintColor={colors.primaryDark}
+      style={{ zIndex: 1 }}
+      tintColor={colors.onPrimary}
     />
   );
   const promoSections = filterHomePromoSectionsForSurface(

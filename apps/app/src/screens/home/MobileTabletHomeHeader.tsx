@@ -21,14 +21,55 @@ import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppSto
 import { GoGoSpendHomeStrip } from "./GoGoSpendHomeStrip";
 import { HomeHeroBanners } from "./HomeHeroBanners";
 import { HomeBankHeaderTop } from "./HomeBankHeaderTop";
-import { homeIconStrokeWidth, mobileTabletHeaderGradientStops } from "./homeAssets";
+import {
+  homeIconStrokeWidth,
+  mobileTabletHeaderGradientStops,
+  mobileTabletHeaderTopEdgeStops,
+} from "./homeAssets";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { resolveMobileTabletHomeHeaderPaddingTop } from "./homeHeaderSafeArea";
 import { useHomeScreenStyles } from "./homeScreenHooks";
 import { MobileTabletGoLinkBannerCollapse } from "./MobileTabletGoLinkBannerCollapse";
 import { type MobileTabletHomeHeaderProps } from "./homeTypes";
 
-export function MobileTabletHomeHeader({
+/** How far the header's green runs up past its top; a pull never stretches this far. */
+const HEADER_OVERSCROLL = 1000;
+
+/**
+ * More header above the header, seen only when a pull drags the page past its
+ * top: pull to refresh then shows green under the white spinner, as Quest
+ * does, not a grey gap. A sibling of the header, which clips its children.
+ */
+function HomeHeaderOverscroll() {
+  return (
+    <View
+      aria-hidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        bottom: "100%",
+        height: HEADER_OVERSCROLL,
+        left: 0,
+        pointerEvents: "none",
+        position: "absolute",
+        right: 0,
+      }}
+      testID="home-header-overscroll"
+    >
+      <LinearGradientFill direction="toRight" stops={mobileTabletHeaderTopEdgeStops} />
+    </View>
+  );
+}
+
+export function MobileTabletHomeHeader(props: MobileTabletHomeHeaderProps) {
+  return (
+    <View>
+      <HomeHeaderOverscroll />
+      <MobileTabletHomeHeaderBand {...props} />
+    </View>
+  );
+}
+
+function MobileTabletHomeHeaderBand({
   greetingName,
   homeLayout,
   isGoLinkCovered,
