@@ -5,9 +5,14 @@ import {
   COMPILED_DEFAULT_APP_CHROME,
   QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE,
 } from '@gogocash/contracts';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from '../admin/scope/admin-geo-scope';
 import { CountriesService } from '../countries/countries.service';
 import { APP_CHROME_SEED_ACTOR, AppChromeService } from './app-chrome.service';
 import { AppChromeEntry } from './schemas/app-chrome.schema';
@@ -179,6 +184,7 @@ describe('AppChromeService', () => {
     const view = await service.applyPatch(
       { market: 'TH', bottom_nav_4: 'favorites' },
       ACTOR,
+      HQ_ACCESS,
     );
 
     expect(entryModel.updateOne).toHaveBeenCalledWith(
@@ -217,10 +223,18 @@ describe('AppChromeService', () => {
     ]);
 
     await expect(
-      service.applyPatch({ market: 'PH', bottom_nav_4: 'quest' }, ACTOR),
+      service.applyPatch(
+        { market: 'PH', bottom_nav_4: 'quest' },
+        ACTOR,
+        HQ_ACCESS,
+      ),
     ).rejects.toBeInstanceOf(ConflictException);
     await expect(
-      service.applyPatch({ market: 'PH', bottom_nav_4: 'quest' }, ACTOR),
+      service.applyPatch(
+        { market: 'PH', bottom_nav_4: 'quest' },
+        ACTOR,
+        HQ_ACCESS,
+      ),
     ).rejects.toThrow(QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE);
     expect(entryModel.updateOne).not.toHaveBeenCalled();
   });
@@ -243,6 +257,7 @@ describe('AppChromeService', () => {
     const view = await service.applyPatch(
       { market: 'PH', features: { golink: 'live' } },
       ACTOR,
+      HQ_ACCESS,
     );
 
     expect(entryModel.updateOne).toHaveBeenCalledWith(
@@ -277,6 +292,7 @@ describe('AppChromeService', () => {
     const view = await service.applyPatch(
       { market: 'VN', features: { gogopass: 'hidden' } },
       ACTOR,
+      HQ_ACCESS,
     );
 
     expect(entryModel.updateOne).toHaveBeenCalledWith(
@@ -299,6 +315,7 @@ describe('AppChromeService', () => {
     await service.applyPatch(
       { market: 'TH', features: { chat: 'live', support_chat: 'live' } },
       ACTOR,
+      HQ_ACCESS,
     );
 
     for (const slot of ['feature.chat', 'feature.support_chat']) {
@@ -332,6 +349,7 @@ describe('AppChromeService', () => {
         feature_badges: { spend: 'beta' },
       },
       ACTOR,
+      HQ_ACCESS,
     );
     expect(entryModel.updateOne).toHaveBeenCalledWith(
       { market: 'TH', slot: 'feature.spend' },
@@ -363,6 +381,7 @@ describe('AppChromeService', () => {
     const view = await service.applyPatch(
       { market: 'TH', mobile_density: 3 },
       ACTOR,
+      HQ_ACCESS,
     );
 
     expect(entryModel.updateOne).toHaveBeenCalledWith(
@@ -390,6 +409,89 @@ describe('AppChromeService', () => {
     );
     expect(view.chrome.TH.mobile.density).toBe(3);
     expect(view.chrome.TH.bottom_nav_4).toBe('quest');
+  });
+
+  // #5650: rank is not scope. The service takes the admin's scope with no
+  // default, so a caller that forgets it (an export, an MCP twin, a later
+  // route) cannot write every country. The route-level cases live in
+  // app-chrome.market-write.http.spec.ts.
+  describe('applyPatch > the admin’s own countries (#5650)', () => {
+    const TH_ONLY: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const SEA_LEAD: AdminGeoAccess = {
+      scope: { kind: 'region', regionIds: ['sea'] },
+      countrySet: ['TH', 'VN', 'PH', 'LA'],
+    };
+    const tab = (market: string, access: AdminGeoAccess) =>
+      service.applyPatch({ market, bottom_nav_4: 'favorites' }, ACTOR, access);
+
+    const expectNothingTouched = () => {
+      expect(countries.assertRegistered).not.toHaveBeenCalled();
+      expect(countries.list).not.toHaveBeenCalled();
+      expect(entryModel.find).not.toHaveBeenCalled();
+      expect(entryModel.updateOne).not.toHaveBeenCalled();
+      expect(activity.append).not.toHaveBeenCalled();
+    };
+
+    // apps/api compiles without strictNullChecks, so a required parameter does
+    // not stop an explicit undefined: the service refuses it at run time.
+    it.each<[string, unknown]>([
+      ['no scope at all', undefined],
+      ['a null scope', null],
+      [
+        'a country scope whose countries read as all',
+        { scope: { kind: 'country', countryCodes: ['TH'] }, countrySet: 'all' },
+      ],
+      [
+        'a head-office scope that lists countries',
+        { scope: { kind: 'hq' }, countrySet: ['TH'] },
+      ],
+    ])(
+      'given %s > then 403, and nothing is read, saved or logged (never read as head office)',
+      async (_label, access) => {
+        const result = tab('TH', access as AdminGeoAccess);
+
+        await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(result).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
+        expectNothingTouched();
+      },
+    );
+
+    it('given a country outside the admin’s countries > then 403 before the registry is read', async () => {
+      const result = tab('VN', TH_ONLY);
+
+      await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(result).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
+      expectNothingTouched();
+    });
+
+    it('given a country outside the admin’s countries that is not even registered > then 403, not the registry’s 400', async () => {
+      await expect(tab('ZZ', TH_ONLY)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expectNothingTouched();
+    });
+
+    it.each<[string, string, AdminGeoAccess]>([
+      ['the admin’s own country', 'TH', TH_ONLY],
+      ['a country of the region lead’s region', 'PH', SEA_LEAD],
+      ['any registered country, for head office', 'LA', HQ_ACCESS],
+    ])(
+      'given %s > then it writes that country',
+      async (_label, market, access) => {
+        await tab(market, access);
+
+        expect(entryModel.updateOne).toHaveBeenCalledTimes(1);
+        expect(entryModel.updateOne).toHaveBeenCalledWith(
+          { market, slot: 'bottom_nav_4' },
+          { $set: expect.objectContaining({ market, updated_by: ACTOR.id }) },
+          { upsert: true },
+        );
+        expect(activity.append).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 
   it('seedLaunchFavorites > given an empty collection > then inserts VN and PH Favorites without overwriting later', async () => {

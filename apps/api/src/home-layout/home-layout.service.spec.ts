@@ -1,6 +1,6 @@
 import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 import {
   COMPILED_DEFAULT_HOME_LAYOUT,
@@ -8,6 +8,11 @@ import {
 } from '@gogocash/contracts';
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from '../admin/scope/admin-geo-scope';
 import { CountriesService } from '../countries/countries.service';
 import { HomeLayoutService } from './home-layout.service';
 import { HomeLayoutEntry } from './schemas/home-layout.schema';
@@ -29,6 +34,7 @@ describe('HomeLayoutService', () => {
     updateOne: jest.Mock;
   };
   let activity: { append: jest.Mock };
+  let countries: { list: jest.Mock; assertRegistered: jest.Mock };
 
   const storedDoc = (doc: unknown) => {
     entryModel.findOne.mockReturnValue({
@@ -45,6 +51,17 @@ describe('HomeLayoutService', () => {
     };
     storedDoc(null);
     activity = { append: jest.fn().mockResolvedValue(undefined) };
+    countries = {
+      list: jest.fn().mockResolvedValue({
+        countries: [
+          { iso2: 'TH' },
+          { iso2: 'VN' },
+          { iso2: 'PH' },
+          { iso2: 'LA' },
+        ],
+      }),
+      assertRegistered: jest.fn(async (iso2: string) => iso2),
+    };
 
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
@@ -54,20 +71,7 @@ describe('HomeLayoutService', () => {
           useValue: entryModel,
         },
         { provide: AdminActivityService, useValue: activity },
-        {
-          provide: CountriesService,
-          useValue: {
-            list: jest.fn().mockResolvedValue({
-              countries: [
-                { iso2: 'TH' },
-                { iso2: 'VN' },
-                { iso2: 'PH' },
-                { iso2: 'LA' },
-              ],
-            }),
-            assertRegistered: jest.fn(async (iso2: string) => iso2),
-          },
-        },
+        { provide: CountriesService, useValue: countries },
       ],
     }).compile();
 
@@ -195,7 +199,11 @@ describe('HomeLayoutService', () => {
     });
 
     await expect(
-      service.replace({ market: 'VN', modules: [...VN_REORDERED] }, ACTOR),
+      service.replace(
+        { market: 'VN', modules: [...VN_REORDERED] },
+        ACTOR,
+        HQ_ACCESS,
+      ),
     ).resolves.toMatchObject({
       market: 'VN',
       modules: [...VN_REORDERED],
@@ -232,9 +240,97 @@ describe('HomeLayoutService', () => {
           modules: COMPILED_DEFAULT_HOME_LAYOUT.slice(0, 4) as never,
         },
         ACTOR,
+        HQ_ACCESS,
       ),
     ).rejects.toThrow(HOME_LAYOUT_MUST_NAME_EVERY_MODULE_MESSAGE);
     expect(entryModel.updateOne).not.toHaveBeenCalled();
     expect(activity.append).not.toHaveBeenCalled();
+  });
+
+  // #5650: rank is not scope. The service takes the admin's scope with no
+  // default, so a caller that forgets it (an export, an MCP twin, a later
+  // route) cannot replace every country's layout. The route-level cases live
+  // in home-layout.market-write.http.spec.ts.
+  describe('replace > the admin’s own countries (#5650)', () => {
+    const TH_ONLY: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const SEA_LEAD: AdminGeoAccess = {
+      scope: { kind: 'region', regionIds: ['sea'] },
+      countrySet: ['TH', 'VN', 'PH', 'LA'],
+    };
+    const replaceFor = (market: string, access: AdminGeoAccess) =>
+      service.replace(
+        { market, modules: [...COMPILED_DEFAULT_HOME_LAYOUT] },
+        ACTOR,
+        access,
+      );
+
+    const expectNothingTouched = () => {
+      expect(countries.assertRegistered).not.toHaveBeenCalled();
+      expect(countries.list).not.toHaveBeenCalled();
+      expect(entryModel.findOne).not.toHaveBeenCalled();
+      expect(entryModel.updateOne).not.toHaveBeenCalled();
+      expect(activity.append).not.toHaveBeenCalled();
+    };
+
+    // apps/api compiles without strictNullChecks, so a required parameter does
+    // not stop an explicit undefined: the service refuses it at run time.
+    it.each<[string, unknown]>([
+      ['no scope at all', undefined],
+      ['a null scope', null],
+      [
+        'a country scope whose countries read as all',
+        { scope: { kind: 'country', countryCodes: ['TH'] }, countrySet: 'all' },
+      ],
+      [
+        'a head-office scope that lists countries',
+        { scope: { kind: 'hq' }, countrySet: ['TH'] },
+      ],
+    ])(
+      'given %s > then 403, and nothing is read, saved or logged (never read as head office)',
+      async (_label, access) => {
+        const result = replaceFor('TH', access as AdminGeoAccess);
+
+        await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(result).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
+        expectNothingTouched();
+      },
+    );
+
+    it('given a country outside the admin’s countries > then 403 before the registry is read', async () => {
+      const result = replaceFor('VN', TH_ONLY);
+
+      await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(result).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
+      expectNothingTouched();
+    });
+
+    it('given a country outside the admin’s countries that is not even registered > then 403, not the registry’s 400', async () => {
+      await expect(replaceFor('ZZ', TH_ONLY)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expectNothingTouched();
+    });
+
+    it.each<[string, string, AdminGeoAccess]>([
+      ['the admin’s own country', 'TH', TH_ONLY],
+      ['a country of the region lead’s region', 'PH', SEA_LEAD],
+      ['any registered country, for head office', 'LA', HQ_ACCESS],
+    ])(
+      'given %s > then it replaces that country',
+      async (_label, market, access) => {
+        await replaceFor(market, access);
+
+        expect(entryModel.updateOne).toHaveBeenCalledTimes(1);
+        expect(entryModel.updateOne).toHaveBeenCalledWith(
+          { market },
+          { $set: expect.objectContaining({ market, updated_by: ACTOR.id }) },
+          { upsert: true },
+        );
+        expect(activity.append).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 });

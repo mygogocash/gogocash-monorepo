@@ -3372,6 +3372,35 @@ describe('API route inventory', () => {
     });
   });
 
+  // #5650: the app chrome and home layout writes each name one country, so
+  // each is that country's own record (the service takes the admin's scope and
+  // `assertInScope` checks the country). Country creation applies to every
+  // country, so it is head office only (`requireGlobalSettingWrite` in the
+  // handler). Neither check is a guard: the three stay Super Admin writes
+  // behind the admin guards, and no route, guard or count moves.
+  it('classifies the app chrome, home layout and country writes as Super Admin writes, unchanged by their scope checks (#5650)', () => {
+    const superAdminWrite = {
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    };
+    expect(findRoute(inventory, 'PATCH', '/admin/app-chrome')).toMatchObject({
+      ...superAdminWrite,
+      controller: 'AdminAppChromeController',
+      handler: 'update',
+    });
+    expect(findRoute(inventory, 'PUT', '/admin/home-layout')).toMatchObject({
+      ...superAdminWrite,
+      controller: 'AdminHomeLayoutController',
+      handler: 'replace',
+    });
+    expect(findRoute(inventory, 'POST', '/admin/countries')).toMatchObject({
+      ...superAdminWrite,
+      controller: 'AdminCountriesController',
+      handler: 'create',
+    });
+  });
+
   // #5301 and #5326: the three settings that apply to every country stay
   // Super Admin writes behind the admin guards. The head-office-only check is
   // inside each handler (`requireGlobalSettingWrite`), not a guard, so no

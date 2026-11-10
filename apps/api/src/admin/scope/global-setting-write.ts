@@ -20,6 +20,11 @@ import type { AdminScopeService } from './admin-scope.service';
  * there. The code is on the client allowlist (`feature-error-codes.ts`), and
  * the admin shows the message as written.
  *
+ * #5650: adding a country (`POST /admin/countries`) too. It names one country,
+ * but a country shows in every market's cockpit and the create adds it to the
+ * Southeast Asia region, so every region lead assigned to that region gains
+ * it. Same refusal and code, from `requireGlobalSettingWrite` in the handler.
+ *
  * Fails closed: with no scope service the write is refused rather than read
  * as head office, and a scope read that throws stops the write.
  */
