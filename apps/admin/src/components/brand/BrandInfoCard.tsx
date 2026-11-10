@@ -121,11 +121,20 @@ export default function BrandInfoCard({
   page,
   onSave,
   canEdit,
+  outsideMarkets = false,
 }: {
   page: BrandPageView;
   onSave: (input: BrandPageInfoInput) => Promise<void>;
-  /** #2890: the save is Super Admin only on the API. False hides Edit. */
+  /**
+   * #2890: the save is Super Admin only on the API, and only for an admin
+   * whose markets cover every link of the brand. False hides Edit.
+   */
   canEdit: boolean;
+  /**
+   * #2890: the role allows the save but this admin's markets do not cover
+   * every link (`can_edit_info` false), so the note says that instead.
+   */
+  outsideMarkets?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => draftFrom(page));
@@ -207,7 +216,9 @@ export default function BrandInfoCard({
           </ControlButton>
         ) : (
           <p className="text-head-sm text-gray-600 dark:text-gray-400">
-            Only a Super Admin can change brand info.
+            {outsideMarkets
+              ? "This brand also has links outside your markets, so ask head office to change its brand info."
+              : "Only a Super Admin can change brand info."}
           </p>
         )}
       </div>

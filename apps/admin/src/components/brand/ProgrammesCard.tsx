@@ -222,6 +222,16 @@ export default function ProgrammesCard({
   const needsPick = isAll
     ? page.countries_without_main
     : page.countries_without_main.filter((c) => c === page.view);
+  // #2890: the API says, per programme, whether this admin's markets let
+  // Make main link save it (`can_make_main`). An older API without it
+  // leaves the role gate alone, as before.
+  const choices = page.programmes.filter(
+    (p) => p.state === "live" && !p.is_main,
+  );
+  const outsideMarkets =
+    canPickMainLink &&
+    choices.length > 0 &&
+    choices.every((p) => p.can_make_main === false);
 
   const makeMain = async (offerId: string) => {
     setBusyId(offerId);
@@ -283,9 +293,11 @@ export default function ProgrammesCard({
 
       {needsPick.length ? (
         <p className="text-head-sm mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-600">
-          {canPickMainLink
-            ? `No main link for ${needsPick.join(", ")} yet. Pick one with “Make main link”. Until then the app keeps showing each link as its own card, like today.`
-            : `No main link for ${needsPick.join(", ")} yet. Only a Super Admin can pick one. Until then the app keeps showing each link as its own card, like today.`}
+          {!canPickMainLink
+            ? `No main link for ${needsPick.join(", ")} yet. Only a Super Admin can pick one. Until then the app keeps showing each link as its own card, like today.`
+            : outsideMarkets
+              ? `No main link for ${needsPick.join(", ")} yet. Picking one would change links outside your markets, so ask head office to pick it. Until then the app keeps showing each link as its own card, like today.`
+              : `No main link for ${needsPick.join(", ")} yet. Pick one with “Make main link”. Until then the app keeps showing each link as its own card, like today.`}
         </p>
       ) : null}
       {error ? (
@@ -300,7 +312,12 @@ export default function ProgrammesCard({
             key={p.offer_id}
             programme={p}
             view={page.view}
-            canMakeMain={canPickMainLink && p.state === "live" && !p.is_main}
+            canMakeMain={
+              canPickMainLink &&
+              p.can_make_main !== false &&
+              p.state === "live" &&
+              !p.is_main
+            }
             suggested={p.offer_id === suggestedId}
             busy={busyId !== null}
             onMakeMain={() => void makeMain(p.offer_id)}

@@ -120,6 +120,14 @@ export type BrandProgramme = {
   cashback_answered?: boolean;
   /** #4537: its taps fail in a row, so the next program in the order is used. */
   taps_failing?: boolean;
+  /**
+   * #2890: this admin's markets let Make main link save this programme, by
+   * the save's own market checks (the programme, and every link whose Top
+   * Brands the save would move). The page also needs the Super Admin role
+   * and a live programme that is not the main link yet. Absent on an older
+   * API: the role gate alone decides, as before.
+   */
+  can_make_main?: boolean;
 };
 
 /** #4537: one country tab's program order. */
@@ -210,6 +218,12 @@ export type BrandPageView = {
    * Absent on an older API: fall back to the permission check alone.
    */
   media_edit?: { logo: boolean; cover: boolean };
+  /**
+   * #2890: this admin's markets cover every link of the brand, so the Brand
+   * info save is not refused with 403. The page also needs the Super Admin
+   * role. Absent on an older API: the role gate alone decides, as before.
+   */
+  can_edit_info?: boolean;
   /**
    * Suggested main link per country with two or more links (#2879). Read-only:
    * nothing switches until an admin uses "Make main link". Optional so an older
