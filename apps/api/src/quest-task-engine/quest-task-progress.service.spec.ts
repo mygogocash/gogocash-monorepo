@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import type { RevenueCatOptions } from 'src/customer-billing/revenuecat.types';
 import { pointLedgerKeyFilter } from 'src/point/point-ledger-idempotency';
 import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
 import {
@@ -1292,6 +1293,9 @@ function memoryMatches(row: MemoryRow, filter: MemoryRow): boolean {
         );
       }
       if ('$gt' in operators) return Number(actual) > Number(operators.$gt);
+      if ('$gte' in operators) {
+        return Number(actual) >= Number(operators.$gte);
+      }
       if ('$ne' in operators) return String(actual) !== String(operators.$ne);
       if ('$in' in operators) {
         return (operators.$in as unknown[]).some(
@@ -1433,6 +1437,13 @@ function memoryEngine(
      * without the provider, exactly as every module did before it existed.
      */
     v2StartLine?: () => Promise<Date | null>;
+    /**
+     * #2867 F1: `memberships` rows and the RevenueCat options the GoGoPass
+     * Quest bonus reads. Omitted, no membership is found and no GoGoPass
+     * tier is configured, exactly as before.
+     */
+    memberships?: MemoryRow[];
+    revenueCatOptions?: RevenueCatOptions;
   } = {},
 ) {
   const usersById = new Map(users.map((user) => [String(user._id), user]));
@@ -1443,6 +1454,8 @@ function memoryEngine(
   const conversionStates = memoryCollection();
   const claims = options.claims ? memoryCollection() : undefined;
   claims?.rows.push(...(options.claims ?? []));
+  const memberships = options.memberships ? memoryCollection() : undefined;
+  memberships?.rows.push(...(options.memberships ?? []));
   const userModel = {
     findById: jest.fn(async (id: unknown) => usersById.get(String(id)) ?? null),
     // The merge-family walk (#4336 slice B2 review M2): rows by `_id`.
@@ -1458,7 +1471,7 @@ function memoryEngine(
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     } as never,
     userModel as never,
-    { findOne: jest.fn().mockResolvedValue(null) } as never,
+    (memberships ?? { findOne: jest.fn().mockResolvedValue(null) }) as never,
     points as never,
     ingestions as never,
     progress as never,
@@ -1466,7 +1479,7 @@ function memoryEngine(
     conversionStates as never,
     {} as never,
     { afterStage: jest.fn().mockResolvedValue(undefined) } as never,
-    {} as never,
+    (options.revenueCatOptions ?? {}) as never,
     claims as never,
     options.v2StartLine as never,
   );
@@ -1478,6 +1491,10 @@ function memoryEngine(
     claims,
     apply: (outbox: Record<string, unknown>) =>
       service.applyOutboxInSession(outbox, undefined as never),
+    bonusLedger: () =>
+      points.rows.filter(
+        (row) => row.action === 'quest_task_v2_gogopass_bonus',
+      ),
     ledger: () =>
       points.rows.filter((row) => row.action === 'quest_task_v2') as Array<{
         idempotency_key: string;
@@ -2903,6 +2920,194 @@ describe('reversing a plain task award pays back its ad double (#4012)', () => {
         ),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('the GoGoPass Quest bonus goes to members only (#2867 F1)', () => {
+  /*
+   * #2867 lets the bonus lookup find the row the RevenueCat sync writes. An
+   * added award then adds a `quest_task_v2_gogopass_bonus` row of 20% of the
+   * base, rounded down, under `<base key>:gogopass:v1`, when the
+   * beneficiary's membership qualified at the purchase time. The lookup uses
+   * the historical filter: an expired membership still pays for a purchase
+   * inside a paid period, never for one after it.
+   */
+  const TASK_KEY = 'task_spend_2867';
+  const BASE_POINTS = 52;
+  const BONUS_POINTS = 10; // floor(52 * 20 / 100) = floor(10.4)
+  const TIER_ID = new Types.ObjectId('65f0c0ffee1234567890abce');
+  const PRODUCT_ID = 'gogopass_monthly_thb_v2';
+  const GOGOPASS: RevenueCatOptions = {
+    acceptedEnvironment: 'production',
+    apiBaseUrl: 'https://api.revenuecat.com/v1',
+    apiKey: 'secret',
+    enabled: true,
+    entitlementId: 'gogopass',
+    pilotUserIds: [],
+    productIds: [PRODUCT_ID],
+    purchaseOpensAt: null,
+    restoreBehavior: 'keep_original',
+    tierId: TIER_ID.toHexString(),
+    webhookAuthorization: 'authorization',
+    webhookHmacSecret: 'a'.repeat(64),
+  };
+  const day = (date: string) => new Date(`${date}T00:00:00.000Z`);
+
+  const spendQuest = () => ({
+    ...referralQuest2819(),
+    tasks: [
+      {
+        task_key: TASK_KEY,
+        task_type: 'spend_target',
+        target_thb_minor: 40000, // 400 THB; purchaseOutbox buys 500 THB.
+        points: BASE_POINTS,
+        sort_order: 0,
+        enabled: true,
+        notes: '',
+      },
+    ],
+  });
+
+  const paidPeriod = (start: string, end: string): MemoryRow => ({
+    start_date: day(start),
+    end_date: day(end),
+    tier_id: TIER_ID,
+    entitlement_id: 'gogopass',
+    product_id: PRODUCT_ID,
+    environment: 'production',
+  });
+
+  /** A row shaped as the RevenueCat sync writes it, verified a minute ago. */
+  const membershipOf = (
+    userId: Types.ObjectId,
+    overrides: MemoryRow = {},
+  ): MemoryRow => ({
+    _id: new Types.ObjectId(),
+    user_id: userId,
+    tier_id: TIER_ID,
+    source: 'revenuecat',
+    status: 'active',
+    start_date: day('2026-07-01'),
+    end_date: day('2026-08-01'),
+    provider_entitlement_id: 'gogopass',
+    provider_environment: 'production',
+    provider_product_id: PRODUCT_ID,
+    // Freshness is judged against the award's own clock, new Date().
+    last_verified_at: new Date(Date.now() - 60_000),
+    provider_entitlement_periods: [paidPeriod('2026-07-01', '2026-08-01')],
+    ...overrides,
+  });
+
+  /** Approves one 500 THB purchase by `buyer`, made on 2026-07-12. */
+  const approvePurchase = async (
+    buyer: Types.ObjectId,
+    memberships: MemoryRow[],
+  ) => {
+    const engine = memoryEngine(spendQuest() as never, [], {
+      memberships,
+      revenueCatOptions: GOGOPASS,
+    });
+    const outcome = await engine.apply(
+      purchaseOutbox(buyer, `C-2867-${buyer.toHexString()}`),
+    );
+    return { engine, outcome };
+  };
+
+  const baseRows = (engine: ReturnType<typeof memoryEngine>) =>
+    engine.ledger().map((row) => [String(row.user_id), row.type, row.point]);
+
+  const bonusRows = (engine: ReturnType<typeof memoryEngine>) =>
+    engine
+      .bonusLedger()
+      .map((row) => [
+        String(row.user_id),
+        row.type,
+        row.point,
+        row.idempotency_key,
+      ]);
+
+  it('given a current GoGoPass member > when a task award is added > a bonus row of 20% of the base, rounded down, is added with it', async () => {
+    const buyer = new Types.ObjectId();
+
+    const { engine, outcome } = await approvePurchase(buyer, [
+      membershipOf(buyer),
+    ]);
+
+    expect(baseRows(engine)).toEqual([
+      [buyer.toHexString(), 'add', BASE_POINTS],
+    ]);
+    expect(bonusRows(engine)).toEqual([
+      [
+        buyer.toHexString(),
+        'add',
+        BONUS_POINTS,
+        `${engine.ledger()[0].idempotency_key}:gogopass:v1`,
+      ],
+    ]);
+    expect(outcome.effects).toEqual([
+      expect.objectContaining({
+        ledger_type: 'add',
+        points_awarded: BASE_POINTS + BONUS_POINTS,
+      }),
+    ]);
+  });
+
+  it('given a buyer with no membership row > when a task award is added > no bonus row is written', async () => {
+    const buyer = new Types.ObjectId();
+
+    // Another member qualifies; the buyer has no row of their own.
+    const { engine, outcome } = await approvePurchase(buyer, [
+      membershipOf(new Types.ObjectId()),
+    ]);
+
+    expect(baseRows(engine)).toEqual([
+      [buyer.toHexString(), 'add', BASE_POINTS],
+    ]);
+    expect(bonusRows(engine)).toEqual([]);
+    expect(outcome.effects).toEqual([
+      expect.objectContaining({
+        ledger_type: 'add',
+        points_awarded: BASE_POINTS,
+      }),
+    ]);
+  });
+
+  it('given an expired membership whose paid period covers the purchase > when the award is added later > the bonus is still added', async () => {
+    const buyer = new Types.ObjectId();
+
+    const { engine } = await approvePurchase(buyer, [
+      membershipOf(buyer, {
+        status: 'expired',
+        end_date: day('2026-07-20'),
+        provider_entitlement_periods: [paidPeriod('2026-07-01', '2026-07-20')],
+      }),
+    ]);
+
+    expect(bonusRows(engine)).toEqual([
+      [
+        buyer.toHexString(),
+        'add',
+        BONUS_POINTS,
+        `${engine.ledger()[0].idempotency_key}:gogopass:v1`,
+      ],
+    ]);
+  });
+
+  it('given an expired membership whose paid period ended before the purchase > when the award is added > no bonus row is written', async () => {
+    const buyer = new Types.ObjectId();
+
+    const { engine } = await approvePurchase(buyer, [
+      membershipOf(buyer, {
+        status: 'expired',
+        end_date: day('2026-07-05'),
+        provider_entitlement_periods: [paidPeriod('2026-06-05', '2026-07-05')],
+      }),
+    ]);
+
+    expect(baseRows(engine)).toEqual([
+      [buyer.toHexString(), 'add', BASE_POINTS],
+    ]);
+    expect(bonusRows(engine)).toEqual([]);
   });
 });
 

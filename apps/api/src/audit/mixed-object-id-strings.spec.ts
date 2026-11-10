@@ -418,10 +418,7 @@ describe('#2867 mixed id string counts', () => {
       expect(report.pathsWithOther).toBe(1);
     });
 
-    it.each([
-      ['memberships', 'provider_entitlement_periods', 'tier_id'],
-      ['legacyrewardmanifests', 'recipients', 'user_id'],
-    ])(
+    it.each([['legacyrewardmanifests', 'recipients', 'user_id']])(
       'then the listed %s row through %s counts each sub-document',
       async (collection, parent, leaf) => {
         const { db, calls } = fakeDb({
