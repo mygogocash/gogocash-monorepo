@@ -579,12 +579,12 @@ describe("the member card", () => {
 });
 
 describe("server gates", () => {
-  it("notes and photos are asked for on the mock only, until their slices land", () => {
+  it("notes are asked for on the real API; photos stay on the mock until their slice lands", () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "");
     expect(notesReady()).toBe(true);
     expect(photosReady()).toBe(true);
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
-    expect(notesReady()).toBe(false);
+    expect(notesReady()).toBe(true);
     expect(photosReady()).toBe(false);
   });
 });

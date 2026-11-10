@@ -1745,7 +1745,8 @@ describe('API route inventory', () => {
   });
 
   // #4273 (BE-08 slice 2): notes for admins and saved replies, counted
-  // above, carry the chat list's guards for reads and send's for writes.
+  // above, carry the chat list's role and permission for reads and send's
+  // for writes. The list's rate limit stays on the list and the counts.
   it('classifies the inbox notes and saved replies like the chat list and send (#4273)', () => {
     const list = findRoute(inventory, 'GET', '/admin/customer-inbox');
     const send = findRoute(
@@ -1788,6 +1789,9 @@ describe('API route inventory', () => {
         path,
         controller: 'AdminSupportInboxNotesController',
         handler,
+        // The list and its counts carry RateLimitGuard. Notes and saved
+        // replies keep the role guards only.
+        guards: like === list ? ['AuthAdminGuard', 'RolesGuard'] : like.guards,
       });
       expect(findRoute(inventory, method, path)).toMatchObject({
         classification: 'role-gated',
@@ -3321,8 +3325,11 @@ describe('API route inventory', () => {
       findRoute(inventory, 'GET', '/admin/customer-inbox/summary'),
     ).toMatchObject({
       classification: 'role-gated',
-      guards: ['AuthAdminGuard', 'RolesGuard'],
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
       roles: ['viewer'],
+    });
+    expect(findRoute(inventory, 'GET', '/admin/customer-inbox')).toMatchObject({
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
     });
   });
 

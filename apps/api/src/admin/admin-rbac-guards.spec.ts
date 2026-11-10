@@ -2988,10 +2988,11 @@ describe('#5484 reward key release is Super Admin with money approval, not MCP',
 
 /**
  * #4273 slice 2 (BE-08, page 12): notes for admins and saved replies carry
- * exactly the guards of today's inbox routes: reads as the chat list
- * (`viewer` + `inbox:view`), writes as the reply (`support` +
- * `inbox:manage`), the inbox class guards, no admin MCP key and no rate
- * limit. Checked with the REAL RolesGuard.
+ * the inbox's role and permission: reads as the chat list (`viewer` +
+ * `inbox:view`), writes as the reply (`support` + `inbox:manage`), the inbox
+ * class guards, no admin MCP key and no rate limit. The list and its counts
+ * now carry their own rate limit; these routes do not. Checked with the REAL
+ * RolesGuard.
  */
 describe('BE-08 inbox notes and saved replies carry the inbox guards (#4273)', () => {
   const reads = ['listNotes', 'listSavedReplies'] as const;
@@ -3044,13 +3045,27 @@ describe('BE-08 inbox notes and saved replies carry the inbox guards (#4273)', (
     '%s declares what %s declares, and admits and refuses exactly whom it does',
     (method, like) => {
       expect(handler(AdminSupportInboxNotesController, method)).toBeDefined();
+      // The list's method guard and budget stay on the list and the counts.
+      if (like === 'list') {
+        expect(
+          Reflect.getMetadata(
+            GUARDS_METADATA,
+            handler(AdminSupportInboxNotesController, method),
+          ),
+        ).toBeUndefined();
+        expect(
+          Reflect.getMetadata(
+            RATE_LIMIT_KEY,
+            handler(AdminSupportInboxNotesController, method),
+          ),
+        ).toBeUndefined();
+      }
       for (const key of [
         ROLES_KEY,
         PERMISSIONS_KEY,
-        GUARDS_METADATA,
+        ...(like === 'list' ? [] : [GUARDS_METADATA, RATE_LIMIT_KEY]),
         ADMIN_MCP_READ_KEY,
         ADMIN_MCP_WRITE_KEY,
-        RATE_LIMIT_KEY,
         MONEY_APPROVAL_KEY,
       ]) {
         expect([

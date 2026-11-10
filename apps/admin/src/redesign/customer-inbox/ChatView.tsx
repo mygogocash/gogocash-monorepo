@@ -50,6 +50,7 @@ import {
   isWithheld,
   messageLine,
   messageTime,
+  notesReady,
   pausedUntil,
   photosReady,
   replyProblem,
@@ -64,6 +65,7 @@ import {
   useInboxReread,
   useInboxThread,
   useInboxWriting,
+  useSavedReplies,
 } from "./useInboxData";
 
 type Props = {
@@ -372,6 +374,9 @@ function Composer({
   problem: string | null;
 }) {
   const tooLong = replyProblem(draft);
+  const repliesReady = notesReady();
+  const replies = useSavedReplies();
+  const [repliesOpen, setRepliesOpen] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (writing || tooLong || !draft.trim()) return;
@@ -397,13 +402,44 @@ function Composer({
         state={tooLong ? "invalid" : "default"}
         help={tooLong ?? undefined}
       />
+      {repliesReady && repliesOpen ? (
+        <ul
+          aria-label="Saved replies"
+          className="m-0 flex list-none flex-col gap-0.5 p-0"
+        >
+          {(replies.data?.items ?? []).map((reply) => (
+            <li key={reply.id}>
+              <Button
+                type="button"
+                variant="text"
+                onClick={() => {
+                  setDraft(reply.body);
+                  setRepliesOpen(false);
+                }}
+              >
+                {reply.title}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="flex items-center gap-0.5">
-        <IconButton
-          label="Saved replies (waiting on the server)"
-          icon="doc"
-          size={36}
-          disabled
-        />
+        {repliesReady ? (
+          <IconButton
+            label="Saved replies"
+            icon="doc"
+            size={36}
+            aria-expanded={repliesOpen}
+            onClick={() => setRepliesOpen((open) => !open)}
+          />
+        ) : (
+          <IconButton
+            label="Saved replies (waiting on the server)"
+            icon="doc"
+            size={36}
+            disabled
+          />
+        )}
         <IconButton
           label="Add a photo (waiting on the server)"
           icon="image"

@@ -20,6 +20,7 @@ import {
   getInboxNotes,
   getInboxThread,
   getInboxThreads,
+  getSavedReplies,
 } from "@/lib/api/adminV2SettingsInboxStoreApi";
 import {
   getCustomerInboxSummary,
@@ -198,6 +199,17 @@ export function useInboxNotes(userId: string | null) {
     queryKey: inboxKeys.notes(userId ?? ""),
     queryFn: () => getInboxNotes(userId ?? ""),
     enabled: Boolean(userId) && notesReady(),
+    refetchOnMount: "always",
+    staleTime: 0,
+  });
+}
+
+/** The team's saved replies. Same gate as notes (#5597). */
+export function useSavedReplies() {
+  return useQuery({
+    queryKey: [...ROOT, "saved-replies"] as const,
+    queryFn: () => getSavedReplies(),
+    enabled: notesReady(),
     refetchOnMount: "always",
     staleTime: 0,
   });

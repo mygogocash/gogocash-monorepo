@@ -14,6 +14,8 @@ import {
 } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
 
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
+
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { PERMISSIONS_KEY } from '../admin/permissions.decorator';
@@ -66,6 +68,22 @@ describe('AdminSupportInboxController (S4)', () => {
         Reflect.getMetadata(GUARDS_METADATA, AdminSupportInboxController),
       ).toEqual([AuthAdminGuard, RolesGuard]);
     });
+
+    // #4273: the list and its counts. Auth stays on the class, ahead of this
+    // guard. 60 a minute per admin, 240 per address.
+    it.each(['list', 'summary'])(
+      '%s is rate limited per admin after auth',
+      (method) => {
+        expect(Reflect.getMetadata(GUARDS_METADATA, proto[method])).toEqual([
+          RateLimitGuard,
+        ]);
+        expect(Reflect.getMetadata(RATE_LIMIT_KEY, proto[method])).toEqual({
+          windowMs: 60_000,
+          max: 60,
+          authenticatedPrincipal: { maxPerClient: 240 },
+        });
+      },
+    );
 
     it('requires inbox:view on reads and inbox:manage on writes', () => {
       expect(rolesOn('list')).toEqual(['viewer']);
