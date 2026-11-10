@@ -103,7 +103,17 @@ vi.mock("@mobile/auth/session", async (importOriginal) => {
 
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 import { mobileSessionStorageKey } from "@mobile/auth/session";
-import { resetPendingAgeAttestationForTests } from "@mobile/auth/pendingAgeAttestation";
+import {
+  peekPendingAgeAttestation,
+  peekPendingPrivacyAcceptance,
+  resetPendingAgeAttestationForTests,
+  setPendingAgeAttestation,
+  setPendingPrivacyAcceptance,
+} from "@mobile/auth/pendingAgeAttestation";
+import {
+  markPendingFirebaseSocialRedirect,
+  resetPendingFirebaseSocialRedirectForTests,
+} from "@mobile/auth/pendingFirebaseSocialRedirect";
 import {
   markYoureInDue,
   peekYoureInDue,
@@ -171,7 +181,9 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
     window.localStorage.clear();
+    window.sessionStorage.clear();
     resetPendingAgeAttestationForTests();
+    resetPendingFirebaseSocialRedirectForTests();
     routerPush.mockClear();
     routerReplace.mockClear();
     sendPhoneOtp.mockReset();
@@ -200,7 +212,9 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     vi.useRealTimers();
     vi.unstubAllEnvs();
     window.localStorage.clear();
+    window.sessionStorage.clear();
     resetPendingAgeAttestationForTests();
+    resetPendingFirebaseSocialRedirectForTests();
   });
 
   it("backend mode > submitting a valid phone > sends a Firebase OTP to the normalized E164 number and shows the OTP step", async () => {
@@ -550,6 +564,325 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     ).toBeGreaterThan(0);
     expect(screen.queryAllByText(PHONE_LINK_COPY)).toHaveLength(0);
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
+  });
+
+  // #4430 pins from the review of #5164 (LOW-1). Each of these held back a
+  // mutant that left every other test green: held-login copy for any exchange
+  // refusal, and one provider's words for every redirect return.
+  const GOOGLE_HELD_COPY =
+    "This Google account is already used by a GoGoCash account. Sign in with your original method, then link Google from Profile.";
+
+  it("#4430 > given the API refuses a social sign-in for another reason > shows its own words, never the held-login copy", async () => {
+    signInWithSocialProvider.mockResolvedValue({
+      idToken: "social-id-token",
+    });
+    exchangeFirebaseIdToken.mockRejectedValue(
+      Object.assign(new Error("This account is disabled. Contact support."), {
+        kind: "account-disabled",
+        status: 403,
+      }),
+    );
+
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    enterPhoneAndConsent({ attestAge: true });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+    expect(
+      (await screen.findAllByText("This account is disabled. Contact support."))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryAllByText(GOOGLE_HELD_COPY)).toHaveLength(0);
+    expect(screen.queryAllByText(PHONE_LINK_COPY)).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      "facebook",
+      "This Facebook account is already used by a GoGoCash account. Sign in with your original method, then link Facebook from Profile.",
+    ],
+    [
+      "apple",
+      "This sign-in is already used by a GoGoCash account. Sign in with your original method.",
+    ],
+  ])(
+    "#4430 > given a web redirect marked %s returns a login another account holds > shows that provider's held-login copy",
+    async (providerId, copy) => {
+      markPendingFirebaseSocialRedirect(providerId);
+      completeFirebaseSocialRedirect.mockResolvedValue({
+        idToken: `${providerId}-redirect-id-token`,
+      });
+      exchangeFirebaseIdToken.mockRejectedValue(heldLoginRefusal());
+
+      render(createElement(CustomerAuthScreen, { mode: "login" }));
+
+      await waitFor(() => {
+        expect(exchangeFirebaseIdToken).toHaveBeenCalled();
+      });
+      expect(completeFirebaseSocialRedirect).toHaveBeenCalledWith(
+        expect.objectContaining({ providerId }),
+      );
+      expect((await screen.findAllByText(copy)).length).toBeGreaterThan(0);
+      expect(screen.queryAllByText(PHONE_LINK_COPY)).toHaveLength(0);
+      expect(screen.queryAllByText(GOOGLE_HELD_COPY)).toHaveLength(0);
+    },
+  );
+
+  // #5166: the screen parks the member's two ticks in pending flags so they
+  // cross a redirect (#1009). They only have to live until the attempt ends. A
+  // refused or cancelled attempt that leaves them set pre-ticks both boxes for
+  // the next person who opens sign-in in this tab or app session.
+  const PRIVACY_BOX =
+    "I have read and understand Privacy Notice and Terms of Service";
+  const AGE_BOX =
+    "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.";
+  type PendingConsent = { age: boolean; privacy: boolean };
+  const HELD: PendingConsent = { age: true, privacy: true };
+  const DROPPED: PendingConsent = { age: false, privacy: false };
+  const pendingConsent = (): PendingConsent => ({
+    age: peekPendingAgeAttestation(),
+    privacy: peekPendingPrivacyAcceptance(),
+  });
+  const tickedBoxes = () => ({
+    age: screen
+      .getByRole("checkbox", { name: AGE_BOX })
+      .getAttribute("aria-checked"),
+    privacy: screen
+      .getByRole("checkbox", { name: PRIVACY_BOX })
+      .getAttribute("aria-checked"),
+  });
+  const SIGNED_IN = {
+    access_token: "backend-access-token",
+    provider: "firebase",
+  };
+
+  it.each([
+    ["Google", "google"],
+    ["Facebook", "facebook"],
+  ])(
+    "#5166 > given the API refuses a %s sign-in > both pending flags are dropped, and the next mount shows both boxes unticked",
+    async (label, providerId) => {
+      signInWithSocialProvider.mockResolvedValue({
+        idToken: "social-id-token",
+      });
+      const seen: PendingConsent[] = [];
+      exchangeFirebaseIdToken.mockImplementation(async () => {
+        seen.push(pendingConsent());
+        throw heldLoginRefusal();
+      });
+
+      const { unmount } = render(
+        createElement(CustomerAuthScreen, { mode: "login" }),
+      );
+      enterPhoneAndConsent({ attestAge: true });
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: label }));
+
+      await waitFor(() => {
+        expect(exchangeFirebaseIdToken).toHaveBeenCalledOnce();
+      });
+      expect(signInWithSocialProvider).toHaveBeenCalledWith(providerId);
+      // Held while the exchange was answering, or the drop below proves nothing.
+      expect(seen).toEqual([HELD]);
+      await waitFor(() => {
+        expect(pendingConsent()).toEqual(DROPPED);
+      });
+
+      unmount();
+      render(createElement(CustomerAuthScreen, { mode: "login" }));
+      expect(tickedBoxes()).toEqual({ age: "false", privacy: "false" });
+    },
+  );
+
+  it.each([
+    ["the web popup is closed", "auth/popup-closed-by-user"],
+    ["the phone's account sheet is dismissed", "auth/user-cancelled"],
+  ])(
+    "#5166 > given %s > both pending flags are dropped and nothing is said",
+    async (_case, code) => {
+      const seen: PendingConsent[] = [];
+      signInWithSocialProvider.mockImplementation(async () => {
+        seen.push(pendingConsent());
+        throw Object.assign(new Error("Sign-in cancelled"), { code });
+      });
+
+      render(createElement(CustomerAuthScreen, { mode: "login" }));
+      enterPhoneAndConsent({ attestAge: true });
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+      await waitFor(() => {
+        expect(signInWithSocialProvider).toHaveBeenCalledWith("google");
+      });
+      expect(seen).toEqual([HELD]);
+      await waitFor(() => {
+        expect(pendingConsent()).toEqual(DROPPED);
+      });
+      expect(screen.queryByTestId("auth-provider-error-banner")).toBeNull();
+      expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
+    },
+  );
+
+  it("#5166 > after a refusal > this screen keeps its ticks, so the next tap goes straight through with the age attestation", async () => {
+    signInWithSocialProvider.mockResolvedValue({
+      idToken: "social-id-token",
+    });
+    exchangeFirebaseIdToken
+      .mockRejectedValueOnce(heldLoginRefusal())
+      .mockResolvedValueOnce(SIGNED_IN);
+
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    enterPhoneAndConsent({ attestAge: true });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+    expect(
+      (await screen.findAllByText(GOOGLE_HELD_COPY)).length,
+    ).toBeGreaterThan(0);
+    expect(pendingConsent()).toEqual(DROPPED);
+    // The member is still on this screen: only the parked flags went.
+    expect(tickedBoxes()).toEqual({ age: "true", privacy: "true" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+    await waitFor(() => {
+      expect(exchangeFirebaseIdToken).toHaveBeenCalledTimes(2);
+    });
+    expect(signInWithSocialProvider).toHaveBeenCalledTimes(2);
+    expect(exchangeFirebaseIdToken).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        ageAttested: true,
+        idToken: "social-id-token",
+        termsEvidence: TERMS_EVIDENCE,
+      }),
+    );
+    await waitFor(() => {
+      expect(readStoredSession()?.access_token).toBe("backend-access-token");
+    });
+    expect(pendingConsent()).toEqual(DROPPED);
+  });
+
+  // The other half of the rule, and the part no screen test held before: a
+  // redirect that is starting is not a failure. The flags are what carry the
+  // ticks to the document that finishes the sign-in.
+  it("#1009 > given the Google redirect starts > both pending flags stay, and the return trip exchanges with the age attestation", async () => {
+    signInWithSocialProvider.mockRejectedValue(
+      Object.assign(new Error("Redirect pending"), {
+        code: "auth/redirect-pending",
+      }),
+    );
+
+    const { unmount } = render(
+      createElement(CustomerAuthScreen, { mode: "login" }),
+    );
+    enterPhoneAndConsent({ attestAge: true });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+    await waitFor(() => {
+      expect(signInWithSocialProvider).toHaveBeenCalledWith("google");
+    });
+    await act(async () => {});
+    expect(pendingConsent()).toEqual(HELD);
+    expect(screen.queryByTestId("auth-provider-error-banner")).toBeNull();
+
+    // The return: a fresh document, the redirect marker, Firebase's result.
+    unmount();
+    markPendingFirebaseSocialRedirect("google");
+    completeFirebaseSocialRedirect.mockResolvedValue({
+      idToken: "redirect-id-token",
+    });
+    exchangeFirebaseIdToken.mockResolvedValue(SIGNED_IN);
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+
+    await waitFor(() => {
+      expect(exchangeFirebaseIdToken).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ageAttested: true,
+          idToken: "redirect-id-token",
+          termsEvidence: TERMS_EVIDENCE,
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(readStoredSession()?.access_token).toBe("backend-access-token");
+    });
+    expect(pendingConsent()).toEqual(DROPPED);
+  });
+
+  describe("#5166 > a web redirect returns and the member cannot be signed in", () => {
+    // What the document that left for Google left behind: the redirect marker
+    // and the two pending flags.
+    const arriveFromGoogle = () => {
+      setPendingAgeAttestation(true);
+      setPendingPrivacyAcceptance(true);
+      markPendingFirebaseSocialRedirect("google");
+    };
+
+    it("given the API refuses the exchange > both pending flags are dropped, and the next mount shows both boxes unticked", async () => {
+      arriveFromGoogle();
+      completeFirebaseSocialRedirect.mockResolvedValue({
+        idToken: "redirect-id-token",
+      });
+      const seen: PendingConsent[] = [];
+      exchangeFirebaseIdToken.mockImplementation(async () => {
+        seen.push(pendingConsent());
+        throw heldLoginRefusal();
+      });
+
+      const { unmount } = render(
+        createElement(CustomerAuthScreen, { mode: "login" }),
+      );
+      // The return carries the member's ticks onto the fresh screen.
+      expect(tickedBoxes()).toEqual({ age: "true", privacy: "true" });
+
+      await waitFor(() => {
+        expect(exchangeFirebaseIdToken).toHaveBeenCalledOnce();
+      });
+      expect(seen).toEqual([HELD]);
+      await waitFor(() => {
+        expect(pendingConsent()).toEqual(DROPPED);
+      });
+
+      unmount();
+      completeFirebaseSocialRedirect.mockResolvedValue(null);
+      render(createElement(CustomerAuthScreen, { mode: "login" }));
+      expect(tickedBoxes()).toEqual({ age: "false", privacy: "false" });
+    });
+
+    it("given Firebase returns nothing after the marker > both pending flags are dropped", async () => {
+      arriveFromGoogle();
+      completeFirebaseSocialRedirect.mockResolvedValue(null);
+
+      render(createElement(CustomerAuthScreen, { mode: "login" }));
+      expect(tickedBoxes()).toEqual({ age: "true", privacy: "true" });
+
+      expect(
+        (
+          await screen.findAllByText(
+            "Sign-in did not finish after you chose an account. Please try again. If it keeps happening, contact support.",
+          )
+        ).length,
+      ).toBeGreaterThan(0);
+      expect(pendingConsent()).toEqual(DROPPED);
+      expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
+    });
+
+    it("given Firebase fails to read the redirect result > both pending flags are dropped", async () => {
+      arriveFromGoogle();
+      completeFirebaseSocialRedirect.mockRejectedValue(
+        new Error("Network request failed"),
+      );
+
+      render(createElement(CustomerAuthScreen, { mode: "login" }));
+      expect(tickedBoxes()).toEqual({ age: "true", privacy: "true" });
+
+      expect(
+        await screen.findByTestId("auth-provider-error-banner"),
+      ).toBeTruthy();
+      expect(pendingConsent()).toEqual(DROPPED);
+      expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
+    });
   });
 
   it("backend mode > while email sign-in is pending > blocks switching back to phone or starting social auth", async () => {

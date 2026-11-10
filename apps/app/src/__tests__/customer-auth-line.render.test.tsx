@@ -1,5 +1,11 @@
 import { createElement, type ReactNode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const TERMS_EVIDENCE = {
@@ -80,7 +86,11 @@ vi.mock("@mobile/auth/lineLogin", () => ({
 
 import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
-import { resetPendingAgeAttestationForTests } from "@mobile/auth/pendingAgeAttestation";
+import {
+  peekPendingAgeAttestation,
+  peekPendingPrivacyAcceptance,
+  resetPendingAgeAttestationForTests,
+} from "@mobile/auth/pendingAgeAttestation";
 import {
   resetPendingLineAuthErrorForTests,
   setPendingLineAuthError,
@@ -314,5 +324,111 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
 
     fireEvent.click(screen.getByTestId("auth-provider-error-dismiss"));
     expect(screen.queryByTestId("auth-provider-error-banner")).toBeNull();
+  });
+
+  // #5166: the screen parks the member's two ticks in pending flags so they
+  // cross a redirect (#1009). They only have to live until the attempt ends. A
+  // refused or cancelled attempt that leaves them set pre-ticks both boxes for
+  // the next person who opens sign-in in this tab.
+  const PRIVACY_BOX =
+    "I have read and understand Privacy Notice and Terms of Service";
+  const AGE_BOX =
+    "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.";
+  type PendingConsent = { age: boolean; privacy: boolean };
+  const HELD: PendingConsent = { age: true, privacy: true };
+  const DROPPED: PendingConsent = { age: false, privacy: false };
+  const pendingConsent = (): PendingConsent => ({
+    age: peekPendingAgeAttestation(),
+    privacy: peekPendingPrivacyAcceptance(),
+  });
+  const tickedBoxes = () => ({
+    age: screen
+      .getByRole("checkbox", { name: AGE_BOX })
+      .getAttribute("aria-checked"),
+    privacy: screen
+      .getByRole("checkbox", { name: PRIVACY_BOX })
+      .getAttribute("aria-checked"),
+  });
+
+  it("#5166 > given LINE refuses the sign-in > both pending flags are dropped, and the next mount shows both boxes unticked", async () => {
+    vi.stubEnv("EXPO_PUBLIC_LIFF_ID", "2008237916-KY5oR5mW");
+    requestLineLogin.mockResolvedValue({
+      accessToken: "line-access-token",
+      profile: { userId: "line-user" },
+    });
+    const seen: PendingConsent[] = [];
+    exchangeLineAuth.mockImplementation(async () => {
+      seen.push(pendingConsent());
+      throw Object.assign(new Error("safe typed LINE failure"), {
+        kind: "account-disabled",
+      });
+    });
+
+    const { unmount } = renderLogin();
+    attestAge();
+    fireEvent.click(screen.getByRole("button", { name: "LINE" }));
+
+    await waitFor(() => {
+      expect(exchangeLineAuth).toHaveBeenCalledOnce();
+    });
+    // Held while the exchange was answering, or the drop below proves nothing.
+    expect(seen).toEqual([HELD]);
+    await waitFor(() => {
+      expect(pendingConsent()).toEqual(DROPPED);
+    });
+    expect(screen.getByTestId("auth-provider-error-banner")).toBeTruthy();
+
+    unmount();
+    renderLogin();
+    expect(tickedBoxes()).toEqual({ age: "false", privacy: "false" });
+  });
+
+  it("#5166 > given the member cancels LINE > both pending flags are dropped and nothing is said", async () => {
+    vi.stubEnv("EXPO_PUBLIC_LIFF_ID", "2008237916-KY5oR5mW");
+    const seen: PendingConsent[] = [];
+    requestLineLogin.mockImplementation(async () => {
+      seen.push(pendingConsent());
+      throw Object.assign(new Error("LINE sign-in cancelled"), {
+        code: "auth/user-cancelled",
+      });
+    });
+
+    renderLogin();
+    attestAge();
+    fireEvent.click(screen.getByRole("button", { name: "LINE" }));
+
+    await waitFor(() => {
+      expect(requestLineLogin).toHaveBeenCalledOnce();
+    });
+    expect(seen).toEqual([HELD]);
+    await waitFor(() => {
+      expect(pendingConsent()).toEqual(DROPPED);
+    });
+    expect(screen.queryByTestId("auth-provider-error-banner")).toBeNull();
+    expect(exchangeLineAuth).not.toHaveBeenCalled();
+  });
+
+  // The other half of the rule. On web `requestLineLogin()` navigates the page
+  // to LINE and then THROWS LineLoginRedirectStartedError. That is a redirect
+  // starting, not a refusal: the callback page reads the age flag on the way
+  // back, so dropping it here would send a new member to the API unattested.
+  it("#1009 > given LINE login hands the page to LINE > both pending flags stay for the callback that finishes the sign-in", async () => {
+    vi.stubEnv("EXPO_PUBLIC_LIFF_ID", "2008237916-KY5oR5mW");
+    requestLineLogin.mockImplementation(async () => {
+      throw Object.assign(new Error("LINE login redirect started"), {
+        name: "LineLoginRedirectStartedError",
+      });
+    });
+
+    renderLogin();
+    attestAge();
+    fireEvent.click(screen.getByRole("button", { name: "LINE" }));
+
+    await waitFor(() => {
+      expect(requestLineLogin).toHaveBeenCalledOnce();
+    });
+    await act(async () => {});
+    expect(pendingConsent()).toEqual(HELD);
+    expect(exchangeLineAuth).not.toHaveBeenCalled();
   });
 });

@@ -101,6 +101,7 @@ import {
   useDeadlineCountdown,
 } from "@mobile/auth/useDeadlineCountdown";
 import {
+  clearPendingConsent,
   consumePendingAgeAttestation,
   consumePendingPrivacyAcceptance,
   peekPendingAgeAttestation,
@@ -1838,6 +1839,16 @@ export function CustomerAuthScreen({
           }
           await completeSocialSession(session, intentGeneration, "line");
         } catch (error) {
+          // On web `requestLineLogin()` throws once `liff.login()` has started
+          // the redirect to LINE. That is a page leaving, not a refusal: the
+          // callback screen reads the age flag on the way back (#1009). Any
+          // other end of the attempt drops the pending flags (#5166).
+          const redirectStarted =
+            error instanceof Error &&
+            error.name === "LineLoginRedirectStartedError";
+          if (!redirectStarted) {
+            clearPendingConsent();
+          }
           if (
             error instanceof Error &&
             (error.name === "LineLoginNotConfiguredError" ||
@@ -1930,6 +1941,9 @@ export function CustomerAuthScreen({
           }
           await completeSocialSession(session, intentGeneration, "telegram");
         } catch (error) {
+          // The Telegram widget is a popup, never a redirect: any end without a
+          // session drops the pending flags (#5166).
+          clearPendingConsent();
           const code = (error as { code?: string })?.code;
           if (
             code === "auth/popup-closed-by-user" ||
@@ -2179,14 +2193,22 @@ export function CustomerAuthScreen({
         await completeSocialSession(session, intentGeneration, provider.id);
       } catch (error) {
         const code = (error as { code?: string })?.code;
+        // A redirect is starting: the page is about to leave, and the pending
+        // age and privacy flags are what carry the ticks across it (#1009).
+        if (code === "auth/redirect-pending") {
+          return;
+        }
+        // Every other end of the attempt drops them (#5166), so the next person
+        // to open sign-in in this tab or app session is not handed ticked boxes.
+        // The ticks on this screen stay, so an immediate retry still works.
+        clearPendingConsent();
         // Web popup and native SDK cancellation are user intent, not errors.
         if (
           code === "auth/popup-closed-by-user" ||
           code === "auth/cancelled-popup-request" ||
           code === "auth/web-context-canceled" ||
           code === "auth/web-context-cancelled" ||
-          code === "auth/user-cancelled" ||
-          code === "auth/redirect-pending"
+          code === "auth/user-cancelled"
         ) {
           return;
         }
@@ -2293,6 +2315,8 @@ export function CustomerAuthScreen({
             }
             await completeSocialSession(session, intentGeneration, busyProviderId);
           } catch (error) {
+            // The return trip is over and the member was not signed in (#5166).
+            clearPendingConsent();
             const { getFirebaseLoginExchangeErrorKind } = await import(
               "@mobile/auth/firebaseLogin"
             );
@@ -2332,6 +2356,8 @@ export function CustomerAuthScreen({
         if (expectedRedirectReturn) {
           clearPendingFirebaseSocialRedirect(busyProviderId);
           clearNativeReturnAutoStarted(busyProviderId);
+          // Nothing came back to exchange: the attempt is over (#5166).
+          clearPendingConsent();
           setProviderError({
             body: "Sign-in did not finish after you chose an account. Please try again. If it keeps happening, contact support.",
             kind: "redirect-resume-empty",
@@ -2376,6 +2402,8 @@ export function CustomerAuthScreen({
         markNativeReturnAutoStarted(requestedSocialProviderId, nativeState);
         handleSocialSignIn(provider);
       } catch (error) {
+        // Reading the redirect result failed: the attempt is over (#5166).
+        clearPendingConsent();
         const kind = toSendErrorKind(error);
         const body = sendErrorCopy[kind];
         setProviderError({
