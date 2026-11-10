@@ -36,6 +36,7 @@ import {
   apiFailure,
   membersPage,
 } from "./gogopassFixtures";
+import { httpFailure, kitActions } from "@/redesign/testing/errorKit";
 
 const api = vi.hoisted(() => ({
   getGoGoPassSummary: vi.fn(),
@@ -93,7 +94,9 @@ vi.mock("@/lib/api/featureStatusApi", async () => {
   };
 });
 
-vi.mock("next-auth/react", () => ({
+// ErrorLine draws "Report this problem", which reads SessionContext (#5790).
+vi.mock("next-auth/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-auth/react")>()),
   useSession: () => ({
     data: {
       user: {
@@ -140,13 +143,24 @@ const SWITCH_ON: FeatureRow = {
   whenOff: "Members cannot buy GoGoPass.",
 };
 
+let pageClient: QueryClient;
+
 function renderPage(
   client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   }),
 ) {
+  pageClient = client;
   return render(
     <QueryClientProvider client={client}>
+      <GoGoPassPage />
+    </QueryClientProvider>,
+  );
+}
+
+function rerenderPage(view: ReturnType<typeof renderPage>) {
+  view.rerender(
+    <QueryClientProvider client={pageClient}>
       <GoGoPassPage />
     </QueryClientProvider>,
   );
@@ -398,7 +412,8 @@ describe("GoGoPassPage: drawn states (#4214)", () => {
     expect(
       await within(panel).findByText("This member has no GoGoPass membership."),
     ).toBeInTheDocument();
-    expect(within(panel).getByText("Could not load this member")).toBeVisible();
+    expect(within(panel).getByText("It was moved or removed.")).toBeVisible();
+    expect(panel).toHaveTextContent("Could not load this member.");
   });
 
   it("1B One member opened > a 400 or 404 User not found shows the server's words (AC 8)", async () => {
@@ -537,9 +552,11 @@ describe("GoGoPassPage: drawn states (#4214)", () => {
     feature.error = apiFailure(500, "Feature status read timed out.");
     renderPage();
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Could not load the GoGoPass switch");
+    expect(alert).toHaveTextContent("Could not load the GoGoPass switch.");
     expect(alert).toHaveTextContent("Feature status read timed out.");
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    fireEvent.click(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    );
     expect(feature.refetch).toHaveBeenCalledTimes(1);
     expect(api.getGoGoPassSummary).not.toHaveBeenCalled();
   });
@@ -550,11 +567,13 @@ describe("GoGoPassPage: drawn states (#4214)", () => {
     );
     renderPage();
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Could not load the GoGoPass pilot");
+    expect(alert).toHaveTextContent("Could not load the GoGoPass pilot.");
     expect(alert).toHaveTextContent("Summary read failed.");
     expect(await membersTable()).toBeInTheDocument();
     api.getGoGoPassSummary.mockResolvedValue(FIXTURE_GOGOPASS_SUMMARY);
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    fireEvent.click(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    );
     expect(await screen.findByText("Members in the pilot")).toBeInTheDocument();
     expect(api.getGoGoPassSummary).toHaveBeenCalledTimes(2);
   });
@@ -565,10 +584,10 @@ describe("GoGoPassPage: drawn states (#4214)", () => {
     );
     renderPage();
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Could not load GoGoPass members");
+    expect(alert).toHaveTextContent("Could not load GoGoPass members.");
     expect(alert).toHaveTextContent("Members read failed.");
     expect(
-      within(alert).getByRole("button", { name: "Try again" }),
+      kitActions(alert).getByRole("button", { name: "Try again" }),
     ).toBeVisible();
     expect(screen.getByText("Members in the pilot")).toBeInTheDocument();
     expect(
@@ -1033,5 +1052,306 @@ describe("GoGoPassPage below 768px (#5707 S12)", () => {
     renderPage();
     expect(await membersTable()).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Members" })).toBeNull();
+  });
+});
+
+const REF_ID = "11111111-1111-4111-8111-111111111111";
+const LIST_HREF = "/gogopass";
+
+/** The kit's buttons sit beside the alert, not inside it. */
+function switchDown(
+  status: number,
+  message: string,
+  headers?: Record<string, string>,
+) {
+  feature.data = undefined;
+  feature.isPending = false;
+  feature.isError = true;
+  feature.error = httpFailure(status, message, headers);
+}
+
+describe("GoGoPass error kit (#5710 E5)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [403, "GoGoPass is closed to you.", "GoGoPass is closed to you."],
+    [401, "jwt expired", "Your session ended."],
+    [404, "That switch is gone", "It was moved or removed."],
+    [409, "The switch changed", "Someone changed it since you opened it."],
+    [
+      422,
+      "key must be a string",
+      "Could not load. The server did not accept the request.",
+    ],
+  ] as const)(
+    "the switch read draws a %s with the kit",
+    (status, message, title) => {
+      switchDown(status, message);
+      renderPage();
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("Could not load the GoGoPass switch.");
+      expect(alert).toHaveTextContent(title);
+      expect(document.activeElement).not.toBe(document.body);
+      expect(api.getGoGoPassSummary).not.toHaveBeenCalled();
+      if (status === 403) {
+        expect(alert).toHaveClass("text-ggc-ink-muted");
+        expect(
+          kitActions(alert).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+      if (status === 401) {
+        expect(alert).toHaveTextContent("Sign in again.");
+        expect(alert).not.toHaveTextContent("jwt expired");
+        expect(
+          kitActions(alert).getByRole("link", { name: /Sign in/ }),
+        ).toBeTruthy();
+      }
+      if (status === 404) {
+        expect(
+          kitActions(alert).getByRole("link", { name: "Back to the list" }),
+        ).toHaveAttribute("href", LIST_HREF);
+      }
+      if (status === 422) {
+        expect(alert).toHaveTextContent("key must be a string");
+      }
+    },
+  );
+
+  it("a 5xx on the switch shows the server's words and the Ref outside the alert", () => {
+    switchDown(500, "Feature status is down", { "x-request-id": REF_ID });
+    renderPage();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("Feature status is down");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(document.body.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("an offline switch read says you are offline and is not an alert", () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    feature.data = undefined;
+    feature.isPending = false;
+    feature.isError = true;
+    feature.error = new Error("offline");
+    renderPage();
+    expect(screen.getByText("You are offline.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a 429 on the switch says to wait and keeps the status from the load", () => {
+    feature.data = undefined;
+    feature.isPending = true;
+    feature.isError = false;
+    const view = renderPage();
+    // PageLoading's statuses carry the loading words. The kit's status is the
+    // empty one, and that node stays when the load becomes a wait.
+    const status = screen
+      .getAllByRole("status")
+      .find((node) => node.textContent?.trim() === "");
+    expect(status).toBeTruthy();
+    feature.isPending = false;
+    feature.isError = true;
+    feature.error = httpFailure(429, "Slow down", { "retry-after": "3" });
+    rerenderPage(view);
+    expect(screen.getByText("Too many requests right now.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(status?.isConnected).toBe(true);
+  });
+
+  it.each([
+    [403, "The pilot is closed to you.", "The pilot is closed to you."],
+    [401, "jwt expired", "Your session ended."],
+    [409, "The pilot changed", "Someone changed it since you opened it."],
+    [
+      422,
+      "market must be a string",
+      "Could not load. The server did not accept the request.",
+    ],
+  ] as const)(
+    "the pilot read draws a %s with the kit and leaves the members up",
+    async (status, message, title) => {
+      api.getGoGoPassSummary.mockRejectedValue(httpFailure(status, message));
+      renderPage();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load the GoGoPass pilot.");
+      expect(alert).toHaveTextContent(title);
+      expect(await membersTable()).toBeInTheDocument();
+      expect(document.activeElement).not.toBe(document.body);
+      if (status === 403) {
+        expect(alert).toHaveClass("text-ggc-ink-muted");
+        expect(
+          kitActions(alert).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+    },
+  );
+
+  it("a 5xx on the pilot shows the Ref and keeps the member list", async () => {
+    api.getGoGoPassSummary.mockRejectedValue(
+      httpFailure(500, "Summary store is down", { "x-request-id": REF_ID }),
+    );
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("Summary store is down");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(document.body.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(await membersTable()).toBeInTheDocument();
+  });
+
+  it.each([
+    [403, "Members are closed to you.", "Members are closed to you."],
+    [401, "jwt expired", "Your session ended."],
+    [409, "The member list changed", "Someone changed it since you opened it."],
+    [
+      422,
+      "page must be a number",
+      "Could not load. The server did not accept the request.",
+    ],
+  ] as const)(
+    "the member list draws a %s with the kit and leaves the pilot up",
+    async (status, message, title) => {
+      api.getGoGoPassMembers.mockRejectedValue(httpFailure(status, message));
+      renderPage();
+      expect(
+        await screen.findByText("Members in the pilot"),
+      ).toBeInTheDocument();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load GoGoPass members.");
+      expect(alert).toHaveTextContent(title);
+      expect(screen.queryByRole("table", { name: "Members" })).toBeNull();
+      if (status === 403) {
+        expect(alert).toHaveClass("text-ggc-ink-muted");
+        expect(
+          kitActions(alert).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+    },
+  );
+
+  it("a 5xx on the member list shows the Ref and keeps the pilot frames", async () => {
+    api.getGoGoPassMembers.mockRejectedValue(
+      httpFailure(500, "Member store is down", { "x-request-id": REF_ID }),
+    );
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(document.body.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(screen.getByText("Members in the pilot")).toBeInTheDocument();
+  });
+
+  it("a 429 on the member list says to wait inside the status that was already there", async () => {
+    let rejectList: (error: unknown) => void = () => {};
+    api.getGoGoPassMembers.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectList = reject;
+        }),
+    );
+    renderPage();
+    expect(await screen.findByText("Loading GoGoPass members")).toBeTruthy();
+    const search = screen.getByRole("searchbox", { name: "Search members" });
+    const section = search.closest("section");
+    if (!section) throw new Error("no members section");
+    // RowsLoading owns the status that says "Loading…". The kit's status is
+    // the empty one, and the wait's words arrive in that same node.
+    const status = within(section)
+      .getAllByRole("status")
+      .find((node) => node.textContent?.trim() === "");
+    expect(status).toBeTruthy();
+    search.focus();
+    rejectList(httpFailure(429, "Slow down", { "retry-after": "3" }));
+    await waitFor(() =>
+      expect(status).toHaveTextContent("Too many requests right now."),
+    );
+    expect(status?.isConnected).toBe(true);
+    expect(document.activeElement).toBe(search);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("an offline member list says you are offline and keeps the pilot", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    api.getGoGoPassMembers.mockRejectedValue(new Error("Network Error"));
+    renderPage();
+    expect(await screen.findByText("You are offline.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Members in the pilot")).toBeInTheDocument();
+  });
+
+  it.each([
+    [403, "This member is closed to you.", "This member is closed to you."],
+    [401, "jwt expired", "Your session ended."],
+    [
+      404,
+      "This member has no GoGoPass membership.",
+      "It was moved or removed.",
+    ],
+    [409, "This member changed", "Someone changed it since you opened it."],
+    [
+      400,
+      "User not found",
+      "Could not load. The server did not accept the request.",
+    ],
+  ] as const)(
+    "one member's read draws a %s with the kit",
+    async (status, message, title) => {
+      api.getGoGoPassMember.mockRejectedValue(httpFailure(status, message));
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(
+        await screen.findByRole("button", { name: "View somchai_dee_1" }),
+      );
+      const panel = await screen.findByRole("dialog", {
+        name: "somchai_dee_1",
+      });
+      const alert = await within(panel).findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load this member.");
+      expect(alert).toHaveTextContent(title);
+      expect(alert).toHaveTextContent(
+        message === "jwt expired" ? "Sign in again." : message,
+      );
+      expect(document.activeElement).not.toBe(document.body);
+      if (status === 403) {
+        expect(alert).toHaveClass("text-ggc-ink-muted");
+        expect(
+          kitActions(alert).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+      if (status === 404) {
+        expect(
+          kitActions(alert).getByRole("link", { name: "Back to the list" }),
+        ).toHaveAttribute("href", LIST_HREF);
+      }
+    },
+  );
+
+  it("a 5xx on one member shows the Ref inside the panel", async () => {
+    api.getGoGoPassMember.mockRejectedValue(
+      httpFailure(500, "Member store is down", { "x-request-id": REF_ID }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View somchai_dee_1" }),
+    );
+    const panel = await screen.findByRole("dialog", { name: "somchai_dee_1" });
+    const alert = await within(panel).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(panel.textContent).toContain(`Ref: ${REF_ID}`);
   });
 });

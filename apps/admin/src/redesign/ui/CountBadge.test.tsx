@@ -7,7 +7,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import CountBadge from "./CountBadge";
+import CountBadge, { countWords } from "./CountBadge";
 
 afterEach(cleanup);
 
@@ -46,5 +46,37 @@ describe("CountBadge", () => {
   it("given no unit and a dash > then only the dash shows", () => {
     render(<CountBadge loading />);
     expect(screen.getByText("—")).toBeTruthy();
+  });
+});
+
+describe("countWords", () => {
+  it("given a count from the server > then it is the count and the unit", () => {
+    expect(countWords({ value: 38, unit: "repairs" })).toBe("38 repairs");
+  });
+
+  it("given a real zero > then it stays 0, because the server said so", () => {
+    expect(countWords({ value: 0, unit: "open" })).toBe("0 open");
+  });
+
+  it("given a count with no unit > then it is the count alone", () => {
+    expect(countWords({ value: 5 })).toBe("5");
+    expect(countWords({ loading: true })).toBe("—");
+  });
+
+  it.each([
+    ["loading", { loading: true }],
+    ["failed", { failed: true }],
+    ["loading with an old number", { loading: true, value: 12 }],
+    ["failed with an old number", { failed: true, value: 12 }],
+    ["no number", {}],
+  ])("given %s > then it is a dash and the unit, never 0", (_name, state) => {
+    expect(countWords({ unit: "changes", ...state })).toBe("— changes");
+  });
+
+  it("is the same words the badge draws", () => {
+    render(<CountBadge value={3} unit="changes" failed />);
+    expect(
+      screen.getByText(countWords({ unit: "changes", failed: true })),
+    ).toBeTruthy();
   });
 });

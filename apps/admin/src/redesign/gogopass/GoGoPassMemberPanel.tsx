@@ -4,10 +4,10 @@ import type { AdminV2GoGoPassMember } from "@gogocash/contracts";
 import { useQuery } from "@tanstack/react-query";
 
 import { getGoGoPassMember } from "@/lib/api/adminV2MembersQuestApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import { formatDateTimeLine, formatMoney } from "../format";
 import DetailPanel from "../ui/DetailPanel";
+import ErrorLine from "../ui/ErrorLine";
 import IdCopy from "../ui/IdCopy";
 import KeyValueList from "../ui/KeyValueList";
 import StateBlock from "../ui/StateBlock";
@@ -62,24 +62,26 @@ function MemberFacts({ userId }: { userId: string }) {
     queryFn: () => getGoGoPassMember(userId),
   });
 
-  if (memberQ.isPending) {
+  if (memberQ.isPending || memberQ.isError) {
     return (
-      <StateBlock
-        variant="loading"
-        shape="lines"
-        count={7}
-        label="Loading the member"
-      />
-    );
-  }
-  if (memberQ.isError) {
-    return (
-      <StateBlock
-        variant="error"
-        what="this member"
-        reason={getApiErrorMessage(memberQ.error, "the server did not answer.")}
-        onRetry={() => void memberQ.refetch()}
-      />
+      <>
+        {memberQ.isPending ? (
+          <StateBlock
+            variant="loading"
+            shape="lines"
+            count={7}
+            label="Loading the member"
+          />
+        ) : null}
+        <ErrorLine
+          error={memberQ.isError ? memberQ.error : null}
+          op="read"
+          about="Could not load this member."
+          onRetry={() => void memberQ.refetch()}
+          onReload={() => void memberQ.refetch()}
+          listHref="/gogopass"
+        />
+      </>
     );
   }
 

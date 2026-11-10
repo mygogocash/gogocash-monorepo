@@ -15,7 +15,6 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { getCreditScoresSummary } from "@/lib/api/adminV2SharedApi";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csvExport";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import { EMPTY_VALUE } from "../format";
 import { useDebouncedState } from "../member/useDebounced";
@@ -24,6 +23,7 @@ import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import FilterBar from "../ui/FilterBar";
 import FormField from "../ui/FormField";
 import MemberCell from "../ui/MemberCell";
@@ -185,24 +185,31 @@ export default function CreditScorePage() {
     );
   }
 
+  // Pending, a failed read, and a placeholder whose last filter had no rows
+  // share one block. The kit's status region is already mounted when a rate
+  // limit arrives (#5710), and the last filter's "No match" is not this
+  // filter's answer. A failure hides the old rows.
+  const listFailed = listQ.isError;
+  const listWaiting =
+    listQ.isPending ||
+    listFailed ||
+    (listQ.isPlaceholderData && listQ.data.total === 0);
+
   let list: ReactNode;
-  if (listQ.isPending) {
-    list = <RowsLoading />;
-  } else if (listQ.isError) {
+  if (listWaiting) {
     list = (
-      <StateBlock
-        variant="error"
-        what="the credit scores"
-        reason={getApiErrorMessage(
-          listQ.error,
-          "The server did not answer. Try again in a moment.",
-        )}
-        onRetry={() => void listQ.refetch()}
-      />
+      <>
+        {listFailed ? null : <RowsLoading />}
+        <ErrorLine
+          error={listFailed ? listQ.error : null}
+          op="read"
+          about="Could not load the credit scores."
+          onRetry={() => void listQ.refetch()}
+          onReload={() => void listQ.refetch()}
+          listHref="/credit-score"
+        />
+      </>
     );
-  } else if (listQ.isPlaceholderData && listQ.data.total === 0) {
-    // The last filter's No match is not this filter's answer.
-    list = <RowsLoading />;
   } else if (listQ.data.total === 0) {
     const words = emptyWords(filters, pressedLabel ?? null);
     list = (
@@ -377,27 +384,28 @@ function TierFramesPart({
   pressed: string;
   onToggle: (key: string) => void;
 }) {
-  if (summaryQ.isPending || configQ.isPending) {
+  // One child of the page column. Pending and failed share it so the kit's
+  // status region exists before a rate limit, and the frames stay one block.
+  if (summaryQ.isPending || configQ.isPending || summaryQ.isError) {
     return (
-      <StateBlock
-        variant="loading"
-        shape="frames"
-        count={4}
-        label="Loading the tier counts"
-      />
-    );
-  }
-  if (summaryQ.isError) {
-    return (
-      <StateBlock
-        variant="error"
-        what="the tier counts"
-        reason={getApiErrorMessage(
-          summaryQ.error,
-          "The server did not answer. Try again in a moment.",
+      <div className="flex min-w-0 flex-col gap-3">
+        {summaryQ.isError ? null : (
+          <StateBlock
+            variant="loading"
+            shape="frames"
+            count={4}
+            label="Loading the tier counts"
+          />
         )}
-        onRetry={() => void summaryQ.refetch()}
-      />
+        <ErrorLine
+          error={summaryQ.isError ? summaryQ.error : null}
+          op="read"
+          about="Could not load the tier counts."
+          onRetry={() => void summaryQ.refetch()}
+          onReload={() => void summaryQ.refetch()}
+          listHref="/credit-score"
+        />
+      </div>
     );
   }
   return (

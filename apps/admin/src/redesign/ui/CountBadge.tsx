@@ -20,17 +20,22 @@ export type CountBadgeProps = {
  * a real 0 from the server stays 0. Every list page draws its count here, so
  * a slow or failed read never says "0 total".
  */
-export default function CountBadge({
+export default function CountBadge(props: CountBadgeProps) {
+  return <span className={COUNT_BADGE_CLASS}>{countWords(props)}</span>;
+}
+
+/**
+ * The words of a count: "5 total", or "— total" while the count is not known.
+ * For a chip a part draws as text, such as a `DrillBlock` chip beside a list
+ * that loads or fails (#5710 E5); `CountBadge` draws the same words.
+ */
+export function countWords({
   value,
   unit,
   loading = false,
   failed = false,
-}: CountBadgeProps) {
+}: CountBadgeProps): string {
   const known = !loading && !failed && value !== undefined && value !== null;
   const shown = known ? String(value) : "—";
-  return (
-    <span className={COUNT_BADGE_CLASS}>
-      {unit ? `${shown} ${unit}` : shown}
-    </span>
-  );
+  return unit ? `${shown} ${unit}` : shown;
 }

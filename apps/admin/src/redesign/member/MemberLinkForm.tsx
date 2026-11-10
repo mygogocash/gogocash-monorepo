@@ -9,11 +9,12 @@ import {
   verifyAdminMyCashbackClaim,
   type AdminMyCashbackClaimChannel,
 } from "@/lib/api/adminMyCashbackClaimApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { MOCK_CLAIM_OTP } from "@/lib/mockMyCashbackContact";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 import Button from "../ui/Button";
+import ErrorLine from "../ui/ErrorLine";
+import { focusLabeled } from "../ui/focusLabeled";
 
 import {
   DrillBlock,
@@ -33,11 +34,13 @@ export default function MemberLinkForm({
   userId,
   linked,
   showMockOtpHint,
+  listHref,
   onLinked,
 }: {
   userId: string;
   linked: boolean;
   showMockOtpHint: boolean;
+  listHref?: string;
   onLinked: () => void;
 }) {
   const { apiRole, can, isHq } = usePermissions();
@@ -49,6 +52,8 @@ export default function MemberLinkForm({
   const [target, setTarget] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"idle" | "sending" | "verifying">("idle");
+  const [sendFailure, setSendFailure] = useState<unknown>(null);
+  const [verifyFailure, setVerifyFailure] = useState<unknown>(null);
 
   if (linked || !isHq || !canClaim || !userId) return null;
 
@@ -64,25 +69,20 @@ export default function MemberLinkForm({
         channel,
         target: target.trim(),
       });
+      setSendFailure(null);
       toast.success(
         showMockOtpHint
           ? `${result.message} Enter OTP: ${MOCK_CLAIM_OTP} (mock)`
           : result.message,
       );
     } catch (error) {
-      toast.error(
-        getApiErrorMessage(
-          error,
-          "Couldn't send the verification code. Try again.",
-        ),
-      );
+      setSendFailure(error);
     } finally {
       setBusy("idle");
     }
   }
 
-  async function verify(event: FormEvent) {
-    event.preventDefault();
+  async function verifyClaim() {
     if (!target.trim() || !code.trim()) {
       toast.error("Enter the contact and the 6-digit code.");
       return;
@@ -95,6 +95,7 @@ export default function MemberLinkForm({
         target: target.trim(),
         code: code.trim(),
       });
+      setVerifyFailure(null);
       if (result.linked.length > 0) {
         toast.success("MyCashback account linked.");
         onLinked();
@@ -111,15 +112,26 @@ export default function MemberLinkForm({
         toast.error("No MyCashback account was linked.");
       }
     } catch (error) {
-      toast.error(
-        getApiErrorMessage(error, "Couldn't verify the code. Try again."),
-      );
+      setVerifyFailure(error);
     } finally {
       setBusy("idle");
     }
   }
 
+  function verify(event: FormEvent) {
+    event.preventDefault();
+    void verifyClaim();
+  }
+
   const byEmail = channel === "email";
+  const fields = {
+    target: byEmail ? "MyCashback email" : "MyCashback phone",
+    code: "Code",
+  };
+  const focusField = (field: string) => {
+    const label = fields[field as keyof typeof fields];
+    if (label) focusLabeled(label);
+  };
   return (
     <DrillBlock
       title="Link MyCashback account"
@@ -184,6 +196,26 @@ export default function MemberLinkForm({
           </Button>
         </span>
       </form>
+      <ErrorLine
+        error={sendFailure}
+        op="write"
+        about="Could not send a code to this MyCashback account."
+        fields={fields}
+        onFixField={focusField}
+        onRetry={() => void send()}
+        onReload={() => void send()}
+        listHref={listHref}
+      />
+      <ErrorLine
+        error={verifyFailure}
+        op="write"
+        about="Could not link this MyCashback account."
+        fields={fields}
+        onFixField={focusField}
+        onRetry={() => void verifyClaim()}
+        onReload={() => void verifyClaim()}
+        listHref={listHref}
+      />
     </DrillBlock>
   );
 }

@@ -11,16 +11,16 @@ import {
   SIGN_IN_LOG_NOTE,
   signInLines,
   signInsQuery,
-  signInsRefusal,
   type SignInLine,
 } from "@/lib/memberSignIns";
 
 import { FrameIcon } from "../frame/frameIcons";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import ErrorLine from "../ui/ErrorLine";
 import StatusPill from "../ui/StatusPill";
 
 import { ACTIVITY_PERIODS, periodStartDay } from "./memberActivity";
-import { DrillBlock, DrillHeader, LoadError } from "./MemberDrill";
+import { DrillBlock, DrillHeader } from "./MemberDrill";
 import MemberFilters from "./MemberFilters";
 import type { MemberLinks } from "./memberLinks";
 import { trackingLines, type TrackingLine } from "./memberLogin";
@@ -216,20 +216,20 @@ export default function MemberLoginPage({
   const total = signInsQ.isSuccess ? signInsQ.data.meta.total : 0;
 
   let logBody;
-  if (signInsQ.isPending) {
-    logBody = <Note>Loading…</Note>;
-  } else if (signInsQ.isError) {
-    const refusal = signInsRefusal(signInsQ.error);
-    logBody = refusal ? (
-      <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-        {refusal}
-      </p>
-    ) : (
-      <LoadError
-        message="Could not load the sign-ins."
-        error={signInsQ.error}
-        onRetry={() => void signInsQ.refetch()}
-      />
+  if (signInsQ.isPending || signInsQ.isError) {
+    // One place for loading and failed, so the kit line stays mounted (#5710).
+    logBody = (
+      <>
+        {signInsQ.isPending ? <Note>Loading…</Note> : null}
+        <ErrorLine
+          error={signInsQ.isError ? signInsQ.error : null}
+          op="read"
+          about="Could not load the sign-ins."
+          onRetry={() => void signInsQ.refetch()}
+          onReload={() => void signInsQ.refetch()}
+          listHref={links.hub}
+        />
+      </>
     );
   } else if (total === 0) {
     logBody =
@@ -274,15 +274,20 @@ export default function MemberLoginPage({
   }
 
   let trackingBody;
-  if (trackingQ.isPending) {
-    trackingBody = <Note>Loading…</Note>;
-  } else if (trackingQ.isError) {
+  if (trackingQ.isPending || trackingQ.isError) {
+    // One place for loading and failed, so the kit line stays mounted (#5710).
     trackingBody = (
-      <LoadError
-        message="Could not load the tracking links."
-        error={trackingQ.error}
-        onRetry={() => void trackingQ.refetch()}
-      />
+      <>
+        {trackingQ.isPending ? <Note>Loading…</Note> : null}
+        <ErrorLine
+          error={trackingQ.isError ? trackingQ.error : null}
+          op="read"
+          about="Could not load the tracking links."
+          onRetry={() => void trackingQ.refetch()}
+          onReload={() => void trackingQ.refetch()}
+          listHref={links.hub}
+        />
+      </>
     );
   } else if (tracking.length === 0) {
     trackingBody = <Note>No brand links opened yet.</Note>;

@@ -2,11 +2,10 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
 
 import { updateWithdrawUserProfile } from "@/lib/api/withdrawUserContactApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
 import {
   buildWithdrawUserContactSavePlan,
@@ -18,6 +17,7 @@ import {
 } from "@/lib/withdrawUserContactState";
 
 import Button, { ButtonLink } from "../ui/Button";
+import ErrorLine from "../ui/ErrorLine";
 import { CopyButton } from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 
@@ -93,7 +93,10 @@ export default function MemberProfileEditPage({
   const [draft, setDraft] = useState(start.draft);
   const [birthText, setBirthText] = useState(start.birthText);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const genderRef = useRef<HTMLSelectElement>(null);
+  const birthRef = useRef<HTMLInputElement>(null);
 
   // #5361: an untouched birth date is neither checked nor sent, so a stored
   // date that does not exist (1994-02-30) cannot hold a save of other fields.
@@ -161,7 +164,7 @@ export default function MemberProfileEditPage({
       );
       router.push(links.profile);
     } catch (error) {
-      setSaveError(getApiErrorMessage(error, "Failed to save changes"));
+      setSaveError(error);
     } finally {
       setSaving(false);
     }
@@ -213,12 +216,14 @@ export default function MemberProfileEditPage({
           kind="email"
           initial={start.initialEmails}
           channelVerified={user.emailVerified === true}
+          listHref={links.hub}
           {...rowProps}
         />
         <MemberContactRows
           kind="mobile"
           initial={start.initialMobiles}
           channelVerified={user.phoneVerified === true}
+          listHref={links.hub}
           {...rowProps}
         />
         <DrillBlock title="Name and birth date">
@@ -233,6 +238,7 @@ export default function MemberProfileEditPage({
               {(id) => (
                 <input
                   id={id}
+                  ref={usernameRef}
                   type="text"
                   autoComplete="off"
                   maxLength={200}
@@ -248,6 +254,7 @@ export default function MemberProfileEditPage({
               {(id) => (
                 <select
                   id={id}
+                  ref={genderRef}
                   value={draft.gender}
                   onChange={(event) =>
                     setDraft((d) => ({ ...d, gender: event.target.value }))
@@ -275,6 +282,7 @@ export default function MemberProfileEditPage({
               {(id, helpId) => (
                 <input
                   id={id}
+                  ref={birthRef}
                   type="text"
                   inputMode="numeric"
                   autoComplete="bday"
@@ -305,11 +313,29 @@ export default function MemberProfileEditPage({
               </Button>
             </span>
           </form>
-          {saveError ? (
-            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-              {saveError}
-            </p>
-          ) : null}
+          <ErrorLine
+            error={saveError}
+            op="write"
+            about="Could not save these profile changes."
+            fields={{
+              fullName: "Username",
+              username: "Username",
+              gender: "Gender",
+              birthdate: "Birth date",
+            }}
+            onFixField={(field) => {
+              if (field === "fullName" || field === "username") {
+                usernameRef.current?.focus();
+              } else if (field === "gender") {
+                genderRef.current?.focus();
+              } else if (field === "birthdate") {
+                birthRef.current?.focus();
+              }
+            }}
+            onRetry={canSave ? () => void save() : undefined}
+            onReload={canSave ? () => void save() : undefined}
+            listHref={links.hub}
+          />
         </DrillBlock>
       </div>
     </PageContainer>

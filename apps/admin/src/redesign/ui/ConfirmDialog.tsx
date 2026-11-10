@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ChangeEvent } from "react";
+import { useId, useState, type ChangeEvent, type ReactNode } from "react";
 
 import Button from "./Button";
 import Dialog from "./Dialog";
@@ -30,6 +30,11 @@ export type ConfirmDialogProps = {
   busy?: boolean;
   /** The server's refusal, shown as it came, above the buttons. */
   error?: string | null;
+  /**
+   * A kit failure drawn in place of `error`. The page mounts it for the
+   * whole question, including while there is nothing to report yet.
+   */
+  failure?: ReactNode;
   /** Called with the trimmed reason ("" when there is no reason field). */
   onConfirm: (reason: string) => void;
   /** Cancel or Escape. The page sets `open` to false. */
@@ -88,6 +93,7 @@ function OpenConfirmDialog({
   check,
   busy = false,
   error,
+  failure,
   onConfirm,
   onCancel,
   returnFocus,
@@ -153,7 +159,9 @@ function OpenConfirmDialog({
           <span className="text-ggc-body text-ggc-ink">{check}</span>
         </label>
       ) : null}
-      {error ? (
+      {failure != null ? (
+        failure
+      ) : error ? (
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">
           {error}
         </p>

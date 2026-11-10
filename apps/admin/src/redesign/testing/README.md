@@ -82,3 +82,25 @@ assert: async () => {
 
 The assertion runs once before any mutant. A mutant that throws while
 installing fails the run. Names must be unique.
+
+## Error kit failures
+
+`errorKit.ts` has the two helpers every page test of the error kit
+(`ui/ErrorLine`, #5710 E5) needs. `httpFailure(status, message, headers?)` is
+what the admin client rejects with when the server answers: the response itself,
+with its status on top. Every call returns a new object, as every real failed
+request does, and the kit reads a new object as a new line, so reject with a
+fresh `httpFailure` each time (`mockImplementation(() => Promise.reject(...))`)
+when a test sends the same failing request twice. `kitActions(alert)` is the
+row of buttons and links drawn under an alert (Try again, Reload, Back to the
+list).
+
+```ts
+api.save.mockRejectedValueOnce(
+  httpFailure(503, "Counting timed out", { "x-request-id": REF_ID }),
+);
+expect(
+  kitActions(alert).getByRole("button", { name: "Try again" }),
+).toBeTruthy();
+expect(screen.getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+```

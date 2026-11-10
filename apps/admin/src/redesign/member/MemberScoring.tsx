@@ -13,11 +13,13 @@ import {
 import { getScoreHistory } from "@/lib/api/adminV2MembersQuestApi";
 import { formatDate } from "@/lib/dateFormat";
 import { validateBoundedAmount } from "@/lib/formValidation";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
 import Button from "../ui/Button";
+import { countWords } from "../ui/CountBadge";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import ErrorLine from "../ui/ErrorLine";
+import { focusLabeled } from "../ui/focusLabeled";
 import RangeToggle, { SCORE_RANGES } from "../ui/RangeToggle";
 import StatusPill from "../ui/StatusPill";
 
@@ -133,8 +135,19 @@ function TwoColumnRows({
 const percent = (weight: number) =>
   `${Math.round(weight <= 1 ? weight * 100 : weight)}%`;
 
+const OVERRIDE_FIELDS = {
+  newScore: "New score",
+  reason: "Reason",
+} as const;
+
 /** The credit score half of board 3A, from the classic Scoring panel's reads. */
-export default function MemberScoring({ userId }: { userId: string }) {
+export default function MemberScoring({
+  userId,
+  listHref,
+}: {
+  userId: string;
+  listHref?: string;
+}) {
   const queryClient = useQueryClient();
   const [range, setRange] = useState<ScoreRange>("6M");
   const [score, setScore] = useState("");
@@ -176,14 +189,11 @@ export default function MemberScoring({ userId }: { userId: string }) {
       setOtherReason("");
       void queryClient.invalidateQueries({ queryKey: ["admin", "credit"] });
     },
-    onError: (error) =>
-      toast.error(
-        getApiErrorMessage(
-          error,
-          "Couldn't save the score override. Please try again, or contact an administrator if it continues.",
-        ),
-      ),
   });
+  const replayOverride = () => {
+    if (override.isPending) return;
+    override.mutate();
+  };
 
   useEffect(() => {
     if (configOpen) configRef.current?.scrollIntoView({ block: "start" });
@@ -200,13 +210,6 @@ export default function MemberScoring({ userId }: { userId: string }) {
       : null;
   const tier = tierStat(detail?.tier, config);
   const factors = factorBars(detail?.factors ?? []);
-  const historyError = historyQ.isError
-    ? getApiErrorMessage(
-        historyQ.error,
-        "Could not load score history. Please try again.",
-      )
-    : null;
-
   const submit = () => {
     const error = validateBoundedAmount(score, "Score", 0, 1000);
     if (error) {
@@ -241,8 +244,20 @@ export default function MemberScoring({ userId }: { userId: string }) {
           </button>
         }
       >
-        {detailQ.isLoading ? (
-          <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
+        {detailQ.isPending || (detailQ.isError && detail == null) ? (
+          <>
+            {detailQ.isPending ? (
+              <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
+            ) : null}
+            <ErrorLine
+              error={detailQ.isError ? detailQ.error : null}
+              op="read"
+              about="Could not load this member's credit score."
+              onRetry={() => void detailQ.refetch()}
+              onReload={() => void detailQ.refetch()}
+              listHref={listHref}
+            />
+          </>
         ) : !detail ? (
           <p className="text-ggc-body text-ggc-ink-muted m-0">
             No score data for this user.
@@ -277,14 +292,22 @@ export default function MemberScoring({ userId }: { userId: string }) {
               />
             }
           >
-            {historyQ.isLoading ? (
-              <p className="text-ggc-body text-ggc-ink-muted m-0">
-                Loading score history…
-              </p>
-            ) : historyError ? (
-              <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-                {historyError}
-              </p>
+            {historyQ.isPending || (historyQ.isError && !historyQ.data) ? (
+              <>
+                {historyQ.isPending ? (
+                  <p className="text-ggc-body text-ggc-ink-muted m-0">
+                    Loading score history…
+                  </p>
+                ) : null}
+                <ErrorLine
+                  error={historyQ.isError ? historyQ.error : null}
+                  op="read"
+                  about="Could not load score history."
+                  onRetry={() => void historyQ.refetch()}
+                  onReload={() => void historyQ.refetch()}
+                  listHref={listHref}
+                />
+              </>
             ) : chart ? (
               <div className="border-ggc-line rounded-ggc-xl grid grid-cols-[40px_minmax(0,1fr)] gap-2 border px-4 pt-4 pb-3">
                 <div
@@ -441,12 +464,45 @@ export default function MemberScoring({ userId }: { userId: string }) {
             </Button>
           </span>
         </form>
+        <ErrorLine
+          error={override.error}
+          op="write"
+          about="Could not save this score override."
+          fields={OVERRIDE_FIELDS}
+          onFixField={(field) => {
+            const label =
+              OVERRIDE_FIELDS[field as keyof typeof OVERRIDE_FIELDS];
+            if (label) focusLabeled(label);
+          }}
+          onRetry={replayOverride}
+          onReload={replayOverride}
+          listHref={listHref}
+        />
       </DrillBlock>
       <DrillBlock
         title="Audit"
-        chip={`${audit.length} ${audit.length === 1 ? "change" : "changes"}`}
+        chip={countWords({
+          value: audit.length,
+          unit: audit.length === 1 ? "change" : "changes",
+          loading: auditQ.isPending,
+          failed: auditQ.isError && auditQ.data == null,
+        })}
       >
-        {audit.length === 0 ? (
+        {auditQ.isPending || (auditQ.isError && auditQ.data == null) ? (
+          <>
+            {auditQ.isPending ? (
+              <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
+            ) : null}
+            <ErrorLine
+              error={auditQ.isError ? auditQ.error : null}
+              op="read"
+              about="Could not load the score audit."
+              onRetry={() => void auditQ.refetch()}
+              onReload={() => void auditQ.refetch()}
+              listHref={listHref}
+            />
+          </>
+        ) : audit.length === 0 ? (
           <p className="text-ggc-body text-ggc-ink-muted m-0">
             No overrides yet.
           </p>
@@ -475,7 +531,23 @@ export default function MemberScoring({ userId }: { userId: string }) {
             title="Scoring configuration"
             desc="Opened by the Scoring configuration button. Read only here; edit it on the Credit score admin page."
           >
-            {config ? (
+            {configQ.isPending || (configQ.isError && !config) ? (
+              <>
+                {configQ.isPending ? (
+                  <p className="text-ggc-body text-ggc-ink-muted m-0">
+                    Loading…
+                  </p>
+                ) : null}
+                <ErrorLine
+                  error={configQ.isError ? configQ.error : null}
+                  op="read"
+                  about="Could not load the scoring configuration."
+                  onRetry={() => void configQ.refetch()}
+                  onReload={() => void configQ.refetch()}
+                  listHref={listHref}
+                />
+              </>
+            ) : config ? (
               <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] items-start gap-4">
                 <TwoColumnRows
                   title="Scoring weights (%)"

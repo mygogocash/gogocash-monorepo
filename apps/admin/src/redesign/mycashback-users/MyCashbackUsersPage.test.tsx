@@ -154,8 +154,17 @@ const SOMSAK_MEMBER = {
 /** The member detail's react-query key, shared with the member page. */
 const MEMBER_KEY = ["getWithdrawDetail", SOMSAK._id];
 
-function apiError(status: number, message: string) {
-  return { response: { status, data: { statusCode: status, message } } };
+const REF_ID = "11111111-1111-4111-8111-111111111111";
+const LIST_HREF = "/users/mycashback";
+
+function apiError(
+  status: number,
+  message: string,
+  headers?: Record<string, string>,
+) {
+  return {
+    response: { status, data: { statusCode: status, message }, headers },
+  };
 }
 
 /**
@@ -648,7 +657,7 @@ describe("1A MyCashback users", () => {
       .mockRejectedValue(apiError(500, "Counting timed out"));
     renderPage();
     await table();
-    const alert = await screen.findByText("Could not load the account counts");
+    const alert = await screen.findByText("Could not load the account counts.");
     expect(alert).toBeTruthy();
     expect(screen.getByText("Counting timed out")).toBeTruthy();
   });
@@ -660,7 +669,7 @@ describe("1A MyCashback users", () => {
     const user = userEvent.setup();
     renderPage();
     await table();
-    await screen.findByText("Could not load the account counts");
+    await screen.findByText("Could not load the account counts.");
     const banned = screen.getByRole("button", {
       name: /Banned\s*—\s*accounts/,
     });
@@ -704,7 +713,7 @@ describe("1A MyCashback users", () => {
       }),
     );
     expect(
-      await screen.findByText("Could not load the account counts"),
+      await screen.findByText("Could not load the account counts."),
     ).toBeTruthy();
     // The list is still filtered, and the page says so.
     const banned = screen.getByRole("button", { name: /^Banned/ });
@@ -822,7 +831,7 @@ describe("1A MyCashback users", () => {
       .mockResolvedValue(SUMMARY);
     renderPage();
     await table();
-    await screen.findByText("Could not load the account counts");
+    await screen.findByText("Could not load the account counts.");
     const listReads = api.listMyCashbackUsers.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(
@@ -830,7 +839,7 @@ describe("1A MyCashback users", () => {
     ).toBeTruthy();
     expect(api.getMyCashbackUsersSummary).toHaveBeenCalledTimes(2);
     expect(api.listMyCashbackUsers.mock.calls.length).toBe(listReads);
-    expect(screen.queryByText("Could not load the account counts")).toBeNull();
+    expect(screen.queryByText("Could not load the account counts.")).toBeNull();
   });
 
   it("counts that fail to refresh show a dash beside the error, never the numbers it could not confirm", async () => {
@@ -865,7 +874,7 @@ describe("1A MyCashback users", () => {
       expect(api.getMyCashbackUsersSummary).toHaveBeenLastCalledWith({}),
     );
     expect(
-      await screen.findByText("Could not load the account counts"),
+      await screen.findByText("Could not load the account counts."),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: /Banned\s*—\s*accounts/ }),
@@ -1006,7 +1015,7 @@ describe("1B One account opened", () => {
     });
     const card = within(panel).getByRole("group", { name: "Linked member" });
     expect(
-      await within(card).findByText("Could not load the linked member"),
+      await within(card).findByText("Could not load the linked member."),
     ).toBeTruthy();
     expect(within(card).getByText("Member summary timed out")).toBeTruthy();
     // Nothing here opens a profile.
@@ -1430,7 +1439,7 @@ describe("1B One account opened", () => {
     const banned = await screen.findByRole("button", { name: /Banned\s*118/ });
     await user.click(banned);
     expect(
-      await screen.findByText("Could not load the MyCashback accounts"),
+      await screen.findByText("Could not load the MyCashback accounts."),
     ).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -1734,7 +1743,7 @@ describe("1E Could not load", () => {
       .mockResolvedValue(listOf([SOMSAK]));
     renderPage();
     expect(
-      await screen.findByText("Could not load the MyCashback accounts"),
+      await screen.findByText("Could not load the MyCashback accounts."),
     ).toBeTruthy();
     expect(screen.getByText("Database is busy")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -1742,13 +1751,189 @@ describe("1E Could not load", () => {
     expect(api.listMyCashbackUsers).toHaveBeenCalledTimes(2);
   });
 
-  it("with no reason from the server, it says the server did not answer", async () => {
+  it("with no reason from the server, it says no answer came back", async () => {
     api.listMyCashbackUsers.mockReset().mockRejectedValue(new Error(""));
     renderPage();
     expect(
-      await screen.findByText(
-        "The server did not answer. Try again in a moment.",
+      await screen.findByText("Could not load. No answer came back."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("The server did not answer. Try again in a moment."),
+    ).toBeNull();
+  });
+});
+
+describe("MyCashback users error kit (#5710 E5)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function listAlert() {
+    renderPage();
+    const section = await screen.findByRole("region", {
+      name: "MyCashback accounts",
+    });
+    return within(section).findByRole("alert");
+  }
+
+  it.each([
+    [
+      "403",
+      403,
+      "You cannot read these accounts.",
+      "You cannot read these accounts.",
+    ],
+    ["401", 401, "jwt expired", "Your session ended."],
+    ["404", 404, "Missing", "It was moved or removed."],
+    ["409", 409, "The list changed", "Someone changed it since you opened it."],
+    [
+      "422",
+      422,
+      "search must be shorter",
+      "Could not load. The server did not accept the request.",
+    ],
+  ] as const)(
+    "a %s on the list is drawn by the kit",
+    async (_name, status, server, shown) => {
+      api.listMyCashbackUsers
+        .mockReset()
+        .mockRejectedValue(apiError(status, server));
+      const alert = await listAlert();
+      expect(alert).toHaveTextContent(shown);
+      if (status === 403) {
+        expect(alert.className).toContain("text-ggc-ink-muted");
+        expect(alert).toHaveTextContent(server);
+      }
+      if (status === 401) {
+        expect(alert).toHaveTextContent("Sign in again.");
+        expect(alert.textContent).not.toContain("jwt expired");
+        expect(
+          screen.getByRole("link", { name: /Sign in/ }).getAttribute("href"),
+        ).toBeTruthy();
+      }
+      expect(document.activeElement).not.toBe(document.body);
+      if (status === 404) {
+        const line = alert.parentElement?.parentElement as HTMLElement;
+        expect(
+          within(line)
+            .getByRole("link", { name: "Back to the list" })
+            .getAttribute("href"),
+        ).toBe(LIST_HREF);
+      }
+      if (status === 409) {
+        fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+        await waitFor(() =>
+          expect(api.listMyCashbackUsers).toHaveBeenCalledTimes(2),
+        );
+      }
+      const offersRetry = status === 401;
+      expect(screen.queryByRole("button", { name: "Try again" }) !== null).toBe(
+        offersRetry,
+      );
+    },
+  );
+
+  it("a 5xx on the list shows the server problem and the Ref outside the alert", async () => {
+    api.listMyCashbackUsers
+      .mockReset()
+      .mockRejectedValue(
+        apiError(500, "Database is busy", { "x-request-id": REF_ID }),
+      );
+    const alert = await listAlert();
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("Database is busy");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(screen.getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("offline on the list says you are offline and is not an alert", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    api.listMyCashbackUsers.mockReset().mockRejectedValue(new Error("offline"));
+    renderPage();
+    expect(await screen.findByText("You are offline.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a 429 on the list stays in the status region that was already there", async () => {
+    let rejectRead: ((error: unknown) => void) | undefined;
+    api.listMyCashbackUsers.mockReset().mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectRead = reject;
+      }),
+    );
+    renderPage();
+    await screen.findByText("Loading MyCashback accounts");
+    const section = screen.getByRole("region", { name: "MyCashback accounts" });
+    // The kit lines' status regions are empty until a wait arrives. The counts
+    // line has one of its own, so take them all: the wait must land in one
+    // that was already there. (The loading block's status goes, as it should.)
+    const before = within(section)
+      .getAllByRole("status")
+      .filter((node) => node.textContent?.trim() === "");
+    expect(before.length).toBeGreaterThan(0);
+    const search = screen.getByRole("searchbox", {
+      name: "Search MyCashback accounts",
+    });
+    search.focus();
+    await act(async () => {
+      rejectRead?.(apiError(429, "Slow down", { "retry-after": "3" }));
+    });
+    expect(
+      before.some((node) =>
+        node.textContent?.includes("Too many requests right now."),
       ),
+    ).toBe(true);
+    expect(before.every((node) => node.isConnected)).toBe(true);
+    expect(document.activeElement).toBe(search);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("counts that are refused leave the list up and offer no Try again", async () => {
+    api.getMyCashbackUsersSummary
+      .mockReset()
+      .mockRejectedValue(apiError(403, "Counts are closed to you."));
+    renderPage();
+    await table();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Counts are closed to you.");
+    expect(alert.className).toContain("text-ggc-ink-muted");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a linked member 404 offers Back to the list and keeps the account panel", async () => {
+    const user = userEvent.setup();
+    api.fetcherPost
+      .mockReset()
+      .mockRejectedValue(apiError(404, "Member is gone"));
+    renderPage();
+    const list = await table();
+    await user.click(
+      within(list).getByRole("button", {
+        name: "View MyCashback account of Somsak Thongdee",
+      }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "Somsak Thongdee",
+    });
+    const card = within(panel).getByRole("group", { name: "Linked member" });
+    const alert = await within(card).findByRole("alert");
+    expect(alert).toHaveTextContent("It was moved or removed.");
+    expect(
+      within(card)
+        .getByRole("link", { name: "Back to the list" })
+        .getAttribute("href"),
+    ).toBe(LIST_HREF);
+    expect(
+      within(card).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(
+      within(panel).getByRole("link", { name: "Open member" }),
     ).toBeTruthy();
   });
 });

@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import toast from "react-hot-toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import MemberWalletPage from "./MemberWalletPage";
@@ -543,5 +544,512 @@ describe("MemberWalletPage below 768px (#5707 S12)", () => {
       await screen.findByRole("table", { name: "Freeze log" }),
     ).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Freeze log" })).toBeNull();
+  });
+});
+
+const CLAIMS_ABOUT = "Could not load this member's claims.";
+const SUBMIT_ABOUT = "Could not submit this claim.";
+const FREEZE_ABOUT = "Could not change this freeze.";
+const REF_ID = "11111111-1111-4111-8111-111111111111";
+const LIST_HREF = "/withdraw/u1";
+
+function clientAnswer(
+  status: number,
+  data: unknown,
+  headers?: Record<string, string>,
+) {
+  return { status, data, headers };
+}
+
+function apiBody(statusCode: number, message: string) {
+  return {
+    statusCode,
+    message,
+    timestamp: "2026-11-06T05:00:00.000Z",
+    path: "/admin/wallet",
+  };
+}
+
+function claimsBlock(): HTMLElement {
+  const block = screen
+    .getByRole("heading", { name: "Missing conversion claims" })
+    .closest("section");
+  if (!block) throw new Error("no claims block");
+  return block as HTMLElement;
+}
+
+function freezeBlock(): HTMLElement {
+  const block = screen
+    .getByRole("heading", { name: "Wallet freeze" })
+    .closest("section");
+  if (!block) throw new Error("no freeze block");
+  return block as HTMLElement;
+}
+
+describe("MemberWalletPage > a failed claims read uses the error kit", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function rejectOpen(error: unknown) {
+    api.getMissingOrders.mockImplementation(
+      async ({ status }: { status: string }) => {
+        if (status.includes("pending")) throw error;
+        return { data: [] };
+      },
+    );
+  }
+
+  it("the claims chip is a dash while the claims load, never 0 open", () => {
+    api.getMissingOrders.mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    expect(within(claimsBlock()).getByText("— open")).toBeTruthy();
+    expect(within(claimsBlock()).queryByText("0 open")).toBeNull();
+  });
+
+  it("the claims chip stays a dash after the read failed, never 0 open", async () => {
+    rejectOpen(clientAnswer(500, apiBody(500, "Counting timed out")));
+    renderPage();
+    await within(claimsBlock()).findByRole("alert");
+    expect(within(claimsBlock()).getByText("— open")).toBeTruthy();
+    expect(within(claimsBlock()).queryByText("0 open")).toBeNull();
+  });
+
+  it("a 403 shows the server's words and leaves the wallet figures", async () => {
+    rejectOpen(clientAnswer(403, apiBody(403, "Claims are closed to you.")));
+    renderPage();
+    const alert = await within(claimsBlock()).findByRole("alert");
+    expect(alert.textContent).toContain("Claims are closed to you.");
+    expect(alert.textContent?.startsWith(CLAIMS_ABOUT)).toBe(true);
+    expect(
+      within(claimsBlock()).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(screen.getByText("9,860.25 THB")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a 500 the server wrote carries a Ref outside the alert", async () => {
+    rejectOpen(
+      clientAnswer(500, apiBody(500, "Counting timed out"), {
+        "x-request-id": REF_ID,
+      }),
+    );
+    renderPage();
+    const block = claimsBlock();
+    const alert = await within(block).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert.textContent).toContain("Counting timed out");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(within(block).getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+    expect(
+      within(block).getByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+  });
+
+  it("a 404 offers Back to the list", async () => {
+    rejectOpen(clientAnswer(404, apiBody(404, "User not found")));
+    renderPage();
+    expect(
+      (await within(claimsBlock()).findByRole("alert")).textContent,
+    ).toContain("It was moved or removed.");
+    expect(
+      within(claimsBlock()).getByRole("link", { name: "Back to the list" }),
+    ).toHaveAttribute("href", LIST_HREF);
+  });
+
+  it("a 409 offers Reload", async () => {
+    rejectOpen(clientAnswer(409, apiBody(409, "The claim list changed.")));
+    renderPage();
+    const alert = await within(claimsBlock()).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Someone changed it since you opened it.",
+    );
+    expect(
+      within(claimsBlock()).getByRole("button", { name: "Reload" }),
+    ).toBeTruthy();
+  });
+
+  it("a 401 says the session ended", async () => {
+    rejectOpen(clientAnswer(401, apiBody(401, "jwt expired")));
+    renderPage();
+    const alert = await within(claimsBlock()).findByRole("alert");
+    expect(alert.textContent).toContain("Your session ended.");
+    expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+    expect(alert.textContent).not.toContain("jwt expired");
+  });
+
+  it("a 422 is a read the server did not accept", async () => {
+    rejectOpen(clientAnswer(422, apiBody(422, "status must be a list")));
+    renderPage();
+    const alert = await within(claimsBlock()).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Could not load. The server did not accept the request.",
+    );
+    expect(
+      within(claimsBlock()).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a network error is no answer, not the raw string", async () => {
+    rejectOpen(new Error("Network Error"));
+    renderPage();
+    const alert = await within(claimsBlock()).findByRole("alert");
+    expect(alert.textContent).toContain("Could not load. No answer came back.");
+    expect(alert.textContent).not.toContain("Network Error");
+  });
+
+  it("a 429 stays in the status region from the loading state", async () => {
+    let fail: (error: unknown) => void = () => {};
+    api.getMissingOrders.mockImplementation(
+      ({ status }: { status: string }) => {
+        if (!status.includes("pending")) return Promise.resolve({ data: [] });
+        return new Promise((_resolve, reject) => {
+          fail = reject;
+        });
+      },
+    );
+    renderPage();
+    await within(claimsBlock()).findByText("Loading…");
+    screen.getByLabelText("Reason (required)").focus();
+    const before = within(claimsBlock()).getAllByRole("status");
+    fail(clientAnswer(429, ""));
+    await waitFor(() => {
+      expect(
+        before.some((node) =>
+          node.textContent?.includes("Too many requests right now."),
+        ),
+      ).toBe(true);
+    });
+    expect(before.every((node) => node.isConnected)).toBe(true);
+  });
+});
+
+describe("MemberWalletPage > a failed claim submit uses the error kit", () => {
+  async function submitHung(fail: { current: (error: unknown) => void }) {
+    api.putMissingOrderSubmit.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail.current = reject;
+      }),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", {
+      name: "Missing conversion claims",
+    });
+    fireEvent.click(
+      within(table).getByRole("button", { name: "Submit to partner" }),
+    );
+    return table;
+  }
+
+  it("a 403 is the server's words, the other claim stays, and there is no toast", async () => {
+    api.putMissingOrderSubmit.mockRejectedValue(
+      clientAnswer(403, apiBody(403, "You cannot submit this claim.")),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", {
+      name: "Missing conversion claims",
+    });
+    fireEvent.click(
+      within(table).getByRole("button", { name: "Submit to partner" }),
+    );
+    const alert = await within(table).findByRole("alert");
+    expect(alert.textContent).toContain("You cannot submit this claim.");
+    expect(alert.textContent?.startsWith(SUBMIT_ABOUT)).toBe(true);
+    expect(
+      within(table).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(within(table).getByText("Central Online")).toBeTruthy();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a 409 names the conversion and offers Reload", async () => {
+    api.putMissingOrderSubmit.mockRejectedValue(
+      clientAnswer(
+        409,
+        apiBody(409, "Conversion 48577 already tracks this claim."),
+      ),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", {
+      name: "Missing conversion claims",
+    });
+    fireEvent.click(
+      within(table).getByRole("button", { name: "Submit to partner" }),
+    );
+    const alert = await within(table).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Someone changed it since you opened it.",
+    );
+    expect(alert.textContent).toContain(
+      "Conversion 48577 already tracks this claim.",
+    );
+    expect(within(table).getByRole("button", { name: "Reload" })).toBeTruthy();
+    expect(
+      within(table).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a 500 the server wrote says it may have been saved, with a Ref", async () => {
+    api.putMissingOrderSubmit.mockRejectedValue(
+      clientAnswer(500, apiBody(500, "Counting timed out"), {
+        "x-request-id": REF_ID,
+      }),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", {
+      name: "Missing conversion claims",
+    });
+    fireEvent.click(
+      within(table).getByRole("button", { name: "Submit to partner" }),
+    );
+    const alert = await within(table).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(within(table).getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+  });
+
+  it("a 404 offers Back to the list", async () => {
+    api.putMissingOrderSubmit.mockRejectedValue(
+      clientAnswer(404, apiBody(404, "Claim c1 not found")),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", {
+      name: "Missing conversion claims",
+    });
+    fireEvent.click(
+      within(table).getByRole("button", { name: "Submit to partner" }),
+    );
+    expect((await within(table).findByRole("alert")).textContent).toContain(
+      "It was moved or removed.",
+    );
+    expect(
+      within(table).getByRole("link", { name: "Back to the list" }),
+    ).toHaveAttribute("href", LIST_HREF);
+  });
+
+  it("a 401 says the session ended and the draft stays", async () => {
+    api.putMissingOrderSubmit.mockRejectedValue(
+      clientAnswer(401, apiBody(401, "jwt expired")),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", {
+      name: "Missing conversion claims",
+    });
+    fireEvent.click(
+      within(table).getByRole("button", { name: "Submit to partner" }),
+    );
+    const alert = await within(table).findByRole("alert");
+    expect(alert.textContent).toContain("Your session ended.");
+    expect(alert.textContent).toContain("Your draft stays on this page.");
+    expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+  });
+
+  it("a network error is no answer", async () => {
+    api.putMissingOrderSubmit.mockRejectedValue(new Error("Network Error"));
+    renderPage();
+    const table = await screen.findByRole("table", {
+      name: "Missing conversion claims",
+    });
+    fireEvent.click(
+      within(table).getByRole("button", { name: "Submit to partner" }),
+    );
+    const alert = await within(table).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "No answer came back. It may have been saved.",
+    );
+    expect(alert.textContent).not.toContain("Network Error");
+  });
+
+  it("a 429 stays in the status region while the reason field still has focus", async () => {
+    const fail = { current: (_error: unknown) => {} };
+    const table = await submitHung(fail);
+    const reason = screen.getByLabelText("Reason (required)");
+    reason.focus();
+    const before = within(table).getAllByRole("status");
+    fail.current(clientAnswer(429, ""));
+    await waitFor(() => {
+      expect(
+        before.some((node) =>
+          node.textContent?.includes("Too many requests right now."),
+        ),
+      ).toBe(true);
+    });
+    expect(before.every((node) => node.isConnected)).toBe(true);
+    expect(within(table).queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("MemberWalletPage > a failed freeze uses the error kit", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function typeReason(value = "Bank check failed") {
+    renderPage();
+    // "Not frozen" is the freeze read, so the button is no longer waiting on
+    // the wallet. The claims table is up too, so its loading line is gone.
+    await screen.findByText("Not frozen");
+    await screen.findByRole("table", { name: "Missing conversion claims" });
+    fireEvent.change(screen.getByLabelText("Reason (required)"), {
+      target: { value },
+    });
+  }
+
+  it("a short reason leaves Freeze off and draws no alert", async () => {
+    await typeReason("no");
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Freeze wallet",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(api.putWalletFreeze).not.toHaveBeenCalled();
+  });
+
+  it("a 403 shows the server's words with no Try again and no toast", async () => {
+    api.putWalletFreeze.mockRejectedValue(
+      clientAnswer(403, apiBody(403, "You cannot freeze this wallet.")),
+    );
+    await typeReason();
+    fireEvent.click(screen.getByRole("button", { name: "Freeze wallet" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("You cannot freeze this wallet.");
+    expect(alert.textContent?.startsWith(FREEZE_ABOUT)).toBe(true);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.getByText("Central Online")).toBeTruthy();
+  });
+
+  it("a 422 names Reason and focuses it", async () => {
+    api.putWalletFreeze.mockRejectedValue(
+      clientAnswer(422, apiBody(422, "reason must be longer")),
+    );
+    await typeReason();
+    fireEvent.click(screen.getByRole("button", { name: "Freeze wallet" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Not done: Reason (required) needs a fix.",
+    );
+    expect(screen.getByLabelText("Reason (required)")).toHaveFocus();
+  });
+
+  it("a 409 offers Reload", async () => {
+    api.putWalletFreeze.mockRejectedValue(
+      clientAnswer(409, apiBody(409, "The wallet was already frozen.")),
+    );
+    await typeReason();
+    fireEvent.click(screen.getByRole("button", { name: "Freeze wallet" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Someone changed it since you opened it.",
+    );
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+  });
+
+  it("a 404 offers Back to the list", async () => {
+    api.putWalletFreeze.mockRejectedValue(
+      clientAnswer(404, apiBody(404, "User not found")),
+    );
+    await typeReason();
+    fireEvent.click(screen.getByRole("button", { name: "Freeze wallet" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "It was moved or removed.",
+    );
+    expect(
+      screen.getByRole("link", { name: "Back to the list" }),
+    ).toHaveAttribute("href", LIST_HREF);
+  });
+
+  it("a 401 says the session ended", async () => {
+    api.putWalletFreeze.mockRejectedValue(
+      clientAnswer(401, apiBody(401, "jwt expired")),
+    );
+    await typeReason();
+    fireEvent.click(screen.getByRole("button", { name: "Freeze wallet" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Your session ended.");
+    expect(alert.textContent).toContain("Your draft stays on this page.");
+  });
+
+  it("a 500 the server wrote says it may have been saved, with a Ref", async () => {
+    api.putWalletFreeze.mockRejectedValue(
+      clientAnswer(500, apiBody(500, "Counting timed out"), {
+        "x-request-id": REF_ID,
+      }),
+    );
+    await typeReason();
+    fireEvent.click(screen.getByRole("button", { name: "Freeze wallet" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(within(freezeBlock()).getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+    expect(alert.textContent).not.toContain(REF_ID);
+  });
+
+  it("a network error is no answer", async () => {
+    api.putWalletFreeze.mockRejectedValue(new Error("Network Error"));
+    await typeReason();
+    fireEvent.click(screen.getByRole("button", { name: "Freeze wallet" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "No answer came back. It may have been saved.",
+    );
+    expect(alert.textContent).not.toContain("Network Error");
+  });
+
+  it("a 429 stays in the status region while the reason field has focus", async () => {
+    let fail: (error: unknown) => void = () => {};
+    api.putWalletFreeze.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    await typeReason();
+    const reason = screen.getByLabelText("Reason (required)");
+    reason.focus();
+    fireEvent.submit(reason.closest("form") as HTMLFormElement);
+    reason.focus();
+    const before = screen.getAllByRole("status");
+    fail(clientAnswer(429, ""));
+    await waitFor(() => {
+      expect(
+        before.some((node) =>
+          node.textContent?.includes("Too many requests right now."),
+        ),
+      ).toBe(true);
+    });
+    expect(before.every((node) => node.isConnected)).toBe(true);
+  });
+
+  it("an offline freeze says so in the status region", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    let fail: (error: unknown) => void = () => {};
+    api.putWalletFreeze.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    await typeReason();
+    const reason = screen.getByLabelText("Reason (required)");
+    reason.focus();
+    fireEvent.submit(reason.closest("form") as HTMLFormElement);
+    reason.focus();
+    const before = screen.getAllByRole("status");
+    fail(new Error("Network Error"));
+    await waitFor(() => {
+      expect(
+        before.some((node) => node.textContent?.includes("You are offline.")),
+      ).toBe(true);
+    });
+    expect(before.every((node) => node.isConnected)).toBe(true);
   });
 });

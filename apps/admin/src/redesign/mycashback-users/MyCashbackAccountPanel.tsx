@@ -3,13 +3,13 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { formatPhoneDisplay } from "@/utils/helper";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import { memberDetailQuery } from "../member/memberQueries";
 import Button, { ButtonLink } from "../ui/Button";
 import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
+import ErrorLine from "../ui/ErrorLine";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -24,7 +24,7 @@ import {
   type McbRow,
 } from "./myCashbackUsersModel";
 
-const NO_ANSWER = "The server did not answer. Try again in a moment.";
+const LIST_PATH = "/users/mycashback";
 
 /** The status in words, as the list and the panel both show it. */
 export function McbStatusPills({ row }: { row: McbRow }) {
@@ -118,23 +118,26 @@ function LinkedMember({
   href: string;
 }) {
   let body: ReactNode;
-  if (detailQ.isError) {
+  if (detailQ.isError || !detailQ.data) {
     body = (
-      <StateBlock
-        variant="error"
-        what="the linked member"
-        reason={getApiErrorMessage(detailQ.error, NO_ANSWER)}
-        onRetry={() => void detailQ.refetch()}
-      />
-    );
-  } else if (!detailQ.data) {
-    body = (
-      <StateBlock
-        variant="loading"
-        shape="lines"
-        count={2}
-        label="Loading the linked member"
-      />
+      <>
+        {detailQ.data || detailQ.isError ? null : (
+          <StateBlock
+            variant="loading"
+            shape="lines"
+            count={2}
+            label="Loading the linked member"
+          />
+        )}
+        <ErrorLine
+          error={detailQ.isError ? detailQ.error : null}
+          op="read"
+          about="Could not load the linked member."
+          onRetry={() => void detailQ.refetch()}
+          onReload={() => void detailQ.refetch()}
+          listHref={LIST_PATH}
+        />
+      </>
     );
   } else {
     const member = linkedMemberOf(detailQ.data);

@@ -10,6 +10,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -18,6 +19,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MotionReadyProbe, waitForMotion } from "../testing/motion";
 import ConfirmDialog, { type ConfirmDialogProps } from "./ConfirmDialog";
 import DetailPanel from "./DetailPanel";
+import ErrorLine from "./ErrorLine";
 import MotionRoot from "./MotionRoot";
 
 afterEach(() => {
@@ -30,7 +32,7 @@ const CONSEQUENCE =
 const ACTION = "Switch off Shopee TH";
 
 type Extra = Partial<
-  Pick<ConfirmDialogProps, "reason" | "check" | "busy" | "error">
+  Pick<ConfirmDialogProps, "reason" | "check" | "busy" | "error" | "failure">
 > & {
   onConfirm?: (reason: string) => void;
   onCancel?: () => void;
@@ -264,6 +266,25 @@ describe("ConfirmDialog", () => {
     const error = "Shopee TH has 2 live programs. Switch them off first.";
     await openDialog({ error });
     expect(screen.getByRole("alert").textContent).toBe(error);
+  });
+
+  it("a failure node is drawn in the dialog in place of the plain refusal", async () => {
+    await openDialog({
+      error: "The plain refusal.",
+      failure: <p role="alert">The error kit's words.</p>,
+    });
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("alert").textContent).toBe(
+      "The error kit's words.",
+    );
+    expect(within(dialog).queryByText("The plain refusal.")).toBeNull();
+  });
+
+  it("a kit line mounted with no error yet is already in the dialog, so a wait is read when it arrives", async () => {
+    await openDialog({ failure: <ErrorLine error={null} /> });
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getAllByRole("status").length).toBeGreaterThan(0);
+    expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 
   it("opening moves focus to the reason; Escape closes it and focus returns to the opener", async () => {
