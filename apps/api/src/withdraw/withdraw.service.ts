@@ -80,6 +80,7 @@ import {
   payoutWalletProofRequired,
 } from './manual-payout-wallet';
 import { ReauthProofService } from 'src/auth/reauth-proof.service';
+import { QuestPrizeConfirmationService } from 'src/quest-provisional-score/quest-prize-confirmation.service';
 import type { ReauthProofMethod } from 'src/auth/schemas/reauth-proof.schema';
 import { isAddSignInStepUpEnabled } from 'src/auth/add-sign-in-step-up-switch';
 import {
@@ -635,6 +636,11 @@ export class WithdrawService {
     private readonly rewardKeyRefusalModel?: Model<RewardKeyRefusal>,
     @InjectModel(RewardKeyRelease.name)
     private readonly rewardKeyReleaseModel?: Model<RewardKeyRelease>,
+    // A provisional-score quest's rank prize waits until every order behind
+    // it is approved. Optional and last so hand-built constructions compile;
+    // when it is missing, such a prize is refused (fail closed).
+    @Optional()
+    private readonly prizeConfirmation?: QuestPrizeConfirmationService,
   ) {}
 
   /**
@@ -8090,6 +8096,27 @@ export class WithdrawService {
         });
       }
       return existingByRank;
+    }
+
+    if ((quest as { provisional_scoring?: unknown }).provisional_scoring) {
+      const confirmation = this.prizeConfirmation
+        ? await this.prizeConfirmation.check(quest as never, rank)
+        : ({ confirmed: false, reason: 'projection_not_served' } as const);
+      if (confirmation.confirmed === false) {
+        if (confirmation.reason === 'orders_not_confirmed') {
+          throw new ConflictException({
+            code: 'QUEST_PRIZE_ORDERS_NOT_CONFIRMED',
+            message:
+              'Some orders behind this rank are not yet approved by the partner, so the prize waits until they are.',
+            unconfirmed_orders: confirmation.unconfirmedOrders,
+          });
+        }
+        throw new ConflictException({
+          code: 'QUEST_PRIZE_BOARD_NOT_AUTHORITATIVE',
+          message:
+            "This quest's scored board is not being served, so its orders cannot be checked before paying.",
+        });
+      }
     }
 
     const rewardType = `GoGoQuest rank ${rank}`;

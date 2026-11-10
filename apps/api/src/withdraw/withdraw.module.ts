@@ -106,6 +106,7 @@ import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { PayoutShadowHistogramModule } from './payout-shadow-histogram.module';
 import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
+import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
 
 @Module({
   imports: [
@@ -137,6 +138,9 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
     // #3113 decision 17: AccountClosurePayoutService hands the closure payout
     // to UserService. No cycle: UserModule's imports never reach this module.
     UserModule,
+    // The rank-prize payout checks that every order behind a provisional-score
+    // rank is approved. No cycle: that module imports only Mongoose features.
+    QuestProvisionalScoreModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
