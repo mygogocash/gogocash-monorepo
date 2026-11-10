@@ -4,7 +4,15 @@ import {
   type AdminMcpClient,
 } from "@gogocash/admin-mcp/browser";
 
+import { problemLogWanted } from "@/lib/diagnostics/problemLog";
+import type { ReportAdmin } from "@/redesign/ui/problemReport";
+
 import { sharedWebMcpCallLimiter, type WebMcpCallLimiter } from "./callBudget";
+import {
+  RECENT_PROBLEMS_TOOL_SPEC,
+  runRecentProblemsTool,
+  type BrowserToolSpec,
+} from "./recentProblemsTool";
 
 /**
  * The slice of the WebMCP `ModelContext` interface this module uses
@@ -52,15 +60,47 @@ function callSignal(
   return call ? AbortSignal.any([registration, call]) : registration;
 }
 
+/** One tool the panel can offer: how it is described, and how one call runs. */
+type OfferedTool = {
+  spec: BrowserToolSpec;
+  /** `call` ends when the agent cancels it or the tools are withdrawn. */
+  run: (input: Record<string, unknown>, call: AbortSignal) => Promise<unknown>;
+};
+
+const NO_ADMIN: ReportAdmin = { role: null, scopeKind: null, ownValues: [] };
+
+/**
+ * The tools that read this tab and call no API route (#5710 E6), after the
+ * catalog's. They are offered only while the tab keeps the log they read (a
+ * redesign piece is on, `problemLogWanted`), so an agent is never answered
+ * "nothing failed" by a tool that recorded nothing.
+ */
+function browserOnlyTools(admin: () => ReportAdmin): OfferedTool[] {
+  if (!problemLogWanted()) return [];
+  return [
+    {
+      spec: RECENT_PROBLEMS_TOOL_SPEC,
+      run: async (input, call) => {
+        // A call withdrawn while it waited for its slot reads nothing.
+        call.throwIfAborted();
+        return runRecentProblemsTool(input, admin());
+      },
+    },
+  ];
+}
+
 /**
  * Registers the admin read tools named in `tools` (the ones the operator's
- * role may call, #5706) on `modelContext`, in catalog order. A name outside
- * the read catalog is never registered. Aborting `signal` unregisters them
- * all, which is how the panel withdraws them on sign-out, unmount or a role
- * change; it also ends their calls, waiting or running. Every call spends the
- * tool's budget in `limiter` (#5706 S15; the
- * page's shared one unless a test passes its own). Returns the names the
- * browser accepted.
+ * role may call, #5706) on `modelContext`, in catalog order, then the
+ * browser-only tools named there (`admin_recent_problems`, #5710 E6, when the
+ * tab keeps the log it reads). A name outside both is never registered.
+ * Aborting `signal` unregisters them all, which is how the panel withdraws
+ * them on sign-out, unmount or a role change; it also ends their calls,
+ * waiting or running. Every call spends the tool's budget in `limiter`
+ * (#5706 S15; the page's shared one unless a test passes its own), a
+ * browser-only tool's included. `admin` names the signed-in admin for the
+ * browser-only tools, read at each call. Returns the names the browser
+ * accepted.
  */
 export async function registerAdminWebMcpTools(options: {
   modelContext: ModelContextLike;
@@ -68,6 +108,7 @@ export async function registerAdminWebMcpTools(options: {
   signal: AbortSignal;
   tools: readonly string[];
   limiter?: WebMcpCallLimiter;
+  admin?: () => ReportAdmin;
 }): Promise<string[]> {
   const {
     modelContext,
@@ -75,10 +116,20 @@ export async function registerAdminWebMcpTools(options: {
     signal,
     tools,
     limiter = sharedWebMcpCallLimiter,
+    admin = () => NO_ADMIN,
   } = options;
   const registered: string[] = [];
 
-  for (const spec of adminWebReadToolSpecs()) {
+  const offered: OfferedTool[] = [
+    ...adminWebReadToolSpecs().map((spec) => ({
+      spec,
+      run: (input: Record<string, unknown>, call: AbortSignal) =>
+        runAdminWebReadTool(spec.name, withSignal(client, call), input),
+    })),
+    ...browserOnlyTools(admin),
+  ];
+
+  for (const { spec, run } of offered) {
     if (signal.aborted) break;
     if (!tools.includes(spec.name)) continue;
     try {
@@ -92,12 +143,7 @@ export async function registerAdminWebMcpTools(options: {
             const callAbort = callSignal(signal, executeOptions?.signal);
             return limiter.run(
               spec.name,
-              () =>
-                runAdminWebReadTool(
-                  spec.name,
-                  withSignal(client, callAbort),
-                  input ?? {},
-                ),
+              () => run(input ?? {}, callAbort),
               callAbort,
             );
           },

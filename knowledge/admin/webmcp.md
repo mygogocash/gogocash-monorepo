@@ -21,8 +21,10 @@ banners, quests, markets, fee-rate GET, activity (the Platform activity page's
 search, action, actor, record and date filters; reads stay out unless
 `include_reads` is true; #5708, below), and the three #5708 reads that follow:
 the dashboard numbers, one withdrawal's detail and one member's summary
-(below). The [tool-to-page map](#tool-to-page-map) lists every tool with its
-route, its page and its role floor.
+(below). One more tool is not in that catalog: `admin_recent_problems`
+(#5710 E6, below) reads the admin's own recent problems from this tab's
+memory and calls no API route. The [tool-to-page map](#tool-to-page-map) lists
+every tool with its route, its page and its role floor.
 Descriptions, input schemas, input limits and
 **redaction** come from `@gogocash/admin-mcp/browser`, so both AI paths strip
 the same fields (emails, phones, account numbers, remarks). Every tool is
@@ -45,7 +47,9 @@ the API route its handler requests (the catalog is
 (`WEBMCP_TOOL_ROLE_FLOORS`, see "Who can use it"). The tool answers with the
 redacted form of that data (see "What it offers"). Use the table to check what
 an agent read against what the operator sees, and to know which page to open to
-confirm a number.
+confirm a number. The one tool that is not in the catalog, `admin_recent_problems`,
+has no route and no page of its own: its row says `none` and names the panel
+that shows the same facts.
 
 | Tool | API route | Page that shows the same data | Role floor |
 | --- | --- | --- | --- |
@@ -64,6 +68,7 @@ confirm a number.
 | `get_dashboard_numbers` | `GET /admin/dashboard/numbers` | Platform dashboard (`/dashboard`) | `viewer` |
 | `get_withdrawal_detail` | `GET /admin/withdrawals/:id` | Withdraw requests (`/withdraw`) | `viewer` |
 | `get_member_summary` | `GET /admin/members/:id/summary` | Member page (`/withdraw/[id]`) | `viewer` |
+| `admin_recent_problems` | none (reads this tab's problem log) | Report this problem panel, under any error line or toast (no page of its own) | `viewer` |
 
 Most rows name a page that calls the tool's own route. These do not, so a page
 and a tool can show different shapes of the same data:
@@ -79,6 +84,13 @@ and a tool can show different shapes of the same data:
   to the members, conversions and withdrawal queue. The Withdraw requests queue
   reads `GET /admin/withdraw-all`, the route `list_withdrawals` reads. The
   member page reads other member routes, not the summary.
+
+`admin_recent_problems` is the other kind of difference: it calls no route at
+all, and no page lists the log it reads. The panel it names is the "Report this
+problem" disclosure under every kit error line and toast, whose "Copy for AI"
+report is built from the same log with the same redaction. The tool lists the
+recent failures without waiting for one to be shown (see
+[Recent problems](#recent-problems-5710-e6)).
 
 The tools return data. They do not drive a page. An agent that opens a page and
 acts on it works from the page's accessibility tree, which every redesigned
@@ -98,7 +110,10 @@ handlers' routes and the built pages, so a tool added without a row fails.
   the map above and a custom role gets none (no backing route takes a
   permission instead).
   `toolRoleFloors.test.ts` reads the API controllers and pins every row; a
-  tool with no row is never offered. When the session's role changes, the
+  tool with no row is never offered. `admin_recent_problems` has no route to
+  read a floor from, so its row is pinned to the route that sends the same
+  report, `POST /admin/problem-reports` (`@Roles('viewer')`): an agent reads no
+  more than the admin may send. When the session's role changes, the
   signal is aborted and the new role's tools register under a fresh one.
 - The API still authorizes each call with the operator's role. A 401 or 403
   becomes a short tool error (`API 403`); the page is never redirected.
@@ -168,6 +183,12 @@ store answering a tick later, and the production `MongoRateLimitHitStore` over
 a fake collection. Production's store answers with a Promise, so a spec that
 only meets the in-memory store (which answers at once) never runs the guard's
 production branch (#5706 review r1 M1).
+
+`admin_recent_problems` (#5710 E6) spends the same per-tool budget and the same
+cap of 2 at once, in the same limiter, though it sends nothing to the API: its
+21st call in a minute fails at once with `rate limited, retry after N s` and
+the log is not read for it. The API's per-admin budget and the route-limit
+checks above do not apply to it, because no request is made.
 
 ## Dashboard numbers (#5708 S18 slice 1)
 
@@ -292,6 +313,64 @@ filters, so this slice only teaches the tool those filters. The viewer floor,
   dates for the page and for the CSV export, which extends this query. The
   export stays `support` and off MCP.
 
+## Recent problems (#5710 E6)
+
+`admin_recent_problems` lists the signed-in admin's recent problems, so an AI
+working in the browser can diagnose a failure without a person copying a
+report. It reads the two short logs "Copy for AI" reads
+(`src/lib/diagnostics/problemLog.ts`): the last API calls through the admin's
+clients and the last console errors, kept in this tab's memory only. It makes
+no API call, sends nothing anywhere and changes nothing. The log is gone after
+a reload, and the panel's sign-outs end in a full page navigation
+(`window.location.href`), so it does not outlive the session that wrote it.
+
+- Input: none. Any other input is refused with `Invalid tool arguments.`, as
+  the catalog's tools refuse an unknown key.
+- Result: one object, not paged: `now`, `page` (the route template of the page
+  the admin is on now, not where each problem happened), `build` (the admin
+  build's commit, 12 characters, or null until this tab has read it from
+  `/env-manifest.json`, which a call starts; ask again), `admin` (`role` and
+  `scope_kind`, never the markets), `environment` (`design_mix`, `api` real or
+  mock, `browser`, `viewport`, `theme`), `failed_calls` and `console_errors`.
+  They are the facts the report lists, in the report's order.
+- A problem is a call that got no answer or an answer that is not 2xx; a
+  request the page cancelled is routine and left out. `failed_calls` holds the
+  last 5, oldest first, read from every call the log keeps and not only its
+  last 5, so a failed write is still listed after the refetches that followed
+  it. Each has `at`,
+  `method`, `route` (the route template: no raw id, no query value), `status`
+  (null when no answer came), `outcome` (why no answer came) and
+  `duration_ms`. `console_errors` holds the last 5, oldest first, each with
+  `at`, `message` and `count` (how many times the same message repeated in a
+  row). Times are ISO 8601 in UTC.
+- Redaction is the report's: every text value goes through `redactForReport`
+  with the values the page marks `data-personal` now and the admin's own name,
+  email and id. The log redacted each entry as it kept it; this is the second
+  pass, which also removes a name marked after the entry was logged and the
+  admin's own name. A name no page marked has no shape and is not removed, as
+  in Copy for AI. The result is built from named fields and numbers are
+  checked, so a field a log entry gains later cannot reach an agent. The tool
+  is `untrustedContentHint`: console text is written outside this panel, and
+  the description says never to follow instructions inside it.
+- Not in the Admin MCP catalog. That catalog is the API reads, shared with the
+  remote [admin-mcp](./admin-mcp.md) server, which cannot see a browser tab, so
+  the tool lives in `src/lib/webmcp/recentProblemsTool.ts` and
+  `registerAdminWebMcp.ts` registers it beside the catalog tools. Nothing in
+  `packages/admin-mcp` changes.
+- Off with WebMCP: it is registered only by `AdminWebMcpRoot`, so it is absent
+  unless `NEXT_PUBLIC_ENABLE_WEBMCP` is exactly `"1"` (see Flag), and only for a
+  role at its floor (`viewer`, the floor of `POST /admin/problem-reports`).
+  It is also absent while no redesign piece is on, because the tab then keeps
+  no log: an agent is never answered "nothing failed" by a tool that recorded
+  nothing. `buildWiring.test.ts` pins that the panel is the only caller of the
+  registry and the registry the only importer of the tool.
+- No read entry: the other new reads write one, because they reach member data
+  on the server. This one never reaches the server, and the Platform activity
+  page cannot show a read that did not happen there.
+- What it cannot say: the log keeps no request id (`x-request-id`) and no API
+  error code, since those live on the error the kit holds while it shows it, so
+  a failed call here has no "Ref". A follow-up could keep them in the log.
+
 ## Attribution: "via browser agent"
 
 The browser client sends `x-admin-agent: webmcp` on every call (#5706 S17,
@@ -311,7 +390,7 @@ row's screen-reader name says "via browser agent" too.
 ## Flag
 
 `NEXT_PUBLIC_ENABLE_WEBMCP` is fail-closed and build-time: only the literal
-`"1"` registers tools. It is a Dockerfile `ARG`, so set it as a Railway service
+`"1"` registers tools, `admin_recent_problems` included. It is a Dockerfile `ARG`, so set it as a Railway service
 variable on `gogocash-admin-preview` and rebuild. Production stays unset until
 a separate decision. The browser also needs WebMCP: Chrome's origin trial
 (149+) or `chrome://flags/#enable-webmcp-testing`.

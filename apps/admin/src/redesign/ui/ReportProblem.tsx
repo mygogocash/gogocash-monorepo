@@ -1,6 +1,5 @@
 "use client";
 
-import { SessionContext } from "next-auth/react";
 import {
   useContext,
   useEffect,
@@ -12,7 +11,6 @@ import {
 import { createPortal } from "react-dom";
 
 import { recentCalls } from "@/lib/diagnostics/problemLog";
-import { resolveAccessFromSession } from "@/lib/rbac/geoScope";
 
 import Button from "./Button";
 import type { ErrorCase, ErrorOp } from "./errorCases";
@@ -21,7 +19,6 @@ import {
   buildProblemReport,
   loadBuildSha,
   readReportEnvironment,
-  type ReportAdmin,
 } from "./problemReport";
 import {
   describeSendFailure,
@@ -31,6 +28,7 @@ import {
   type SendFailure,
 } from "./problemReportSend";
 import { ReportOutcomeSlot } from "./reportOutcomeSlot";
+import { useReportAdmin } from "./useReportAdmin";
 
 type CopyState = "idle" | "copied" | "failed";
 type SendState = "idle" | "sending" | "sent" | "failed";
@@ -51,22 +49,6 @@ export type ReportProblemProps = {
   /** A toast's subject: what failed. */
   subject?: string;
 };
-
-/**
- * The signed-in admin's role and scope kind, read without `useSession`, which
- * throws outside a `SessionProvider` (a kit test, a guide card): no session
- * reads as not known.
- */
-function useReportAdmin(): ReportAdmin {
-  const session = useContext(SessionContext);
-  const user = session?.data?.user;
-  if (!user) return { role: null, scopeKind: null, ownValues: [] };
-  return {
-    role: user.apiRole ?? user.role ?? null,
-    scopeKind: resolveAccessFromSession(user).scope.kind,
-    ownValues: [user.name, user.email, user.id],
-  };
-}
 
 const STATUS_WORDS: Record<CopyState, string> = {
   idle: "",

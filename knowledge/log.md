@@ -8,6 +8,13 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-11-11**: added the browser-only WebMCP tool `admin_recent_problems`
+  (#5710 E6) to [webmcp](./admin/webmcp.md): a row in the tool-to-page map (no
+  route, floor `viewer`, pinned by `toolPageMap.doc.test.ts` and
+  `toolRoleFloors.test.ts`), a "Recent problems" section and a paragraph in the
+  call budget. The tool lists the admin's recent failed calls and console errors
+  from this tab's problem log, with Copy for AI's redaction. It calls no API
+  route and is not in the Admin MCP catalog.
 - **2026-11-11**: added [agent-contract](./admin/agent-contract.md) (the
   accessibility tree is the agent API, #5708 S20) and a tool-to-page map in
   [webmcp](./admin/webmcp.md), pinned to the tool catalog, the role floors, the

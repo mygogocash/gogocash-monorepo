@@ -5,14 +5,21 @@
  * gates it. The code already holds each of those, so each is read from the
  * code here and compared with the table:
  *
- * - the tools: `ADMIN_WEB_READ_TOOLS`, the catalog the panel registers from;
+ * - the tools: `ADMIN_WEB_READ_TOOLS`, the catalog the panel registers from,
+ *   and `WEBMCP_BROWSER_TOOLS`, the tools that read this tab and have no API
+ *   route (#5710 E6);
  * - the floors: `WEBMCP_TOOL_ROLE_FLOORS` (`toolRoleFloors.test.ts` pins them
- *   to the API's `@Roles(...)`);
+ *   to the API's `@Roles(...)`, and a browser-only tool's to the route that
+ *   sends the same report);
  * - the routes: what each tool's handler in `packages/admin-mcp/src/tools.ts`
- *   requests (`toolRoleFloors.test.ts` pins them to the API controllers);
+ *   requests (`toolRoleFloors.test.ts` pins them to the API controllers). A
+ *   browser-only tool has no handler there and no route, and its row says
+ *   so (`recentProblemsTool.test.ts` pins that its source reaches no API);
  * - the pages: the built redesign pages and the heading each draws
  *   (`WIDTH_HARNESS_ROUTES`, the list the width harness and the agent-contract
- *   sweep share).
+ *   sweep share). A browser-only tool shows no page of its own: its row names
+ *   the panel that shows the same data, and that panel's label is read from
+ *   its source.
  *
  * The second block plants one fault at a time in a copy of the doc and checks
  * that the checker names it, so a check that quietly stops looking fails.
@@ -25,7 +32,11 @@ import { ADMIN_WEB_READ_TOOLS } from "@gogocash/admin-mcp/browser";
 import { describe, expect, it } from "vitest";
 
 import { WIDTH_HARNESS_ROUTES } from "../../../e2e/width-harness/routes";
-import { WEBMCP_TOOL_ROLE_FLOORS } from "./toolRoleFloors";
+import {
+  RECENT_PROBLEMS_TOOL,
+  WEBMCP_BROWSER_TOOLS,
+  WEBMCP_TOOL_ROLE_FLOORS,
+} from "./toolRoleFloors";
 
 const REPO_ROOT = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -98,6 +109,54 @@ function requests(handler: string, route: string): boolean {
   return new RegExp(`[\`"']${source}(?:[?$\`"']|$)`).test(handler);
 }
 
+/**
+ * What a browser-only tool's row says in place of a route and a page: the
+ * words, and the source that still draws the panel the row names. The words
+ * are prose, so they are typed here; the claims in them are pinned elsewhere
+ * (the tool reaches no API in `recentProblemsTool.test.ts`; the panel's label
+ * is read from its source below).
+ */
+const BROWSER_ROWS: Readonly<
+  Record<
+    string,
+    { route: string; page: string; panelFile: string; panelLabel: string }
+  >
+> = {
+  [RECENT_PROBLEMS_TOOL]: {
+    route: "none (reads this tab's problem log)",
+    page: "Report this problem panel, under any error line or toast (no page of its own)",
+    panelFile: "apps/admin/src/redesign/ui/ReportProblem.tsx",
+    panelLabel: "Report this problem",
+  },
+};
+
+/** What is wrong with a browser-only tool's route and page cells; empty when right. */
+function browserRowProblems(
+  tool: string,
+  routeCell: string,
+  pageCell: string,
+): string[] {
+  const expected = BROWSER_ROWS[tool];
+  if (!expected) return [`${tool} has no expected row text in this test`];
+  const problems: string[] = [];
+  if (routeCell !== expected.route) {
+    problems.push(
+      `${tool}: the route cell is "${routeCell}", not "${expected.route}"`,
+    );
+  }
+  if (pageCell !== expected.page) {
+    problems.push(
+      `${tool}: the page cell is "${pageCell}", not "${expected.page}"`,
+    );
+  }
+  if (!read(expected.panelFile).includes(expected.panelLabel)) {
+    problems.push(
+      `${tool}: ${expected.panelFile} no longer says "${expected.panelLabel}"`,
+    );
+  }
+  return problems;
+}
+
 /** What is wrong with the page cell of one row; empty when it is right. */
 function pageProblems(tool: string, cell: string): string[] {
   const problems: string[] = [];
@@ -139,6 +198,7 @@ function mapProblems(markdown: string): string[] {
 
   const problems: string[] = [];
   const catalog: readonly string[] = ADMIN_WEB_READ_TOOLS;
+  const browserOnly: readonly string[] = WEBMCP_BROWSER_TOOLS;
   const seen = new Map<string, number>();
   // Row 0 is the header and row 1 the divider.
   for (const cells of rows.slice(2)) {
@@ -149,7 +209,7 @@ function mapProblems(markdown: string): string[] {
       continue;
     }
     seen.set(tool, (seen.get(tool) ?? 0) + 1);
-    if (!catalog.includes(tool)) {
+    if (!catalog.includes(tool) && !browserOnly.includes(tool)) {
       problems.push(`${tool} is not a read tool`);
       continue;
     }
@@ -159,6 +219,13 @@ function mapProblems(markdown: string): string[] {
       problems.push(
         `${tool}: the doc says floor ${floor}, the code says ${WEBMCP_TOOL_ROLE_FLOORS[tool]}`,
       );
+    }
+
+    if (browserOnly.includes(tool)) {
+      problems.push(
+        ...browserRowProblems(tool, routeCell ?? "", pageCell ?? ""),
+      );
+      continue;
     }
 
     const route = /^`GET (\/[^`\s]*)`$/.exec(routeCell ?? "")?.[1];
@@ -172,7 +239,7 @@ function mapProblems(markdown: string): string[] {
     problems.push(...pageProblems(tool, pageCell ?? ""));
   }
 
-  for (const tool of catalog) {
+  for (const tool of [...catalog, ...browserOnly]) {
     const count = seen.get(tool) ?? 0;
     if (count === 0) problems.push(`${tool} has no row`);
     if (count > 1) problems.push(`${tool} has ${count} rows`);
@@ -322,5 +389,54 @@ describe("the map checker names each fault planted in a copy of the doc", () => 
     ).toEqual([
       'get_fee_rate: "Fees" is not a page written as Label (`/path`)',
     ]);
+  });
+
+  describe("a browser-only tool's row (#5710 E6)", () => {
+    const expected = BROWSER_ROWS[RECENT_PROBLEMS_TOOL];
+
+    it("a missing row", () => {
+      const row = rowOf(RECENT_PROBLEMS_TOOL);
+      expect(mapProblems(plant(`${row}\n`, ""))).toEqual([
+        `${RECENT_PROBLEMS_TOOL} has no row`,
+      ]);
+    });
+
+    it("a duplicated row", () => {
+      const row = rowOf(RECENT_PROBLEMS_TOOL);
+      expect(mapProblems(plant(row, `${row}\n${row}`))).toEqual([
+        `${RECENT_PROBLEMS_TOOL} has 2 rows`,
+      ]);
+    });
+
+    it("a different role floor", () => {
+      const row = rowOf(RECENT_PROBLEMS_TOOL);
+      expect(
+        mapProblems(plant(row, row.replace(/`viewer` \|$/, "`superadmin` |"))),
+      ).toEqual([
+        `${RECENT_PROBLEMS_TOOL}: the doc says floor superadmin, the code says viewer`,
+      ]);
+    });
+
+    it("an API route written where the row says there is none", () => {
+      const row = rowOf(RECENT_PROBLEMS_TOOL);
+      expect(
+        mapProblems(
+          plant(row, row.replace(expected.route, "`GET /admin/profile`")),
+        ),
+      ).toEqual([
+        `${RECENT_PROBLEMS_TOOL}: the route cell is "\`GET /admin/profile\`", not "${expected.route}"`,
+      ]);
+    });
+
+    it("a page the tool does not have", () => {
+      const row = rowOf(RECENT_PROBLEMS_TOOL);
+      expect(
+        mapProblems(
+          plant(row, row.replace(expected.page, "Brands (`/brands`)")),
+        ),
+      ).toEqual([
+        `${RECENT_PROBLEMS_TOOL}: the page cell is "Brands (\`/brands\`)", not "${expected.page}"`,
+      ]);
+    });
   });
 });
