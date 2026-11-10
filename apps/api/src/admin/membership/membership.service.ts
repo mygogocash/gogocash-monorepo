@@ -276,8 +276,9 @@ export class MembershipService {
    * admin tier assignment writes this tier's row in its own transaction
    * (`changeTier`), so the two cannot both commit: the driver reruns the
    * one that loses, and the delete then counts the new member, or the
-   * assignment finds no tier. Legacy rows that stored tier_id as a hex string
-   * count too (Membership.tier_id is a Mixed path).
+   * assignment finds no tier. Membership.tier_id is an ObjectId path (#2867):
+   * Mongoose casts this filter, and every writer stores an ObjectId (the
+   * update pipeline in `changeTier` is not cast, so it passes one).
    *
    * OD1 (founder, 3 Nov 2026, answer A): the tier RevenueCat maps is refused
    * too, even with no member on it, after the 404 and before the count. Every
@@ -317,10 +318,7 @@ export class MembershipService {
         }
 
         const members = await this.membershipModel
-          .countDocuments({
-            tier_id: { $in: [tierId, tierId.toHexString()] },
-            status: 'active',
-          })
+          .countDocuments({ tier_id: tierId, status: 'active' })
           .session(session)
           .exec();
         if (members > 0) {
