@@ -409,6 +409,31 @@ describe("visibleFrameSections > Quest tasks follows its piece (#5128)", () => {
   });
 });
 
+describe("visibleFrameSections > Cash flow and Quest home follow their pieces", () => {
+  const visiblePaths = () =>
+    framePaths(visibleFrameSections(allowAll, "superadmin"));
+
+  it("given the first production mix > then neither line shows, so no blank page opens", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,auth,errors,account");
+    expect(visiblePaths()).not.toContain("/transactions/cash-flow");
+    expect(visiblePaths()).not.toContain("/quest/home");
+    expect(visiblePaths()).toContain("/transactions");
+    expect(visiblePaths()).toContain("/quest");
+  });
+
+  it("given cash-flow on > then the Cash flow line shows", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,cash-flow");
+    expect(visiblePaths()).toContain("/transactions/cash-flow");
+    expect(visiblePaths()).not.toContain("/quest/home");
+  });
+
+  it("given quest-home on > then the Quest home line shows", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-home");
+    expect(visiblePaths()).toContain("/quest/home");
+    expect(visiblePaths()).not.toContain("/transactions/cash-flow");
+  });
+});
+
 describe("visibleFrameSections > Rank prizes follows its piece (#4252)", () => {
   const rankPrizesLine = () =>
     visibleFrameSections(allowAll, "superadmin")

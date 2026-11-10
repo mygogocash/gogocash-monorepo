@@ -19,8 +19,9 @@ import type { FrameIconName } from "./frameIcons";
  * each item opens follows that drawing's map (`MenuPages.dc.html`). Every
  * sidebar page sits in exactly one item, and every item opens a page the app
  * has (frameNav.test.ts pins both). Cash flow and Quest home are drawn but not
- * built: they open blank pages until their server is ready (owner, 25 Oct
- * 2026; blankPages.test.tsx pins them). Quest tasks (#4250) opens `/quest/tasks`
+ * built: their routes render nothing until their server is ready (owner, 25 Oct
+ * 2026; blankPages.test.tsx pins them), so each line is hidden while its piece
+ * (`cash-flow`, `quest-home`) is off. Quest tasks (#4250) opens `/quest/tasks`
  * while its piece is on and is hidden while it is off (#5128). Winners and
  * Rank prizes open their redesigned pages while their pieces are on
  * (`PIECE_ROUTED_PATHS`): Winners opens `/quest/winners` (#4251), and Rank
@@ -502,8 +503,12 @@ function frameGate(path: string): NavSubItem {
  * Lines whose page is built behind its own piece. The route renders nothing
  * while the piece is off, so the line is hidden until it is on (#5128).
  */
-const PIECE_GATED_PATHS: Readonly<Record<string, "quest-tasks">> = {
+const PIECE_GATED_PATHS: Readonly<
+  Record<string, "quest-tasks" | "cash-flow" | "quest-home">
+> = {
   "/quest/tasks": "quest-tasks",
+  "/transactions/cash-flow": "cash-flow",
+  "/quest/home": "quest-home",
 };
 
 function pieceIsOn(item: FrameNavItem): boolean {

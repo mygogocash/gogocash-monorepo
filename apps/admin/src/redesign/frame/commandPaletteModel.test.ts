@@ -112,12 +112,12 @@ describe("matchPalettePages > typing narrows the list", () => {
   });
 
   it("given words whose best page sits after weaker ones in the menu > then the best comes first: the name that starts with them, then a name that holds them, then pages found by their group", () => {
-    // Menu order is Cash flow, Transactions, Fee structure (Money › Records
-    // and fees), then Withdraw fee coupons (Marketing).
+    // Menu order is Transactions, Fee structure (Money › Records and fees),
+    // then Withdraw fee coupons (Marketing). Cash flow is hidden while its
+    // piece is off.
     expect(labelsFor("fee")).toEqual([
       "Fee structure",
       "Withdraw fee coupons",
-      "Cash flow",
       "Transactions",
     ]);
   });

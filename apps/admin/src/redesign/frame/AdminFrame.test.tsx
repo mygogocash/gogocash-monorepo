@@ -792,7 +792,7 @@ describe("admin frame > the section menu", () => {
     const menu = pane().getByRole("navigation", { name: "Money pages" });
     expect(menu.textContent).toBe(
       "MoneyMoney outWithdraw requestsReferral payoutsGive rewardsMyCashback contested" +
-        "Records and feesCash flowTransactionsFee structure",
+        "Records and feesTransactionsFee structure",
     );
   });
 });
