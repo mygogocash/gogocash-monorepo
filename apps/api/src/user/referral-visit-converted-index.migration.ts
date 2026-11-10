@@ -101,7 +101,7 @@ function sameEntries(
  * The hinted name, the key in order, and this partial. Anything that
  * narrows or hides the index is not the one the read hints.
  */
-export function referralVisitConvertedIndexMatches(
+function referralVisitConvertedIndexMatches(
   index: ReferralVisitIndexInfo,
 ): boolean {
   const simpleCollation =
