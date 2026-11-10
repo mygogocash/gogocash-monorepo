@@ -14,6 +14,7 @@ vi.mock("@/lib/axios/client", () => ({
 }));
 
 import {
+  clearAllRecentRecords,
   clearRecentRecords,
   forgetRecentRecord,
   isMissingRecord,
@@ -109,21 +110,48 @@ describe("recent palette records (#5796 slice 3)", () => {
     expect(readRecentRecords(ADMIN_A)).toEqual([ID]);
     expect(readRecentRecords(ADMIN_B)).toEqual([OTHER_ID]);
 
-    rememberRecentRecord(ADMIN_A, "ORD-123456");
+    rememberRecentRecord(ADMIN_A, OTHER_ID);
     rememberRecentRecord(ADMIN_A, ID);
-    expect(readRecentRecords(ADMIN_A)).toEqual([ID, "ORD-123456"]);
+    expect(readRecentRecords(ADMIN_A)).toEqual([ID, OTHER_ID]);
     expect(readRecentRecords(ADMIN_B)).toEqual([OTHER_ID]);
   });
 
   it("keeps at most 10 ids, dropping the oldest", () => {
+    const hex = (n: number) =>
+      `665f1c2e9b1d4a00123456${n.toString(16).padStart(2, "0")}`;
     for (let n = 0; n < 11; n += 1) {
-      rememberRecentRecord(ADMIN_A, String(1000 + n));
+      rememberRecentRecord(ADMIN_A, hex(n));
     }
     const ids = readRecentRecords(ADMIN_A);
     expect(ids).toHaveLength(10);
-    expect(ids[0]).toBe("1010");
-    expect(ids).not.toContain("1000");
-    expect(storedText()).not.toContain("1000");
+    expect(ids[0]).toBe(hex(10));
+    expect(ids).not.toContain(hex(0));
+    expect(storedText()).not.toContain(hex(0));
+  });
+
+  it("never stores an order number or a digit string that may be a phone", () => {
+    for (const raw of [
+      "66812345678",
+      "812345678",
+      "5001",
+      "66-8123-4567",
+      "ORD-123456",
+      "Ada1",
+    ]) {
+      rememberRecentRecord(ADMIN_A, raw);
+    }
+    expect(readRecentRecords(ADMIN_A)).toEqual([]);
+    expect(storedText()).toBe("");
+  });
+
+  it("clears every admin's list on sign-out, and leaves other site data", () => {
+    rememberRecentRecord(ADMIN_A, ID);
+    rememberRecentRecord(ADMIN_B, OTHER_ID);
+    localStorage.setItem("mock_authenticated", "true");
+    clearAllRecentRecords();
+    expect(readRecentRecords(ADMIN_A)).toEqual([]);
+    expect(readRecentRecords(ADMIN_B)).toEqual([]);
+    expect(localStorage.getItem("mock_authenticated")).toBe("true");
   });
 
   it("clears one admin's list and can drop a single id", () => {

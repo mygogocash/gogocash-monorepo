@@ -203,10 +203,10 @@ export default function CommandPalette({
       router.push(href());
       onClose();
     } catch (error) {
-      if (!mounted.current) return;
       if (isRefusal(error) || isMissingRecord(error)) {
         forgetRecentRecord(adminId, id);
       }
+      if (!mounted.current) return;
       setOpenError(error);
     } finally {
       opening.current = false;

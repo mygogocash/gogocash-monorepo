@@ -40,24 +40,12 @@ function keyFor(adminId: string): string | null {
 }
 
 /**
- * An id this browser may remember: a 24-hex id (with an optional `t_`
- * prefix), a partner record id, or an order number. Emails, phones and
- * names are searchable, and they are not stored.
+ * An id this browser may remember: a 24-hex id with an optional `t_`
+ * prefix, the same allowlist as `linkedSearchHref`. Order numbers and other
+ * digit strings may be phones, so they are searchable but never stored.
  */
 function isStorableRecordId(raw: string): boolean {
-  const id = raw.trim();
-  if (id.length < 3 || id.length > 120) return false;
-  if (/\s/.test(id) || id.includes("@")) return false;
-  if (/^(t_)?[0-9a-f]{24}$/i.test(id)) return true;
-  if (id.startsWith("+") || id.startsWith("0")) return false;
-  if (/^[1-9]\d{0,15}$/.test(id)) return true;
-  return (
-    id.length >= 4 &&
-    id.length <= 64 &&
-    /^[A-Za-z0-9._/-]+$/.test(id) &&
-    /\d/.test(id) &&
-    !/^\d{4}-\d{2}-\d{2}/.test(id)
-  );
+  return /^(?:t_)?[0-9a-f]{24}$/i.test(raw.trim());
 }
 
 /** The id on a string or `{ id }`, when it is one this browser may store. */
@@ -138,6 +126,24 @@ export function forgetRecentRecord(adminId: string, id: string): void {
     );
   } catch {
     /* site data blocked */
+  }
+}
+
+/**
+ * Drops every admin's list in this browser, after a confirmed sign-out on
+ * any path. The theme and the mock marker stay.
+ */
+export function clearAllRecentRecords(): void {
+  try {
+    const store = window.localStorage;
+    const keys: string[] = [];
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (key?.startsWith(PREFIX)) keys.push(key);
+    }
+    for (const key of keys) store.removeItem(key);
+  } catch {
+    /* site data blocked: there is no list to clear */
   }
 }
 

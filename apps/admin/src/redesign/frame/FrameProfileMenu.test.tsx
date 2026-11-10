@@ -210,7 +210,7 @@ describe("FrameProfileMenu, page 80 · 1D (owner, 28 Oct 2026; #4354)", () => {
     expect(h.signOut).not.toHaveBeenCalled();
   });
 
-  it("given Sign out > then this admin's recent record ids are cleared and another admin's stay", async () => {
+  it("given Sign out > then every admin's recent record ids in this browser are cleared", async () => {
     const id = "665f1c2e9b1d4a0012345678";
     rememberRecentRecord("profile-admin", {
       id,
@@ -225,7 +225,7 @@ describe("FrameProfileMenu, page 80 · 1D (owner, 28 Oct 2026; #4354)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     });
     expect(readRecentRecords("profile-admin")).toEqual([]);
-    expect(readRecentRecords("other-admin")).toEqual([id]);
+    expect(readRecentRecords("other-admin")).toEqual([]);
     expect(h.signOut).toHaveBeenCalledWith({ callbackUrl: "/signin" });
   });
 
