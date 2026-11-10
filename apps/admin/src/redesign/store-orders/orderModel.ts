@@ -36,7 +36,7 @@ export type OrderListStatusWord =
 const LIST_STATUS_TONE: Record<OrderListStatusWord, StatusTone> = {
   "To pack": "warning",
   Packing: "warning",
-  "Waiting for payment": "info",
+  "Waiting for payment": "warning",
   Sent: "positive",
   "Cancelled or refunded": "neutral",
 };

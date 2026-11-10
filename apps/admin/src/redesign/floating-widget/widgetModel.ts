@@ -61,7 +61,7 @@ function widgetStatusWord(status: FloatingWidgetFormStatus): StatusName {
     case "Needs image":
       return "Needs a picture";
     case "Incomplete":
-      return "Not final";
+      return "Incomplete";
     default: {
       const _exhaustive: never = status;
       return _exhaustive;
