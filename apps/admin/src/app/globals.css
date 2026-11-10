@@ -450,20 +450,22 @@ html {
 }
 
 /* Transform and opacity, plus colour for a press or a hover; never layout,
-   and never a shadow or a filter, which repaint on every frame. display,
-   content-visibility and overlay are discrete: listed so a dialog can leave
-   the top layer with `transition-discrete`, and they never animate alone. */
+   and never a shadow or a filter, which repaint on every frame. outline-color
+   stays off the list, so a focus ring is there on the first frame (#5709 M3).
+   display, content-visibility and overlay are discrete: listed so a dialog
+   can leave the top layer with `transition-discrete`, and they never animate
+   alone. */
 @utility transition-ggc {
   transition-property:
     transform, translate, scale, rotate, opacity, color, background-color,
-    border-color, outline-color, text-decoration-color, fill, stroke, display,
+    border-color, text-decoration-color, fill, stroke, display,
     content-visibility, overlay;
   transition-timing-function: var(--tw-ease, var(--easing-ggc-enter));
   transition-duration: var(--tw-duration, var(--duration-ggc-small));
   @media (prefers-reduced-motion: reduce) {
     transition-property:
-      opacity, color, background-color, border-color, outline-color,
-      text-decoration-color, fill, stroke, display, content-visibility, overlay;
+      opacity, color, background-color, border-color, text-decoration-color,
+      fill, stroke, display, content-visibility, overlay;
     transition-timing-function: linear;
     transition-duration: var(--duration-ggc-micro);
   }

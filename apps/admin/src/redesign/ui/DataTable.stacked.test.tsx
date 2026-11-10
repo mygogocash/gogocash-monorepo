@@ -436,6 +436,10 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     expect(first.getAttribute("aria-current")).toBeNull();
     expect(first.className).toContain("bg-ggc-surface");
     expect(first.className).not.toContain("bg-ggc-accent-tint");
+    expect(first.className).toContain("hover:bg-ggc-subtle");
+    expect(first.className).toContain("transition-ggc duration-ggc-micro");
+    expect(second.className).not.toContain("hover:bg-ggc-subtle");
+    expect(second.className).toContain("transition-ggc duration-ggc-micro");
   });
 
   it("given rows just given > then their cards keep the tint without aria-current", () => {
@@ -964,6 +968,10 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
         "border",
         "p-4",
         "bg-ggc-surface",
+        // Colour only, on the micro utility (#5709 M3).
+        "transition-ggc",
+        "duration-ggc-micro",
+        "hover:bg-ggc-subtle",
       ].sort(),
     );
     // A long title with no spaces wraps inside the card.
@@ -1050,14 +1058,24 @@ describe("redesign DataTable stacked cards below 768px (#5707 S11)", () => {
     }
   });
 
-  it("given reduced motion > then the cards carry no transition or animation", () => {
+  it("given reduced motion > then a card may ease its colour and it never moves", () => {
     setViewport(390);
     renderTable({ stacked, selectedKey: "c1" });
     const list = screen.getByRole("list");
     for (const el of [list, ...list.querySelectorAll("*")]) {
-      expect(String(el.getAttribute("class") ?? "")).not.toMatch(
-        /\b(transition|animate-|duration-)/,
-      );
+      const tokens = String(el.getAttribute("class") ?? "").split(/\s+/);
+      for (const token of tokens) {
+        expect(token).not.toMatch(/^animate-/);
+        expect(token).not.toMatch(
+          /transition-(?:all|transform|discrete|width|height)/,
+        );
+        if (token.startsWith("duration-")) {
+          expect(token).toBe("duration-ggc-micro");
+        }
+        if (token.startsWith("transition")) {
+          expect(token).toBe("transition-ggc");
+        }
+      }
     }
   });
 });

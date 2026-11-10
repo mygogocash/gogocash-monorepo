@@ -270,6 +270,16 @@ describe("redesign DataTable pinned columns (#5707 P1-1)", () => {
     expect(classes(cellOf(second, "member"))).toContain("bg-ggc-accent-tint");
     expect(classes(cellOf(second, "action"))).toContain("bg-ggc-accent-tint");
     expect(classes(cellOf(second, "member"))).not.toContain("bg-ggc-surface");
+    // A pinned cell is opaque, so the hover lives on the cell, and only when
+    // the row is not tinted (#5709 M3).
+    expect(classes(cellOf(first, "member"))).toContain(
+      "group-hover/row:bg-ggc-subtle",
+    );
+    expect(classes(cellOf(second, "member"))).not.toContain(
+      "group-hover/row:bg-ggc-subtle",
+    );
+    expect(classes(first)).toContain("group/row");
+    expect(classes(cellOf(first, "member"))).toContain("transition-ggc");
   });
 
   it("given the first and last columns pinned > then each pinned cell reaches over the row's 16px side and the 12px gap, so nothing peeks past it", () => {

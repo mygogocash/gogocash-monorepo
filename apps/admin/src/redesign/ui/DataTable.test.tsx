@@ -194,6 +194,18 @@ describe("redesign DataTable", () => {
     expect(second.className).toContain("bg-ggc-accent-tint");
     expect(first.getAttribute("aria-current")).toBeNull();
     expect(first.className).toContain("bg-transparent");
+    // Colour eases. An ordinary row hovers to subtle. A selected row keeps
+    // the tint, and neither row scales (#5709 M3).
+    for (const row of [first, second]) {
+      expect(row.className).toContain("transition-ggc duration-ggc-micro");
+      expect(row.className).toContain("group/row");
+      expect(row.className).not.toContain("scale-");
+    }
+    expect(first.className).toContain("hover:bg-ggc-subtle");
+    expect(second.className).not.toContain("hover:bg-ggc-subtle");
+    expect(within(first).getAllByRole("cell")[0].className).toContain(
+      "transition-ggc duration-ggc-micro",
+    );
   });
 
   it("given rows just given > then they keep the tint without aria-current", () => {

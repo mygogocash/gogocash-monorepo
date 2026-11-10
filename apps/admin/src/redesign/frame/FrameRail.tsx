@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 
+import { PRESS } from "../ui/interactiveMotion";
 import { FrameIcon } from "./frameIcons";
 import FrameThemeSwitch from "./FrameThemeSwitch";
 import type { FrameNavSection, FrameSectionKey } from "./frameNav";
@@ -29,8 +30,7 @@ const FOOT_SECTION: FrameSectionKey = "settings";
  * section list scrolls instead, so no button drops under 44px (#5705 S5b
  * review M3).
  */
-const RAIL_BUTTON =
-  "flex h-11 w-11 shrink-0 items-center justify-center rounded-ggc-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent";
+const RAIL_BUTTON = `flex h-11 w-11 shrink-0 items-center justify-center rounded-ggc-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent ${PRESS}`;
 /** The pressed section: the board's two greens swapped (owner, 25 Oct 2026). */
 const RAIL_BUTTON_ON = "bg-ggc-accent text-ggc-accent-soft";
 const RAIL_BUTTON_OFF = "text-ggc-ink-muted hover:bg-ggc-line";

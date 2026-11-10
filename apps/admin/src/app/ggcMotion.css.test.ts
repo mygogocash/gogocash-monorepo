@@ -312,6 +312,8 @@ describe("the motion utilities, as compiled CSS", () => {
     expect(value(base[0], "transition-timing-function")).toBe(
       "var(--tw-ease, var(--easing-ggc-enter))",
     );
+    // A focus ring is outline-color. Listing it would fade the ring in (#5709 M3).
+    expect(props).not.toContain("outline-color");
   });
 
   it.each(UTILITIES)(
@@ -351,6 +353,7 @@ describe("the motion utilities, as compiled CSS", () => {
     // The reduced list is a property list of its own: layout stays out of it
     // too (#5709 review round 1, L3).
     expect(props.filter((p) => LAYOUT.test(p))).toEqual([]);
+    expect(props).not.toContain("outline-color");
     expect(value(rule, "transition-duration")).toBe(
       "var(--duration-ggc-micro)",
     );

@@ -16,6 +16,12 @@ import {
 
 import { FrameIcon } from "../frame/frameIcons";
 import IdCopy from "./IdCopy";
+import {
+  ROW_COLOR,
+  ROW_GROUP,
+  ROW_HOVER,
+  ROW_HOVER_PIN,
+} from "./interactiveMotion";
 import Pager, { type PagerProps } from "./Pager";
 
 export type DataTableColumn<Row> = {
@@ -1090,7 +1096,9 @@ function TableFrame<Row>({
           const key = rowKey(row);
           const selected = selectedKey !== null && key === selectedKey;
           const tinted = selected || (isHighlighted?.(row) ?? false);
-          const ground = tinted ? "bg-ggc-accent-tint" : "bg-ggc-surface";
+          const ground = tinted
+            ? "bg-ggc-accent-tint"
+            : `bg-ggc-surface ${ROW_HOVER_PIN}`;
           return (
             <tr
               key={key}
@@ -1098,8 +1106,8 @@ function TableFrame<Row>({
               data-row-key={key}
               aria-current={selected ? "true" : undefined}
               className={[
-                `border-ggc-line grid gap-3 border-t px-4 ${ROW_RING} ${ROW_DENSITY[density]} ${
-                  tinted ? "bg-ggc-accent-tint" : "bg-transparent"
+                `border-ggc-line grid gap-3 border-t px-4 ${ROW_RING} ${ROW_DENSITY[density]} ${ROW_GROUP} ${ROW_COLOR} ${
+                  tinted ? "bg-ggc-accent-tint" : `bg-transparent ${ROW_HOVER}`
                 }`,
                 rowLayout.className,
               ]
@@ -1115,6 +1123,7 @@ function TableFrame<Row>({
                   data-pin={column.pin}
                   className={[
                     cellClasses(column, density),
+                    ROW_COLOR,
                     column.priority === "low" ? LOW_PRIORITY : null,
                     ...pinned(column, index, ground),
                   ]
@@ -1307,8 +1316,8 @@ function StackedCard<Row>({
     <li
       data-row-key={rowId}
       aria-current={selected ? "true" : undefined}
-      className={`border-ggc-line rounded-ggc-xl flex min-w-0 flex-col gap-3 border p-4 ${
-        tinted ? "bg-ggc-accent-tint" : "bg-ggc-surface"
+      className={`border-ggc-line rounded-ggc-xl flex min-w-0 flex-col gap-3 border p-4 ${ROW_COLOR} ${
+        tinted ? "bg-ggc-accent-tint" : `bg-ggc-surface ${ROW_HOVER}`
       }`}
     >
       <div className="flex min-w-0 items-start justify-between gap-3">

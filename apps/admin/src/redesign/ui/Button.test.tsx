@@ -4,6 +4,7 @@ import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import Button, { ButtonLink, IconButton, buttonClasses } from "./Button";
+import { PRESS } from "./interactiveMotion";
 
 afterEach(() => {
   cleanup();
@@ -116,6 +117,46 @@ describe("redesign Button", () => {
     expect(buttonClasses("textDanger")).toContain("text-ggc-danger");
   });
 
+  it("every look presses on the micro utility, and the scale stays behind motion-safe and not-disabled (#5709 M3)", () => {
+    for (const variant of [
+      "primary",
+      "secondary",
+      "danger",
+      "dangerOutline",
+      "text",
+      "textStrong",
+      "textDanger",
+    ] as const) {
+      const tokens = buttonClasses(variant).split(/\s+/);
+      for (const token of PRESS.split(/\s+/)) {
+        expect(tokens, variant).toContain(token);
+      }
+      const scale = tokens.filter((token) => token.includes("scale"));
+      expect(scale, variant).toEqual([
+        "motion-safe:not-disabled:active:scale-[0.98]",
+      ]);
+    }
+    expect(buttonClasses("primary")).toContain(
+      "not-disabled:hover:bg-ggc-accent-strong",
+    );
+    expect(buttonClasses("secondary")).toContain(
+      "not-disabled:hover:bg-ggc-subtle",
+    );
+    expect(buttonClasses("danger")).toContain(
+      "not-disabled:hover:bg-ggc-danger-strong",
+    );
+    expect(buttonClasses("dangerOutline")).toContain(
+      "not-disabled:hover:bg-ggc-danger-soft",
+    );
+    expect(buttonClasses("text")).toContain(
+      "not-disabled:hover:text-ggc-accent-strong",
+    );
+    expect(buttonClasses("textDanger")).toContain(
+      "not-disabled:hover:text-ggc-danger-strong",
+    );
+    expect(buttonClasses("text")).not.toContain("h-9");
+  });
+
   it("every look has the 2px focus outline with a 2px offset", () => {
     for (const variant of [
       "primary",
@@ -155,6 +196,9 @@ describe("redesign ButtonLink", () => {
     const link = screen.getByRole("link", { name: "View all" });
     expect(link.getAttribute("href")).toBe("/rewards");
     expect(link.className).toContain("text-ggc-accent");
+    expect(link.className).toContain(
+      "motion-safe:not-disabled:active:scale-[0.98]",
+    );
   });
 });
 
@@ -184,5 +228,12 @@ describe("redesign IconButton", () => {
     const more = screen.getByRole("button", { name: "More actions" });
     expect(more.className).toContain("h-9 w-9");
     expect(more.className).toContain("border-ggc-line");
+    expect(more.className).toContain("not-disabled:hover:bg-ggc-subtle");
+    expect(more.className).toContain(PRESS);
+    const plain = screen.getByRole("button", { name: "Copy user ID" });
+    expect(plain.className).toContain("not-disabled:hover:text-ggc-ink");
+    expect(plain.className).toContain(
+      "motion-safe:not-disabled:active:scale-[0.98]",
+    );
   });
 });
