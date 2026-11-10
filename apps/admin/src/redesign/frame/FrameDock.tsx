@@ -115,7 +115,7 @@ export default function FrameDock({
             />
           </m.span>
         ) : null}
-        <ul className="m-0 flex list-none p-0">
+        <ul className="relative m-0 flex list-none p-0">
           {entries.map((entry) => (
             <li key={entry.key} className="flex min-w-0 flex-1">
               <button
