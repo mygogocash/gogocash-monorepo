@@ -3,7 +3,7 @@
  * Untagged orders (tab 18, #4203): one render check per drawn board.
  */
 import React from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +24,12 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => api.permissions,
 }));
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
+import { address, startAt } from "../testing/addressHistory";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import UntaggedOrdersPage from "./UntaggedOrdersPage";
@@ -100,6 +106,8 @@ const EMPTY_WEEK: UntaggedOrdersReport = {
   rows: [],
 };
 
+const PATH = "/conversion/untagged";
+
 function renderPage() {
   const client = makeTestQueryClient();
   return render(
@@ -112,6 +120,7 @@ function renderPage() {
 beforeEach(() => {
   api.getUntaggedOrdersWeekly.mockReset().mockResolvedValue(SAMPLE);
   api.permissions.isHq = true;
+  startAt(PATH);
 });
 
 afterEach(() => {
@@ -303,5 +312,117 @@ describe("UntaggedOrdersPage: stacked cards below 768px (#5707 S12)", () => {
     renderPage();
     const table = await screen.findByRole("table", { name: "Shops" });
     expect(table.style.minWidth).toBe("1000px");
+  });
+});
+
+/**
+ * The week's shops live in the address (#5707 S13). The week is the view.
+ * `open` is an offer id on that week. This report has no page and no Show.
+ * A bad `open` is the kit's to strip.
+ */
+describe("Untagged orders keeps its view in the address (#5707)", () => {
+  it("a deep link restores the week and keeps an offer that week lists", async () => {
+    startAt(`${PATH}?week=2026-W39&open=5030&kept=1`);
+    renderPage();
+
+    expect(await screen.findByText("Week 2026-W39")).toBeTruthy();
+    expect(screen.getByText("Lazada Talent")).toBeTruthy();
+    expect(screen.queryByText("Shopee TH")).toBeNull();
+    expect(screen.getByLabelText("Week")).toHaveValue("2026-W39");
+    expect(address()).toBe(`${PATH}?week=2026-W39&open=5030&kept=1`);
+  });
+
+  it("choosing a week adds one entry, and Back steps back through the weeks", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Lazada Talent");
+    const before = window.history.length;
+
+    await user.selectOptions(screen.getByLabelText("Week"), "2026-W39");
+
+    expect(address()).toBe(`${PATH}?week=2026-W39`);
+    expect(window.history.length).toBe(before + 1);
+    expect(screen.getByText("Week 2026-W39")).toBeTruthy();
+    expect(screen.queryByText("Shopee TH")).toBeNull();
+
+    await user.selectOptions(screen.getByLabelText("Week"), "2026-W40");
+
+    expect(address()).toBe(PATH);
+    expect(window.history.length).toBe(before + 2);
+    expect(screen.getByText("This week so far")).toBeTruthy();
+
+    act(() => {
+      window.history.back();
+    });
+    expect(address()).toBe(`${PATH}?week=2026-W39`);
+    expect(screen.getByText("Week 2026-W39")).toBeTruthy();
+    expect(screen.queryByText("Shopee TH")).toBeNull();
+
+    act(() => {
+      window.history.back();
+    });
+    expect(address()).toBe(PATH);
+    expect(screen.getByText("Shopee TH")).toBeTruthy();
+    expect(screen.getByText("This week so far")).toBeTruthy();
+  });
+
+  it("strips a bad open and keeps the week and any other key", async () => {
+    startAt(
+      `${PATH}?week=2026-W39&open=${encodeURIComponent("alice@example.com")}&kept=1`,
+    );
+    renderPage();
+
+    expect(await screen.findByText("Week 2026-W39")).toBeTruthy();
+    await waitFor(() => {
+      expect(address()).toBe(`${PATH}?week=2026-W39&kept=1`);
+    });
+    expect(screen.getByText("Lazada Talent")).toBeTruthy();
+    expect(screen.queryByText("Shopee TH")).toBeNull();
+  });
+
+  it("keeps a well-formed open until the report answers, then drops one that week does not list", async () => {
+    const missing = "665f0c0ffee0000000000999";
+    let resolveReport: (value: UntaggedOrdersReport) => void = () => undefined;
+    api.getUntaggedOrdersWeekly.mockReturnValue(
+      new Promise<UntaggedOrdersReport>((resolve) => {
+        resolveReport = resolve;
+      }),
+    );
+    startAt(`${PATH}?week=2026-W39&open=${missing}&kept=1`);
+    renderPage();
+
+    expect(await screen.findByText("Loading untagged orders")).toBeTruthy();
+    expect(address()).toBe(`${PATH}?week=2026-W39&open=${missing}&kept=1`);
+
+    await act(async () => {
+      resolveReport(SAMPLE);
+    });
+    await waitFor(() => {
+      expect(address()).toBe(`${PATH}?week=2026-W39&kept=1`);
+    });
+    expect(screen.getByText("Lazada Talent")).toBeTruthy();
+    expect(screen.queryByText("Shopee TH")).toBeNull();
+  });
+
+  it("an unknown or default week leaves after the report, and any other key stays", async () => {
+    startAt(`${PATH}?week=2026-W01&kept=1`);
+    renderPage();
+
+    expect(await screen.findByText("Lazada Talent")).toBeTruthy();
+    await waitFor(() => {
+      expect(address()).toBe(`${PATH}?kept=1`);
+    });
+    expect(screen.getByText("Shopee TH")).toBeTruthy();
+    expect(screen.getByLabelText("Week")).toHaveValue("2026-W40");
+
+    cleanup();
+    startAt(`${PATH}?week=2026-W40&open=5030&kept=1`);
+    renderPage();
+
+    expect(await screen.findByText("Shopee TH")).toBeTruthy();
+    await waitFor(() => {
+      expect(address()).toBe(`${PATH}?open=5030&kept=1`);
+    });
+    expect(screen.getByText("This week so far")).toBeTruthy();
   });
 });
