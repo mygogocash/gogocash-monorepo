@@ -222,6 +222,49 @@ describe("personal data marked with data-personal", () => {
     expect(coveredCount).toBe(2);
     expect(dump(ops)).not.toMatch(/shop-7|napat/);
   });
+
+  it("is covered wherever its value shows, not only in the marked element", () => {
+    mount(
+      `<h1 id="h">Member Somchai Jaidee updated</h1><div id="cell" ${PERSONAL_DATA_ATTRIBUTE}>Somchai Jaidee</div>`,
+    );
+    place(document.getElementById("h"), 10, 10, 31 * PAINT_STEP, 24);
+    place(document.getElementById("cell"), 10, 60, 112, 20);
+
+    const { ops, coveredCount } = snapshotPage();
+
+    // The heading keeps its other words, and a block sits where the name was.
+    expect(dump(ops)).not.toMatch(/Somchai|Jaidee/);
+    expect(drawn(ops).join("|")).toContain("Member");
+    expect(drawn(ops).join("|")).toContain("updated");
+    const [headingBlock] = ofKind(ops, "block").filter((b) => b.rect.y === 10);
+    expect(headingBlock.rect.x).toBe(10 + "Member ".length * PAINT_STEP);
+    expect(headingBlock.rect.w).toBe("Somchai Jaidee".length * PAINT_STEP);
+    expect(coveredCount).toBe(2);
+  });
+
+  it("is covered when React renders it as several text nodes (first, a space, last)", () => {
+    mount(
+      `<h1 id="h"></h1><div id="cell" ${PERSONAL_DATA_ATTRIBUTE}>Somchai Jaidee</div>`,
+    );
+    const heading = document.getElementById("h") as HTMLElement;
+    for (const piece of ["Member ", "Somchai", " ", "Jaidee", " updated"]) {
+      heading.append(document.createTextNode(piece));
+    }
+    place(heading, 10, 10, 31 * PAINT_STEP, 24);
+    place(document.getElementById("cell"), 10, 60, 112, 20);
+
+    const { ops, coveredCount } = snapshotPage();
+
+    expect(dump(ops)).not.toMatch(/Somchai|Jaidee/);
+    expect(drawn(ops).join("|")).toContain("Member");
+    expect(drawn(ops).join("|")).toContain("updated");
+    // One name is one place, however many text nodes it was in: the bars that
+    // cover its pieces are one bar, from the first letter to the last.
+    const [bar] = ofKind(ops, "block").filter((b) => b.rect.y === 10);
+    expect(bar.rect.x).toBe(10 + "Member ".length * PAINT_STEP);
+    expect(bar.rect.w).toBe("Somchai Jaidee".length * PAINT_STEP);
+    expect(coveredCount).toBe(2);
+  });
 });
 
 describe("pictures and everything that is not text", () => {
@@ -297,6 +340,23 @@ describe("what is drawn, and in what order", () => {
     place(document.getElementById("a"), 0, 0, 50, 50);
 
     expect(ofKind(snapshotPage().ops, "fill")).toHaveLength(0);
+  });
+
+  it("draws a letter at the box its own letter has, and skips one the layout gave none", () => {
+    mount(`<p id="p">Hi   there</p>`);
+    place(document.getElementById("p"), 40, 20, 96, 16);
+
+    const [text] = ofKind(snapshotPage().ops, "text");
+
+    // The three spaces collapsed to one, which is drawn; the other two have no box.
+    expect(text.glyphs.map((glyph) => glyph.text).join("")).toBe("Hi there");
+    expect(text.glyphs[0]).toMatchObject({
+      text: "H",
+      x: 40,
+      top: 20,
+      height: 16,
+    });
+    expect(text.glyphs[1].x).toBe(48);
   });
 });
 

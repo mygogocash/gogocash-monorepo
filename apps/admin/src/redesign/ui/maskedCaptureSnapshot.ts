@@ -1,11 +1,22 @@
-import { PERSONAL_DATA_ATTRIBUTE } from "@/lib/diagnostics/redact";
+import {
+  PERSONAL_DATA_ATTRIBUTE,
+  markedTextsOnPage,
+  personalValuePattern,
+  usablePersonalValues,
+} from "@/lib/diagnostics/redact";
 
 import { CaptureError } from "./maskedCaptureError";
-import { isIdCopy } from "./maskedCaptureShapes";
 import {
+  containsPersonalShape,
+  isIdCopy,
+  personalRanges,
+} from "./maskedCaptureShapes";
+import {
+  FALLBACK_INK,
   alphaOf,
   borderSide,
   clipsContent,
+  fontOf,
   layerOf,
   numberOr,
   radiiOf,
@@ -116,6 +127,12 @@ type Options = {
 };
 
 const DEFAULT_MAX_ELEMENTS = 20_000;
+/** Letters read across the whole page, and from any one run of text. */
+const MAX_GLYPHS = 250_000;
+const MAX_TEXT_RUN = 4_000;
+/** The longest whole marked value looked for elsewhere on the page. */
+const MAX_MARKED_VALUE = 120;
+const MIN_MARKED_VALUE = 3;
 
 // Fallbacks for a canvas, used only when the page's own computed style leaves a
 // colour empty; a colour the page sets always wins. They are never a style the
@@ -158,8 +175,10 @@ type State = {
   width: number;
   height: number;
   ops: DrawOp[];
+  pattern: RegExp | null;
   maxElements: number;
   visited: number;
+  glyphs: number;
   covered: number;
 };
 
@@ -191,6 +210,52 @@ function holdsFixed(state: State, el: Element): boolean {
   return false;
 }
 
+/** The letters of `text`, a letter and its combining marks as one (Thai, Vietnamese). */
+function graphemes(
+  text: string,
+): Array<{ text: string; start: number; end: number }> {
+  const out: Array<{ text: string; start: number; end: number }> = [];
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    const segmenter = new Intl.Segmenter(undefined, {
+      granularity: "grapheme",
+    });
+    for (const part of segmenter.segment(text)) {
+      out.push({
+        text: part.segment,
+        start: part.index,
+        end: part.index + part.segment.length,
+      });
+    }
+    return out;
+  }
+  let index = 0;
+  for (const char of text) {
+    const last = out[out.length - 1];
+    if (last && /^\p{M}$/u.test(char)) {
+      last.text += char;
+      last.end += char.length;
+    } else {
+      out.push({ text: char, start: index, end: index + char.length });
+    }
+    index += char.length;
+  }
+  return out;
+}
+
+function glyphRect(
+  state: State,
+  node: Text,
+  start: number,
+  end: number,
+): Rect | null {
+  state.range.setStart(node, start);
+  state.range.setEnd(node, end);
+  const box = state.range.getBoundingClientRect();
+  // A space the layout collapsed has no box at all.
+  if (box.width === 0 && box.height === 0) return null;
+  return { x: box.left, y: box.top, w: box.width, h: box.height };
+}
+
 function textBounds(state: State, node: Text): Rect | null {
   state.range.selectNodeContents(node);
   const box = state.range.getBoundingClientRect();
@@ -200,6 +265,99 @@ function textBounds(state: State, node: Text): Rect | null {
 function block(state: State, rect: Rect, radii: Radii, alpha: number): void {
   state.ops.push({ kind: "block", rect, radii, alpha });
   state.covered += 1;
+}
+
+/**
+ * Covers letters. A bar that starts where the last one ended, on the same line,
+ * is the same bar: a name React renders as three text nodes is one place.
+ */
+function coverLetters(state: State, rect: Rect, alpha: number): void {
+  const last = state.ops[state.ops.length - 1];
+  if (
+    last?.kind === "block" &&
+    last.alpha === alpha &&
+    Math.abs(last.rect.y - rect.y) <= 2 &&
+    Math.abs(last.rect.x + last.rect.w - rect.x) <= 1
+  ) {
+    last.rect = {
+      x: last.rect.x,
+      y: Math.min(last.rect.y, rect.y),
+      w: rect.x + rect.w - last.rect.x,
+      h: Math.max(last.rect.h, rect.h),
+    };
+    return;
+  }
+  block(state, rect, [2, 2, 2, 2], alpha);
+}
+
+function assignSpans(
+  run: Text[],
+  starts: number[],
+  ranges: Array<[number, number]>,
+  spans: Map<Text, Array<[number, number]>>,
+): void {
+  for (const [from, to] of ranges) {
+    run.forEach((node, i) => {
+      const origin = starts[i] ?? 0;
+      const start = Math.max(from, origin) - origin;
+      const end = Math.min(to, origin + node.data.length) - origin;
+      if (start >= end) return;
+      const list = spans.get(node) ?? [];
+      list.push([start, end]);
+      spans.set(node, list);
+    });
+  }
+}
+
+/** Where a run holds an email, a phone number or a member id, as offsets into each text node. */
+function shapeSpans(run: Text[]): Map<Text, Array<[number, number]>> {
+  const spans = new Map<Text, Array<[number, number]>>();
+  if (run.length === 0) return spans;
+  const starts: number[] = [];
+  let combined = "";
+  for (const node of run) {
+    starts.push(combined.length);
+    combined += node.data;
+  }
+  assignSpans(run, starts, personalRanges(combined), spans);
+  return spans;
+}
+
+/**
+ * Where each text node of `run` (nodes that sit side by side under one parent)
+ * holds a marked value, as offsets into that node. The nodes are read as one
+ * text, because a name is often several: React renders `{first} {last}` as
+ * "Somchai", " " and "Jaidee".
+ */
+function markedSpans(
+  state: State,
+  run: Text[],
+): Map<Text, Array<[number, number]>> {
+  const spans = new Map<Text, Array<[number, number]>>();
+  const pattern = state.pattern;
+  if (!pattern || run.length === 0) return spans;
+  const starts: number[] = [];
+  let combined = "";
+  for (const node of run) {
+    starts.push(combined.length);
+    combined += node.data;
+  }
+  // `matchAll` starts where the pattern's lastIndex says, and a `.test()` that
+  // found a value elsewhere leaves it past 0: start every run at 0.
+  pattern.lastIndex = 0;
+  for (const match of combined.matchAll(pattern)) {
+    const from = (match.index ?? 0) + match[1].length;
+    const to = from + match[2].length;
+    run.forEach((node, i) => {
+      const start = Math.max(from, starts[i]) - starts[i];
+      const end = Math.min(to, starts[i] + node.data.length) - starts[i];
+      if (start >= end) return;
+      const list = spans.get(node) ?? [];
+      list.push([start, end]);
+      spans.set(node, list);
+    });
+  }
+  return spans;
 }
 
 /** Covers a marked element, or what is inside it when it has no box (`display: contents`). */
@@ -257,11 +415,95 @@ function paintBox(
   }
 }
 
+function walkText(
+  state: State,
+  node: Text,
+  cs: CSSStyleDeclaration,
+  alpha: number,
+  spans: Array<[number, number]>,
+): void {
+  const data = node.data.slice(0, MAX_TEXT_RUN);
+  // A space is not drawn, but one inside a marked value is covered with it.
+  if (data.trim() === "" && spans.length === 0) return;
+  if (cs.visibility === "hidden" || cs.visibility === "collapse") return;
+  const bounds = textBounds(state, node);
+  if (!bounds || !hasArea(bounds) || isOutside(state, bounds)) return;
+
+  const transform = cs.textTransform;
+  const glyphs: Glyph[] = [];
+  let covering: { x1: number; y1: number; x2: number; y2: number } | null =
+    null;
+  const endCover = () => {
+    if (!covering) return;
+    coverLetters(
+      state,
+      {
+        x: covering.x1,
+        y: covering.y1,
+        w: covering.x2 - covering.x1,
+        h: covering.y2 - covering.y1,
+      },
+      alpha,
+    );
+    covering = null;
+  };
+
+  for (const letter of graphemes(data)) {
+    state.glyphs += 1;
+    if (state.glyphs > MAX_GLYPHS) throw new CaptureError("pageTooLarge");
+    const box = glyphRect(state, node, letter.start, letter.end);
+    if (!box) continue;
+    const covered = spans.some(
+      ([start, end]) => letter.start < end && letter.end > start,
+    );
+    if (covered) {
+      if (covering && Math.abs(box.y - covering.y1) <= 2) {
+        covering.x2 = Math.max(covering.x2, box.x + box.w);
+        covering.y2 = Math.max(covering.y2, box.y + box.h);
+      } else {
+        endCover();
+        covering = {
+          x1: box.x,
+          y1: box.y,
+          x2: box.x + box.w,
+          y2: box.y + box.h,
+        };
+      }
+      continue;
+    }
+    endCover();
+    glyphs.push({
+      text:
+        transform === "uppercase"
+          ? letter.text.toUpperCase()
+          : transform === "lowercase"
+            ? letter.text.toLowerCase()
+            : letter.text,
+      x: box.x,
+      top: box.y,
+      height: box.h,
+    });
+  }
+  endCover();
+  if (glyphs.length === 0) return;
+  state.ops.push({
+    kind: "text",
+    font: fontOf(cs),
+    color: cs.color || FALLBACK_INK,
+    alpha,
+    letterSpacing: cs.letterSpacing || "normal",
+    baseline: "ascent",
+    glyphs,
+  });
+}
+
 type Layered = {
-  node: Element;
-  cs: CSSStyleDeclaration;
+  node: Element | Text;
+  cs: CSSStyleDeclaration | null;
   z: number;
   order: number;
+  /** For a text node: where a marked value sits in it. */
+  spans: Array<[number, number]>;
 };
 
 function walkChildren(
@@ -275,18 +517,44 @@ function walkChildren(
   const flow: Layered[] = [];
   const front: Layered[] = [];
   let order = 0;
+  // Text nodes side by side are read as one text for a marked value.
+  const spans = new Map<Text, Array<[number, number]>>();
+  let run: Text[] = [];
+  const endRun = () => {
+    const found = markedSpans(state, run);
+    for (const [node, extra] of shapeSpans(run)) {
+      const list = found.get(node) ?? [];
+      list.push(...extra);
+      found.set(node, list);
+    }
+    for (const [node, list] of found) spans.set(node, list);
+    run = [];
+  };
+  for (const child of el.childNodes) {
+    if (child.nodeType === 3) run.push(child as Text);
+    else endRun();
+  }
+  endRun();
   for (const child of el.childNodes) {
     order += 1;
-    // Text is not read yet: only elements are walked.
-    if (child.nodeType !== 1) continue;
-    const inner = child as Element;
-    if (NEVER_PAINTED.has(inner.localName)) continue;
-    const innerCs = state.win.getComputedStyle(inner);
-    const layer = layerOf(innerCs, parentLaysOut);
-    const entry = { node: inner, cs: innerCs, z: layer.z, order };
-    if (!layer.positioned) flow.push(entry);
-    else if (layer.z < 0) back.push(entry);
-    else front.push(entry);
+    if (child.nodeType === 3) {
+      flow.push({
+        node: child as Text,
+        cs: null,
+        z: 0,
+        order,
+        spans: spans.get(child as Text) ?? [],
+      });
+    } else if (child.nodeType === 1) {
+      const inner = child as Element;
+      if (NEVER_PAINTED.has(inner.localName)) continue;
+      const innerCs = state.win.getComputedStyle(inner);
+      const layer = layerOf(innerCs, parentLaysOut);
+      const entry = { node: inner, cs: innerCs, z: layer.z, order, spans: [] };
+      if (!layer.positioned) flow.push(entry);
+      else if (layer.z < 0) back.push(entry);
+      else front.push(entry);
+    }
   }
   const byLayer = (a: Layered, b: Layered) => a.z - b.z || a.order - b.order;
   for (const entry of [
@@ -294,7 +562,8 @@ function walkChildren(
     ...flow,
     ...front.sort(byLayer),
   ]) {
-    walkElement(state, entry.node, entry.cs, alpha);
+    if (entry.cs) walkElement(state, entry.node as Element, entry.cs, alpha);
+    else walkText(state, entry.node as Text, cs, alpha, entry.spans);
   }
 }
 
@@ -345,6 +614,52 @@ function walkElement(
   if (clips) state.ops.push({ kind: "unclip" });
 }
 
+/** Every letter of a run, a new line as a space, so a value split across lines is still one value. */
+function glyphsText(glyphs: readonly Glyph[]): string {
+  let text = "";
+  let top = glyphs[0]?.top ?? 0;
+  for (const glyph of glyphs) {
+    if (Math.abs(glyph.top - top) > 2 && !text.endsWith(" ")) text += " ";
+    top = glyph.top;
+    text += glyph.text;
+  }
+  return text;
+}
+
+/**
+ * Refuses a list in which any of `values` is drawn: in a run of text (letters
+ * joined, any case) or in an icon's markup. It names no value.
+ */
+function assertNoMarkedValues(
+  ops: readonly DrawOp[],
+  values: readonly string[],
+): void {
+  const pattern = personalValuePattern(values);
+  if (!pattern) return;
+  for (const op of ops) {
+    const drawn =
+      op.kind === "text"
+        ? glyphsText(op.glyphs)
+        : op.kind === "svg"
+          ? op.markup
+          : null;
+    if (drawn === null) continue;
+    pattern.lastIndex = 0;
+    if (pattern.test(drawn)) throw new CaptureError("maskFailed");
+  }
+}
+
+/** Refuses a list that still draws an email, a phone number or a member id. */
+function assertNoPersonalShapes(ops: readonly DrawOp[]): void {
+  for (const op of ops) {
+    const found =
+      op.kind === "text"
+        ? containsPersonalShape(glyphsText(op.glyphs))
+        : op.kind === "svg" && containsPersonalShape(op.markup, "markup");
+    if (found) throw new CaptureError("maskFailed");
+  }
+}
+
 function pageBackground(win: Window, doc: Document): string {
   for (const el of [doc.documentElement, doc.body]) {
     const color = win.getComputedStyle(el).backgroundColor;
@@ -355,11 +670,26 @@ function pageBackground(win: Window, doc: Document): string {
     : FALLBACK_LIGHT_PAGE;
 }
 
+/**
+ * Reads the visible page into a list of things to draw (see the file's note).
+ * Synchronous, and touches nothing on the page. Throws a `CaptureError`:
+ * `pageTooLarge` past `maxElements` elements, `maskFailed` when the list
+ * still holds a marked value or a personal shape, or when masking throws,
+ * `unsupported` outside a browser. A mask failure returns no picture.
+ */
 export function snapshotPage(options: Options = {}): PageSnapshot {
   const doc = typeof document === "undefined" ? null : document;
   const win = doc?.defaultView;
   if (!doc || !win || !doc.body) throw new CaptureError("unsupported");
 
+  const markedValues = usablePersonalValues(
+    markedTextsOnPage(doc)
+      .map((text) => text.replace(/\s+/g, " ").trim())
+      .filter(
+        (text) =>
+          text.length >= MIN_MARKED_VALUE && text.length <= MAX_MARKED_VALUE,
+      ),
+  );
   const state: State = {
     win,
     doc,
@@ -367,13 +697,17 @@ export function snapshotPage(options: Options = {}): PageSnapshot {
     width: win.innerWidth,
     height: win.innerHeight,
     ops: [],
+    pattern: personalValuePattern(markedValues),
     maxElements: options.maxElements ?? DEFAULT_MAX_ELEMENTS,
     visited: 0,
+    glyphs: 0,
     covered: 0,
   };
 
   try {
     walkElement(state, doc.body, win.getComputedStyle(doc.body), 1);
+    assertNoMarkedValues(state.ops, markedValues);
+    assertNoPersonalShapes(state.ops);
   } catch (error) {
     if (error instanceof CaptureError) throw error;
     throw new CaptureError("maskFailed");
