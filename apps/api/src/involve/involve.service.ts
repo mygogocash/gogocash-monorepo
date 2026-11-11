@@ -3438,6 +3438,12 @@ export class InvolveService implements OnModuleInit {
       // refusal stays definite, and the mark keeps the card listed.
       if (relinked === 'skipped') throw markInvolveRelinkInfraSkip(error);
       if (!relinked) throw error;
+      // #6126: a card that already holds a live replacement minted on it the
+      // first time, so the relink names the programme that just refused. One
+      // tap makes one partner call per refusal: the refusal stands.
+      if (relinked.provider_offer_id === providerInput.offer_id) {
+        throw error;
+      }
       return this.createDeeplinkInvolveWithToken(
         {
           ...providerInput,
