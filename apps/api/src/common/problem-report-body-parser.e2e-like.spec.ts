@@ -1,4 +1,9 @@
 import 'reflect-metadata';
+import {
+  request as httpRequest,
+  type ClientRequest,
+  type IncomingHttpHeaders,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { Body, Controller, Get, Logger, Post, Put, Req } from '@nestjs/common';
@@ -136,6 +141,80 @@ async function createApp(
   await app.listen(0, '127.0.0.1');
   const port = (app.getHttpServer().address() as AddressInfo).port;
   return { app, port };
+}
+
+/** A send that announces 3 MiB, sends its headers and the first bytes, then waits: it holds a slot. */
+function holdLargeSend(port: number): ClientRequest {
+  const req = httpRequest({
+    host: '127.0.0.1',
+    port,
+    method: 'POST',
+    path: ADMIN_V2_PROBLEM_REPORTS_PATH,
+    agent: false,
+    headers: {
+      'content-type': 'application/json',
+      'content-length': String(PROBLEM_REPORT_JSON_LIMIT_BYTES),
+    },
+  });
+  // Destroyed on purpose at the end of each test.
+  req.on('error', () => undefined);
+  req.write('{"report":"');
+  return req;
+}
+
+/**
+ * A send that announces `declared` bytes and never sends one of them. An
+ * answer can only come from a decision made before the body is read, and with
+ * nothing written, the server's early answer has nothing to race against (a
+ * client still writing megabytes when the server answers can be reset). Only
+ * the busy refusal can be tested this way: it is decided by our own gate before
+ * any byte is read, while the body parser enforces its limit as bytes arrive.
+ */
+function declaredSend(
+  port: number,
+  declared: number,
+  extraHeaders: Record<string, string> = {},
+  timeoutMs = 5000,
+): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: ADMIN_V2_PROBLEM_REPORTS_PATH,
+      agent: false,
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(declared),
+        ...extraHeaders,
+      },
+    });
+    const timer = setTimeout(() => {
+      req.destroy();
+      reject(
+        new Error(
+          `no answer within ${timeoutMs} ms: the server waited for the body`,
+        ),
+      );
+    }, timeoutMs);
+    req.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    req.on('response', (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => {
+        body += chunk;
+      });
+      res.on('end', () => {
+        clearTimeout(timer);
+        req.destroy();
+        resolve({ status: res.statusCode ?? 0, headers: res.headers, body });
+      });
+    });
+    req.flushHeaders();
+  });
 }
 
 /** Polls in-process state; fails with what it last saw. */
@@ -360,4 +439,133 @@ describe('PROBLEM_REPORT_LARGE_BODY off keeps the 256 KB parser (#6098)', () => 
       .expect(201)
       .expect({ screenshotChars: 0, rawBody: true });
   });
+});
+
+describe('when the API has a forwarder secret (every deployed API)', () => {
+  useLocalEnv();
+  useProblemReportLargeBody(true);
+  let app: NestExpressApplication;
+  let port: number;
+
+  beforeEach(async () => {
+    process.env.ADMIN_FORWARDER_SECRET = 'secret';
+    ({ app, port } = await createApp());
+  });
+  afterEach(async () => {
+    if (app) await app.close();
+  });
+
+  it('given the admin server forwards the send > then the screenshot is parsed', async () => {
+    const res = await request(`http://127.0.0.1:${port}`)
+      .post(ADMIN_V2_PROBLEM_REPORTS_PATH)
+      .set('content-type', 'application/json')
+      .set('x-admin-forwarder', 'secret')
+      .send(largestSend())
+      .expect(201);
+
+    expect(res.body.screenshotChars).toBeGreaterThan(2_700_000);
+  });
+
+  // 300 KB, the size the other specs use for "over 256 KB": enough to show the
+  // 3 MiB limit is not applied, and small enough to be written before the answer
+  // (a client still writing megabytes when the server answers can be reset).
+  it.each([
+    ['without the forwarder header', {}],
+    ['with the wrong forwarder header', { 'x-admin-forwarder': 'wrong' }],
+  ])(
+    'given a caller %s sending 300 KB > then the 256 KB limit answers 413',
+    async (_label, headers) => {
+      await request(`http://127.0.0.1:${port}`)
+        .post(ADMIN_V2_PROBLEM_REPORTS_PATH)
+        .set('content-type', 'application/json')
+        .set(headers)
+        .send(jsonOfBytes(300 * 1024))
+        .expect(413);
+    },
+  );
+
+  it('given the same 300 KB with the forwarder header > then it is read: the header is what widens the limit', async () => {
+    await request(`http://127.0.0.1:${port}`)
+      .post(ADMIN_V2_PROBLEM_REPORTS_PATH)
+      .set('content-type', 'application/json')
+      .set('x-admin-forwarder', 'secret')
+      .send(jsonOfBytes(300 * 1024))
+      .expect(201);
+  });
+
+  it('given a small send without the header > then it is read as it always was', async () => {
+    await request(`http://127.0.0.1:${port}`)
+      .post(ADMIN_V2_PROBLEM_REPORTS_PATH)
+      .set('content-type', 'application/json')
+      .send('{"report":"a"}')
+      .expect(201);
+  });
+});
+
+describe('at most two 3 MiB screenshot parses at once (#5710 E4)', () => {
+  useLocalEnv();
+  useProblemReportLargeBody(true);
+  let app: NestExpressApplication;
+  let port: number;
+  let slots: ReturnType<typeof problemReportParseSlots>;
+  const held: ClientRequest[] = [];
+
+  beforeAll(async () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    slots = problemReportParseSlots();
+    ({ app, port } = await createApp(slots));
+  });
+
+  afterEach(async () => {
+    for (const req of held.splice(0)) req.destroy();
+    await eventually(
+      'send parse slots after the test',
+      () => slots.inFlight,
+      0,
+    );
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+    jest.restoreAllMocks();
+  });
+
+  it('holds two sends in flight and answers the third 503 before reading its body', async () => {
+    held.push(holdLargeSend(port));
+    await eventually('first send holds a slot', () => slots.inFlight, 1);
+    held.push(holdLargeSend(port));
+    await eventually('second send holds a slot', () => slots.inFlight, 2);
+
+    const third = await declaredSend(port, PROBLEM_REPORT_JSON_LIMIT_BYTES);
+
+    expect(third.status).toBe(503);
+    expect(third.headers['retry-after']).toBe('5');
+    const answer = JSON.parse(third.body);
+    expect(answer).toMatchObject({
+      statusCode: 503,
+      path: ADMIN_V2_PROBLEM_REPORTS_PATH,
+    });
+    expect(answer.message).toContain('Nothing was sent');
+    expect(slots.inFlight).toBe(2);
+  }, 20_000);
+
+  it('frees the slot of an aborted send, so the next send is parsed', async () => {
+    held.push(holdLargeSend(port), holdLargeSend(port));
+    await eventually('two sends hold both slots', () => slots.inFlight, 2);
+
+    held[0].destroy();
+    await eventually(
+      'the aborted send frees its slot',
+      () => slots.inFlight,
+      1,
+    );
+
+    const res = await request(`http://127.0.0.1:${port}`)
+      .post(ADMIN_V2_PROBLEM_REPORTS_PATH)
+      .set('content-type', 'application/json')
+      .send(largestSend())
+      .expect(201);
+    expect(res.body.screenshotChars).toBeGreaterThan(2_700_000);
+  }, 20_000);
 });

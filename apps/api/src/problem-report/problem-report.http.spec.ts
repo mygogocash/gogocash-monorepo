@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { getModelToken } from '@nestjs/mongoose';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 import request from 'supertest';
@@ -17,6 +18,7 @@ import {
   ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS,
   ADMIN_V2_PROBLEM_REPORT_PER_ADMIN_PER_HOUR,
   ADMIN_V2_PROBLEM_REPORT_PER_DAY,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES,
   ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX,
   findProblemReportLeaks,
 } from '@gogocash/contracts';
@@ -27,6 +29,7 @@ import { RolesGuard } from '../admin/roles.guard';
 import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
+import { registerApiBodyParsers } from '../common/register-api-body-parsers';
 import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
 import { BrandedEmailRenderer } from '../email/branded-email.renderer';
@@ -47,6 +50,10 @@ import { ProblemReportRecord } from './schemas/problem-report-record.schema';
  * real controller and service, and the real branded renderer; only the
  * database, the mailer and the activity log are stand-ins. Who is signed in
  * comes from the `x-test-admin` and `x-test-role` headers.
+ *
+ * #5710 E4: the body parsers are the API's own (`registerApiBodyParsers`), not
+ * Nest's defaults, so a screenshot of 2 MiB reaches the route the way it does
+ * in production, or is refused the way it is there.
  */
 
 const SEA_REGION: AdminGeoAccess = {
@@ -257,12 +264,28 @@ const signedIn = {
   },
 };
 
+const FORWARDER_ENV_KEYS = [
+  'ADMIN_FORWARDER_SECRET',
+  'RAILWAY_ENVIRONMENT',
+  'RAILWAY_ENVIRONMENT_NAME',
+  'RAILWAY_SERVICE_NAME',
+  'RAILWAY_PROJECT_ID',
+] as const;
+
 describe('Send to Super Admin (#5710 E7)', () => {
-  let app: INestApplication;
+  let app: NestExpressApplication;
   let fakes: ReturnType<typeof buildFakes>;
   let logged: string[];
+  const savedEnv: Partial<Record<(typeof FORWARDER_ENV_KEYS)[number], string>> =
+    {};
 
   beforeAll(async () => {
+    // Local development: no forwarder secret and not on Railway, so the route's
+    // own body limit applies the way it does on a developer's machine.
+    for (const key of FORWARDER_ENV_KEYS) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
     fakes = buildFakes();
     const moduleRef = await Test.createTestingModule({
       controllers: [AdminProblemReportsController],
@@ -294,7 +317,10 @@ describe('Send to Super Admin (#5710 E7)', () => {
       .overrideGuard(RateLimitGuard)
       .useValue({ canActivate: () => true })
       .compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication<NestExpressApplication>({
+      rawBody: true,
+    });
+    registerApiBodyParsers(app);
     app.useGlobalFilters(new SanitisedExceptionFilter());
     app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
     await app.init();
@@ -302,6 +328,10 @@ describe('Send to Super Admin (#5710 E7)', () => {
 
   afterAll(async () => {
     await app?.close();
+    for (const key of FORWARDER_ENV_KEYS) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
   });
 
   beforeEach(() => {
@@ -1052,6 +1082,122 @@ describe('Send to Super Admin (#5710 E7)', () => {
       expect(fakes.state.records).toHaveLength(0);
       neverShows(JSON.stringify(response.body));
       neverShows(logged.join('\n'));
+    });
+  });
+
+  describe('POST /admin/problem-reports: the body limit is this route’s own', () => {
+    // The 3 MiB parser is off unless PROBLEM_REPORT_LARGE_BODY is exactly '1'.
+    // Review of #6098, H4: these tests ran with it unset, so the cap tests met
+    // the 256 KB parser and failed, and the others passed with or without the
+    // widening. They turn it on here, and one turns it off again.
+    let savedSwitch: string | undefined;
+    beforeAll(() => {
+      savedSwitch = process.env.PROBLEM_REPORT_LARGE_BODY;
+      process.env.PROBLEM_REPORT_LARGE_BODY = '1';
+    });
+    afterAll(() => {
+      if (savedSwitch === undefined) {
+        delete process.env.PROBLEM_REPORT_LARGE_BODY;
+      } else {
+        process.env.PROBLEM_REPORT_LARGE_BODY = savedSwitch;
+      }
+    });
+    const neverShows = (text: string, dataUrl: string) => {
+      expect(text).not.toContain('data:image');
+      for (const piece of slicesOf(dataUrl)) expect(text).not.toContain(piece);
+    };
+
+    it('given a PNG of exactly the cap > then it is sent whole, through the real body parser', async () => {
+      const atCap = makePng(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES);
+      expect(atCap.length).toBe(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES);
+
+      const response = await send({ ...BODY, screenshot: asDataUrl(atCap) });
+
+      expect(response.status).toBe(200);
+      const mail = fakes.mailer.sendEmail.mock.calls[0][0] as {
+        attachments: Array<{ content: Buffer }>;
+      };
+      expect(mail.attachments[0].content.length).toBe(
+        ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES,
+      );
+      expect(mail.attachments[0].content.equals(atCap)).toBe(true);
+    });
+
+    it('given a PNG one byte over the cap > then 413 PROBLEM_REPORT_SCREENSHOT_TOO_LARGE, and nothing is read, sent, stored, logged or echoed', async () => {
+      const over = asDataUrl(
+        makePng(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES + 1),
+      );
+
+      const response = await send({ ...BODY, screenshot: over });
+
+      expect(response.status).toBe(413);
+      expect(response.body).toMatchObject({
+        statusCode: 413,
+        code: 'PROBLEM_REPORT_SCREENSHOT_TOO_LARGE',
+        message: expect.stringContaining('Nothing was sent'),
+      });
+      expect(response.body.message).toContain('over 2 MB');
+      expect(fakes.settingsModel.findById).not.toHaveBeenCalled();
+      expect(fakes.mailer.sendEmail).not.toHaveBeenCalled();
+      expect(fakes.state.records).toHaveLength(0);
+      expect(fakes.activity.append).not.toHaveBeenCalled();
+      neverShows(JSON.stringify(response.body), over);
+      neverShows(logged.join('\n'), over);
+    });
+
+    it('given the switch is off > then the same PNG of the cap is refused by the 256 KB parser and never read', async () => {
+      process.env.PROBLEM_REPORT_LARGE_BODY = '0';
+      try {
+        const atCap = asDataUrl(
+          makePng(ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES),
+        );
+
+        const response = await send({ ...BODY, screenshot: atCap });
+
+        expect(response.status).toBe(413);
+        expect(response.body).toMatchObject({
+          statusCode: 413,
+          message: 'Request body is too large',
+        });
+        expect(fakes.settingsModel.findById).not.toHaveBeenCalled();
+        expect(fakes.mailer.sendEmail).not.toHaveBeenCalled();
+        expect(fakes.state.records).toHaveLength(0);
+        neverShows(logged.join('\n'), atCap);
+      } finally {
+        process.env.PROBLEM_REPORT_LARGE_BODY = '1';
+      }
+    });
+
+    it('given a body just over the route’s limit > then 413 from the parser, and nothing is read, sent or stored', async () => {
+      // A few hundred bytes over 3 MiB: the parser has read the limit by the
+      // time it answers, so there is almost nothing left for the client to write.
+      const response = await send({
+        ...BODY,
+        screenshot: `${ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_PREFIX}${'A'.repeat(
+          3 * 1024 * 1024,
+        )}`,
+      });
+
+      expect(response.status).toBe(413);
+      expect(response.body).toMatchObject({
+        statusCode: 413,
+        message: 'Request body is too large',
+      });
+      expect(fakes.settingsModel.findById).not.toHaveBeenCalled();
+      expect(fakes.mailer.sendEmail).not.toHaveBeenCalled();
+      expect(fakes.state.records).toHaveLength(0);
+      expect(logged.join('\n')).not.toContain('AAAAAAAAAAAAAAAA');
+    });
+
+    it('given another route in the same controller with a 300 KB body > then it is still 413: only the send is widened', async () => {
+      const response = await putEmail({ email: 'a'.repeat(300 * 1024) });
+
+      expect(response.status).toBe(413);
+      expect(fakes.settingsModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given the send with no screenshot > then a small body is parsed as it always was', async () => {
+      expect((await send(BODY)).status).toBe(200);
     });
   });
 
