@@ -95,14 +95,15 @@ describe("Quest from the design guide (owner approved, 2026-10-08)", () => {
     expect(screen.getByTestId("guide-quest-task-sample:Lazada").textContent).toContain("Go shop");
   });
 
-  it("how to earn > given the ? sheet > then '1 Baht = 1 Point' heads it and the four ways are listed", async () => {
+  it("how to earn > given the ? sheet > then '1 Baht = 1 Point' heads it and the three ways are listed", async () => {
     renderQuest();
     const sheet = within(await openHowToEarn());
     // Owner, 2026-10-22: the rate on its own, "1 Baht = 1 Point" (was "Shop 1 baht = 1 point").
     expect(await sheet.findByText("1 Baht")).toBeTruthy();
     expect(sheet.getByText("= 1 Point")).toBeTruthy();
     expect(screen.queryByText("Shop 1 baht")).toBeNull();
-    for (const way of ["Shop through GoGoCash", "Shop a listed brand for the first time", "Watch ads", "Finish in the top 10 to win cash"]) {
+    expect(sheet.getByText("3 ways to earn points")).toBeTruthy();
+    for (const way of ["Shop through GoGoCash", "Shop a listed brand for the first time", "Invite friends", "Finish in the top 10 to win cash"]) {
       expect(sheet.getByText(way)).toBeTruthy();
     }
   });
@@ -110,7 +111,8 @@ describe("Quest from the design guide (owner approved, 2026-10-08)", () => {
   it("how to earn > given the green 'No limit' tags on their mint fill > their words are the Home menu icon green #00AA80 (owner, 2026-10-15)", async () => {
     renderQuest();
     const tags = await within(await openHowToEarn()).findAllByText("No limit");
-    expect(tags.map((tag) => channels(getComputedStyle(tag).color))).toEqual([rgb("#00AA80"), rgb("#00AA80")]);
+    // Invite friends; ads left the ways to earn points (founder, 11 Nov 2026, option A).
+    expect(tags.map((tag) => channels(getComputedStyle(tag).color))).toEqual([rgb("#00AA80")]);
   });
 
   it("history > given the history page > then this round and the past months are chips, and four months of bars show", async () => {

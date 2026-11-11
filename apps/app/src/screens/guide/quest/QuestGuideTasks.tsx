@@ -323,21 +323,38 @@ function QuestWatchAdsHost({ client, onDouble }: { client: RewardedAdPlatformCli
   }, [binding, onDouble]);
   useEffect(() => () => onDouble(null), [onDouble]);
   if (!ad.playable || ad.unavailable || ad.remainingToday === null) return null;
-  return <WatchAdsCard onPress={ad.watch} playing={ad.playing} remainingToday={ad.remainingToday} />;
+  return <WatchAdsCard earnedPoints={ad.earnedPoints} onPress={ad.watch} playing={ad.playing} remainingToday={ad.remainingToday} />;
 }
 
 /**
  * Dark card, 200 as drawn (168 inside + 16 padding): a pill, a white play
- * button, the title and how many ads are left today. The drawn "+10 / ครั้ง"
- * had no source (points per ad are the server's and not in the status), so the
- * pill says "Daily bonus" and carries no number. None left today disables it.
+ * button, the title and how many ads are left today. An ad pays bonus coins,
+ * never quest points (founder, 11 Nov 2026, option A), so the pill shows the
+ * member's coins as the server counts them, or "Daily bonus" from a server
+ * that sends no total. None left today disables it.
  */
-function WatchAdsCard({ onPress, playing, remainingToday }: { onPress: () => void; playing: boolean; remainingToday: number }) {
+function WatchAdsCard({
+  earnedPoints,
+  onPress,
+  playing,
+  remainingToday,
+}: {
+  earnedPoints: number | null;
+  onPress: () => void;
+  playing: boolean;
+  remainingToday: number;
+}) {
   const g = useGuide();
   const tc = useCopy();
   const atCap = remainingToday <= 0;
   const disabled = atCap || playing;
-  const title = tc("Watch ads, get points");
+  const title = tc("Watch ads, get bonus coins");
+  const coins =
+    earnedPoints === null
+      ? null
+      : earnedPoints === 1
+        ? tc("1 bonus coin")
+        : tc("{count} bonus coins", { count: groupNumber(earnedPoints) });
   const status = playing
     ? tc(DAILY_BONUS_COPY.loading)
     : atCap
@@ -347,7 +364,7 @@ function WatchAdsCard({ onPress, playing, remainingToday }: { onPress: () => voi
     <MotionPressable
       hoverLift={false}
       pressScale={disabled ? 1 : motion.scale.tilePress}
-      accessibilityLabel={`${title}, ${status}`}
+      accessibilityLabel={coins === null ? `${title}, ${status}` : `${title}, ${coins}, ${status}`}
       accessibilityRole="button"
       accessibilityState={{ busy: playing, disabled }}
       disabled={disabled}
@@ -372,7 +389,7 @@ function WatchAdsCard({ onPress, playing, remainingToday }: { onPress: () => voi
       >
         <CoinVertical color={g.goldLight} size={16} weight="fill" />
         <GText bold color={g.white} size={12}>
-          {tc("Daily bonus")}
+          {coins ?? tc("Daily bonus")}
         </GText>
       </View>
       <View

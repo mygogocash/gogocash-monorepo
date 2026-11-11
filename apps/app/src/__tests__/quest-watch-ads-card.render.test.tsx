@@ -5,7 +5,7 @@ import { router } from "expo-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
- * #4000: on the Quest tab the dark "Watch ads, get points" card went back to
+ * #4000: on the Quest tab the dark "Watch ads" card went back to
  * Home. It now plays the same rewarded ad as Home's Daily Bonus, and shows only
  * when an ad can really run. Home's Daily Bonus is pinned here too, so the
  * shared play flow is proven on both surfaces.
@@ -21,7 +21,13 @@ const ads = vi.hoisted(() => ({
 }));
 
 const api = vi.hoisted(() => ({
-  status: { remainingToday: 3, dailyCap: 5, lastGrantAt: null as string | null },
+  status: { remainingToday: 3, dailyCap: 5, lastGrantAt: null } as {
+    remainingToday: number;
+    dailyCap: number;
+    lastGrantAt: string | null;
+    pointsPerAd?: number;
+    earnedPoints?: number;
+  },
   statusError: null as unknown,
   permitError: null as unknown,
   get: vi.fn(),
@@ -55,7 +61,7 @@ import { QuestTasksSheet } from "@mobile/screens/guide/quest/QuestGuideTasks";
 
 const STATUS_PATH = "/ads/rewarded/status";
 const PERMIT_PATH = "/ads/rewarded/permit";
-const CARD = /^Watch ads, get points/;
+const CARD = /^Watch ads, get bonus coins/;
 
 function withProviders(child: ReturnType<typeof createElement>) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -123,7 +129,54 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     expect(await screen.findByText("2 left today")).toBeTruthy();
   });
 
-  it("given today's allowance > then the subtitle says how many are left and the pill carries no invented number", async () => {
+  it("given the server's ad points total > then the pill shows the member's bonus coins, and it grows once an ad lands", async () => {
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 1230 };
+    ads.client.show.mockImplementation(async () => {
+      api.status = {
+        ...api.status,
+        lastGrantAt: new Date().toISOString(),
+        remainingToday: api.status.remainingToday - 1,
+        earnedPoints: (api.status.earnedPoints ?? 0) + 10,
+      };
+      return { outcome: "rewarded" as const, grantId: "grant-1" };
+    });
+    renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    expect(await screen.findByText("1,230 bonus coins")).toBeTruthy();
+    expect(card.textContent).not.toContain("Daily bonus");
+    expect(screen.getByLabelText("Watch ads, get bonus coins, 1,230 bonus coins, 3 left today")).toBeTruthy();
+    await act(async () => {});
+    fireEvent.click(card);
+    expect(await screen.findByText("1,240 bonus coins")).toBeTruthy();
+    expect(await screen.findByText("2 left today")).toBeTruthy();
+  });
+
+  it("given one bonus coin > then the pill says it in the singular", async () => {
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 1, earnedPoints: 1 };
+    renderQuestTasks();
+    expect(await screen.findByText("1 bonus coin")).toBeTruthy();
+  });
+
+  it("given a token refresh for the same member > then the pill keeps the coins while the status reloads", async () => {
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    const view = renderQuestTasks();
+    expect(await screen.findByText("30 bonus coins")).toBeTruthy();
+    // The next status read never answers, so only the old total can be on screen.
+    api.get.mockImplementation(() => new Promise(() => undefined));
+    auth.session = { _id: "member-1", access_token: "refreshed-token" };
+    view.rerender(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(ToastProvider, {}, createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [] })),
+      ),
+    );
+    await act(async () => {});
+    expect(screen.getByText("30 bonus coins")).toBeTruthy();
+    expect(screen.queryByText("Daily bonus")).toBeNull();
+  });
+
+  it("given an older server that sends no total > then the subtitle says how many are left and the pill says Daily bonus, with no invented number", async () => {
     renderQuestTasks();
     expect(await screen.findByText("3 left today")).toBeTruthy();
     const card = screen.getByLabelText(CARD);
@@ -219,8 +272,12 @@ describe("Quest tab > Watch ads card (#4000)", () => {
   it("copy > the card's words resolve in Thai and Vietnamese", () => {
     expect(translateCopy("Daily bonus", "th")).toBe("โบนัสรายวัน");
     expect(translateCopy("Daily bonus", "vi")).toBe("Thưởng mỗi ngày");
-    expect(translateCopy("Watch ads, get points", "th")).toBe("ดูโฆษณา รับคะแนน");
-    expect(translateCopy("Watch ads, get points", "vi")).toBe("Xem quảng cáo, nhận điểm");
+    expect(translateCopy("Watch ads, get bonus coins", "th")).toBe("ดูโฆษณา รับเหรียญโบนัส");
+    expect(translateCopy("Watch ads, get bonus coins", "vi")).toBe("Xem quảng cáo, nhận xu thưởng");
+    expect(translateCopy("{count} bonus coins", "th")).toBe("{count} เหรียญโบนัส");
+    expect(translateCopy("{count} bonus coins", "vi")).toBe("{count} xu thưởng");
+    expect(translateCopy("1 bonus coin", "th")).toBe("1 เหรียญโบนัส");
+    expect(translateCopy("1 bonus coin", "vi")).toBe("1 xu thưởng");
     expect(translateCopy("{remaining} left today", "th")).toBe("วันนี้เหลืออีก {remaining} ครั้ง");
     expect(translateCopy("{remaining} left today", "vi")).toBe("Hôm nay còn {remaining} lượt");
     expect(translateCopy("Come back tomorrow", "th")).toBe("กลับมาใหม่พรุ่งนี้");
