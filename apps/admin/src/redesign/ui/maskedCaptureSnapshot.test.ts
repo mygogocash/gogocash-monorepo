@@ -11,11 +11,15 @@
  * check is on the list itself (`JSON.stringify(ops)`), the way the Playwright
  * check (`e2e/width-harness/masked-capture.spec.ts`) checks the canvas.
  */
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PERSONAL_DATA_ATTRIBUTE } from "@/lib/diagnostics/redact";
 
-import { snapshotPage } from "./maskedCaptureSnapshot";
+import IdCopy from "./IdCopy";
+import { CaptureError } from "./maskedCaptureError";
+import { snapshotPage, type DrawOp } from "./maskedCaptureSnapshot";
 
 /** Pixels each letter is wide in the test layout. */
 const PAINT_STEP = 8;
@@ -97,6 +101,33 @@ afterEach(() => {
   document.documentElement.removeAttribute("class");
 });
 
+const kinds = (ops: DrawOp[]) => ops.map((op) => op.kind);
+const ofKind = <K extends DrawOp["kind"]>(ops: DrawOp[], kind: K) =>
+  ops.filter((op): op is Extract<DrawOp, { kind: K }> => op.kind === kind);
+/** What each text op draws, letters joined. */
+const drawn = (ops: DrawOp[]) =>
+  ofKind(ops, "text").map((op) => op.glyphs.map((g) => g.text).join(""));
+/**
+ * Everything a reader of the list could see. A text run is its letters joined:
+ * in JSON each letter is its own object, so a word would never match there
+ * and "the list holds no Somchai" would pass whatever the list held.
+ */
+const dump = (ops: DrawOp[]) =>
+  [
+    ...drawn(ops),
+    ...ops.filter((op) => op.kind !== "text").map((op) => JSON.stringify(op)),
+  ].join("\n");
+
+/**
+ * The real IdCopy, as markup, with `key` as the id span's id so a test can give
+ * it a box (review of #6098, M4). If IdCopy's classes change, the span keeps no
+ * id, `place` throws, and no lookalike can pass for it.
+ */
+const idCopy = (id: string, size: "id" | "id-body", key: string) =>
+  renderToStaticMarkup(
+    createElement(IdCopy, { id, copyLabel: "Copy the ID", size }),
+  ).replace('class="font-ggc-mono ', `id="${key}" class="font-ggc-mono `);
+
 function mount(html: string) {
   document.body.innerHTML = html;
   place(document.body, 0, 0, 1024, 768);
@@ -132,5 +163,184 @@ describe("the page", () => {
     snapshotPage();
 
     expect(document.documentElement.outerHTML).toBe(before);
+  });
+});
+
+describe("personal data marked with data-personal", () => {
+  it("covers the whole element: nothing inside it is walked, drawn or read", () => {
+    mount(
+      `<div id="m" ${PERSONAL_DATA_ATTRIBUTE}><span id="in1" style="background-color:rgb(9,9,9)">Inner words</span><img src="x.png"><svg id="icon" width="16" height="16"><path d="M0 0L5 5"/></svg></div>`,
+    );
+    place(document.getElementById("m"), 5, 5, 200, 40);
+    place(document.getElementById("in1"), 5, 5, 88, 16);
+
+    const { ops } = snapshotPage();
+
+    expect(kinds(ops)).toEqual(["block"]);
+    expect(dump(ops)).not.toContain("Inner");
+  });
+
+  it("covers a marked element that has no box of its own by covering what is inside it", () => {
+    mount(
+      `<div id="c" ${PERSONAL_DATA_ATTRIBUTE} style="display:contents"><span id="s1">Napat Srisuk</span></div>`,
+    );
+    place(document.getElementById("s1"), 10, 10, 96, 16);
+
+    const { ops, coveredCount } = snapshotPage();
+
+    expect(dump(ops)).not.toMatch(/Napat|Srisuk/);
+    expect(ofKind(ops, "block").length).toBeGreaterThan(0);
+    expect(coveredCount).toBeGreaterThan(0);
+  });
+
+  it("keeps the block's rounded corners", () => {
+    mount(
+      `<span id="pill" ${PERSONAL_DATA_ATTRIBUTE} style="border-top-left-radius:12px;border-top-right-radius:12px;border-bottom-right-radius:12px;border-bottom-left-radius:12px">Somchai</span>`,
+    );
+    place(document.getElementById("pill"), 0, 0, 80, 24);
+
+    const [block] = ofKind(snapshotPage().ops, "block");
+
+    expect(block.radii).toEqual([12, 12, 12, 12]);
+  });
+
+  it("covers every IdCopy whole, the real component in both sizes, whatever its id", () => {
+    // Review of #6098, F4 and M4: a short id ("shop-7") matches no shape, so
+    // IdCopy is covered for what it is, and this renders the real one.
+    mount(
+      `${idCopy("shop-7", "id", "copy")}${idCopy("napat", "id-body", "copy-body")}`,
+    );
+    place(document.getElementById("copy"), 8, 8, 48, 16);
+    place(document.getElementById("copy-body"), 8, 32, 40, 16);
+
+    const { ops, coveredCount } = snapshotPage();
+
+    expect(ofKind(ops, "block").map((op) => op.rect)).toEqual([
+      { x: 8, y: 8, w: 48, h: 16 },
+      { x: 8, y: 32, w: 40, h: 16 },
+    ]);
+    expect(coveredCount).toBe(2);
+    expect(dump(ops)).not.toMatch(/shop-7|napat/);
+  });
+});
+
+describe("pictures and everything that is not text", () => {
+  it.each([
+    [
+      "an img",
+      `<img id="m" src="data:image/png;base64,AAAA" alt="Somchai's photo">`,
+    ],
+    ["a canvas", `<canvas id="m" aria-label="Somchai"></canvas>`],
+    ["a video", `<video id="m" src="https://media.example/v.mp4"></video>`],
+    [
+      "an iframe",
+      `<iframe id="m" src="https://example.test/page" title="Somchai"></iframe>`,
+    ],
+    [
+      "a picture",
+      `<picture id="m"><source srcset="a.webp"><img src="a.png" alt="Somchai"></picture>`,
+    ],
+    ["an object", `<object id="m" data="https://example.test/x.pdf"></object>`],
+  ])("%s is left out and only its box is drawn", (_name, html) => {
+    mount(`<div>${html}</div>`);
+    place(document.getElementById("m"), 20, 20, 120, 80);
+
+    const { ops } = snapshotPage();
+
+    expect(ofKind(ops, "media")).toEqual([
+      expect.objectContaining({ rect: { x: 20, y: 20, w: 120, h: 80 } }),
+    ]);
+    expect(dump(ops)).not.toMatch(
+      /Somchai|data:image|example\.test|example\/v|a\.png|a\.webp/,
+    );
+  });
+
+  it("never draws a background image, whatever it holds", () => {
+    mount(
+      `<div id="b" style="background-color:rgb(5,5,5);background-image:url(data:image/png;base64,AAAA)"></div>`,
+    );
+    place(document.getElementById("b"), 0, 0, 100, 100);
+
+    const { ops } = snapshotPage();
+
+    expect(dump(ops)).not.toMatch(/url\(|data:image/);
+    expect(ofKind(ops, "fill")).toHaveLength(1);
+  });
+});
+
+describe("what is drawn, and in what order", () => {
+  it("draws a box's fill, border and rounded corners", () => {
+    mount(
+      `<div id="card" style="background-color:rgb(255,255,255);border-top-width:1px;border-top-style:solid;border-top-color:rgb(233,236,235);border-right-width:1px;border-right-style:solid;border-right-color:rgb(233,236,235);border-bottom-width:1px;border-bottom-style:solid;border-bottom-color:rgb(233,236,235);border-left-width:1px;border-left-style:solid;border-left-color:rgb(233,236,235);border-top-left-radius:8px;border-top-right-radius:8px;border-bottom-right-radius:8px;border-bottom-left-radius:8px"></div>`,
+    );
+    place(document.getElementById("card"), 10, 10, 200, 100);
+
+    const { ops } = snapshotPage();
+
+    expect(ofKind(ops, "fill")).toEqual([
+      expect.objectContaining({
+        rect: { x: 10, y: 10, w: 200, h: 100 },
+        color: "rgb(255, 255, 255)",
+        radii: [8, 8, 8, 8],
+      }),
+    ]);
+    const [stroke] = ofKind(ops, "stroke");
+    expect(stroke.rect).toEqual({ x: 10, y: 10, w: 200, h: 100 });
+    expect(stroke.sides.map((side) => side.width)).toEqual([1, 1, 1, 1]);
+    expect(stroke.sides[0].color).toBe("rgb(233, 236, 235)");
+  });
+
+  it("draws no fill for a transparent box and none for a box with no size", () => {
+    mount(
+      `<div id="a" style="background-color:rgba(0,0,0,0)"></div><div id="b" style="background-color:rgb(1,1,1)"></div>`,
+    );
+    place(document.getElementById("a"), 0, 0, 50, 50);
+
+    expect(ofKind(snapshotPage().ops, "fill")).toHaveLength(0);
+  });
+});
+
+describe("limits", () => {
+  it("refuses a page with more elements than it will read, in plain words", () => {
+    mount(
+      `<div>${Array.from({ length: 60 }, (_, i) => `<p id="p${i}">Row</p>`).join("")}</div>`,
+    );
+
+    let refusal: unknown;
+    try {
+      snapshotPage({ maxElements: 20 });
+    } catch (error) {
+      refusal = error;
+    }
+
+    expect(refusal).toBeInstanceOf(CaptureError);
+    expect((refusal as CaptureError).code).toBe("pageTooLarge");
+    expect((refusal as CaptureError).message).toMatch(/too large to capture/);
+  });
+});
+
+describe("limits and the window", () => {
+  const rows = (top: number) => {
+    mount(
+      `<section id="s">${Array.from({ length: 60 }, (_, i) => `<p id="r${i}">Row ${i}</p>`).join("")}</section>`,
+    );
+    place(document.getElementById("s"), 0, top, 200, 60 * 16);
+    for (let i = 0; i < 60; i += 1) {
+      place(document.getElementById(`r${i}`), 0, top + i * 16, 56, 16);
+    }
+  };
+
+  it("does not count what is wholly outside the window against the page's size", () => {
+    rows(5000);
+
+    const { ops } = snapshotPage({ maxElements: 20 });
+
+    expect(drawn(ops)).toEqual([]);
+  });
+
+  it("does count the same rows once they are in the window", () => {
+    rows(0);
+
+    expect(() => snapshotPage({ maxElements: 20 })).toThrow(CaptureError);
   });
 });
