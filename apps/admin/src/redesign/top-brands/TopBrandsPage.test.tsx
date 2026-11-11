@@ -463,9 +463,7 @@ describe("TopBrandsPage: a failed read uses the error kit", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
-    expect(alert).toHaveTextContent(
-      "Someone changed it since you opened it.",
-    );
+    expect(alert).toHaveTextContent("Someone changed it since you opened it.");
     expect(alert).toHaveTextContent("The brand order changed.");
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));
     await waitFor(() => {
