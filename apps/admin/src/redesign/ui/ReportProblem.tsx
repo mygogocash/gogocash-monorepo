@@ -16,6 +16,12 @@ import Button from "./Button";
 import type { ErrorCase, ErrorOp } from "./errorCases";
 import { CopyButton } from "./IdCopy";
 import {
+  captureMaskedScreenshot,
+  type MaskedScreenshot,
+} from "./maskedCapture";
+import { captureFailureWords } from "./maskedCaptureError";
+import { isMaskedCaptureEnabled } from "./maskedCaptureFlag";
+import {
   buildProblemReport,
   loadBuildSha,
   readReportEnvironment,
@@ -32,12 +38,23 @@ import { useReportAdmin } from "./useReportAdmin";
 
 type CopyState = "idle" | "copied" | "failed";
 type SendState = "idle" | "sending" | "sent" | "failed";
+/** What the screenshot step last said: nothing, or what just happened. */
+type ShotNote = "none" | "capturing" | "added" | "removed" | "failed";
 
 /** What Send to Super Admin says, while it runs and once it is done. */
 const SEND_WORDS: Record<Exclude<SendState, "failed">, string> = {
   idle: "",
   sending: "Sending to a Super Admin…",
   sent: "Sent to a Super Admin.",
+};
+
+/** What the screenshot step says while it runs and once it is done (E4). */
+const SHOT_WORDS: Record<Exclude<ShotNote, "failed">, string> = {
+  none: "",
+  capturing: "Capturing the page…",
+  added:
+    "Screenshot added. It is sent only with the report, when you press Send to Super Admin.",
+  removed: "Screenshot removed.",
 };
 
 export type ReportProblemProps = {
@@ -88,6 +105,13 @@ function SendRef({ id }: { id: string }) {
  * the redacted problem report (`problemReport.ts`) to the clipboard. Nothing
  * is sent anywhere by Copy. E4's Capture screen joins the same panel.
  *
+ * Add a screenshot (E4) is Send's optional companion: a picture of the visible
+ * page with every element the pages mark as personal data covered, made in the
+ * browser (`maskedCapture.ts`) only when pressed and kept in memory until Send
+ * is pressed. The admin sees it first and can retake or remove it. Copy for AI
+ * never includes it. It is offered only where Send is, because Send is the only
+ * place it can go.
+ *
  * Send to Super Admin (E7) emails that same report, only when pressed, to the
  * address a head-office Super Admin set. It is offered only while the server
  * says an address is set (asked each time the panel opens; any failure reads
@@ -122,6 +146,7 @@ export default function ReportProblem({
   const region = useContext(ReportOutcomeSlot);
   const panelId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const addShotRef = useRef<HTMLButtonElement>(null);
   const reportRef = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
   // Whether an address is set: the last answer at once, then asked again on
@@ -131,6 +156,7 @@ export default function ReportProblem({
   );
   const alive = useRef(true);
   const sendingNow = useRef(false);
+  const capturingNow = useRef(false);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -163,12 +189,28 @@ export default function ReportProblem({
     send.error === error
       ? send
       : { error, state: "idle" as const, failure: null };
+  // So does a screenshot: it is a picture of the page as it was for this error.
+  const [shot, setShot] = useState<{
+    error: unknown;
+    note: ShotNote;
+    image: MaskedScreenshot | null;
+    failure: string | null;
+  }>({ error, note: "none", image: null, failure: null });
+  const currentShot =
+    shot.error === error
+      ? shot
+      : { error, note: "none" as const, image: null, failure: null };
 
   useEffect(() => {
     if (current.state !== "failed") return;
     reportRef.current?.focus();
     reportRef.current?.select();
   }, [current.state, current.text]);
+
+  // Removing the picture takes Remove away, so focus goes to the button that adds one.
+  useEffect(() => {
+    if (currentShot.note === "removed") addShotRef.current?.focus();
+  }, [currentShot.note]);
 
   const toggle = () => {
     if (!open) {
@@ -181,6 +223,8 @@ export default function ReportProblem({
   };
 
   const copyForAi = async () => {
+    // The screenshot's words belong to its own button; Copy starts a new line.
+    setShot({ ...currentShot, note: "none" });
     const { text } = buildProblemReport(
       { error, shown, op, subject },
       readReportEnvironment(admin, { error, calls: atError.calls }),
@@ -196,18 +240,26 @@ export default function ReportProblem({
 
   const sendToSuperAdmin = async () => {
     // One send at a time, and nothing after it went: a press while it runs or
-    // once it has sent is ignored (the button is `aria-disabled`, not off).
-    if (sendingNow.current || currentSend.state === "sent") return;
+    // once it has sent is ignored (the button is `aria-disabled`, not off). Nor
+    // while the picture is still being taken: the report would go without it.
+    if (
+      sendingNow.current ||
+      capturingNow.current ||
+      currentSend.state === "sent"
+    ) {
+      return;
+    }
     sendingNow.current = true;
     // The copy outcome belongs to the other button: Send starts a new line.
     setCopy({ error, state: "idle", text: "" });
+    setShot({ ...currentShot, note: "none" });
     setSend({ error, state: "sending", failure: null });
     try {
       const report = buildProblemReport(
         { error, shown, op, subject, delivery: "send" },
         readReportEnvironment(admin, { error, calls: atError.calls }),
       );
-      await sendProblemReport(report);
+      await sendProblemReport(report, currentShot.image?.dataUrl);
       if (alive.current) setSend({ error, state: "sent", failure: null });
     } catch (failure) {
       if (alive.current) {
@@ -222,6 +274,39 @@ export default function ReportProblem({
     }
   };
 
+  const addScreenshot = async () => {
+    // One picture at a time (the button is `aria-disabled`, not off, so focus stays).
+    if (capturingNow.current) return;
+    capturingNow.current = true;
+    const kept = currentShot.image;
+    // The page is read here, in the press itself, before the panel says
+    // "Capturing…": the picture shows the page as it was when the admin pressed.
+    const taking = captureMaskedScreenshot();
+    setCopy({ error, state: "idle", text: "" });
+    setShot({ error, note: "capturing", image: kept, failure: null });
+    try {
+      const image = await taking;
+      if (alive.current) {
+        setShot({ error, note: "added", image, failure: null });
+      }
+    } catch (failure) {
+      // A retake that fails keeps the picture the admin already has.
+      if (alive.current) {
+        setShot({
+          error,
+          note: "failed",
+          image: kept,
+          failure: captureFailureWords(failure),
+        });
+      }
+    } finally {
+      capturingNow.current = false;
+    }
+  };
+
+  const removeScreenshot = () =>
+    setShot({ error, note: "removed", image: null, failure: null });
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !open) return;
     event.preventDefault();
@@ -234,12 +319,20 @@ export default function ReportProblem({
     currentSend.state === "failed"
       ? `Could not send. ${currentSend.failure?.words ?? ""}`.trim()
       : SEND_WORDS[currentSend.state];
-  const outcome = [sendOutcome, STATUS_WORDS[current.state]]
+  const shotOutcome =
+    currentShot.note === "failed"
+      ? `Could not add a screenshot. ${currentShot.failure ?? ""}`.trim()
+      : SHOT_WORDS[currentShot.note];
+  const outcome = [shotOutcome, sendOutcome, STATUS_WORDS[current.state]]
     .filter(Boolean)
     .join(" ");
   const outcomeClass = "text-ggc-caption text-ggc-ink m-0";
+  const shotBusy = currentShot.note === "capturing";
   const sendBusy =
-    currentSend.state === "sending" || currentSend.state === "sent";
+    currentSend.state === "sending" || currentSend.state === "sent" || shotBusy;
+  // Off unless the build says exactly "1" (review of #6098, H1): until then
+  // the panel is the E7 panel, and Send never carries a picture.
+  const captureOn = available === true && isMaskedCaptureEnabled();
   const refId = currentSend.failure?.requestId ?? null;
 
   return (
@@ -271,6 +364,23 @@ export default function ReportProblem({
             >
               Copy for AI
             </Button>
+            {captureOn ? (
+              <Button
+                ref={addShotRef}
+                variant="secondary"
+                size="sm"
+                icon="image"
+                aria-disabled={shotBusy || undefined}
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                onClick={() => void addScreenshot()}
+              >
+                {shotBusy
+                  ? "Capturing…"
+                  : currentShot.image
+                    ? "Retake screenshot"
+                    : "Add a screenshot"}
+              </Button>
+            ) : null}
             {available === true ? (
               <Button
                 variant="secondary"
@@ -291,6 +401,38 @@ export default function ReportProblem({
               ? "Copy for AI copies a report with personal data removed; nothing is sent. Send to Super Admin emails that same report to the address head office set. Nothing is sent unless you press it."
               : "Copies a report for an AI to read, with personal data removed. Nothing is sent."}
           </p>
+          {captureOn ? (
+            <p className="text-ggc-caption text-ggc-ink-muted m-0">
+              Add a screenshot is optional. Personal data the pages mark is
+              covered, pictures are left out, and the screenshot is sent only
+              with the report when you press Send to Super Admin. Copy for AI
+              never includes it.
+            </p>
+          ) : null}
+          {currentShot.image ? (
+            <figure className="m-0 flex w-full min-w-0 flex-col items-start gap-1">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a picture made in this browser, shown only to the admin who made it */}
+              <img
+                src={currentShot.image.dataUrl}
+                alt="Screenshot of this page with personal data covered"
+                className="rounded-ggc-md border-ggc-line box-border max-h-48 w-full min-w-0 border object-contain object-left-top"
+              />
+              <figcaption className="text-ggc-caption text-ggc-ink-muted m-0">
+                {currentShot.image.coveredCount === 0
+                  ? "Nothing on this page is marked as personal data, so nothing was covered. Check the picture before you send it."
+                  : `Personal data is covered in ${currentShot.image.coveredCount} ${currentShot.image.coveredCount === 1 ? "place" : "places"}. Check it before you send.`}{" "}
+                Nothing is sent until you press Send to Super Admin.
+              </figcaption>
+              <Button
+                variant="text"
+                icon="close"
+                className="min-h-9"
+                onClick={removeScreenshot}
+              >
+                Remove screenshot
+              </Button>
+            </figure>
+          ) : null}
           {region ? (
             // Shown here, said once by the status in the region's slot.
             <p aria-hidden="true" className={outcomeClass}>
