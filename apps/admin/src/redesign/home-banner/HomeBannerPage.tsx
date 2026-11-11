@@ -14,7 +14,6 @@ import { useCallback, useMemo, useState } from "react";
 import { usePermissions } from "@/hooks/usePermissions";
 import { homeBannerAdminSurface } from "@/lib/bannerAdminSurfaces";
 import { fetcher } from "@/lib/axios/client";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { parseMarketFilter } from "@/lib/marketFilter";
 import type { BannerData, BannerSlotId } from "@/types/banner";
 import { pathImage } from "@/utils/helper";
@@ -23,6 +22,7 @@ import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import CountryPicker, { type CountryOption } from "../ui/CountryPicker";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import PhonePreview from "../ui/PhonePreview";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -76,27 +76,28 @@ export default function HomeBannerPage() {
     [market, pathname, router, searchParams],
   );
 
+  const waiting = bannerQuery.isPending || bannerQuery.isLoading;
   let body;
-  if (bannerQuery.isPending) {
+  if (waiting || bannerQuery.isError) {
     body = (
-      <StateBlock
-        variant="loading"
-        shape="rows"
-        count={5}
-        label="Loading home page banners"
-      />
-    );
-  } else if (bannerQuery.isError) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="home page banners"
-        reason={getApiErrorMessage(
-          bannerQuery.error,
-          "the server did not answer.",
-        )}
-        onRetry={() => void bannerQuery.refetch()}
-      />
+      <>
+        {waiting ? (
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={5}
+            label="Loading home page banners"
+          />
+        ) : null}
+        <ErrorLine
+          error={bannerQuery.isError ? bannerQuery.error : null}
+          op="read"
+          about="Could not load home page banners."
+          onRetry={() => void bannerQuery.refetch()}
+          onReload={() => void bannerQuery.refetch()}
+          listHref="/banner"
+        />
+      </>
     );
   } else {
     body = (
