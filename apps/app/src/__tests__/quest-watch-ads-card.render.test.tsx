@@ -174,6 +174,26 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     await act(async () => {});
     expect(screen.getByText("30 bonus coins")).toBeTruthy();
     expect(screen.queryByText("Daily bonus")).toBeNull();
+    // The refresh did read the status again; it just has not answered.
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("given another member signs in > then the last member's coins never show on their card, even before their status answers", async () => {
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    const view = renderQuestTasks();
+    expect(await screen.findByText("30 bonus coins")).toBeTruthy();
+    api.get.mockImplementation(() => new Promise(() => undefined));
+    auth.session = { _id: "member-2", access_token: "member-2-token" };
+    view.rerender(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(ToastProvider, {}, createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [] })),
+      ),
+    );
+    await act(async () => {});
+    expect(screen.queryByText("30 bonus coins")).toBeNull();
+    expect(screen.getByText("Daily bonus")).toBeTruthy();
   });
 
   it("given an older server that sends no total > then the subtitle says how many are left and the pill says Daily bonus, with no invented number", async () => {
