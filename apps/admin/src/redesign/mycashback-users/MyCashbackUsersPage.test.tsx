@@ -1883,11 +1883,17 @@ describe("MyCashback users error kit (#5710 E5)", () => {
     await act(async () => {
       rejectRead?.(apiError(429, "Slow down", { "retry-after": "3" }));
     });
-    expect(
-      before.some((node) =>
-        node.textContent?.includes("Too many requests right now."),
-      ),
-    ).toBe(true);
+    // The reject is deferred: React Query may settle after act. waitFor
+    // until the wait lands in a status region that was already mounted —
+    // that is the kit contract, not a remount. Same shape as ProductAccess /
+    // Membership / MemberWallet rate-limit waits.
+    await waitFor(() =>
+      expect(
+        before.some((node) =>
+          node.textContent?.includes("Too many requests right now."),
+        ),
+      ).toBe(true),
+    );
     expect(before.every((node) => node.isConnected)).toBe(true);
     expect(document.activeElement).toBe(search);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();

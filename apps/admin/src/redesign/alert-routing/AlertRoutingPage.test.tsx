@@ -145,13 +145,20 @@ function holdFocus(): HTMLButtonElement {
   return hold;
 }
 
-/** The kit's status region, already on the page while the list loads. The toast portals its own status onto document.body, so the page's last status is the kit. */
+/** The kit's status region, already on the page while the list loads. The loading block and the problem-report card are also statuses. */
 function loadStatusRegion(): HTMLElement {
   const page = document.querySelector("[data-page-width]");
   if (!(page instanceof HTMLElement)) {
     throw new Error("alert routing is not on the page");
   }
-  const region = within(page).getAllByRole("status").at(-1);
+  const region = within(page)
+    .getAllByRole("status")
+    .find(
+      (node) =>
+        !node.textContent?.includes("Loading alert routing") &&
+        !node.textContent?.includes("Loading the problem report email") &&
+        node.closest("section") === null,
+    );
   if (!region) throw new Error("the load status region is missing");
   return region;
 }
@@ -243,6 +250,81 @@ describe("AlertRoutingPage boards", () => {
 });
 
 describe("AlertRoutingPage: a failed read uses the error kit", () => {
+  it("a failed refetch after the list loaded keeps the list and shows the error", async () => {
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AlertRoutingPage />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Withdrawal requested")).toBeTruthy();
+
+    api.fetchAdminOpsRouting.mockRejectedValue(
+      httpFailure(500, "Internal server error"),
+    );
+    await act(async () => {
+      await client
+        .refetchQueries({ queryKey: ["admin", "emails", "ops-routing"] })
+        .catch(() => undefined);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByText("Withdrawal requested")).toBeTruthy();
+    expect(screen.getByText("admin@gogocash.co")).toBeTruthy();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(
+      client.getQueryState(["admin", "emails", "ops-routing"])?.status,
+    ).toBe("error");
+  });
+
+  it("a failed refetch after the list loaded keeps the list and shows the error in the same status region", async () => {
+    let resolveRead: (value: unknown) => void = () => {};
+    api.fetchAdminOpsRouting.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRead = resolve;
+        }),
+    );
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AlertRoutingPage />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Loading alert routing")).toBeTruthy();
+    const region = loadStatusRegion();
+    const hold = holdFocus();
+    await act(async () => {
+      resolveRead(SAMPLE);
+    });
+    expect(await screen.findByText("Withdrawal requested")).toBeTruthy();
+
+    api.fetchAdminOpsRouting.mockRejectedValue(
+      httpFailure(429, "Slow down.", { "retry-after": "3" }),
+    );
+    await act(async () => {
+      await client
+        .refetchQueries({ queryKey: ["admin", "emails", "ops-routing"] })
+        .catch(() => undefined);
+    });
+
+    expect(region.isConnected).toBe(true);
+    await waitFor(() => {
+      expect(region).toHaveTextContent("Too many requests right now.");
+    });
+    expect(region).toHaveTextContent(ABOUT);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).toBe(hold);
+    expect(screen.getByText("Withdrawal requested")).toBeTruthy();
+  });
+
   it("a 403 shows the server's words, offers no Try again, and keeps focus off the page body", async () => {
     api.fetchAdminOpsRouting.mockRejectedValue(
       httpFailure(403, "This record is outside your assigned markets."),

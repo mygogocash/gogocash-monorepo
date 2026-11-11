@@ -429,7 +429,7 @@ describe("FeatureStatusPage: drawn states (#4266)", () => {
     expect(document.activeElement).toBe(hold);
   });
 
-  it("a failed refetch after the list loaded uses the same status region and leaves focus put", async () => {
+  it("a failed refetch after the list loaded keeps the list and shows the error in the same status region", async () => {
     const refetch = vi.fn();
     hook.useFeatureStatus.mockReturnValue({
       isPending: false,
@@ -444,12 +444,13 @@ describe("FeatureStatusPage: drawn states (#4266)", () => {
     const region = pageStatus();
     const hold = holdFocus();
 
-    hook.useFeatureStatus.mockReturnValue(
-      failedRead(
+    hook.useFeatureStatus.mockReturnValue({
+      ...failedRead(
         httpFailure(429, "Slow down.", { "retry-after": "3" }),
         refetch,
       ),
-    );
+      data: CORE_FOUR,
+    });
     view.rerender(<FeatureStatusPage />);
 
     await waitFor(() => {
@@ -462,7 +463,7 @@ describe("FeatureStatusPage: drawn states (#4266)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(document.activeElement).toBe(hold);
-    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.getByRole("list").querySelectorAll("li")).toHaveLength(4);
   });
 
   it("a 503 with a request id shows Ref under the line, not inside the alert", () => {

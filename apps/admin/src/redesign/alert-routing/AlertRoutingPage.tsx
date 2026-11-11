@@ -88,7 +88,9 @@ export default function AlertRoutingPage() {
     [events, page, pageSize],
   );
 
-  const waiting = routingQuery.isPending || routingQuery.isLoading;
+  const hasData = routingQuery.data != null;
+  const waiting =
+    !hasData && (routingQuery.isPending || routingQuery.isLoading);
   const failed = routingQuery.isError;
   let body = null;
   if (waiting) {
@@ -100,7 +102,7 @@ export default function AlertRoutingPage() {
         label="Loading alert routing"
       />
     );
-  } else if (!failed) {
+  } else if (hasData) {
     body = (
       <>
         <Notice tone="rule">
@@ -191,9 +193,8 @@ export default function AlertRoutingPage() {
         subtitle="Which team alerts go out by email, and which admins get a copy. Changes are made on the server."
       />
       <ProblemReportEmailCard />
-      {body}
-      {/* Stays mounted for the page's life, with null when the read succeeded.
-          Unmounting on success would draw a new status region on the next failure. */}
+      {/* Stays mounted for the page's life. A failed read is passed through
+          even when the cached list is still on screen, and the list stays under it. */}
       <ErrorLine
         error={failed ? routingQuery.error : null}
         op="read"
@@ -202,6 +203,7 @@ export default function AlertRoutingPage() {
         onReload={() => void routingQuery.refetch()}
         listHref="/notifications?tab=ops"
       />
+      {body}
     </PageContainer>
   );
 }
