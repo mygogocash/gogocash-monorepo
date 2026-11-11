@@ -46,6 +46,18 @@ vi.mock("@/lib/api/universalSearchApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/universalSearchApi")>()),
   universalSearch: h.universalSearch,
 }));
+// The palette's typed lookup (#5796, slice 2b) is CommandPalette.lookup.test.tsx's
+// to prove; here it finds nothing, so no test makes a real request.
+vi.mock("@/lib/api/adminV2SharedApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/adminV2SharedApi")>()),
+  lookupMembersAndRecords: vi.fn(async () => ({
+    members: [],
+    membersMore: false,
+    records: [],
+    recordsMore: false,
+    orderNumbersUnavailable: false,
+  })),
+}));
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
     data: { user: { name: "Admin", email: "admin@gogocash.co" } },

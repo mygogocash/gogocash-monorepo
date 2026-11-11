@@ -1,0 +1,5 @@
+# Judge a cancelled admin request by its own signal, never by the error it rejects with
+
+- Lesson: When a request through `lib/axios/client.ts` is cancelled with an `AbortController` (a typeahead the admin typed past, a palette that closed), ignore its rejection when `controller.signal.aborted` is true, and never test the error's type, code or message. The client's response interceptor rewrites any failure with no `response` into a plain `Error`, and axios's xhr adapter rejects a cancel with a `CanceledError` that carries `request`, so a cancel reaches the caller as "Couldn't reach the server. Check your connection and try again.", the same words as a real outage (`usePaletteLookup`).
+- Why: A hook that drew that error would show a network failure under the next lookup every time the admin typed another character, and a check on `ERR_CANCELED` or `axios.isCancel` would never match, because the interceptor has already replaced the error. Only the signal the caller owns says the cancel was its own.
+- Source: #5796 (slice 2b, the palette's member and record lookup)

@@ -155,14 +155,36 @@ function pageLabels(sections: readonly FrameNavSection[] = ALL): string[] {
   );
 }
 
+/** The palette's own live region: the error kit mounts a status region of its own. */
+function statusLine(): HTMLElement {
+  const line = palette().querySelector<HTMLElement>("[data-part='status']");
+  if (!line) throw new Error("the palette's status line is missing");
+  return line;
+}
+
 beforeEach(() => {
   session.id = ADMIN;
   localStorage.clear();
   push.mockReset();
   lookup.post.mockReset();
-  lookup.post.mockResolvedValue({
-    data: { members: [{ userId: RECORD_ID }], records: [] },
-  });
+  // One `client.post` serves two callers: the recents probe posts `{ q: id }`
+  // with no config, and the typed lookup posts with a signal (its own tests
+  // are in CommandPalette.lookup.test.tsx), so the typed lookup finds nothing
+  // here.
+  lookup.post.mockImplementation(
+    (_path: string, _body: unknown, config?: { signal?: AbortSignal }) =>
+      Promise.resolve({
+        data: config?.signal
+          ? {
+              members: [],
+              membersMore: false,
+              records: [],
+              recordsMore: false,
+              orderNumbersUnavailable: false,
+            }
+          : { members: [{ userId: RECORD_ID }], records: [] },
+      }),
+  );
 });
 
 afterEach(() => {
@@ -260,7 +282,7 @@ describe("command palette > typing narrows the pages", () => {
 
   it("given typing > then a status line says how many pages match, for a screen reader", async () => {
     const { user } = await openPalette({ canFindRecords: false });
-    const status = within(palette()).getByRole("status");
+    const status = statusLine();
     await user.type(box(), "payouts referral");
     expect(status).toHaveTextContent("1 page matches");
     await user.clear(box());
@@ -452,6 +474,48 @@ describe("command palette > Find linked records stays where it was (#4354)", () 
     expect(
       within(palette()).getByRole("option", { name: "Find linked records" }),
     ).toHaveAccessibleDescription("Conversions › All conversions");
+  });
+
+  it("ID typed, answer arrived, Enter", async () => {
+    const payoutId = "665f0c0ffee00000000000d1";
+    const ownerId = "665f0c0ffee00000000000a1";
+    lookup.post.mockImplementation(
+      (_path: string, _body: unknown, config?: { signal?: AbortSignal }) =>
+        Promise.resolve({
+          data: config?.signal
+            ? {
+                members: [],
+                membersMore: false,
+                records: [
+                  {
+                    kind: "payout",
+                    id: payoutId,
+                    userId: ownerId,
+                    orderNumber: null,
+                    shopName: null,
+                    status: "pending",
+                    market: "TH",
+                    occurredAt: "2026-11-03T12:00:00.000Z",
+                    matchedBy: "record_id",
+                  },
+                ],
+                recordsMore: false,
+                orderNumbersUnavailable: false,
+              }
+            : { members: [{ userId: RECORD_ID }], records: [] },
+        }),
+    );
+    const { user } = await openPalette();
+    await user.type(box(), payoutId);
+    await waitFor(() => {
+      expect(optionNames()).toContain(payoutId);
+    });
+    expect(active()).toHaveAccessibleName(
+      `Find linked records for “${payoutId}”`,
+    );
+    await user.keyboard("{Enter}");
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith(`/ops-search?q=${payoutId}`);
   });
 
   it("given an admin who cannot open Find linked records > then an ID matches nothing and Enter opens nothing", async () => {
