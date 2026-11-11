@@ -1,0 +1,5 @@
+# Run the real posthog-js tests against the old and the new version before taking a bump
+
+- Lesson: Before taking a posthog-js bump, run the real-package happy-dom tests (`posthog-url-masking`, `posthog-returning-visitor-landing`, `posthog-web-vitals`, `posthog-reset-consent-contract`) against both versions, with a throwaway vitest config that merges the unit config and aliases `/^posthog-js$/` to the old install; a changelog line is not the proof, and the render suite's stub cannot show it.
+- Why: posthog-js 1.445.1 (#5504) stopped `opt_in_capturing()` sending `$opt_in` to a visitor who is already opted in, and the landing-pair scrub in `createPostHogClient.web.ts` ran right after that capture; so a returning visitor's first real event stored the raw referrer (`?code=...&state=...`) and `/flags` sent it with every request, while the changelog read as harmless and every stub test stayed green.
+- Source: #4941 (this bump's own PR number goes here when it opens), #5059; `apps/app/src/__tests__/posthog-returning-visitor-landing.test.ts`

@@ -1,7 +1,9 @@
 import client from "@/lib/axios/client";
+import { EmptyAnswerError } from "@/redesign/ui/errorCases";
 import {
   ADMIN_V2_ACTIVITY_PATH,
   ADMIN_V2_FEATURE_STATUS_PATH,
+  ADMIN_V2_LOOKUP_PATH,
   ADMIN_V2_MEMBER_LOOKUP_PATH,
   ADMIN_V2_SUMMARY_PATHS,
   adminV2QuestLiveScoringPath,
@@ -15,6 +17,8 @@ import type {
   AdminV2CustomerInboxSummary,
   AdminV2FeatureStatusResponse,
   AdminV2FeeCouponsSummary,
+  AdminV2LookupRequest,
+  AdminV2LookupResponse,
   AdminV2MarketsSummary,
   AdminV2MembershipSummary,
   AdminV2MemberLookupResponse,
@@ -157,6 +161,36 @@ export async function lookupMember(
     ADMIN_V2_MEMBER_LOOKUP_PATH,
     { params: { q } },
   );
+  return data;
+}
+
+/**
+ * #5796 slice 2b: the command palette's member and record lookup,
+ * `POST /admin/lookup`. A POST, so what the admin typed (a name, an email, a
+ * phone number, an order number) travels in the body and never sits in an
+ * address or a query string. `signal` cancels a lookup the admin has typed
+ * past; the shared client rewrites such a cancel into its generic "couldn't
+ * reach the server" error, so the caller judges a cancel by its own signal,
+ * never by the error.
+ *
+ * A 200 that lacks the two lists is an empty answer (the error kit says no
+ * answer came back), never "nothing found": the server may well have found
+ * something.
+ */
+export async function lookupMembersAndRecords(
+  q: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<AdminV2LookupResponse> {
+  const body: AdminV2LookupRequest = { q };
+  const res = await client.post<AdminV2LookupResponse>(
+    ADMIN_V2_LOOKUP_PATH,
+    body,
+    { signal: options.signal },
+  );
+  const data = res.data;
+  if (!data || !Array.isArray(data.members) || !Array.isArray(data.records)) {
+    throw new EmptyAnswerError(res);
+  }
   return data;
 }
 
