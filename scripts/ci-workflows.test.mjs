@@ -3817,10 +3817,12 @@ test('DevSecOps lane reuse fails toward a full scan', () => {
   };
   const runOf = (name, status, conclusion) => ({ name, status, conclusion });
   const body = (...runs) => JSON.stringify({ check_runs: runs });
-  assert.equal(run(body(runOf('trivy · filesystem', 'completed', 'success'))), 'reused=true');
-  assert.equal(run(body(runOf('trivy · filesystem', 'completed', 'failure'))), 'reused=false');
-  assert.equal(run(body(runOf('trivy · filesystem', 'in_progress', null))), 'reused=false');
-  assert.equal(run(body(runOf('semgrep · JS/TS', 'completed', 'success'))), 'reused=false', 'another check never counts');
+  // Depot names check runs "<workflow> / <job name>".
+  assert.equal(run(body(runOf('DevSecOps / trivy · filesystem', 'completed', 'success'))), 'reused=true');
+  assert.equal(run(body(runOf('DevSecOps / trivy · filesystem', 'completed', 'failure'))), 'reused=false');
+  assert.equal(run(body(runOf('DevSecOps / trivy · filesystem', 'in_progress', null))), 'reused=false');
+  assert.equal(run(body(runOf('DevSecOps / semgrep · JS/TS', 'completed', 'success'))), 'reused=false', 'another check never counts');
+  assert.equal(run(body(runOf('Images / trivy · filesystem', 'completed', 'success'))), 'reused=false', 'another workflow never counts');
   assert.equal(run(body()), 'reused=false');
   assert.equal(run('not json'), 'reused=false');
   assert.equal(run('', true), 'reused=false', 'an API error must scan');

@@ -50,12 +50,15 @@ jobs:
         run: |
           set -uo pipefail
           api="${GITHUB_API_URL:-https://api.github.com}"
-          name_q="$(jq -rn --arg v "$CHECK_NAME" '$v|@uri')"
+          # Depot posts check runs as "<workflow> / <job name>" (the same shape
+          # release-readiness.mjs matches with endsWith(" / <name>")).
+          full_name="DevSecOps / ${CHECK_NAME}"
+          name_q="$(jq -rn --arg v "$full_name" '$v|@uri')"
           body="$(curl -fsS --max-time 20 \
             -H "Authorization: Bearer ${GH_TOKEN}" \
             -H "Accept: application/vnd.github+json" \
             "${api}/repos/${REPO}/commits/${SHA}/check-runs?check_name=${name_q}&filter=all&per_page=100" 2>/dev/null || true)"
-          passed="$(printf '%s' "$body" | jq -r --arg n "$CHECK_NAME" \
+          passed="$(printf '%s' "$body" | jq -r --arg n "$full_name" \
             '[.check_runs[]? | select(.name == $n and .status == "completed" and .conclusion == "success")] | length' 2>/dev/null || echo 0)"
           if [ "${passed:-0}" -gt 0 ] 2>/dev/null; then
             echo "reused=true" >> "$GITHUB_OUTPUT"
@@ -137,12 +140,15 @@ jobs:
         run: |
           set -uo pipefail
           api="${GITHUB_API_URL:-https://api.github.com}"
-          name_q="$(jq -rn --arg v "$CHECK_NAME" '$v|@uri')"
+          # Depot posts check runs as "<workflow> / <job name>" (the same shape
+          # release-readiness.mjs matches with endsWith(" / <name>")).
+          full_name="DevSecOps / ${CHECK_NAME}"
+          name_q="$(jq -rn --arg v "$full_name" '$v|@uri')"
           body="$(curl -fsS --max-time 20 \
             -H "Authorization: Bearer ${GH_TOKEN}" \
             -H "Accept: application/vnd.github+json" \
             "${api}/repos/${REPO}/commits/${SHA}/check-runs?check_name=${name_q}&filter=all&per_page=100" 2>/dev/null || true)"
-          passed="$(printf '%s' "$body" | jq -r --arg n "$CHECK_NAME" \
+          passed="$(printf '%s' "$body" | jq -r --arg n "$full_name" \
             '[.check_runs[]? | select(.name == $n and .status == "completed" and .conclusion == "success")] | length' 2>/dev/null || echo 0)"
           if [ "${passed:-0}" -gt 0 ] 2>/dev/null; then
             echo "reused=true" >> "$GITHUB_OUTPUT"
@@ -194,12 +200,15 @@ jobs:
         run: |
           set -uo pipefail
           api="${GITHUB_API_URL:-https://api.github.com}"
-          name_q="$(jq -rn --arg v "$CHECK_NAME" '$v|@uri')"
+          # Depot posts check runs as "<workflow> / <job name>" (the same shape
+          # release-readiness.mjs matches with endsWith(" / <name>")).
+          full_name="DevSecOps / ${CHECK_NAME}"
+          name_q="$(jq -rn --arg v "$full_name" '$v|@uri')"
           body="$(curl -fsS --max-time 20 \
             -H "Authorization: Bearer ${GH_TOKEN}" \
             -H "Accept: application/vnd.github+json" \
             "${api}/repos/${REPO}/commits/${SHA}/check-runs?check_name=${name_q}&filter=all&per_page=100" 2>/dev/null || true)"
-          passed="$(printf '%s' "$body" | jq -r --arg n "$CHECK_NAME" \
+          passed="$(printf '%s' "$body" | jq -r --arg n "$full_name" \
             '[.check_runs[]? | select(.name == $n and .status == "completed" and .conclusion == "success")] | length' 2>/dev/null || echo 0)"
           if [ "${passed:-0}" -gt 0 ] 2>/dev/null; then
             echo "reused=true" >> "$GITHUB_OUTPUT"
