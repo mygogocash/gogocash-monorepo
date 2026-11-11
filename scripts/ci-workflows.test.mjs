@@ -53,9 +53,11 @@ const workflowStepScript = (body, stepName) => {
   const lines = body.split('\n');
   const start = lines.indexOf(`      - name: ${stepName}`);
   assert.notEqual(start, -1, `missing workflow step: ${stepName}`);
-  assert.equal(lines[start + 1], '        run: |', `${stepName} must be a shell run step`);
+  // A step may carry one `if:` line before its script (DevSecOps lane reuse).
+  const runAt = lines[start + 1].startsWith('        if: ') ? start + 2 : start + 1;
+  assert.equal(lines[runAt], '        run: |', `${stepName} must be a shell run step`);
   const script = [];
-  for (const line of lines.slice(start + 2)) {
+  for (const line of lines.slice(runAt + 1)) {
     if (line.startsWith('      - name: ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
     assert.ok(line === '' || line.startsWith('          '), `unexpected ${stepName} indentation`);
     script.push(line.slice(10));
@@ -3758,4 +3760,94 @@ test('hook docs and ship-pr notes admit Depot CI (not the only check)', () => {
   ]) {
     assert.match(bugbot, needle, `.cursor/BUGBOT.md must cover ${needle}`);
   }
+});
+
+// Depot cost cut (2026-11-11): lane pushes reuse the main scan of the same SHA.
+// The aggregate gate and its success-only rule are untouched; what is pinned
+// here is that reuse happens ONLY on a preview/production push, ONLY on a
+// completed+successful run of the same check on the same commit, and that any
+// other answer (API error, empty, failure, still running) scans in full.
+const devsecopsReuseScript = (job) => {
+  const block = jobBlock(read(DEVSECOPS), job);
+  const lines = block.split('\n');
+  const start = lines.indexOf('      - name: Reuse the main scan of this exact commit (lane pushes only)');
+  assert.notEqual(start, -1, `${job} must carry the lane reuse step`);
+  const runAt = lines.indexOf('        run: |', start);
+  const script = [];
+  for (const line of lines.slice(runAt + 1)) {
+    if (line.startsWith('      - ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
+    script.push(line.slice(10));
+  }
+  return { header: lines.slice(start, runAt).join('\n'), script: script.join('\n') };
+};
+
+test('DevSecOps scanners reuse the main verdict only on lane pushes of the same commit', () => {
+  const w = stripComments(read(DEVSECOPS));
+  assert.match(w, /^permissions:[\s\S]*?^\s+checks:\s*read\s*$/m, 'reuse needs checks: read');
+  for (const [job, check] of [
+    ['gitleaks', 'gitleaks · HEAD history'],
+    ['semgrep', 'semgrep · JS/TS'],
+    ['trivy-fs', 'trivy · filesystem'],
+  ]) {
+    const block = jobBlock(w, job);
+    assert.match(block, new RegExp(`^\\s+name:\\s*${escapeRegExp(check)}\\s*$`, 'm'), `${job} keeps its check name`);
+    const { header } = devsecopsReuseScript(job);
+    assert.match(
+      header,
+      /if: github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/preview' \|\| github\.ref == 'refs\/heads\/production'\)/,
+      `${job} may reuse only on a preview or production push`,
+    );
+    assert.match(header, new RegExp(`CHECK_NAME: "${escapeRegExp(check)}"`), `${job} must look up its own check name`);
+    // The reuse step runs first, and every scan step is skipped only on reuse.
+    const steps = block.split('\n').filter((line) => line.startsWith('      - '));
+    assert.equal(steps[0], '      - name: Reuse the main scan of this exact commit (lane pushes only)');
+    assert.doesNotMatch(header, /uses:/, 'the reuse step runs no action and no repository code');
+  }
+  // The gate is unchanged: success only, never skipped.
+  const gate = jobBlock(w, 'devsecops-gate');
+  assert.doesNotMatch(gate, /skipped|reuse/, 'the gate must not learn about reuse');
+});
+
+test('DevSecOps lane reuse fails toward a full scan', () => {
+  const { script } = devsecopsReuseScript('trivy-fs');
+  const root = mkdtempSync(join(tmpdir(), 'devsecops-reuse-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'curl'),
+    '#!/usr/bin/env bash\nif [ -n "${FAKE_CURL_FAIL:-}" ]; then exit 22; fi\nprintf %s "$FAKE_BODY"\n',
+  );
+  chmodSync(join(bin, 'curl'), 0o755);
+  const run = (body, fail = false) => {
+    const out = join(root, `out-${Math.random().toString(16).slice(2)}`);
+    writeFileSync(out, '');
+    const result = spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        FAKE_BODY: body,
+        FAKE_CURL_FAIL: fail ? '1' : '',
+        GITHUB_OUTPUT: out,
+        GITHUB_STEP_SUMMARY: join(root, 'summary'),
+        GH_TOKEN: 'x',
+        REPO: 'o/r',
+        SHA: 'a'.repeat(40),
+        CHECK_NAME: 'trivy · filesystem',
+      },
+    });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    return readFileSync(out, 'utf8').trim();
+  };
+  const runOf = (name, status, conclusion) => ({ name, status, conclusion });
+  const body = (...runs) => JSON.stringify({ check_runs: runs });
+  // Depot names check runs "<workflow> / <job name>".
+  assert.equal(run(body(runOf('DevSecOps / trivy · filesystem', 'completed', 'success'))), 'reused=true');
+  assert.equal(run(body(runOf('DevSecOps / trivy · filesystem', 'completed', 'failure'))), 'reused=false');
+  assert.equal(run(body(runOf('DevSecOps / trivy · filesystem', 'in_progress', null))), 'reused=false');
+  assert.equal(run(body(runOf('DevSecOps / semgrep · JS/TS', 'completed', 'success'))), 'reused=false', 'another check never counts');
+  assert.equal(run(body(runOf('Images / trivy · filesystem', 'completed', 'success'))), 'reused=false', 'another workflow never counts');
+  assert.equal(run(body()), 'reused=false');
+  assert.equal(run('not json'), 'reused=false');
+  assert.equal(run('', true), 'reused=false', 'an API error must scan');
 });
