@@ -514,9 +514,14 @@ describe("TopBrandsPage: a failed read uses the error kit", () => {
       "Could not load. The server had a problem.",
     );
     expect(screen.queryByText("Internal server error")).toBeNull();
+    const region = loadStatusRegion();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect((await screen.findAllByText("Shopee TH")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("alert")).toBeNull();
+    // The kit line stays mounted after the successful read, so the next
+    // failure reuses this status region instead of mounting a new one.
+    expect(region.isConnected).toBe(true);
+    expect(loadStatusRegion()).toBe(region);
   });
 
   it("offline says you are offline in the status region that was there while it loaded", async () => {
