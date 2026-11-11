@@ -21,16 +21,17 @@ import { CaptureError } from "./maskedCaptureError";
  * and drawing boxes and letters at those places needs none of that, and canvas
  * text uses the fonts the page already loaded. It also makes the one rule that
  * matters easy to prove: an element the page marks with `data-personal` is
- * never read, so it is never in the list, so it can never be drawn.
+ * never read, so it is never in the list, so it can never be drawn. An email,
+ * a phone number, a member id, or an IdCopy is covered the same way even when
+ * the page never marked it.
  *
  * WHAT IS IN THE LIST. Fills, borders and shadows of boxes, text (each letter
  * at the box the layout gave it), inline icons (a cleaned copy of the markup,
  * drawn by the second half), and three stand-ins:
- * - `block`: personal data, covered. An element marked `data-personal` is one
- *   opaque block at its box and nothing inside it is looked at. A marked
- *   value is covered wherever else it shows (a heading that says the member's
- *   name, a toast that repeats it), whole words in any case, with the same
- *   rule the report uses (`personalValuePattern`).
+ * - `block`: personal data, covered. An element marked `data-personal`, and
+ *   every IdCopy, is one opaque block at its box and nothing inside it is
+ *   looked at. A marked value, and any email, phone number or member id, is
+ *   covered wherever else it shows.
  * - `media`: a picture, video, canvas or frame, left out. An admin page can
  *   show a document photo no page has marked; none is ever drawn.
  * - the typed value of a field is never read: a filled field shows dots.
@@ -458,6 +459,95 @@ function coverLetters(state: State, rect: Rect, alpha: number): void {
  * text, because a name is often several: React renders `{first} {last}` as
  * "Somchai", " " and "Jaidee".
  */
+/**
+ * Shapes that are personal even when no element is marked. No lookbehind
+ * (Safari before 16.4). Prices, dates and brand names do not match: a phone
+ * is a Thai mobile or a number that starts with +, and a bare id is 12 to 20
+ * digits with no separator, a 24-hex ObjectId, a UUID, or an IdCopy code.
+ */
+const EMAIL_SHAPE = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+const UUID_SHAPE =
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+const OBJECT_ID_SHAPE = /\b[0-9a-f]{24}\b/gi;
+const ID_COPY_CODE_SHAPE = /\b[A-Z]{2,6}-\d{6,12}\b/g;
+const THAI_PHONE_SHAPE = /(?:^|[^\d])(0[689](?:[\s.-]?\d){8})(?!\d)/g;
+const INTL_PHONE_SHAPE = /(?:^|[^\d])(\+(?:[\s().-]?\d){8,15})(?!\d)/g;
+const LONG_ID_SHAPE = /(?:^|[^\d])(\d{12,20})(?!\d)/g;
+const PERSONAL_SHAPES = [
+  EMAIL_SHAPE,
+  UUID_SHAPE,
+  OBJECT_ID_SHAPE,
+  ID_COPY_CODE_SHAPE,
+  THAI_PHONE_SHAPE,
+  INTL_PHONE_SHAPE,
+  LONG_ID_SHAPE,
+] as const;
+
+/** Where `text` holds a personal shape. A capture group is the value; the full match may include one leading character. */
+function personalRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  for (const pattern of PERSONAL_SHAPES) {
+    pattern.lastIndex = 0;
+    for (const match of text.matchAll(pattern)) {
+      const index = match.index ?? 0;
+      const value = match[1];
+      if (value === undefined) {
+        ranges.push([index, index + match[0].length]);
+      } else {
+        const from = index + match[0].length - value.length;
+        ranges.push([from, from + value.length]);
+      }
+    }
+  }
+  return ranges;
+}
+
+function containsPersonalShape(text: string): boolean {
+  return personalRanges(text).length > 0;
+}
+
+function assignSpans(
+  run: Text[],
+  starts: number[],
+  ranges: Array<[number, number]>,
+  spans: Map<Text, Array<[number, number]>>,
+): void {
+  for (const [from, to] of ranges) {
+    run.forEach((node, i) => {
+      const origin = starts[i] ?? 0;
+      const start = Math.max(from, origin) - origin;
+      const end = Math.min(to, origin + node.data.length) - origin;
+      if (start >= end) return;
+      const list = spans.get(node) ?? [];
+      list.push([start, end]);
+      spans.set(node, list);
+    });
+  }
+}
+
+/** Where a run holds an email, a phone number or a member id, as offsets into each text node. */
+function shapeSpans(run: Text[]): Map<Text, Array<[number, number]>> {
+  const spans = new Map<Text, Array<[number, number]>>();
+  if (run.length === 0) return spans;
+  const starts: number[] = [];
+  let combined = "";
+  for (const node of run) {
+    starts.push(combined.length);
+    combined += node.data;
+  }
+  assignSpans(run, starts, personalRanges(combined), spans);
+  return spans;
+}
+
+/** IdCopy's id span. Every one is personal, whatever the id looks like. */
+function isIdCopy(el: Element): boolean {
+  return (
+    el.classList.contains("font-ggc-mono") &&
+    (el.classList.contains("text-ggc-id") ||
+      el.classList.contains("text-ggc-id-body"))
+  );
+}
+
 function markedSpans(
   state: State,
   run: Text[],
@@ -590,6 +680,12 @@ function svgMarkup(
     pattern.lastIndex = 0;
     if (pattern.test(svg.textContent ?? "")) return null;
   }
+  if (
+    containsPersonalShape(markup) ||
+    containsPersonalShape(svg.textContent ?? "")
+  ) {
+    return null;
+  }
   return markup;
 }
 
@@ -652,7 +748,7 @@ function drawField(
     const option =
       select.options?.[select.selectedIndex] ?? select.selectedOptions?.[0];
     const chosen = option?.text ?? option?.textContent ?? "";
-    if (matchesMarked(state, chosen)) {
+    if (matchesMarked(state, chosen) || containsPersonalShape(chosen)) {
       block(state, rect, radiiOf(cs, rect), alpha);
     } else if (chosen.trim() !== "") {
       fieldLabel(state, rect, cs, alpha, chosen.trim());
@@ -663,7 +759,9 @@ function drawField(
     const field = el as HTMLTextAreaElement;
     if (field.value !== "")
       fieldLabel(state, rect, cs, alpha, BULLETS, { muted: true });
-    else if (field.placeholder)
+    else if (field.placeholder && containsPersonalShape(field.placeholder))
+      block(state, rect, radiiOf(cs, rect), alpha);
+    else if (field.placeholder && !matchesMarked(state, field.placeholder))
       fieldLabel(state, rect, cs, alpha, field.placeholder, { muted: true });
     return;
   }
@@ -683,7 +781,9 @@ function drawField(
   }
   if (BUTTON_TYPES.has(type)) {
     const label = (input.value || "").trim();
-    if (label !== "" && !matchesMarked(state, label)) {
+    if (containsPersonalShape(label)) {
+      block(state, rect, radiiOf(cs, rect), alpha);
+    } else if (label !== "" && !matchesMarked(state, label)) {
       fieldLabel(state, rect, cs, alpha, label, { centered: true });
     }
     return;
@@ -691,6 +791,8 @@ function drawField(
   if (NOT_TYPED_TEXT.has(type)) return;
   if (input.value !== "") {
     fieldLabel(state, rect, cs, alpha, BULLETS, { muted: true });
+  } else if (input.placeholder && containsPersonalShape(input.placeholder)) {
+    block(state, rect, radiiOf(cs, rect), alpha);
   } else if (input.placeholder && !matchesMarked(state, input.placeholder)) {
     fieldLabel(state, rect, cs, alpha, input.placeholder, { muted: true });
   }
@@ -802,7 +904,13 @@ function walkChildren(
   const spans = new Map<Text, Array<[number, number]>>();
   let run: Text[] = [];
   const endRun = () => {
-    for (const [node, found] of markedSpans(state, run)) spans.set(node, found);
+    const found = markedSpans(state, run);
+    for (const [node, extra] of shapeSpans(run)) {
+      const list = found.get(node) ?? [];
+      list.push(...extra);
+      found.set(node, list);
+    }
+    for (const [node, list] of found) spans.set(node, list);
     run = [];
   };
   for (const child of el.childNodes) {
@@ -855,8 +963,8 @@ function walkElement(
   const alpha = parentAlpha * numberOr(cs.opacity, 1);
   if (alpha <= 0) return;
 
-  // Marked: covered whole, and nothing inside it is looked at.
-  if (el.hasAttribute(PERSONAL_DATA_ATTRIBUTE)) {
+  // Marked, or an IdCopy: covered whole, and nothing inside it is looked at.
+  if (el.hasAttribute(PERSONAL_DATA_ATTRIBUTE) || isIdCopy(el)) {
     coverElement(state, el, cs, alpha);
     return;
   }
@@ -928,6 +1036,21 @@ export function assertNoMarkedValues(
   }
 }
 
+/** Refuses a list that still draws an email, a phone number or a member id. */
+function assertNoPersonalShapes(ops: readonly DrawOp[]): void {
+  for (const op of ops) {
+    const drawn =
+      op.kind === "text"
+        ? glyphsText(op.glyphs)
+        : op.kind === "svg"
+          ? op.markup
+          : null;
+    if (drawn !== null && containsPersonalShape(drawn)) {
+      throw new CaptureError("maskFailed");
+    }
+  }
+}
+
 function pageBackground(win: Window, doc: Document): string {
   for (const el of [doc.documentElement, doc.body]) {
     const color = win.getComputedStyle(el).backgroundColor;
@@ -942,7 +1065,8 @@ function pageBackground(win: Window, doc: Document): string {
  * Reads the visible page into a list of things to draw (see the file's note).
  * Synchronous, and touches nothing on the page. Throws a `CaptureError`:
  * `pageTooLarge` past `maxElements` elements, `maskFailed` when the list
- * still holds a marked value, `unsupported` outside a browser.
+ * still holds a marked value or a personal shape, or when masking throws,
+ * `unsupported` outside a browser. A mask failure returns no picture.
  */
 export function snapshotPage(options: Options = {}): PageSnapshot {
   const doc = typeof document === "undefined" ? null : document;
@@ -971,8 +1095,14 @@ export function snapshotPage(options: Options = {}): PageSnapshot {
     covered: 0,
   };
 
-  walkElement(state, doc.body, win.getComputedStyle(doc.body), 1);
-  assertNoMarkedValues(state.ops, markedValues);
+  try {
+    walkElement(state, doc.body, win.getComputedStyle(doc.body), 1);
+    assertNoMarkedValues(state.ops, markedValues);
+    assertNoPersonalShapes(state.ops);
+  } catch (error) {
+    if (error instanceof CaptureError) throw error;
+    throw new CaptureError("maskFailed");
+  }
 
   return {
     width: state.width,

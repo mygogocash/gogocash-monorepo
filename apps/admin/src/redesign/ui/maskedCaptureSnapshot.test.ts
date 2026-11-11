@@ -782,6 +782,54 @@ describe("assertNoMarkedValues: the list is checked once more before it is drawn
     }
   });
 
+  it("covers an unmarked email, phone, member id and IdCopy, and leaves ordinary text", () => {
+    mount(
+      `<p id="mail">Write to ops@gogocash.co today</p>
+       <p id="phone">Call 081-234-5678 or +1 415 555 0134 now</p>
+       <p id="member">Member 66f1c2a9e4b07d3a1c5e8f20 user 0b1f4d1e-6f0a-4a63-9a48-3f1d2c9a7b10</p>
+       <p id="order">Order 1234567890120001 ref AGD-90031275</p>
+       <span id="copy" class="font-ggc-mono text-ggc-id">shop-7</span>
+       <span id="copy-body" class="font-ggc-mono text-ggc-id-body">napat</span>
+       <input id="hint" placeholder="ops@shop.example">
+       <select id="chosen"><option selected>0812345678</option></select>
+       <svg id="icon" width="16" height="16"><circle title="lee@gogocash.co" cx="1" cy="1" r="1"/></svg>
+       <p id="plain">Shopee paid ฿1,250.00 on 11 Nov 2026 (2026-11-11).</p>`,
+    );
+    for (const id of [
+      "mail",
+      "phone",
+      "member",
+      "order",
+      "copy",
+      "copy-body",
+      "hint",
+      "chosen",
+      "icon",
+      "plain",
+    ]) {
+      place(document.getElementById(id), 8, 8, 640, 24);
+    }
+
+    const { ops } = snapshotPage();
+    const visible = dump(ops);
+
+    expect(visible).not.toMatch(
+      /ops@gogocash\.co|ops@shop\.example|lee@gogocash\.co/,
+    );
+    expect(visible).not.toMatch(/081-234-5678|0812345678|\+1 415 555 0134/);
+    expect(visible).not.toMatch(
+      /66f1c2a9e4b07d3a1c5e8f20|0b1f4d1e-6f0a-4a63-9a48-3f1d2c9a7b10|1234567890120001|AGD-90031275/,
+    );
+    expect(visible).not.toMatch(/shop-7|napat/);
+    expect(everythingDrawn(ops)).toContain("Write to");
+    expect(everythingDrawn(ops)).toContain("today");
+    expect(everythingDrawn(ops)).toContain("Shopee");
+    expect(everythingDrawn(ops)).toContain("฿1,250.00");
+    expect(everythingDrawn(ops)).toContain("11 Nov 2026");
+    expect(everythingDrawn(ops)).toContain("2026-11-11");
+    expect(ofKind(ops, "block").length).toBeGreaterThan(0);
+  });
+
   it("looks in a svg's markup and a glyph run alike, and passes when nothing is marked", () => {
     expect(() =>
       assertNoMarkedValues(
