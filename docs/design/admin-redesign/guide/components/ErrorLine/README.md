@@ -59,7 +59,7 @@ A live region never reads the id aloud: a failure draws the Ref outside its aler
 
 ## Report this problem
 
-Every line, a refusal and a wait included, ends with "Report this problem" (the ReportProblem card, #5710 E3): Copy for AI copies a redacted report of this error to the clipboard, and nothing is sent anywhere. The report's Request id is the line's Ref, read from the same places (the header, `requestId` on `apiClient`'s error, or `EmptyAnswerError`). The page passes nothing extra; mark the page's personal data with `data-personal` so the report removes it.
+Every line, a refusal and a wait included, ends with "Report this problem" (the ReportProblem card, #5710 E3): Copy for AI copies a redacted report of this error to the clipboard, and nothing is sent anywhere. The report's Request id is the line's Ref, read from the same places (the header, `requestId` on `apiClient`'s error, or `EmptyAnswerError`). The page passes nothing extra; mark the page's personal data with `data-personal` so the report removes it and the screenshot (#5710 E4, Add a screenshot) covers it.
 
 ## Request keys
 

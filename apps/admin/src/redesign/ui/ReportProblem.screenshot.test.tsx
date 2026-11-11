@@ -10,8 +10,9 @@
  * capture itself (`maskedCapture.ts`) is stood in for: its tests and the
  * Playwright check (`e2e/width-harness/masked-capture.spec.ts`) own the pixels.
  */
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { AxiosError, AxiosHeaders } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -38,6 +39,8 @@ import ReportProblem from "./ReportProblem";
 
 const REF = "0b1f4d1e-6f0a-4a63-9a48-3f1d2c9a7b10";
 const SHOT = pngDataUrl();
+/** Pieces of the picture that must never reach the clipboard, a log or the page's text. */
+const PIECES = [SHOT.slice(40, 90), SHOT.slice(-60)];
 
 function conflict() {
   return {
@@ -51,6 +54,22 @@ function conflict() {
     },
     headers: { "x-request-id": REF },
   };
+}
+
+function refusal(status: number, body: Record<string, unknown>) {
+  return new AxiosError(
+    `Request failed with status code ${status}`,
+    AxiosError.ERR_BAD_RESPONSE,
+    undefined,
+    undefined,
+    {
+      status,
+      statusText: "",
+      data: { statusCode: status, timestamp: "now", path: "/x", ...body },
+      headers: new AxiosHeaders({ "x-request-id": REF }),
+      config: { headers: new AxiosHeaders() },
+    },
+  );
 }
 
 /** What a good capture gives back. */
@@ -449,5 +468,209 @@ describe("when the capture fails", () => {
     await user.click(addButton());
 
     expect(preview()).toHaveAttribute("src", SHOT);
+  });
+});
+
+describe("Copy for AI", () => {
+  // Static `userEvent.click`, not `userEvent.setup()`: setup replaces
+  // `navigator.clipboard` with its own stub, and `writeText` would never see the copy.
+  it("never holds the picture, whether one was taken or not", async () => {
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    await userEvent.click(screen.getByRole("button", { name: "Copy for AI" }));
+    const without = writeText.mock.calls[0][0] as string;
+
+    await userEvent.click(addButton());
+    await userEvent.click(screen.getByRole("button", { name: "Copy for AI" }));
+
+    const withShot = writeText.mock.calls[1][0] as string;
+    expect(typeof withShot).toBe("string");
+    expect(withShot).not.toContain("data:image");
+    for (const piece of PIECES) expect(withShot).not.toContain(piece);
+    // The same report, line for line, apart from the moment it was written.
+    const withoutTime = (text: string) =>
+      text.split("\n").filter((line) => !line.startsWith("- Time"));
+    expect(withoutTime(withShot)).toEqual(withoutTime(without));
+    expect(api.postProblemReport).not.toHaveBeenCalled();
+  });
+
+  it("is not changed by a picture in what it says about itself", async () => {
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    await userEvent.click(addButton());
+    await userEvent.click(screen.getByRole("button", { name: "Copy for AI" }));
+
+    expect(writeText.mock.calls[0][0]).toContain(
+      "This report was only copied: nothing was sent.",
+    );
+  });
+});
+
+describe("Send to Super Admin", () => {
+  it("posts the picture with the report, once, and says Sent", async () => {
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    const user = userEvent.setup();
+    await user.click(addButton());
+
+    await user.click(send());
+
+    expect(api.postProblemReport).toHaveBeenCalledTimes(1);
+    const body = api.postProblemReport.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
+    expect(body.screenshot).toBe(SHOT);
+    expect(body.report).toMatch(/^## GoGoCash admin problem report\n/);
+    expect(Object.keys(body).sort()).toEqual(
+      ["error_code", "report", "request_id", "route", "screenshot"].sort(),
+    );
+    expect(
+      await screen.findByText(/Sent to a Super Admin\./),
+    ).toBeInTheDocument();
+  });
+
+  it("posts no screenshot key at all when none was taken", async () => {
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+
+    await userEvent.click(send());
+
+    const body = api.postProblemReport.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(body).sort()).toEqual(
+      ["error_code", "report", "request_id", "route"].sort(),
+    );
+  });
+
+  it("posts none after the picture was removed", async () => {
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    const user = userEvent.setup();
+    await user.click(addButton());
+    await user.click(screen.getByRole("button", { name: "Remove screenshot" }));
+
+    await user.click(send());
+
+    expect(
+      "screenshot" in (api.postProblemReport.mock.calls[0][0] as object),
+    ).toBe(false);
+  });
+
+  it("posts the picture the admin retook, not the first", async () => {
+    const second = pngDataUrl({ width: 800, height: 600 });
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    const user = userEvent.setup();
+    await user.click(addButton());
+    capture.captureMaskedScreenshot.mockResolvedValueOnce(
+      taken({ dataUrl: second }),
+    );
+    await user.click(addButton());
+
+    await user.click(send());
+
+    expect(
+      (api.postProblemReport.mock.calls[0][0] as { screenshot: string })
+        .screenshot,
+    ).toBe(second);
+  });
+
+  it("keeps the picture when the send fails, so it can be pressed again with it", async () => {
+    api.postProblemReport.mockRejectedValueOnce(
+      refusal(503, {
+        message: "The report could not be sent. Nothing was sent.",
+        code: "PROBLEM_REPORT_SEND_FAILED",
+      }),
+    );
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    const user = userEvent.setup();
+    await user.click(addButton());
+    await user.click(send());
+    expect(await screen.findByText(/Could not send\./)).toBeInTheDocument();
+    expect(preview()).toHaveAttribute("src", SHOT);
+
+    await user.click(send());
+
+    expect(api.postProblemReport).toHaveBeenCalledTimes(2);
+    expect(
+      (api.postProblemReport.mock.calls[1][0] as { screenshot: string })
+        .screenshot,
+    ).toBe(SHOT);
+  });
+
+  it.each([
+    [
+      413,
+      "PROBLEM_REPORT_SCREENSHOT_TOO_LARGE",
+      "The screenshot is too large to send (over 2 MB). Nothing was sent. Remove the screenshot and send the report without it.",
+    ],
+    [
+      400,
+      "PROBLEM_REPORT_SCREENSHOT_INVALID",
+      "The screenshot is not a PNG image, so it was not sent. Nothing was sent. Remove it and capture it again.",
+    ],
+  ])(
+    "shows the server's own words when it refuses the screenshot (%s %s)",
+    async (status, code, message) => {
+      api.postProblemReport.mockRejectedValueOnce(
+        refusal(status, { message, code }),
+      );
+      render(<ErrorLine error={conflict()} />);
+      await openPanel();
+      const user = userEvent.setup();
+      await user.click(addButton());
+
+      await user.click(send());
+
+      const outcome = await screen.findByText(/Could not send\./);
+      expect(outcome).toHaveTextContent(message);
+      expect(screen.getByText(`HTTP ${status} · ${code}`)).toBeInTheDocument();
+      // The picture is still there to remove.
+      expect(
+        screen.getByRole("button", { name: "Remove screenshot" }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("does not put the picture in the words it shows or in what it logs", async () => {
+    const logged: string[] = [];
+    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    }
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    const user = userEvent.setup();
+    await user.click(addButton());
+    await user.click(send());
+
+    const page = document.body.textContent ?? "";
+    for (const piece of PIECES) {
+      expect(page).not.toContain(piece);
+      expect(logged.join("\n")).not.toContain(piece);
+    }
+  });
+});
+
+describe("the preview", () => {
+  it("is an image with a name, not a control, and holds the picture and nothing else", async () => {
+    render(<ErrorLine error={conflict()} />);
+    await openPanel();
+    await userEvent.click(addButton());
+
+    const figure = preview().closest("figure") as HTMLElement;
+    const buttons = within(figure).getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "Remove screenshot",
+    ]);
+    expect(preview()).toHaveAccessibleName(
+      "Screenshot of this page with personal data covered",
+    );
+    expect(figure.querySelectorAll("img")).toHaveLength(1);
   });
 });
