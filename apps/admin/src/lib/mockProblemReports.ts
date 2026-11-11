@@ -11,8 +11,10 @@
  *   POST /admin/problem-reports               `viewer`: sends one redacted report
  *
  * The API's checks run here on the same shared functions, so a refusal is the
- * API's refusal: the size cap, the shape of the facts, the personal data
- * check, no address set (503), and 50 in 24 hours (429). Nothing is emailed.
+ * API's refusal: the size cap, the shape of the facts, the masked screenshot
+ * (a PNG by its bytes, at most 2 MiB: `checkProblemReportScreenshot`), the
+ * personal data check, no address set (503), and 50 in 24 hours (429). Nothing
+ * is emailed, and a screenshot is checked and dropped: it is never kept.
  * Not modelled: the 5-an-hour limit per admin, and the head-office-only rule
  * (see the fixture switch). The words are the API's, from `@gogocash/contracts`.
  *
@@ -39,9 +41,12 @@ import {
   ADMIN_V2_PROBLEM_REPORT_NOT_CONFIGURED_CODE,
   ADMIN_V2_PROBLEM_REPORT_NOT_REDACTED_CODE,
   ADMIN_V2_PROBLEM_REPORT_PER_DAY,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_TOO_LARGE_CODE,
   ADMIN_V2_PROBLEM_REPORT_SEND_FAILED_CODE,
   ADMIN_V2_PROBLEM_REPORT_SEND_UNCONFIRMED_CODE,
   ADMIN_V2_PROBLEM_REPORT_TOO_LARGE_CODE,
+  checkProblemReportScreenshot,
   findProblemReportLeaks,
   isProblemReportEmail,
   isProblemReportErrorCode,
@@ -126,7 +131,13 @@ function sendReport(body: unknown, path: string): MockApiResult {
     typeof body === "object" && body !== null
       ? (body as Record<string, unknown>)
       : {};
-  const allowed = new Set(["report", "route", "error_code", "request_id"]);
+  const allowed = new Set([
+    "report",
+    "route",
+    "error_code",
+    "request_id",
+    "screenshot",
+  ]);
   const textOrNull = (value: unknown) =>
     value === undefined || value === null || typeof value === "string";
   if (
@@ -134,6 +145,7 @@ function sendReport(body: unknown, path: string): MockApiResult {
     typeof fields.route !== "string" ||
     !textOrNull(fields.error_code) ||
     !textOrNull(fields.request_id) ||
+    !textOrNull(fields.screenshot) ||
     Object.keys(fields).some((key) => !allowed.has(key))
   ) {
     return apiError(400, "Bad Request", path);
@@ -158,6 +170,27 @@ function sendReport(body: unknown, path: string): MockApiResult {
     (requestId !== null && normalizeProblemReportRequestId(requestId) === null)
   ) {
     return apiError(400, ADMIN_V2_PROBLEM_REPORT_MESSAGES.badFacts, path);
+  }
+  // The API's order: the report's size, its facts, then the screenshot (its
+  // size and then its bytes), then the personal data check. `=== false`, not
+  // `!checked.ok`, as in the API's non-strict program.
+  if (typeof fields.screenshot === "string") {
+    const checked = checkProblemReportScreenshot(fields.screenshot);
+    if (checked.ok === false) {
+      return checked.reason === "too_large"
+        ? apiError(
+            413,
+            ADMIN_V2_PROBLEM_REPORT_MESSAGES.screenshotTooLarge,
+            path,
+            ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_TOO_LARGE_CODE,
+          )
+        : apiError(
+            400,
+            ADMIN_V2_PROBLEM_REPORT_MESSAGES.screenshotInvalid,
+            path,
+            ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
+          );
+    }
   }
   if (findProblemReportLeaks(report).length > 0) {
     return apiError(

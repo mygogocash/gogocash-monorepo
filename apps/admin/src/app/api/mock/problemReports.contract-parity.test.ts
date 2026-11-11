@@ -13,12 +13,16 @@ import {
   ADMIN_V2_PROBLEM_REPORT_NOT_CONFIGURED_CODE,
   ADMIN_V2_PROBLEM_REPORT_NOT_REDACTED_CODE,
   ADMIN_V2_PROBLEM_REPORT_PER_DAY,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES,
+  ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_TOO_LARGE_CODE,
   ADMIN_V2_PROBLEM_REPORT_SEND_FAILED_CODE,
   ADMIN_V2_PROBLEM_REPORT_SEND_UNCONFIRMED_CODE,
   ADMIN_V2_PROBLEM_REPORT_TOO_LARGE_CODE,
 } from "@gogocash/contracts";
 
 import { answerMockApiInProcess } from "@/lib/inProcessMockApi";
+import { makePng, pngDataUrl } from "@/redesign/testing/pngFixture";
 import {
   MOCK_PROBLEM_REPORT_FLOORS,
   MOCK_PROBLEM_REPORT_HEAD_OFFICE_ONLY,
@@ -118,10 +122,15 @@ describe("the mock reads the same routes and floors as the API", () => {
       PROBLEM_REPORT_SEND_FAILED: ADMIN_V2_PROBLEM_REPORT_SEND_FAILED_CODE,
       PROBLEM_REPORT_SEND_UNCONFIRMED:
         ADMIN_V2_PROBLEM_REPORT_SEND_UNCONFIRMED_CODE,
+      PROBLEM_REPORT_SCREENSHOT_TOO_LARGE:
+        ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_TOO_LARGE_CODE,
+      PROBLEM_REPORT_SCREENSHOT_INVALID:
+        ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
     };
     for (const [name, code] of Object.entries(codes)) {
       expect(code).toBe(name);
-      expect(service).toContain(`const ${name} = '${name}';`);
+      // Prettier wraps a long constant onto two lines: allow any whitespace.
+      expect(service).toMatch(new RegExp(`const ${name}\\s*=\\s*'${name}';`));
     }
   });
 
@@ -304,6 +313,132 @@ describe("sending", () => {
     });
     expect(call("POST", [], { ...BODY, extra: 1 })?.status).toBe(400);
     expect(call("POST", [], { ...BODY, report: ["a"] })?.status).toBe(400);
+  });
+
+  describe("with a masked screenshot (#5710 E4)", () => {
+    const shot = pngDataUrl();
+    const pieces = [shot.slice(40, 90), shot.slice(-60)];
+    const jpegLabelled = `data:image/png;base64,${Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+      Buffer.alloc(80, 1),
+    ]).toString("base64")}`;
+    const tooLarge = `data:image/png;base64,${makePng({
+      totalBytes: ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_MAX_BYTES + 1,
+    }).toString("base64")}`;
+
+    beforeEach(() => {
+      call("PUT", ["email"], { email: "ops@gogocash.co" });
+    });
+
+    it("sends with a PNG, and answers as it does without one", () => {
+      const without = call("POST", [], BODY);
+      const withShot = call("POST", [], { ...BODY, screenshot: shot });
+
+      expect(withShot?.status).toBe(200);
+      expect(Object.keys(withShot?.body as object).sort()).toEqual(
+        Object.keys(without?.body as object).sort(),
+      );
+      for (const piece of pieces) {
+        expect(JSON.stringify(withShot)).not.toContain(piece);
+      }
+    });
+
+    it("takes a null screenshot as none", () => {
+      expect(call("POST", [], { ...BODY, screenshot: null })?.status).toBe(200);
+    });
+
+    it("refuses a PNG over 2 MiB with the API's 413, its code and its words", () => {
+      expect(call("POST", [], { ...BODY, screenshot: tooLarge })).toMatchObject(
+        {
+          status: 413,
+          body: {
+            code: ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_TOO_LARGE_CODE,
+            message: ADMIN_V2_PROBLEM_REPORT_MESSAGES.screenshotTooLarge,
+          },
+        },
+      );
+    });
+
+    it("refuses what is not a PNG by its bytes, whatever its label, with the API's 400, its code and its words", () => {
+      for (const screenshot of [
+        jpegLabelled,
+        "https://example.test/screenshot.png",
+        shot.slice(0, -8),
+        `${shot}AAAA`,
+      ]) {
+        expect(call("POST", [], { ...BODY, screenshot })).toMatchObject({
+          status: 400,
+          body: {
+            code: ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
+            message: ADMIN_V2_PROBLEM_REPORT_MESSAGES.screenshotInvalid,
+          },
+        });
+      }
+    });
+
+    it("refuses a screenshot that is not text with the pipe's 400, and never echoes it", () => {
+      for (const screenshot of [5, true, [shot], { data: shot }]) {
+        const answer = call("POST", [], { ...BODY, screenshot });
+        expect(answer?.status).toBe(400);
+        for (const piece of pieces) {
+          expect(JSON.stringify(answer)).not.toContain(piece);
+        }
+      }
+    });
+
+    it("refuses in the API's order: the report's size and the facts first, then the screenshot, then personal data, then the address", () => {
+      const leaky = `${REPORT}- Words shown: call 081-234-5678`;
+
+      expect(
+        call("POST", [], {
+          ...BODY,
+          report: "x".repeat(ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS + 1),
+          screenshot: jpegLabelled,
+        })?.body,
+      ).toMatchObject({ code: ADMIN_V2_PROBLEM_REPORT_TOO_LARGE_CODE });
+      expect(
+        call("POST", [], {
+          ...BODY,
+          route: "/a/0812345678",
+          screenshot: jpegLabelled,
+        })?.body,
+      ).toMatchObject({ message: ADMIN_V2_PROBLEM_REPORT_MESSAGES.badFacts });
+      expect(
+        call("POST", [], { ...BODY, report: leaky, screenshot: jpegLabelled })
+          ?.body,
+      ).toMatchObject({
+        code: ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
+      });
+      expect(
+        call("POST", [], { ...BODY, report: leaky, screenshot: shot })?.body,
+      ).toMatchObject({ code: ADMIN_V2_PROBLEM_REPORT_NOT_REDACTED_CODE });
+
+      resetMockProblemReports();
+      expect(
+        call("POST", [], { ...BODY, screenshot: jpegLabelled })?.body,
+      ).toMatchObject({
+        code: ADMIN_V2_PROBLEM_REPORT_SCREENSHOT_INVALID_CODE,
+      });
+      expect(
+        call("POST", [], { ...BODY, screenshot: shot })?.body,
+      ).toMatchObject({
+        code: ADMIN_V2_PROBLEM_REPORT_NOT_CONFIGURED_CODE,
+      });
+    });
+
+    it("does not read the picture as personal data: its base64 would look like a token", () => {
+      expect(call("POST", [], { ...BODY, screenshot: shot })?.status).toBe(200);
+    });
+
+    it("still refuses a field the API does not know", () => {
+      expect(
+        call("POST", [], { ...BODY, screenshot_url: "https://example.test/a" })
+          ?.status,
+      ).toBe(400);
+      expect(call("POST", [], { ...BODY, has_screenshot: true })?.status).toBe(
+        400,
+      );
+    });
   });
 
   it("allows 50 in 24 hours for everyone, then answers 429 with its code", () => {
