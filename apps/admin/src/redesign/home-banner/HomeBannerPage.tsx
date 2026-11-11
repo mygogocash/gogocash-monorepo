@@ -76,8 +76,9 @@ export default function HomeBannerPage() {
     [market, pathname, router, searchParams],
   );
 
-  const waiting = bannerQuery.isPending || bannerQuery.isLoading;
-  const failed = bannerQuery.isError;
+  const hasData = bannerQuery.data != null;
+  const waiting = !hasData && (bannerQuery.isPending || bannerQuery.isLoading);
+  const readFailed = bannerQuery.isError;
   let body = null;
   if (waiting) {
     body = (
@@ -88,7 +89,7 @@ export default function HomeBannerPage() {
         label="Loading home page banners"
       />
     );
-  } else if (!failed) {
+  } else if (hasData) {
     body = (
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -126,7 +127,7 @@ export default function HomeBannerPage() {
                     sub={row.scheduleLine || undefined}
                   />
                 </div>
-                {canEdit ? (
+                {canEdit && !readFailed ? (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -169,16 +170,16 @@ export default function HomeBannerPage() {
         }
       />
 
-      {body}
-      {/* Stays mounted for the page's life, with null when the read succeeded.
-          Unmounting on success would draw a new status region on the next failure. */}
+      {/* Stays mounted for the page's life. A failed read is passed through
+          even when cached slots are still on screen, and the slots stay under it. */}
       <ErrorLine
-        error={failed ? bannerQuery.error : null}
+        error={readFailed ? bannerQuery.error : null}
         op="read"
         about="Could not load home page banners."
         onRetry={() => void bannerQuery.refetch()}
         onReload={() => void bannerQuery.refetch()}
       />
+      {body}
 
       <DetailPanelDock>
         <HomeBannerSlotEditor
@@ -187,11 +188,12 @@ export default function HomeBannerPage() {
           slotLabel={editingRow?.label ?? "Banner slot"}
           bannerData={bannerQuery.data}
           savePath={cfg.fetchPath}
-          canEdit={canEdit}
+          canEdit={canEdit && !readFailed}
           onClose={() => setEditingSlot(null)}
-          onSaved={(message) => {
+          onSaved={async (message) => {
+            const result = await bannerQuery.refetch();
+            if (result.isError) return;
             setToast({ title: message });
-            void bannerQuery.refetch();
           }}
         />
       </DetailPanelDock>

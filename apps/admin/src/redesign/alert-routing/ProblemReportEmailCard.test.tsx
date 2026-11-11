@@ -6,7 +6,14 @@
  * country team reads it with a note and no controls; every other role learns
  * only whether an address is set, and the page never asks for the address.
  */
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AxiosError, AxiosHeaders } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -347,6 +354,58 @@ describe("a head-office Super Admin", () => {
 
     await waitFor(() => expect(field()).toHaveValue(ADDRESS));
     expect(h.fetchProblemReportEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed refetch after the address loaded keeps the address and shows the error", async () => {
+    const view = renderWithAppQueryClient(<ProblemReportEmailCard />);
+    await waitFor(() => expect(field()).toHaveValue(ADDRESS));
+    h.fetchProblemReportEmail.mockRejectedValueOnce(
+      refusal(500, { message: "Internal server error" }),
+    );
+
+    await act(async () => {
+      await view.client
+        .refetchQueries({ queryKey: ["admin", "problem-reports", "email"] })
+        .catch(() => undefined);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(field()).toHaveValue(ADDRESS);
+    const alert = screen.getByRole("alert");
+    expect(
+      alert.textContent?.startsWith("Could not load the problem report email."),
+    ).toBe(true);
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+  });
+
+  it("a save followed by a failed refetch does not present the address as saved", async () => {
+    renderWithAppQueryClient(<ProblemReportEmailCard />);
+    await waitFor(() => expect(field()).toHaveValue(ADDRESS));
+    h.fetchProblemReportEmail.mockRejectedValueOnce(
+      refusal(500, { message: "Internal server error" }),
+    );
+    const user = userEvent.setup();
+    await user.clear(field());
+    await user.type(field(), "reports@gogocash.co");
+    await user.click(saveButton());
+
+    await waitFor(() =>
+      expect(h.saveProblemReportEmail).toHaveBeenCalledTimes(1),
+    );
+    expect(screen.queryByText("Problem report email saved.")).toBeNull();
+    const alert = await screen.findByRole("alert");
+    expect(
+      alert.textContent?.startsWith("Could not load the problem report email."),
+    ).toBe(true);
+    expect(field()).toHaveValue("reports@gogocash.co");
+    expect(saveButton()).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(saveButton());
+    expect(h.saveProblemReportEmail).toHaveBeenCalledTimes(1);
   });
 
   it("asks nothing before the session is known", () => {
