@@ -58,6 +58,7 @@
     "@react-native/codegen",
     "react-test-renderer",
     "react-native-screens",
+    "react-native-svg",
     "react-native-worklets",
     "@nestjs/platform-express",
     "happy-dom",

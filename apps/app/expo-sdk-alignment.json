@@ -1,6 +1,6 @@
 {
   "$comment": "Every installed package outside Expo's SDK matrix (node_modules/expo/bundledNativeModules.json), and why. src/__tests__/expo-sdk-alignment.test.ts keeps this file equal to the lockfile. Two hooks in apps/app/package.json run scripts/check-expo-sdk-alignment.mjs on every EAS build. eas-build-pre-install refuses release builds (store distribution, or the production environment) while pendingBeforeProductionBuild or proofsBeforeProductionBuild has an entry. eas-build-post-install re-checks the installed tree against the matrix and the reviewed held set, so a local edit of this file cannot pass a developer-machine build. A release binary built before the alignment would share its runtimeVersion with later binaries whose native code differs (#5161). Delete an entry in the same change that aligns the package or records the proof.",
-  "expoSdk": "58.0.22",
+  "expoSdk": "58.0.23",
   "pendingBeforeProductionBuild": {},
   "heldBelowMatrix": {
     "react-native-reanimated": "4.7.0 shipped in 1.0.12 and is pinned by expo-go-compatibility.test.ts. Moves only with a runtime bump, or before the first 1.0.13 release binary while listed as pending",

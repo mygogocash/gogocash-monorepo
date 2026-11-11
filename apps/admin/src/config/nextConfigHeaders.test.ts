@@ -12,9 +12,12 @@ const OTHER_HEADER_KEYS = ADMIN_SECURITY_HEADERS.map((h) => h.key).filter(
   (key) => key !== CSP,
 );
 
+type HeaderRule = { source: string; headers: Header[] };
+
 /** The headers Next attaches to `pathname`, matched with Next's own path matcher. */
 async function nextConfigHeadersFor(pathname: string): Promise<Header[]> {
-  const rules = (await nextConfig.headers?.()) ?? [];
+  // Next 16.4.2 types the conditional headers() on next.config as any.
+  const rules: HeaderRule[] = (await nextConfig.headers?.()) ?? [];
   return rules
     .filter((rule) => getPathMatch(rule.source)(pathname) !== false)
     .flatMap((rule) => rule.headers);
