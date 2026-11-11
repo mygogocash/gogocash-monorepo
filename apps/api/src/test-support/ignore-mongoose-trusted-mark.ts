@@ -1,15 +1,24 @@
-import { equals, iterableEquality } from '@jest/expect-utils';
-
 /**
  * `mongoose.trusted` sets an enumerable symbol. Jest's `toEqual` treats that
  * symbol as part of the value, so every trusted operator clause fails equality
  * against the query shape the spec wrote. This tester compares that shape and
  * leaves the mark itself to `hasTrustedMark` assertions.
+ *
+ * Jest calls each tester with `this.equals`. That is the same function
+ * `@jest/expect-utils` exports. Importing that package fails knip: it is not
+ * a dependency of this workspace, and the lockfile must stay unchanged.
  */
 const MONGOOSE_TRUSTED_MARK = 'mongoose#trustedSymbol';
 
+type JestEquals = (
+  a: unknown,
+  b: unknown,
+  customTesters?: EqualityTester[],
+  strictCheck?: boolean,
+) => boolean;
+
 type EqualityTester = (
-  this: { equals: typeof equals },
+  this: { equals: JestEquals },
   a: unknown,
   b: unknown,
   customTesters: EqualityTester[],
@@ -65,12 +74,13 @@ const ignoreMongooseTrustedMark: EqualityTester =
       (tester) => tester !== ignoreMongooseTrustedMark,
     );
     const stillMarked = hasTrustedMark(left) || hasTrustedMark(right);
+    // A value that is still marked is a class instance we did not copy.
+    // Calling this tester again on it would recurse. `rest` still carries
+    // iterableEquality and subsetEquality when Jest invoked the comparison.
     const testers: EqualityTester[] = stillMarked
-      ? rest.length > 0
-        ? rest
-        : [iterableEquality as EqualityTester]
+      ? rest
       : [ignoreMongooseTrustedMark, ...rest];
-    return equals(left, right, testers);
+    return this.equals(left, right, testers);
   };
 
 (
