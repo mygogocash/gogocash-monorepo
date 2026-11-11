@@ -269,4 +269,31 @@ describe('SponsorService (admin CRUD gates)', () => {
     });
     expect(missionModel.create).not.toHaveBeenCalled();
   });
+
+  it('createMission refuses a destination with too many links to check (#5143 F1)', async () => {
+    const { service, campaign, missionModel } = build();
+    const links = Array.from(
+      { length: 17 },
+      (_, index) => `k${index}=//shop${index}.example.org/p`,
+    ).join('&');
+    const error = await service
+      .createMission({
+        campaign_id: String(campaign._id),
+        title_th: 'Sponsored mission',
+        cta_label_th: 'Go',
+        creative_url: 'https://media.gogocash.co/sponsor/creative.webp',
+        destination_url: `https://app.example-saas.com/signup?${links}`,
+        multiplier: 1,
+      })
+      .then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as BadRequestException).getResponse()).toMatchObject({
+      message:
+        'destination_url carries more than 16 links inside it, too many to check for a partner tracking link.',
+    });
+    expect(missionModel.create).not.toHaveBeenCalled();
+  });
 });

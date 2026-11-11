@@ -20,7 +20,7 @@ load-bearing — see [deploy-lanes](../delivery/deploy-lanes.md).
 | Where | What runs | Gate? |
 | --- | --- | --- |
 | Your machine, `npm run e2e` | The containerised harness: API, admin and every customer-app Playwright project against a seeded local stack. See [e2e-harness](./e2e-harness.md). | No |
-| Depot, `.depot/workflows/e2e-preview.yml` | The customer-app specs reviewed as safe against shared data (`public-routes`, `auth-routes`, `nonfunctional`) on Chromium and WebKit, against `https://preview.gogocash.co` after each preview push, daily, and on demand. | **Advisory only** — nothing reads it |
+| Depot, `.depot/workflows/e2e-preview.yml` | The customer-app specs reviewed as safe against shared data (`public-routes`, `auth-routes`, `nonfunctional`) on Chromium and WebKit, against `https://preview.gogocash.co` daily (03:30 UTC) and on demand. | **Advisory only** — nothing reads it |
 
 The preview lane waits for the app's `env-manifest.json` release marker when a
 push rebuilds the app image, and refuses to start unless that manifest names the

@@ -48,7 +48,9 @@ permissions:
 jobs:
   verify:
     name: Verify deploy is healthy
-    runs-on: depot-ubuntu-24.04-4
+    # Depot cost cut (2026-11-11): 2 vCPU. No monorepo install; this job is
+    # network/poll bound or a short tree scan, so more CPUs only cost more.
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

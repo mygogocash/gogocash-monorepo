@@ -1,10 +1,14 @@
 import {
   ADMIN_V2_EMAIL_COUNT_CHANNELS,
+  ADMIN_V2_EMAIL_SKIP_CHANNELS,
+  ADMIN_V2_EMAIL_SKIP_REASONS,
   NOTIFICATION_ACTIVITY_CHANNEL,
   type AdminV2EmailCountChannel,
   type AdminV2EmailCountFailure,
   type AdminV2EmailCountRow,
+  type AdminV2EmailCountSkip,
   type AdminV2EmailCountsLedger,
+  type AdminV2EmailSkipReason,
 } from '@gogocash/contracts';
 import type { PipelineStage } from 'mongoose';
 
@@ -15,6 +19,10 @@ import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
  * #5723 (email slice 2.3): the pure parts of the 30-day email counts. The
  * service (`admin-email-counts.service.ts`) runs one aggregate per ledger
  * and folds what comes back with `foldEmailCounts`.
+ *
+ * #5813: and one aggregate over the skip counter (`NotificationSkipCount`,
+ * one small document per Bangkok day, message, channel and reason), folded
+ * into each row's `skipped_by_reason` by the same function.
  */
 
 /** Each ledger's aggregate fails after this long; a timeout never reads as 0. */
@@ -30,6 +38,17 @@ export type EmailCountGroup = {
   };
   count: number;
   last_sent_at?: Date | null;
+};
+
+/**
+ * One `$group` bucket of the skip counter (#5813): a message, a channel and a
+ * reason, summed over the window's days.
+ */
+export type EmailSkipGroup = {
+  _id: { event_key: string; channel: string; reason: string };
+  count: number;
+  /** The earliest Bangkok day (`YYYY-MM-DD`) among the bucket's documents. */
+  first_day?: string | null;
 };
 
 /** The rows a ledger always answers: each message on its channels. */
@@ -78,6 +97,33 @@ export function emailCountsPipeline(input: {
 }
 
 /**
+ * The aggregate over the skip counter (#5813). The `$match` is the counter's
+ * unique key's prefix (`day`; the day is a Bangkok `YYYY-MM-DD`, so a string
+ * range is a calendar range), so the key bounds the read to the window's
+ * documents. The `$group` reads only the message, the channel, the reason, the
+ * count and the day: the counter holds nothing else, and never a member id.
+ */
+export function skipCountsPipeline(input: {
+  fromDay: string;
+  toDay: string;
+}): PipelineStage[] {
+  return [
+    { $match: { day: { $gte: input.fromDay, $lte: input.toDay } } },
+    {
+      $group: {
+        _id: {
+          event_key: '$event_key',
+          channel: '$channel',
+          reason: '$reason',
+        },
+        count: { $sum: '$count' },
+        first_day: { $min: '$day' },
+      },
+    },
+  ];
+}
+
+/**
  * Every member message in catalog order, on the channels the catalog gives
  * it, then `in_app`: the Activity row every occurrence writes.
  */
@@ -109,6 +155,7 @@ type Tally = {
   kinds: Map<string, number>;
   no_outcome: number;
   last: number | null;
+  skips: Map<string, number>;
 };
 
 const emptyTally = (): Tally => ({
@@ -117,7 +164,24 @@ const emptyTally = (): Tally => ({
   kinds: new Map(),
   no_outcome: 0,
   last: null,
+  skips: new Map(),
 });
+
+const SKIP_CHANNELS: ReadonlySet<string> = new Set(
+  ADMIN_V2_EMAIL_SKIP_CHANNELS,
+);
+const SKIP_REASONS: ReadonlySet<string> = new Set(ADMIN_V2_EMAIL_SKIP_REASONS);
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+function bySkipCountThenReason(
+  a: AdminV2EmailCountSkip,
+  b: AdminV2EmailCountSkip,
+): number {
+  return (
+    b.count - a.count ||
+    (a.reason < b.reason ? -1 : a.reason > b.reason ? 1 : 0)
+  );
+}
 
 function byCountThenKind(
   a: AdminV2EmailCountFailure,
@@ -133,11 +197,22 @@ function byCountThenKind(
  * gets a row (rows are drawn from the plan), and an unknown channel and a
  * status other than sent, failed or claimed count nowhere. Only the listed
  * fields leave: whatever else a bucket carries is dropped.
+ *
+ * #5813: with `skips` (the skip counter's buckets) every row also gets
+ * `skipped_by_reason`, `[]` for none, most first then by reason name; without
+ * it no row carries the field at all, which is what an API without the
+ * counter answers. Rows are drawn from the plan, so a bucket for a message
+ * outside it shows nowhere; a bucket counts only on a skip channel (never the
+ * Activity row) with a reason from the closed list. A channel the plan leaves
+ * out gets a row when the counter has skips for it, as it does for ledger
+ * rows. The same buckets can be folded by both ledgers' plans: a member
+ * message and an ops alert kind never share a key.
  */
 export function foldEmailCounts(
   ledger: AdminV2EmailCountsLedger,
   plan: readonly EmailCountPlanEntry[],
   groups: readonly EmailCountGroup[],
+  skips?: readonly EmailSkipGroup[],
 ): AdminV2EmailCountRow[] {
   const tallies = new Map<string, Tally>();
   const slot = (event: string, channel: string) => `${event}\u0000${channel}`;
@@ -169,6 +244,19 @@ export function foldEmailCounts(
     tallies.set(id, tally);
   }
 
+  if (skips) {
+    for (const skip of skips) {
+      const { event_key, channel, reason } = skip._id;
+      const count = Number(skip.count);
+      if (!SKIP_CHANNELS.has(channel) || !SKIP_REASONS.has(reason)) continue;
+      if (!Number.isFinite(count) || count <= 0) continue;
+      const id = slot(event_key, channel);
+      const tally = tallies.get(id) ?? emptyTally();
+      tally.skips.set(reason, (tally.skips.get(reason) ?? 0) + count);
+      tallies.set(id, tally);
+    }
+  }
+
   const rows: AdminV2EmailCountRow[] = [];
   for (const entry of plan) {
     const extra = ADMIN_V2_EMAIL_COUNT_CHANNELS.filter(
@@ -190,8 +278,36 @@ export function foldEmailCounts(
         no_outcome: tally.no_outcome,
         last_sent_at:
           tally.last === null ? null : new Date(tally.last).toISOString(),
+        ...(skips
+          ? {
+              skipped_by_reason: [...tally.skips]
+                .map(([reason, count]) => ({
+                  reason: reason as AdminV2EmailSkipReason,
+                  count,
+                }))
+                .sort(bySkipCountThenReason),
+            }
+          : {}),
       });
     }
   }
   return rows;
+}
+
+/**
+ * The first Bangkok day (`YYYY-MM-DD`) any bucket has, or null when there is
+ * none (#5813). It tells the page how far back skips were counted: a window
+ * that starts before it has fewer skip days than sent days. A day that is not
+ * in that shape is ignored, never repaired.
+ */
+export function foldSkipsSince(
+  skips: readonly EmailSkipGroup[],
+): string | null {
+  let earliest: string | null = null;
+  for (const skip of skips) {
+    const day = skip.first_day;
+    if (typeof day !== 'string' || !DAY_KEY.test(day)) continue;
+    if (earliest === null || day < earliest) earliest = day;
+  }
+  return earliest;
 }

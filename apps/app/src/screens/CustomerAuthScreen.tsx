@@ -1361,6 +1361,9 @@ export function CustomerAuthScreen({
         emitLoginFailed("phone", failure);
         playHaptic("saveFailed");
       } finally {
+        // Phone never parks the flags, but it peeks them and must still drop
+        // leftovers from an abandoned social redirect in this tab (#5166).
+        clearPendingConsent();
         authOperationInFlightRef.current = false;
         otpSubmitInFlightRef.current = false;
         setOtpSubmitBusy(false);
@@ -1614,6 +1617,9 @@ export function CustomerAuthScreen({
         }
         await completeSocialSession(session, intentGeneration, "email");
       } catch (error) {
+        // Drop leftovers from an abandoned social redirect in this tab (#5166).
+        // Success already clears via completeSocialSession + age consume.
+        clearPendingConsent();
         // Never include the email or provider internals in the notice.
         const { toEmailAuthErrorKind } = await import("@mobile/auth/emailAuthErrorKind");
         const kind = toEmailAuthErrorKind(error);
@@ -1991,6 +1997,9 @@ export function CustomerAuthScreen({
           }
           await completeSocialSession(session, intentGeneration, "wallet");
         } catch (error) {
+          // MiniPay never parks the flags, but a refused attempt still drops
+          // leftovers from an abandoned social redirect in this tab (#5166).
+          clearPendingConsent();
           const kind = toSendErrorKind(error);
           toastCtx?.show(
             tc(
@@ -2153,6 +2162,8 @@ export function CustomerAuthScreen({
             "@mobile/auth/firebaseSocialAuth"
           );
           if (!isFirebaseSocialProviderId(provider.id)) {
+            // Flags may already be parked above — this end is not a redirect.
+            clearPendingConsent();
             toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
             return;
           }

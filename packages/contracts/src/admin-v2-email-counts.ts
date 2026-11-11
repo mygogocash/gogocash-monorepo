@@ -10,6 +10,16 @@
  * migrate:email-count-index -w gogocash-api`) the route answers 503
  * `EMAIL_COUNTS_INDEX_NOT_READY` instead of scanning the ledger; trying again
  * does not help until someone runs the migration. 10 reads a minute per admin.
+ *
+ * #5813: the API also counts the sends it skips, by reason (opted out, no
+ * verified email, ...), in a small counter of its own: one document per Bangkok
+ * day, message, channel and reason, holding no member id. The numbers ride on
+ * this response as additive fields (`skipped_by_reason` on a row,
+ * `skips_recorded` and `skips_since` on the response). Until the counter's
+ * index is built (`npm run migrate:notification-skip-count-index -w
+ * gogocash-api`) the API counts nothing and answers `skips_recorded: false`
+ * with none of them, which is exactly what an API without the counter answers,
+ * so a reader that ignores the new fields reads what it read before.
  */
 import { bangkokMidnight } from "./bangkok-day.ts";
 
@@ -45,6 +55,58 @@ export type AdminV2EmailCountChannel =
   (typeof ADMIN_V2_EMAIL_COUNT_CHANNELS)[number];
 
 /**
+ * The channels a send goes out on, and so the channels a skip is counted on
+ * (#5813). `in_app` is the member's Activity row, which has no consent to
+ * skip, so it never carries a skip.
+ */
+export const ADMIN_V2_EMAIL_SKIP_CHANNELS = ["email", "push", "line"] as const;
+export type AdminV2EmailSkipChannel =
+  (typeof ADMIN_V2_EMAIL_SKIP_CHANNELS)[number];
+
+/**
+ * Why a send was skipped (#5813). A closed list: the API's skip counter
+ * writes only these, so no free text and no member data can reach a counter
+ * document, and the admin words each one.
+ *
+ * - `opted_out`: the member has not turned the channel on (email, push, LINE).
+ * - `no_verified_email`: the account has no verified address (email).
+ * - `unknown_user`: the member id is not valid, no account has it, or the
+ *   account is erased (email).
+ * - `undeliverable`: the address had a hard bounce or a complaint (email,
+ *   #5724).
+ * - `duplicate`: a repeat of an occurrence the ledger already holds (any
+ *   channel, and the ops mailbox).
+ * - `not_in_rollout`: push is limited to a rollout list and the member is not
+ *   on it (push).
+ * - `no_line_account`: no LINE account is linked (LINE).
+ * - `channel_off`: the channel's own switch is off (push, LINE).
+ * - `not_configured`: the ops mailbox is not a usable address (ops alerts, by
+ *   email).
+ *
+ * Not counted: a push to a member with no registered device. It writes a
+ * `failed` ledger row (kind `unknown`), so the ledger already counts it.
+ */
+export const ADMIN_V2_EMAIL_SKIP_REASONS = [
+  "opted_out",
+  "no_verified_email",
+  "unknown_user",
+  "undeliverable",
+  "duplicate",
+  "not_in_rollout",
+  "no_line_account",
+  "channel_off",
+  "not_configured",
+] as const;
+export type AdminV2EmailSkipReason =
+  (typeof ADMIN_V2_EMAIL_SKIP_REASONS)[number];
+
+/** Skips of one reason on one message and channel, over the window. */
+export interface AdminV2EmailCountSkip {
+  reason: AdminV2EmailSkipReason;
+  count: number;
+}
+
+/**
  * Why sends failed, from the ledger's `provider_error_kind` (#5722 slice
  * 1.3). `unknown` is a failed row with no kind: push and LINE rows, and email
  * rows written before the field existed.
@@ -74,6 +136,14 @@ export interface AdminV2EmailCountRow {
   no_outcome: number;
   /** The newest `sent_at` among the window's sent rows, or null when none. */
   last_sent_at: string | null;
+  /**
+   * #5813: sends skipped in the window, by reason, most first, then by reason
+   * name. `[]` when none. These are skip decisions, not messages: a repeat of
+   * one occurrence that is skipped twice counts twice. Absent while the
+   * response's `skips_recorded` is false, and on an API that predates the
+   * counter: absent means "not counted", never zero. Never a member id.
+   */
+  skipped_by_reason?: AdminV2EmailCountSkip[];
 }
 
 export interface AdminV2EmailCountsWindow {
@@ -95,11 +165,24 @@ export interface AdminV2EmailCountsResponse {
   window: AdminV2EmailCountsWindow;
   rows: AdminV2EmailCountRow[];
   /**
-   * False today: a skipped send (opted out, no verified email, a repeat, no
-   * ops mailbox) writes no ledger row, so skips are not counted (#5813). The
-   * admin draws skips as waiting on the server while it is false.
+   * Whether this API counts skipped sends (#5813). A skip (opted out, no
+   * verified email, a repeat, no ops mailbox) writes no ledger row, so it is
+   * counted in a counter of its own. True once that counter's unique index
+   * exists on this database: every row then carries `skipped_by_reason` and
+   * `skips_since` is set. False until then, and on an API that predates the
+   * counter: no row carries `skipped_by_reason`, and the admin draws skips as
+   * waiting on the server.
    */
   skips_recorded: boolean;
+  /**
+   * The first Bangkok day (`YYYY-MM-DD`) inside the window that has a counted
+   * skip, or null when none has. It is not the day counting began: a day before
+   * it has no counted skip because the counter may not have existed yet or was
+   * not set up, or because nothing was skipped, and a reader cannot tell which.
+   * A window that starts earlier can therefore show fewer skip days than sent
+   * days. Absent while `skips_recorded` is false.
+   */
+  skips_since?: string | null;
 }
 
 const DAY_MS = 86_400_000;

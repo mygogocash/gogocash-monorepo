@@ -797,15 +797,20 @@ export {
   ADMIN_V2_EMAIL_COUNTS_INDEX_NOT_READY_CODE,
   ADMIN_V2_EMAIL_COUNTS_LEDGERS,
   ADMIN_V2_EMAIL_COUNTS_PATH,
+  ADMIN_V2_EMAIL_SKIP_CHANNELS,
+  ADMIN_V2_EMAIL_SKIP_REASONS,
   adminV2EmailCountsWindowStart,
 } from "./admin-v2-email-counts.ts";
 export type {
   AdminV2EmailCountChannel,
   AdminV2EmailCountFailure,
   AdminV2EmailCountRow,
+  AdminV2EmailCountSkip,
   AdminV2EmailCountsLedger,
   AdminV2EmailCountsResponse,
   AdminV2EmailCountsWindow,
+  AdminV2EmailSkipChannel,
+  AdminV2EmailSkipReason,
 } from "./admin-v2-email-counts.ts";
 export {
   cutMoney2,

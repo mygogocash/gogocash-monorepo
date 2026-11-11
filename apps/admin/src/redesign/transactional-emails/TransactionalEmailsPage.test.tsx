@@ -740,6 +740,68 @@ describe("TransactionalEmailsPage: 30-day counts (#5723 slice 2.3)", () => {
     );
   });
 
+  // #5813: until the server's skip counter is set up the page draws skips as
+  // "Waiting on the server"; once it is, the same page shows them by reason.
+  it("draws skips by reason in place of Waiting on the server once the server counts them", async () => {
+    const counts = (recorded: boolean) => ({
+      window: {
+        days: 30,
+        from: "2026-10-08T17:00:00.000Z",
+        to: "2026-11-07T02:30:00.000Z",
+        time_zone: "Asia/Bangkok",
+      },
+      rows: TWELVE.flatMap((event) =>
+        [...event.channels, "in_app" as const].map((channel) => ({
+          ledger: "member" as const,
+          event_key: event.key,
+          channel,
+          ...zero,
+          ...(event.key === "withdrawal.paid" && channel === "email"
+            ? { sent: 42 }
+            : {}),
+          ...(recorded
+            ? {
+                skipped_by_reason:
+                  event.key === "withdrawal.paid" && channel === "email"
+                    ? [
+                        { reason: "opted_out" as const, count: 1204 },
+                        { reason: "no_verified_email" as const, count: 46 },
+                      ]
+                    : [],
+              }
+            : {}),
+        })),
+      ),
+      skips_recorded: recorded,
+      ...(recorded ? { skips_since: "2026-10-09" } : {}),
+    });
+
+    api.getEmailCounts.mockResolvedValue(counts(false));
+    const waiting = renderPage();
+    await screen.findByRole("table", { name: "Last 30 days" });
+    expect(screen.getByText("Waiting on the server")).toBeTruthy();
+    expect(screen.getByText("Skipped, by reason")).toBeTruthy();
+    waiting.unmount();
+
+    api.getEmailCounts.mockResolvedValue(counts(true));
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Last 30 days" });
+    expect(screen.queryByText("Waiting on the server")).toBeNull();
+    expect(screen.queryByText("Skipped, by reason")).toBeNull();
+    expect(
+      within(table).getByText(
+        "1,250 skipped: 1,204 opted out, 46 no verified email",
+      ),
+    ).toBeTruthy();
+    // Still between the messages and System emails.
+    const order = screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent);
+    expect(order.indexOf("Last 30 days")).toBe(
+      order.indexOf("System emails") - 1,
+    );
+  });
+
   it("keeps the message list when the counts are refused, and says why in the server's words", async () => {
     api.getEmailCounts.mockRejectedValue({
       status: 403,

@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { EmailModule } from 'src/email/email.module';
+import { NotificationSkipCounterModule } from 'src/notification/notification-skip-counter.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import {
   UserAdmin,
@@ -92,6 +93,11 @@ import {
 @Module({
   imports: [
     EmailModule,
+    // #5813: counts the alerts `OpsAlertService` skips (no ops mailbox, a
+    // repeat). `@Optional()` in the service, so this import is load-bearing
+    // and its spec asserts it. It registers only the counter's own model, so
+    // this module still resolves no member model.
+    NotificationSkipCounterModule,
     // Required explicitly: `ConfigModule.forRoot` in app.module.ts is NOT
     // registered with `isGlobal: true`, and EmailModule imports ConfigModule
     // without re-exporting it. Omitting this resolves fine in unit tests that

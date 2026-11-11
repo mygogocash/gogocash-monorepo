@@ -1,0 +1,5 @@
+# An `$inc` upsert counter needs its unique key before its first write
+
+- Lesson: When a counter is raised with `$inc` on an upsert keyed by several fields, make the writer fail closed until the unique key exists: read `collection.indexes()`, compare the entries in order, require `unique` and no partial, sparse, hidden or TTL option, trust a seen key for minutes and look again for a missing one every minute so the migration takes effect with no restart. Prove it on a real MongoDB (`npm run test:mongo`) with many concurrent first writes of one key, and again with the key built non-unique to watch the test fail; a mock cannot show the race.
+- Why: In #5813, 40 concurrent first skips of one key made 2 documents on MongoDB 8.3.7 once the index was built non-unique, so a day's counts would have split. The unique key is what makes the server retry a losing upsert into the winner's document. A deploy never builds an index here, so without the gate the first skips would have run against no key at all.
+- Source: #5813 (`notification-skip-counter.service.ts`, `notification-skip-counter.mongo.spec.ts`)

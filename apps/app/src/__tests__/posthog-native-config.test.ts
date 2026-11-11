@@ -32,24 +32,30 @@ describe("posthog native config > env and dependencies", () => {
   // satisfies its intent and only the tracked minor moves. Contrast the
   // react-native-screens pin in expo-go-compatibility.test.ts, which holds a
   // version DOWN after a launch crash and must not be advanced this way.
-  it("pins posthog-react-native to a current 4.81.x release", () => {
+  it("pins posthog-react-native to a current 4.86.x release", () => {
     const packageJson = JSON.parse(readMobileFile("package.json")) as {
       dependencies?: Record<string, string>;
     };
     const version = packageJson.dependencies?.["posthog-react-native"] ?? "";
-    expect(version).toMatch(/^4\.81(\.|$)/);
+    expect(version).toMatch(/^4\.86(\.|$)/);
   });
 
   // D8: pin posthog-js so session_recording config keys stay verifiable against a major.
-  // PostHog SDK Health flags older bands; keep exact pin on current 1.438.x
-  // (advanced from 1.422.x in the 2026-10-16 Wave 1–3 dependency upgrade;
-  // published more than 7 days earlier, so allowed by .npmrc min-release-age=7).
-  it("pins posthog-js to an exact 1.438.x release (no caret)", () => {
+  // PostHog SDK Health flags older bands; keep exact pin on current 1.447.x
+  // (advanced from 1.438.x on 2026-11-11, and from 1.422.x in the 2026-10-16
+  // Wave 1-3 dependency upgrade). posthog-js 1.447.10, posthog-react-native 4.86.0
+  // and their @posthog/core 1.67.1, @posthog/types 1.423.0 and
+  // @posthog/browser-common 0.10.8 were published on 2026-11-10, inside the
+  // 7-day window of .npmrc min-release-age=7. They went in under a one-time
+  // exception for exactly those five package names (npm
+  // --min-release-age-exclude on one install, no .npmrc change). The lockfile
+  // pins them, so npm ci is unaffected, and every other package kept the window.
+  it("pins posthog-js to an exact 1.447.x release (no caret)", () => {
     const packageJson = JSON.parse(readMobileFile("package.json")) as {
       dependencies?: Record<string, string>;
     };
     const version = packageJson.dependencies?.["posthog-js"] ?? "";
-    expect(version).toMatch(/^1\.438\.\d+$/);
+    expect(version).toMatch(/^1\.447\.\d+$/);
     expect(version.startsWith("^")).toBe(false);
     expect(version.startsWith("~")).toBe(false);
   });

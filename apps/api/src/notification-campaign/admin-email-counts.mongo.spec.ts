@@ -10,6 +10,14 @@ import {
   migrateEmailCountIndexes,
   type EmailCountIndexDatabase,
 } from 'src/notification/email-count-index.migration';
+import {
+  migrateNotificationSkipCountIndex,
+  type NotificationSkipCountIndexDatabase,
+} from 'src/notification/notification-skip-count-index.migration';
+import {
+  NotificationSkipCount,
+  NotificationSkipCountSchema,
+} from 'src/notification/schemas/notification-skip-count.schema';
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 import {
   OpsAlertDelivery,
@@ -20,7 +28,11 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
-import { emailCountsPipeline, memberCountPlan } from './admin-email-counts';
+import {
+  emailCountsPipeline,
+  memberCountPlan,
+  skipCountsPipeline,
+} from './admin-email-counts';
 import { AdminEmailCountsService } from './admin-email-counts.service';
 
 /**
@@ -29,6 +41,13 @@ import { AdminEmailCountsService } from './admin-email-counts.service';
  * instant counts, the instant before it does not, nor a row from after the
  * read), returns no member id, address or provider id, refuses before the
  * count index exists, and reads the index the migration builds (`explain`).
+ *
+ * #5813: and the skip counter. The route answers as before while the counter's
+ * unique key is missing (a collection that does not exist yet reads as "not set
+ * up"), then, once the migration has built it, counts the window's Bangkok days
+ * by hand, leaves out the day before and the day after, shows no message,
+ * channel or reason the closed lists do not name, and reads on that key
+ * (`explain`) rather than scanning.
  *
  * Skipped unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
  */
@@ -70,6 +89,7 @@ describeLocalMongo(
     let connection: Connection;
     let notifications: Model<NotificationDelivery>;
     let opsAlerts: Model<OpsAlertDelivery>;
+    let skipCounts: Model<NotificationSkipCount>;
     let service: AdminEmailCountsService;
     let key = 0;
 
@@ -129,9 +149,22 @@ describeLocalMongo(
         OpsAlertDelivery.name,
         OpsAlertDeliverySchema,
       );
+      skipCounts = connection.model(
+        NotificationSkipCount.name,
+        NotificationSkipCountSchema,
+      );
       // The schemas' own indexes, as a deploy builds them; not the count index.
-      await Promise.all([notifications.init(), opsAlerts.init()]);
-      service = new AdminEmailCountsService(notifications, opsAlerts);
+      // The skip counter's schema builds nothing and creates no collection.
+      await Promise.all([
+        notifications.init(),
+        opsAlerts.init(),
+        skipCounts.init(),
+      ]);
+      service = new AdminEmailCountsService(
+        notifications,
+        opsAlerts,
+        skipCounts,
+      );
 
       await notifications.collection.insertMany([
         // withdrawal.paid by email: 3 sent in the window, 4 failed, 1 claimed.
@@ -318,7 +351,17 @@ describeLocalMongo(
         to: NOW.toISOString(),
         time_zone: 'Asia/Bangkok',
       });
+      // The skip counter's collection does not exist yet: that is "not set
+      // up", not an error, and the answer is what it was before #5813.
       expect(result.skips_recorded).toBe(false);
+      expect(Object.keys(result).sort()).toEqual([
+        'rows',
+        'skips_recorded',
+        'window',
+      ]);
+      for (const entry of result.rows) {
+        expect(entry).not.toHaveProperty('skipped_by_reason');
+      }
       const row = (ledger: string, event: string, channel: string) =>
         result.rows.find(
           (entry) =>
@@ -443,6 +486,138 @@ describeLocalMongo(
       );
       expect(JSON.stringify(opsPlan)).not.toContain('COLLSCAN');
       expect(valuesOf(opsPlan, 'totalDocsExamined')[0]).toBe(4);
+    });
+
+    describe('with the skip counter set up (#5813)', () => {
+      const SKIP = 'notification_skip_count_unique_v1';
+      // The Bangkok days of the window at NOW: 9 Oct 2026 to 7 Nov 2026.
+      const FROM_DAY = '2026-10-09';
+      const TO_DAY = '2026-11-07';
+
+      const counterDoc = (
+        day: string,
+        event_key: string,
+        channel: string,
+        reason: string,
+        count: number,
+      ): Row => ({ day, event_key, channel, reason, count });
+
+      beforeAll(async () => {
+        const dry = await migrateNotificationSkipCountIndex(
+          connection.db as unknown as NotificationSkipCountIndexDatabase,
+          { apply: false },
+        );
+        expect(dry.indexes[0].action).toBe('missing');
+        expect(
+          (await connection.db!.listCollections().toArray()).map((c) => c.name),
+        ).not.toContain('notification_skip_counts');
+        const applied = await migrateNotificationSkipCountIndex(
+          connection.db as unknown as NotificationSkipCountIndexDatabase,
+          { apply: true },
+        );
+        expect(applied).toMatchObject({
+          ready: true,
+          indexes: [{ action: 'created', name: SKIP }],
+        });
+
+        await skipCounts.collection.insertMany([
+          // The day before the window's first Bangkok day, and the day after
+          // the read: neither counts.
+          counterDoc(
+            '2026-10-08',
+            'withdrawal.paid',
+            'email',
+            'opted_out',
+            999,
+          ),
+          counterDoc(
+            '2026-11-08',
+            'withdrawal.paid',
+            'email',
+            'opted_out',
+            888,
+          ),
+          // The window's first and last Bangkok days: both count.
+          counterDoc(FROM_DAY, 'withdrawal.paid', 'email', 'opted_out', 10),
+          counterDoc(TO_DAY, 'withdrawal.paid', 'email', 'opted_out', 5),
+          counterDoc('2026-10-15', 'withdrawal.paid', 'email', 'duplicate', 4),
+          counterDoc('2026-10-15', 'withdrawal.paid', 'push', 'channel_off', 6),
+          counterDoc('2026-11-01', OPS_KEY, 'email', 'not_configured', 3),
+          // Not a message, a skip channel or a reason the lists name: never shown.
+          counterDoc('2026-11-01', 'not.a.key', 'email', 'opted_out', 77),
+          counterDoc(
+            '2026-11-01',
+            'withdrawal.paid',
+            'in_app',
+            'opted_out',
+            55,
+          ),
+          counterDoc(
+            '2026-11-01',
+            'withdrawal.paid',
+            'email',
+            'member_was_rude',
+            66,
+          ),
+        ]);
+      });
+
+      it("answers skips_recorded true and matches a hand count of the window's Bangkok days, both edges included, the days outside left out", async () => {
+        const result = await service.counts(HQ_ACCESS, NOW);
+        expect(result.skips_recorded).toBe(true);
+        expect(result.skips_since).toBe(FROM_DAY);
+        const row = (ledger: string, event: string, channel: string) =>
+          result.rows.find(
+            (entry) =>
+              entry.ledger === ledger &&
+              entry.event_key === event &&
+              entry.channel === channel,
+          );
+
+        expect(
+          row('member', 'withdrawal.paid', 'email')?.skipped_by_reason,
+        ).toEqual([
+          { reason: 'opted_out', count: 15 },
+          { reason: 'duplicate', count: 4 },
+        ]);
+        expect(
+          row('member', 'withdrawal.paid', 'push')?.skipped_by_reason,
+        ).toEqual([{ reason: 'channel_off', count: 6 }]);
+        expect(row('ops', OPS_KEY, 'email')?.skipped_by_reason).toEqual([
+          { reason: 'not_configured', count: 3 },
+        ]);
+        // Every other row has the field, empty; the in_app row is never skipped.
+        expect(
+          row('member', 'withdrawal.paid', 'in_app')?.skipped_by_reason,
+        ).toEqual([]);
+        for (const entry of result.rows) {
+          expect(Array.isArray(entry.skipped_by_reason)).toBe(true);
+        }
+        const total = result.rows
+          .flatMap((entry) => entry.skipped_by_reason ?? [])
+          .reduce((sum, skip) => sum + skip.count, 0);
+        // 10 + 5 + 4 + 6 + 3: nothing from outside the window, no unlisted
+        // message, channel or reason.
+        expect(total).toBe(28);
+        // The ledgers' numbers are untouched by the counter.
+        expect(row('member', 'withdrawal.paid', 'email')).toMatchObject({
+          sent: 3,
+          failed: 4,
+          no_outcome: 1,
+        });
+        // Counts only.
+        expect(JSON.stringify(result)).not.toMatch(/[0-9a-f]{24}|@/);
+      });
+
+      it("reads the counter on its unique key, fetching only the window's documents", async () => {
+        const plan = await skipCounts
+          .aggregate(skipCountsPipeline({ fromDay: FROM_DAY, toDay: TO_DAY }))
+          .explain('executionStats');
+        expect(valuesOf(plan, 'indexName')).toContain(SKIP);
+        expect(JSON.stringify(plan)).not.toContain('COLLSCAN');
+        // 8 documents are in the window; the two outside it are never fetched.
+        expect(valuesOf(plan, 'totalDocsExamined')[0]).toBe(8);
+      });
     });
   },
 );

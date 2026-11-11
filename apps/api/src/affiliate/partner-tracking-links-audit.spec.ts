@@ -75,6 +75,24 @@ describe('flaggedPartnerLinkFields (#4938)', () => {
     ).toEqual(['popups[1].link']);
   });
 
+  it('names a field the save paths refuse unread: too long, or too many links (#5143)', () => {
+    const tooLong = `https://shopee.co.th/flash_sale?q=${'a'.repeat(4100)}`;
+    const tooManyLinks = `https://shopee.co.th/?${Array.from(
+      { length: 17 },
+      (_, index) => `k${index}=//shop${index}.example.org/p`,
+    ).join('&')}`;
+    expect(
+      flaggedPartnerLinkFields(
+        {
+          link_1: tooLong,
+          link_2: tooManyLinks,
+          link_3: 'https://shopee.co.th/',
+        },
+        BANNER_LINKS,
+      ),
+    ).toEqual(['link_1', 'link_2']);
+  });
+
   it('skips a missing list, a non-object item and an in-app destination', () => {
     expect(
       flaggedPartnerLinkFields({ widgets: [null, 'x', { link: 'quest' }] }, [

@@ -53,9 +53,11 @@ const workflowStepScript = (body, stepName) => {
   const lines = body.split('\n');
   const start = lines.indexOf(`      - name: ${stepName}`);
   assert.notEqual(start, -1, `missing workflow step: ${stepName}`);
-  assert.equal(lines[start + 1], '        run: |', `${stepName} must be a shell run step`);
+  // A step may carry one `if:` line before its script (DevSecOps lane reuse).
+  const runAt = lines[start + 1].startsWith('        if: ') ? start + 2 : start + 1;
+  assert.equal(lines[runAt], '        run: |', `${stepName} must be a shell run step`);
   const script = [];
-  for (const line of lines.slice(start + 2)) {
+  for (const line of lines.slice(runAt + 1)) {
     if (line.startsWith('      - name: ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
     assert.ok(line === '' || line.startsWith('          '), `unexpected ${stepName} indentation`);
     script.push(line.slice(10));
@@ -1055,27 +1057,23 @@ test('devsecops runs one run per lane and commit, and PR runs still cancel their
   assert.match(group, /github\.ref/, 'the devsecops group must contain github.ref');
 });
 
-test('promote re-checks main before every readiness attempt and stops when main moved on', () => {
-  // The stall waited about 18 minutes on a superseded commit whose CI had been
-  // cancelled. The loop must notice the newer main before it polls again.
-  const promote = read(PROMOTE);
-  const loop = promote.indexOf('for attempt in $(seq 1 40); do');
-  assert.ok(loop > 0, 'promote must keep its 40-attempt readiness loop');
-  const attempt = promote.indexOf('if node scripts/release-readiness.mjs --strict --commit "$COMMIT_SHA"; then', loop);
-  assert.ok(attempt > loop, 'the readiness call must stay inside that loop');
-  const check = promote.slice(loop, attempt);
-  assert.match(check, /git fetch --quiet origin main/, 'the loop must re-fetch main before each attempt');
-  assert.match(
-    check,
-    /if ! git fetch --quiet origin main; then[\s\S]*?continue/,
-    'a failed fetch must retry instead of failing the promote',
-  );
-  assert.match(
-    check,
-    /git rev-parse origin\/main\)" != "\$COMMIT_SHA"/,
-    'the loop must compare origin/main with the commit under promotion',
-  );
-  assert.match(check, /exit 0/, 'the loop must stop cleanly once main has moved on');
+test('preview promote is batched hourly and promotes the newest release-ready main commit', () => {
+  // Depot cost cut (2026-11-11): one preview push an hour at most, not one per
+  // merge. The old per-push loop waited on the tip and had to bail when main
+  // moved (the 18-minute stall on a superseded commit). The batched job never
+  // waits: it walks main newest-first and promotes the first commit that
+  // already passes strict readiness, never older than preview.
+  const promote = stripComments(read(PROMOTE));
+  const on = promote.slice(promote.indexOf('\non:'), promote.indexOf('\nconcurrency:'));
+  assert.match(on, /schedule:\s*\n\s*-\s*cron:\s*"17 \* \* \* \*"/, 'preview promote must run hourly');
+  assert.doesNotMatch(on, /\bpush:/, 'preview promote must not run on every main push');
+  const preview = jobBlock(promote, 'preview');
+  assert.match(preview, /if: \$\{\{ github\.event_name == 'schedule' \}\}/, 'only the schedule promotes preview');
+  assert.match(preview, /git rev-list --first-parent --max-count=30 origin\/main/, 'walk main newest-first');
+  assert.match(preview, /merge-base --is-ancestor origin\/preview "\$COMMIT_SHA"/, 'never move preview backwards');
+  assert.match(preview, /node scripts\/release-readiness\.mjs --strict --commit "\$COMMIT_SHA"/, 'strict readiness per candidate');
+  assert.doesNotMatch(preview, /\bsleep\b/, 'the batched job never waits on CI');
+  assert.match(preview, /git push origin "\$\{target\}:refs\/heads\/preview"/, 'push only the commit that passed');
 });
 
 test('app tests are three shards plus a merge that enforces coverage without the shard env', () => {
@@ -1453,7 +1451,9 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
   const ci = stripComments(read(CI));
   // api-test is the split-out heavy leg; api-typecheck/api-lint ride -4.
-  for (const job of ['api-test', 'app', 'admin-test', 'repo-wide']) {
+  // repo-wide and gototrack moved to -4 in the 2026-11-11 Depot cost cut
+  // (both measured ~25s on -8, mostly cached install).
+  for (const job of ['api-test', 'app', 'admin-test']) {
     assert.match(
       ci,
       new RegExp(`^\\s{2}${job}:[\\s\\S]*?runs-on:\\s*depot-ubuntu-24\\.04-8`, 'm'),
@@ -1465,6 +1465,31 @@ test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () =>
   assert.match(bake, /docker-bake\.hcl/, 'docker-cache must bake docker-bake.hcl');
   assert.match(bake, /id-token:\s*write/, 'docker-cache needs OIDC for Depot');
   assert.match(read(DEPOT_JSON), /"id"\s*:\s*"8jr212srbj"/, 'depot.json must pin project 8jr212srbj');
+});
+
+test('install-free, poll-bound jobs ride the 2-vCPU Depot runner (cost cut 2026-11-11)', () => {
+  // These jobs install no monorepo dependencies: a node-only drift guard, a
+  // clean-tree gitleaks scan, and HTTP/Railway polling. Extra CPUs only cost
+  // more minutes. Moving one back up is fine; do it with a reason.
+  for (const [file, job] of [
+    [CI, 'knowledge'],
+    [CI, 'secrets'],
+    [VERIFY, 'verify'],
+    [PRODUCTION_SMOKE, 'smoke'],
+    [STAGING_SMOKE, 'smoke'],
+    [RAILWAY_DRIFT, 'drift'],
+  ]) {
+    const block = jobBlock(read(file), job);
+    assert.match(block, /^\s{4}runs-on:\s*depot-ubuntu-24\.04\s*$/m, `${file} ${job} must run on depot-ubuntu-24.04`);
+    assert.doesNotMatch(block, /setup-node-monorepo|\bnpm ci\b/, `${file} ${job} must stay install-free to stay on 2 vCPU`);
+  }
+});
+
+test('short installed CI jobs ride the 4-vCPU runner (cost cut 2026-11-11)', () => {
+  const ci = read(CI);
+  for (const job of ['repo-wide', 'gototrack']) {
+    assert.match(jobBlock(ci, job), /^\s{4}runs-on:\s*depot-ubuntu-24\.04-4\s*$/m, `${job} must run on depot-ubuntu-24.04-4`);
+  }
 });
 
 test('setup-node composite pins Node 26.5.1 and installs with npm ci', () => {
@@ -1877,11 +1902,12 @@ test('E2E preview targets only the preview app and never runs PR code or product
   const w = stripComments(raw);
 
   const on = w.slice(w.indexOf('\non:'), w.indexOf('\npermissions:'));
-  assert.match(on, /push:\s*\n\s*branches:\s*\[preview\]/, 'must run after a push to the preview lane');
+  // Depot cost cut (2026-11-11): nightly + manual only, no run per preview push.
+  assert.doesNotMatch(on, /\bpush:/, 'must not run on every preview push (nightly + manual only)');
   assert.match(on, /schedule:\s*\n\s*-\s*cron:/, 'must keep a daily schedule');
   assert.match(on, /workflow_dispatch:/, 'must allow a manual run');
   assert.doesNotMatch(on, /pull_request/, 'must never run PR or fork code');
-  assert.doesNotMatch(on, /production|\bmain\b/, 'the push trigger is the preview lane only');
+  assert.doesNotMatch(on, /production|\bmain\b/, 'no lane push trigger at all');
   assert.match(w, /^permissions:\s*\n\s+contents:\s*read\s*$/m, 'read-only token');
 
   assert.match(w, /^\s+APP_WEB_URL:\s*https:\/\/preview\.gogocash\.co\s*$/m, 'target is the preview app');
@@ -3734,4 +3760,94 @@ test('hook docs and ship-pr notes admit Depot CI (not the only check)', () => {
   ]) {
     assert.match(bugbot, needle, `.cursor/BUGBOT.md must cover ${needle}`);
   }
+});
+
+// Depot cost cut (2026-11-11): lane pushes reuse the main scan of the same SHA.
+// The aggregate gate and its success-only rule are untouched; what is pinned
+// here is that reuse happens ONLY on a preview/production push, ONLY on a
+// completed+successful run of the same check on the same commit, and that any
+// other answer (API error, empty, failure, still running) scans in full.
+const devsecopsReuseScript = (job) => {
+  const block = jobBlock(read(DEVSECOPS), job);
+  const lines = block.split('\n');
+  const start = lines.indexOf('      - name: Reuse the main scan of this exact commit (lane pushes only)');
+  assert.notEqual(start, -1, `${job} must carry the lane reuse step`);
+  const runAt = lines.indexOf('        run: |', start);
+  const script = [];
+  for (const line of lines.slice(runAt + 1)) {
+    if (line.startsWith('      - ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
+    script.push(line.slice(10));
+  }
+  return { header: lines.slice(start, runAt).join('\n'), script: script.join('\n') };
+};
+
+test('DevSecOps scanners reuse the main verdict only on lane pushes of the same commit', () => {
+  const w = stripComments(read(DEVSECOPS));
+  assert.match(w, /^permissions:[\s\S]*?^\s+checks:\s*read\s*$/m, 'reuse needs checks: read');
+  for (const [job, check] of [
+    ['gitleaks', 'gitleaks · HEAD history'],
+    ['semgrep', 'semgrep · JS/TS'],
+    ['trivy-fs', 'trivy · filesystem'],
+  ]) {
+    const block = jobBlock(w, job);
+    assert.match(block, new RegExp(`^\\s+name:\\s*${escapeRegExp(check)}\\s*$`, 'm'), `${job} keeps its check name`);
+    const { header } = devsecopsReuseScript(job);
+    assert.match(
+      header,
+      /if: github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/preview' \|\| github\.ref == 'refs\/heads\/production'\)/,
+      `${job} may reuse only on a preview or production push`,
+    );
+    assert.match(header, new RegExp(`CHECK_NAME: "${escapeRegExp(check)}"`), `${job} must look up its own check name`);
+    // The reuse step runs first, and every scan step is skipped only on reuse.
+    const steps = block.split('\n').filter((line) => line.startsWith('      - '));
+    assert.equal(steps[0], '      - name: Reuse the main scan of this exact commit (lane pushes only)');
+    assert.doesNotMatch(header, /uses:/, 'the reuse step runs no action and no repository code');
+  }
+  // The gate is unchanged: success only, never skipped.
+  const gate = jobBlock(w, 'devsecops-gate');
+  assert.doesNotMatch(gate, /skipped|reuse/, 'the gate must not learn about reuse');
+});
+
+test('DevSecOps lane reuse fails toward a full scan', () => {
+  const { script } = devsecopsReuseScript('trivy-fs');
+  const root = mkdtempSync(join(tmpdir(), 'devsecops-reuse-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'curl'),
+    '#!/usr/bin/env bash\nif [ -n "${FAKE_CURL_FAIL:-}" ]; then exit 22; fi\nprintf %s "$FAKE_BODY"\n',
+  );
+  chmodSync(join(bin, 'curl'), 0o755);
+  const run = (body, fail = false) => {
+    const out = join(root, `out-${Math.random().toString(16).slice(2)}`);
+    writeFileSync(out, '');
+    const result = spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        FAKE_BODY: body,
+        FAKE_CURL_FAIL: fail ? '1' : '',
+        GITHUB_OUTPUT: out,
+        GITHUB_STEP_SUMMARY: join(root, 'summary'),
+        GH_TOKEN: 'x',
+        REPO: 'o/r',
+        SHA: 'a'.repeat(40),
+        CHECK_NAME: 'trivy · filesystem',
+      },
+    });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    return readFileSync(out, 'utf8').trim();
+  };
+  const runOf = (name, status, conclusion) => ({ name, status, conclusion });
+  const body = (...runs) => JSON.stringify({ check_runs: runs });
+  // Depot names check runs "<workflow> / <job name>".
+  assert.equal(run(body(runOf('DevSecOps / trivy · filesystem', 'completed', 'success'))), 'reused=true');
+  assert.equal(run(body(runOf('DevSecOps / trivy · filesystem', 'completed', 'failure'))), 'reused=false');
+  assert.equal(run(body(runOf('DevSecOps / trivy · filesystem', 'in_progress', null))), 'reused=false');
+  assert.equal(run(body(runOf('DevSecOps / semgrep · JS/TS', 'completed', 'success'))), 'reused=false', 'another check never counts');
+  assert.equal(run(body(runOf('Images / trivy · filesystem', 'completed', 'success'))), 'reused=false', 'another workflow never counts');
+  assert.equal(run(body()), 'reused=false');
+  assert.equal(run('not json'), 'reused=false');
+  assert.equal(run('', true), 'reused=false', 'an API error must scan');
 });

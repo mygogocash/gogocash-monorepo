@@ -1393,6 +1393,95 @@ describe('InvolveService', () => {
     });
   });
 
+  // Shared by the Shop now page refusals (#3054 review) and the product mint
+  // tracking relink (#4414, #6103) suites below.
+  // The real shape of the permanent refusal on /deeplink/generate (see the
+  // test above): an HTTP 500 "Something went wrong", which becomes a 502
+  // PROVIDER_REJECTED.
+  const permanentRefusal = () =>
+    Object.assign(new Error('Request failed with status code 500'), {
+      response: {
+        status: 500,
+        data: { status: 'error', message: 'Something went wrong', data: [] },
+      },
+    });
+
+  function arrangeProgrammeMint(overrides: Record<string, unknown> = {}) {
+    const user = { _id: new Types.ObjectId() };
+    const stored = {
+      _id: new Types.ObjectId(),
+      offer_id: 349,
+      merchant_id: 7349,
+      offer_name: 'Shop',
+      consecutive_mint_failures: 0,
+      ...overrides,
+    };
+    userModel.findOne.mockResolvedValue(user);
+    deeplinkModel.findOne.mockResolvedValue(null);
+    cache.get.mockResolvedValue('tok');
+    offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
+      query(isLiveInvolveMintLookup(filter) ? stored : null),
+    );
+    offerModel.findOneAndUpdate = jest.fn().mockReturnValue(query(null));
+    // An empty offer index: the relink finds no replacement, so it never rewrites the row.
+    (service as unknown as { offerIndexCache: unknown }).offerIndexCache = {
+      at: Date.now(),
+      index: new Map(),
+    };
+    return { user, stored };
+  }
+
+  // A unique replacement campaign on the same preview host, so the relink would
+  // rewrite the offer row if it were allowed to run.
+  function arrangeReplacement() {
+    (service as unknown as { offerIndexCache: unknown }).offerIndexCache = {
+      at: Date.now(),
+      index: new Map([
+        [
+          777,
+          {
+            offer_id: 777,
+            merchant_id: 888,
+            preview_url: 'https://shop.example/',
+            offer_name: 'Shop',
+            tracking_link: 'https://track.example/relinked',
+          },
+        ],
+      ]),
+    };
+  }
+
+  // The other partner answer that starts a relink: the programme is not
+  // available (#1232).
+  const programmeUnavailable = () =>
+    Object.assign(new Error('Request failed with status code 422'), {
+      response: {
+        status: 422,
+        data: {
+          status: 'error',
+          message: 'Program is not available in Involve Asia',
+        },
+      },
+    });
+
+  // #4414: a read error on the replacement campaign's "Partner allows
+  // cashback" flag, in the Mongo driver's shape (no partner `response`).
+  const flagReadFailure = () =>
+    Object.assign(new Error('operation exceeded time limit'), {
+      name: 'MongoServerError',
+      code: 50,
+      codeName: 'MaxTimeMSExpired',
+    });
+
+  // The brand circuit hides a card by setting its partner_availability to
+  // unavailable, which takes it off browse (#6103 review). Every hide write
+  // carries it; the counter write and the relink's own write do not.
+  const hideWritesOf = () =>
+    offerModel.updateOne.mock.calls.filter(
+      ([, update]: [unknown, { $set?: Record<string, unknown> }]) =>
+        update?.$set?.partner_availability === 'unavailable',
+    );
+
   describe('shop now page refusals (#3054 review)', () => {
     // A relink test queues a second partner answer for a mint that a refused
     // relink never makes. Drop it after every test, pass or fail, so it can
@@ -1400,42 +1489,6 @@ describe('InvolveService', () => {
     afterEach(() => {
       mockedAxios.post.mockReset();
     });
-
-    // The real shape of the permanent refusal on /deeplink/generate (see the
-    // test above): an HTTP 500 "Something went wrong", which becomes a 502
-    // PROVIDER_REJECTED.
-    const permanentRefusal = () =>
-      Object.assign(new Error('Request failed with status code 500'), {
-        response: {
-          status: 500,
-          data: { status: 'error', message: 'Something went wrong', data: [] },
-        },
-      });
-
-    function arrangeProgrammeMint(overrides: Record<string, unknown> = {}) {
-      const user = { _id: new Types.ObjectId() };
-      const stored = {
-        _id: new Types.ObjectId(),
-        offer_id: 349,
-        merchant_id: 7349,
-        offer_name: 'Shop',
-        consecutive_mint_failures: 0,
-        ...overrides,
-      };
-      userModel.findOne.mockResolvedValue(user);
-      deeplinkModel.findOne.mockResolvedValue(null);
-      cache.get.mockResolvedValue('tok');
-      offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
-        query(isLiveInvolveMintLookup(filter) ? stored : null),
-      );
-      offerModel.findOneAndUpdate = jest.fn().mockReturnValue(query(null));
-      // An empty offer index: the relink finds no replacement, so it never rewrites the row.
-      (service as unknown as { offerIndexCache: unknown }).offerIndexCache = {
-        at: Date.now(),
-        index: new Map(),
-      };
-      return { user, stored };
-    }
 
     it('createAffiliate > given a page destination the partner refuses > then the brand circuit and the offer row are left unchanged', async () => {
       const { user } = arrangeProgrammeMint();
@@ -1547,26 +1600,6 @@ describe('InvolveService', () => {
       expect(row.consecutive_mint_failures).toBe(1);
     });
 
-    // A unique replacement campaign on the same preview host, so the relink would
-    // rewrite the offer row if it were allowed to run.
-    function arrangeReplacement() {
-      (service as unknown as { offerIndexCache: unknown }).offerIndexCache = {
-        at: Date.now(),
-        index: new Map([
-          [
-            777,
-            {
-              offer_id: 777,
-              merchant_id: 888,
-              preview_url: 'https://shop.example/',
-              offer_name: 'Shop',
-              tracking_link: 'https://track.example/relinked',
-            },
-          ],
-        ]),
-      };
-    }
-
     it('createAffiliate > given a page destination refused on a programme with a unique replacement campaign, then the relink is not run and the offer row is not rewritten', async () => {
       const { user } = arrangeProgrammeMint({
         preview_url: 'https://shop.example/',
@@ -1666,35 +1699,14 @@ describe('InvolveService', () => {
       );
     });
 
-    // #4414: a read error on the replacement campaign's "Partner allows
-    // cashback" flag, in the Mongo driver's shape (no partner `response`).
-    const flagReadFailure = () =>
-      Object.assign(new Error('operation exceeded time limit'), {
-        name: 'MongoServerError',
-        code: 50,
-        codeName: 'MaxTimeMSExpired',
-      });
-
-    // The other partner answer that starts a relink: the programme is not
-    // available (#1232).
-    const programmeUnavailable = () =>
-      Object.assign(new Error('Request failed with status code 422'), {
-        response: {
-          status: 422,
-          data: {
-            status: 'error',
-            message: 'Program is not available in Involve Asia',
-          },
-        },
-      });
-
-    it.each<[string, () => Error, number, number, string]>([
+    it.each<[string, () => Error, number, number, string, string]>([
       [
         'a 422 programme-unavailable refusal',
         programmeUnavailable,
         422,
         422,
         'PROVIDER_PROGRAM_UNAVAILABLE',
+        'provider_program_unavailable',
       ],
       [
         'the permanent 500 refusal',
@@ -1702,10 +1714,11 @@ describe('InvolveService', () => {
         500,
         502,
         'PROVIDER_REJECTED',
+        'provider_rejected',
       ],
     ])(
-      "createAffiliate > given %s and a failed read of the replacement campaign's cashback flag at the brand circuit's 10th failure (#4414) > then the refusal stays definite: no relink, no second mint, the reservation is fenced as rejected and the circuit hides the row, and the warn names the error code and both ids",
-      async (_label, refusal, providerStatus, status, code) => {
+      "createAffiliate > given %s and a failed read of the replacement campaign's cashback flag at the brand circuit's 10th failure (#4414) > then the refusal stays definite: no relink, no second mint, the reservation is fenced as rejected, the circuit counts it without hiding the row (#6103 review), and the warn names the error code and both ids",
+      async (_label, refusal, providerStatus, status, code, failureCode) => {
         // Nine failures in a row already, so this refusal is the brand
         // circuit's 10th (#4414 review L4).
         const { user, stored } = arrangeProgrammeMint({
@@ -1767,24 +1780,18 @@ describe('InvolveService', () => {
         expect(Array.from(reservationStore.values())[0]).toMatchObject({
           status: 'provider_rejected',
           provider_status_code: providerStatus,
+          failure_code: failureCode,
         });
-        // #4414 review L4: the circuit counts the refusal once, as a definite
-        // failure, so at its threshold it hides the row.
+        // #4414 review L4: the circuit counts the refusal once. #6103 review:
+        // a flag that was not read may have been the last check before a repair
+        // of the card, so even at the threshold the card is not hidden.
         expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
         expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
           { _id: stored._id },
           expect.objectContaining({ $inc: { consecutive_mint_failures: 1 } }),
           expect.anything(),
         );
-        expect(offerModel.updateOne).toHaveBeenCalledWith(
-          expect.objectContaining({ _id: stored._id }),
-          {
-            $set: expect.objectContaining({
-              partner_availability: 'unavailable',
-              partner_hidden_reason: 'mint_failures',
-            }),
-          },
-        );
+        expect(hideWritesOf()).toEqual([]);
         // #4414 review L3 / N2: the warn names the read error by its name
         // and code, and the card and programme ids. No logger method carries
         // the error's message (watching warn alone would miss a leak on error;
@@ -1810,6 +1817,566 @@ describe('InvolveService', () => {
         ]);
       },
     );
+  });
+
+  describe('product mint tracking relink (#4414, #6103)', () => {
+    // A relink test queues a second partner answer for a mint that a refused
+    // relink never makes. Drop it after every test, pass or fail, so it can
+    // never answer the next test's partner call (#4414).
+    afterEach(() => {
+      mockedAxios.post.mockReset();
+    });
+
+    // #6103: the relink awaits two more things that can reject, the partner
+    // catalogue read and its own write to the offer row. The partner has already
+    // refused this mint for certain when the relink starts, so, as for the
+    // cashback flag read (#4414), a rejection from either must leave that
+    // refusal definite. An error that escaped would take the uncertain branch:
+    // the reservation stays provider_started, which locks the member out until
+    // the stuck-reservation grace, and the member gets 502 PROVIDER_UNAVAILABLE.
+    //
+    // #6103 review: a relink that our own infrastructure skipped is not a
+    // verdict on the card. The refusal is still fenced as definite and the
+    // circuit still counts it, but it never hides the catalogue card, because
+    // the relink that did not run might have repaired it. A refusal that nothing
+    // on our side got in the way of keeps the circuit's hide at its 10th failure.
+    type DefiniteRefusal = [
+      label: string,
+      refusal: () => Error,
+      providerStatus: number,
+      status: number,
+      code: string,
+      failureCode: string,
+    ];
+    const definiteRefusals: DefiniteRefusal[] = [
+      [
+        'a 422 programme-unavailable refusal',
+        programmeUnavailable,
+        422,
+        422,
+        'PROVIDER_PROGRAM_UNAVAILABLE',
+        'provider_program_unavailable',
+      ],
+      [
+        'the permanent 500 refusal',
+        permanentRefusal,
+        500,
+        502,
+        'PROVIDER_REJECTED',
+        'provider_rejected',
+      ],
+    ];
+
+    // What loadOfferIndex rejects with: a plain Error (getOfferAll rethrows
+    // only a message, and the waiter's own budget is OFFER_INDEX_TIMEOUT).
+    const catalogueReadFailure = () => new Error('OFFER_INDEX_TIMEOUT');
+
+    // A Mongo write that fails in transit, in the driver's shape. The server may
+    // or may not have applied it.
+    const relinkWriteFailure = () =>
+      Object.assign(
+        new Error('connection 7 to db-0.example.internal:27017 closed'),
+        { name: 'MongoNetworkError' },
+      );
+
+    const refusedProductMint = (user: { _id: Types.ObjectId }) =>
+      service.createAffiliate(
+        {
+          offer_id: 349,
+          merchant_id: 7349,
+          deeplink: 'https://merchant.example/product/1',
+        } as never,
+        user._id.toString(),
+      );
+
+    const relinkedTrackingAnswer = () => ({
+      data: { data: { tracking_link: 'https://track.example/relinked' } },
+    });
+
+    // The relink's own write, told apart from the brand circuit's writes to the
+    // same row by the programme id it claims.
+    const relinkWritesOf = () =>
+      offerModel.updateOne.mock.calls.filter(
+        ([, update]: [unknown, { $set?: Record<string, unknown> }]) =>
+          update?.$set?.provider_offer_id === 777,
+      );
+
+    // Silences the service logger and reports what it was given. The relink's
+    // lines are the ones that start with "Involve relink skipped", at warn or at
+    // error level.
+    function captureLogger() {
+      const logger = (service as any).logger;
+      const spies = (['warn', 'error', 'log', 'debug', 'verbose'] as const).map(
+        (method) =>
+          jest.spyOn(logger, method).mockImplementation(() => undefined),
+      );
+      const skipLines = (spy: jest.SpyInstance) =>
+        spy.mock.calls
+          .map(([line]) => String(line))
+          .filter((line) => line.startsWith('Involve relink skipped'));
+      return {
+        relinkWarns: () => skipLines(spies[0]),
+        relinkErrors: () => skipLines(spies[1]),
+        relinkSkips: () => [...skipLines(spies[0]), ...skipLines(spies[1])],
+        // Every argument any logger method received, as text. JSON.stringify of
+        // an Error is "{}", so an Error is dumped with its message.
+        everything: () =>
+          spies
+            .flatMap((spy) => spy.mock.calls.flat())
+            .map((arg) =>
+              arg instanceof Error
+                ? `${arg.name}: ${arg.message}`
+                : typeof arg === 'string'
+                  ? arg
+                  : JSON.stringify(arg),
+            )
+            .join('\n'),
+      };
+    }
+
+    it.each(definiteRefusals)(
+      'createAffiliate > given %s and a failed read of the partner catalogue inside the relink (#6103) > then the refusal stays definite: the reservation is fenced as rejected with the partner failure code, there is one provider call and no relink write, the circuit counts it once without hiding the card, and the warn says reason=timeout',
+      async (_label, refusal, providerStatus, status, code, failureCode) => {
+        // Nine failures in a row already, so this refusal is the brand
+        // circuit's 10th. An infrastructure skip must not hide the card.
+        const { user, stored } = arrangeProgrammeMint({
+          preview_url: 'https://shop.example/',
+          offer_name: 'Shop',
+          consecutive_mint_failures: 9,
+        });
+        arrangeReplacement();
+        offerModel.findOneAndUpdate.mockReturnValue(
+          query({ ...stored, consecutive_mint_failures: 10 }),
+        );
+        const { relinkWarns, everything } = captureLogger();
+        const readCatalogue = jest
+          .spyOn(service, 'loadOfferIndex')
+          .mockRejectedValue(catalogueReadFailure());
+        // The second answer lets a fail-open relink mint, so the test can see it.
+        mockedAxios.post
+          .mockRejectedValueOnce(refusal())
+          .mockResolvedValueOnce(relinkedTrackingAnswer());
+        deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+
+        const outcome = await refusedProductMint(user).then(
+          () => 'minted',
+          (error: unknown) => error,
+        );
+
+        // The relink reached the read, so this test is not vacuous.
+        expect(readCatalogue).toHaveBeenCalledTimes(1);
+        // The partner's refusal is fenced as definite, never left uncertain.
+        expect(Array.from(reservationStore.values())[0]).toMatchObject({
+          status: 'provider_rejected',
+          provider_status_code: providerStatus,
+          failure_code: failureCode,
+        });
+        // The member gets the partner's own answer, not PROVIDER_UNAVAILABLE.
+        expect(outcome).toMatchObject({ status, response: { code } });
+        // A catalogue that was not read never relinks or mints.
+        expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+        expect(relinkWritesOf()).toEqual([]);
+        expect(deeplinkModel.create).not.toHaveBeenCalled();
+        // The circuit counts the refusal once. The skip is ours, so the card
+        // stays listed even at the hide threshold.
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: stored._id },
+          expect.objectContaining({ $inc: { consecutive_mint_failures: 1 } }),
+          expect.anything(),
+        );
+        expect(hideWritesOf()).toEqual([]);
+        // One warn. The timeout is a fixed reason, never the error message
+        // and never name=Error code=unknown.
+        expect(relinkWarns()).toEqual([
+          'Involve relink skipped for offer 349: the partner catalogue could not be read (reason=timeout), so the partner refusal stands.',
+        ]);
+        expect(everything()).not.toContain('OFFER_INDEX_TIMEOUT');
+        expect(everything()).not.toContain('name=Error');
+      },
+    );
+
+    it.each(definiteRefusals)(
+      'createAffiliate > given %s and an upstream error reading the partner catalogue inside the relink (#6103) > then the refusal stays definite without hiding the card, and the warn says reason=error',
+      async (_label, refusal, providerStatus, status, code, failureCode) => {
+        const { user, stored } = arrangeProgrammeMint({
+          preview_url: 'https://shop.example/',
+          offer_name: 'Shop',
+          consecutive_mint_failures: 9,
+        });
+        arrangeReplacement();
+        offerModel.findOneAndUpdate.mockReturnValue(
+          query({ ...stored, consecutive_mint_failures: 10 }),
+        );
+        const { relinkWarns, everything } = captureLogger();
+        const upstream = 'connect ECONNREFUSED 10.1.2.3:443';
+        jest
+          .spyOn(service, 'loadOfferIndex')
+          .mockRejectedValue(new Error(upstream));
+        mockedAxios.post
+          .mockRejectedValueOnce(refusal())
+          .mockResolvedValueOnce(relinkedTrackingAnswer());
+        deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+
+        await expect(refusedProductMint(user)).rejects.toMatchObject({
+          status,
+          response: { code },
+        });
+
+        expect(Array.from(reservationStore.values())[0]).toMatchObject({
+          status: 'provider_rejected',
+          provider_status_code: providerStatus,
+          failure_code: failureCode,
+        });
+        expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+        expect(relinkWritesOf()).toEqual([]);
+        expect(hideWritesOf()).toEqual([]);
+        expect(relinkWarns()).toEqual([
+          'Involve relink skipped for offer 349: the partner catalogue could not be read (reason=error), so the partner refusal stands.',
+        ]);
+        expect(everything()).not.toContain(upstream);
+        expect(everything()).not.toContain('10.1.2.3');
+      },
+    );
+
+    it.each(definiteRefusals)(
+      'createAffiliate > given %s and a failed write of the relink to the offer row (#6103) > then the refusal stays definite: the reservation is fenced as rejected with the partner failure code, there is one provider call and one relink write, the circuit counts it once without hiding the card, and the error log names the error class only',
+      async (_label, refusal, providerStatus, status, code, failureCode) => {
+        const { user, stored } = arrangeProgrammeMint({
+          preview_url: 'https://shop.example/',
+          offer_name: 'Shop',
+          consecutive_mint_failures: 9,
+        });
+        arrangeReplacement();
+        offerModel.findOneAndUpdate.mockReturnValue(
+          query({ ...stored, consecutive_mint_failures: 10 }),
+        );
+        const { relinkWarns, relinkErrors, everything } = captureLogger();
+        // Only the relink's own write fails. The circuit's writes still land.
+        offerModel.updateOne.mockImplementation(
+          async (
+            _filter: unknown,
+            update: { $set?: Record<string, unknown> },
+          ) => {
+            if (update?.$set?.provider_offer_id === 777) {
+              throw relinkWriteFailure();
+            }
+            return {};
+          },
+        );
+        // The second answer lets a fail-open relink mint, so the test can see it.
+        mockedAxios.post
+          .mockRejectedValueOnce(refusal())
+          .mockResolvedValueOnce(relinkedTrackingAnswer());
+        deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+
+        const outcome = await refusedProductMint(user).then(
+          () => 'minted',
+          (error: unknown) => error,
+        );
+
+        // The fence first: the partner's refusal is definite, never uncertain.
+        expect(Array.from(reservationStore.values())[0]).toMatchObject({
+          status: 'provider_rejected',
+          provider_status_code: providerStatus,
+          failure_code: failureCode,
+        });
+        expect(outcome).toMatchObject({ status, response: { code } });
+        // The relink wrote once, to this card, and nothing minted on the
+        // programme that write was meant to claim.
+        expect(relinkWritesOf()).toEqual([
+          [
+            { _id: stored._id },
+            {
+              $set: expect.objectContaining({
+                provider_offer_id: 777,
+                provider_merchant_id: 888,
+              }),
+            },
+          ],
+        ]);
+        expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+        expect(deeplinkModel.create).not.toHaveBeenCalled();
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: stored._id },
+          expect.objectContaining({ $inc: { consecutive_mint_failures: 1 } }),
+          expect.anything(),
+        );
+        expect(hideWritesOf()).toEqual([]);
+        expect(relinkWarns()).toEqual([]);
+        expect(relinkErrors()).toEqual([
+          'Involve relink skipped for offer 349: the repair of replacement programme 777 could not be saved (name=MongoNetworkError code=unknown codeName=unknown), so the partner refusal stands.',
+        ]);
+        expect(everything()).not.toContain('db-0.example.internal');
+      },
+    );
+
+    it.each(definiteRefusals)(
+      'createAffiliate > given %s and no replacement campaign (#6103) > then the refusal stays definite and the 10th failure still hides the card',
+      async (_label, refusal, providerStatus, status, code, failureCode) => {
+        const { user, stored } = arrangeProgrammeMint({
+          consecutive_mint_failures: 9,
+        });
+        offerModel.findOneAndUpdate.mockReturnValue(
+          query({ ...stored, consecutive_mint_failures: 10 }),
+        );
+        const { relinkSkips } = captureLogger();
+        mockedAxios.post.mockRejectedValueOnce(refusal());
+
+        await expect(refusedProductMint(user)).rejects.toMatchObject({
+          status,
+          response: { code },
+        });
+
+        expect(Array.from(reservationStore.values())[0]).toMatchObject({
+          status: 'provider_rejected',
+          provider_status_code: providerStatus,
+          failure_code: failureCode,
+        });
+        expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+        expect(relinkWritesOf()).toEqual([]);
+        expect(relinkSkips()).toEqual([]);
+        expect(offerModel.updateOne).toHaveBeenCalledWith(
+          expect.objectContaining({ _id: stored._id }),
+          {
+            $set: expect.objectContaining({
+              partner_availability: 'unavailable',
+              partner_hidden_reason: 'mint_failures',
+            }),
+          },
+        );
+      },
+    );
+
+    it.each(definiteRefusals)(
+      'createAffiliate > given %s whose replacement the partner forbids cashback on, at the circuit threshold (#3118, #6103) > then the card is not relinked and the 10th failure still hides it',
+      async (_label, refusal, providerStatus, status, code, failureCode) => {
+        const { user, stored } = arrangeProgrammeMint({
+          preview_url: 'https://shop.example/',
+          offer_name: 'Shop',
+          consecutive_mint_failures: 9,
+        });
+        arrangeReplacement();
+        offerModel.findOneAndUpdate.mockReturnValue(
+          query({ ...stored, consecutive_mint_failures: 10 }),
+        );
+        offerModel.exists.mockImplementation(
+          programmeRows([
+            { source: 'involve', offer_id: 777, cashback_allowed: false },
+          ]),
+        );
+        const { relinkSkips } = captureLogger();
+        mockedAxios.post
+          .mockRejectedValueOnce(refusal())
+          .mockResolvedValueOnce(relinkedTrackingAnswer());
+
+        await expect(refusedProductMint(user)).rejects.toMatchObject({
+          status,
+          response: { code },
+        });
+
+        expect(Array.from(reservationStore.values())[0]).toMatchObject({
+          status: 'provider_rejected',
+          provider_status_code: providerStatus,
+          failure_code: failureCode,
+        });
+        expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+        expect(relinkWritesOf()).toEqual([]);
+        expect(relinkSkips()).toEqual([]);
+        expect(hideWritesOf().length).toBeGreaterThan(0);
+      },
+    );
+
+    it('createAffiliate > given ten product refusals whose catalogue read the relink skips (#6103) > then each fences the partner refusal, the circuit counts all ten, and the card stays listed', async () => {
+      const { user, stored } = arrangeProgrammeMint({
+        preview_url: 'https://shop.example/',
+        offer_name: 'Shop',
+      });
+      arrangeReplacement();
+      const { everything } = captureLogger();
+      offerModel.findOneAndUpdate = jest.fn(() => {
+        stored.consecutive_mint_failures += 1;
+        return query({ ...stored });
+      });
+      jest
+        .spyOn(service, 'loadOfferIndex')
+        .mockRejectedValue(catalogueReadFailure());
+
+      for (let n = 1; n <= 10; n += 1) {
+        mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+        await expect(refusedProductMint(user)).rejects.toMatchObject({
+          status: 502,
+          response: { code: 'PROVIDER_REJECTED' },
+        });
+        const reservation = Array.from(reservationStore.values())[0];
+        expect(reservation).toMatchObject({
+          status: 'provider_rejected',
+          provider_status_code: 500,
+          failure_code: 'provider_rejected',
+        });
+        reservation.lease_expires_at = new Date(Date.now() - 1);
+      }
+
+      expect(stored.consecutive_mint_failures).toBe(10);
+      expect(mockedAxios.post).toHaveBeenCalledTimes(10);
+      expect(hideWritesOf()).toEqual([]);
+      expect(everything()).not.toContain('OFFER_INDEX_TIMEOUT');
+    });
+
+    it.each<[string, boolean]>([
+      ['the write landed and only its acknowledgement was lost', true],
+      ['the write never landed', false],
+    ])(
+      'createAffiliate > given a refusal and a relink write that fails because %s (#6103) > then the member retries after the cooldown and the card ends on the replacement with one successful mint',
+      async (_label, landed) => {
+        const { user, stored } = arrangeProgrammeMint({
+          preview_url: 'https://shop.example/',
+          offer_name: 'Shop',
+        });
+        arrangeReplacement();
+        captureLogger();
+        // The first relink write fails. Whether it took effect first is the
+        // case under test: a single-document update lands whole or not at all.
+        let writes = 0;
+        offerModel.updateOne.mockImplementation(
+          async (
+            _filter: unknown,
+            update: { $set?: Record<string, unknown> },
+          ) => {
+            if (update?.$set?.provider_offer_id !== 777) return {};
+            writes += 1;
+            if (writes === 1) {
+              if (landed) Object.assign(stored, update.$set);
+              throw relinkWriteFailure();
+            }
+            Object.assign(stored, update.$set);
+            return {};
+          },
+        );
+        mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+
+        await expect(refusedProductMint(user)).rejects.toMatchObject({
+          status: 502,
+          response: { code: 'PROVIDER_REJECTED' },
+        });
+        const reservation = Array.from(reservationStore.values())[0];
+        expect(reservation).toMatchObject({ status: 'provider_rejected' });
+
+        // The rejection cooldown passes, and the member taps Shop now again.
+        reservation.lease_expires_at = new Date(Date.now() - 1);
+        if (!landed) mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+        mockedAxios.post.mockResolvedValueOnce(relinkedTrackingAnswer());
+        deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+
+        await expect(refusedProductMint(user)).resolves.toEqual({
+          _id: 'dl-relinked',
+        });
+
+        // The card ends on the replacement either way, and the only link the
+        // partner minted went out on the replacement programme.
+        expect(stored).toMatchObject({
+          provider_offer_id: 777,
+          provider_merchant_id: 888,
+          tracking_link: 'https://track.example/relinked',
+        });
+        const calls = mockedAxios.post.mock.calls;
+        expect(calls).toHaveLength(landed ? 2 : 3);
+        expect(calls[calls.length - 1][1]).toMatchObject({
+          offer_id: 777,
+          merchant_id: 888,
+        });
+        // The write that never landed is simply made again, with the same
+        // identity and link: it is idempotent. One that landed is not repeated.
+        const relinkWrites = relinkWritesOf();
+        expect(relinkWrites).toHaveLength(landed ? 1 : 2);
+        const identities = relinkWrites.map(
+          ([, update]: [unknown, { $set: Record<string, unknown> }]) => {
+            const { partner_last_synced_at: _syncedAt, ...identity } =
+              update.$set;
+            return identity;
+          },
+        );
+        for (const identity of identities) {
+          expect(identity).toEqual(identities[0]);
+        }
+      },
+    );
+
+    it.each(definiteRefusals)(
+      'createAffiliate > given %s on a programme with a unique replacement campaign > then the relink is unchanged by #6103: it saves the row once, mints again on the replacement and warns of nothing',
+      async (_label, refusal) => {
+        const { user, stored } = arrangeProgrammeMint({
+          preview_url: 'https://shop.example/',
+          offer_name: 'Shop',
+        });
+        arrangeReplacement();
+        const { relinkWarns } = captureLogger();
+        mockedAxios.post
+          .mockRejectedValueOnce(refusal())
+          .mockResolvedValueOnce(relinkedTrackingAnswer());
+        deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+
+        await expect(refusedProductMint(user)).resolves.toEqual({
+          _id: 'dl-relinked',
+        });
+
+        expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+        expect(mockedAxios.post.mock.calls[0][1]).toMatchObject({
+          offer_id: 349,
+          merchant_id: 7349,
+        });
+        expect(mockedAxios.post.mock.calls[1][1]).toMatchObject({
+          offer_id: 777,
+          merchant_id: 888,
+        });
+        // One write, to this card. The mint never revives the row, so the
+        // shared builder's availability is not part of it.
+        const writes = relinkWritesOf();
+        expect(writes).toEqual([
+          [
+            { _id: stored._id },
+            {
+              $set: expect.objectContaining({
+                tracking_link: 'https://track.example/relinked',
+                provider_offer_id: 777,
+                provider_merchant_id: 888,
+                partner_last_sync_state: 'succeeded',
+                partner_last_sync_error: null,
+              }),
+            },
+          ],
+        ]);
+        expect(writes[0][1].$set).not.toHaveProperty('partner_availability');
+        expect(relinkWarns()).toEqual([]);
+      },
+    );
+
+    it('createAffiliate > given a refusal on a card that already holds a live replacement in the catalogue > then the relink is unchanged by #6103: it writes nothing and mints again on that programme', async () => {
+      const { user } = arrangeProgrammeMint({
+        preview_url: 'https://shop.example/',
+        offer_name: 'Shop',
+        provider_offer_id: 777,
+        provider_merchant_id: 888,
+      });
+      arrangeReplacement();
+      const { relinkWarns } = captureLogger();
+      mockedAxios.post
+        .mockRejectedValueOnce(permanentRefusal())
+        .mockResolvedValueOnce(relinkedTrackingAnswer());
+      deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+
+      await expect(refusedProductMint(user)).resolves.toEqual({
+        _id: 'dl-relinked',
+      });
+
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+      for (const [, body] of mockedAxios.post.mock.calls) {
+        expect(body).toMatchObject({ offer_id: 777, merchant_id: 888 });
+      }
+      expect(relinkWritesOf()).toEqual([]);
+      expect(relinkWarns()).toEqual([]);
+    });
   });
 
   describe('readCachedDestinationForUser (#3054 review round 2)', () => {
