@@ -155,14 +155,36 @@ function pageLabels(sections: readonly FrameNavSection[] = ALL): string[] {
   );
 }
 
+/** The palette's own live region: the error kit mounts a status region of its own. */
+function statusLine(): HTMLElement {
+  const line = palette().querySelector<HTMLElement>("[data-part='status']");
+  if (!line) throw new Error("the palette's status line is missing");
+  return line;
+}
+
 beforeEach(() => {
   session.id = ADMIN;
   localStorage.clear();
   push.mockReset();
   lookup.post.mockReset();
-  lookup.post.mockResolvedValue({
-    data: { members: [{ userId: RECORD_ID }], records: [] },
-  });
+  // One `client.post` serves two callers: the recents probe posts `{ q: id }`
+  // with no config, and the typed lookup posts with a signal (its own tests
+  // are in CommandPalette.lookup.test.tsx), so the typed lookup finds nothing
+  // here.
+  lookup.post.mockImplementation(
+    (_path: string, _body: unknown, config?: { signal?: AbortSignal }) =>
+      Promise.resolve({
+        data: config?.signal
+          ? {
+              members: [],
+              membersMore: false,
+              records: [],
+              recordsMore: false,
+              orderNumbersUnavailable: false,
+            }
+          : { members: [{ userId: RECORD_ID }], records: [] },
+      }),
+  );
 });
 
 afterEach(() => {
@@ -260,7 +282,7 @@ describe("command palette > typing narrows the pages", () => {
 
   it("given typing > then a status line says how many pages match, for a screen reader", async () => {
     const { user } = await openPalette({ canFindRecords: false });
-    const status = within(palette()).getByRole("status");
+    const status = statusLine();
     await user.type(box(), "payouts referral");
     expect(status).toHaveTextContent("1 page matches");
     await user.clear(box());
