@@ -185,6 +185,10 @@ describe("the lookup hook: cancelling and stale answers", () => {
     const hook = setup("somc");
     await advance(PALETTE_LOOKUP_DEBOUNCE_MS);
     hook.rerender({ typed: "somch", enabled: true });
+    // Back to the cancelled text before the new wait ends, so that request's
+    // q matches the box again. A check on the error text stays loading either
+    // way; only the signal distinguishes this cancel from a real failure.
+    hook.rerender({ typed: "somc", enabled: true });
     await settle(() =>
       calls[0].answer.reject(
         new Error(

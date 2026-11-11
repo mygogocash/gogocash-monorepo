@@ -3,6 +3,10 @@
  * request, which menus may ask, and how the server's rows become palette
  * rows. Pure functions, so every rule has a test that goes red when it breaks.
  */
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -185,6 +189,27 @@ describe("mayLookUp: the menu's own sections decide, not a copy of the role rule
       );
       expect(mayLookUp(sections), role.id).toBe(true);
     }
+  });
+
+  it("requires the same read permissions as POST /admin/lookup, read from the controller", () => {
+    const source = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../../../..",
+        "apps/api/src/admin/lookup/admin-lookup.controller.ts",
+      ),
+      "utf8",
+    );
+    const start = source.indexOf("const ADMIN_LOOKUP_PERMISSIONS = [");
+    const end = source.indexOf("] as const;", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const permissions = [
+      ...source.slice(start, end).matchAll(/'([^']+)'/g),
+    ].map((hit) => hit[1]);
+    expect(SCREENS.map(([permission]) => permission).sort()).toEqual(
+      [...permissions].sort(),
+    );
   });
 
   it("reads the sections it is given: a menu without Withdraw requests is off whatever the role", () => {

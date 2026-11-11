@@ -13,6 +13,7 @@ import {
 } from "react";
 
 import { opsSearchHref, opsSearchIdHref } from "@/lib/globalDashboardSearch";
+import { isExactRecordId } from "@/lib/linkedSearchHandoff";
 
 import Dialog from "../ui/Dialog";
 import ErrorLine from "../ui/ErrorLine";
@@ -126,6 +127,24 @@ function statusLine(
 const NOTE = "text-ggc-caption text-ggc-ink-muted m-0";
 
 /**
+ * The option Enter opens when the admin has not moved. An exact ID keeps
+ * Find linked records, so a result landing above it does not steal Enter.
+ * Anything else starts at the first option.
+ */
+function defaultActiveIndex(
+  options: readonly { key: string }[],
+  trimmed: string,
+): number {
+  if (isExactRecordId(trimmed)) {
+    const find = options.findIndex(
+      (option) => option.key === "find-linked-records",
+    );
+    if (find !== -1) return find;
+  }
+  return 0;
+}
+
+/**
  * The command palette (#5796), in the kit Dialog's palette placement: a
  * centred box from 640px, the whole window below. It lists the pages the menu
  * offers this admin and narrows them as they type. The combobox keeps focus
@@ -139,8 +158,10 @@ const NOTE = "text-ggc-caption text-ggc-ink-muted m-0";
  * /admin/lookup`), after the pages and before Find linked records, with the
  * server's masked fields and nothing else; a member opens at the hub and a
  * record on its own screen, by ids alone. Typed text still offers Find linked
- * records last, so an ID still opens it on Enter, as the top search did
- * (#4354). Nothing typed and nothing a result shows is kept: the text and the
+ * records last. When nothing has been moved, an exact ID keeps that option
+ * active after results land, so Enter still opens it (#4354). A name's first
+ * result stays the default. Nothing typed and nothing a result shows is kept:
+ * the text and the
  * answer live in this component and go when it closes; only an opened row's
  * id may go to Recent. Escape, Close or a press beside it put it away with
  * focus back on the opener; opening a page puts it away with focus on the
@@ -159,8 +180,13 @@ export default function CommandPalette({
   const adminId = session?.user?.id;
   const [query, setQuery] = useState(initialQuery);
   // The option the admin moved to, by identity: results landing above it
-  // must not change which option Enter opens. Null is the first option.
+  // must not change which option Enter opens. Null is the default: the first
+  // option, or Find linked records when the text is an exact ID.
   const [activeKey, setActiveKey] = useState<string | null>(null);
+  // An input method's uncommitted word. The lookup is asked only for the
+  // text that was already committed.
+  const [composing, setComposing] = useState(false);
+  const [committed, setCommitted] = useState(initialQuery);
   const [openError, setOpenError] = useState<unknown>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const alertRef = useRef<HTMLParagraphElement>(null);
@@ -181,7 +207,8 @@ export default function CommandPalette({
   // The member and record lookup runs only for a menu that holds every screen
   // a result opens (the same sections the menu draws), never for another role.
   const lookupAllowed = useMemo(() => mayLookUp(sections), [sections]);
-  const { lookup, retry } = usePaletteLookup(query, lookupAllowed);
+  const lookupTyped = composing ? committed : query;
+  const { lookup, retry } = usePaletteLookup(lookupTyped, lookupAllowed);
   const rows = useMemo(
     () => (lookup.status === "ready" ? lookupRows(lookup.answer) : []),
     [lookup],
@@ -235,7 +262,8 @@ export default function CommandPalette({
     activeKey === null
       ? -1
       : options.findIndex((option) => option.key === activeKey);
-  const active = options.length === 0 ? -1 : Math.max(moved, 0);
+  const fallback = defaultActiveIndex(options, trimmed);
+  const active = options.length === 0 ? -1 : moved === -1 ? fallback : moved;
   const activeId = active === -1 ? undefined : optionId(active);
 
   useEffect(() => {
@@ -366,8 +394,17 @@ export default function CommandPalette({
           data-personal=""
           value={query}
           onChange={(event) => {
-            setQuery(event.target.value);
+            const value = event.target.value;
+            setQuery(value);
             setActiveKey(null);
+            // compositionstart has already marked the word uncommitted, so
+            // this change is not asked of the lookup.
+            if (!composing) setCommitted(value);
+          }}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={(event) => {
+            setComposing(false);
+            setCommitted(event.currentTarget.value);
           }}
           onKeyDown={onKeyDown}
           className={BOX}
@@ -420,8 +457,6 @@ export default function CommandPalette({
                 ? "Recent records and pages"
                 : "Pages"
           }
-          // The page puts `aria-busy` on its own list while a read is pending.
-          aria-busy={lookup.status === "loading" ? true : undefined}
           className="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto p-0"
         >
           {options.map((option, index) => {
@@ -517,7 +552,12 @@ export default function CommandPalette({
         error={lookup.status === "error" ? lookup.error : null}
         op="read"
         about="Could not search members and records."
-        onRetry={retry}
+        onRetry={() => {
+          // The button is about to go. Focus the combobox first, or KeepFocus
+          // parks on the dialog and the next keystroke types nowhere.
+          inputRef.current?.focus();
+          retry();
+        }}
       />
     </Dialog>
   );

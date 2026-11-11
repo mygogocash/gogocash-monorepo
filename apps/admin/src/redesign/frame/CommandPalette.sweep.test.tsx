@@ -152,9 +152,8 @@ describe("the palette's member and record lookup keeps the agent contract (#5796
     expect(
       within(dialog).getByText("Searching members and records"),
     ).toBeTruthy();
-    expect(within(dialog).getByRole("listbox")).toHaveAttribute(
+    expect(within(dialog).getByRole("listbox")).not.toHaveAttribute(
       "aria-busy",
-      "true",
     );
     await expectClean();
   });

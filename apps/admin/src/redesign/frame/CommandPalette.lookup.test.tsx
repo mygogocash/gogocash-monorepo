@@ -325,6 +325,20 @@ describe("palette lookup > who may ask", () => {
     },
   );
 
+  it("given a word still being composed > then the lookup asks only once the word is committed", async () => {
+    openPalette();
+    fireEvent.compositionStart(box());
+    fireEvent.change(box(), { target: { value: "som" } });
+    await advance(10 * PALETTE_LOOKUP_DEBOUNCE_MS);
+    expect(api.lookup).not.toHaveBeenCalled();
+    fireEvent.change(box(), { target: { value: "สมชาย" } });
+    await advance(10 * PALETTE_LOOKUP_DEBOUNCE_MS);
+    expect(api.lookup).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(box());
+    await rest();
+    expect(calls.map((call) => call.q)).toEqual(["สมชาย"]);
+  });
+
   it("given fewer than three characters > then nothing is asked, and the third character asks", async () => {
     openPalette({ initialQuery: "so" });
     await advance(10 * PALETTE_LOOKUP_DEBOUNCE_MS);
@@ -527,14 +541,17 @@ describe("palette lookup > opening a row", () => {
 });
 
 describe("palette lookup > states", () => {
-  it("given the text has not been answered yet > then a loading block says so, the list is busy and no row is drawn", async () => {
+  it("given the text has not been answered yet > then a loading block says so, the page list is not busy, and no row is drawn", async () => {
     openPalette({ initialQuery: "somchai" });
+    // The label is sr-only inside role="status". The listbox also holds the
+    // pages, which stay usable, so it is not busy.
     expect(
-      within(palette()).getByText("Searching members and records"),
+      within(palette())
+        .getByText("Searching members and records")
+        .closest('[role="status"]'),
     ).toBeTruthy();
-    expect(within(palette()).getByRole("listbox")).toHaveAttribute(
+    expect(within(palette()).getByRole("listbox")).not.toHaveAttribute(
       "aria-busy",
-      "true",
     );
     await rest();
     expect(
@@ -612,6 +629,26 @@ describe("palette lookup > states", () => {
     await reply(1, answer([MEMBER], []));
     expect(within(palette()).queryByRole("alert")).toBeNull();
     expect(names()).toContain("somchai.k");
+  });
+
+  it("given Try again while its button has focus > then focus returns to the combobox before the line goes, and typing goes on", async () => {
+    openPalette({ initialQuery: "withdraw" });
+    await rest();
+    await fail(0, httpFailure(500, "Lookup backend unavailable"));
+    const again = within(palette()).getByRole("button", { name: "Try again" });
+    act(() => {
+      again.focus();
+    });
+    expect(document.activeElement).toBe(again);
+    fireEvent.click(again);
+    expect(document.activeElement).toBe(box());
+    expect(within(palette()).queryByRole("alert")).toBeNull();
+    fireEvent.change(document.activeElement as HTMLElement, {
+      target: { value: "withdraws" },
+    });
+    expect(box().value).toBe("withdraws");
+    await rest();
+    expect(calls.map((call) => call.q)).toEqual(["withdraw", "withdraws"]);
   });
 
   it("given a refusal > then the server's words show with no Try again, and typing on asks nothing more", async () => {

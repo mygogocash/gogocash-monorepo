@@ -476,6 +476,48 @@ describe("command palette > Find linked records stays where it was (#4354)", () 
     ).toHaveAccessibleDescription("Conversions › All conversions");
   });
 
+  it("ID typed, answer arrived, Enter", async () => {
+    const payoutId = "665f0c0ffee00000000000d1";
+    const ownerId = "665f0c0ffee00000000000a1";
+    lookup.post.mockImplementation(
+      (_path: string, _body: unknown, config?: { signal?: AbortSignal }) =>
+        Promise.resolve({
+          data: config?.signal
+            ? {
+                members: [],
+                membersMore: false,
+                records: [
+                  {
+                    kind: "payout",
+                    id: payoutId,
+                    userId: ownerId,
+                    orderNumber: null,
+                    shopName: null,
+                    status: "pending",
+                    market: "TH",
+                    occurredAt: "2026-11-03T12:00:00.000Z",
+                    matchedBy: "record_id",
+                  },
+                ],
+                recordsMore: false,
+                orderNumbersUnavailable: false,
+              }
+            : { members: [{ userId: RECORD_ID }], records: [] },
+        }),
+    );
+    const { user } = await openPalette();
+    await user.type(box(), payoutId);
+    await waitFor(() => {
+      expect(optionNames()).toContain(payoutId);
+    });
+    expect(active()).toHaveAccessibleName(
+      `Find linked records for “${payoutId}”`,
+    );
+    await user.keyboard("{Enter}");
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith(`/ops-search?q=${payoutId}`);
+  });
+
   it("given an admin who cannot open Find linked records > then an ID matches nothing and Enter opens nothing", async () => {
     const { user } = await openPalette({ canFindRecords: false });
     await user.type(box(), "ORD-123456");

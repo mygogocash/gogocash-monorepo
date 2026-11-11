@@ -23,7 +23,12 @@ import type { FrameNavSection } from "./frameNav";
  * phone are masked by the API and are never unmasked, and no field is added.
  */
 
-/** How long the typed text rests before it is looked up (the API allows 60 a minute). */
+/**
+ * How long the typed text rests before one lookup. A change every 250 ms is
+ * 240 requests a minute, the per-client ceiling on POST /admin/lookup. The
+ * per-admin cap is 60 a minute, which this rest does not stay under; a long
+ * search meets that cap and the palette waits it out.
+ */
 export const PALETTE_LOOKUP_DEBOUNCE_MS = 250;
 
 /**
