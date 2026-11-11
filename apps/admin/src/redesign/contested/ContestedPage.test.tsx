@@ -1360,9 +1360,7 @@ describe("MyCashback contested keeps its view in the address (#5707)", () => {
     expect(
       screen.getByRole("dialog", { name: "Who owns this account" }),
     ).toBeInTheDocument();
-    expect(address()).toBe(
-      `${PATH}?page=2&size=10&open=${pageTwoId}&kept=1`,
-    );
+    expect(address()).toBe(`${PATH}?page=2&size=10&open=${pageTwoId}&kept=1`);
   });
 
   it("See who claims it adds one entry, and Back closes it and keeps the page", () => {
@@ -1410,9 +1408,9 @@ describe("MyCashback contested keeps its view in the address (#5707)", () => {
     expect(address()).toBe(`${PATH}?size=50`);
     cleanup();
     renderPage();
-    expect(within(pagerNav("MyCashback accounts pages")).getByLabelText("Show")).toHaveValue(
-      "50",
-    );
+    expect(
+      within(pagerNav("MyCashback accounts pages")).getByLabelText("Show"),
+    ).toHaveValue("50");
     expect(address()).toBe(`${PATH}?size=50`);
   });
 
