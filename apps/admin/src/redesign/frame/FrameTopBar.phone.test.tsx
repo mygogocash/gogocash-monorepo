@@ -296,3 +296,63 @@ describe("top bar > from 640px nothing changes (P1-5)", () => {
     expect(classes).toContain("flex-[0_0_36px]");
   });
 });
+
+describe("top bar > the search box and an input method (IME, #5796 review L2)", () => {
+  it("given a word composed in an input method (Japanese, Vietnamese) > then the palette opens once, at the end, with the word, never part-way", () => {
+    renderBar();
+    fireEvent.compositionStart(box());
+    fireEvent.change(box(), { target: { value: "k" } });
+    fireEvent.change(box(), { target: { value: "ka" } });
+    // Part-way the method holds the word in the box, and the box keeps it.
+    expect(onOpenPalette).not.toHaveBeenCalled();
+    expect(box()).toHaveValue("ka");
+    fireEvent.compositionEnd(box());
+    expect(onOpenPalette).toHaveBeenCalledTimes(1);
+    expect(onOpenPalette).toHaveBeenCalledWith("ka");
+    expect(box()).toHaveValue("");
+  });
+
+  it("given a composition that has ended > then the next character opens the palette as before", () => {
+    renderBar();
+    fireEvent.compositionStart(box());
+    fireEvent.change(box(), { target: { value: "ka" } });
+    fireEvent.compositionEnd(box());
+    onOpenPalette.mockClear();
+    fireEvent.change(box(), { target: { value: "x" } });
+    expect(onOpenPalette).toHaveBeenCalledTimes(1);
+    expect(onOpenPalette).toHaveBeenCalledWith("x");
+  });
+
+  it.each([
+    ["isComposing", { isComposing: true }],
+    ["keyCode 229", { keyCode: 229 }],
+  ])(
+    "given the down arrow that steers the input method (%s) > then the palette stays shut and the key is the method's",
+    (_name, init) => {
+      renderBar();
+      expect(fireEvent.keyDown(box(), { key: "ArrowDown", ...init })).toBe(
+        true,
+      );
+      expect(onOpenPalette).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["isComposing", { isComposing: true }],
+    ["keyCode 229", { keyCode: 229 }],
+  ])(
+    "given the Enter that confirms a word (%s) > then the palette stays shut and the form is kept from submitting",
+    (_name, init) => {
+      renderBar();
+      // Safari ends the composition before this Enter, so the form would
+      // submit: the key's default is cancelled.
+      expect(fireEvent.keyDown(box(), { key: "Enter", ...init })).toBe(false);
+      expect(onOpenPalette).not.toHaveBeenCalled();
+    },
+  );
+
+  it("given an Enter outside any composition > then the key is left alone, so the form submits as before", () => {
+    renderBar();
+    expect(fireEvent.keyDown(box(), { key: "Enter" })).toBe(true);
+  });
+});

@@ -47,8 +47,10 @@ release-age window.
 - **Admin** runs as three parallel jobs: typecheck, `lint:ci`, tests.
 - **Knowledge** runs with plain `node` and no install. Its imports are Node
   built-ins and repo-local modules only; keep it that way or restore the install.
-- **Promote** re-checks `origin/main` before every readiness attempt and exits when
-  a newer main push owns the promote.
+- **Promote** runs hourly (Depot cost cut, 2026-11-11) and fast-forwards preview to
+  the newest main commit that already passes strict readiness. It never waits on
+  CI, so it cannot stall on a superseded commit. Preview can lag main by up to
+  about an hour.
 - **npm cache:** the setup composite restores the npm download store only on a
   `node_modules` cache miss. Jobs that install nothing set
   `package-manager-cache: false`.
