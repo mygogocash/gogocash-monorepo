@@ -24,5 +24,3 @@ export const FIXTURE_LIST: ResCategoryList[] = [
   FIXTURE_WITH_BANNER,
   FIXTURE_NO_BANNER,
 ];
-
-export const FIXTURE_COULD_NOT_LOAD = "The categories request failed";

@@ -6,6 +6,7 @@
 import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -35,7 +36,9 @@ vi.mock("./categoryApi", () => ({
   saveCategoryOrder: api.saveCategoryOrder,
 }));
 
-vi.mock("next-auth/react", () => ({
+// ErrorLine draws "Report this problem", which reads SessionContext.
+vi.mock("next-auth/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-auth/react")>()),
   useSession: () => ({
     data: {
       user: {
@@ -66,13 +69,13 @@ vi.mock("next/link", () => ({
 }));
 
 import CategoryPage from "./CategoryPage";
-import {
-  FIXTURE_COULD_NOT_LOAD,
-  FIXTURE_LIST,
-  FIXTURE_WITH_BANNER,
-} from "./categoryFixtures";
+import { FIXTURE_LIST, FIXTURE_WITH_BANNER } from "./categoryFixtures";
 
+import { httpFailure } from "@/redesign/testing/errorKit";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
+const ABOUT = "Could not load categories.";
+const LIST_KEY = ["categories", "list", ""] as const;
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -101,8 +104,30 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  document
+    .querySelectorAll("button[data-hold-focus]")
+    .forEach((node) => node.remove());
   vi.clearAllMocks();
 });
+
+/** The kit's status region. The loading block is also a status. */
+function loadStatusRegion(): HTMLElement {
+  const region = screen
+    .getAllByRole("status")
+    .find((node) => !node.textContent?.includes("Loading categories"));
+  if (!region) throw new Error("the load status region is missing");
+  return region;
+}
+
+function holdFocus(): HTMLButtonElement {
+  const hold = document.createElement("button");
+  hold.type = "button";
+  hold.dataset.holdFocus = "";
+  hold.textContent = "Keep place";
+  document.body.append(hold);
+  hold.focus();
+  return hold;
+}
 
 describe("CategoryPage: drawn states", () => {
   it("1A Category", async () => {
@@ -236,13 +261,17 @@ describe("CategoryPage: drawn states", () => {
   });
 
   it("1F Could not load", async () => {
-    api.listCategories.mockRejectedValue(new Error(FIXTURE_COULD_NOT_LOAD));
+    api.listCategories.mockRejectedValue(
+      httpFailure(500, "Internal server error"),
+    );
     renderPage();
-    await waitFor(() => {
-      expect(screen.getByText(/Could not load categories/i)).toBeTruthy();
-    });
-    expect(screen.getByText(FIXTURE_COULD_NOT_LOAD)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Try again/i })).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("No categories yet")).toBeNull();
   });
 
   it("country teams hide Add and Edit", async () => {
@@ -281,5 +310,111 @@ describe("CategoryPage: drawn states", () => {
     await waitFor(() => {
       expect(screen.getByText(/Category order saved/i)).toBeTruthy();
     });
+  });
+});
+
+describe("CategoryPage: a failed read uses the error kit", () => {
+  it("a failed refetch keeps the list that is already on the page", async () => {
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <CategoryPage />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Fashion")).toBeTruthy();
+
+    api.listCategories.mockRejectedValue(
+      httpFailure(500, "Internal server error"),
+    );
+    await act(async () => {
+      await client.refetchQueries().catch(() => undefined);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(client.getQueryState(LIST_KEY)?.status).toBe("error");
+    expect(screen.getByText("Fashion")).toBeTruthy();
+    expect(screen.getByText("Food")).toBeTruthy();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+  });
+
+  it("a wait after the list loaded stays in the same status region", async () => {
+    let resolveRead: (value: unknown) => void = () => {};
+    api.listCategories.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRead = resolve;
+        }),
+    );
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <CategoryPage />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Loading categories")).toBeTruthy();
+    const region = loadStatusRegion();
+    const hold = holdFocus();
+    await act(async () => {
+      resolveRead([...FIXTURE_LIST]);
+    });
+    expect(await screen.findByText("Fashion")).toBeTruthy();
+
+    api.listCategories.mockRejectedValue(
+      httpFailure(429, "Slow down.", { "retry-after": "3" }),
+    );
+    await act(async () => {
+      await client
+        .refetchQueries({ queryKey: LIST_KEY })
+        .catch(() => undefined);
+    });
+
+    expect(region.isConnected).toBe(true);
+    await waitFor(() => {
+      expect(region).toHaveTextContent("Too many requests right now.");
+    });
+    expect(region).toHaveTextContent(ABOUT);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).toBe(hold);
+    expect(screen.getByText("Fashion")).toBeTruthy();
+  });
+
+  it("a save followed by a failed refetch does not present the stale list as saved", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    api.listCategories.mockImplementation(() => {
+      reads += 1;
+      if (reads === 1) return Promise.resolve([...FIXTURE_LIST]);
+      return Promise.reject(httpFailure(500, "Internal server error"));
+    });
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit Fashion" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "Fashion" });
+    await user.clear(within(panel).getByLabelText("Name"));
+    await user.type(within(panel).getByLabelText("Name"), "Fashion week");
+    await user.click(within(panel).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(api.updateCategory).toHaveBeenCalledTimes(1);
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(screen.queryByText(/Saved/i)).toBeNull();
+    expect(screen.getAllByText("Fashion").length).toBeGreaterThan(0);
+    expect(
+      screen.getByRole("list", { name: "Categories in browse order" }),
+    ).toBeTruthy();
+
+    const stillOpen = screen.getByRole("dialog", { name: "Fashion week" });
+    await user.click(within(stillOpen).getByRole("button", { name: "Save" }));
+    expect(api.updateCategory).toHaveBeenCalledTimes(1);
   });
 });
