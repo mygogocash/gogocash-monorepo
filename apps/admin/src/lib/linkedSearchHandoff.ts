@@ -30,6 +30,11 @@
 const OPS_SEARCH_PATH = "/ops-search";
 /** What may sit in the address: a 24-hex record ID, or a tap ID. */
 const ID_ONLY = /^(?:t_)?[0-9a-f]{24}$/i;
+
+/** True when `query` is only that ID, so a link may carry it in the address. */
+export function isExactRecordId(query: string): boolean {
+  return ID_ONLY.test(query.trim());
+}
 const REFERENCE = /^[0-9a-f]{16}$/;
 /** Searches kept per tab; the oldest goes first. */
 export const LINKED_SEARCH_PARKED_MAX = 20;
@@ -76,7 +81,7 @@ function park(query: string): string {
 function searchHref(path: string, key: string, query: string): string {
   const q = query.trim();
   if (!q) return path;
-  if (ID_ONLY.test(q)) return `${path}?${key}=${encodeURIComponent(q)}`;
+  if (isExactRecordId(q)) return `${path}?${key}=${encodeURIComponent(q)}`;
   if (typeof window === "undefined") return path;
   return `${path}?ref=${park(q)}`;
 }

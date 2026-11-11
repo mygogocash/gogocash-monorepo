@@ -71,8 +71,9 @@ than 100 changed files, is treated as locked. The job logs and comments
 `founder-locked path; founder merges` and leaves the PR open for the founder.
 Tests and docs are not exempt. The `CI gate` check is still required.
 
-Every main push then auto-promotes to preview (.depot/workflows/promote.yml) after
-release-readiness passes on the tip. Production stays human-triggered: the
+An hourly run then auto-promotes preview (.depot/workflows/promote.yml) to the
+newest main commit whose strict release-readiness passes. It was batched in the
+2026-11-11 Depot cost cut, so preview can lag main by up to about an hour. Production stays human-triggered: the
 `Promote` workflow's dispatch takes the exact preview SHA you reviewed,
 re-verifies readiness plus a green `Pre-deploy verify` on that commit, and
 fast-forwards production. Nothing in the chain can force-push, and both

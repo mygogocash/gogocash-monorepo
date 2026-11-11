@@ -348,6 +348,33 @@ function sanitizedIndexErrorContext(error: unknown): string {
   return `name=${name} code=${code} codeName=${codeName}`;
 }
 
+/**
+ * #6103: a relink that our own read or write skipped is not a verdict on the
+ * card. The partner error stays the one that is fenced. This mark tells
+ * `runOwnedMintAttempt` to count the refusal without hiding the catalogue.
+ */
+const relinkInfraSkips = new WeakSet<object>();
+
+function markInvolveRelinkInfraSkip(error: unknown): unknown {
+  if (typeof error === 'object' && error !== null) {
+    relinkInfraSkips.add(error);
+  }
+  return error;
+}
+
+function isInvolveRelinkInfraSkip(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && relinkInfraSkips.has(error)
+  );
+}
+
+/** `loadOfferIndex` rejects the waiter's own budget as this exact message. */
+function catalogueReadSkipReason(error: unknown): 'timeout' | 'error' {
+  return error instanceof Error && error.message === 'OFFER_INDEX_TIMEOUT'
+    ? 'timeout'
+    : 'error';
+}
+
 function canonicalCredentialFreeHttpUrl(
   value: unknown,
   allowEmpty: boolean,
@@ -2687,7 +2714,14 @@ export class InvolveService implements OnModuleInit {
       if (isDefinitiveProviderRejection(error)) {
         const status = providerHttpStatus(error) ?? 400;
         if (!options?.shopNowPage) {
-          await this.recordBrandMintCircuitFailure(storedOffer?._id);
+          // #6103: an infrastructure skip of the relink is not evidence the
+          // card is dead. Count the refusal, and leave the card listed.
+          await this.recordBrandMintCircuitFailure(
+            storedOffer?._id,
+            isInvolveRelinkInfraSkip(error)
+              ? { hideCatalog: false }
+              : undefined,
+          );
         }
         await this.fenceProviderRejection(
           identity,
@@ -3400,6 +3434,9 @@ export class InvolveService implements OnModuleInit {
         throw error;
       }
       const relinked = await this.relinkInvolveTrackingIdentity(storedOffer);
+      // 'skipped' is our read or write, not "no replacement". The partner
+      // refusal stays definite, and the mark keeps the card listed.
+      if (relinked === 'skipped') throw markInvolveRelinkInfraSkip(error);
       if (!relinked) throw error;
       return this.createDeeplinkInvolveWithToken(
         {
@@ -3423,12 +3460,32 @@ export class InvolveService implements OnModuleInit {
       provider_offer_id?: number;
       provider_merchant_id?: number;
     } | null,
-  ): Promise<{
-    provider_offer_id: number;
-    provider_merchant_id: number;
-  } | null> {
+  ): Promise<
+    | {
+        provider_offer_id: number;
+        provider_merchant_id: number;
+      }
+    | 'skipped'
+    | null
+  > {
     if (!storedOffer?._id) return null;
-    const index = await this.loadOfferIndex();
+    // #6103: like the flag read below (#4414), a failed read of the partner
+    // catalogue returns 'skipped', not null. Null means there was nothing to
+    // relink, and the caller's definite refusal may hide the card. 'skipped'
+    // means our own read failed, so the caller fences the partner refusal and
+    // counts it without hiding the card. A read error that escaped would look
+    // like an uncertain partner failure instead, leaving the reservation
+    // provider_started and the member a 502. The cost is a relink that a later
+    // attempt might have made.
+    let index: Map<number, Record<string, unknown>>;
+    try {
+      index = await this.loadOfferIndex();
+    } catch (error) {
+      this.logger.warn(
+        `Involve relink skipped for offer ${storedOffer.offer_id}: the partner catalogue could not be read (reason=${catalogueReadSkipReason(error)}), so the partner refusal stands.`,
+      );
+      return 'skipped';
+    }
     const already = liveInvolveGenerateIds(storedOffer);
     if (
       already &&
@@ -3449,12 +3506,14 @@ export class InvolveService implements OnModuleInit {
     // #3118: never move a card onto a programme the partner forbids cashback
     // on. Returning null makes the caller answer with the partner's own
     // refusal, exactly as when no replacement is found.
-    // #4414: a failed read of that flag returns null too. The partner has
-    // already refused this mint for certain, so null keeps that refusal
-    // definite: the caller fences it and the member gets the partner's own
-    // answer. A read error that escaped would look like an uncertain partner
-    // failure instead, leaving the reservation provider_started and the
-    // member a 502. A flag that was not read never relinks or mints.
+    // #4414: a failed read of that flag returns 'skipped' too. The partner has
+    // already refused this mint for certain, so the caller fences it and the
+    // member gets the partner's own answer, and the card stays listed: a flag
+    // that was not read might have allowed the repair. A read error that
+    // escaped would look like an uncertain partner failure instead, leaving
+    // the reservation provider_started and the member a 502. A flag that was
+    // not read never relinks or mints. A flag that was read and forbids
+    // cashback stays null, so the card can still be hidden.
     let replacementForbidsCashback: boolean;
     try {
       replacementForbidsCashback = await involveProgrammeForbidsCashback(
@@ -3465,14 +3524,33 @@ export class InvolveService implements OnModuleInit {
       this.logger.warn(
         `Involve relink skipped for offer ${storedOffer.offer_id}: the cashback flag of replacement programme ${built.provider_offer_id} could not be read (${sanitizedIndexErrorContext(error)}), so the partner refusal stands.`,
       );
-      replacementForbidsCashback = true;
+      return 'skipped';
     }
     if (replacementForbidsCashback) return null;
     // The link is repaired and the id claimed, but a mint never revives the
     // row. The shared builder also sets availability for the gated admin
     // relink, so it is dropped at this call site only.
     const { partner_availability: _availability, ...patch } = built;
-    await this.offerModel.updateOne({ _id: storedOffer._id }, { $set: patch });
+    // #6103: a failed write returns 'skipped' too. It is one document and one
+    // fixed $set, so it landed whole or not at all, and making it again on a
+    // later attempt gives the same row. The mint never goes out on a claim
+    // that was not saved: a conversion on a programme the card does not point
+    // at cannot be matched back to its mint (relinkedInvolveMintIdentity in
+    // conversion-ingest.service.ts). If the write did land and only its
+    // acknowledgement was lost, the next attempt after the rejection cooldown
+    // mints on the saved programme directly. The card stays listed: the write
+    // that did not complete might have repaired it.
+    try {
+      await this.offerModel.updateOne(
+        { _id: storedOffer._id },
+        { $set: patch },
+      );
+    } catch (error) {
+      this.logger.error(
+        `Involve relink skipped for offer ${storedOffer.offer_id}: the repair of replacement programme ${patch.provider_offer_id} could not be saved (${sanitizedIndexErrorContext(error)}), so the partner refusal stands.`,
+      );
+      return 'skipped';
+    }
     return {
       provider_offer_id: patch.provider_offer_id,
       provider_merchant_id: patch.provider_merchant_id,

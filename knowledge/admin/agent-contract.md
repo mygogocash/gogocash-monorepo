@@ -89,7 +89,10 @@ too, so a new page needs one entry. See
   landmark. The Playwright sweep plants a nameless icon button on `/fee`, and
   `AXE_PLANT_UNNAMED=1` plants one on every page it visits.
 - **Overlays.** The command palette is judged by the same rules in
-  `frame/CommandPalette.sweep.test.tsx`.
+  `frame/CommandPalette.sweep.test.tsx` (every state of its member and record
+  lookup, on the in-process mock) and, in Chromium with contrast on, by
+  `e2e/width-harness/palette-lookup.axe-sweep.spec.ts`, which
+  `npm run test:axe -w gogocash-admin` runs at 390 and 1280 in light and dark.
 
 ## Writing a page an agent can use
 

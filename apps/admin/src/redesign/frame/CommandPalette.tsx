@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
+  Fragment,
   useEffect,
   useId,
   useMemo,
@@ -12,14 +13,22 @@ import {
 } from "react";
 
 import { opsSearchHref, opsSearchIdHref } from "@/lib/globalDashboardSearch";
+import { isExactRecordId } from "@/lib/linkedSearchHandoff";
 
 import Dialog from "../ui/Dialog";
+import ErrorLine from "../ui/ErrorLine";
 import RefusalLine from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import { isRefusal } from "../ui/refusal";
 import { matchPalettePages, palettePages } from "./commandPaletteModel";
 import { FrameIcon, type FrameIconName } from "./frameIcons";
 import type { FrameNavSection } from "./frameNav";
+import {
+  lookupRows,
+  lookupSummary,
+  mayLookUp,
+  type DescriptionPart,
+} from "./paletteLookupModel";
 import {
   forgetRecentRecord,
   isMissingRecord,
@@ -28,6 +37,7 @@ import {
   readRecentRecords,
   rememberRecentRecord,
 } from "./recentPaletteRecords";
+import { usePaletteLookup } from "./usePaletteLookup";
 
 /**
  * The combobox: 36px, the top search's hairline box and `field` fill, its
@@ -51,8 +61,14 @@ const RECORD_RULE = "A whole ID, email, phone number or order number";
 type Option = {
   key: string;
   label: string;
-  /** Its place in the menu, or what the record search matches. */
-  description: string;
+  /** The label is a name or an order number: "Copy for AI" removes it from a report. */
+  labelPersonal?: boolean;
+  /**
+   * Its place in the menu, what the record search matches, or a result's kind
+   * and the masked details the server sent (parts, so each personal one is
+   * marked).
+   */
+  description: string | readonly DescriptionPart[];
   /**
    * Where it goes, worked out only as it is opened: the record search parks
    * what was typed in memory then (#5796 L4), never once per keystroke.
@@ -61,6 +77,8 @@ type Option = {
   icon: FrameIconName;
   /** Set on a Recent row: opening it checks the record still opens. */
   recentId?: string;
+  /** Set on a result row: the id this browser may remember once it opens. */
+  rememberId?: string;
 };
 
 type Props = {
@@ -77,11 +95,18 @@ type Props = {
   pageFocus?: () => HTMLElement | null;
 };
 
+/**
+ * What the polite live region says. With text typed it says how many pages
+ * match, then how many members and records the lookup found (once it has
+ * answered; a failure is the error kit's own line), then where Find linked
+ * records is.
+ */
 function statusLine(
   pageCount: number,
   typed: boolean,
   canSearch: boolean,
   recentCount: number,
+  lookupWords: string | null,
 ): string {
   if (!typed) {
     const pages = `${pageCount} ${pageCount === 1 ? "page" : "pages"}`;
@@ -93,20 +118,54 @@ function statusLine(
     pageCount === 0
       ? "No page matches"
       : `${pageCount} ${pageCount === 1 ? "page matches" : "pages match"}`;
-  return canSearch ? `${pages}. Find linked records is last.` : pages;
+  const found = lookupWords === null ? "" : ` ${lookupWords}`;
+  if (canSearch) return `${pages}.${found} Find linked records is last.`;
+  return lookupWords === null ? pages : `${pages}.${found}`;
+}
+
+/** A caption line: the Recent heading, and under the list the empty line and the notes. */
+const NOTE = "text-ggc-caption text-ggc-ink-muted m-0";
+
+/**
+ * The option Enter opens when the admin has not moved. An exact ID keeps
+ * Find linked records, so a result landing above it does not steal Enter.
+ * Anything else starts at the first option.
+ */
+function defaultActiveIndex(
+  options: readonly { key: string }[],
+  trimmed: string,
+): number {
+  if (isExactRecordId(trimmed)) {
+    const find = options.findIndex(
+      (option) => option.key === "find-linked-records",
+    );
+    if (find !== -1) return find;
+  }
+  return 0;
 }
 
 /**
- * The command palette (#5796, slice 1), in the kit Dialog's palette placement:
- * a centred box from 640px, the whole window below. It lists the pages the
- * menu offers this admin and narrows them as they type. The combobox keeps
- * focus and names the active option with `aria-activedescendant`: the arrows
- * move it and wrap, Home and End go to the first and last, and Enter opens it.
- * Typed text also offers Find linked records last, below the pages, so an ID
- * (which no page name matches) still opens Find linked records on Enter, as
- * the top search did (#4354). Escape, Close or a press beside it put it away
- * with focus back on the opener; opening a page puts it away with focus on
- * the page, since the page changes under it.
+ * The command palette (#5796), in the kit Dialog's palette placement: a
+ * centred box from 640px, the whole window below. It lists the pages the menu
+ * offers this admin and narrows them as they type. The combobox keeps focus
+ * and names the active option with `aria-activedescendant`: the arrows move it
+ * and wrap, Home and End go to the first and last, and Enter opens it. The
+ * option the admin moved to is tracked by identity, so results landing above
+ * it never change what Enter opens.
+ *
+ * From three characters, for a menu that holds every screen a result opens,
+ * it also lists the members and records the server finds (slice 2b, `POST
+ * /admin/lookup`), after the pages and before Find linked records, with the
+ * server's masked fields and nothing else; a member opens at the hub and a
+ * record on its own screen, by ids alone. Typed text still offers Find linked
+ * records last. When nothing has been moved, an exact ID keeps that option
+ * active after results land, so Enter still opens it (#4354). A name's first
+ * result stays the default. Nothing typed and nothing a result shows is kept:
+ * the text and the
+ * answer live in this component and go when it closes; only an opened row's
+ * id may go to Recent. Escape, Close or a press beside it put it away with
+ * focus back on the opener; opening a page puts it away with focus on the
+ * page, since the page changes under it.
  */
 export default function CommandPalette({
   sections,
@@ -120,7 +179,14 @@ export default function CommandPalette({
   const { data: session } = useSession();
   const adminId = session?.user?.id;
   const [query, setQuery] = useState(initialQuery);
-  const [activeIndex, setActiveIndex] = useState(0);
+  // The option the admin moved to, by identity: results landing above it
+  // must not change which option Enter opens. Null is the default: the first
+  // option, or Find linked records when the text is an exact ID.
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  // An input method's uncommitted word. The lookup is asked only for the
+  // text that was already committed.
+  const [composing, setComposing] = useState(false);
+  const [committed, setCommitted] = useState(initialQuery);
   const [openError, setOpenError] = useState<unknown>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const alertRef = useRef<HTMLParagraphElement>(null);
@@ -138,8 +204,23 @@ export default function CommandPalette({
     () => matchPalettePages(pages, query),
     [pages, query],
   );
+  // The member and record lookup runs only for a menu that holds every screen
+  // a result opens (the same sections the menu draws), never for another role.
+  const lookupAllowed = useMemo(() => mayLookUp(sections), [sections]);
+  const lookupTyped = composing ? committed : query;
+  const { lookup, retry } = usePaletteLookup(lookupTyped, lookupAllowed);
+  const rows = useMemo(
+    () => (lookup.status === "ready" ? lookupRows(lookup.answer) : []),
+    [lookup],
+  );
+  const summary = useMemo(
+    () =>
+      lookup.status === "ready" ? lookupSummary(rows, lookup.answer) : null,
+    [lookup, rows],
+  );
   // Recent is this browser's ids for this admin, and only while the box is empty.
   const recentIds = adminId && trimmed === "" ? readRecentRecords(adminId) : [];
+  // Pages first, then the lookup's results, then Find linked records last.
   const options: Option[] = [
     ...recentIds.map((id) => ({
       key: `recent:${id}`,
@@ -156,6 +237,15 @@ export default function CommandPalette({
       href: () => page.path,
       icon: page.icon,
     })),
+    ...rows.map((row) => ({
+      key: row.key,
+      label: row.label,
+      labelPersonal: row.labelPersonal,
+      description: row.description,
+      href: () => row.href,
+      icon: row.icon,
+      rememberId: row.rememberId,
+    })),
     ...(canFindRecords && trimmed
       ? [
           {
@@ -168,8 +258,12 @@ export default function CommandPalette({
         ]
       : []),
   ];
-  const active =
-    options.length === 0 ? -1 : Math.min(activeIndex, options.length - 1);
+  const moved =
+    activeKey === null
+      ? -1
+      : options.findIndex((option) => option.key === activeKey);
+  const fallback = defaultActiveIndex(options, trimmed);
+  const active = options.length === 0 ? -1 : moved === -1 ? fallback : moved;
   const activeId = active === -1 ? undefined : optionId(active);
 
   useEffect(() => {
@@ -221,6 +315,11 @@ export default function CommandPalette({
     if (option.key === "find-linked-records" && adminId) {
       rememberRecentRecord(adminId, trimmed);
     }
+    // Only the id of an opened result: the store keeps 24-hex ids and drops
+    // anything else, so a digit-only record id or a name is never written.
+    if (option.rememberId && adminId) {
+      rememberRecentRecord(adminId, option.rememberId);
+    }
     followed.current = true;
     router.push(option.href());
     onClose();
@@ -240,7 +339,7 @@ export default function CommandPalette({
     ]).get(event.key);
     if (move !== undefined) {
       event.preventDefault();
-      setActiveIndex(move);
+      setActiveKey(options[move].key);
       return;
     }
     if (event.key === "Enter") {
@@ -290,21 +389,40 @@ export default function CommandPalette({
           autoCapitalize="none"
           spellCheck={false}
           enterKeyHint="go"
+          // What is typed may be a name, an email or a phone number: "Copy
+          // for AI" removes it from a report.
+          data-personal=""
           value={query}
           onChange={(event) => {
-            setQuery(event.target.value);
-            setActiveIndex(0);
+            const value = event.target.value;
+            setQuery(value);
+            setActiveKey(null);
+            // compositionstart has already marked the word uncommitted, so
+            // this change is not asked of the lookup.
+            if (!composing) setCommitted(value);
+          }}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={(event) => {
+            setComposing(false);
+            setCommitted(event.currentTarget.value);
           }}
           onKeyDown={onKeyDown}
           className={BOX}
         />
       </div>
-      <p role="status" className="sr-only">
+      <p
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-part="status"
+        className="sr-only"
+      >
         {statusLine(
           pageCount,
           trimmed !== "",
           canFindRecords && trimmed !== "",
           recentIds.length,
+          summary ? [summary.words, ...summary.notes].join(" ") : null,
         )}
       </p>
       {openError ? (
@@ -327,15 +445,17 @@ export default function CommandPalette({
           </p>
         )
       ) : null}
-      {recentIds.length > 0 ? (
-        <p className="text-ggc-caption text-ggc-ink-muted m-0">Recent</p>
-      ) : null}
+      {recentIds.length > 0 ? <p className={NOTE}>Recent</p> : null}
       {options.length > 0 ? (
         <ul
           id={listId}
           role="listbox"
           aria-label={
-            recentIds.length > 0 ? "Recent records and pages" : "Pages"
+            rows.length > 0
+              ? "Pages, members and records"
+              : recentIds.length > 0
+                ? "Recent records and pages"
+                : "Pages"
           }
           className="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto p-0"
         >
@@ -360,7 +480,11 @@ export default function CommandPalette({
                   className={`shrink-0 ${on ? "text-ggc-accent" : "text-ggc-ink-muted"}`}
                 />
                 <span className="flex min-w-0 flex-col">
-                  <span data-part="label" className="truncate font-medium">
+                  <span
+                    data-part="label"
+                    data-personal={option.labelPersonal ? "" : undefined}
+                    className="truncate font-medium"
+                  >
                     {option.label}
                   </span>
                   {/* The option's description, read once through
@@ -370,7 +494,18 @@ export default function CommandPalette({
                     aria-hidden="true"
                     className="text-ggc-caption text-ggc-ink-muted truncate"
                   >
-                    {option.description}
+                    {typeof option.description === "string"
+                      ? option.description
+                      : option.description.map((part, position) => (
+                          <Fragment key={position}>
+                            {position > 0 ? " · " : null}
+                            {part.personal ? (
+                              <span data-personal="">{part.text}</span>
+                            ) : (
+                              part.text
+                            )}
+                          </Fragment>
+                        ))}
                   </span>
                 </span>
               </li>
@@ -390,6 +525,40 @@ export default function CommandPalette({
           }
         />
       )}
+      {/* The lookup's own part, under the list so it stays in view while the
+          list scrolls. The pages stay usable in every state of it. */}
+      {lookup.status === "loading" ? (
+        <StateBlock
+          variant="loading"
+          shape="lines"
+          count={2}
+          label="Searching members and records"
+        />
+      ) : null}
+      {summary && rows.length === 0 && options.length > 0 ? (
+        <p className={NOTE}>No member or record matches.</p>
+      ) : null}
+      {summary?.notes.map((note) => (
+        <p key={note} className={NOTE}>
+          {note}
+        </p>
+      ))}
+      {/* Kept on the page with `error={null}`, so its status region is there
+          before a wait arrives. It gets the caught error as it came: a new
+          object is a new line, and a copy would lose the server's words. A
+          403 reads as a refusal with no Try again, a 429 counts down and asks
+          again on its own, a 5xx offers Try again. */}
+      <ErrorLine
+        error={lookup.status === "error" ? lookup.error : null}
+        op="read"
+        about="Could not search members and records."
+        onRetry={() => {
+          // The button is about to go. Focus the combobox first, or KeepFocus
+          // parks on the dialog and the next keystroke types nowhere.
+          inputRef.current?.focus();
+          retry();
+        }}
+      />
     </Dialog>
   );
 }
