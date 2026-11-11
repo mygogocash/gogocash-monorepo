@@ -105,6 +105,18 @@ export function consumePendingPrivacyAcceptance(): boolean {
   return accepted;
 }
 
+/**
+ * Drop both flags together once an attempt ends without a session: refused,
+ * cancelled or failed. They only exist to cross a redirect (#1009), so whatever
+ * is left behind pre-ticks the age and privacy boxes for the next person who
+ * opens sign-in in this tab or app session (#5166). Never call this while a
+ * redirect is starting; the flags have to survive that trip.
+ */
+export function clearPendingConsent(): void {
+  consumePendingAgeAttestation();
+  consumePendingPrivacyAcceptance();
+}
+
 /** @internal Test helper */
 export function resetPendingAgeAttestationForTests(): void {
   pendingAgeAttested = false;

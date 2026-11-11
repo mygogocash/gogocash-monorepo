@@ -26,8 +26,13 @@ describe('AdminActivityController contract', () => {
     [{ page: '1.5' }, 'page'],
     [{ limit: '101' }, 'limit'],
     [{ from: 'not-a-date' }, 'from'],
+    [{ to: 'not-a-date' }, 'to'],
     [{ search: 'x'.repeat(101) }, 'search'],
     [{ actor_id: 'x'.repeat(201) }, 'actor_id'],
+    [{ action: 'x'.repeat(201) }, 'action'],
+    [{ entity_id: 'x'.repeat(201) }, 'entity_id'],
+    [{ entity_type: 'x'.repeat(201) }, 'entity_type'],
+    [{ brand_id: 'x'.repeat(201) }, 'brand_id'],
   ])('rejects an unsafe query %p', async (input, property) => {
     const dto = plainToInstance(ListAdminActivityQueryDto, input);
     const errors = await validate(dto);
@@ -53,6 +58,45 @@ describe('AdminActivityController contract', () => {
 
     await expect(validate(dto)).resolves.toEqual([]);
     expect(dto.include_reads).toBe(true);
+  });
+
+  // The list handler's ValidationPipe. Unknown keys are not on the DTO, so
+  // only these options reject them. `via` is a display field, not a filter.
+  const listPipe = { whitelist: true, forbidNonWhitelisted: true };
+
+  it.each([[{ via: 'webmcp' }], [{ limit_extra: '1' }]])(
+    'rejects an unknown list query key %p',
+    async (input) => {
+      const dto = plainToInstance(ListAdminActivityQueryDto, input);
+      const errors = await validate(dto, listPipe);
+
+      expect(errors.map((error) => error.property)).toEqual(Object.keys(input));
+    },
+  );
+
+  it('accepts the platform activity page filters, including an action outside the page dropdown', async () => {
+    const dto = plainToInstance(ListAdminActivityQueryDto, {
+      page: '2',
+      search: 'coupon',
+      action: 'wallet.adjusted',
+      actor_id: 'admin-1',
+      entity_id: 'returned item',
+      from: '2026-11-01',
+      to: '2026-11-10',
+      include_reads: 'true',
+    });
+
+    await expect(validate(dto, listPipe)).resolves.toEqual([]);
+    expect(dto).toMatchObject({
+      page: 2,
+      search: 'coupon',
+      action: 'wallet.adjusted',
+      actor_id: 'admin-1',
+      entity_id: 'returned item',
+      from: '2026-11-01',
+      to: '2026-11-10',
+      include_reads: true,
+    });
   });
 });
 

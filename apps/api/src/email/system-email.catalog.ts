@@ -128,4 +128,14 @@ export const SYSTEM_EMAILS: readonly SystemEmailDefinition[] = [
       { file: 'admin/admin-invite.service.ts', method: 'forgotPassword' },
     ],
   },
+  {
+    key: 'admin.problem_report',
+    label: 'Problem report',
+    audience: 'admin',
+    when: 'An admin presses Send to Super Admin in Report this problem; it goes to the address a head-office Super Admin set on Alert routing.',
+    languages: ['en'],
+    sentFrom: [
+      { file: 'problem-report/problem-report.service.ts', method: 'send' },
+    ],
+  },
 ];

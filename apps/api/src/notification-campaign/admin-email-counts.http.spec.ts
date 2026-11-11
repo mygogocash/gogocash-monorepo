@@ -81,7 +81,46 @@ function ledger(groups: unknown[], indexes: Array<Record<string, unknown>>) {
   };
 }
 
-async function makeApp(memberIndexes = MEMBER_INDEXES) {
+/** #5813: the skip counter's unique key, as the migration builds it. */
+const SKIP_INDEXES = [
+  { name: '_id_', key: { _id: 1 } },
+  {
+    name: 'notification_skip_count_unique_v1',
+    key: { day: 1, event_key: 1, channel: 1, reason: 1 },
+    unique: true,
+  },
+];
+const SKIP_GROUPS = [
+  {
+    _id: {
+      event_key: 'withdrawal.paid',
+      channel: 'email',
+      reason: 'opted_out',
+    },
+    count: 7,
+    first_day: '2026-11-02',
+  },
+  {
+    _id: {
+      event_key: 'withdrawal.paid',
+      channel: 'email',
+      reason: 'duplicate',
+    },
+    count: 2,
+    first_day: '2026-11-03',
+  },
+];
+
+/**
+ * By default the skip counter is NOT set up, so the first describe keeps
+ * pinning what an API without the counter answers. `skipIndexes` sets it up.
+ */
+async function makeApp(
+  memberIndexes = MEMBER_INDEXES,
+  skipIndexes: Array<Record<string, unknown>> = [
+    { name: '_id_', key: { _id: 1 } },
+  ],
+) {
   const member = ledger(
     [
       {
@@ -97,6 +136,7 @@ async function makeApp(memberIndexes = MEMBER_INDEXES) {
     memberIndexes,
   );
   const ops = ledger([], OPS_INDEXES);
+  const skips = ledger(SKIP_GROUPS, skipIndexes);
   const resolveFromRequest = jest.fn(
     (req: Request) => SCOPES[header(req, 'x-test-scope') ?? 'hq'],
   );
@@ -108,7 +148,11 @@ async function makeApp(memberIndexes = MEMBER_INDEXES) {
       RateLimitGuard,
       {
         provide: AdminEmailCountsService,
-        useValue: new AdminEmailCountsService(member as never, ops as never),
+        useValue: new AdminEmailCountsService(
+          member as never,
+          ops as never,
+          skips as never,
+        ),
       },
       { provide: AdminScopeService, useValue: { resolveFromRequest } },
     ],
@@ -120,7 +164,7 @@ async function makeApp(memberIndexes = MEMBER_INDEXES) {
   app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
   app.useGlobalFilters(new SanitisedExceptionFilter());
   await app.init();
-  return { app, member, ops, resolveFromRequest };
+  return { app, member, ops, skips, resolveFromRequest };
 }
 
 type Harness = Awaited<ReturnType<typeof makeApp>>;
@@ -298,5 +342,164 @@ describe('GET /admin/emails/counts rate limit (#5723 slice 2.3)', () => {
       bucket: 'principal',
     });
     expect((await as('rate-b')).status).toBe(200);
+  });
+});
+
+describe('GET /admin/emails/counts with the skip counter set up (#5813)', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await makeApp(MEMBER_INDEXES, SKIP_INDEXES);
+  });
+  afterAll(async () => {
+    await h?.app.close();
+  });
+
+  it('adds skips_recorded true, skips_since and skipped_by_reason on every row, and changes nothing else', async () => {
+    const res = await get(h, { 'x-test-sub': 'viewer-skips' });
+
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body).sort()).toEqual([
+      'rows',
+      'skips_recorded',
+      'skips_since',
+      'window',
+    ]);
+    expect(res.body.skips_recorded).toBe(true);
+    expect(res.body.skips_since).toBe('2026-11-02');
+    expect(
+      res.body.rows.find(
+        (row: { event_key: string; channel: string }) =>
+          row.event_key === 'withdrawal.paid' && row.channel === 'email',
+      ),
+    ).toEqual({
+      // The ledger's own numbers are as they were.
+      ledger: 'member',
+      event_key: 'withdrawal.paid',
+      channel: 'email',
+      sent: 2,
+      failed: 0,
+      failed_by_kind: [],
+      no_outcome: 0,
+      last_sent_at: '2026-11-06T03:00:00.000Z',
+      skipped_by_reason: [
+        { reason: 'opted_out', count: 7 },
+        { reason: 'duplicate', count: 2 },
+      ],
+    });
+    for (const row of res.body.rows as Array<{
+      skipped_by_reason?: unknown[];
+    }>) {
+      expect(Array.isArray(row.skipped_by_reason)).toBe(true);
+    }
+    expect(JSON.stringify(res.body)).not.toMatch(/user_id|[0-9a-f]{24}|@/);
+  });
+
+  it('keeps the same role floor: every built-in rank reads, a custom role only with notification:view', async () => {
+    for (const role of [
+      'viewer',
+      'accountant',
+      'support',
+      'approver',
+      'superadmin',
+    ]) {
+      const res = await get(h, {
+        'x-test-sub': `rank-${role}`,
+        'x-test-role': role,
+      });
+      expect({ role, status: res.status }).toEqual({ role, status: 200 });
+    }
+    const refused = await get(h, {
+      'x-test-sub': 'custom-no',
+      'x-test-role': 'ops_custom',
+      'x-test-permissions': 'inbox:view',
+    });
+    expect(refused.status).toBe(403);
+    expect(refused.body.message).toBe(FORBIDDEN);
+  });
+
+  it.each(['country', 'region'])(
+    'still refuses a %s-scoped Super Admin with 403 EMAIL_COUNTS_COUNTRY_SCOPED and reads neither ledger nor the counter',
+    async (scope) => {
+      h.member.aggregate.mockClear();
+      h.skips.aggregate.mockClear();
+      h.skips.collection.indexes.mockClear();
+      const res = await get(h, {
+        'x-test-sub': `scoped-${scope}`,
+        'x-test-role': 'superadmin',
+        'x-test-scope': scope,
+      });
+      expect(res.status).toBe(403);
+      expect(res.body).toMatchObject({
+        statusCode: 403,
+        code: 'EMAIL_COUNTS_COUNTRY_SCOPED',
+      });
+      expect(h.member.aggregate).not.toHaveBeenCalled();
+      expect(h.skips.aggregate).not.toHaveBeenCalled();
+      expect(h.skips.collection.indexes).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('GET /admin/emails/counts with the skip counter not set up (#5813)', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await makeApp();
+  });
+  afterAll(async () => {
+    await h?.app.close();
+  });
+
+  it('is not a refusal: 200 as before, skips_recorded false, no skip field, and the counter is not read', async () => {
+    const res = await get(h, { 'x-test-sub': 'viewer-unset' });
+    expect(res.status).toBe(200);
+    expect(res.body.skips_recorded).toBe(false);
+    expect(res.body).not.toHaveProperty('skips_since');
+    for (const row of res.body.rows as object[]) {
+      expect(row).not.toHaveProperty('skipped_by_reason');
+    }
+    expect(h.skips.aggregate).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /admin/emails/counts when the counter index list cannot be read (#6111 review)', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await makeApp(MEMBER_INDEXES, SKIP_INDEXES);
+    h.skips.collection.indexes.mockRejectedValue(
+      Object.assign(new Error('socket closed'), { code: 6 }),
+    );
+  });
+  afterAll(async () => {
+    await h?.app.close();
+  });
+
+  it('is a 200 with skips_recorded false, not a 500: the ledger counts still answer', async () => {
+    const res = await get(h, { 'x-test-sub': 'viewer-check-fails' });
+    expect(res.status).toBe(200);
+    expect(res.body.skips_recorded).toBe(false);
+    expect(res.body).not.toHaveProperty('skips_since');
+    for (const row of res.body.rows as object[]) {
+      expect(row).not.toHaveProperty('skipped_by_reason');
+    }
+    expect(
+      res.body.rows.find(
+        (row: { event_key: string; channel: string }) =>
+          row.event_key === 'withdrawal.paid' && row.channel === 'email',
+      ),
+    ).toMatchObject({ sent: 2 });
+    expect(h.skips.aggregate).not.toHaveBeenCalled();
+    expect(JSON.stringify(res.body)).not.toContain('socket closed');
+  });
+
+  it('leaves the refusals as they were: a country-scoped Super Admin is still 403 before any read', async () => {
+    h.member.aggregate.mockClear();
+    const res = await get(h, {
+      'x-test-sub': 'scoped-check-fails',
+      'x-test-role': 'superadmin',
+      'x-test-scope': 'country',
+    });
+    expect(res.status).toBe(403);
+    expect(res.body).toMatchObject({ code: 'EMAIL_COUNTS_COUNTRY_SCOPED' });
+    expect(h.member.aggregate).not.toHaveBeenCalled();
   });
 });

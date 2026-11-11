@@ -629,7 +629,11 @@ function RadioCard({
       accessibilityState={{ checked, disabled }}
       disabled={disabled}
       hoverLift={false}
-      onPress={onPress}
+      onPress={() => {
+        // Only a real change ticks: the choice already on changes nothing.
+        if (!checked) playHaptic("segmentChange");
+        onPress();
+      }}
       pressScale={motion.scale.subtlePress}
       style={[
         styles.radioCard,

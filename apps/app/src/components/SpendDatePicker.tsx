@@ -3,6 +3,7 @@ import { IntlContext } from "react-intl";
 import {
   Dimensions,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +11,7 @@ import {
 } from "react-native";
 
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { CalendarDays } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
 import {
@@ -91,6 +93,8 @@ export function SpendDatePicker({
     () => spendCalendarWeeks(visibleMonth, today),
     [today, visibleMonth],
   );
+  /** No month after today's has any day to pick, so the arrow stops there. */
+  const atLatestMonth = visibleMonth >= today.slice(0, 7);
 
   const openCalendar = useCallback(() => {
     // Always open on the chosen day's month, not wherever it was left.
@@ -230,26 +234,50 @@ export function SpendDatePicker({
 
                 {monthListOpen ? null : (
                   <View style={styles.sheetNav}>
+                    {/*
+                     * The month arrows are the app's one stepper (#6058): every
+                     * step ticks `stepTick`, and a press that cannot step plays
+                     * `stepLimit` instead. Only the next arrow has an end (no
+                     * month after today's is worth showing). On a phone it
+                     * stays pressable there, announcing itself as unavailable
+                     * through accessibilityState, because `disabled` would
+                     * swallow the press and the answer with it. The web has no
+                     * haptic to play, so it keeps the plain `disabled` it always
+                     * had: RN Web turns that into aria-disabled and takes the
+                     * arrow out of the tab order (Pressable overwrites an
+                     * aria-disabled passed by hand). The previous arrow has no
+                     * floor.
+                     */}
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={tc("Previous month")}
                       hitSlop={8}
-                      onPress={() => stepMonth(-1)}
+                      onPress={() => {
+                        playHaptic("stepTick");
+                        stepMonth(-1);
+                      }}
                     >
                       <Text style={styles.sheetNavGlyph}>‹</Text>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={tc("Next month")}
-                      disabled={visibleMonth >= today.slice(0, 7)}
+                      accessibilityState={{ disabled: atLatestMonth }}
+                      disabled={Platform.OS === "web" ? atLatestMonth : undefined}
                       hitSlop={8}
-                      onPress={() => stepMonth(1)}
+                      onPress={() => {
+                        if (atLatestMonth) {
+                          playHaptic("stepLimit");
+                          return;
+                        }
+                        playHaptic("stepTick");
+                        stepMonth(1);
+                      }}
                     >
                       <Text
                         style={[
                           styles.sheetNavGlyph,
-                          visibleMonth >= today.slice(0, 7) &&
-                            styles.sheetNavOff,
+                          atLatestMonth && styles.sheetNavOff,
                         ]}
                       >
                         ›
@@ -270,6 +298,8 @@ export function SpendDatePicker({
                           accessibilityState={{ selected: chosen }}
                           key={month}
                           onPress={() => {
+                            // Only a real change ticks: the month on show changes nothing.
+                            if (!chosen) playHaptic("segmentChange");
                             setVisibleMonth(month);
                             setMonthListOpen(false);
                           }}
@@ -318,7 +348,11 @@ export function SpendDatePicker({
                             }}
                             accessibilityLabel={day.date}
                             disabled={day.future}
-                            onPress={() => pick(day.date)}
+                            onPress={() => {
+                              // Only a real change ticks: the day already chosen changes nothing.
+                              if (!chosen) playHaptic("segmentChange");
+                              pick(day.date);
+                            }}
                             style={[styles.calCell, chosen && styles.calCellOn]}
                           >
                             <Text

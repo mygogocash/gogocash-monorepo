@@ -24,6 +24,10 @@ import { AdminEmailCountsService } from './admin-email-counts.service';
  * same class guards). `viewer` + `notification:view`, like the catalog; head
  * office only in the service (403 EMAIL_COUNTS_COUNTRY_SCOPED). Counts only,
  * no member data, so no access-log row.
+ *
+ * #5813: the answer also carries the skip counter's numbers, by reason, as
+ * additive fields (`skipped_by_reason`, `skips_since`); the route, its guards,
+ * its roles and its budget are unchanged.
  */
 @ApiTags('Admin emails')
 @Controller('admin/emails')
@@ -51,7 +55,7 @@ export class AdminEmailCountsController {
   })
   @ApiOperation({
     summary:
-      'Per message and channel, the last 30 Bangkok days of both delivery ledgers: sent, failed by kind, rows with no outcome and the last sent time. Head office only; no member data.',
+      'Per message and channel, the last 30 Bangkok days of both delivery ledgers: sent, failed by kind, rows with no outcome and the last sent time, and, once the skip counter is set up, sends skipped by reason. Head office only; no member data.',
   })
   async counts(@Req() req: Request): Promise<AdminV2EmailCountsResponse> {
     const access = await this.adminScope.resolveFromRequest(req);

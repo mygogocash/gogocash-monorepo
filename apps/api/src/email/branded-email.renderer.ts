@@ -17,6 +17,7 @@ import {
   type NotificationEmailLocale,
 } from './templates/notification-email';
 import { OpsAlertEmail } from './templates/ops-alert-email';
+import { ProblemReportEmail } from './templates/problem-report-email';
 import {
   OtpEmail,
   LoginOtpEmail,
@@ -113,6 +114,21 @@ export class BrandedEmailRenderer {
   }): Promise<string> {
     return renderEmailHtml(
       createElement(OpsAlertEmail, { logoUrl: this.logoUrl, ...opts }),
+    );
+  }
+
+  /**
+   * The "Problem report" an admin sends to the Super Admin address (#5710 E7,
+   * graphite admin variant). The report is text, escaped on render.
+   */
+  renderProblemReport(opts: {
+    report: string;
+    route: string;
+    errorCode: string | null;
+    requestId: string | null;
+  }): Promise<string> {
+    return renderEmailHtml(
+      createElement(ProblemReportEmail, { logoUrl: this.logoUrl, ...opts }),
     );
   }
 

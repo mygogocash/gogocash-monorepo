@@ -21,6 +21,7 @@ import { GuideHeart, GuideSavedHeart } from "@mobile/design/guide/GuideShops";
 import { GText } from "@mobile/design/guide/GuideText";
 import { guideButtonWords, GUIDE_EDGE, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { TextInput } from "@mobile/theme/AppText";
 import {
   ArrowLeft,
@@ -465,7 +466,13 @@ function OptionSheet({
               accessibilityState={{ selected: on }}
               aria-selected={on}
               key={option.value}
-              onPress={() => onPick(option.value)}
+              onPress={() => {
+                // The sort sheet of every directory guide (shops, brands,
+                // products, category). Only a real change ticks: the sort
+                // already on changes nothing (the sheet still closes).
+                if (!on) playHaptic("segmentChange");
+                onPick(option.value);
+              }}
               pressedTint={g.surface}
               style={[styles.option]}
               testID={`shops-option-${option.value}`}

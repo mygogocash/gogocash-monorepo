@@ -277,6 +277,7 @@ import {
   SEA_ADMIN_REGION,
   type AdminGeoScope,
 } from './scope/admin-geo-scope';
+import { AdminScopeService } from './scope/admin-scope.service';
 import {
   assertFeeRateUpdate,
   assertReferralBonusWrite,
@@ -914,6 +915,10 @@ export class AdminService {
     // #4262: resolve custom role ids on PATCH /admin/:id. Optional so specs
     // that construct AdminService without AdminRoleModule still compile.
     @Optional() private readonly adminRoles?: AdminRoleService,
+    // #5650: lists the regions a region scope on PATCH /admin/:id is checked
+    // against. Provided by AdminModule. Without it no region id is known, so a
+    // region scope is refused (400); a country scope names no region.
+    @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -1048,6 +1053,13 @@ export class AdminService {
       320,
       'admin actor label',
     );
+    // #5650: each region id on the edit is lower-cased and must name a region
+    // that exists. The regions are read before the roster lock is taken, so no
+    // read waits inside it; an edit that sends no scope reads none.
+    const regions =
+      updateAdminDto.scope !== undefined
+        ? await this.adminScope?.listRegions()
+        : undefined;
     const { updated, changed } = await this.withAdminRosterLock(
       async (session) => {
         const previous = await this.userAdminModel
@@ -1061,7 +1073,7 @@ export class AdminService {
         }
         const nextScope =
           updateAdminDto.scope !== undefined
-            ? requireInviteAdminGeoScope(updateAdminDto.scope)
+            ? requireInviteAdminGeoScope(updateAdminDto.scope, regions)
             : undefined;
         const scopeUnchanged =
           nextScope === undefined ||

@@ -21,6 +21,7 @@ import {
   cellWords,
   countTable,
   countWord,
+  skipsNote,
   windowWords,
   type CountCell,
   type CountTableRow,
@@ -69,6 +70,11 @@ function ChannelCell({ cell }: { cell: CountCell | undefined }) {
       {words.noOutcome ? (
         <span className="text-ggc-caption text-ggc-ink-muted">
           {words.noOutcome}
+        </span>
+      ) : null}
+      {words.skipped ? (
+        <span className="text-ggc-caption text-ggc-ink-muted">
+          {words.skipped}
         </span>
       ) : null}
     </span>
@@ -121,7 +127,11 @@ const COLUMNS: readonly DataTableColumn<CountTableRow>[] = [
   },
 ];
 
-/** Skips write no ledger row yet (#5813), so the reasons are drawn greyed. */
+/**
+ * While the server does not count skips (`skips_recorded` is false: its skip
+ * counter is not set up, #5813) the reasons are drawn greyed. Once it does,
+ * each channel's cell carries its own skips and this block is gone.
+ */
 function WaitingSkips() {
   return (
     <StateBlock variant="waiting">
@@ -139,8 +149,9 @@ function WaitingSkips() {
 
 /**
  * #5723 (email slice 2.3): Transactional emails' 30-day counts, one row per
- * message beside its name: per channel, sent, failed by reason and sends with
- * no outcome yet, and the last send. Its own read, so a failure here never
+ * message beside its name: per channel, sent, failed by reason, sends with
+ * no outcome yet and, once the server counts them, sends skipped by reason
+ * (#5813), and the last send. Its own read, so a failure here never
  * hides the message list; a 403 (head office only) and the 503 before the
  * count index exists show the server's words with no Try again.
  */
@@ -161,6 +172,7 @@ export default function EmailCountsSection({
     () => countTable(counts.data, events),
     [counts.data, events],
   );
+  const note = useMemo(() => skipsNote(counts.data), [counts.data]);
 
   let body: ReactNode = null;
   if (counts.isPending) {
@@ -204,7 +216,13 @@ export default function EmailCountsSection({
             } sent nothing in these 30 days.`}
           </p>
         ) : null}
-        {counts.data.skips_recorded ? null : <WaitingSkips />}
+        {counts.data.skips_recorded ? (
+          note ? (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">{note}</p>
+          ) : null
+        ) : (
+          <WaitingSkips />
+        )}
       </>
     );
   }

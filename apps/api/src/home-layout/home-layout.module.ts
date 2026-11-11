@@ -6,6 +6,7 @@ import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { CountriesModule } from '../countries/countries.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AdminHomeLayoutController } from './admin-home-layout.controller';
 import { HomeLayoutController } from './home-layout.controller';
 import { HomeLayoutService } from './home-layout.service';
@@ -28,6 +29,8 @@ import {
       { name: HomeLayoutEntry.name, schema: HomeLayoutEntrySchema },
     ]),
     AdminActivityModule,
+    // #5650: the admin controller reads each admin's countries from it.
+    AdminScopeModule,
     CountriesModule,
   ],
   controllers: [AdminHomeLayoutController, HomeLayoutController],

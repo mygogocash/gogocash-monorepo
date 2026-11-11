@@ -481,9 +481,11 @@ export function CustomerShopDirectoryScreen() {
                   <MotionPressable
                     accessibilityRole="button"
                     key={pill.value}
-                    onPress={() =>
-                      setSortBy(pill.value as WebShopDirectorySort)
-                    }
+                    onPress={() => {
+                      // Only a real change ticks: the sort already on changes nothing.
+                      if (sortBy !== pill.value) playHaptic("segmentChange");
+                      setSortBy(pill.value as WebShopDirectorySort);
+                    }}
                     pressScale={motion.scale.subtlePress}
                     style={[
                       styles.shopDirectoryPill,

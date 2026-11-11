@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,6 +11,15 @@ import { describe, expect, it } from "vitest";
 const ADMIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const read = (relPath: string): string =>
   readFileSync(resolve(ADMIN_ROOT, relPath), "utf8");
+
+/** Every source file under `src` that is not a test, relative to the admin root. */
+function sourceFiles(): string[] {
+  return (
+    readdirSync(resolve(ADMIN_ROOT, "src"), { recursive: true }) as string[]
+  )
+    .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+    .map((file) => `src/${file}`);
+}
 
 describe("admin WebMCP build wiring", () => {
   it("declares and exports the flag ARG, so Railway's value reaches next build", () => {
@@ -51,6 +60,40 @@ describe("admin WebMCP build wiring", () => {
     expect(read("src/components/webmcp/AdminWebMcpRoot.tsx")).not.toMatch(
       /^import (?!type )[^;]*["']@\/lib\/webmcp\/(registerAdminWebMcp|bffClient)["']/m,
     );
+  });
+
+  it("keeps the problem-log tool and the report code out of the panel's first load too (#5710 E6)", () => {
+    // The tool reads the problem log through the report's redaction. Both
+    // arrive with the lazy registration chunk, never with the role filter.
+    for (const file of [
+      "src/components/webmcp/AdminWebMcpRoot.tsx",
+      "src/lib/webmcp/toolRoleFloors.ts",
+    ]) {
+      expect(read(file), file).not.toMatch(
+        /^import (?!type )[^;]*["'](?:@\/lib\/webmcp\/recentProblemsTool|@\/redesign\/ui\/problemReport|@\/lib\/diagnostics\/(?:redact|problemLog))["']/m,
+      );
+    }
+  });
+
+  it("offers the tools from one place, which acts only behind the build flag (#5710 E6)", () => {
+    const registrars = sourceFiles().filter(
+      (file) =>
+        file !== "src/lib/webmcp/registerAdminWebMcp.ts" &&
+        /\bregisterAdminWebMcpTools\s*\(/.test(read(file)),
+    );
+    expect(registrars).toEqual(["src/components/webmcp/AdminWebMcpRoot.tsx"]);
+    const root = read("src/components/webmcp/AdminWebMcpRoot.tsx");
+    expect(root).toContain("isAdminWebMcpEnabled()");
+    expect(root).toMatch(/if \(!enabled \|\|/);
+  });
+
+  it("runs the problem-log tool from the registry alone, so only the flag-gated panel can offer it (#5710 E6)", () => {
+    const importers = sourceFiles().filter(
+      (file) =>
+        file !== "src/lib/webmcp/recentProblemsTool.ts" &&
+        /["'](?:@\/lib\/webmcp|\.)\/recentProblemsTool["']/.test(read(file)),
+    );
+    expect(importers).toEqual(["src/lib/webmcp/registerAdminWebMcp.ts"]);
   });
 
   it("mounts the tools only inside the signed-in AuthGuard", () => {

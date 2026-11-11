@@ -39,6 +39,7 @@ import {
   subscriptionsPage,
 } from "./subscriptionFixtures";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { httpFailure } from "@/redesign/testing/errorKit";
 
 const api = vi.hoisted(() => ({
   getSubscriptionStats: vi.fn(),
@@ -81,7 +82,9 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
-vi.mock("next-auth/react", () => ({
+// ErrorLine draws "Report this problem", which reads SessionContext (#5790).
+vi.mock("next-auth/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-auth/react")>()),
   useSession: () => ({
     data: {
       user: {
@@ -762,7 +765,7 @@ describe("SubscriptionPage: drawn states", () => {
     const user = userEvent.setup();
     renderPage();
     expect(
-      await screen.findByText("Could not load the plans and subscriptions"),
+      await screen.findByText("Could not load the plans and subscriptions."),
     ).toBeTruthy();
     expect(
       screen.getByText("The subscription service is restarting"),
@@ -779,7 +782,7 @@ describe("SubscriptionPage: drawn states", () => {
     api.getSubscriptions.mockRejectedValue(apiFailure(500, "List timed out"));
     renderPage();
     expect(
-      await screen.findByText("Could not load subscriptions"),
+      await screen.findByText("Could not load subscriptions."),
     ).toBeTruthy();
     expect(screen.getByText("List timed out")).toBeTruthy();
     expect(screen.getByRole("region", { name: "Plans" })).toBeTruthy();
@@ -1141,7 +1144,7 @@ describe("SubscriptionPage: who may change what", () => {
     );
     renderPage();
     expect(await screen.findByText(SERVER_FORBIDDEN_MESSAGE)).toBeTruthy();
-    expect(screen.getByText("Could not load subscriptions")).toBeTruthy();
+    expect(screen.getByText("Could not load subscriptions.")).toBeTruthy();
     expect(screen.getByRole("region", { name: "Plans" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
@@ -1158,7 +1161,7 @@ describe("SubscriptionPage: who may change what", () => {
     ).toBeTruthy();
     expect(await screen.findByText(SERVER_FORBIDDEN_MESSAGE)).toBeTruthy();
     expect(
-      screen.getByText("Could not load the plans and subscriptions"),
+      screen.getByText("Could not load the plans and subscriptions."),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add a plan" })).toBeNull();
     // A refusal cannot change on a second try (review L6).
@@ -1482,7 +1485,7 @@ describe("SubscriptionPage: payments with no server (review r2 M2, L1, #5514)", 
     expect(
       within(panel).queryByRole("button", { name: "Cancel subscription" }),
     ).toBeNull();
-    expect(within(panel).queryByText("Could not load payments")).toBeNull();
+    expect(within(panel).queryByText("Could not load payments.")).toBeNull();
     await user.keyboard("{Escape}");
 
     // The second row opens itself, not the first row with the same missing ID.
@@ -1670,7 +1673,7 @@ describe("SubscriptionPage: review round 2 lows", () => {
     const user = userEvent.setup();
     renderPage();
     expect(
-      await screen.findByText("Could not load the plans and subscriptions"),
+      await screen.findByText("Could not load the plans and subscriptions."),
     ).toBeTruthy();
     api.getSubscriptionPlans.mockResolvedValue(FIXTURE_PLANS);
     api.getSubscriptions.mockResolvedValue(
@@ -1757,13 +1760,13 @@ describe("SubscriptionPage: review round 3", () => {
 
     expect(await screen.findByText("Plan saved")).toBeTruthy();
     const note = await screen.findByText(
-      "Could not refresh the plans and subscriptions",
+      "Could not refresh the plans and subscriptions.",
     );
-    // Announced politely, never as an alert (review r4 L1).
-    expect(note.closest('[role="status"]')).not.toBeNull();
+    // A described server failure is the kit's alert.
+    expect(note.closest('[role="alert"]')).not.toBeNull();
     expect(screen.getByText(/Stats store is down/)).toBeTruthy();
     expect(
-      screen.queryByText("Could not load the plans and subscriptions"),
+      screen.queryByText("Could not load the plans and subscriptions."),
     ).toBeNull();
     expect(screen.getByText("Active subscriptions")).toBeTruthy();
     expect(screen.getByRole("region", { name: "Plans" })).toBeTruthy();
@@ -1783,9 +1786,9 @@ describe("SubscriptionPage: review round 3", () => {
 
     expect(await screen.findByText(/List timed out/)).toBeTruthy();
     const panel = screen.getByRole("dialog", { name: "nattaya.s" });
-    expect(within(panel).queryByText("Could not load payments")).toBeNull();
+    expect(within(panel).queryByText("Could not load payments.")).toBeNull();
     expect(screen.getByRole("table", { name: "Subscriptions" })).toBeTruthy();
-    expect(screen.queryByText("Could not load subscriptions")).toBeNull();
+    expect(screen.queryByText("Could not load subscriptions.")).toBeNull();
     expectPanelCancelled();
   });
 
@@ -1863,7 +1866,7 @@ describe("SubscriptionPage: review round 3", () => {
     renderPage();
     const alert = await screen.findByRole("alert");
     expect(
-      within(alert).getByText("Could not load subscriptions"),
+      within(alert).getByText("Could not load subscriptions."),
     ).toBeTruthy();
     expect(within(alert).getByText(SERVER_FORBIDDEN_MESSAGE)).toBeTruthy();
   });
@@ -2011,5 +2014,563 @@ describe("SubscriptionPage below 768px (#5707 S12)", () => {
     renderPage();
     expect((await tableRows()).length).toBe(FIXTURE_SUBSCRIPTIONS.length);
     expect(screen.queryByRole("list", { name: "Subscriptions" })).toBeNull();
+  });
+});
+
+const REF_ID = "11111111-1111-4111-8111-111111111111";
+const LIST_HREF = "/subscription";
+
+/** Edit Monthly plan, change its name, and press Save plan. */
+async function savePlanName(user: ReturnType<typeof userEvent.setup>) {
+  renderPage();
+  await user.click(
+    await screen.findByRole("button", { name: "Edit Monthly plan" }),
+  );
+  const dialog = screen.getByRole("dialog", {
+    name: "Edit plan: Monthly plan",
+  });
+  await user.type(within(dialog).getByLabelText("Plan name"), " Plus");
+  await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
+  return dialog;
+}
+
+describe("Subscription error kit (#5710 E5)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [403, "Plans are closed to you.", "Plans are closed to you."],
+    [401, "jwt expired", "Your session ended."],
+    [404, "That list is gone", "It was moved or removed."],
+    [409, "The plan list changed", "Someone changed it since you opened it."],
+    [
+      422,
+      "page must be a number",
+      "Could not load. The server did not accept the request.",
+    ],
+  ] as const)(
+    "the plans read draws a %s with the kit",
+    async (status, message, title) => {
+      api.getSubscriptionPlans.mockRejectedValue(httpFailure(status, message));
+      const user = userEvent.setup();
+      renderPage();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(
+        "Could not load the plans and subscriptions.",
+      );
+      expect(alert).toHaveTextContent(title);
+      expect(document.activeElement).not.toBe(document.body);
+      if (status === 403) {
+        expect(alert).toHaveClass("text-ggc-ink-muted");
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      }
+      if (status === 401) {
+        expect(alert).toHaveTextContent("Sign in again.");
+        expect(alert).not.toHaveTextContent("jwt expired");
+        expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+      }
+      if (status === 404) {
+        expect(alert).toHaveTextContent("That list is gone");
+        expect(
+          screen.getByRole("link", { name: "Back to the list" }),
+        ).toHaveAttribute("href", LIST_HREF);
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      }
+      if (status === 409) {
+        expect(alert).toHaveTextContent("The plan list changed");
+        const before = api.getSubscriptionPlans.mock.calls.length;
+        await user.click(screen.getByRole("button", { name: "Reload" }));
+        await waitFor(() =>
+          expect(api.getSubscriptionPlans.mock.calls.length).toBeGreaterThan(
+            before,
+          ),
+        );
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      }
+      if (status === 422) {
+        expect(alert).toHaveTextContent("page must be a number");
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      }
+    },
+  );
+
+  it("a 5xx on the plans read shows the Ref outside the alert", async () => {
+    api.getSubscriptionPlans.mockRejectedValue(
+      httpFailure(500, "Plan store is down", { "x-request-id": REF_ID }),
+    );
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load the plans and subscriptions.",
+    );
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("Plan store is down");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(document.body.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("an offline plans read says you are offline and is not an alert", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    api.getSubscriptionPlans.mockRejectedValue(new Error("Network Error"));
+    renderPage();
+    expect(await screen.findByText("You are offline.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a 429 on the plans read says to wait and does not offer Try again", async () => {
+    let rejectPlans: (error: unknown) => void = () => {};
+    api.getSubscriptionPlans.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectPlans = reject;
+        }),
+    );
+    renderPage();
+    expect(await screen.findByText("Loading the plans")).toBeTruthy();
+    rejectPlans(httpFailure(429, "Slow down", { "retry-after": "3" }));
+    expect(
+      await screen.findByText("Too many requests right now."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it.each([
+    [
+      403,
+      "Subscriptions are closed to you.",
+      "Subscriptions are closed to you.",
+    ],
+    [401, "jwt expired", "Your session ended."],
+    [404, "That list is gone", "It was moved or removed."],
+    [
+      409,
+      "The subscription list changed",
+      "Someone changed it since you opened it.",
+    ],
+    [
+      422,
+      "status must be a string",
+      "Could not load. The server did not accept the request.",
+    ],
+  ] as const)(
+    "a list that fails alone draws a %s with the kit and leaves the plans up",
+    async (status, message, title) => {
+      api.getSubscriptions.mockRejectedValue(httpFailure(status, message));
+      renderPage();
+      const plans = await screen.findByRole("region", { name: "Plans" });
+      const section = screen.getByRole("region", { name: "Subscriptions" });
+      const alert = await within(section).findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load subscriptions.");
+      expect(alert).toHaveTextContent(title);
+      expect(within(section).queryByRole("table")).toBeNull();
+      expect(plans).toBeTruthy();
+      expect(document.activeElement).not.toBe(document.body);
+      if (status === 403) {
+        expect(alert).toHaveClass("text-ggc-ink-muted");
+        expect(
+          within(section).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+      if (status === 404) {
+        expect(
+          within(section).getByRole("link", { name: "Back to the list" }),
+        ).toHaveAttribute("href", LIST_HREF);
+      }
+      if (status === 422) {
+        expect(alert).toHaveTextContent("status must be a string");
+      }
+    },
+  );
+
+  it("a 5xx on the list alone shows the Ref and leaves the plans up", async () => {
+    api.getSubscriptions.mockRejectedValue(
+      httpFailure(500, "List store is down", { "x-request-id": REF_ID }),
+    );
+    renderPage();
+    await screen.findByRole("region", { name: "Plans" });
+    const section = screen.getByRole("region", { name: "Subscriptions" });
+    const alert = await within(section).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("List store is down");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(section.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(screen.getByRole("region", { name: "Plans" })).toBeTruthy();
+  });
+
+  it("a 429 on the list keeps the wait in the status region that was already there", async () => {
+    let rejectList: (error: unknown) => void = () => {};
+    api.getSubscriptions.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectList = reject;
+        }),
+    );
+    renderPage();
+    const search = await screen.findByRole("searchbox", {
+      name: "Search subscriptions",
+    });
+    const section = search.closest("section");
+    if (!section) throw new Error("no subscriptions section");
+    await within(section).findByText("Loading subscriptions");
+    const status = within(section)
+      .getAllByRole("status")
+      .find((node) => node.textContent?.trim() === "");
+    expect(status).toBeTruthy();
+    search.focus();
+    rejectList(httpFailure(429, "Slow down", { "retry-after": "3" }));
+    await waitFor(() =>
+      expect(status).toHaveTextContent("Too many requests right now."),
+    );
+    expect(status?.isConnected).toBe(true);
+    expect(search).toHaveFocus();
+    expect(
+      within(section).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("an offline list says you are offline and leaves the plans up", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    api.getSubscriptions.mockRejectedValue(new Error("Network Error"));
+    renderPage();
+    expect(await screen.findByRole("region", { name: "Plans" })).toBeTruthy();
+    const section = screen.getByRole("region", { name: "Subscriptions" });
+    expect(await within(section).findByText("You are offline.")).toBeTruthy();
+    expect(within(section).queryByRole("alert")).toBeNull();
+  });
+
+  it("a refresh that fails after a save keeps the page and shows the Ref", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View nattaya.s" }),
+    );
+    api.getSubscriptionStats.mockRejectedValue(
+      httpFailure(500, "Stats store is down", { "x-request-id": REF_ID }),
+    );
+    await user.click(screen.getByRole("button", { name: "Edit Monthly plan" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit plan: Monthly plan",
+    });
+    const price = within(dialog).getByLabelText("Price");
+    await user.clear(price);
+    await user.type(price, "89");
+    await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
+
+    expect(await screen.findByText("Plan saved")).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not refresh the plans and subscriptions.",
+    );
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("Stats store is down");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(document.body.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(screen.getByText("Active subscriptions")).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Subscriptions" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "nattaya.s" })).toBeTruthy();
+  });
+
+  it("a 403 on save shows the server's words, keeps the pop-up, and offers no Try again", async () => {
+    api.putSubscriptionPlan.mockRejectedValueOnce(
+      httpFailure(403, "Plans are closed to you."),
+    );
+    const user = userEvent.setup();
+    const dialog = await savePlanName(user);
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Plans are closed to you.");
+    expect(alert).toHaveClass("text-ggc-ink-muted");
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(
+      (within(dialog).getByLabelText("Plan name") as HTMLInputElement).value,
+    ).toContain("Plus");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a 401 on save says the session ended and the draft stays", async () => {
+    api.putSubscriptionPlan.mockRejectedValueOnce(
+      httpFailure(401, "jwt expired"),
+    );
+    const user = userEvent.setup();
+    const dialog = await savePlanName(user);
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Your session ended.");
+    expect(alert).toHaveTextContent("Your draft stays on this page.");
+    expect(alert).not.toHaveTextContent("jwt expired");
+    expect(within(dialog).getByRole("link", { name: /Sign in/ })).toBeTruthy();
+    expect(
+      (within(dialog).getByLabelText("Plan name") as HTMLInputElement).value,
+    ).toContain("Plus");
+  });
+
+  it("a 404 on save offers Back to the list and no Try again", async () => {
+    api.putSubscriptionPlan.mockRejectedValueOnce(
+      httpFailure(404, "Plan missing"),
+    );
+    const user = userEvent.setup();
+    const dialog = await savePlanName(user);
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("It was moved or removed.");
+    expect(alert).toHaveTextContent("Plan missing");
+    expect(
+      within(dialog).getByRole("link", { name: "Back to the list" }),
+    ).toHaveAttribute("href", LIST_HREF);
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a 409 on save says someone changed it and reloads the plans", async () => {
+    api.putSubscriptionPlan.mockRejectedValueOnce(
+      httpFailure(409, "Someone else saved this plan"),
+    );
+    const user = userEvent.setup();
+    const dialog = await savePlanName(user);
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Someone changed it since you opened it.");
+    expect(alert).toHaveTextContent("Someone else saved this plan");
+    const reads = api.getSubscriptionPlans.mock.calls.length;
+    const writes = api.putSubscriptionPlan.mock.calls.length;
+    await user.click(within(dialog).getByRole("button", { name: "Reload" }));
+    await waitFor(() =>
+      expect(api.getSubscriptionPlans.mock.calls.length).toBeGreaterThan(reads),
+    );
+    expect(api.putSubscriptionPlan.mock.calls.length).toBe(writes);
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a 422 on save names the field and focuses it", async () => {
+    api.putSubscriptionPlan.mockRejectedValueOnce(
+      httpFailure(422, "name must be longer"),
+    );
+    const user = userEvent.setup();
+    const dialog = await savePlanName(user);
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Not done: Plan name needs a fix.");
+    expect(alert).toHaveTextContent("name must be longer");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(dialog).getByLabelText("Plan name"),
+      ),
+    );
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a 5xx on save says it may have been saved, shows the Ref, and sends the same body again", async () => {
+    api.putSubscriptionPlan.mockRejectedValue(
+      httpFailure(500, "Plan store is down", { "x-request-id": REF_ID }),
+    );
+    const user = userEvent.setup();
+    const dialog = await savePlanName(user);
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(dialog.textContent).toContain(`Ref: ${REF_ID}`);
+    const first = api.putSubscriptionPlan.mock.calls[0];
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(api.putSubscriptionPlan).toHaveBeenCalledTimes(2),
+    );
+    expect(api.putSubscriptionPlan.mock.calls[1]?.[0]).toBe(first?.[0]);
+    expect(api.putSubscriptionPlan.mock.calls[1]?.[1]).toEqual(first?.[1]);
+  });
+
+  it("a 429 on save waits and keeps focus off the page body", async () => {
+    api.putSubscriptionPlan.mockRejectedValueOnce(
+      httpFailure(429, "Slow down", { "retry-after": "4" }),
+    );
+    const user = userEvent.setup();
+    const dialog = await savePlanName(user);
+    expect(
+      await within(dialog).findByText("Too many requests right now."),
+    ).toBeTruthy();
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("an offline save says you are offline and keeps the draft", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    api.putSubscriptionPlan.mockRejectedValueOnce(new Error("offline"));
+    const user = userEvent.setup();
+    const dialog = await savePlanName(user);
+    expect(await within(dialog).findByText("You are offline.")).toBeTruthy();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(
+      (within(dialog).getByLabelText("Plan name") as HTMLInputElement).value,
+    ).toContain("Plus");
+  });
+
+  it("a 403 on cancel shows the server's words in the question and offers no Try again", async () => {
+    api.putSubscriptionAction.mockRejectedValueOnce(
+      httpFailure(403, "Cancels are closed to you."),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const confirm = await askToCancel(user);
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel subscription" }),
+    );
+    const alert = await within(confirm).findByRole("alert");
+    expect(alert).toHaveTextContent("Cancels are closed to you.");
+    expect(alert).toHaveClass("text-ggc-ink-muted");
+    expect(
+      within(confirm).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(screen.queryByText("Subscription cancelled")).toBeNull();
+  });
+
+  it("a 401 on cancel says the session ended and keeps the question", async () => {
+    api.putSubscriptionAction.mockRejectedValueOnce(
+      httpFailure(401, "jwt expired"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const confirm = await askToCancel(user);
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel subscription" }),
+    );
+    const alert = await within(confirm).findByRole("alert");
+    expect(alert).toHaveTextContent("Your session ended.");
+    expect(alert).toHaveTextContent("Your draft stays on this page.");
+    expect(within(confirm).getByRole("link", { name: /Sign in/ })).toBeTruthy();
+  });
+
+  it("a 409 on cancel says someone changed it and reloads", async () => {
+    api.putSubscriptionAction.mockRejectedValueOnce(
+      httpFailure(409, "Someone else cancelled it"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const confirm = await askToCancel(user);
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel subscription" }),
+    );
+    const alert = await within(confirm).findByRole("alert");
+    expect(alert).toHaveTextContent("Someone changed it since you opened it.");
+    const writes = api.putSubscriptionAction.mock.calls.length;
+    const reads = api.getSubscriptions.mock.calls.length;
+    await user.click(within(confirm).getByRole("button", { name: "Reload" }));
+    await waitFor(() =>
+      expect(api.getSubscriptions.mock.calls.length).toBeGreaterThan(reads),
+    );
+    expect(api.putSubscriptionAction.mock.calls.length).toBe(writes);
+  });
+
+  it("a 422 on cancel shows the server's words and no Try again", async () => {
+    api.putSubscriptionAction.mockRejectedValueOnce(
+      httpFailure(422, "Subscription is already cancelled"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const confirm = await askToCancel(user);
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel subscription" }),
+    );
+    const alert = await within(confirm).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Not done: the server did not accept what was sent.",
+    );
+    expect(alert).toHaveTextContent("Subscription is already cancelled");
+    expect(
+      within(confirm).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a 5xx on cancel says it may have been saved and sends the same cancel again", async () => {
+    api.putSubscriptionAction.mockRejectedValue(
+      httpFailure(500, "Cancel store is down", { "x-request-id": REF_ID }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const confirm = await askToCancel(user);
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel subscription" }),
+    );
+    const alert = await within(confirm).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(confirm.textContent).toContain(`Ref: ${REF_ID}`);
+    const first = api.putSubscriptionAction.mock.calls[0];
+    await user.click(
+      within(confirm).getByRole("button", { name: "Try again" }),
+    );
+    await waitFor(() =>
+      expect(api.putSubscriptionAction).toHaveBeenCalledTimes(2),
+    );
+    expect(api.putSubscriptionAction.mock.calls[1]?.[0]).toBe(first?.[0]);
+    expect(api.putSubscriptionAction.mock.calls[1]?.[1]).toBe(first?.[1]);
+  });
+
+  it("a 404 on cancel offers Back to the list", async () => {
+    api.putSubscriptionAction.mockRejectedValueOnce(
+      httpFailure(404, "Subscription missing"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const confirm = await askToCancel(user);
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel subscription" }),
+    );
+    const alert = await within(confirm).findByRole("alert");
+    expect(alert).toHaveTextContent("It was moved or removed.");
+    expect(
+      within(confirm).getByRole("link", { name: "Back to the list" }),
+    ).toHaveAttribute("href", LIST_HREF);
+  });
+
+  it("a 429 on cancel waits inside the question", async () => {
+    api.putSubscriptionAction.mockRejectedValueOnce(
+      httpFailure(429, "Slow down", { "retry-after": "4" }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const confirm = await askToCancel(user);
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel subscription" }),
+    );
+    expect(
+      await within(confirm).findByText("Too many requests right now."),
+    ).toBeTruthy();
+    expect(
+      within(confirm).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("an offline cancel says you are offline and keeps the question", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    api.putSubscriptionAction.mockRejectedValueOnce(new Error("offline"));
+    const user = userEvent.setup();
+    renderPage();
+    const confirm = await askToCancel(user);
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel subscription" }),
+    );
+    expect(await within(confirm).findByText("You are offline.")).toBeTruthy();
+    expect(within(confirm).queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Subscription cancelled")).toBeNull();
   });
 });

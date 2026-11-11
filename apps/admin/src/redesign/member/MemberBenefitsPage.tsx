@@ -11,11 +11,11 @@ import {
   putMembershipUserAction,
   putSubscriptionAction,
 } from "@/lib/api/adminModulesApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { memberSubscriptionOf } from "@/lib/memberSubscription";
 import type { UserMembership } from "@/types/adminModules";
 
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import ErrorLine from "../ui/ErrorLine";
 import StatusPill from "../ui/StatusPill";
 
 import MemberBenefitCard from "./MemberBenefitCard";
@@ -168,6 +168,7 @@ export default function MemberBenefitsPage({
               actions={["cancel"]}
               cancelReason
               noun="Membership"
+              listHref={links.hub}
             />
             <MemberBenefitCard
               card={subscriptionCard(subscription, plan, trialStatus)}
@@ -175,6 +176,7 @@ export default function MemberBenefitsPage({
               act={putSubscriptionAction}
               refreshKey={subscriptionKey}
               noun="Subscription"
+              listHref={links.hub}
             />
           </div>
         </DrillBlock>
@@ -210,17 +212,22 @@ export default function MemberBenefitsPage({
               ]}
             />
           )}
-          {!billingSettled && !billingQ.isError ? (
-            <p className="text-ggc-body text-ggc-ink-muted m-0">
-              Loading billing history…
-            </p>
-          ) : billingQ.isError ? (
-            <p className="text-ggc-body text-ggc-danger m-0" role="alert">
-              {getApiErrorMessage(
-                billingQ.error,
-                "Couldn't load billing history.",
-              )}
-            </p>
+          {!billingSettled || billingQ.isError ? (
+            <>
+              {!billingQ.isError ? (
+                <p className="text-ggc-body text-ggc-ink-muted m-0">
+                  Loading billing history…
+                </p>
+              ) : null}
+              <ErrorLine
+                error={billingQ.isError ? billingQ.error : null}
+                op="read"
+                about="Could not load billing history."
+                onRetry={() => void billingQ.refetch()}
+                onReload={() => void billingQ.refetch()}
+                listHref={links.hub}
+              />
+            </>
           ) : lines.length === 0 ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0">
               {BILLING_EMPTY_STATE}
@@ -256,7 +263,7 @@ export default function MemberBenefitsPage({
           )}
         </DrillBlock>
         <hr className="border-ggc-line my-2 w-full border-0 border-t" />
-        <MemberScoring userId={userId} />
+        <MemberScoring userId={userId} listHref={links.hub} />
       </div>
     </PageContainer>
   );

@@ -11,8 +11,9 @@ import {
   activityQuery,
   type ActivityFilter,
 } from "./memberActivity";
+import ErrorLine from "../ui/ErrorLine";
 import StateBlock from "../ui/StateBlock";
-import { DrillHeader, LoadError } from "./MemberDrill";
+import { DrillHeader } from "./MemberDrill";
 import MemberFilters from "./MemberFilters";
 import type { MemberLinks } from "./memberLinks";
 import { activityTimeline, type MemberChip } from "./memberModel";
@@ -67,22 +68,28 @@ export default function MemberActivityPage({
   const events = activityQ.data?.data ?? [];
   const total = activityQ.data?.meta.total ?? 0;
   let body;
-  if (activityQ.isPending) {
+  if (activityQ.isPending || activityQ.isError) {
+    // One place for loading and failed, so the kit line stays mounted and a
+    // wait's status region is already on the page (#5710).
     body = (
-      <StateBlock
-        variant="loading"
-        shape="rows"
-        count={5}
-        label="Loading activity"
-      />
-    );
-  } else if (activityQ.isError) {
-    body = (
-      <LoadError
-        message="Could not load the activity."
-        error={activityQ.error}
-        onRetry={() => void activityQ.refetch()}
-      />
+      <>
+        {activityQ.isPending ? (
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={5}
+            label="Loading activity"
+          />
+        ) : null}
+        <ErrorLine
+          error={activityQ.isError ? activityQ.error : null}
+          op="read"
+          about="Could not load the activity."
+          onRetry={() => void activityQ.refetch()}
+          onReload={() => void activityQ.refetch()}
+          listHref={links.hub}
+        />
+      </>
     );
   } else if (events.length === 0) {
     body = filtered ? (

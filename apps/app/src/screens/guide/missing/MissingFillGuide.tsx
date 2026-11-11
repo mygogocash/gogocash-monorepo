@@ -11,6 +11,7 @@ import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webLineOfficialFab, webMissingOrdersPage } from "@mobile/design/webDesignParity";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { TextInput } from "@mobile/theme/AppText";
 import {
   AlertCircle,
@@ -524,7 +525,11 @@ function StoresSheet({
                 accessibilityRole="button"
                 accessibilityState={{ selected: picked }}
                 key={option.offerId || option.label}
-                onPress={() => onPick(option)}
+                onPress={() => {
+                  // Only a real change ticks: the store already chosen changes nothing.
+                  if (!picked) playHaptic("segmentChange");
+                  onPick(option);
+                }}
                 pressedTint={g.surface}
                 style={[styles.storeRow]}
               >

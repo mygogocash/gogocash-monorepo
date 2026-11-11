@@ -82,3 +82,38 @@ assert: async () => {
 
 The assertion runs once before any mutant. A mutant that throws while
 installing fails the run. Names must be unique.
+
+## Dated fixtures and the zone run
+
+The kit draws an instant in the viewer's own zone, so a page test reads a
+different day in each zone it runs under. Write a fixture date as a full instant
+at 12:00 UTC (`"2026-10-14T12:00:00.000Z"`): it is the same calendar day in
+Bangkok, UTC and Los Angeles, and it is the shape the API serves (its dates are
+Mongo `Date`s). A date-only string such as `"2026-10-14"` parses as midnight UTC
+and reads as the day before in Los Angeles.
+
+`npm run test:redesign:tz -w gogocash-admin` runs all of `src/redesign` under UTC
+and then under America/Los_Angeles. To try one file under one zone:
+`TZ=America/Los_Angeles npx vitest run <file>`.
+
+## Error kit failures
+
+`errorKit.ts` has the two helpers every page test of the error kit
+(`ui/ErrorLine`, #5710 E5) needs. `httpFailure(status, message, headers?)` is
+what the admin client rejects with when the server answers: the response itself,
+with its status on top. Every call returns a new object, as every real failed
+request does, and the kit reads a new object as a new line, so reject with a
+fresh `httpFailure` each time (`mockImplementation(() => Promise.reject(...))`)
+when a test sends the same failing request twice. `kitActions(alert)` is the
+row of buttons and links drawn under an alert (Try again, Reload, Back to the
+list).
+
+```ts
+api.save.mockRejectedValueOnce(
+  httpFailure(503, "Counting timed out", { "x-request-id": REF_ID }),
+);
+expect(
+  kitActions(alert).getByRole("button", { name: "Try again" }),
+).toBeTruthy();
+expect(screen.getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+```

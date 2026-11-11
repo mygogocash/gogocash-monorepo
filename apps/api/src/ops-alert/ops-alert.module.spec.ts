@@ -18,6 +18,9 @@ import { TasksModule } from 'src/tasks/tasks.module';
 import { User } from 'src/user/schemas/user.schema';
 import { WithdrawModule } from 'src/withdraw/withdraw.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { NotificationSkipCounterModule } from 'src/notification/notification-skip-counter.module';
+import { NotificationSkipCounterService } from 'src/notification/notification-skip-counter.service';
+import { NotificationSkipCount } from 'src/notification/schemas/notification-skip-count.schema';
 import { OpsAlertModule } from './ops-alert.module';
 import { OpsAlertService } from './ops-alert.service';
 import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
@@ -82,11 +85,20 @@ describe('OpsAlertModule wiring', () => {
       })
       .overrideProvider(getModelToken(UntaggedOrderAlertSettings.name))
       .useValue({ findById: jest.fn(), findByIdAndUpdate: jest.fn() })
+      // #5813: the skip counter's model, from NotificationSkipCounterModule.
+      .overrideProvider(getModelToken(NotificationSkipCount.name))
+      .useValue({})
       .overrideProvider(EmailService)
       .useValue({ sendEmail: jest.fn() })
       .compile();
 
     expect(moduleRef.get(OpsAlertService)).toBeInstanceOf(OpsAlertService);
+    // #5813: the counter is `@Optional()`, so a module that failed to provide
+    // it would boot and count nothing. It must actually have arrived.
+    expect(
+      (moduleRef.get(OpsAlertService) as unknown as { skipCounter?: unknown })
+        .skipCounter,
+    ).toBeInstanceOf(NotificationSkipCounterService);
     // #3133 — the notice log and the two notice-health alerts resolve too.
     expect(moduleRef.get(PartnerOrderNoticeService)).toBeInstanceOf(
       PartnerOrderNoticeService,
@@ -122,6 +134,13 @@ describe('OpsAlertModule wiring', () => {
     expect(moduleRef.get(ShopOrdersWatchRunsService)).toBeInstanceOf(
       ShopOrdersWatchRunsService,
     );
+  });
+
+  // #5813: `OpsAlertService` takes the skip counter as `@Optional()`, so a
+  // missing import would not fail bootstrap: skipped alerts would just never
+  // be counted. This is the assertion that says so.
+  it('imports the skip counter module, so the alerts it skips are counted (#5813)', () => {
+    expect(importsOf(OpsAlertModule)).toContain(NotificationSkipCounterModule);
   });
 
   it('exports ShopOrdersWatchRunsService so the admin page reads the saved runs (#3133)', () => {
@@ -194,6 +213,8 @@ describe('OpsAlertModule wiring', () => {
         })
         .overrideProvider(getModelToken(UntaggedOrderAlertSettings.name))
         .useValue({ findById: jest.fn(), findByIdAndUpdate: jest.fn() })
+        .overrideProvider(getModelToken(NotificationSkipCount.name))
+        .useValue({})
         .overrideProvider(EmailService)
         .useValue({ sendEmail: jest.fn() })
         .compile();

@@ -443,7 +443,8 @@ export function CustomerSpendAllScreen() {
                   key={m.month}
                   accessibilityRole="button"
                   onPress={() => {
-                    playHaptic("segmentChange");
+                    // Only a real change ticks: the month already shown changes nothing.
+                    if (!isSelected) playHaptic("segmentChange");
                     configureStageChange(reducedMotion);
                     setSelectedMonth(m.month);
                     setMonthDropdownOpen(false);
@@ -486,7 +487,8 @@ export function CustomerSpendAllScreen() {
             key={value}
             accessibilityRole="button"
             onPress={() => {
-              playHaptic("segmentChange");
+              // Only a real switch ticks: the segment already on changes nothing.
+              if (direction !== value) playHaptic("segmentChange");
               configureStageChange(reducedMotion);
               setDirection(value);
               setOpenId(null);
@@ -644,7 +646,8 @@ export function CustomerSpendAllScreen() {
                     accessibilityState={{ selected: picked }}
                     hitSlop={CHIP_HIT_SLOP}
                     onPress={() => {
-                      playHaptic("segmentChange");
+                      // Only a real change ticks: the category already picked changes nothing.
+                      if (!picked) playHaptic("segmentChange");
                       setNewCategory(name);
                     }}
                     onPressIn={() => setPressedChip(name)}

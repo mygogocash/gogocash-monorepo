@@ -15,11 +15,11 @@ import { isSuperadminApiRole } from "@/lib/rbac/roles";
 
 import { useFramePageCrumbs, useFramePagePlace } from "../frame/pageCrumbs";
 import MemberMergePage from "../merge/MemberMergePage";
+import ErrorLine from "../ui/ErrorLine";
 
 import MemberActivityPage from "./MemberActivityPage";
 import MemberBenefitsPage from "./MemberBenefitsPage";
 import MemberDeletePage from "./MemberDeletePage";
-import { LoadError } from "./MemberDrill";
 import MemberHub from "./MemberHub";
 import MemberLoginPage from "./MemberLoginPage";
 import MemberMessagesPage from "./MemberMessagesPage";
@@ -140,16 +140,32 @@ function MemberRedesign({
   if (sectionDenied) {
     return <p className="text-ggc-body text-ggc-ink-muted m-0">Redirecting…</p>;
   }
-  if (record.phase === "loading" || (superAdminSection && !ready)) {
-    return <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>;
+  // Loading and an HTTP failure share one line, so a wait's status region is
+  // already there. A member with no id has no HTTP error; that sentence stays.
+  const failed = record.phase === "error" ? record : null;
+  const httpError = failed != null && failed.error != null;
+  const showLoading =
+    record.phase === "loading" || (Boolean(superAdminSection) && !ready);
+  if (showLoading || httpError) {
+    return (
+      <>
+        {showLoading ? (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
+        ) : null}
+        <ErrorLine
+          error={httpError && failed ? failed.error : null}
+          op="read"
+          about="Could not load this member."
+          onRetry={httpError && failed ? failed.retry : undefined}
+          onReload={httpError && failed ? failed.retry : undefined}
+          listHref={memberHome(from, null)}
+        />
+      </>
+    );
   }
   if (record.phase === "error") {
     return (
-      <LoadError
-        message={record.message}
-        error={record.error}
-        onRetry={record.retry}
-      />
+      <p className="text-ggc-body text-ggc-ink-muted m-0">{record.message}</p>
     );
   }
   const benefits =

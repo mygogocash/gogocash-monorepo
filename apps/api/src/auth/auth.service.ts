@@ -51,6 +51,7 @@ import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
 import { currentPhoneOf } from './current-phone';
 import {
   currentPasswordLoginOf,
+  mainLoginHiddenByProvider,
   oldPasswordLoginsOf,
   passwordSignInRetired,
 } from './retired-password-login';
@@ -197,17 +198,23 @@ function sameEmail(stored: unknown, proven: unknown): boolean {
 
 /**
  * Whether email-password sign-in reaches this account today: a password login
- * linked from Profile (`id_password`), or an account registered with one
- * (`id_firebase` is then that password login).
+ * linked from Profile (`id_password`), an account registered with one
+ * (`id_firebase` is then that password login), or (#5169) a real Firebase main
+ * login whose `provider` a MiniPay, LINE, Telegram or email-code sign-in
+ * wrote, which may still be a password login.
  */
 function hasPasswordLogin(user: unknown): boolean {
-  const row = user as { id_password?: unknown; provider?: unknown } | null;
+  const row = user as {
+    id_firebase?: unknown;
+    id_password?: unknown;
+    provider?: unknown;
+  } | null;
   const linked =
     typeof row?.id_password === 'string' && row.id_password.trim() !== '';
   const registered =
     typeof row?.provider === 'string' &&
     row.provider.trim().toLowerCase() === 'password';
-  return linked || registered;
+  return linked || registered || mainLoginHiddenByProvider(row);
 }
 
 /** `sessions_revoked_at` as a Date, or undefined when unset or unreadable. */
@@ -4969,7 +4976,11 @@ export class AuthService {
       if (forwarded) return forwarded;
       const updated = (await this.userService.update(existing._id, {
         address: address.toLowerCase(),
-        provider: 'minipay',
+        // #5169: an account found through a wallet linked from Profile signs
+        // in some other way, and its `provider` says which. Fill a blank one
+        // only, as LINE and Telegram do: overwriting it hid a password main
+        // login from the email change.
+        provider: existing.provider || 'minipay',
       })) as UserDocument | null;
       if (!updated) {
         throw new UnauthorizedException('Failed to update wallet session');

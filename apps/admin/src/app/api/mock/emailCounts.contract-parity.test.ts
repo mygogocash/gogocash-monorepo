@@ -7,6 +7,7 @@ import {
   ADMIN_V2_EMAIL_COUNTS_COUNTRY_SCOPED_CODE,
   ADMIN_V2_EMAIL_COUNTS_INDEX_NOT_READY_CODE,
   ADMIN_V2_EMAIL_COUNTS_PATH,
+  ADMIN_V2_EMAIL_SKIP_REASONS,
   adminV2EmailCountsWindowStart,
   bangkokDayKey,
   type AdminV2EmailCatalogResponse,
@@ -52,12 +53,25 @@ function apiOpsKeys(): string[] {
   return [...block![1].matchAll(/'([a-z_.]+)'/g)].map((m) => m[1]);
 }
 
-function contractRowFields(): string[] {
+/** The row interface's fields, split into required and optional (`name?:`). */
+function contractRowFields(): { required: string[]; optional: string[] } {
   const block = source(CONTRACT).match(
     /export interface AdminV2EmailCountRow \{([\s\S]*?)\n\}/,
   );
   expect(block, "AdminV2EmailCountRow not found in the contract").toBeTruthy();
-  return [...block![1].matchAll(/^\s{2}([a-z_]+):/gm)].map((m) => m[1]).sort();
+  const fields = [...block![1].matchAll(/^\s{2}([a-z_]+)(\??):/gm)].map(
+    (m) => ({ name: m[1], optional: m[2] === "?" }),
+  );
+  return {
+    required: fields
+      .filter((f) => !f.optional)
+      .map((f) => f.name)
+      .sort(),
+    optional: fields
+      .filter((f) => f.optional)
+      .map((f) => f.name)
+      .sort(),
+  };
 }
 
 function call(role = "viewer") {
@@ -133,12 +147,19 @@ describe("email counts mock matches the API (#5723 slice 2.3)", () => {
 
   it("answers the API's shape: every message on its channels then in_app, then every ops kind by email", () => {
     const body = ok();
+    // #5813: the API's counter is set up, so the skip fields ride along.
     expect(Object.keys(body).sort()).toEqual([
       "rows",
       "skips_recorded",
+      "skips_since",
       "window",
     ]);
-    expect(body.skips_recorded).toBe(false);
+    expect(body.skips_recorded).toBe(true);
+    // The exported answer's default is the same: an API with its counter set up.
+    expect(mockEmailCounts(Date.now()).skips_recorded).toBe(true);
+    expect(mockEmailCounts(Date.now(), false, false).skips_recorded).toBe(
+      false,
+    );
     expect(
       body.rows.map((r) => `${r.ledger}:${r.event_key}:${r.channel}`),
     ).toEqual([
@@ -147,10 +168,15 @@ describe("email counts mock matches the API (#5723 slice 2.3)", () => {
       ),
       ...MOCK_OPS_ALERT_KEYS.map((key) => `ops:${key}:email`),
     ]);
-    const fields = contractRowFields();
-    expect(fields).toContain("failed_by_kind");
+    const { required, optional } = contractRowFields();
+    expect(required).toContain("failed_by_kind");
+    // The only optional field is the skip counter's, and every row has it
+    // while the counter is set up.
+    expect(optional).toEqual(["skipped_by_reason"]);
     for (const row of body.rows) {
-      expect(Object.keys(row).sort()).toEqual(fields);
+      expect(Object.keys(row).sort()).toEqual(
+        [...required, ...optional].sort(),
+      );
       expect(row.failed).toBe(
         row.failed_by_kind.reduce((total, entry) => total + entry.count, 0),
       );
@@ -158,6 +184,101 @@ describe("email counts mock matches the API (#5723 slice 2.3)", () => {
     }
     // Counts only, as the API: no member id, address or provider id.
     expect(JSON.stringify(body)).not.toMatch(/[0-9a-f]{24}|@|re_[0-9a-f]/);
+  });
+
+  it("answers an API without its skip counter set up: skips_recorded false, no skip field anywhere", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "email-counts:skips-off");
+    const body = ok();
+    expect(Object.keys(body).sort()).toEqual([
+      "rows",
+      "skips_recorded",
+      "window",
+    ]);
+    expect(body.skips_recorded).toBe(false);
+    const { required } = contractRowFields();
+    for (const row of body.rows) {
+      expect(Object.keys(row).sort()).toEqual(required);
+    }
+    // The ledgers' numbers are the same with or without the counter.
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "");
+    const withSkips = ok();
+    expect(
+      body.rows.map((r) => [
+        r.event_key,
+        r.channel,
+        r.sent,
+        r.failed,
+        r.no_outcome,
+      ]),
+    ).toEqual(
+      withSkips.rows.map((r) => [
+        r.event_key,
+        r.channel,
+        r.sent,
+        r.failed,
+        r.no_outcome,
+      ]),
+    );
+  });
+
+  it("counts skips as the API folds them: reasons from the closed list, most first then by reason, whole positive counts, never on the Activity row", () => {
+    const body = ok();
+    const reasons: readonly string[] = ADMIN_V2_EMAIL_SKIP_REASONS;
+    const skipped = body.rows.filter(
+      (r) => (r.skipped_by_reason ?? []).length > 0,
+    );
+    expect(skipped.length).toBeGreaterThan(4);
+    expect(skipped.some((r) => r.ledger === "ops")).toBe(true);
+    for (const row of body.rows) {
+      const list = row.skipped_by_reason ?? [];
+      expect(
+        [...list].sort(
+          (a, b) => b.count - a.count || (a.reason < b.reason ? -1 : 1),
+        ),
+      ).toEqual(list);
+      expect(new Set(list.map((s) => s.reason)).size).toBe(list.length);
+      for (const skip of list) {
+        expect(reasons).toContain(skip.reason);
+        expect(Number.isInteger(skip.count) && skip.count > 0).toBe(true);
+      }
+      if (row.channel === "in_app") expect(list).toEqual([]);
+    }
+    // The reasons that make sense per channel: LINE's own and push's own never
+    // appear on email, and the ops mailbox reason only on an ops alert.
+    const on = (channel: string) =>
+      new Set(
+        body.rows
+          .filter((r) => r.channel === channel)
+          .flatMap((r) => (r.skipped_by_reason ?? []).map((s) => s.reason)),
+      );
+    expect(on("email").has("no_line_account")).toBe(false);
+    expect(on("email").has("not_in_rollout")).toBe(false);
+    expect(
+      body.rows
+        .filter((r) => r.ledger === "member")
+        .flatMap((r) => r.skipped_by_reason ?? [])
+        .some((s) => s.reason === "not_configured"),
+    ).toBe(false);
+  });
+
+  it("names the first counted day as a Bangkok YYYY-MM-DD inside the window, and null when nothing was counted", () => {
+    vi.useFakeTimers();
+    try {
+      // 7 Nov 2026, 01:30 in Bangkok (6 Nov, 18:30Z): the Bangkok day, not UTC's.
+      vi.setSystemTime(new Date("2026-11-06T18:30:00.000Z"));
+      const body = ok();
+      expect(body.skips_since).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(
+        body.skips_since! >= bangkokDayKey(Date.parse(body.window.from))!,
+      ).toBe(true);
+      expect(
+        body.skips_since! <= bangkokDayKey(Date.parse(body.window.to))!,
+      ).toBe(true);
+      vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:empty");
+      expect(ok().skips_since).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("puts the window on the Bangkok clock, 30 days, with every sent time inside it", () => {
@@ -282,7 +403,9 @@ describe("email counts mock matches the API (#5723 slice 2.3)", () => {
         failed_by_kind: [],
         no_outcome: 0,
         last_sent_at: null,
+        skipped_by_reason: [],
       });
     }
+    expect(body.skips_recorded).toBe(true);
   });
 });

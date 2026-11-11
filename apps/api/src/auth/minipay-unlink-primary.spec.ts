@@ -654,11 +654,11 @@ describe('DELETE /auth/identities/minipay releases every wallet linked from Prof
 
     const session = await signInWith(harness, WALLET_PASSWORD_LINKED);
     expect(session.user._id.equals(MEMBER_PASSWORD)).toBe(true);
-    // That sign-in sets provider to minipay today (the ticket's first note, a
-    // follow-up). id_firebase is unchanged and the unlink rule reads only
-    // id_firebase, so a rule keyed on provider fails here.
+    // #5169: that sign-in no longer overwrites provider with minipay, which
+    // hid a password main login from the email change. Both fields are
+    // unchanged, and the unlink rule reads only id_firebase.
     expect(harness.byId(MEMBER_PASSWORD)).toMatchObject({
-      provider: 'minipay',
+      provider: 'password',
       id_firebase: 'pw-uid-f6',
     });
 
@@ -674,6 +674,28 @@ describe('DELETE /auth/identities/minipay releases every wallet linked from Prof
     });
     expect(error.getResponse()).toMatchObject({
       code: 'AGE_ATTESTATION_REQUIRED',
+    });
+  });
+
+  it('PIN: a password member whose provider a sign-in before #5169 overwrote with minipay can still unlink the wallet linked from Profile', async () => {
+    setReadCanary('on');
+    const harness = makeHarness();
+    // A row written before #5169: the sign-in through the linked wallet set
+    // provider to minipay. id_firebase is still the password login and the
+    // unlink rule reads only id_firebase, so a rule keyed on provider fails
+    // here.
+    const member = harness.byId(MEMBER_PASSWORD);
+    if (!member) throw new Error('fixture MEMBER_PASSWORD is missing');
+    member.provider = 'minipay';
+
+    const result = await harness.service.unlinkMiniPayIdentity(
+      MEMBER_PASSWORD.toHexString(),
+    );
+
+    expect(result).toMatchObject({
+      unlinked: true,
+      linked: false,
+      is_primary_sign_in: false,
     });
   });
 

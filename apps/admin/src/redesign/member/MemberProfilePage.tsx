@@ -430,6 +430,7 @@ export default function MemberProfilePage({
           userId={model.userId}
           linked={model.linkedMyCashback}
           showMockOtpHint={shouldShowMockOtpHint()}
+          listHref={links.hub}
           onLinked={() => {
             void queryClient.invalidateQueries({
               queryKey: ["getWithdrawDetail"],

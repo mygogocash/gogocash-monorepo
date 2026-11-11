@@ -7,10 +7,10 @@ import {
 } from "@tanstack/react-query";
 import { useCallback, useId, useRef, useState, type ChangeEvent } from "react";
 
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-
 import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
+import ErrorLine from "../ui/ErrorLine";
+import { focusLabeled } from "../ui/focusLabeled";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
@@ -45,6 +45,12 @@ function bonusLine(maxScore: number): string {
 }
 
 type Changed = { weights: boolean; limits: boolean };
+
+/** The body Save weights sent, kept so Reload sends that same body. */
+type SaveAttempt = {
+  body: ReturnType<typeof configBody>;
+  changed: Changed;
+};
 
 const COUNT_WORDS: Record<number, string> = {
   2: "two",
@@ -96,26 +102,26 @@ export default function ScoringSection({
   }
 
   let body;
-  if (configQ.isPending) {
+  if (configQ.isPending || configQ.isError) {
     body = (
-      <StateBlock
-        variant="loading"
-        shape="lines"
-        count={1}
-        label="Loading how a score is worked out"
-      />
-    );
-  } else if (configQ.isError) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="how a score is worked out"
-        reason={getApiErrorMessage(
-          configQ.error,
-          "The server did not answer. Try again in a moment.",
+      <>
+        {configQ.isError ? null : (
+          <StateBlock
+            variant="loading"
+            shape="lines"
+            count={1}
+            label="Loading how a score is worked out"
+          />
         )}
-        onRetry={() => void configQ.refetch()}
-      />
+        <ErrorLine
+          error={configQ.isError ? configQ.error : null}
+          op="read"
+          about="Could not load how a score is worked out."
+          onRetry={() => void configQ.refetch()}
+          onReload={() => void configQ.refetch()}
+          listHref="/credit-score"
+        />
+      </>
     );
   } else if (draft) {
     body = (
@@ -197,30 +203,38 @@ function EditWeights({
   onSaved: (changed: Changed) => void;
 }) {
   const queryClient = useQueryClient();
-  const [refusal, setRefusal] = useState<string | null>(null);
-  // Save weights turns off while it runs, which drops focus; a refusal takes
-  // it once, when it appears (review L4 on #5252, round 2).
-  const focusRefusal = useCallback((node: HTMLParagraphElement | null) => {
-    node?.focus();
-  }, []);
+  const pendingSave = useRef<SaveAttempt | null>(null);
   const check = checkDraft(config, draft);
   const save = useMutation({
-    // `changed` is taken when Save weights is pressed; the fields stay off
-    // while the save runs, so the body and the words describe the same draft.
-    mutationFn: (_changed: Changed) =>
-      saveScoringConfig(configBody(config, draft)),
-    onSuccess: (_answer, changed) => {
+    // The body is taken when Save weights is pressed; the fields stay off
+    // while the save runs, so Reload sends that same body.
+    mutationFn: (attempted: SaveAttempt) => saveScoringConfig(attempted.body),
+    onSuccess: (_answer, attempted) => {
       void queryClient.invalidateQueries({
         queryKey: [...CREDIT_QUERY_ROOT, "config"],
       });
-      onSaved(changed);
-    },
-    onError: (error) => {
-      setRefusal(
-        `Not saved. ${getApiErrorMessage(error, "The server did not answer.")}`,
-      );
+      onSaved(attempted.changed);
     },
   });
+  const fields = Object.fromEntries(
+    config.weights.map((weight) => [weight.key, `${weight.label} (%)`]),
+  );
+  function sendSave() {
+    const attempted: SaveAttempt = {
+      body: configBody(config, draft),
+      changed: {
+        weights: check.weightsDirty,
+        limits: check.limitsDirty,
+      },
+    };
+    pendingSave.current = attempted;
+    save.mutate(attempted);
+  }
+  function replaySave() {
+    const attempted = pendingSave.current;
+    if (!attempted || save.isPending) return;
+    save.mutate(attempted);
+  }
 
   const total = check.totalHundredths;
   // Untouched weights are not judged: a stored 1/3 each reads 99.99%.
@@ -321,16 +335,24 @@ function EditWeights({
       <p className="rounded-ggc-lg border-ggc-line bg-ggc-subtle text-ggc-body text-ggc-ink-muted m-0 border px-3.5 py-3">
         {APPLY_NOTE}
       </p>
-      {refusal ? (
-        <p
-          ref={focusRefusal}
-          role="alert"
-          tabIndex={-1}
-          className="text-ggc-body text-ggc-danger m-0"
-        >
-          {refusal}
-        </p>
-      ) : null}
+      <ErrorLine
+        error={save.error}
+        op="write"
+        about="Could not save these scoring weights."
+        fields={fields}
+        onFixField={(field) => {
+          const label = fields[field];
+          if (label) focusLabeled(label);
+        }}
+        onRetry={replaySave}
+        onReload={replaySave}
+        onCheck={() => {
+          void queryClient.invalidateQueries({
+            queryKey: [...CREDIT_QUERY_ROOT, "config"],
+          });
+        }}
+        listHref="/credit-score"
+      />
       <div className="flex flex-wrap gap-2">
         <Button
           variant="secondary"
@@ -339,16 +361,7 @@ function EditWeights({
         >
           Cancel
         </Button>
-        <Button
-          disabled={!check.canSave || save.isPending}
-          onClick={() => {
-            setRefusal(null);
-            save.mutate({
-              weights: check.weightsDirty,
-              limits: check.limitsDirty,
-            });
-          }}
-        >
+        <Button disabled={!check.canSave || save.isPending} onClick={sendSave}>
           Save weights
         </Button>
       </div>

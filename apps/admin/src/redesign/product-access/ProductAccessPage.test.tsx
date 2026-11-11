@@ -28,6 +28,7 @@ import type {
   ProductAccessView,
 } from "@/lib/api";
 import { makeQueryClient } from "@/lib/query/queryClient";
+import { httpFailure, kitActions } from "@/redesign/testing/errorKit";
 
 const api = vi.hoisted(() => ({
   getProductAccess: vi.fn(),
@@ -83,6 +84,23 @@ vi.mock("next/link", () => ({
       {children}
     </a>
   ),
+}));
+
+// ErrorLine draws "Report this problem", which reads SessionContext (#5790).
+vi.mock("next-auth/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-auth/react")>()),
+  useSession: () => ({
+    data: {
+      user: {
+        email:
+          perms.apiRole === "superadmin"
+            ? "admin@gogocash.co"
+            : "analyst@gogocash.co",
+        role: perms.apiRole === "superadmin" ? "super_admin" : perms.apiRole,
+        apiRole: perms.apiRole,
+      },
+    },
+  }),
 }));
 
 import ProductAccessPage from "./ProductAccessPage";
@@ -220,6 +238,10 @@ function compareSection() {
   return screen.getByRole("region", { name: "GoGoCompare" });
 }
 
+const REF_ID = "11111111-1111-4111-8111-111111111111";
+const LIST_HREF = "/product-access";
+
+/** The kit's buttons sit beside the alert, not inside it. */
 /** The loading block with this label (the Toast's live region is a status too). */
 function loadingBlock(label: string) {
   return screen
@@ -638,15 +660,20 @@ describe("ProductAccessPage boards", () => {
     await within(spend).findByRole("table", { name: "GoGoSpend list" });
     api.getAppChrome.mockRejectedValue({ message: "Bad gateway", status: 502 });
     await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
-    expect((await within(spend).findByRole("alert")).textContent).toBe(
-      "Could not read product access again before asking. Bad gateway",
+    const asked = await within(spend).findByRole("alert");
+    expect(asked).toHaveTextContent(
+      "Could not read product access again before asking",
     );
+    expect(asked).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(asked).toHaveTextContent("Bad gateway");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.updateProductAccessMode).not.toHaveBeenCalled();
     // The page keeps what it drew, with its own note and Try again above.
     expect(within(spend).getByText("Thailand")).toBeTruthy();
     expect(
-      screen.getByText("Could not load product access again"),
+      screen.getByText("Could not load product access again."),
     ).toBeTruthy();
   });
 
@@ -660,9 +687,14 @@ describe("ProductAccessPage boards", () => {
       status: 500,
     });
     await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
-    expect((await within(spend).findByRole("alert")).textContent).toBe(
-      "Could not read product access again before asking. The server did not answer.",
+    const asked = await within(spend).findByRole("alert");
+    expect(asked).toHaveTextContent(
+      "Could not read product access again before asking",
     );
+    expect(asked).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(asked).toHaveTextContent("The server did not answer.");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -758,18 +790,28 @@ describe("ProductAccessPage boards", () => {
     await within(spend).findByRole("table", { name: "GoGoSpend list" });
     api.getAppChrome.mockRejectedValue({ message: "Bad gateway", status: 502 });
     await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
-    expect((await within(spend).findByRole("alert")).textContent).toBe(
-      "Could not read product access again before asking. Bad gateway",
+    const asked = await within(spend).findByRole("alert");
+    expect(asked).toHaveTextContent(
+      "Could not read product access again before asking",
     );
+    expect(asked).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(asked).toHaveTextContent("Bad gateway");
     const note = (
-      await screen.findByText("Could not load product access again")
+      await screen.findByText("Could not load product access again.")
     ).closest('[role="alert"]') as HTMLElement;
+    expect(
+      within(note).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
 
     api.getAppChrome.mockResolvedValue(chrome());
-    await user.click(within(note).getByRole("button", { name: "Try again" }));
+    await user.click(
+      kitActions(note).getByRole("button", { name: "Try again" }),
+    );
     await waitFor(() =>
       expect(
-        screen.queryByText("Could not load product access again"),
+        screen.queryByText("Could not load product access again."),
       ).toBeNull(),
     );
     expect(within(spend).queryByRole("alert")).toBeNull();
@@ -804,7 +846,9 @@ describe("ProductAccessPage boards", () => {
     await within(spend).findByRole("table", { name: "GoGoSpend list" });
     await user.click(within(spend).getByRole("radio", { name: "Off" }));
     expect(await screen.findByText("GoGoSpend: Off")).toBeTruthy();
-    const note = await screen.findByText("Could not load product access again");
+    const note = await screen.findByText(
+      "Could not load product access again.",
+    );
     expect(note.closest('[role="alert"]')?.textContent).toContain(
       "Bad gateway",
     );
@@ -1001,9 +1045,13 @@ describe("ProductAccessPage boards", () => {
     );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Remove" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
-      "Forbidden resource",
-    );
+    const refused = await within(dialog).findByRole("alert");
+    expect(refused).toHaveTextContent("Could not remove this member.");
+    expect(refused).toHaveTextContent("Forbidden resource");
+    expect(refused).toHaveClass("text-ggc-ink-muted");
+    expect(
+      kitActions(refused).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
   });
 
   it("1D Member not found > the red line under the Add box; Add stays off", async () => {
@@ -1107,9 +1155,13 @@ describe("ProductAccessPage boards", () => {
     const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
     await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
     await user.click(add);
-    expect((await within(spend).findByRole("alert")).textContent).toBe(
-      "Forbidden resource",
-    );
+    const refused = await within(spend).findByRole("alert");
+    expect(refused).toHaveTextContent("Could not add this member.");
+    expect(refused).toHaveTextContent("Forbidden resource");
+    expect(refused).toHaveClass("text-ggc-ink-muted");
+    expect(
+      kitActions(refused).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
   });
 
   it("1E Loading > grey rows while product access loads", async () => {
@@ -1135,11 +1187,19 @@ describe("ProductAccessPage boards", () => {
     const user = userEvent.setup();
     renderPage();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Could not load product access");
+    expect(alert.textContent).toContain("Could not load product access.");
+    expect(alert.textContent).toContain(
+      "Could not load. The server had a problem.",
+    );
     expect(alert.textContent).toContain("The server did not answer.");
+    expect(
+      within(alert).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
 
     api.getProductAccess.mockResolvedValue(view("allowlist", "off"));
-    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await user.click(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    );
     expect(
       await screen.findByRole("region", { name: "GoGoSpend" }),
     ).toBeTruthy();
@@ -1150,11 +1210,19 @@ describe("ProductAccessPage boards", () => {
     const user = userEvent.setup();
     renderPage();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Could not load product access");
+    expect(alert.textContent).toContain("Could not load product access.");
+    expect(alert.textContent).toContain(
+      "Could not load. The server had a problem.",
+    );
     expect(alert.textContent).toContain("Bad gateway");
+    expect(
+      within(alert).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
 
     api.getAppChrome.mockResolvedValue(chrome());
-    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await user.click(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    );
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
     expect(within(spend).getByText("Thailand")).toBeTruthy();
     expect(api.getAppChrome).toHaveBeenCalledTimes(2);
@@ -1171,9 +1239,10 @@ describe("ProductAccessPage boards", () => {
     });
     renderPage();
     const alert = await screen.findByRole("alert");
-    // The kit's RefusalLine (L1 on #5655): the server's words alone, in grey,
-    // never the danger colour that goes with Could not load and Try again.
-    expect(alert.textContent).toBe(
+    // The kit's refusal: the server's words, in grey, with no Try again.
+    // The first read had no control focused, so the kit takes the alert.
+    expect(alert).toHaveTextContent("Could not load product access.");
+    expect(alert).toHaveTextContent(
       "You don't have permission for this action. Ask an administrator if you need access.",
     );
     expect(alert).toHaveClass("text-ggc-ink-muted");
@@ -1181,8 +1250,7 @@ describe("ProductAccessPage boards", () => {
     expect(alert).toHaveAttribute("tabindex", "-1");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.queryByRole("region", { name: "GoGoSpend" })).toBeNull();
-    // A refusal on the first read takes no focus: nothing was pressed.
-    expect(document.activeElement).toBe(document.body);
+    expect(document.activeElement).toBe(alert);
   });
 
   it("1F the countries read is refused (403) > the API's words and no Try again", async () => {
@@ -1192,7 +1260,9 @@ describe("ProductAccessPage boards", () => {
     });
     renderPage();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("Forbidden resource");
+    expect(alert).toHaveTextContent("Could not load product access.");
+    expect(alert).toHaveTextContent("Forbidden resource");
+    expect(alert).toHaveClass("text-ggc-ink-muted");
     expect(alert).not.toHaveClass("text-ggc-danger");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
@@ -1201,7 +1271,8 @@ describe("ProductAccessPage boards", () => {
     api.getProductAccess.mockRejectedValue({ status: 403, data: "" });
     renderPage();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe(
+    expect(alert).toHaveTextContent("Could not load product access.");
+    expect(alert).toHaveTextContent(
       "You don't have permission to do that. Ask an administrator if you need access.",
     );
   });
@@ -1216,14 +1287,21 @@ describe("ProductAccessPage boards", () => {
     const user = userEvent.setup();
     renderPage();
     const failed = await screen.findByRole("alert");
+    expect(
+      within(failed).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
     api.getProductAccess.mockRejectedValue({
       message: "Forbidden resource",
       status: 403,
     });
-    await user.click(within(failed).getByRole("button", { name: "Try again" }));
-    await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toBe("Forbidden resource"),
+    await user.click(
+      kitActions(failed).getByRole("button", { name: "Try again" }),
     );
+    await waitFor(() => {
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("Could not load product access.");
+      expect(alert).toHaveTextContent("Forbidden resource");
+    });
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("alert"));
   });
@@ -1240,7 +1318,9 @@ describe("ProductAccessPage boards", () => {
     });
     renderPage();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("Forbidden resource");
+    expect(alert).toHaveTextContent("Could not load product access.");
+    expect(alert).toHaveTextContent("Forbidden resource");
+    expect(alert).not.toHaveTextContent("The server did not answer.");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
@@ -1254,8 +1334,14 @@ describe("ProductAccessPage boards", () => {
     renderPage();
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
     const alert = await within(spend).findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the GoGoSpend list");
+    expect(
+      within(alert).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
     api.getProductAccessGrants.mockResolvedValue(GRANTS);
-    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await user.click(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    );
     expect(
       await within(spend).findByRole("table", { name: "GoGoSpend list" }),
     ).toBeTruthy();
@@ -1296,18 +1382,31 @@ describe("ProductAccessPage boards", () => {
     expect(within(spend).queryByText(/Showing the newest/)).toBeNull();
   });
 
-  // Review r2 L2 (MU12): a rate limit clears on its own, so it keeps Try again.
-  it("1F a rate limit (429) > Try again stays", async () => {
-    api.getProductAccess.mockRejectedValue({
-      message: "Too many requests. Wait a moment and try again.",
-      status: 429,
-    });
+  // A rate limit is a wait, not an alert, and it offers no Try again.
+  it("1F a rate limit (429) > the kit waits, with no Try again", async () => {
+    let rejectAccess: (error: unknown) => void = () => {};
+    api.getProductAccess.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectAccess = reject;
+      }),
+    );
     renderPage();
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Could not load product access");
+    expect(await screen.findByText("Loading product access")).toBeTruthy();
+    const status = screen
+      .getAllByRole("status")
+      .find(
+        (node) =>
+          node.classList.contains("sr-only") && node.textContent?.trim() === "",
+      );
+    expect(status).toBeTruthy();
+    rejectAccess(httpFailure(429, "Slow down", { "retry-after": "3" }));
     expect(
-      within(alert).getByRole("button", { name: "Try again" }),
+      await screen.findByText("Too many requests right now."),
     ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(status?.isConnected).toBe(true);
+    expect(status?.textContent).not.toContain("Too many requests right now.");
   });
 
   // Review r2 L6: the write was saved; only the read after it failed.
@@ -1334,18 +1433,27 @@ describe("ProductAccessPage boards", () => {
     expect(await screen.findByText("Added to GoGoSpend")).toBeTruthy();
 
     const alert = await screen.findByText(
-      "Could not load product access again",
+      "Could not load product access again.",
     );
     const block = alert.closest('[role="alert"]') as HTMLElement;
-    expect(block.textContent).toContain("Bad gateway");
+    expect(block).toHaveTextContent("Could not load product access again.");
+    expect(block).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(block).toHaveTextContent("Bad gateway");
+    expect(
+      within(block).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
     expect(screen.getByRole("region", { name: "GoGoSpend" })).toBe(spend);
     expect(compareSection()).toBeTruthy();
 
     api.getProductAccess.mockResolvedValue(view("allowlist", "off", true, 4));
-    await user.click(within(block).getByRole("button", { name: "Try again" }));
+    await user.click(
+      kitActions(block).getByRole("button", { name: "Try again" }),
+    );
     await waitFor(() =>
       expect(
-        screen.queryByText("Could not load product access again"),
+        screen.queryByText("Could not load product access again."),
       ).toBeNull(),
     );
     expect(await within(spend).findByText("4")).toBeTruthy();
@@ -1361,8 +1469,11 @@ describe("ProductAccessPage boards", () => {
     renderPage();
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
     const alert = await within(spend).findByRole("alert");
-    expect(alert.textContent).toContain("Could not load the GoGoSpend list");
-    expect(alert.textContent).toContain("Internal server error");
+    expect(alert).toHaveTextContent("Could not load the GoGoSpend list");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert.textContent).not.toContain("Internal server error");
     expect(within(spend).queryByText(/Showing the newest/)).toBeNull();
   });
 
@@ -1587,9 +1698,13 @@ describe("ProductAccessPage permissions", () => {
     renderPage();
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
     await user.click(within(spend).getByRole("radio", { name: "Off" }));
-    expect((await within(spend).findByRole("alert")).textContent).toBe(
-      "Forbidden resource",
-    );
+    const refused = await within(spend).findByRole("alert");
+    expect(refused).toHaveTextContent("Could not save who can use it.");
+    expect(refused).toHaveTextContent("Forbidden resource");
+    expect(refused).toHaveClass("text-ggc-ink-muted");
+    expect(
+      kitActions(refused).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
   });
 
   it("a refused Everyone > the server's words in the question", async () => {
@@ -1605,9 +1720,14 @@ describe("ProductAccessPage permissions", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "Open to everyone" }),
     );
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
-      "Forbidden resource",
-    );
+    const refused = await within(dialog).findByRole("alert");
+    expect(refused).toHaveTextContent("Could not save who can use it.");
+    expect(refused).toHaveTextContent("Forbidden resource");
+    expect(refused).toHaveClass("text-ggc-ink-muted");
+    expect(
+      kitActions(refused).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(within(spend).queryByRole("alert")).toBeNull();
   });
 
   it("the session is still loading > loading, not a read-only page", async () => {
@@ -2035,7 +2155,10 @@ describe("ProductAccessPage freshness", () => {
     api.getAppChrome.mockRejectedValue({ message: "Bad gateway", status: 502 });
     renderPage(makeQueryClient());
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Could not load product access");
+    expect(alert.textContent).toContain("Could not load product access.");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
     expect(api.getProductAccess).toHaveBeenCalledTimes(1);
     expect(api.getAppChrome).toHaveBeenCalledTimes(1);
   });
@@ -2460,9 +2583,13 @@ describe("ProductAccessPage Everyone to Off", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "Switch off GoGoSpend" }),
     );
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
-      "Forbidden resource",
-    );
+    const refused = await within(dialog).findByRole("alert");
+    expect(refused).toHaveTextContent("Could not save who can use it.");
+    expect(refused).toHaveTextContent("Forbidden resource");
+    expect(refused).toHaveClass("text-ggc-ink-muted");
+    expect(
+      kitActions(refused).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
     expect(within(spend).queryByRole("alert")).toBeNull();
   });
 });
@@ -2649,9 +2776,12 @@ describe("ProductAccessPage one question at a time", () => {
     renderPage();
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
     await user.click(within(spend).getByRole("radio", { name: "Off" }));
-    expect((await within(spend).findByRole("alert")).textContent).toBe(
-      "Server error",
+    const saved = await within(spend).findByRole("alert");
+    expect(saved).toHaveTextContent("Could not save who can use it.");
+    expect(saved).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
     );
+    expect(saved).toHaveTextContent("Server error");
     await user.click(
       within(compareSection()).getByRole("radio", { name: "Everyone" }),
     );
@@ -2779,9 +2909,10 @@ describe("ProductAccessPage writes outside the admin's countries (#5342)", () =>
     await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
     await user.click(add);
 
-    expect((await within(spend).findByRole("alert")).textContent).toBe(
-      NOT_ADDED,
-    );
+    const refused = await within(spend).findByRole("alert");
+    expect(refused).toHaveTextContent("Could not add this member.");
+    expect(refused).toHaveTextContent("It was moved or removed.");
+    expect(refused).toHaveTextContent(NOT_ADDED);
     expect(api.addProductAccessGrant).toHaveBeenCalledTimes(1);
     expect(api.addProductAccessGrant).toHaveBeenCalledWith(
       "spend",
@@ -2811,9 +2942,10 @@ describe("ProductAccessPage writes outside the admin's countries (#5342)", () =>
     });
     await user.click(within(dialog).getByRole("button", { name: "Remove" }));
 
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
-      NOT_REMOVED,
-    );
+    const refused = await within(dialog).findByRole("alert");
+    expect(refused).toHaveTextContent("Could not remove this member.");
+    expect(refused).toHaveTextContent("It was moved or removed.");
+    expect(refused).toHaveTextContent(NOT_REMOVED);
     expect(api.removeProductAccessGrant).toHaveBeenCalledTimes(1);
     expect(api.removeProductAccessGrant).toHaveBeenCalledWith(
       "spend",
@@ -2913,5 +3045,624 @@ describe("ProductAccessPage below 768px (#5707 S12)", () => {
     expect(within(spend).queryByRole("list", { name: "GoGoSpend list" })).toBe(
       null,
     );
+  });
+});
+
+describe("Product access error kit (#5710 E5)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function openSpend() {
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    return spend;
+  }
+
+  async function addSomchai(
+    user: ReturnType<typeof userEvent.setup>,
+    spend: HTMLElement,
+  ) {
+    const box = within(spend).getByLabelText("Add a member");
+    await user.type(box, "somchai@example.com");
+    const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
+    await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
+    await user.click(add);
+    return box;
+  }
+
+  async function confirmRemove(
+    user: ReturnType<typeof userEvent.setup>,
+    spend: HTMLElement,
+  ) {
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove nattaya@example.com from GoGoSpend?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    return dialog;
+  }
+
+  it.each([
+    [
+      403,
+      "Product access is closed to you.",
+      "Product access is closed to you.",
+    ],
+    [401, "jwt expired", "Your session ended."],
+    [404, "That page is gone", "It was moved or removed."],
+    [409, "The access list changed", "Someone changed it since you opened it."],
+    [
+      422,
+      "country must be a code",
+      "Could not load. The server did not accept the request.",
+    ],
+  ] as const)(
+    "the page read draws a %s with the kit",
+    async (status, message, title) => {
+      api.getProductAccess.mockRejectedValue(httpFailure(status, message));
+      const user = userEvent.setup();
+      renderPage();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load product access.");
+      expect(alert).toHaveTextContent(title);
+      expect(document.activeElement).not.toBe(document.body);
+      expect(
+        within(alert).queryByRole("button", { name: "Try again" }),
+      ).toBeNull();
+      if (status === 403) {
+        expect(alert).toHaveClass("text-ggc-ink-muted");
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      }
+      if (status === 401) {
+        expect(alert).toHaveTextContent("Sign in again.");
+        expect(alert).not.toHaveTextContent("jwt expired");
+        expect(
+          kitActions(alert).getByRole("link", { name: /Sign in/ }),
+        ).toBeTruthy();
+        expect(
+          kitActions(alert).getByRole("button", { name: "Try again" }),
+        ).toBeTruthy();
+      }
+      if (status === 404) {
+        expect(alert).toHaveTextContent("That page is gone");
+        expect(
+          kitActions(alert).getByRole("link", { name: "Back to the list" }),
+        ).toHaveAttribute("href", LIST_HREF);
+        expect(
+          kitActions(alert).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+      if (status === 409) {
+        const calls = api.getProductAccess.mock.calls.length;
+        api.getProductAccess.mockResolvedValue(view("allowlist", "off"));
+        await user.click(
+          kitActions(alert).getByRole("button", { name: "Reload" }),
+        );
+        await waitFor(() =>
+          expect(api.getProductAccess.mock.calls.length).toBeGreaterThan(calls),
+        );
+        expect(
+          await screen.findByRole("region", { name: "GoGoSpend" }),
+        ).toBeTruthy();
+      }
+      if (status === 422) {
+        expect(alert).toHaveTextContent("country must be a code");
+        expect(
+          kitActions(alert).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+    },
+  );
+
+  it("a 5xx on the page read shows the server's words and the Ref outside the alert", async () => {
+    api.getProductAccess.mockRejectedValue(
+      httpFailure(500, "Database is busy", { "x-request-id": REF_ID }),
+    );
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load product access.");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("Database is busy");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(document.body.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(
+      within(alert).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("an offline page read says you are offline and is not an alert", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    api.getProductAccess.mockRejectedValue(new Error("offline"));
+    renderPage();
+    expect(await screen.findByText("You are offline.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("one read is refused and the other failed > only the refusal, and the page stays down", async () => {
+    api.getProductAccess.mockRejectedValue(
+      httpFailure(500, "Database is busy", { "x-request-id": REF_ID }),
+    );
+    api.getAppChrome.mockRejectedValue(
+      httpFailure(403, "Countries are closed to you."),
+    );
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load product access.");
+    expect(alert).toHaveTextContent("Countries are closed to you.");
+    expect(alert).not.toHaveTextContent("Database is busy");
+    expect(document.body.textContent).not.toContain(`Ref: ${REF_ID}`);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "GoGoSpend" })).toBeNull();
+  });
+
+  it.each([
+    [403, "This list is closed to you.", "This list is closed to you."],
+    [401, "jwt expired", "Your session ended."],
+    [404, "That list is gone", "It was moved or removed."],
+    [409, "The member list changed", "Someone changed it since you opened it."],
+    [
+      422,
+      "page must be a number",
+      "Could not load. The server did not accept the request.",
+    ],
+  ] as const)(
+    "the GoGoSpend list draws a %s with the kit and leaves the page up",
+    async (status, message, title) => {
+      // The other product stays on its list, so a failed Spend read is partial.
+      api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+      api.getProductAccessGrants.mockImplementation((product: string) =>
+        product === "spend"
+          ? Promise.reject(httpFailure(status, message))
+          : Promise.resolve(GRANTS),
+      );
+      renderPage();
+      const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+      expect(within(spend).getByText("Thailand")).toBeTruthy();
+      const alert = await within(spend).findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load the GoGoSpend list");
+      expect(alert).toHaveTextContent(title);
+      expect(
+        within(alert).queryByRole("button", { name: "Try again" }),
+      ).toBeNull();
+      expect(within(spend).queryByRole("table")).toBeNull();
+      expect(
+        await within(compareSection()).findByRole("table", {
+          name: "GoGoCompare list",
+        }),
+      ).toBeTruthy();
+      if (status === 403) {
+        expect(alert).toHaveClass("text-ggc-ink-muted");
+        expect(
+          kitActions(alert).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+      if (status === 401) {
+        expect(alert).not.toHaveTextContent("jwt expired");
+        expect(
+          kitActions(alert).getByRole("link", { name: /Sign in/ }),
+        ).toBeTruthy();
+      }
+      if (status === 404) {
+        expect(
+          kitActions(alert).getByRole("link", { name: "Back to the list" }),
+        ).toHaveAttribute("href", LIST_HREF);
+      }
+      if (status === 422) {
+        expect(alert).toHaveTextContent("page must be a number");
+      }
+    },
+  );
+
+  it("a 5xx on the list shows the Ref in the section, outside the alert", async () => {
+    api.getProductAccessGrants.mockImplementation((product: string) =>
+      product === "spend"
+        ? Promise.reject(
+            httpFailure(500, "Member store is down", {
+              "x-request-id": REF_ID,
+            }),
+          )
+        : Promise.resolve(GRANTS),
+    );
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const alert = await within(spend).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("Member store is down");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(spend.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(
+      within(alert).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+  });
+
+  it("a 429 on the list keeps the wait in the status that was already there", async () => {
+    let rejectList: (error: unknown) => void = () => {};
+    api.getProductAccessGrants.mockImplementation((product: string) => {
+      if (product !== "spend") return Promise.resolve(GRANTS);
+      return new Promise((_resolve, reject) => {
+        rejectList = reject;
+      });
+    });
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const box = await within(spend).findByLabelText("Add a member");
+    const statuses = within(spend)
+      .getAllByRole("status")
+      .filter(
+        (node) =>
+          node.classList.contains("sr-only") && node.textContent?.trim() === "",
+      );
+    expect(statuses.length).toBeGreaterThan(0);
+    box.focus();
+    rejectList(httpFailure(429, "Slow down", { "retry-after": "3" }));
+    await waitFor(() =>
+      expect(
+        statuses.some((node) =>
+          node.textContent?.includes("Too many requests right now."),
+        ),
+      ).toBe(true),
+    );
+    expect(statuses.every((node) => node.isConnected)).toBe(true);
+    expect(box).toHaveFocus();
+    expect(
+      within(spend).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("an offline list says you are offline and leaves the choice up", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    api.getProductAccessGrants.mockImplementation((product: string) =>
+      product === "spend"
+        ? Promise.reject(new Error("Network Error"))
+        : Promise.resolve(GRANTS),
+    );
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(await within(spend).findByText("You are offline.")).toBeTruthy();
+    expect(within(spend).queryByRole("alert")).toBeNull();
+    expect(within(spend).getByRole("radio", { name: "Off" })).toBeTruthy();
+  });
+
+  it.each([
+    [403, "You cannot add this member.", "You cannot add this member."],
+    [401, "jwt expired", "Your session ended."],
+    [404, "That member is gone", "It was moved or removed."],
+    [409, "Someone else added them", "Someone changed it since you opened it."],
+    [
+      422,
+      "user_id is required",
+      "Not done: the server did not accept what was sent.",
+    ],
+  ] as const)(
+    "an Add draws a %s with the kit and keeps the typed member",
+    async (status, message, title) => {
+      api.addProductAccessGrant.mockRejectedValue(httpFailure(status, message));
+      const user = userEvent.setup();
+      const spend = await openSpend();
+      const box = await addSomchai(user, spend);
+      const alert = await within(spend).findByRole("alert");
+      expect(alert).toHaveTextContent("Could not add this member.");
+      expect(alert).toHaveTextContent(title);
+      expect((box as HTMLInputElement).value).toBe("somchai@example.com");
+      expect(screen.queryByText("Added to GoGoSpend")).toBeNull();
+      if (status === 403) {
+        expect(alert).toHaveClass("text-ggc-ink-muted");
+        expect(
+          kitActions(alert).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+      if (status === 401) {
+        expect(alert).toHaveTextContent("Your draft stays on this page.");
+        expect(alert).not.toHaveTextContent("jwt expired");
+        expect(
+          kitActions(alert).getByRole("link", { name: /Sign in/ }),
+        ).toBeTruthy();
+      }
+      if (status === 404) {
+        expect(alert).toHaveTextContent("That member is gone");
+        expect(
+          kitActions(alert).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+        expect(
+          kitActions(alert).getByRole("link", { name: "Back to the list" }),
+        ).toHaveAttribute("href", LIST_HREF);
+      }
+      if (status === 409) {
+        expect(api.addProductAccessGrant).toHaveBeenCalledTimes(1);
+        await user.click(
+          kitActions(alert).getByRole("button", { name: "Reload" }),
+        );
+        await waitFor(() => expect(listReads("spend")).toBeGreaterThan(1));
+        expect(api.addProductAccessGrant).toHaveBeenCalledTimes(1);
+      }
+      if (status === 422) {
+        expect(alert).toHaveTextContent("user_id is required");
+        expect(
+          kitActions(alert).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+    },
+  );
+
+  it("a 5xx on Add says it may have been saved, shows the Ref, and sends the same member again", async () => {
+    api.addProductAccessGrant.mockRejectedValue(
+      httpFailure(500, "Grant store is down", { "x-request-id": REF_ID }),
+    );
+    const user = userEvent.setup();
+    const spend = await openSpend();
+    await addSomchai(user, spend);
+    const alert = await within(spend).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alert).toHaveTextContent("Grant store is down");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(spend.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(
+      within(alert).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    await user.click(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    );
+    await waitFor(() =>
+      expect(api.addProductAccessGrant).toHaveBeenCalledTimes(2),
+    );
+    expect(api.addProductAccessGrant.mock.calls[1]).toEqual(
+      api.addProductAccessGrant.mock.calls[0],
+    );
+  });
+
+  it("a 429 on Add waits and offers no Try again", async () => {
+    api.addProductAccessGrant.mockRejectedValue(
+      httpFailure(429, "Slow down", { "retry-after": "4" }),
+    );
+    const user = userEvent.setup();
+    const spend = await openSpend();
+    await addSomchai(user, spend);
+    expect(
+      await within(spend).findByText("Too many requests right now."),
+    ).toBeTruthy();
+    expect(
+      within(spend).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("an offline Add says you are offline and keeps the typed member", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    api.addProductAccessGrant.mockRejectedValue(new Error("offline"));
+    const user = userEvent.setup();
+    const spend = await openSpend();
+    const box = await addSomchai(user, spend);
+    expect(await within(spend).findByText("You are offline.")).toBeTruthy();
+    expect(within(spend).queryByRole("alert")).toBeNull();
+    expect((box as HTMLInputElement).value).toBe("somchai@example.com");
+  });
+
+  it.each([
+    [403, "You cannot remove this member.", "You cannot remove this member."],
+    [401, "jwt expired", "Your session ended."],
+    [404, "That member is gone", "It was moved or removed."],
+    [
+      409,
+      "Someone else removed them",
+      "Someone changed it since you opened it.",
+    ],
+    [
+      422,
+      "user_id is required",
+      "Not done: the server did not accept what was sent.",
+    ],
+  ] as const)(
+    "a Remove draws a %s with the kit and keeps the question open",
+    async (status, message, title) => {
+      api.removeProductAccessGrant.mockRejectedValue(
+        httpFailure(status, message),
+      );
+      const user = userEvent.setup();
+      const spend = await openSpend();
+      const dialog = await confirmRemove(user, spend);
+      const alert = await within(dialog).findByRole("alert");
+      expect(alert).toHaveTextContent("Could not remove this member.");
+      expect(alert).toHaveTextContent(title);
+      expect(screen.getByRole("dialog")).toBe(dialog);
+      expect(within(spend).queryByRole("alert")).toBeNull();
+      expect(screen.queryByText("Removed from GoGoSpend")).toBeNull();
+      if (status === 403) {
+        expect(alert).toHaveClass("text-ggc-ink-muted");
+        expect(
+          kitActions(alert).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+      if (status === 401) {
+        expect(alert).toHaveTextContent("Your draft stays on this page.");
+        expect(alert).not.toHaveTextContent("jwt expired");
+      }
+      if (status === 409) {
+        expect(api.removeProductAccessGrant).toHaveBeenCalledTimes(1);
+        await user.click(
+          kitActions(alert).getByRole("button", { name: "Reload" }),
+        );
+        await waitFor(() => expect(listReads("spend")).toBeGreaterThan(1));
+        expect(api.removeProductAccessGrant).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole("dialog")).toBe(dialog);
+      }
+      if (status === 422) {
+        expect(alert).toHaveTextContent("user_id is required");
+      }
+    },
+  );
+
+  it("a 5xx on Remove says it may have been saved and sends the same member again", async () => {
+    api.removeProductAccessGrant.mockRejectedValue(
+      httpFailure(500, "Grant store is down", { "x-request-id": REF_ID }),
+    );
+    const user = userEvent.setup();
+    const spend = await openSpend();
+    const dialog = await confirmRemove(user, spend);
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(dialog.textContent).toContain(`Ref: ${REF_ID}`);
+    await user.click(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    );
+    await waitFor(() =>
+      expect(api.removeProductAccessGrant).toHaveBeenCalledTimes(2),
+    );
+    expect(api.removeProductAccessGrant.mock.calls[1]).toEqual(
+      api.removeProductAccessGrant.mock.calls[0],
+    );
+  });
+
+  it("a 429 on Remove waits inside the question", async () => {
+    api.removeProductAccessGrant.mockRejectedValue(
+      httpFailure(429, "Slow down", { "retry-after": "3" }),
+    );
+    const user = userEvent.setup();
+    const spend = await openSpend();
+    const dialog = await confirmRemove(user, spend);
+    expect(
+      await within(dialog).findByText("Too many requests right now."),
+    ).toBeTruthy();
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it.each([
+    [
+      403,
+      "You cannot change who can use it.",
+      "You cannot change who can use it.",
+    ],
+    [401, "jwt expired", "Your session ended."],
+    [404, "That product is gone", "It was moved or removed."],
+    [
+      409,
+      "Someone else saved the mode",
+      "Someone changed it since you opened it.",
+    ],
+    [
+      422,
+      "mode is not a mode",
+      "Not done: the server did not accept what was sent.",
+    ],
+  ] as const)(
+    "a direct mode save draws a %s with the kit",
+    async (status, message, title) => {
+      api.updateProductAccessMode.mockRejectedValue(
+        httpFailure(status, message),
+      );
+      const user = userEvent.setup();
+      const spend = await openSpend();
+      await user.click(within(spend).getByRole("radio", { name: "Off" }));
+      const alert = await within(spend).findByRole("alert");
+      expect(alert).toHaveTextContent("Could not save who can use it.");
+      expect(alert).toHaveTextContent(title);
+      expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+      if (status === 409) {
+        await user.click(
+          kitActions(alert).getByRole("button", { name: "Reload" }),
+        );
+        await waitFor(() =>
+          expect(api.getProductAccess.mock.calls.length).toBeGreaterThan(1),
+        );
+        expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+      }
+      if (status === 403) {
+        expect(alert).toHaveClass("text-ggc-ink-muted");
+        expect(
+          kitActions(alert).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+    },
+  );
+
+  it("a 5xx on a direct mode save says it may have been saved and does not send a second save until Try again", async () => {
+    api.updateProductAccessMode.mockRejectedValue(
+      httpFailure(500, "Mode store is down", { "x-request-id": REF_ID }),
+    );
+    const user = userEvent.setup();
+    const spend = await openSpend();
+    await user.click(within(spend).getByRole("radio", { name: "Off" }));
+    const alert = await within(spend).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(spend.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+    await user.click(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    );
+    await waitFor(() =>
+      expect(api.updateProductAccessMode).toHaveBeenCalledTimes(2),
+    );
+    expect(api.updateProductAccessMode.mock.calls[1]?.[0]).toBe("spend");
+    expect(api.updateProductAccessMode.mock.calls[1]?.[1]).toBe("off");
+  });
+
+  it("a 5xx while opening Everyone says it may have been saved inside the question", async () => {
+    api.updateProductAccessMode.mockRejectedValue(
+      httpFailure(500, "Mode store is down", { "x-request-id": REF_ID }),
+    );
+    const user = userEvent.setup();
+    const spend = await openSpend();
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Open GoGoSpend to everyone?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Open to everyone" }),
+    );
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Could not save who can use it.");
+    expect(alert).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(dialog.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(within(spend).queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("dialog")).toBe(dialog);
+  });
+
+  it("a failed re-read before the question draws the kit and does not save", async () => {
+    const user = userEvent.setup();
+    const spend = await openSpend();
+    api.getProductAccess.mockRejectedValue(
+      httpFailure(403, "You cannot read this again."),
+    );
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const alert = await within(spend).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not read product access again before asking",
+    );
+    expect(alert).toHaveTextContent("You cannot read this again.");
+    expect(alert).toHaveClass("text-ggc-ink-muted");
+    expect(
+      kitActions(alert).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
   });
 });

@@ -74,6 +74,116 @@ describe('admin geo scope helpers', () => {
         }),
       ).toEqual({ kind: 'country', countryCodes: ['TH', 'VN'] });
     });
+
+    // #5650: `admin_regions` slugs are stored lower case. A region id typed
+    // 'SEA' named no region, so the admin resolved to no countries.
+    describe('region ids (#5650)', () => {
+      const MEKONG = {
+        slug: 'mekong',
+        label: 'Mekong',
+        countryCodes: ['VN', 'LA'],
+      };
+      const regions = [SEA_ADMIN_REGION, MEKONG];
+
+      it('lower-cases and trims each id, as the region slugs are stored, and drops a repeat', () => {
+        expect(
+          requireInviteAdminGeoScope(
+            { kind: 'region', regionIds: ['SEA', ' sea ', 'Mekong'] },
+            regions,
+          ),
+        ).toEqual({ kind: 'region', regionIds: ['sea', 'mekong'] });
+      });
+
+      it('gives an id typed in upper case the countries of its region', () => {
+        const scope = requireInviteAdminGeoScope(
+          { kind: 'region', regionIds: ['SEA'] },
+          regions,
+        );
+
+        expect(resolveCountrySet(scope, regions)).toEqual([
+          'TH',
+          'VN',
+          'PH',
+          'LA',
+        ]);
+      });
+
+      it('refuses a region that does not exist with 400 and names it in lower case', () => {
+        expect(() =>
+          requireInviteAdminGeoScope(
+            { kind: 'region', regionIds: ['sea', 'EU'] },
+            regions,
+          ),
+        ).toThrow(BadRequestException);
+        expect(() =>
+          requireInviteAdminGeoScope(
+            { kind: 'region', regionIds: ['sea', 'EU'] },
+            regions,
+          ),
+        ).toThrow(/Unknown region: eu\./);
+      });
+
+      it('does not echo more than a few ids, or long ones, back to the caller', () => {
+        const message = (() => {
+          try {
+            requireInviteAdminGeoScope(
+              {
+                kind: 'region',
+                regionIds: [
+                  'x'.repeat(200),
+                  ...Array.from({ length: 20 }, (_, index) => `gone${index}`),
+                ],
+              },
+              regions,
+            );
+          } catch (error) {
+            return (error as Error).message;
+          }
+          return '';
+        })();
+
+        expect(message).toContain('x'.repeat(40));
+        expect(message).not.toContain('x'.repeat(41));
+        expect(message).toContain('gone3');
+        expect(message).not.toContain('gone4');
+      });
+
+      it('refuses a region scope with no id', () => {
+        expect(() =>
+          requireInviteAdminGeoScope(
+            { kind: 'region', regionIds: [] },
+            regions,
+          ),
+        ).toThrow('A region scope requires at least one region');
+      });
+
+      // The caller loads `listRegions()`. One that does not (or an explicit
+      // `undefined`, which a required parameter cannot stop here because
+      // apps/api compiles without strictNullChecks) must refuse, never pass.
+      it.each([[undefined], [[]]])(
+        'refuses every region id when the regions were not loaded (%j)',
+        (none) => {
+          expect(() =>
+            requireInviteAdminGeoScope(
+              { kind: 'region', regionIds: ['sea'] },
+              none as never,
+            ),
+          ).toThrow(BadRequestException);
+        },
+      );
+
+      it('needs no regions for head office or a country scope', () => {
+        expect(requireInviteAdminGeoScope({ kind: 'hq' })).toEqual({
+          kind: 'hq',
+        });
+        expect(
+          requireInviteAdminGeoScope({
+            kind: 'country',
+            countryCodes: ['th'],
+          }),
+        ).toEqual({ kind: 'country', countryCodes: ['TH'] });
+      });
+    });
   });
 
   describe('resolveCountrySet', () => {

@@ -114,7 +114,7 @@ describe('system email catalog (#5723)', () => {
     );
   });
 
-  it('lists the nine system emails once each', () => {
+  it('lists the ten system emails once each', () => {
     const keys = SYSTEM_EMAILS.map((email) => email.key);
     expect(keys).toEqual([
       'otp.email_verification',
@@ -126,6 +126,7 @@ describe('system email catalog (#5723)', () => {
       'beta.invite',
       'admin.invite',
       'admin.password_reset',
+      'admin.problem_report',
     ]);
     expect(new Set(keys).size).toBe(keys.length);
   });

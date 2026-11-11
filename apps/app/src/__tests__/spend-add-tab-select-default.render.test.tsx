@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 /*
@@ -16,6 +16,10 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
+
+// #6058: the moment each pick plays (pinned at the end of the file).
+const playHaptic = vi.hoisted(() => vi.fn());
+vi.mock("@mobile/lib/hapticMoment", () => ({ playHaptic }));
 
 vi.mock("expo-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("expo-router")>();
@@ -95,5 +99,30 @@ describe("Add tab > the app select starts on the first app", () => {
     expect(
       await screen.findByLabelText(`Choose which app: ${first.name}`),
     ).toBeTruthy();
+  });
+});
+
+/*
+ * #6058 task 4: the app select is a picker. Opening it is silent, choosing the
+ * app already on is silent, and choosing a different one ticks `segmentChange`.
+ */
+describe("Add tab > the app select ticks segmentChange", () => {
+  const [first, second] = SPEND_IMPORT_APPS;
+
+  it("given the app already on, then another > then only the other ticks", async () => {
+    playHaptic.mockClear();
+    renderImportPage();
+
+    fireEvent.click(await screen.findByLabelText(`Choose which app: ${first.name}`));
+    expect(playHaptic).not.toHaveBeenCalled();
+
+    // The bar names the app on show as well as the menu, so take the menu's row (the later one).
+    const firstRows = screen.getAllByText(first.name);
+    fireEvent.click(firstRows[firstRows.length - 1] as HTMLElement);
+    expect(playHaptic).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByLabelText(`Choose which app: ${first.name}`));
+    fireEvent.click(screen.getByText(second.name));
+    expect(playHaptic.mock.calls).toEqual([["segmentChange"]]);
   });
 });

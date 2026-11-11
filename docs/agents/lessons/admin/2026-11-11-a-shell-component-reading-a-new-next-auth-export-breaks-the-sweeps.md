@@ -1,0 +1,5 @@
+# A shell component that reads a new next-auth export breaks every sweep that mocks it
+
+- Lesson: When a component the real layout mounts (`AdminWebMcpRoot`, the frame, a provider) starts reading an export of `next-auth/react` that the shared sweep mock lacks (`SessionContext`), add the export to `nextAuthMock` in `src/redesign/testing/sweepMocks.ts`. A mock that lacks an export throws on the first read, not on import, and the failure appears only in the two sweeps (`agentContract.sweep.test.tsx`, `CommandPalette.sweep.test.tsx`), so run them, or the full suite, before you push, not only the files you touched.
+- Why: Making `AdminWebMcpRoot` read the session through `useReportAdmin` left every file I touched green and the full suite red: 112 sweep tests failed with `No "SessionContext" export is defined on the "next-auth/react" mock`, because the real layout mounts the root on every swept page. `ReportProblem` had read the same export for weeks, but only an error line renders it and the sweeps judge loaded pages.
+- Source: #5710 (E6)

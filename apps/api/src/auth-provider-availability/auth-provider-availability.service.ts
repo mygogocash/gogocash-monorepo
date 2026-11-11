@@ -344,14 +344,22 @@ function patchedCells(patch: AuthProviderAvailability): PatchedCell[] {
   return cells;
 }
 
-/** Per-platform shallow merge — an absent provider keeps its recorded opinion. */
+/**
+ * Per-platform shallow merge: an absent provider keeps its recorded opinion.
+ *
+ * The patch can be the transformed DTO (#5247): swc gives each nested platform
+ * object an own `undefined` for every provider the body left out, and spreading
+ * it would blank that provider's stored opinion in the merged view the iOS rail
+ * judges. So the merge applies exactly the cells `patchedCells` writes (a
+ * boolean the patch names) and nothing else.
+ */
 function mergeAvailability(
   current: AuthProviderAvailability,
   patch: AuthProviderAvailability,
 ): AuthProviderAvailability {
   const merged: AuthProviderAvailability = { ...current };
-  for (const platform of Object.keys(patch) as AuthPlatform[]) {
-    merged[platform] = { ...current[platform], ...patch[platform] };
+  for (const { platform, provider, enabled } of patchedCells(patch)) {
+    merged[platform] = { ...merged[platform], [provider]: enabled };
   }
   return merged;
 }

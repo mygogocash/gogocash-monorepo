@@ -11,8 +11,11 @@ import { resolveDeviceStore, type DeviceStore } from "@mobile/storage/deviceStor
  * One choice for every surface that follows it: the guide Wallet (money card,
  * status tiles, transaction rows and their detail sheet, the still-owed
  * notice), its full transaction list, Profile's money card and Home's
- * Withdrawable card. The withdraw pages never read it and always show real
- * numbers.
+ * Withdrawable card, and the classic layouts those pages use when the design
+ * mix is off or the window is 1024 px or wider (wallet summary, phone hero,
+ * transaction rows, the desktop header pill and its menu, and the MyCashback
+ * setup card). The withdraw pages never read it and always show real numbers.
+ * The home-screen widget keeps its own switch.
  *
  * Shown by default, per device and not per account, like the widget's "Hide
  * amounts": it is about who can see this phone's screen, so it outlives a

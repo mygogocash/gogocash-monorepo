@@ -1,8 +1,7 @@
 "use client";
 
-import type { Dispatch, SetStateAction } from "react";
+import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
   sendWithdrawUserContactOtp,
   verifyWithdrawUserContactOtp,
@@ -19,6 +18,7 @@ import {
 } from "@/lib/withdrawUserContactState";
 
 import Button from "../ui/Button";
+import ErrorLine from "../ui/ErrorLine";
 import StatusPill from "../ui/StatusPill";
 
 import { FORM_CONTROL, FORM_CONTROL_FIXED } from "./MemberDrill";
@@ -70,6 +70,7 @@ export default function MemberContactRows({
   initial,
   channelVerified,
   showMockOtpHint,
+  listHref,
 }: {
   kind: Kind;
   userId: string;
@@ -79,10 +80,19 @@ export default function MemberContactRows({
   /** Whether this channel was verified on the record when editing began. */
   channelVerified: boolean;
   showMockOtpHint: boolean;
+  /** Where Back to the list goes when a code request cannot find the member. */
+  listHref?: string;
 }) {
   const copy = COPY[kind];
   const key = rowsKey(kind);
   const rows = ensureUserContactRows(draft[key]);
+  const valueRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const codeRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const [otpFailure, setOtpFailure] = useState<{
+    error: unknown;
+    action: "send" | "verify";
+    index: number;
+  } | null>(null);
 
   const patchRow = (index: number, patch: Partial<UserContactRow>) =>
     setDraft((d) => ({
@@ -92,7 +102,16 @@ export default function MemberContactRows({
       ),
     }));
 
+  function replayOtp() {
+    if (!otpFailure) return;
+    const row = rows[otpFailure.index];
+    if (!row) return;
+    if (otpFailure.action === "send") void send(otpFailure.index, row);
+    else void verify(otpFailure.index, row);
+  }
+
   async function send(index: number, row: UserContactRow) {
+    setOtpFailure(null);
     patchRow(index, { otpBusy: "sending", contactMsg: null });
     try {
       const body = await sendWithdrawUserContactOtp({
@@ -108,18 +127,18 @@ export default function MemberContactRows({
             : (body.message ?? "OTP sent"),
       });
     } catch (error) {
-      patchRow(index, {
-        otpBusy: "idle",
-        contactMsg: getApiErrorMessage(error, "Failed to send OTP"),
-      });
+      patchRow(index, { otpBusy: "idle" });
+      setOtpFailure({ error, action: "send", index });
     }
   }
 
   async function verify(index: number, row: UserContactRow) {
     if (!row.otpInput.trim()) {
+      setOtpFailure(null);
       patchRow(index, { contactMsg: "Enter the code first." });
       return;
     }
+    setOtpFailure(null);
     patchRow(index, { otpBusy: "verifying", contactMsg: null });
     try {
       await verifyWithdrawUserContactOtp({
@@ -135,10 +154,8 @@ export default function MemberContactRows({
         contactMsg: "Verified",
       });
     } catch (error) {
-      patchRow(index, {
-        otpBusy: "idle",
-        contactMsg: getApiErrorMessage(error, "Invalid OTP"),
-      });
+      patchRow(index, { otpBusy: "idle" });
+      setOtpFailure({ error, action: "verify", index });
     }
   }
 
@@ -171,6 +188,9 @@ export default function MemberContactRows({
           >
             <div className="flex flex-wrap items-center gap-2">
               <input
+                ref={(node) => {
+                  valueRefs.current[index] = node;
+                }}
                 type={kind === "email" ? "email" : "tel"}
                 autoComplete={kind === "email" ? "email" : "tel"}
                 aria-label={`${copy.row} ${index + 1}`}
@@ -228,6 +248,9 @@ export default function MemberContactRows({
                   {row.otpBusy === "sending" ? "Sending…" : "Send OTP"}
                 </button>
                 <input
+                  ref={(node) => {
+                    codeRefs.current[index] = node;
+                  }}
                   type="text"
                   inputMode="numeric"
                   autoComplete="one-time-code"
@@ -272,6 +295,28 @@ export default function MemberContactRows({
       >
         {copy.add}
       </Button>
+      <ErrorLine
+        error={otpFailure?.error ?? null}
+        op="write"
+        about={
+          otpFailure?.action === "verify"
+            ? kind === "email"
+              ? "Could not verify this email."
+              : "Could not verify this phone."
+            : kind === "email"
+              ? "Could not send a code to this email."
+              : "Could not send a code to this phone."
+        }
+        fields={{ target: copy.row, otp: "One-time code" }}
+        onFixField={(field) => {
+          const index = otpFailure?.index ?? 0;
+          if (field === "otp") codeRefs.current[index]?.focus();
+          else valueRefs.current[index]?.focus();
+        }}
+        onRetry={otpFailure ? replayOtp : undefined}
+        onReload={otpFailure ? replayOtp : undefined}
+        listHref={listHref}
+      />
     </div>
   );
 }

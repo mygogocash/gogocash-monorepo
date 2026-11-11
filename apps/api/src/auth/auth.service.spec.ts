@@ -6760,6 +6760,70 @@ describe('AuthService', () => {
         delete process.env.USER_IDENTITIES_READ_PRIMARY;
       }
     });
+
+    // #5169: with the canary on, a wallet linked from Profile finds an EXISTING
+    // account through the identity registry. That account signs in another way
+    // (its main Firebase login) and its `provider` says how: overwriting it
+    // with 'minipay' made a later email change retire a password sign-up's
+    // main login without asking for a new password, and left the member with
+    // no way in.
+    describe('the provider of an existing account found through a linked wallet (#5169)', () => {
+      /** The `provider` the account holds once the sign-in has written. */
+      async function providerAfterSignIn(provider: string | undefined) {
+        process.env.USER_IDENTITIES_READ_PRIMARY = 'true';
+        try {
+          const existing = makeUser({
+            id_firebase: 'real-firebase-uid',
+            address: ADDRESS.toLowerCase(),
+            ...(provider === undefined ? {} : { provider }),
+          });
+          const update = jest.fn().mockResolvedValue(existing);
+          const { service, siweNonceModel } = makeService({
+            userService: {
+              findOne: jest.fn().mockResolvedValue(existing),
+              update,
+            },
+            userIdentityService: {
+              findByProviderExternal: jest
+                .fn()
+                .mockResolvedValue({ user_id: existing._id }),
+            },
+          });
+          verifyMessageMock.mockReturnValue(ADDRESS);
+          siweNonceModel.findOneAndDelete.mockResolvedValue({
+            nonce: 'abc123nonce',
+          });
+
+          await service.signInMiniPaySiwe({
+            address: ADDRESS,
+            message: freshSiweMessage(),
+            signature: '0x' + '1'.repeat(130),
+          } as any);
+
+          expect(update).toHaveBeenCalledTimes(1);
+          const patch = update.mock.calls[0][1];
+          expect(patch.address).toBe(ADDRESS.toLowerCase());
+          return ({ ...existing, ...patch } as { provider?: string }).provider;
+        } finally {
+          delete process.env.USER_IDENTITIES_READ_PRIMARY;
+        }
+      }
+
+      it.each(['password', 'google.com', 'facebook.com', 'phone', 'line'])(
+        'signInMiniPaySiwe > given an existing account whose provider is %s > then the sign-in keeps it',
+        async (provider) => {
+          await expect(providerAfterSignIn(provider)).resolves.toBe(provider);
+        },
+      );
+
+      it('signInMiniPaySiwe > given an existing legacy account with no provider > then the sign-in fills it with minipay, as LINE and Telegram do', async () => {
+        await expect(providerAfterSignIn(undefined)).resolves.toBe('minipay');
+      });
+
+      it('signInMiniPaySiwe > given an existing account whose provider is already minipay > then it stays minipay', async () => {
+        await expect(providerAfterSignIn('minipay')).resolves.toBe('minipay');
+      });
+    });
   });
 
   // --- linkMiniPayIdentity (#1060 Phase 11) ---------------------------------

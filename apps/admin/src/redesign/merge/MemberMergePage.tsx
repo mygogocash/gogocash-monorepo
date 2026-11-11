@@ -22,6 +22,7 @@ import Link from "next/link";
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -39,7 +40,8 @@ import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import { DrillBlock, DrillHeader } from "../member/MemberDrill";
 import { memberLinks, type MemberLinks } from "../member/memberLinks";
 import type { MemberChip } from "../member/memberModel";
-import Button, { ButtonLink, IconButton } from "../ui/Button";
+import { ButtonLink, IconButton } from "../ui/Button";
+import ErrorLine from "../ui/ErrorLine";
 import FormField from "../ui/FormField";
 import ImageUpload from "../ui/ImageUpload";
 import MemberCell from "../ui/MemberCell";
@@ -47,7 +49,6 @@ import MemberLookupField from "../ui/MemberLookupField";
 import { memberWords } from "../ui/memberWords";
 import Notice from "../ui/Notice";
 import ProofPhoto from "../ui/ProofPhoto";
-import { useRefusalFocus } from "../ui/RefusalLine";
 import SideBySideCompare, { type CompareRow } from "../ui/SideBySideCompare";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -411,6 +412,43 @@ function retryable(status: number | undefined): boolean {
 }
 
 /**
+ * The refusal the write line shows. A copy, so the unanswered note can sit
+ * in the same alert as the server's words without changing the error the
+ * write still holds (review L2 on #5694).
+ */
+function refusalForLine(error: unknown, note: string): unknown {
+  if (typeof error !== "object" || error === null || !("data" in error)) {
+    return error;
+  }
+  const data = (error as { data?: unknown }).data;
+  if (typeof data !== "object" || data === null) return error;
+  // A record read, not a cast to `{ message }`: the words are copied into
+  // the kit's own error, and the page never draws them itself.
+  const record = data as Record<string, unknown>;
+  const message = record.message;
+  const words = typeof message === "string" ? message : "";
+  return {
+    ...(error as Record<string, unknown>),
+    data: {
+      ...(data as Record<string, unknown>),
+      message: words === "" ? note : `${words} ${note}`,
+    },
+  };
+}
+
+/** The write line's error for one failure. The sheet memoizes the result. */
+function writeErrorForLine(next: {
+  error: unknown;
+  note: string | null;
+  blocked: boolean;
+  failed: boolean;
+}): unknown {
+  if (next.blocked || next.error == null) return null;
+  if (next.note === null) return next.error;
+  return refusalForLine(next.error, next.note);
+}
+
+/**
  * The kept account of a merge of these two that went out with no answer yet,
  * when it is not `keptUserId` (review F1 on #5160). After a network error or
  * a timeout the server may still be doing it; this side would go out with its
@@ -463,7 +501,7 @@ type Writer = {
 type Stop =
   | { kind: "changed" }
   | { kind: "no-id" }
-  | { kind: "read-failed"; reason: string }
+  | { kind: "read-failed"; error: unknown }
   /** The other kept side has no answer yet; `name` is the one it keeps. */
   | { kind: "other-side"; name: string };
 
@@ -520,66 +558,71 @@ function PreviewSheet({
     // One read per press: Try again is the admin's call, never a silent retry.
     retry: false,
   });
-  // A write's Try again that meets a refusal loses its button: focus moves
-  // to the refusal's words instead of falling to the page body (checklist
-  // rule 8). The replay's coded 403 replaces this sheet (WithheldSheet).
-  const { ref: refusalRef, retried } = useRefusalFocus(
-    writer.error !== null && !writer.failed,
-  );
 
   const preview = query.data;
+  const sentKept =
+    preview === undefined
+      ? null
+      : unansweredMergeKept(preview.member.userId, preview.other.userId);
+  const unansweredName =
+    preview === undefined || sentKept === null
+      ? null
+      : sentKept === preview.member.userId
+        ? preview.member.name
+        : preview.other.name;
+  const writeNote =
+    stop === null &&
+    writer.error != null &&
+    !writer.failed &&
+    unansweredName !== null
+      ? unansweredText(unansweredName)
+      : null;
+  const writeBlocked = stop !== null;
+  // Same object while this failure stays, so a keystroke does not make the
+  // kit announce the line again.
+  const writeShown = useMemo(
+    () =>
+      writeErrorForLine({
+        error: writer.error,
+        failed: writer.failed,
+        blocked: writeBlocked,
+        note: writeNote,
+      }),
+    [writer.error, writer.failed, writeBlocked, writeNote],
+  );
   // Only a sheet with nothing to show is replaced by loading or an error. A
   // failed background read (a 409 re-read, any invalidation) never hides
-  // "Merging…" or the write's Try again.
-  if (preview === undefined && !(query.isError && !query.isFetching)) {
-    return (
-      <DrillBlock title={SHEET_TITLE}>
-        <StateBlock
-          variant="loading"
-          shape="rows"
-          count={6}
-          label="Loading the two accounts"
-        />
-      </DrillBlock>
-    );
-  }
+  // "Merging…" or the write's Try again. The line stays mounted across both,
+  // and a rate limit does not send the read again on its own.
   if (preview === undefined) {
-    const status = statusOf(query.error);
-    const reasonText = getApiErrorMessage(query.error);
+    const failed = query.isError && !query.isFetching;
     return (
       <DrillBlock title={SHEET_TITLE}>
-        {retryable(status) ? (
+        {failed ? null : (
           <StateBlock
-            variant="error"
-            what="the two accounts"
-            reason={reasonText}
-            onRetry={() => void query.refetch()}
+            variant="loading"
+            shape="rows"
+            count={6}
+            label="Loading the two accounts"
           />
-        ) : (
-          // A refusal (403, 404, 400) is the server's sentence as sent.
-          <p role="alert" className={RED_BOX}>
-            {reasonText}
-          </p>
         )}
+        <ErrorLine
+          op="read"
+          about="Could not load the two accounts."
+          error={failed ? query.error : null}
+          onRetry={() => {
+            void query.refetch();
+          }}
+          onReload={() => {
+            void query.refetch();
+          }}
+        />
       </DrillBlock>
     );
   }
   const block = mergeBlockView(preview);
   const { kept, closed } = mergePair(preview, keep);
   const locked = writer.busy;
-  // A merge of these two that went out with no answer yet, from this visit or
-  // an earlier one (review F1 on #5160): named, so the admin knows it may
-  // still go through and which side sends it again.
-  const sentKept = unansweredMergeKept(
-    preview.member.userId,
-    preview.other.userId,
-  );
-  const unansweredName =
-    sentKept === null
-      ? null
-      : sentKept === preview.member.userId
-        ? preview.member.name
-        : preview.other.name;
 
   /** Ends a press before the write: says why, and clears the tick. */
   function stopPress(why: Stop | null) {
@@ -619,10 +662,7 @@ function PreviewSheet({
     }
     if (!fresh.isSuccess) {
       writer.end();
-      stopPress({
-        kind: "read-failed",
-        reason: getApiErrorMessage(fresh.error),
-      });
+      stopPress({ kind: "read-failed", error: fresh.error });
       return;
     }
     // A block shows as 10C: no write.
@@ -690,71 +730,54 @@ function PreviewSheet({
             newPictureKey={newPictureKey}
             locked={locked}
             message={
-              stop?.kind === "changed" ? (
-                // Announced: the tick just cleared under the admin's focus.
-                <div role="alert">
-                  <Notice tone="rule">
-                    The two accounts changed since you opened them. Check them
-                    again, then tick the box.
-                  </Notice>
-                </div>
-              ) : stop?.kind === "no-id" ? (
-                <p role="alert" className={RED_BOX}>
-                  {NO_ID_MESSAGE}
-                </p>
-              ) : stop?.kind === "read-failed" ? (
-                <p role="alert" className={RED_BOX}>
-                  {`Could not check the two accounts again, so nothing was sent. ${stop.reason}`}
-                </p>
-              ) : stop?.kind === "other-side" ? (
-                <p role="alert" className={RED_BOX}>
-                  {`Nothing was sent. ${unansweredText(stop.name)}`}
-                </p>
-              ) : writer.error === null ? (
-                // Not while a write is out: "Merging…" says it is on its way.
-                unansweredName === null || writer.busy ? null : (
-                  <Notice tone="rule">{unansweredText(unansweredName)}</Notice>
-                )
-              ) : writer.failed ? (
-                <div
-                  role="alert"
-                  className={`${RED_BOX} flex flex-col items-start gap-2`}
-                >
-                  <p className="m-0">{getApiErrorMessage(writer.error)}</p>
-                  <p className="text-ggc-caption m-0">
-                    Try again sends the same merge, so nothing moves twice.
+              <>
+                {stop?.kind === "changed" ? (
+                  // Announced: the tick just cleared under the admin's focus.
+                  <div role="alert">
+                    <Notice tone="rule">
+                      The two accounts changed since you opened them. Check them
+                      again, then tick the box.
+                    </Notice>
+                  </div>
+                ) : null}
+                {stop?.kind === "no-id" ? (
+                  <p role="alert" className={RED_BOX}>
+                    {NO_ID_MESSAGE}
                   </p>
-                  <Button
-                    variant="secondary"
-                    disabled={writer.sending}
-                    onClick={() => {
-                      retried();
-                      writer.tryAgain();
-                    }}
-                  >
-                    Try again
-                  </Button>
-                </div>
-              ) : (
-                // A refusal (400, 403, 404, 409, 413) in the server's words.
-                // When it may say nothing about an earlier send that got no
-                // answer, that send is named too (review L2 on #5694), inside
-                // the alert that takes focus, so a screen reader reads both
-                // (review round 1 L2 on #5717).
-                <p
-                  ref={refusalRef}
-                  tabIndex={-1}
-                  role="alert"
-                  className={`${RED_BOX} flex flex-col items-start gap-2`}
-                >
-                  <span>{getApiErrorMessage(writer.error)}</span>
-                  {unansweredName === null ? null : (
-                    <span className="text-ggc-caption">
-                      {unansweredText(unansweredName)}
-                    </span>
-                  )}
-                </p>
-              )
+                ) : null}
+                {stop?.kind === "other-side" ? (
+                  <p role="alert" className={RED_BOX}>
+                    {`Nothing was sent. ${unansweredText(stop.name)}`}
+                  </p>
+                ) : null}
+                {stop === null &&
+                writer.error === null &&
+                unansweredName !== null &&
+                !writer.busy ? (
+                  // Not while a write is out: "Merging…" says it is on its way.
+                  <Notice tone="rule">{unansweredText(unansweredName)}</Notice>
+                ) : null}
+                <ErrorLine
+                  op="read"
+                  about="Could not check the two accounts again, so nothing was sent."
+                  error={stop?.kind === "read-failed" ? stop.error : null}
+                  onRetry={() => {
+                    void query.refetch();
+                  }}
+                />
+                <ErrorLine
+                  op="write"
+                  about="Could not merge the accounts."
+                  error={writeShown}
+                  // A rate limit keeps the id and the lock, and does not send
+                  // the merge again when the wait ends.
+                  onRetry={
+                    statusOf(writer.error) === 429
+                      ? undefined
+                      : () => writer.tryAgain()
+                  }
+                />
+              </>
             }
             tick={
               <TickConfirm

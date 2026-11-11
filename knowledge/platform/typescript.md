@@ -1,9 +1,9 @@
 ---
 type: Policy
 title: TypeScript 7
-description: This repo runs TypeScript 7. Tools built on typescript-estree crash against it.
+description: This repo runs TypeScript 7. Tools built on typescript-estree crash against it, and swc makes every declared DTO field an own property.
 tags: [audience:internal, platform]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-11-11T00:00:00Z
 ---
 
 # TypeScript 7
@@ -55,6 +55,42 @@ with a dead import compiles cleanly. Only `tsc` catches it.
 This is why `.githooks/pre-push` runs `tsc --noEmit` separately even though the
 build passes, and it is not theoretical: commit `cfe33e63` merged a dead import
 and left `main` red on tsc, lint, and knip with nobody noticing.
+
+## swc makes every declared DTO field an own property
+
+The API build and the jest transform share one swc config (`apps/api/.swcrc`,
+and `jest.transform` in `apps/api/package.json`). It compiles a class field with
+no initializer to an own property set to `undefined`. The global ValidationPipe
+runs with `transform: true`, so a `@Body()`, `@Query()` or `@Param()` DTO that
+reaches a service is a class instance on which **every field its class body
+declares is an own property, whether or not the client sent it**. A nested
+`@Type()` DTO is the same.
+
+These read every declared field as "sent": `'field' in dto`,
+`Object.prototype.hasOwnProperty.call(dto, key)`, `Object.keys(dto)`,
+`Object.entries(dto)`, `for (const key in dto)` and a spread (`{ ...dto }`,
+`{ ...stored, ...dto.nested }`). **Test the value instead:**
+`dto[field] !== undefined`. `null` and `''` are values; keep them as "clear"
+where the code means that. If the code needs presence, build a plain object from
+the DTO by value tests at the seam (`buildFeeRateUpdate`), then test presence on
+that object.
+
+Whether a given check is live today depends on two facts, both measured:
+
+- A field inherited through `PartialType(Base)` is **not** an own property
+  (`inheritPropertyInitializers` copies initialised values only); a field the
+  class body declares itself is. Do not lean on that: moving a field into the
+  class body must not break a save.
+- Mongoose 9 and the MongoDB driver both drop an `undefined` from a write, so a
+  spread straight into a write is harmless. The harm is a DTO merged with stored
+  values (the iOS login rail judged a matrix with Apple blanked), validated (a
+  partial credit-score `weights` refused as "not a finite number"), or used to
+  decide what was sent (a field list, an allowlist copy).
+
+A service spec that passes a hand-built object never carries those keys. Feed the
+service the output of `new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS)`, or go
+through the route, and keep `src/common/swc-own-property.spec.ts` green: it pins
+the premise, so a change to the transform cannot leave the other specs vacuous.
 
 ## Related
 

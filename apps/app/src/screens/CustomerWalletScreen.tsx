@@ -90,6 +90,8 @@ import { isCheckWithdrawResponse, isWalletResourceBlocking } from "@mobile/api/w
 import { selectAwaitingPayoutCorrections } from "@mobile/withdraw/payoutDetailCorrection";
 import { PayoutDetailCorrectionPanel } from "@mobile/components/PayoutDetailCorrectionPanel";
 import { AmountStillOwedNotice } from "@mobile/components/AmountStillOwedNotice";
+import { useAmountsHidden } from "@mobile/wallet/hideAmounts";
+import { HideAmountsEye, MaskedAmountPair, MaskedAmountText } from "@mobile/wallet/MaskedAmount";
 import { PaidOnlyWithdrawNotice } from "@mobile/components/PaidOnlyWithdrawNotice";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import {
@@ -141,6 +143,7 @@ const walletTransactionTabIds = [
 
 export function CustomerWalletScreen() {
   const tc = useCopy();
+  const amountsHidden = useAmountsHidden();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const accountDataSource = getMobileEnv().accountDataSource;
@@ -378,6 +381,7 @@ export function CustomerWalletScreen() {
         rows={selectAwaitingPayoutCorrections(txResource.data)}
       />
       <AmountStillOwedNotice
+        amountHidden={amountsHidden}
         owedTHB={stillOwedTHB}
         testID="wallet-amount-still-owed"
       />
@@ -801,14 +805,13 @@ export function WalletTransactions({
                   <WalletTxIdentifierSlots identifiers={row.identifiers} />
                 </View>
                 <View style={styles.txRight}>
-                  <Text
+                  <MaskedAmountText
                     style={[
                       styles.txAmount,
                       row.kind === "withdraw" || row.amount.trim().startsWith("-") ? styles.txAmountWithdraw : styles.txAmountEarn,
                     ]}
-                  >
-                    {`${row.amount} ${row.currency}`}
-                  </Text>
+                    text={`${row.amount} ${row.currency}`}
+                  />
                   <StatusPill
                     label={tc(row.statusLabel)}
                     tone={WALLET_STATUS_TONE[row.status]}
@@ -878,6 +881,7 @@ function WalletCashbackSummary({
   const styles = useThemedStyles(createWalletScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const amountsHidden = useAmountsHidden();
   const [helpOpen, setHelpOpen] = useState(false);
   const [metricRowWidth, setMetricRowWidth] = useState<number | null>(null);
   const myCashbackLinked = useMyCashbackAccountLinked();
@@ -932,10 +936,15 @@ function WalletCashbackSummary({
       // Available: 3,180.24"). Sighted users see the live metrics below; a
       // screen-reader user was read the fixture instead. Live builds get a label
       // that names the card and leaves the amounts to the card's real contents.
-      accessibilityLabel={resolveWalletSummaryAccessibilityLabel(
-        getMobileEnv().accountDataSource,
-        webWalletAccessibleSummary
-      )}
+      // Hidden amounts drop the label so the masked figures can say "Amount hidden".
+      {...(amountsHidden
+        ? {}
+        : {
+            accessibilityLabel: resolveWalletSummaryAccessibilityLabel(
+              getMobileEnv().accountDataSource,
+              webWalletAccessibleSummary,
+            ),
+          })}
       style={styles.cashbackSummaryCard}
       testID="wallet-dashboard"
     >
@@ -944,6 +953,7 @@ function WalletCashbackSummary({
           <Text style={styles.cashbackTitle}>{tc(webWalletCashbackSummary.title)}</Text>
           <Text style={styles.cashbackSubtitle}>{tc(webWalletCashbackSummary.subtitle)}</Text>
         </View>
+        {compact ? null : <HideAmountsEye />}
         <MotionPressable
           accessibilityLabel={tc("Explain total, withdrawable, and withdrawn cashback")}
           accessibilityRole="button"
@@ -1088,15 +1098,16 @@ function WalletPhoneMetricCell({
           {tc(metric.label)}
         </Text>
       </View>
-      <Text
-        style={[
+      <MaskedAmountPair
+        amount={metric.amount}
+        amountStyle={[
           styles.phoneMetricValue,
           isZero ? styles.phoneMetricValueZero : null,
         ]}
-      >
-        {metric.amount}
-        <Text style={styles.phoneMetricCurrency}> {metric.currency}</Text>
-      </Text>
+        currency={metric.currency}
+        currencyStyle={styles.phoneMetricCurrency}
+        nestedCurrency
+      />
       {/* Only the lifetime total carries its hint here. It stopped being
           purchase cashback alone the day quest prizes and referral bonuses
           started paying into the wallet, and the label alone no longer accounts
@@ -1192,27 +1203,23 @@ function WalletMetricCard({
               : styles.metricAmountRow
         }
       >
-        <Text
+        <MaskedAmountPair
           adjustsFontSizeToFit
-          numberOfLines={1}
-          style={[
+          amount={metric.amount}
+          amountStyle={[
             styles.metricAmount,
             compact ? styles.metricAmountCompact : null,
             featured ? styles.metricAmountFeatured : null,
             featuredCompact ? styles.metricAmountFeaturedCompact : null,
           ]}
-        >
-          {metric.amount}
-        </Text>
-        <Text
-          style={[
+          currency={metric.currency}
+          currencyStyle={[
             styles.metricCurrency,
             compact ? styles.metricCurrencyCompact : null,
             featured ? styles.metricCurrencyFeatured : null,
           ]}
-        >
-          {metric.currency}
-        </Text>
+          numberOfLines={1}
+        />
       </View>
     </>
   );

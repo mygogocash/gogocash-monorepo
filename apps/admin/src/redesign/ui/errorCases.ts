@@ -303,6 +303,17 @@ function serverWords(answer: HttpAnswer): string | null {
   return isObject(answer.body) ? joinedMessage(answer.body.message) : null;
 }
 
+/**
+ * The words the server itself sent with a refusal, or null when it sent none
+ * (or only the client's own generic line). For a caller that shows the server's
+ * words whatever the case: the kit drops them for a rate limit, and a route
+ * that wrote its own plain refusal (Send to Super Admin, #5710 E7) wants them.
+ */
+export function serverWordsOf(error: unknown): string | null {
+  const answer = httpAnswer(error);
+  return answer ? serverWords(answer) : null;
+}
+
 /** The API's own code, kept for support: the envelope's or `apiClient`'s `code`. */
 function serverCode(answer: HttpAnswer): string | null {
   const code = answer.thrown

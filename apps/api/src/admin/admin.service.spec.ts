@@ -19,7 +19,8 @@ import {
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_REQUIRED_MESSAGE,
   SEEDED_COUNTRY_CODES,
 } from '@gogocash/contracts';
-import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { HQ_ACCESS, SEA_ADMIN_REGION } from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { WITHDRAW_KNOWN_STATUSES } from 'src/withdraw/withdraw-status';
 import {
   conversionCapTimeExpression,
@@ -197,6 +198,8 @@ function makeOfferDocumentQuery(rows: Record<string, unknown>[]) {
 
 describe('AdminService', () => {
   let service: AdminService;
+  // The live regions an invite or edit names a region against (#5650).
+  let adminScope: { listRegions: jest.Mock };
 
   // Model + injected-service mocks, recreated per test for isolation.
   let userAdminModel: any;
@@ -525,9 +528,19 @@ describe('AdminService', () => {
       }),
     };
 
+    adminScope = {
+      listRegions: jest
+        .fn()
+        .mockResolvedValue([
+          SEA_ADMIN_REGION,
+          { slug: 'mekong', label: 'Mekong', countryCodes: ['VN', 'LA'] },
+        ]),
+    };
+
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         AdminService,
+        { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
         {
@@ -4906,6 +4919,117 @@ describe('AdminService', () => {
         expect(adminActivity.appendRequired).not.toHaveBeenCalled();
       },
     );
+
+    // #5650: `admin_regions` slugs are stored lower case and an edit names a
+    // region that exists. An id typed 'SEA' used to be stored as typed, and the
+    // admin who held it resolved to no countries.
+    describe('region ids on a scope edit (#5650)', () => {
+      const targetId = new Types.ObjectId().toString();
+      const actor = { id: 'admin-1', label: 'Admin', role: 'superadmin' };
+
+      beforeEach(() => {
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({
+            _id: targetId,
+            role: 'viewer',
+            email: 'lead@gogocash.co',
+            scope: { kind: 'country', countryCodes: ['TH'] },
+          }),
+        );
+        userAdminModel.countDocuments.mockReturnValue(makeQuery(2));
+        userAdminModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({
+            _id: targetId,
+            role: 'viewer',
+            email: 'lead@gogocash.co',
+            scope: { kind: 'region', regionIds: ['sea'] },
+          }),
+        );
+      });
+
+      it('stores a region id in lower case, as the region slug is stored', async () => {
+        await service.update(
+          targetId,
+          {
+            role: 'viewer',
+            scope: { kind: 'region', regionIds: ['SEA', ' Mekong '] },
+          },
+          actor,
+          HQ_ACCESS,
+        );
+
+        expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
+          expect.anything(),
+          { $set: { scope: { kind: 'region', regionIds: ['sea', 'mekong'] } } },
+          { returnDocument: 'after', session },
+        );
+      });
+
+      it('refuses a region that does not exist with 400, and writes nothing', async () => {
+        await expect(
+          service.update(
+            targetId,
+            {
+              role: 'viewer',
+              scope: { kind: 'region', regionIds: ['sea', 'EU'] },
+            },
+            actor,
+            HQ_ACCESS,
+          ),
+        ).rejects.toThrow(/Unknown region: eu\./);
+
+        expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      });
+
+      it('refuses every region id when the regions cannot be listed: a failed read never lets a region through', async () => {
+        adminScope.listRegions.mockRejectedValueOnce(new Error('read failed'));
+
+        await expect(
+          service.update(
+            targetId,
+            {
+              role: 'viewer',
+              scope: { kind: 'region', regionIds: ['sea'] },
+            },
+            actor,
+            HQ_ACCESS,
+          ),
+        ).rejects.toThrow('read failed');
+
+        expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      });
+
+      it('reads no regions when the edit sends no scope', async () => {
+        await service.update(targetId, { role: 'support' }, actor, HQ_ACCESS);
+
+        expect(adminScope.listRegions).not.toHaveBeenCalled();
+        expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
+          expect.anything(),
+          { $set: { role: 'support' } },
+          { returnDocument: 'after', session },
+        );
+      });
+
+      it('still takes a country scope, which names no region', async () => {
+        await service.update(
+          targetId,
+          {
+            role: 'viewer',
+            scope: { kind: 'country', countryCodes: ['vn'] },
+          },
+          actor,
+          HQ_ACCESS,
+        );
+
+        expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
+          expect.anything(),
+          { $set: { scope: { kind: 'country', countryCodes: ['VN'] } } },
+          { returnDocument: 'after', session },
+        );
+      });
+    });
 
     describe('geo cap on admin-account edits', () => {
       const TH_ACCESS = {

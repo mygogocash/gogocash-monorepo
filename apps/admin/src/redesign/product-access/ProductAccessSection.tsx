@@ -12,6 +12,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import Button, { ButtonLink } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import ErrorLine from "../ui/ErrorLine";
 import RangeToggle from "../ui/RangeToggle";
 import { isRefusal, refusalWords } from "../ui/refusal";
 import type { ToastMessage } from "../ui/Toast";
@@ -72,8 +73,7 @@ type Props = {
   onDone: (message: ToastMessage) => void;
 };
 
-const SAVE_FALLBACK = "Who can use it could not be changed.";
-const READ_FALLBACK = "The server did not answer. Try again in a moment.";
+const LIST_HREF = "/product-access";
 
 /**
  * The question as it was asked, with one opening's countries. Everyone (1B):
@@ -183,10 +183,9 @@ export default function ProductAccessSection({
   const headingId = useId();
   const name = PRODUCT_NAME[product];
   const seat = useGateSeat(gate, name);
-  // A save sent at once (no question) that the server refused.
-  const [modeError, setModeError] = useState<string | null>(null);
-  // The 1B question's reads failed, so it was not asked.
-  const [readError, setReadError] = useState<string | null>(null);
+  // The 1B question's reads failed, so it was not asked. The raw rejection,
+  // drawn by the kit.
+  const [readError, setReadError] = useState<unknown>(null);
   // Said in the status line under the choice.
   const [notice, setNotice] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
@@ -195,7 +194,9 @@ export default function ProductAccessSection({
   // Each opening's number. Cancel moves it on, so the reads of an opening
   // that was cancelled change nothing when they land (review r5 L3).
   const opening = useRef(0);
-  const [questionError, setQuestionError] = useState<string | null>(null);
+  // The mode the question was going to ask, so Try again can ask it again.
+  const pendingAsk = useRef<Question["next"] | null>(null);
+  const pendingSave = useRef<Save | null>(null);
 
   // Review r4 L3: the page's Try again reads the same data again. Once the
   // page's reads land, the reason under the choice is old news.
@@ -215,9 +216,8 @@ export default function ProductAccessSection({
     mutationFn: ({ next }: Save) =>
       apiClient.updateProductAccessMode(product, next),
     onSuccess: async (_reply, { next }) => {
-      setModeError(null);
-      setQuestionError(null);
       setQuestion(null);
+      pendingSave.current = null;
       seat.release();
       onDone({
         title: "Product access saved",
@@ -237,13 +237,34 @@ export default function ProductAccessSection({
         exact: true,
       });
     },
-    onError: (error, { asked }) => {
-      // A question that was sent stays open with the server's words.
-      const words = getApiErrorMessage(error, SAVE_FALLBACK);
-      if (asked) setQuestionError(words);
-      else setModeError(words);
-    },
   });
+  // A save sent at once (no question) draws its failure under the choice; one
+  // the question sent draws it inside the question.
+  const askedSave = modeMutation.variables?.asked === true;
+  const modeFailure = askedSave ? null : modeMutation.error;
+  const questionFailure = askedSave ? modeMutation.error : null;
+
+  function reloadModes() {
+    void queryClient.invalidateQueries({
+      queryKey: accessRead.queryKey,
+      exact: true,
+    });
+  }
+
+  function retrySave() {
+    const input = pendingSave.current;
+    if (!input || modeMutation.isPending) return;
+    modeMutation.mutate(input);
+  }
+
+  // The failed re-read released the seat. Claim it again before asking.
+  function retryRead() {
+    const next = pendingAsk.current;
+    if (!next) return;
+    if (!seat.claim()) return;
+    setReadError(null);
+    void openQuestion(next);
+  }
 
   // Board 1B names the countries and the count together, so each opening
   // reads both again (Markets may have changed while this page stayed open),
@@ -254,6 +275,7 @@ export default function ProductAccessSection({
   // Leaving Everyone reads the countries again too, since its words say
   // whether any member uses it now (review r5 L2).
   async function openQuestion(next: Question["next"]) {
+    pendingAsk.current = next;
     const mine = ++opening.current;
     const current = () => opening.current === mine;
     setPreparing(next === "everyone" ? COUNTING : READING);
@@ -297,12 +319,7 @@ export default function ProductAccessSection({
       asked = true;
     } catch (error) {
       if (!current()) return;
-      setReadError(
-        `Could not read product access again before asking. ${getApiErrorMessage(
-          error,
-          READ_FALLBACK,
-        )}`,
-      );
+      setReadError(error);
     } finally {
       if (current()) {
         setPreparing(null);
@@ -347,15 +364,16 @@ export default function ProductAccessSection({
       focusStanding();
       return;
     }
-    setModeError(null);
     setReadError(null);
     setNotice(null);
-    setQuestionError(null);
+    modeMutation.reset();
     if (asks) {
       void openQuestion(next);
       return;
     }
-    modeMutation.mutate({ next, asked: false });
+    const input: Save = { next, asked: false };
+    pendingSave.current = input;
+    modeMutation.mutate(input);
   }
 
   // The kit's choice moves an arrow key from the checked option, and focus
@@ -383,8 +401,19 @@ export default function ProductAccessSection({
   }, [asking, busy, mode]);
 
   const offLabel = offCountriesLabel(countries);
-  // At most one is set: each pick clears both.
-  const sectionError = modeError ?? readError;
+  // A direct save's failure wins over a re-read that was cleared on the pick.
+  const sectionFailure = modeFailure ?? readError;
+  const sectionWrite = modeFailure != null;
+
+  function retrySection() {
+    if (sectionWrite) retrySave();
+    else retryRead();
+  }
+
+  function reloadSection() {
+    if (sectionWrite) reloadModes();
+    else retryRead();
+  }
 
   return (
     <section
@@ -483,11 +512,19 @@ export default function ProductAccessSection({
         </div>
       </div>
 
-      {sectionError ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-          {sectionError}
-        </p>
-      ) : null}
+      <ErrorLine
+        error={sectionFailure}
+        op={sectionWrite ? "write" : "read"}
+        about={
+          sectionWrite
+            ? "Could not save who can use it."
+            : "Could not read product access again before asking."
+        }
+        onRetry={retrySection}
+        onReload={reloadSection}
+        onCheck={reloadSection}
+        listHref={LIST_HREF}
+      />
 
       {apiBrakeOn !== undefined ? (
         <p className="text-ggc-body text-ggc-ink-muted m-0">
@@ -511,15 +548,27 @@ export default function ProductAccessSection({
         open={asking}
         {...questionWords(product, question, countsYourCountries)}
         busy={modeMutation.isPending}
-        error={questionError}
+        failure={
+          <ErrorLine
+            error={questionFailure}
+            op="write"
+            about="Could not save who can use it."
+            onRetry={retrySave}
+            onReload={reloadModes}
+            onCheck={reloadModes}
+            listHref={LIST_HREF}
+          />
+        }
         onConfirm={() => {
-          if (canChooseMode && question) {
-            modeMutation.mutate({ next: question.next, asked: true });
-          }
+          if (!canChooseMode || !question || modeMutation.isPending) return;
+          const input: Save = { next: question.next, asked: true };
+          pendingSave.current = input;
+          modeMutation.mutate(input);
         }}
         onCancel={() => {
           setQuestion(null);
-          setQuestionError(null);
+          pendingSave.current = null;
+          modeMutation.reset();
           seat.release();
         }}
       />

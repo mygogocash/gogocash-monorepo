@@ -192,11 +192,15 @@ export class UserAdminService {
     actor: AdminActor,
   ): Promise<UserAdmin | null> {
     const previous = await this.userAdmin.findById(id).exec();
+    // #5650: each region id is lower-cased and must name a region that exists.
     const patch =
       updateUserAdminDto.scope !== undefined
         ? {
             ...updateUserAdminDto,
-            scope: requireInviteAdminGeoScope(updateUserAdminDto.scope),
+            scope: requireInviteAdminGeoScope(
+              updateUserAdminDto.scope,
+              await this.adminScope?.listRegions(),
+            ),
           }
         : updateUserAdminDto;
     const updated = await this.userAdmin

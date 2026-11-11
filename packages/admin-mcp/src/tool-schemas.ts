@@ -58,6 +58,47 @@ export const DASHBOARD_RANGES = ["7d", "30d", "90d", "all"] as const;
 export const DASHBOARD_DEFAULT_RANGE = "30d";
 
 /**
+ * #5708 S18 slice 4: the bounds `GET /admin/activity` already enforces
+ * (`ADMIN_ACTIVITY_MAX_SEARCH_LENGTH` is 100; the other text filters are 200).
+ * Search is shorter than `INPUT_LIMITS.search`.
+ */
+export const ACTIVITY_FILTER_LIMITS = {
+  search: 100,
+  text: 200,
+  date: 32,
+} as const;
+
+/**
+ * A calendar date (`YYYY-MM-DD`, what the activity page sends) or an
+ * ISO-8601 time the activity API's strict date check accepts.
+ */
+export const ACTIVITY_DATE_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/;
+
+/** UTC milliseconds, or undefined when the string is not a real date in range. */
+export function activityInstant(value: string): number | undefined {
+  if (value.length > ACTIVITY_FILTER_LIMITS.date) return undefined;
+  const match = ACTIVITY_DATE_PATTERN.exec(value);
+  if (!match) return undefined;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  if (
+    utc.getUTCFullYear() !== year ||
+    utc.getUTCMonth() !== month - 1 ||
+    utc.getUTCDate() !== day
+  ) {
+    return undefined;
+  }
+  const instant =
+    value.length === 10
+      ? Date.parse(`${value}T00:00:00.000Z`)
+      : Date.parse(value);
+  return Number.isNaN(instant) ? undefined : instant;
+}
+
+/**
  * #5706 S16: the rows one page of each list holds. The handler sends this as
  * `limit`, so the page size the description names is the one served.
  */
@@ -199,8 +240,8 @@ export const TOOL_DESCRIPTIONS: Record<string, string> = {
     SAME_FOR_EVERYONE,
   ].join(" "),
   list_activity: [
-    "Admin activity log, newest first: what happened, to which record, and when. Changes only; reads are left out.",
-    `Input: ${PAGE_INPUT}.`,
+    "Admin activity log, newest first: what happened, to which record, and when. Changes only; reads are left out unless include_reads is true.",
+    `Input: ${PAGE_INPUT}, search (at most ${ACTIVITY_FILTER_LIMITS.search} characters), action (the activity code, at most ${ACTIVITY_FILTER_LIMITS.text} characters), actor_id (at most ${ACTIVITY_FILTER_LIMITS.text} characters), entity_id (the record id, at most ${ACTIVITY_FILTER_LIMITS.text} characters), from and to (a date YYYY-MM-DD or an ISO-8601 time; from is not after to), include_reads (true includes views of personal data).`,
     pageSize("list_activity"),
     "Result: { data: [{ _id, occurred_at, actor_type, action, entity_type, entity_id, access_kind }], total, page, limit }. Actor names, summaries and metadata are stripped.",
     "Units: none.",
@@ -256,9 +297,25 @@ const emptyObject = {
 
 const pageProperty = { type: "integer", minimum: 1 } as const;
 
-const pageObject = {
+const activityDateProperty = {
+  type: "string",
+  maxLength: ACTIVITY_FILTER_LIMITS.date,
+  pattern: ACTIVITY_DATE_PATTERN.source,
+} as const;
+
+/** #5708 S18 slice 4: the Platform activity page's filters, bounded. */
+const activityListObject = {
   type: "object",
-  properties: { page: pageProperty },
+  properties: {
+    page: pageProperty,
+    search: { type: "string", maxLength: ACTIVITY_FILTER_LIMITS.search },
+    action: { type: "string", maxLength: ACTIVITY_FILTER_LIMITS.text },
+    actor_id: { type: "string", maxLength: ACTIVITY_FILTER_LIMITS.text },
+    entity_id: { type: "string", maxLength: ACTIVITY_FILTER_LIMITS.text },
+    from: activityDateProperty,
+    to: activityDateProperty,
+    include_reads: { type: "boolean" },
+  },
   additionalProperties: false,
 } as const;
 
@@ -334,7 +391,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
   list_quests: emptyObject,
   list_markets: emptyObject,
   get_fee_rate: emptyObject,
-  list_activity: pageObject,
+  list_activity: activityListObject,
   get_dashboard_numbers: {
     type: "object",
     properties: {

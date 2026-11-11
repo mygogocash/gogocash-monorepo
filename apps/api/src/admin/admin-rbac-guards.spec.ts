@@ -52,6 +52,10 @@ import { AdminEmailCountsController } from 'src/notification-campaign/admin-emai
 import { DashboardController } from './dashboard/dashboard.controller';
 import { MemberSummaryController } from './member-summary/member-summary.controller';
 import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
+import {
+  AdminProblemReportsController,
+  PROBLEM_REPORT_RATE_LIMIT,
+} from 'src/problem-report/admin-problem-reports.controller';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -2507,6 +2511,29 @@ describe('Global settings are head office only (#5301, #5326)', () => {
       },
     },
     {
+      route: 'PUT /admin/problem-reports/email',
+      controller: AdminProblemReportsController,
+      method: 'updateEmail',
+      call: (access) => {
+        const write = jest.fn(async () => ({
+          previous: null,
+          current: { email: 'ops@gogocash.co', updated_at: null },
+        }));
+        const controller = new AdminProblemReportsController(
+          { setEmail: write } as never,
+          { append: jest.fn(async () => undefined) } as never,
+          scopeOf(access) as never,
+        );
+        return {
+          write,
+          result: controller.updateEmail(
+            { email: 'ops@gogocash.co' },
+            req as never,
+          ),
+        };
+      },
+    },
+    {
       route: 'PATCH /point/admin-referral-programme',
       controller: PointController,
       method: 'saveReferralProgramme',
@@ -3427,6 +3454,110 @@ describe('POST /admin/lookup is viewer plus every linked screen read permission 
           permissions: ALL_FOUR.filter((p) => p !== missing),
         }),
       ]).toEqual([missing, 'refused']);
+    }
+  });
+});
+
+/**
+ * #5710 E7: Send to Super Admin. The REAL RolesGuard on the REAL route
+ * metadata. The send and the availability read are open to every built-in
+ * role (`viewer` is the floor); the address is a Super Admin's to read and
+ * head office's to write (that write is also in the table above). No catalog
+ * permission, so no custom role passes any of them; none is on the Admin MCP.
+ */
+describe('Send to Super Admin: who may reach each route (#5710 E7)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (
+      AdminProblemReportsController.prototype as unknown as Record<
+        string,
+        object
+      >
+    )[method];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => AdminProblemReportsController,
+    } as unknown as ExecutionContext);
+  const ROLES = ['viewer', 'support', 'approver', 'accountant', 'superadmin'];
+
+  it.each([
+    ['POST /admin/problem-reports', 'send', ['viewer']],
+    ['GET /admin/problem-reports/availability', 'availability', ['viewer']],
+    ['GET /admin/problem-reports/email', 'readEmail', ['superadmin']],
+    ['PUT /admin/problem-reports/email', 'updateEmail', ['superadmin']],
+  ] as const)('%s declares its floor: %j', (_route, method, floor) => {
+    expect(handlerOf(method)).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(method))).toEqual([
+      ...floor,
+    ]);
+  });
+
+  it.each(['send', 'availability'])(
+    '%s lets every built-in role in and refuses a custom role',
+    (method) => {
+      for (const role of ROLES) {
+        expect(run(method, { sub: `${role}-1`, role })).toBe(true);
+      }
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'market_operator',
+          permissions: ['adminUsers:manage', 'notification:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    },
+  );
+
+  it.each(['readEmail', 'updateEmail'])('%s is Super Admin only', (method) => {
+    expect(run(method, { sub: 'super-1', role: 'superadmin' })).toBe(true);
+    for (const role of ['viewer', 'support', 'approver', 'accountant']) {
+      expect(() => run(method, { sub: `${role}-1`, role })).toThrow(
+        ForbiddenException,
+      );
+    }
+  });
+
+  it('guards the class with AuthAdminGuard then RolesGuard, in that order', () => {
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, AdminProblemReportsController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  it('puts the rate limit after the sign-in and the role on the send, and nowhere else', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, handlerOf('send'))).toEqual([
+      RateLimitGuard,
+    ]);
+    for (const method of ['availability', 'readEmail', 'updateEmail']) {
+      expect(
+        Reflect.getMetadata(GUARDS_METADATA, handlerOf(method)),
+      ).toBeUndefined();
+    }
+  });
+
+  it('allows 5 an hour per admin, bucketed by the admin, not by the address alone', () => {
+    const options = Reflect.getMetadata(RATE_LIMIT_KEY, handlerOf('send'));
+    expect(options).toEqual({
+      windowMs: 3_600_000,
+      max: 5,
+      key: 'admin:problem-reports',
+      authenticatedPrincipal: { maxPerClient: 30 },
+    });
+    expect(options).toBe(PROBLEM_REPORT_RATE_LIMIT);
+  });
+
+  it('is on no catalog permission and not on the Admin MCP', () => {
+    for (const method of ['send', 'availability', 'readEmail', 'updateEmail']) {
+      expect(
+        Reflect.getMetadata(PERMISSIONS_KEY, handlerOf(method)),
+      ).toBeUndefined();
+      expect(
+        Reflect.getMetadata(ADMIN_MCP_READ_KEY, handlerOf(method)),
+      ).toBeUndefined();
+      expect(
+        Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handlerOf(method)),
+      ).toBeUndefined();
     }
   });
 });

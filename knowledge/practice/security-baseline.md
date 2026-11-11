@@ -14,6 +14,10 @@ Validate and sanitize every DTO and payload at the API boundary **before** it
 touches the database. Schema validation at the seam, not defensive checks
 scattered downstream.
 
+Downstream of the seam, read a DTO by **value**, never by presence: swc makes
+every declared field an own property, sent or not. See
+[typescript](../platform/typescript.md#swc-makes-every-declared-dto-field-an-own-property).
+
 ## Zero secret leaks
 
 - Never hardcode API keys or credentials in client bundles or git commits.

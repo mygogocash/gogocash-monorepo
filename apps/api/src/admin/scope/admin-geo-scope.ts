@@ -108,8 +108,59 @@ export function parseAdminGeoScope(value: unknown): AdminGeoScope {
   return { kind: 'country', countryCodes: readCountryCodes(raw.countryCodes) };
 }
 
-/** Invite / PATCH payload. Rejects incomplete assignments instead of defaulting to HQ. */
-export function requireInviteAdminGeoScope(value: unknown): AdminGeoScope {
+/**
+ * #5650: a region id is a region slug, and `admin_regions` stores its slugs
+ * trimmed and in lower case. An id typed 'SEA' named no region, so the admin
+ * who held it resolved to no countries. What an invite or an edit writes goes
+ * through here. What is already stored is read as stored (`readRegionIds`):
+ * lower-casing it on read would hand every admin saved with a wrong-case id
+ * the countries of a region nobody assigned them.
+ */
+function normalizeRegionIds(ids: readonly string[]): string[] {
+  return [...new Set(ids.map((id) => id.toLowerCase()))];
+}
+
+/** An unknown id is echoed back to the caller, so how much of it is bounded. */
+const UNKNOWN_REGION_ECHO_COUNT = 5;
+const UNKNOWN_REGION_ECHO_LENGTH = 40;
+
+/**
+ * Refuses (400) a region id that names no region in `regions`, the live
+ * `listRegions()`. With no regions to check against, every id is unknown: a
+ * caller that did not load them, or passed `undefined` (apps/api compiles
+ * without strictNullChecks, so a required parameter cannot stop that), is
+ * refused rather than let through.
+ */
+function assertKnownRegionIds(
+  regionIds: readonly string[],
+  regions: readonly AdminRegionRecord[] | undefined,
+): void {
+  const known = new Set((regions ?? []).map((region) => region.slug));
+  const unknown = regionIds.filter((id) => !known.has(id));
+  if (unknown.length === 0) return;
+  const named = unknown
+    .slice(0, UNKNOWN_REGION_ECHO_COUNT)
+    .map((id) => id.slice(0, UNKNOWN_REGION_ECHO_LENGTH))
+    .join(', ');
+  const choices = [...known].sort().join(', ');
+  throw new BadRequestException(
+    `Unknown region: ${named}.${choices ? ` Known regions: ${choices}.` : ''}`,
+  );
+}
+
+/**
+ * Invite / PATCH payload. Rejects incomplete assignments instead of defaulting
+ * to HQ.
+ *
+ * #5650: a region scope names regions that exist. Each id is trimmed and
+ * lower-cased, as `admin_regions` stores its slugs, and checked against
+ * `regions` (the caller's `listRegions()`); an unknown id is a 400. Head
+ * office and a country scope name no region, so they need none.
+ */
+export function requireInviteAdminGeoScope(
+  value: unknown,
+  regions?: readonly AdminRegionRecord[],
+): AdminGeoScope {
   const raw = readScopeFields(value);
   if (!isAdminGeoScopeKind(raw.kind)) {
     throw new BadRequestException(
@@ -118,12 +169,13 @@ export function requireInviteAdminGeoScope(value: unknown): AdminGeoScope {
   }
   if (raw.kind === 'hq') return { kind: 'hq' };
   if (raw.kind === 'region') {
-    const regionIds = readRegionIds(raw.regionIds);
+    const regionIds = normalizeRegionIds(readRegionIds(raw.regionIds));
     if (regionIds.length === 0) {
       throw new BadRequestException(
         'A region scope requires at least one region',
       );
     }
+    assertKnownRegionIds(regionIds, regions);
     return { kind: 'region', regionIds };
   }
   const countryCodes = readCountryCodes(raw.countryCodes);

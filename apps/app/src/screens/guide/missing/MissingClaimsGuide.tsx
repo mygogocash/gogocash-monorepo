@@ -13,6 +13,7 @@ import { GuideSheet, GuideSheetPresence } from "@mobile/design/guide/GuideSheet"
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { ChevronLeft, ChevronRight, MessageCircle, ReceiptText } from "@mobile/theme/icons";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
@@ -118,7 +119,11 @@ export function MissingClaimsGuide(props: MissingClaimsGuideProps) {
                   accessibilityState={{ selected: on }}
                   hitSlop={{ bottom: 4, top: 4 }}
                   key={option.value}
-                  onPress={() => props.onFilter(option.value)}
+                  onPress={() => {
+                    // Only a real change ticks: the filter already on changes nothing.
+                    if (!on) playHaptic("segmentChange");
+                    props.onFilter(option.value);
+                  }}
                   style={styles.chip}
                 >
                   <GuideSelectedFill borderColor={g.tint} color={g.tint} outset={1} radius={GUIDE_ROUND} selected={on} />

@@ -12,6 +12,7 @@ import { GUIDE_ON_BAND, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { webQuestMyRank } from "@mobile/design/webDesignParity";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { QUEST_HISTORY_ROUND_PERIOD_ID, questHistoryPeriodOptions } from "@mobile/quest/questHistoryPeriods";
 import { useMyQuestPointSumMonths, useMyQuestRank, useQuestLeaderboard, useQuestWindow } from "@mobile/quest/questRankResource";
 import { sameQuestWindow } from "@mobile/screens/customerQuest/questScreenModel";
@@ -52,7 +53,11 @@ function PeriodChips({ chips, onPick, picked }: { chips: ReadonlyArray<{ id: str
             accessibilityState={{ selected: on }}
             hitSlop={{ bottom: 4, top: 4 }}
             key={chip.id}
-            onPress={() => onPick(chip.id)}
+            onPress={() => {
+              // Only a real change ticks: the period already on changes nothing.
+              if (!on) playHaptic("segmentChange");
+              onPick(chip.id);
+            }}
             style={{ alignItems: "center", backgroundColor: g.onBandSoft, borderRadius: GUIDE_ROUND, height: 36, justifyContent: "center", paddingHorizontal: 16 }}
           >
             <GuideSelectedFill color={GUIDE_ON_BAND.white} radius={GUIDE_ROUND} selected={on} />

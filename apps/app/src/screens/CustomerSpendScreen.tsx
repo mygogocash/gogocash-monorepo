@@ -404,17 +404,21 @@ export function CustomerSpendScreen() {
     setMessage(null);
   }, []);
 
-  const onSwitchType = useCallback((next: SpendTxType) => {
-    playHaptic("segmentChange");
-    // Either segment answers the ring's question, including the one already on.
-    setSlipHint((hint) => (hint?.ok ? null : hint));
-    setTxType(next);
-    setCategory(
-      next === "expense"
-        ? STARTER_EXPENSE_CATEGORIES[0]
-        : STARTER_INCOME_CATEGORIES[0],
-    );
-  }, []);
+  const onSwitchType = useCallback(
+    (next: SpendTxType) => {
+      // Only a real switch ticks: tapping the segment already on changes nothing.
+      if (next !== txType) playHaptic("segmentChange");
+      // Either segment answers the ring's question, including the one already on.
+      setSlipHint((hint) => (hint?.ok ? null : hint));
+      setTxType(next);
+      setCategory(
+        next === "expense"
+          ? STARTER_EXPENSE_CATEGORIES[0]
+          : STARTER_INCOME_CATEGORIES[0],
+      );
+    },
+    [txType],
+  );
 
   /**
    * Read a slip, from wherever the member keeps it.
@@ -1136,7 +1140,8 @@ export function CustomerSpendScreen() {
                   accessibilityRole="button"
                   accessibilityState={{ selected: picked }}
                   onPress={() => {
-                    playHaptic("segmentChange");
+                    // Only a real change ticks: the category already picked changes nothing.
+                    if (!picked) playHaptic("segmentChange");
                     setCategory(name);
                   }}
                   onPressIn={() => setPressedCategory(name)}
@@ -1411,7 +1416,8 @@ export function CustomerSpendScreen() {
                     key={m.month}
                     accessibilityRole="button"
                     onPress={() => {
-                      playHaptic("segmentChange");
+                      // Only a real change ticks: the month already shown changes nothing.
+                      if (!isSelected) playHaptic("segmentChange");
                       configureStageChange(reducedMotion);
                       setSelectedMonth(m.month);
                       setMonthDropdownOpen(false);
@@ -1445,7 +1451,8 @@ export function CustomerSpendScreen() {
           <AnimatedPressable
             accessibilityRole="button"
             onPress={() => {
-              playHaptic("segmentChange");
+              // Only a real switch ticks: the segment already on changes nothing.
+              if (summaryFilter !== "all") playHaptic("segmentChange");
               // Swapping the duo bars for the donut reflows the card beneath.
               configureStageChange(reducedMotion);
               setSummaryFilter("all");
@@ -1471,7 +1478,7 @@ export function CustomerSpendScreen() {
           <AnimatedPressable
             accessibilityRole="button"
             onPress={() => {
-              playHaptic("segmentChange");
+              if (summaryFilter !== "in") playHaptic("segmentChange");
               configureStageChange(reducedMotion);
               setSummaryFilter("in");
             }}
@@ -1496,7 +1503,7 @@ export function CustomerSpendScreen() {
           <AnimatedPressable
             accessibilityRole="button"
             onPress={() => {
-              playHaptic("segmentChange");
+              if (summaryFilter !== "out") playHaptic("segmentChange");
               configureStageChange(reducedMotion);
               setSummaryFilter("out");
             }}

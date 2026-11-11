@@ -1055,27 +1055,23 @@ test('devsecops runs one run per lane and commit, and PR runs still cancel their
   assert.match(group, /github\.ref/, 'the devsecops group must contain github.ref');
 });
 
-test('promote re-checks main before every readiness attempt and stops when main moved on', () => {
-  // The stall waited about 18 minutes on a superseded commit whose CI had been
-  // cancelled. The loop must notice the newer main before it polls again.
-  const promote = read(PROMOTE);
-  const loop = promote.indexOf('for attempt in $(seq 1 40); do');
-  assert.ok(loop > 0, 'promote must keep its 40-attempt readiness loop');
-  const attempt = promote.indexOf('if node scripts/release-readiness.mjs --strict --commit "$COMMIT_SHA"; then', loop);
-  assert.ok(attempt > loop, 'the readiness call must stay inside that loop');
-  const check = promote.slice(loop, attempt);
-  assert.match(check, /git fetch --quiet origin main/, 'the loop must re-fetch main before each attempt');
-  assert.match(
-    check,
-    /if ! git fetch --quiet origin main; then[\s\S]*?continue/,
-    'a failed fetch must retry instead of failing the promote',
-  );
-  assert.match(
-    check,
-    /git rev-parse origin\/main\)" != "\$COMMIT_SHA"/,
-    'the loop must compare origin/main with the commit under promotion',
-  );
-  assert.match(check, /exit 0/, 'the loop must stop cleanly once main has moved on');
+test('preview promote is batched hourly and promotes the newest release-ready main commit', () => {
+  // Depot cost cut (2026-11-11): one preview push an hour at most, not one per
+  // merge. The old per-push loop waited on the tip and had to bail when main
+  // moved (the 18-minute stall on a superseded commit). The batched job never
+  // waits: it walks main newest-first and promotes the first commit that
+  // already passes strict readiness, never older than preview.
+  const promote = stripComments(read(PROMOTE));
+  const on = promote.slice(promote.indexOf('\non:'), promote.indexOf('\nconcurrency:'));
+  assert.match(on, /schedule:\s*\n\s*-\s*cron:\s*"17 \* \* \* \*"/, 'preview promote must run hourly');
+  assert.doesNotMatch(on, /\bpush:/, 'preview promote must not run on every main push');
+  const preview = jobBlock(promote, 'preview');
+  assert.match(preview, /if: \$\{\{ github\.event_name == 'schedule' \}\}/, 'only the schedule promotes preview');
+  assert.match(preview, /git rev-list --first-parent --max-count=30 origin\/main/, 'walk main newest-first');
+  assert.match(preview, /merge-base --is-ancestor origin\/preview "\$COMMIT_SHA"/, 'never move preview backwards');
+  assert.match(preview, /node scripts\/release-readiness\.mjs --strict --commit "\$COMMIT_SHA"/, 'strict readiness per candidate');
+  assert.doesNotMatch(preview, /\bsleep\b/, 'the batched job never waits on CI');
+  assert.match(preview, /git push origin "\$\{target\}:refs\/heads\/preview"/, 'push only the commit that passed');
 });
 
 test('app tests are three shards plus a merge that enforces coverage without the shard env', () => {

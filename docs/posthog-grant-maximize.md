@@ -121,6 +121,13 @@ re-plan was all `noop`. Railway runtime must not hold that personal key.
   [`docs/posthog-heatmaps.md`](./posthog-heatmaps.md).
 - Logs: API kill-switch `POSTHOG_LOGS_ENABLED`; web `logs.serviceName` +
   `captureConsoleLogs: false` — see [`docs/posthog-logs.md`](./posthog-logs.md).
+- Web vitals: `createPostHogClient.web.ts` sets
+  `capture_performance: { web_vitals: true }` when `product_analytics` consent is
+  granted, so `$web_vitals` (LCP, INP, CLS, FCP) arrives without the PostHog
+  project's remote switch. It names no `network_timing`: that stays with the
+  project, and only session replay reads it. The URLs inside a vitals event are
+  masked by posthog-js and scrubbed again in `before_send`;
+  `posthog-web-vitals.test.ts` runs the real posthog-js.
 
 ## Explicitly still held
 
@@ -138,7 +145,10 @@ npx vitest run --config vitest.config.ts \
   src/__tests__/sessionReplayPolicy.test.ts \
   src/__tests__/analytics-flag-money-path-ban.test.ts \
   src/__tests__/posthog-heatmaps.test.ts \
-  src/__tests__/posthog-logs.test.ts
+  src/__tests__/posthog-logs.test.ts \
+  src/__tests__/posthog-web-vitals.test.ts \
+  src/__tests__/posthog-url-masking.test.ts \
+  src/__tests__/posthog-returning-visitor-landing.test.ts
 npx vitest run --config vitest.render.config.ts \
   src/__tests__/gototrack-education-flag.render.test.tsx \
   src/__tests__/quest-history-empty-flag.render.test.tsx \

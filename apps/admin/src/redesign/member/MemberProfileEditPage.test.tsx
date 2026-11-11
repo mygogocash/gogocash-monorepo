@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import toast from "react-hot-toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import MemberProfileEditPage from "./MemberProfileEditPage";
@@ -484,5 +485,399 @@ describe("MemberProfileEditPage > a stored birth date that does not exist (#5361
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
+  });
+});
+
+const SAVE_ABOUT = "Could not save these profile changes.";
+const SEND_ABOUT = "Could not send a code to this email.";
+const VERIFY_ABOUT = "Could not verify this email.";
+const REF_ID = "11111111-1111-4111-8111-111111111111";
+const LIST_HREF = "/withdraw/66f1c2a9e4b07d3a1c5e8f20";
+
+/** What the admin client rejects with: the response, status on top. */
+function clientAnswer(
+  status: number,
+  data: unknown,
+  headers?: Record<string, string>,
+) {
+  return { status, data, headers };
+}
+
+function apiBody(statusCode: number, message: string) {
+  return {
+    statusCode,
+    message,
+    timestamp: "2026-11-06T05:00:00.000Z",
+    path: "/admin/withdraw/user",
+  };
+}
+
+function nameBlock(): HTMLElement {
+  const block = screen
+    .getByRole("heading", { name: "Name and birth date" })
+    .closest("section");
+  if (!block) throw new Error("no name block");
+  return block as HTMLElement;
+}
+
+function dirtyUsername() {
+  fireEvent.change(screen.getByLabelText("Username"), {
+    target: { value: "somchai.j" },
+  });
+}
+
+function saveForm(): HTMLFormElement {
+  const form = screen
+    .getByRole("button", { name: "Save changes" })
+    .closest("form");
+  if (!form) throw new Error("no save form");
+  return form as HTMLFormElement;
+}
+
+describe("MemberProfileEditPage > a failed save uses the error kit", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("a 403 shows the server's words, with no Try again and no toast", async () => {
+    h.update.mockRejectedValue(
+      clientAnswer(403, apiBody(403, "You cannot edit this member.")),
+    );
+    renderPage();
+    dirtyUsername();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const alert = await within(nameBlock()).findByRole("alert");
+    expect(alert.textContent).toContain("You cannot edit this member.");
+    expect(alert.textContent?.startsWith(SAVE_ABOUT)).toBe(true);
+    expect(
+      within(nameBlock()).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.queryByText("Failed to save changes")).toBeNull();
+    expect(screen.getByLabelText("Username")).toHaveValue("somchai.j");
+  });
+
+  it("a 404 offers Back to the list and keeps the draft", async () => {
+    h.update.mockRejectedValue(
+      clientAnswer(404, apiBody(404, "User not found")),
+    );
+    renderPage();
+    dirtyUsername();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const alert = await within(nameBlock()).findByRole("alert");
+    expect(alert.textContent).toContain("It was moved or removed.");
+    expect(alert.textContent).toContain("User not found");
+    expect(
+      within(nameBlock()).getByRole("link", { name: "Back to the list" }),
+    ).toHaveAttribute("href", LIST_HREF);
+    expect(
+      within(nameBlock()).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a 409 offers Reload and no Try again", async () => {
+    h.update.mockRejectedValue(
+      clientAnswer(409, apiBody(409, "This profile changed.")),
+    );
+    renderPage();
+    dirtyUsername();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const alert = await within(nameBlock()).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Someone changed it since you opened it.",
+    );
+    expect(
+      within(nameBlock()).getByRole("button", { name: "Reload" }),
+    ).toBeTruthy();
+    expect(
+      within(nameBlock()).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a 422 names Username and focuses that field", async () => {
+    h.update.mockRejectedValue(
+      clientAnswer(422, apiBody(422, "fullName must be shorter")),
+    );
+    renderPage();
+    dirtyUsername();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const alert = await within(nameBlock()).findByRole("alert");
+    expect(alert.textContent).toContain("Not done: Username needs a fix.");
+    expect(alert.textContent).toContain("fullName must be shorter");
+    expect(screen.getByLabelText("Username")).toHaveFocus();
+    expect(
+      within(nameBlock()).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a 401 says the session ended and the draft stays", async () => {
+    h.update.mockRejectedValue(clientAnswer(401, apiBody(401, "jwt expired")));
+    renderPage();
+    dirtyUsername();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const alert = await within(nameBlock()).findByRole("alert");
+    expect(alert.textContent).toContain("Your session ended.");
+    expect(alert.textContent).toContain("Sign in again.");
+    expect(alert.textContent).toContain("Your draft stays on this page.");
+    expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+    expect(screen.getByLabelText("Username")).toHaveValue("somchai.j");
+    expect(alert.textContent).not.toContain("jwt expired");
+  });
+
+  it("a 500 the server wrote says it may have been saved, with a Ref", async () => {
+    h.update.mockRejectedValue(
+      clientAnswer(500, apiBody(500, "Counting timed out"), {
+        "x-request-id": REF_ID,
+      }),
+    );
+    renderPage();
+    dirtyUsername();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const block = nameBlock();
+    const alert = await within(block).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alert.textContent).toContain("Counting timed out");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(within(block).getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+    expect(
+      within(block).getByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+  });
+
+  it("a 504 with an empty body is no answer", async () => {
+    h.update.mockRejectedValue(clientAnswer(504, ""));
+    renderPage();
+    dirtyUsername();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const alert = await within(nameBlock()).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "No answer came back. It may have been saved.",
+    );
+    expect(
+      within(nameBlock()).getByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+  });
+
+  it("a network error is no answer, not the raw error string", async () => {
+    h.update.mockRejectedValue(new Error("Network Error"));
+    renderPage();
+    dirtyUsername();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const alert = await within(nameBlock()).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "No answer came back. It may have been saved.",
+    );
+    expect(alert.textContent).not.toContain("Network Error");
+  });
+
+  it("a 429 stays in the status region that was already on the form", async () => {
+    let fail: (error: unknown) => void = () => {};
+    h.update.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    renderPage();
+    dirtyUsername();
+    const username = screen.getByLabelText("Username");
+    username.focus();
+    fireEvent.submit(saveForm());
+    const before = within(nameBlock()).getAllByRole("status");
+    fail(clientAnswer(429, ""));
+    await waitFor(() => {
+      expect(
+        before.some((node) =>
+          node.textContent?.includes("Too many requests right now."),
+        ),
+      ).toBe(true);
+    });
+    expect(before.every((node) => node.isConnected)).toBe(true);
+    expect(within(nameBlock()).queryByRole("alert")).toBeNull();
+  });
+
+  it("an offline save says so in the status region that was already there", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    let fail: (error: unknown) => void = () => {};
+    h.update.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    renderPage();
+    dirtyUsername();
+    const username = screen.getByLabelText("Username");
+    username.focus();
+    fireEvent.submit(saveForm());
+    const before = within(nameBlock()).getAllByRole("status");
+    fail(new Error("Network Error"));
+    await waitFor(() => {
+      expect(
+        before.some((node) => node.textContent?.includes("You are offline.")),
+      ).toBe(true);
+    });
+    expect(before.every((node) => node.isConnected)).toBe(true);
+  });
+});
+
+describe("MemberProfileEditPage > a failed contact code uses the error kit", () => {
+  function changeEmail() {
+    fireEvent.change(screen.getByLabelText("Email address 1"), {
+      target: { value: "new@example.com" },
+    });
+  }
+
+  it("enter the code first stays a status and is not an alert", () => {
+    renderPage();
+    changeEmail();
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    expect(screen.getByText("Enter the code first.")).toBeTruthy();
+    expect(within(emailBlock()).queryByRole("alert")).toBeNull();
+    expect(h.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it("a send 403 is the server's words, not Failed to send OTP", async () => {
+    h.sendOtp.mockRejectedValue(
+      clientAnswer(403, apiBody(403, "Codes are turned off for this member.")),
+    );
+    renderPage();
+    changeEmail();
+    fireEvent.click(screen.getByRole("button", { name: "Send OTP" }));
+    const alert = await within(emailBlock()).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Codes are turned off for this member.",
+    );
+    expect(alert.textContent?.startsWith(SEND_ABOUT)).toBe(true);
+    expect(
+      within(emailBlock()).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(screen.queryByText("Failed to send OTP")).toBeNull();
+    expect(screen.getByLabelText("Username")).toBeTruthy();
+  });
+
+  it("a verify 422 names the code and focuses it", async () => {
+    h.verifyOtp.mockRejectedValue(
+      clientAnswer(422, apiBody(422, "otp must be 6 digits")),
+    );
+    renderPage();
+    changeEmail();
+    fireEvent.change(screen.getByLabelText("One-time code"), {
+      target: { value: "12" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    const alert = await within(emailBlock()).findByRole("alert");
+    expect(alert.textContent).toContain("Not done: One-time code needs a fix.");
+    expect(alert.textContent?.startsWith(VERIFY_ABOUT)).toBe(true);
+    expect(screen.getByLabelText("One-time code")).toHaveFocus();
+  });
+
+  it("a send 500 carries a Ref outside the alert", async () => {
+    h.sendOtp.mockRejectedValue(
+      clientAnswer(500, apiBody(500, "Counting timed out"), {
+        "x-request-id": REF_ID,
+      }),
+    );
+    renderPage();
+    changeEmail();
+    fireEvent.click(screen.getByRole("button", { name: "Send OTP" }));
+    const alert = await within(emailBlock()).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(within(emailBlock()).getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+  });
+
+  it("a send 401 says the session ended", async () => {
+    h.sendOtp.mockRejectedValue(clientAnswer(401, apiBody(401, "jwt expired")));
+    renderPage();
+    changeEmail();
+    fireEvent.click(screen.getByRole("button", { name: "Send OTP" }));
+    const alert = await within(emailBlock()).findByRole("alert");
+    expect(alert.textContent).toContain("Your session ended.");
+    expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+  });
+
+  it("a send 404 offers Back to the list", async () => {
+    h.sendOtp.mockRejectedValue(
+      clientAnswer(404, apiBody(404, "User not found")),
+    );
+    renderPage();
+    changeEmail();
+    fireEvent.click(screen.getByRole("button", { name: "Send OTP" }));
+    expect(
+      (await within(emailBlock()).findByRole("alert")).textContent,
+    ).toContain("It was moved or removed.");
+    expect(
+      within(emailBlock()).getByRole("link", { name: "Back to the list" }),
+    ).toHaveAttribute("href", LIST_HREF);
+  });
+
+  it("a send 409 offers Reload", async () => {
+    h.sendOtp.mockRejectedValue(
+      clientAnswer(409, apiBody(409, "That address changed.")),
+    );
+    renderPage();
+    changeEmail();
+    fireEvent.click(screen.getByRole("button", { name: "Send OTP" }));
+    const alert = await within(emailBlock()).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Someone changed it since you opened it.",
+    );
+    expect(
+      within(emailBlock()).getByRole("button", { name: "Reload" }),
+    ).toBeTruthy();
+  });
+
+  it("a send 429 stays in the status region that was already there", async () => {
+    let fail: (error: unknown) => void = () => {};
+    h.sendOtp.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    renderPage();
+    changeEmail();
+    const email = screen.getByLabelText("Email address 1");
+    email.focus();
+    fireEvent.click(screen.getByRole("button", { name: "Send OTP" }));
+    email.focus();
+    const before = within(emailBlock()).getAllByRole("status");
+    fail(clientAnswer(429, ""));
+    await waitFor(() => {
+      expect(
+        before.some((node) =>
+          node.textContent?.includes("Too many requests right now."),
+        ),
+      ).toBe(true);
+    });
+    expect(before.every((node) => node.isConnected)).toBe(true);
+  });
+
+  it("an offline send says so in the status region", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    let fail: (error: unknown) => void = () => {};
+    h.sendOtp.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    renderPage();
+    changeEmail();
+    const email = screen.getByLabelText("Email address 1");
+    email.focus();
+    fireEvent.click(screen.getByRole("button", { name: "Send OTP" }));
+    email.focus();
+    const before = within(emailBlock()).getAllByRole("status");
+    fail(new Error("Network Error"));
+    await waitFor(() => {
+      expect(
+        before.some((node) => node.textContent?.includes("You are offline.")),
+      ).toBe(true);
+    });
+    expect(before.every((node) => node.isConnected)).toBe(true);
+    vi.unstubAllGlobals();
   });
 });

@@ -16,6 +16,8 @@ import {
   NOTIFICATION_ACTIVITY_CHANNEL,
   normalizeUserLocale,
   resolveNotificationActivityPath,
+  type AdminV2EmailSkipChannel,
+  type AdminV2EmailSkipReason,
 } from '@gogocash/contracts';
 import {
   NOTIFICATION_EVENT_CATALOG,
@@ -26,6 +28,7 @@ import { renderNotificationCopy } from './notification-copy.catalog';
 import { verifiedEmailRecipient } from './verified-email-recipient';
 import { isLineNotifyAvailable } from './line-notify-enabled';
 import { LineNotifyTransport } from './line-notify.transport';
+import { NotificationSkipCounterService } from './notification-skip-counter.service';
 import { PushDispatcherService } from './push-dispatcher.service';
 import { isPushEnabled, isPushRolloutAllowed } from './push-enabled';
 import { NotificationDelivery } from './schemas/notification-delivery.schema';
@@ -160,7 +163,60 @@ export class NotificationService {
     /** Optional for the same reason as push: email must not depend on it. */
     @Optional()
     private readonly lineNotify?: LineNotifyTransport,
+    /**
+     * #5813: counts the sends this service skips. Optional so a module that
+     * provides this service without it still boots (a missing provider would
+     * otherwise be UnknownDependenciesException, a failed health check) and
+     * sends exactly as before; `notification.module.spec.ts` pins that the
+     * modules that matter do provide it.
+     */
+    @Optional()
+    private readonly skipCounter?: NotificationSkipCounterService,
   ) {}
+
+  /**
+   * #5813: counts one skip decision by message, channel and reason, and moves
+   * on. Bookkeeping, never a gate: it is started and NOT awaited, so a slow or
+   * failing counter can neither change a result nor delay a send, and nothing
+   * reads it back to decide what to send. `record` never throws and returns
+   * nothing; this wrapper is the second guard, for a counter that ever does
+   * (it also catches a rejected promise). Only the catalog key, the channel
+   * and the reason go in, and only they reach the log: never the member, an
+   * address, an occurrence or the error text.
+   */
+  private noteSkip(
+    event: NotificationEventKey,
+    channel: AdminV2EmailSkipChannel,
+    reason: AdminV2EmailSkipReason,
+  ): void {
+    const counter = this.skipCounter;
+    if (!counter) return;
+    try {
+      const returned: unknown = counter.record({
+        event_key: event,
+        channel,
+        reason,
+      });
+      void Promise.resolve(returned).catch((error: unknown) =>
+        this.logSkipCountFailure(event, channel, reason, error),
+      );
+    } catch (error) {
+      this.logSkipCountFailure(event, channel, reason, error);
+    }
+  }
+
+  private logSkipCountFailure(
+    event: NotificationEventKey,
+    channel: AdminV2EmailSkipChannel,
+    reason: AdminV2EmailSkipReason,
+    error: unknown,
+  ): void {
+    this.logger.error(
+      `Skip count not recorded for event ${event} (${channel}, ${reason}): ${
+        error instanceof Error ? error.name : 'unknown error'
+      }`,
+    );
+  }
 
   async dispatch(
     input: NotificationDispatchInput,
@@ -177,6 +233,10 @@ export class NotificationService {
       this.logger.log(
         `Notification ${input.event} not sent: the account is erased (userRef=${memberLogRef(input.userId)})`,
       );
+      // #5813: one decision for every channel, counted once under email, the
+      // channel whose status this returns. Push, LINE and in-app write nothing
+      // for an erased account either, and are not counted.
+      this.noteSkip(input.event, 'email', 'unknown_user');
       return { status: 'skipped_unknown_user' };
     }
     // FIRST, and before every consent gate: the member's own record of the
@@ -400,7 +460,15 @@ export class NotificationService {
 
     const definition = NOTIFICATION_EVENT_CATALOG[input.event];
     if (!definition?.channels.includes('push')) return;
-    if (!isPushEnabled()) return;
+    // #5813: the skips counted below are consent, rollout, kill-switch and
+    // repeat decisions. A push with no occurrence id or a malformed member id
+    // is a malformed call, not a skip, and counts nothing; neither does a
+    // push to a member with no registered device, which writes a `failed`
+    // ledger row the ledger already counts.
+    if (!isPushEnabled()) {
+      this.noteSkip(input.event, 'push', 'channel_off');
+      return;
+    }
 
     const occurrenceId = input.occurrenceId?.trim() ?? '';
     // No occurrence identity means no idempotency fence and no retry dedupe, so
@@ -416,14 +484,19 @@ export class NotificationService {
         .findOne({ user_id: userObjectId })
         .lean()) as { push_enabled?: boolean } | null;
       // Absence of a preference row is absence of consent.
-      if (preference?.push_enabled !== true) return;
+      if (preference?.push_enabled !== true) {
+        this.noteSkip(input.event, 'push', 'opted_out');
+        return;
+      }
     }
 
     const rolloutUser = await this.memberFor(memberRead, userObjectId);
-    if (
-      !rolloutUser ||
-      !isPushRolloutAllowed({ userId, market: rolloutUser.market })
-    ) {
+    if (!rolloutUser) {
+      this.noteSkip(input.event, 'push', 'unknown_user');
+      return;
+    }
+    if (!isPushRolloutAllowed({ userId, market: rolloutUser.market })) {
+      this.noteSkip(input.event, 'push', 'not_in_rollout');
       return;
     }
 
@@ -439,7 +512,10 @@ export class NotificationService {
     } catch (err) {
       // Claimed by a concurrent pass, or already sent. Either way this
       // occurrence has been handled; the retry outbox owns any replay.
-      if (isDuplicateKeyError(err)) return;
+      if (isDuplicateKeyError(err)) {
+        this.noteSkip(input.event, 'push', 'duplicate');
+        return;
+      }
       throw err;
     }
 
@@ -522,7 +598,13 @@ export class NotificationService {
     const definition = NOTIFICATION_EVENT_CATALOG[input.event];
     if (!definition?.channels.includes('line')) return;
     if (!LINE_TRANSACTIONAL_CATEGORIES.has(definition.category)) return;
-    if (!isLineNotifyAvailable()) return;
+    // #5813: counted below: the kill switch or a missing token, consent, no
+    // linked LINE account and a repeat. A call with no occurrence id or a
+    // malformed member id is a malformed call, not a skip, and counts nothing.
+    if (!isLineNotifyAvailable()) {
+      this.noteSkip(input.event, 'line', 'channel_off');
+      return;
+    }
 
     const occurrenceId = input.occurrenceId?.trim() ?? '';
     if (!occurrenceId) return;
@@ -534,11 +616,21 @@ export class NotificationService {
     const preference = (await this.preferenceModel
       .findOne({ user_id: userObjectId })
       .lean()) as { line_enabled?: boolean } | null;
-    if (preference?.line_enabled !== true) return;
+    if (preference?.line_enabled !== true) {
+      this.noteSkip(input.event, 'line', 'opted_out');
+      return;
+    }
 
     const user = await this.memberFor(memberRead, userObjectId);
     const lineUserId = String(user?.id_line ?? '').trim();
-    if (!lineUserId) return;
+    if (!lineUserId) {
+      this.noteSkip(
+        input.event,
+        'line',
+        user ? 'no_line_account' : 'unknown_user',
+      );
+      return;
+    }
 
     const idempotencyKey = `${input.event}:line:${occurrenceId}`;
     try {
@@ -550,7 +642,10 @@ export class NotificationService {
         status: 'claimed',
       });
     } catch (err) {
-      if (isDuplicateKeyError(err)) return;
+      if (isDuplicateKeyError(err)) {
+        this.noteSkip(input.event, 'line', 'duplicate');
+        return;
+      }
       throw err;
     }
 
@@ -596,18 +691,21 @@ export class NotificationService {
 
     const userId = String(input.userId ?? '').trim();
     if (!EXACT_OBJECT_ID_HEX.test(userId)) {
+      this.noteSkip(input.event, 'email', 'unknown_user');
       return { status: 'skipped_unknown_user' };
     }
     const userObjectId = new Types.ObjectId(userId);
 
     const user = await this.memberFor(memberRead, userObjectId);
     if (!user) {
+      this.noteSkip(input.event, 'email', 'unknown_user');
       return { status: 'skipped_unknown_user' };
     }
 
     // The channel rule is shared with the payout-details expiry job (#3473).
     const recipient = verifiedEmailRecipient(user);
     if (recipient === null) {
+      this.noteSkip(input.event, 'email', 'no_verified_email');
       return { status: 'skipped_no_verified_email' };
     }
 
@@ -616,6 +714,7 @@ export class NotificationService {
         .findOne({ user_id: userObjectId })
         .lean()) as { email_enabled?: boolean } | null;
       if (preference?.email_enabled !== true) {
+        this.noteSkip(input.event, 'email', 'opted_out');
         return { status: 'skipped_opted_out' };
       }
     }
@@ -632,6 +731,9 @@ export class NotificationService {
       ? activeUndeliverableMark(user)
       : null;
     if (undeliverable) {
+      // #5813: counted beside the ledger skip row below, which keeps one row
+      // per occurrence; the counter takes each decision.
+      this.noteSkip(input.event, 'email', 'undeliverable');
       await this.recordUndeliverableSkip(
         input,
         userObjectId,
@@ -650,6 +752,7 @@ export class NotificationService {
       });
     } catch (err) {
       if (isDuplicateKeyError(err)) {
+        this.noteSkip(input.event, 'email', 'duplicate');
         return { status: 'skipped_duplicate' };
       }
       throw err;

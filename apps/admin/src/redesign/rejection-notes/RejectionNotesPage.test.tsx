@@ -49,7 +49,9 @@ const SAVED: AdminV2SavedRejectionNote[] = [
     type: "cancelled_or_returned",
     mapped_by: "a2",
     mapped_by_label: "mod@gogocash.co",
-    mapped_at: "2026-10-12T03:30:00.000Z",
+    // 12:30 UTC reads as 12/10/2026 in Bangkok, UTC and Los Angeles alike; the
+    // kit draws an instant in the viewer's own zone (`npm run test:redesign:tz`).
+    mapped_at: "2026-10-12T12:30:00.000Z",
     sightings: 58,
   },
   {

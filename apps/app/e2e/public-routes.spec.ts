@@ -1,9 +1,15 @@
-import { test } from "@playwright/test";
-import { expectPublicRoute } from "./helpers";
+import { expectPublicRoute, test } from "./helpers";
 
 test.describe("customer home", () => {
   test("CUS-01 home discovery loads", async ({ page }) => {
-    await expectPublicRoute(page, "/", /Top Brands|All Shops|Search brands/i);
+    // Desktop shows "Top Brands" (header link and rail). The phone's Home calls
+    // the rail "Popular brands" once the API sends brands, and always draws
+    // "My favorite brands", so a stack with no seeded brands still passes.
+    await expectPublicRoute(
+      page,
+      "/",
+      /Top Brands|Popular brands|My favorite brands|All Shops|Search brands/i,
+    );
   });
 });
 

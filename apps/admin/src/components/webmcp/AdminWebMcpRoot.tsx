@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -10,6 +10,7 @@ import {
 import { isAdminWebMcpEnabled } from "@/lib/webmcp/flag";
 import type { ModelContextLike } from "@/lib/webmcp/registerAdminWebMcp";
 import { webMcpToolsForRole } from "@/lib/webmcp/toolRoleFloors";
+import { useReportAdmin } from "@/redesign/ui/useReportAdmin";
 
 /**
  * Offers the admin read tools to the browser's WebMCP agent
@@ -24,12 +25,24 @@ import { webMcpToolsForRole } from "@/lib/webmcp/toolRoleFloors";
  *
  * The tool code (and the Admin MCP catalog it reuses) is loaded only when the
  * flag is on, the browser supports WebMCP and the role may call some tool.
+ * `admin_recent_problems` (#5710 E6) goes through the same gate: no tool is
+ * registered, and no tool code is loaded, unless the build flag is exactly
+ * "1". With the flag off this component still reads the role and the session,
+ * as it did before, and does nothing with them.
  */
 export default function AdminWebMcpRoot() {
   const enabled = isAdminWebMcpEnabled();
   const { apiRole } = usePermissions();
   const roleKey = typeof apiRole === "string" ? apiRole : "";
   const toolKey = webMcpToolsForRole(apiRole).join(",");
+  // The signed-in admin as a report may say it, for the tools that read this
+  // tab. A ref, updated after every render, so a call reads the session as it
+  // is then and a new name never re-registers the tools.
+  const admin = useReportAdmin();
+  const adminRef = useRef(admin);
+  useEffect(() => {
+    adminRef.current = admin;
+  });
 
   useEffect(() => {
     if (!enabled || toolKey === "") return;
@@ -60,6 +73,7 @@ export default function AdminWebMcpRoot() {
         client: createBffAdminMcpClient({ baseUrl }),
         signal: controller.signal,
         tools,
+        admin: () => adminRef.current,
       });
     })();
 

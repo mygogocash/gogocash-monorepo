@@ -35,6 +35,10 @@ import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from './rate-limit.guard';
 import { ReauthProofService } from './reauth-proof.service';
 import {
+  currentPasswordLoginOf,
+  passwordSignInRetired,
+} from './retired-password-login';
+import {
   REAUTH_PROOF_TTL_MS,
   ReauthProofSchema,
 } from './schemas/reauth-proof.schema';
@@ -875,7 +879,7 @@ describe('POST /auth/email/change: the old address stops signing in (#3664 slice
   });
 
   it('retires the main login of a Google sign-up too, so a password added to it later does not sign in (#4430 item 1)', async () => {
-    const { service, replaceVerifiedEmail } = makeHarness();
+    const { service, byId, replaceVerifiedEmail } = makeHarness();
     const { reauth_proof } = await service.proveCurrentEmail(
       await codeFor(service, EMAIL_GOOGLE),
       MEMBER_GOOGLE.toHexString(),
@@ -891,6 +895,17 @@ describe('POST /auth/email/change: the old address stops signing in (#3664 slice
       remove: [],
       retire: ['google-uid-g'],
     });
+    // #5169 NIT 2: what the name promises. A password added to that Firebase
+    // login later is refused on the stored account; the Google sign-in on the
+    // same uid is not.
+    const stored = byId(MEMBER_GOOGLE);
+    expect(stored?.retired_password_uids).toEqual(['google-uid-g']);
+    expect(passwordSignInRetired(stored, 'google-uid-g', 'password')).toBe(
+      true,
+    );
+    expect(passwordSignInRetired(stored, 'google-uid-g', 'google.com')).toBe(
+      false,
+    );
   });
 
   it('after a password sign-up changes its email, the old password no longer proves it is them', async () => {
@@ -947,6 +962,139 @@ describe('POST /auth/email/change: the old address stops signing in (#3664 slice
       code: 'CURRENT_PASSWORD_MISMATCH',
     });
   });
+});
+
+// #5169: MiniPay, LINE, Telegram and email-code sign-ins write `provider`
+// without signing in through the main Firebase login. A password sign-up that
+// signed in with MiniPay through a linked wallet therefore read 'minipay'
+// while its main login was still its password login. An email change retires
+// that login (#4430 item 1), and the member path asked for no new password
+// because it read provider === 'password': the old password was refused and
+// nothing replaced it. The member now sets the new address's password, as a
+// member whose provider says 'password' does.
+describe('POST /auth/email/change: a main login whose provider a sign-in elsewhere wrote (#5169)', () => {
+  const STAND_INS: Array<[provider: string, mainLogin: string]> = [
+    ['minipay', `minipay:0x${'a'.repeat(40)}`],
+    ['line', 'line_b'],
+    ['telegram', 'telegram_9'],
+    ['email', 'email_b'],
+  ];
+
+  async function proofForB(service: AuthService) {
+    return (
+      await service.proveCurrentEmail(
+        await codeFor(service, EMAIL_B),
+        MEMBER_B.toHexString(),
+      )
+    ).reauth_proof;
+  }
+
+  it.each(['minipay', 'line', 'telegram', 'email'])(
+    'given a real Firebase main login and provider %s > then it asks for the new address password and writes nothing',
+    async (provider) => {
+      const { service, byId, replaceVerifiedEmail } = makeHarness();
+      const member = byId(MEMBER_B);
+      if (!member) throw new Error('fixture MEMBER_B is missing');
+      member.provider = provider;
+      const reauth_proof = await proofForB(service);
+
+      const error = await refusal(
+        service.changeEmail({
+          userId: MEMBER_B.toHexString(),
+          tempToken: await codeFor(service, NEW_EMAIL),
+          reauthProof: reauth_proof,
+        }),
+      );
+
+      expect(error.getStatus()).toBe(400);
+      expect(error.getResponse()).toMatchObject({
+        code: 'NEW_EMAIL_PASSWORD_REQUIRED',
+      });
+      expect(replaceVerifiedEmail).not.toHaveBeenCalled();
+      expect(member.email).toBe(EMAIL_B);
+      expect(member.retired_password_uids).toBeUndefined();
+      // The refusal came before the proof was spent: the same proof carries
+      // the change once the password is sent.
+      await expect(
+        service.changeEmail({
+          userId: MEMBER_B.toHexString(),
+          tempToken: await codeFor(service, NEW_EMAIL),
+          reauthProof: reauth_proof,
+          firebaseIdToken: 'new-pw',
+        }),
+      ).resolves.toMatchObject({ user: { email: NEW_EMAIL } });
+    },
+  );
+
+  it('given the new address password > then the old main login is retired and the member keeps a password login that signs in', async () => {
+    const { service, byId } = makeHarness();
+    const member = byId(MEMBER_B);
+    if (!member) throw new Error('fixture MEMBER_B is missing');
+    member.provider = 'minipay';
+    const reauth_proof = await proofForB(service);
+
+    await service.changeEmail({
+      userId: MEMBER_B.toHexString(),
+      tempToken: await codeFor(service, NEW_EMAIL),
+      reauthProof: reauth_proof,
+      firebaseIdToken: 'new-pw',
+    });
+
+    expect(member).toMatchObject({
+      id_firebase: 'pw-uid-b',
+      id_password: 'pw-uid-new',
+      retired_password_uids: ['pw-uid-b'],
+    });
+    // Nothing left the member without a way in: the old password is refused
+    // and the new one is the account's password login.
+    expect(passwordSignInRetired(member, 'pw-uid-b', 'password')).toBe(true);
+    expect(passwordSignInRetired(member, 'pw-uid-new', 'password')).toBe(false);
+    expect(currentPasswordLoginOf(member)).toBe('pw-uid-new');
+  });
+
+  it.each(STAND_INS)(
+    'PIN: given provider %s on the stand-in main login %s > then no password is needed, as before',
+    async (provider, mainLogin) => {
+      const { service, byId, replaceVerifiedEmail } = makeHarness();
+      const member = byId(MEMBER_B);
+      if (!member) throw new Error('fixture MEMBER_B is missing');
+      member.provider = provider;
+      member.id_firebase = mainLogin;
+      const reauth_proof = await proofForB(service);
+
+      await service.changeEmail({
+        userId: MEMBER_B.toHexString(),
+        tempToken: await codeFor(service, NEW_EMAIL),
+        reauthProof: reauth_proof,
+      });
+
+      expect(replaceVerifiedEmail).toHaveBeenCalledTimes(1);
+      expect(replaceVerifiedEmail.mock.calls[0][4]).toEqual({
+        remove: [],
+        retire: [],
+      });
+      expect(member.email).toBe(NEW_EMAIL);
+    },
+  );
+
+  it.each(['facebook.com', 'phone'])(
+    'PIN: given provider %s, which a sign-in through the main login writes > then no password is needed, as before',
+    async (provider) => {
+      const { service, byId } = makeHarness();
+      const member = byId(MEMBER_B);
+      if (!member) throw new Error('fixture MEMBER_B is missing');
+      member.provider = provider;
+      const reauth_proof = await proofForB(service);
+
+      await expect(
+        service.changeEmail({
+          userId: MEMBER_B.toHexString(),
+          tempToken: await codeFor(service, NEW_EMAIL),
+          reauthProof: reauth_proof,
+        }),
+      ).resolves.toMatchObject({ user: { email: NEW_EMAIL } });
+    },
+  );
 });
 
 describe('POST /auth/reauth/email: a code to the current email (#3664)', () => {
@@ -1343,6 +1491,41 @@ describe('email-change routes: wiring and rate limits (#3664)', () => {
     // shows per locale on the Bangkok clock; never a pre-formatted UTC text.
     const sentAt = dispatch.mock.calls[0][0].vars.occurredAt as string;
     expect(sentAt).toBe(new Date(sentAt).toISOString());
+  });
+
+  it('step 3 answers without waiting for the email-changed alert, which still goes out (#5179)', async () => {
+    // The change has already ended the other sessions, so every moment before
+    // the answer reaches the device that made it is a moment its next request
+    // can be refused.
+    const changeEmail = jest.fn().mockResolvedValue({ user: { email: 'x' } });
+    const { controller, dispatch } = controllerWith({
+      changeEmailKeepingThisSession: changeEmail,
+    });
+    dispatch.mockReturnValue(new Promise(() => undefined)); // the mailer never answers
+    let timer: NodeJS.Timeout | undefined;
+    const gaveUp = new Promise<string>((resolve) => {
+      timer = setTimeout(() => resolve('waited for the alert'), 100);
+    });
+
+    const outcome = await Promise.race([
+      controller
+        .changeEmail({ user: { sub: MEMBER_A.toHexString() } } as never, {
+          reauth_proof: 'p',
+          temp_token: 't',
+        })
+        .then(() => 'answered'),
+      gaveUp,
+    ]);
+    clearTimeout(timer);
+
+    expect(outcome).toBe('answered');
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: MEMBER_A.toHexString(),
+        event: 'security.email_changed',
+      }),
+    );
   });
 
   it('a failed alert does not fail a change that already landed, and a refused change sends none', async () => {

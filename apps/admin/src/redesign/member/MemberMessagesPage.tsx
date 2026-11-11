@@ -9,12 +9,13 @@ import { FrameIcon } from "../frame/frameIcons";
 import { formatDateTimeLine } from "../format";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
+import ErrorLine from "../ui/ErrorLine";
 import FormField from "../ui/FormField";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import PageContainer from "../ui/PageContainer";
 import StatusPill from "../ui/StatusPill";
 
-import { DrillBlock, DrillHeader, LoadError } from "./MemberDrill";
+import { DrillBlock, DrillHeader } from "./MemberDrill";
 import type { MemberLinks } from "./memberLinks";
 import {
   CHANNEL_OPTIONS,
@@ -149,15 +150,20 @@ export default function MemberMessagesPage({
   const total = messagesQ.isSuccess ? messagesQ.data.meta.total : 0;
 
   let body;
-  if (messagesQ.isPending) {
-    body = <Note>Loading…</Note>;
-  } else if (messagesQ.isError) {
+  if (messagesQ.isPending || messagesQ.isError) {
+    // One place for loading and failed, so the kit line stays mounted (#5710).
     body = (
-      <LoadError
-        message="Could not load the messages."
-        error={messagesQ.error}
-        onRetry={() => void messagesQ.refetch()}
-      />
+      <>
+        {messagesQ.isPending ? <Note>Loading…</Note> : null}
+        <ErrorLine
+          error={messagesQ.isError ? messagesQ.error : null}
+          op="read"
+          about="Could not load the messages."
+          onRetry={() => void messagesQ.refetch()}
+          onReload={() => void messagesQ.refetch()}
+          listHref={links.hub}
+        />
+      </>
     );
   } else if (total === 0) {
     body = query.channel ? (
