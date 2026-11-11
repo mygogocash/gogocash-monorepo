@@ -34,6 +34,7 @@ import {
 import { AUTH_FLOW_ERROR_CODES } from '../auth/auth-flow-error-codes';
 import { FEATURE_ERROR_CODES } from './feature-error-codes';
 import { sanitiseLogUrl } from './sanitise-log-url';
+import { requestIdOf } from './request-id';
 import {
   PLAY_INTEGRITY_FAILED,
   PLAY_INTEGRITY_REQUIRED,
@@ -290,6 +291,21 @@ function clientRefusalOf(exception: unknown): ClientRefusal | undefined {
   return { status, type };
 }
 
+/**
+ * Nest 12.3's Express adapter wraps an http-errors body-parser refusal as
+ * HttpException and keeps the original error on `cause` (mapException). The
+ * raw message must not reach the client. A refusal that still arrives
+ * unwrapped (unit tests, an older adapter) is recognised directly.
+ */
+function bodyParserRefusal(exception: unknown): ClientRefusal | undefined {
+  const direct = clientRefusalOf(exception);
+  if (direct) return direct;
+  if (exception instanceof HttpException) {
+    return clientRefusalOf(exception.cause);
+  }
+  return undefined;
+}
+
 /** Fixed client copy for a body-parser refusal, chosen by status only. */
 function clientRefusalMessage(status: number): string {
   if (status === 400) return 'Bad request';
@@ -307,17 +323,18 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
     const safeUrl = sanitiseLogUrl(request.url);
+    // #5710 E2: the id the answer carries in x-request-id, so a reported
+    // "Ref: <id>" finds this line. Only a UUID ever gets here (request-id.ts).
+    const requestId = requestIdOf(request);
+    const idSuffix = requestId ? ` request_id=${requestId}` : '';
 
     // body-parser refusals are client errors: keep the status, drop the raw
     // message, and log at warn so they do not raise error-level alerts.
-    const refusal =
-      exception instanceof HttpException
-        ? undefined
-        : clientRefusalOf(exception);
+    const refusal = bodyParserRefusal(exception);
     if (refusal) {
       const typeSuffix = refusal.type ? ` ${refusal.type}` : '';
       this.logger.warn(
-        `${request.method} ${safeUrl} → ${refusal.status}${typeSuffix}`,
+        `${request.method} ${safeUrl} → ${refusal.status}${typeSuffix}${idSuffix}`,
       );
       response.status(refusal.status).json({
         statusCode: refusal.status,
@@ -408,7 +425,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
     })();
 
     this.logger.error(
-      `${request.method} ${safeUrl} → ${status}: ${
+      `${request.method} ${safeUrl} → ${status}${idSuffix}: ${
         exception instanceof Error ? exception.message : String(exception)
       }`,
       exception instanceof Error ? exception.stack : undefined,

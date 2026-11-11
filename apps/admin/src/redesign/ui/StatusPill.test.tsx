@@ -56,6 +56,15 @@ describe("redesign StatusPill", () => {
     expect(STATUS_TONES["Needs review"]).toBe("review");
   });
 
+  it("has an unknown tone for a state the page could not check, drawn in the warning pair and never the positive one", () => {
+    expect(STATUS_TONE_CLASSES.unknown).toContain("bg-ggc-warning-soft");
+    expect(STATUS_TONE_CLASSES.unknown).not.toContain("accent");
+    render(<StatusPill label="Could not check 1 of 3" tone="unknown" />);
+    expect(screen.getByText("Could not check 1 of 3").className).toContain(
+      STATUS_TONE_CLASSES.unknown,
+    );
+  });
+
   it("renders a free-text neutral pill for a partner source or admin", () => {
     // D4: role word first, then the person's name ("Admin · krit.s").
     const label = personRoleLabel("admin", "krit.s");
@@ -147,15 +156,16 @@ describe("redesign status tones", () => {
     expect(written).toEqual(names);
     expect(names).toEqual(expect.arrayContaining(Object.keys(CARD_4350_WORDS)));
     expect(names).toEqual(expect.arrayContaining(PAGES_1_TO_6_WORDS));
-    // The card's 20 words; Live was already a Brands (Page 6) pill.
-    expect(Object.keys(CARD_4350_WORDS)).toHaveLength(20);
-    expect(names).toHaveLength(PAGES_1_TO_6_WORDS.length + 19);
+    // The card's 20 words plus Incomplete (option A, 10 Nov 2026); Live was
+    // already a Brands (Page 6) pill.
+    expect(Object.keys(CARD_4350_WORDS)).toHaveLength(21);
+    expect(names).toHaveLength(PAGES_1_TO_6_WORDS.length + 20);
   });
 
   it("personRoleLabel puts the role word before the name (D4)", () => {
     expect(personRoleLabel("admin", "krit.s")).toBe("Admin · krit.s");
     expect(personRoleLabel("superadmin", "ploy.k")).toBe(
-      "Super admin · ploy.k",
+      "Super Admin · ploy.k",
     );
     // Staff never see the API rank "approver"; the pill says Approver.
     expect(personRoleLabel("approver", "mali.t")).toBe("Approver · mali.t");
@@ -177,7 +187,7 @@ describe("redesign status tones", () => {
  * Every row is a test of its own above.
  */
 const CARD_4350_WORDS: Record<string, StatusTone> = {
-  Showing: "neutral",
+  Showing: "positive",
   "Starts later": "info",
   Ended: "neutral",
   "Needs a picture": "warning",
@@ -186,13 +196,14 @@ const CARD_4350_WORDS: Record<string, StatusTone> = {
   Draft: "neutral",
   Archived: "neutral",
   Running: "positive",
-  "Not final": "warning",
+  "Not final": "neutral",
+  Incomplete: "warning",
   Locked: "danger",
   "Prizes sent": "positive",
   "Free trial": "info",
-  "Payment failed": "danger",
-  "Waiting for approval": "warning",
-  "Waiting for payment": "info",
+  "Payment failed": "warning",
+  "Waiting for approval": "info",
+  "Waiting for payment": "warning",
   Waiting: "info",
   Following: "info",
   Muted: "neutral",

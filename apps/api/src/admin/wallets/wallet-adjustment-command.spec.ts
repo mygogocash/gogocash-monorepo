@@ -88,9 +88,14 @@ function harness(
       findOne: jest.fn((filter: Row) => ({
         session: () => ({
           exec: async () => {
+            // `{ user_id: { $in } }`: the replay across a merge (#5862 X1).
+            const owners = (filter.user_id as { $in?: unknown[] } | undefined)
+              ?.$in;
             const hit = adjustments.find(
               (row) =>
-                String(row.user_id) === String(filter.user_id) &&
+                (owners
+                  ? owners.map(String).includes(String(row.user_id))
+                  : String(row.user_id) === String(filter.user_id)) &&
                 row.idempotency_key === filter.idempotency_key,
             );
             return hit ? { ...hit, toObject: () => ({ ...hit }) } : null;
@@ -154,6 +159,32 @@ function adjust(
       metadata: {},
     }),
   });
+}
+
+/** `adjust`'s input, for the outcome form (`created`). */
+function adjustInput(h: ReturnType<typeof harness>, key = 'key-1') {
+  return {
+    userId: h.userId,
+    effect: {
+      type: 'credit',
+      amount: 50,
+      currency: 'THB',
+      reason: 'Order not tracked',
+      reward_kind: 'prize',
+    },
+    actor: ACTOR,
+    idempotencyKey: key,
+    activity: (adjustmentId: string) => ({
+      actor_type: 'admin',
+      actor_id: ACTOR.id,
+      actor_label: ACTOR.label,
+      action: 'wallet.adjusted',
+      entity_type: 'user',
+      entity_id: adjustmentId,
+      summary: 'test',
+      metadata: {},
+    }),
+  } as never;
 }
 
 /** Create Reward's call (#3504 S0): the same credit, refusing a closed account. */
@@ -511,6 +542,44 @@ describe('a merged account takes no adjustment (#4336)', () => {
       );
     },
   );
+
+  it('#5862 X1 (#5384): given a credit paid before the merge moved it to the kept account > its retry replays that row, before the merged 409', async () => {
+    const h = harness();
+    const first = await commitWalletAdjustmentWithOutcome(
+      h.deps as never,
+      adjustInput(h),
+    );
+    // The merge: the row moves to the kept account, the pointer is written.
+    const kept = new Types.ObjectId();
+    h.adjustments[0].user_id = kept;
+    h.lockedUser.merged_into_user_id = kept;
+
+    const retry = await commitWalletAdjustmentWithOutcome(
+      h.deps as never,
+      adjustInput(h),
+    );
+
+    expect(retry.created).toBe(false);
+    expect(String(retry.adjustment._id)).toBe(String(first.adjustment._id));
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.activity).toHaveLength(1);
+  });
+
+  it('#5862 X1: the same key with another amount after the merge > still the merged 409 (not a replay), nothing written', async () => {
+    const h = harness();
+    await adjust(h);
+    const kept = new Types.ObjectId();
+    h.adjustments[0].user_id = kept;
+    h.lockedUser.merged_into_user_id = kept;
+
+    const refusal = await refusalOf(adjust(h, { amount: 51 }));
+
+    expect(refusal.getResponse()).toEqual({
+      code: 'MEMBER_ACCOUNT_MERGED',
+      message: MERGED_ACCOUNT_REFUSED_MESSAGE,
+    });
+    expect(h.adjustments).toHaveLength(1);
+  });
 
   it('control: a member that does not exist is still the 404, not the merged refusal', async () => {
     const h = harness();
@@ -981,5 +1050,125 @@ describe('a reward a later payout paid (#3504 S2)', () => {
     expect(h.adjustments[0]).not.toHaveProperty('scheduled_id');
     expect(h.adjustments[0]).not.toHaveProperty('pay_at');
     expect(h.adjustments[0]).not.toHaveProperty('late');
+  });
+});
+
+/**
+ * #5862 R-M1: no admin credit goes to the acting admin's own member account,
+ * matched by the admin's sign-in email (`requireMoneyApprovalActor`) against
+ * the email on the member row the write locks. Every caller of the one
+ * writer (Create Reward and its list, "Add extra cashback", a later payout)
+ * gets it.
+ */
+describe('an admin credit to the admin own member account is refused (#5862 R-M1)', () => {
+  const ADMIN_EMAIL = 'owner@gogocash.co';
+  const OWN = {
+    code: 'ADMIN_SELF_CREDIT_REFUSED',
+    message:
+      'You cannot give money or points to your own member account. Ask another admin to do it. Nothing was credited.',
+  };
+
+  function adjustAs(
+    h: ReturnType<typeof harness>,
+    actor: Row,
+    effect: Row = {},
+    key = 'key-own',
+  ) {
+    return commitWalletAdjustment(h.deps as never, {
+      userId: h.userId,
+      effect: {
+        type: 'credit',
+        amount: 50,
+        currency: 'THB',
+        reason: 'Order not tracked',
+        reward_kind: 'prize',
+        ...effect,
+      } as never,
+      actor: actor as never,
+      idempotencyKey: key,
+      activity: (adjustmentId) => ({
+        actor_type: 'admin',
+        actor_id: ACTOR.id,
+        actor_label: ACTOR.label,
+        action: 'wallet.adjusted',
+        entity_type: 'user',
+        entity_id: adjustmentId,
+        summary: 'test',
+        metadata: {},
+      }),
+    });
+  }
+
+  it.each([
+    ['the same address', 'owner@gogocash.co'],
+    ['another case and spaces', '  Owner@GoGoCash.co '],
+    ['a +tag of the same mailbox', 'owner+member@gogocash.co'],
+  ])(
+    'given the member row has %s > 403 ADMIN_SELF_CREDIT_REFUSED, and no row, no activity and no payout record is written',
+    async (_label, memberEmail) => {
+      process.env[ENV] = '1';
+      const h = harness({ lockedUser: { email: memberEmail } });
+
+      const refusal = await refusalOf(
+        adjustAs(h, { ...ACTOR, email: ADMIN_EMAIL }),
+      );
+
+      expect(refusal.getStatus()).toBe(403);
+      expect(refusal.getResponse()).toEqual(OWN);
+      expect(h.adjustments).toEqual([]);
+      expect(h.activity).toEqual([]);
+      expect(h.fake.records).toEqual([]);
+      expect(h.deps.walletAdjustmentModel.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('given another member > the credit commits as before, with its audit row', async () => {
+    const h = harness({ lockedUser: { email: 'member@example.com' } });
+
+    await adjustAs(h, { ...ACTOR, email: ADMIN_EMAIL });
+
+    expect(h.adjustments).toEqual([
+      expect.objectContaining({ type: 'credit', amount: 50 }),
+    ]);
+    expect(h.activity).toHaveLength(1);
+  });
+
+  it.each([
+    ['the admin has no email', { ...ACTOR }, 'owner@gogocash.co'],
+    ['the admin email is blank', { ...ACTOR, email: '  ' }, ''],
+    ['the member has no email', { ...ACTOR, email: ADMIN_EMAIL }, undefined],
+  ])(
+    'given %s > a blank never matches, so the credit commits',
+    async (_label, actor, memberEmail) => {
+      const h = harness({ lockedUser: { email: memberEmail } });
+
+      await adjustAs(h, actor);
+
+      expect(h.adjustments).toHaveLength(1);
+    },
+  );
+
+  it('given the admin own member account > a debit (a take-back) still commits', async () => {
+    const h = harness({ lockedUser: { email: ADMIN_EMAIL } });
+
+    await adjustAs(
+      h,
+      { ...ACTOR, email: ADMIN_EMAIL },
+      { type: 'debit', reward_kind: undefined },
+      'key-debit',
+    );
+
+    expect(h.adjustments).toEqual([expect.objectContaining({ type: 'debit' })]);
+  });
+
+  it('given a credit committed before (a spent key) > its retry replays that row, before the refusal', async () => {
+    const h = harness({ lockedUser: { email: 'member@example.com' } });
+    const first = await adjustAs(h, { ...ACTOR, email: ADMIN_EMAIL });
+    h.lockedUser.email = ADMIN_EMAIL;
+
+    const retry = await adjustAs(h, { ...ACTOR, email: ADMIN_EMAIL });
+
+    expect(String(retry._id)).toBe(String(first._id));
+    expect(h.adjustments).toHaveLength(1);
   });
 });

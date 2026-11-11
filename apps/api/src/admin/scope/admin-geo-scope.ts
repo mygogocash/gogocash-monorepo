@@ -108,8 +108,59 @@ export function parseAdminGeoScope(value: unknown): AdminGeoScope {
   return { kind: 'country', countryCodes: readCountryCodes(raw.countryCodes) };
 }
 
-/** Invite / PATCH payload. Rejects incomplete assignments instead of defaulting to HQ. */
-export function requireInviteAdminGeoScope(value: unknown): AdminGeoScope {
+/**
+ * #5650: a region id is a region slug, and `admin_regions` stores its slugs
+ * trimmed and in lower case. An id typed 'SEA' named no region, so the admin
+ * who held it resolved to no countries. What an invite or an edit writes goes
+ * through here. What is already stored is read as stored (`readRegionIds`):
+ * lower-casing it on read would hand every admin saved with a wrong-case id
+ * the countries of a region nobody assigned them.
+ */
+function normalizeRegionIds(ids: readonly string[]): string[] {
+  return [...new Set(ids.map((id) => id.toLowerCase()))];
+}
+
+/** An unknown id is echoed back to the caller, so how much of it is bounded. */
+const UNKNOWN_REGION_ECHO_COUNT = 5;
+const UNKNOWN_REGION_ECHO_LENGTH = 40;
+
+/**
+ * Refuses (400) a region id that names no region in `regions`, the live
+ * `listRegions()`. With no regions to check against, every id is unknown: a
+ * caller that did not load them, or passed `undefined` (apps/api compiles
+ * without strictNullChecks, so a required parameter cannot stop that), is
+ * refused rather than let through.
+ */
+function assertKnownRegionIds(
+  regionIds: readonly string[],
+  regions: readonly AdminRegionRecord[] | undefined,
+): void {
+  const known = new Set((regions ?? []).map((region) => region.slug));
+  const unknown = regionIds.filter((id) => !known.has(id));
+  if (unknown.length === 0) return;
+  const named = unknown
+    .slice(0, UNKNOWN_REGION_ECHO_COUNT)
+    .map((id) => id.slice(0, UNKNOWN_REGION_ECHO_LENGTH))
+    .join(', ');
+  const choices = [...known].sort().join(', ');
+  throw new BadRequestException(
+    `Unknown region: ${named}.${choices ? ` Known regions: ${choices}.` : ''}`,
+  );
+}
+
+/**
+ * Invite / PATCH payload. Rejects incomplete assignments instead of defaulting
+ * to HQ.
+ *
+ * #5650: a region scope names regions that exist. Each id is trimmed and
+ * lower-cased, as `admin_regions` stores its slugs, and checked against
+ * `regions` (the caller's `listRegions()`); an unknown id is a 400. Head
+ * office and a country scope name no region, so they need none.
+ */
+export function requireInviteAdminGeoScope(
+  value: unknown,
+  regions?: readonly AdminRegionRecord[],
+): AdminGeoScope {
   const raw = readScopeFields(value);
   if (!isAdminGeoScopeKind(raw.kind)) {
     throw new BadRequestException(
@@ -118,12 +169,13 @@ export function requireInviteAdminGeoScope(value: unknown): AdminGeoScope {
   }
   if (raw.kind === 'hq') return { kind: 'hq' };
   if (raw.kind === 'region') {
-    const regionIds = readRegionIds(raw.regionIds);
+    const regionIds = normalizeRegionIds(readRegionIds(raw.regionIds));
     if (regionIds.length === 0) {
       throw new BadRequestException(
         'A region scope requires at least one region',
       );
     }
+    assertKnownRegionIds(regionIds, regions);
     return { kind: 'region', regionIds };
   }
   const countryCodes = readCountryCodes(raw.countryCodes);
@@ -311,8 +363,9 @@ export function requireAdminGeoAccess(
 
 /**
  * A worldwide record is changed by head office and a region only, never a
- * country team. `message` names the record in the refusal (a subscription
- * plan, #5633); without it the words are the brand settings', as before.
+ * country team. `message` names the record in the refusal; without it the
+ * words are the brand settings', as before. (The subscription plans used it
+ * until #5287 moved them to `assertCanMutateThbList`.)
  *
  * #5645: a region whose slugs resolve to no countries (a region deleted or
  * renamed while the admin's scope still names it) holds no market. It reads
@@ -327,6 +380,35 @@ export function assertCanMutateGlobal(
   }
   if (isEmptyCountryAssignment(access.countrySet)) {
     throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+}
+
+/** #5287: the market of the THB lists that store no market of their own. */
+export const THB_LIST_MARKET = 'TH';
+
+/**
+ * #5287 (founder, 6 Nov 2026): the membership tiers and the subscription
+ * plans store no market. Each is one THB list for every market, so it is
+ * Thailand's, and an admin whose markets include Thailand changes it: head
+ * office, a region that includes TH, and a country team that includes TH.
+ * Any other admin is refused with `message`, which names the list.
+ *
+ * This is the withdraw fee coupons' Thailand check
+ * (`assertInScope([FEE_COUPON_MARKET], ...)`, #4361) without their
+ * country-team refusal (`assertCanMutateGlobal`), which still holds for the
+ * coupons. An assignment that resolves to no country holds no market and is
+ * refused with the out-of-scope 403, as `assertCanMutateGlobal` refuses it
+ * (#5645).
+ */
+export function assertCanMutateThbList(
+  access: AdminGeoAccess,
+  message: string,
+): void {
+  if (isEmptyCountryAssignment(access.countrySet)) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+  if (!countrySetIncludes(access.countrySet, THB_LIST_MARKET)) {
+    throw new ForbiddenException(message);
   }
 }
 
@@ -567,13 +649,18 @@ export function countrySetInClause(
  * field — but by the storage contract (`toMarket(undefined) === DEFAULT_MARKET`)
  * those rows ARE home-market rows, so a home-market-scoped admin must see them.
  *
- * Without the fold, every pre-#1890 user, withdrawal and conversion is invisible
- * to every non-HQ admin, across all ~20 call sites of `mergeMarketScope` —
- * customer search, dashboard counts, payouts, missing-order claims. Nothing
- * errors; the rows are simply absent, which is the silent under-count an
- * operator would act on. Fold on read, never write: stamping DEFAULT_MARKET
- * onto legacy rows would turn "unknown, read as home market" into an asserted
+ * Without the fold, every pre-#1890 withdrawal and conversion is invisible
+ * to every non-HQ admin, across the call sites of `mergeMarketScope` —
+ * dashboard counts, payout documents, missing-order claims. Nothing errors;
+ * the rows are simply absent, which is the silent under-count an operator
+ * would act on. Fold on read, never write: stamping DEFAULT_MARKET onto
+ * legacy rows would turn "unknown, read as home market" into an asserted
  * fact on the money path (see `withdraw.schema.ts`).
+ *
+ * Member documents do not use this helper. The member hub refuses a row
+ * whose market is missing (`marketCodesOf` is empty), so a country admin
+ * must not be shown that member. `mergeMemberMarketScope` is the member
+ * list filter.
  */
 export function marketScopeFilter(
   countrySet: AdminCountrySet,
@@ -633,7 +720,7 @@ export function adminRosterScopeFilter(
 }
 
 /**
- * Applies the admin's market assignment to a Mongo filter.
+ * Applies a market clause to a Mongo filter.
  *
  * When the caller has already pinned `market` — the admin market dropdown does,
  * via `marketListFilterMatch` — the assignment must NARROW that selection, not
@@ -641,11 +728,10 @@ export function adminRosterScopeFilter(
  * operator's choice along with its null fold, so both clauses are combined
  * under `$and` instead. Filters with no `market` key keep the cheaper spread.
  */
-export function mergeMarketScope<T extends Record<string, unknown>>(
+function combineMarketClause<T extends Record<string, unknown>>(
   filter: T,
-  countrySet: AdminCountrySet,
+  scope: { market: { $in: readonly (string | null)[] } } | null,
 ): T {
-  const scope = marketScopeFilter(countrySet);
   if (!scope) return filter;
   if (!('market' in filter)) return { ...filter, ...scope } as T;
 
@@ -662,6 +748,35 @@ export function mergeMarketScope<T extends Record<string, unknown>>(
       scope,
     ],
   } as unknown as T;
+}
+
+/** Conversions and withdrawals. A missing market reads as the home market. */
+export function mergeMarketScope<T extends Record<string, unknown>>(
+  filter: T,
+  countrySet: AdminCountrySet,
+): T {
+  return combineMarketClause(filter, marketScopeFilter(countrySet));
+}
+
+/**
+ * Member documents only. Matches `marketCodesOf`: a missing or blank market
+ * is not the home market, so a country admin's member list does not include
+ * it. Head office still gets no extra clause. An empty assignment matches
+ * nothing.
+ */
+function memberMarketScopeFilter(
+  countrySet: AdminCountrySet,
+): { market: { $in: readonly string[] } } | null {
+  if (isHqCountrySet(countrySet)) return null;
+  return { market: { $in: [...countrySet] } };
+}
+
+/** Users list, member lookup, and the owner check behind a claim. */
+export function mergeMemberMarketScope<T extends Record<string, unknown>>(
+  filter: T,
+  countrySet: AdminCountrySet,
+): T {
+  return combineMarketClause(filter, memberMarketScopeFilter(countrySet));
 }
 
 export function formatAdminScopeLabel(

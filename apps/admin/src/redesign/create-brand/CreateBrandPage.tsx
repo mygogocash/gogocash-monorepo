@@ -44,6 +44,7 @@ import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
+import PageContainer from "../ui/PageContainer";
 import StateBlock from "../ui/StateBlock";
 import { findPartnerCampaign } from "../no-offer-brands/noOfferApi";
 import {
@@ -529,8 +530,10 @@ export default function CreateBrandPage() {
     });
     setBusy(false);
     if (!result.ok) {
+      // A join that went through earlier, its result withheld (#4336):
+      // pressing again gets the same answer, so it is never offered.
       setWriteError(
-        kept.brandId && plan.create
+        kept.brandId && plan.create && !result.joinedEarlier
           ? `${result.message} The brand is created: press the button again to finish. It is not created twice.`
           : result.message,
       );
@@ -1105,7 +1108,7 @@ export default function CreateBrandPage() {
   }
 
   return (
-    <div className="flex flex-col gap-8">
+    <PageContainer width="reading" gap="loose">
       {header}
       {body}
       {writeError ? <ErrorLine>{writeError}</ErrorLine> : null}
@@ -1120,6 +1123,6 @@ export default function CreateBrandPage() {
           onCancel={() => router.push("/brands")}
         />
       ) : null}
-    </div>
+    </PageContainer>
   );
 }

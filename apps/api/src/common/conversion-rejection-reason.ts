@@ -58,6 +58,7 @@ const KNOWN_NOTE_TYPES: Readonly<
   Record<string, ConversionRejectionReasonType>
 > = {
   'not match with advertiser report': 'shop_cant_find',
+  'not attributed to ia': 'another_link',
 };
 
 /**
@@ -71,17 +72,18 @@ const NOTE_KEYWORD_RULES: ReadonlyArray<{
 }> = [
   {
     type: 'cancelled_or_returned',
-    pattern: /\b(cancel+ed?|returned|refund(ed)?|charge[\s-]?back)\b/i,
+    pattern:
+      /\b(cancel+ed?|returned|refund(ed|s)?|charge[\s-]?back|appeal\s+failed)\b/i,
   },
   {
     type: 'another_link',
     pattern:
-      /\b(another\s+link|other\s+link|not\s+tracked|cookie|last\s+click|wrong\s+link)\b/i,
+      /\b(another\s+link|other\s+link|not\s+tracked|cookie|last\s+click|wrong\s+link|not\s+attributed\s+to\s+ia)\b/i,
   },
   {
     type: 'item_no_earn',
     pattern:
-      /\b(not\s+eligible|ineligible|excluded|no\s+commission|does\s+not\s+earn|non[\s-]?commissionable)\b/i,
+      /\b(not\s+eligible|ineligible|excluded|no\s+commission|does\s+not\s+earn|non[\s-]?commissionable|(did|does)\s+not\s+meet(\s+the)?\s+criteria)\b/i,
   },
   {
     type: 'shop_cant_find',
@@ -90,7 +92,8 @@ const NOTE_KEYWORD_RULES: ReadonlyArray<{
   },
   {
     type: 'repeat',
-    pattern: /\b(duplicate|repeat|already\s+(claimed|filed|submitted))\b/i,
+    pattern:
+      /\b(duplicate|repeat|already\s+(claimed|filed|submitted)|tracked\s+in\s+the\s+system)\b/i,
   },
 ];
 
@@ -219,12 +222,14 @@ function lowerStatus(value: unknown): string {
 }
 
 /**
- * The note in the form it is matched and queued by: lower case, single
+ * The note in the form it is matched and queued by: first line only (before
+ * \r\n / \n, dropping subsequent product lines #5455), lower case, single
  * spaces, no trailing full stop. Same rule as the app's #3052 map, since the
  * network does not keep its own casing steady.
  */
 export function partnerNoteKey(note: string): string {
-  return note
+  const firstLine = note.trim().split(/[\r\n]/)[0] ?? '';
+  return firstLine
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ')

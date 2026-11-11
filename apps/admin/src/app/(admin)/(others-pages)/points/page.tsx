@@ -10,7 +10,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Create Points | GoGoCash Admin",
+  title: "Create points | GoGoCash Admin",
 };
 
 export default async function PointsPage(props: DefaultAppPageProps) {

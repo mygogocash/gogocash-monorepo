@@ -431,6 +431,31 @@ describe("the address", () => {
     ).toBe("/conversion");
   });
 
+  it("writes a page size only when it is not the default 25", () => {
+    const filters = {
+      search: "SO-1",
+      key: "adv_sub1" as const,
+      status: "pending" as const,
+      market: "TH",
+    };
+    expect(conversionListHref("lists", filters, 50)).toBe(
+      "/conversion?market=TH&size=50&status=pending&tab=lists",
+    );
+    expect(conversionListHref("lists", filters, 25)).toBe(
+      "/conversion?market=TH&status=pending&tab=lists",
+    );
+    expect(conversionListHref("lists", filters, 7)).toBe(
+      "/conversion?market=TH&status=pending&tab=lists",
+    );
+    expect(
+      conversionListHref(
+        null,
+        { search: "", key: "aff_sub1", status: "", market: "" },
+        10,
+      ),
+    ).toBe("/conversion?size=10");
+  });
+
   it("is the same address whatever order its parts came in", () => {
     expect(sameAddress("/conversion?b=2&a=1", "/conversion?a=1&b=2")).toBe(
       true,
@@ -446,10 +471,10 @@ describe("server gates (#4361 counts, #4364 export)", () => {
     expect(conversionExportReady()).toBe(true);
   });
 
-  it("on a real API the counts are drawn and Export waits on the server", () => {
+  it("on a real API the counts are drawn and Export reads the server's file (BE-23, #5213)", () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
     expect(conversionCountsReady()).toBe(true);
-    expect(conversionExportReady()).toBe(false);
+    expect(conversionExportReady()).toBe(true);
   });
 });
 

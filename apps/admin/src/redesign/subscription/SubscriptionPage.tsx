@@ -18,7 +18,6 @@ import {
   putSubscriptionAction,
   putSubscriptionPlan,
 } from "@/lib/api/adminModulesApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type {
   Subscription,
@@ -33,20 +32,18 @@ import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import FilterBar from "../ui/FilterBar";
 import MemberCell from "../ui/MemberCell";
-import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames from "../ui/SummaryFrames";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import PlanDialog from "./PlanDialog";
 import PlansSection from "./PlansSection";
-import ReadProblem, { RefreshProblem } from "./ReadProblem";
 import SubscriberPanel from "./SubscriberPanel";
 import {
   STATUS_FILTER_OPTIONS,
-  SUBSCRIPTION_PAGE_SIZE,
   SUBSCRIPTION_QUERY_ROOT,
   memberWords,
   newPlanBody,
@@ -67,11 +64,12 @@ import {
   type PlanDraft,
   type StatusFilter,
 } from "./subscriptionModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const SUBTITLE =
   "Plans members pay for again and again, with their free trial.";
 
-const NO_ANSWER = "The server did not answer. Try again in a moment.";
+const LIST_HREF = "/subscription";
 
 const SUBSCRIPTIONS_HEADING_ID = "subscription-list-heading";
 
@@ -103,10 +101,15 @@ type Editor =
  * plan opens it empty); 1C one subscriber opened; 1D no subscribers yet; 1E
  * loading; 1F could not load. The server is Super Admin only: other roles
  * get no edit control, and a refused read shows the API's own words.
+ * The plans are one THB list for every market, so Thailand's (#5287): Add a
+ * plan and Edit also need an admin whose markets include Thailand
+ * (`canMutateThbList`), as the API's plan saves do. A subscriber's Cancel
+ * stays with every Super Admin: the server holds it to the admin's markets.
  */
 export default function SubscriptionPage() {
-  const { apiRole, isHq } = usePermissions();
+  const { apiRole, isHq, canMutateThbList } = usePermissions();
   const mayEdit = isSuperadminApiRole(apiRole);
+  const mayEditPlans = mayEdit && canMutateThbList;
   const queryClient = useQueryClient();
 
   const statsQ = useQuery({
@@ -125,6 +128,7 @@ export default function SubscriptionPage() {
   const [status, setStatus] = useState<StatusFilter>("");
   const [planId, setPlanId] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   // Any new filter starts at page 1 (render-time adjust; no effect).
   const filterKey = `${status}|${planId}|${search}`;
   const [pagedFor, setPagedFor] = useState(filterKey);
@@ -134,7 +138,7 @@ export default function SubscriptionPage() {
   }
   const filtered = search !== "" || status !== "" || planId !== "";
 
-  const query = subscriptionsQuery({ page, search, status, planId });
+  const query = subscriptionsQuery({ page, search, status, planId, pageSize });
   const listQ = useQuery({
     queryKey: [...SUBSCRIPTION_QUERY_ROOT, "list", query],
     queryFn: () => getSubscriptions(query),
@@ -178,14 +182,13 @@ export default function SubscriptionPage() {
 
   const [editor, setEditor] = useState<Editor>({ kind: "closed" });
   const [showProblems, setShowProblems] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [cancelError, setCancelError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const refreshAll = () =>
     queryClient.invalidateQueries({ queryKey: SUBSCRIPTION_QUERY_ROOT });
 
+  const pendingSave = useRef<PlanSave | null>(null);
   const savePlan = useMutation({
     mutationFn: (input: PlanSave) =>
       input.kind === "edit"
@@ -196,9 +199,9 @@ export default function SubscriptionPage() {
       setToast({ title: "Plan saved", text: input.name });
       void refreshAll();
     },
-    onError: (error) => setSaveError(getApiErrorMessage(error, NO_ANSWER)),
   });
 
+  const pendingCancel = useRef<Subscription | null>(null);
   const cancelSubscription = useMutation({
     mutationFn: (row: Subscription) => putSubscriptionAction(row.id, "cancel"),
     onSuccess: (_data, row) => {
@@ -214,24 +217,23 @@ export default function SubscriptionPage() {
       });
       void refreshAll();
     },
-    onError: (error) => setCancelError(getApiErrorMessage(error, NO_ANSWER)),
   });
 
   function openAdd() {
-    if (!mayEdit) return;
+    if (!mayEditPlans) return;
     const draft = planDraftFrom(null);
     setShowProblems(false);
-    setSaveError(null);
+    savePlan.reset();
     setEditor({ kind: "add", draft, original: draft });
   }
 
   function openEdit(target: SubscriptionPlan) {
     // A plan read with no ID (the API's `_id` shape) would save to
     // /plans/undefined: its Edit is off until the server sends one.
-    if (!mayEdit || !target.id) return;
+    if (!mayEditPlans || !target.id) return;
     const draft = planDraftFrom(target);
     setShowProblems(false);
-    setSaveError(null);
+    savePlan.reset();
     setEditor({ kind: "edit", plan: target, draft, original: draft });
   }
 
@@ -246,13 +248,13 @@ export default function SubscriptionPage() {
 
   function save() {
     if (editor.kind === "closed" || savePlan.isPending) return;
-    setSaveError(null);
     if (Object.keys(planDraftProblems(editor.draft)).length > 0) {
+      savePlan.reset();
       setShowProblems(true);
       return;
     }
     const name = editor.draft.name.trim();
-    savePlan.mutate(
+    const input: PlanSave =
       editor.kind === "edit"
         ? {
             kind: "edit",
@@ -260,8 +262,21 @@ export default function SubscriptionPage() {
             id: editor.plan.id,
             changes: planChanges(editor.draft, editor.original),
           }
-        : { kind: "add", name, body: newPlanBody(editor.draft) },
-    );
+        : { kind: "add", name, body: newPlanBody(editor.draft) };
+    pendingSave.current = input;
+    savePlan.mutate(input);
+  }
+
+  function replaySave() {
+    const input = pendingSave.current;
+    if (!input || savePlan.isPending) return;
+    savePlan.mutate(input);
+  }
+
+  function replayCancel() {
+    const row = pendingCancel.current;
+    if (!row?.id || cancelSubscription.isPending) return;
+    cancelSubscription.mutate(row);
   }
 
   function clearFilters() {
@@ -272,49 +287,76 @@ export default function SubscriptionPage() {
   }
 
   // A read again (after a save or a cancel) that failed while what was read
-  // before is still here: the page stays, with a note (review r3 L2).
+  // before is still here: the page stays, and the kit says which read failed.
   const failedRefresh = [statsQ, plansQ, listQ].find(
     (read) => read.isRefetchError,
   );
 
+  function retryFailedReads() {
+    if (statsQ.isError) void statsQ.refetch();
+    if (plansQ.isError) void plansQ.refetch();
+    if (listQ.isError) void listQ.refetch();
+  }
+
+  function reloadPageReads() {
+    void statsQ.refetch();
+    void plansQ.refetch();
+    if (listQ.isError) void listQ.refetch();
+  }
+
+  const plansData = plansQ.data;
+  const statsData = statsQ.data;
+  const pageFailed = statsQ.isLoadingError || plansQ.isLoadingError;
+  const pageWaiting = !pageFailed && (statsQ.isPending || plansQ.isPending);
+
   let body: ReactNode;
-  if (statsQ.isPending || plansQ.isPending) {
-    body = <PageLoading />;
-  } else if (statsQ.isLoadingError || plansQ.isLoadingError) {
-    // Board 1F: a read failed with nothing read before it. Try again only
-    // when a failed read was not a refusal.
-    const refused = [statsQ, plansQ].every(
-      (read) => !read.isLoadingError || isRefusal(read.error),
-    );
+  // A settled read with no payload is the same shell as a wait: the frames
+  // below need both payloads, and the kit line stays mounted either way.
+  if (pageFailed || pageWaiting || plansData == null || statsData == null) {
+    // Board 1F stays mounted beside the loading blocks, so a wait keeps the
+    // status region that was already on the page.
     body = (
-      <ReadProblem
-        what="the plans and subscriptions"
-        error={statsQ.isLoadingError ? statsQ.error : plansQ.error}
-        onRetry={
-          refused
-            ? null
-            : () => {
-                if (statsQ.isError) void statsQ.refetch();
-                if (plansQ.isError) void plansQ.refetch();
-                if (listQ.isError) void listQ.refetch();
-              }
-        }
-      />
+      <>
+        {pageFailed ? null : <PageLoading />}
+        <ErrorLine
+          error={
+            pageFailed
+              ? statsQ.isLoadingError
+                ? statsQ.error
+                : plansQ.error
+              : null
+          }
+          op="read"
+          about="Could not load the plans and subscriptions."
+          onRetry={retryFailedReads}
+          onReload={reloadPageReads}
+          listHref={LIST_HREF}
+        />
+      </>
     );
   } else {
-    const plans = plansQ.data;
+    const plans = plansData;
 
     let list: ReactNode;
-    if (listQ.isPending) {
-      list = <SubscriptionsLoading />;
-    } else if (listQ.isLoadingError) {
+    if (
+      listQ.isPending ||
+      listQ.isLoadingError ||
+      (listQ.isPlaceholderData && listQ.data.total === 0)
+    ) {
       // A read again that fails keeps the rows (the note above says so).
+      // The last list's No match is not this list's answer (#5812 review r3, M1).
       list = (
-        <ReadProblem
-          what="subscriptions"
-          error={listQ.error}
-          onRetry={isRefusal(listQ.error) ? null : () => void listQ.refetch()}
-        />
+        <>
+          {listQ.isLoadingError ? null : <SubscriptionsLoading />}
+          <ErrorLine
+            error={listQ.isLoadingError ? listQ.error : null}
+            op="read"
+            about="Could not load subscriptions."
+            onRetry={() => void listQ.refetch()}
+            onReload={() => void listQ.refetch()}
+            listHref={LIST_HREF}
+          />
+        </>
       );
     } else if (listQ.data.total === 0) {
       list = filtered ? (
@@ -339,11 +381,23 @@ export default function SubscriptionPage() {
           rowKey={rowKey}
           selectedKey={panelRow ? rowKey(panelRow) : null}
           minWidth={900}
+          stacked={{
+            title: (row) => `Subscription of ${memberWords(row)}`,
+            status: "status",
+            // The member's ID, not Renewal: the server sends no renewal
+            // date yet, so that cell is the same on every row (#5707 S12).
+            facts: ["plan", "started", "member"],
+            action: "view",
+          }}
           pager={{
             page,
-            pageSize: SUBSCRIPTION_PAGE_SIZE,
+            pageSize: pageSize,
             total: listQ.data.total,
             onPageChange: setPage,
+            onPageSizeChange: (size: number) => {
+              setPageSize(size);
+              setPage(1);
+            },
           }}
           pagerPlacement="inside"
         />
@@ -352,20 +406,28 @@ export default function SubscriptionPage() {
 
     body = (
       <>
-        {failedRefresh ? (
-          <RefreshProblem
-            what="the plans and subscriptions"
-            error={failedRefresh.error}
-          />
-        ) : null}
-        <SummaryFrames totals={subscriptionFrames(statsQ.data)} />
+        <ErrorLine
+          error={failedRefresh ? failedRefresh.error : null}
+          op="read"
+          about="Could not refresh the plans and subscriptions."
+          onRetry={() => {
+            if (failedRefresh) void failedRefresh.refetch();
+          }}
+          onReload={() => void refreshAll()}
+          listHref={LIST_HREF}
+        />
+        <SummaryFrames totals={subscriptionFrames(statsData)} />
         {nothingYet ? (
           <StateBlock
             variant="empty"
             title="No subscribers yet"
-            text="Add a plan and set it Active; subscribers show here from their first payment."
+            text={
+              mayEdit && !canMutateThbList
+                ? "Subscribers show here from their first payment. Only admins whose markets include Thailand can add a plan: one THB plan list serves every country."
+                : "Add a plan and set it Active; subscribers show here from their first payment."
+            }
             action={
-              mayEdit ? (
+              mayEditPlans ? (
                 <Button variant="secondary" onClick={openAdd}>
                   Add a plan
                 </Button>
@@ -376,7 +438,8 @@ export default function SubscriptionPage() {
           <>
             <PlansSection
               plans={plans}
-              mayEdit={mayEdit}
+              mayEdit={mayEditPlans}
+              outsideThailand={mayEdit && !canMutateThbList}
               onAdd={openAdd}
               onEdit={openEdit}
               headingRef={plansHeadingRef}
@@ -417,7 +480,7 @@ export default function SubscriptionPage() {
             plans={plans}
             mayCancel={mayEdit}
             onCancel={() => {
-              setCancelError(null);
+              cancelSubscription.reset();
               setConfirming(true);
             }}
             onClose={() => setOpenRow(null)}
@@ -457,7 +520,10 @@ export default function SubscriptionPage() {
           }
           changed={planDraftChanged(editor.draft, editor.original)}
           busy={savePlan.isPending}
-          error={saveError}
+          failure={savePlan.error}
+          onRetry={replaySave}
+          onReload={() => void plansQ.refetch()}
+          onCheck={() => void refreshAll()}
           onSave={save}
           onClose={closeEditor}
         />
@@ -474,9 +540,21 @@ export default function SubscriptionPage() {
         confirmLabel="Cancel subscription"
         tone="danger"
         busy={cancelSubscription.isPending}
-        error={cancelError}
+        failure={
+          <ErrorLine
+            error={cancelSubscription.error}
+            op="write"
+            about="Could not cancel this subscription."
+            onRetry={replayCancel}
+            onReload={() => void listQ.refetch()}
+            onCheck={() => void refreshAll()}
+            listHref={LIST_HREF}
+          />
+        }
         onConfirm={() => {
-          if (panelRow?.id) cancelSubscription.mutate(panelRow);
+          if (!panelRow?.id || cancelSubscription.isPending) return;
+          pendingCancel.current = panelRow;
+          cancelSubscription.mutate(panelRow);
         }}
         onCancel={() => setConfirming(false)}
       />

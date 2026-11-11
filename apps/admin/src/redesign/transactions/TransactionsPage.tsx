@@ -22,10 +22,15 @@ import { canFetchForCountrySet } from "@/lib/rbac";
 import PageHeader from "../PageHeader";
 import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import IdCopy from "../ui/IdCopy";
 import RangeToggle, { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
 import StateBlock from "../ui/StateBlock";
@@ -95,6 +100,20 @@ const FRAMES: readonly {
   },
 ];
 
+/**
+ * Below 768px a transaction is a card (#5707 S12): headed by what it is and
+ * its ID, with when, the member and the amount, its status beside the heading
+ * and View as its action. No h2 sits between the page's h1 and the list, so
+ * the cards are h2.
+ */
+const TRANSACTION_STACKED: DataTableStacked<AdminV2TransactionRow> = {
+  title: (row) => `${transactionWhat(row)} ${row._id}`,
+  status: "status",
+  facts: ["when", "member", "amount"],
+  action: "action",
+  headingLevel: 2,
+};
+
 type FlagWrite = {
   row: AdminV2TransactionRow;
   request: FlagRequest;
@@ -162,7 +181,7 @@ export default function TransactionsPage() {
   const [range, setRange] = useState<FiledRange>("All");
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   // The row as it was opened, or as the server answered a flag write on it.
   const [opened, setOpened] = useState<AdminV2TransactionRow | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -389,6 +408,7 @@ export default function TransactionsPage() {
       key: "amount",
       header: "Amount",
       width: "150px",
+      type: "money",
       cell: (row) => (
         <TextCell
           strong
@@ -489,7 +509,12 @@ export default function TransactionsPage() {
         text="Your admin account has no country in its scope. Ask a super admin to add one."
       />
     );
-  } else if (listQ.isPending) {
+  } else if (
+    listQ.isPending ||
+    // The last list's answer stays on screen while this one loads; its
+    // emptiness is not this list's (#5812 review r3, M1).
+    (listQ.isPlaceholderData && rows.length === 0)
+  ) {
     body = (
       <StateBlock
         variant="loading"
@@ -530,6 +555,7 @@ export default function TransactionsPage() {
         rows={rows}
         rowKey={(row) => row._id}
         selectedKey={opened?._id ?? null}
+        stacked={TRANSACTION_STACKED}
         pager={{
           page,
           pageSize,
@@ -547,6 +573,7 @@ export default function TransactionsPage() {
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
+        timeZoneNote="viewer"
         title="Transactions"
         icon="receipt"
         subtitle="Find what happened in one member's wallet: cashback in, withdrawals out. Flag one when the member disputes it."

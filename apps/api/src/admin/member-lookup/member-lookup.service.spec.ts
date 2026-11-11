@@ -138,7 +138,7 @@ const SEED: Doc[] = [
     mobile: '0866666666',
     market: 'TH',
   },
-  // Written before #1890: no market, read as the home market (TH).
+  // Written before #1890: no market. A country admin must not see it.
   {
     _id: oid('a6'),
     username: 'legacy.m',
@@ -390,12 +390,11 @@ describe('MemberLookupService (#4363, BE-05)', () => {
     expect((await answer('vn@example.com')).member?.userId).toBe(id('a7'));
   });
 
-  it('finds a member written before markets existed for a Thai admin, not for a Vietnam admin', async () => {
+  it('hides a member with no market from every country admin and still shows them to head office', async () => {
     const { answer } = setup();
-    expect((await answer('legacy@example.com', TH_ONLY)).member?.userId).toBe(
-      id('a6'),
-    );
+    expect(await answer('legacy@example.com', TH_ONLY)).toEqual(NONE);
     expect(await answer('legacy@example.com', VN_ONLY)).toEqual(NONE);
+    expect((await answer('legacy@example.com')).member?.userId).toBe(id('a6'));
   });
 
   it('reads nothing for an admin with no assigned country', async () => {
@@ -423,7 +422,7 @@ describe('MemberLookupService (#4363, BE-05)', () => {
     expect(calls[1].filter).toEqual({
       email: { $in: ['SOMCHAI@EXAMPLE.COM', 'somchai@example.com'] },
       anonymized_at: null,
-      market: { $in: ['TH', null] },
+      market: { $in: ['TH'] },
     });
     expect(calls[2].filter).toEqual({
       $or: [

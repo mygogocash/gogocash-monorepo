@@ -1,9 +1,4 @@
 "use client";
-import Checkbox from "@/components/form/input/Checkbox";
-import Input from "@/components/form/input/InputField";
-import Label from "@/components/form/Label";
-import { EyeCloseIcon, EyeIcon } from "@/icons";
-import Link from "next/link";
 import React, { useState } from "react";
 import { signIn } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
@@ -12,22 +7,30 @@ import {
   safeAppPathFromCallback,
 } from "@/lib/safeCallbackUrl";
 import { devError } from "@/lib/devConsole";
-import AdminBrandMark from "@/components/common/AdminBrandMark";
 import { isMockAdminPasswordAllowed } from "@/lib/mockAuthPolicy";
 import { isAdminDirectApiEnabled } from "@/lib/adminDirectApi";
 import { signInAdmin } from "@/lib/adminSignIn";
 import { apiClient } from "@/lib/api";
+import { useUserInvalid } from "@/hooks/useUserInvalid";
+import AuthAlert from "@/redesign/auth/AuthAlert";
+import AuthPasswordField from "@/redesign/auth/AuthPasswordField";
+import AuthQuickAccess from "@/redesign/auth/AuthQuickAccess";
+import AuthRemember from "@/redesign/auth/AuthRemember";
+import AuthShell from "@/redesign/auth/AuthShell";
+import Button, { ButtonLink } from "@/redesign/ui/Button";
+import FormField from "@/redesign/ui/FormField";
 
 export default function SignInForm() {
   const emailInputId = "admin-signin-email";
   const passwordInputId = "admin-signin-password";
   const rememberInputId = "admin-signin-remember";
-  const [showPassword, setShowPassword] = useState(false);
   const [isChecked, setIsChecked] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const emailCheck = useUserInvalid();
+  const passwordCheck = useUserInvalid();
   const searchParams = useSearchParams();
   /**
    * The same predicate the credentials provider uses to decide whether `1234`
@@ -117,143 +120,69 @@ export default function SignInForm() {
     }
   };
   return (
-    <div className="flex w-full flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6">
-      <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center pt-6 sm:pt-8">
-        <div className="w-full text-center">
-          <div className="mb-6 flex justify-center sm:mb-8">
-            <AdminBrandMark
-              showLabel={false}
-              markAlt="GoGoCash"
-              markClassName="h-12 w-12 sm:h-14 sm:w-14"
+    // AuthShell is the page's one main landmark: sign in sits outside the
+    // frame, whose <main> every other page shares (#5708, the agent
+    // contract). The form draws the redesigned sign-in page's parts, so the
+    // two read the same in both themes (#5705; #5807 review round 1).
+    <AuthShell title="Sign in" subtitle="Use your email and password.">
+      <div className="text-left">
+        {showMockQuickAccess ? (
+          <AuthQuickAccess onSignIn={handleMockSignIn} disabled={isLoading} />
+        ) : null}
+        <form onSubmit={handleSignIn} className="flex flex-col gap-6">
+          {error ? <AuthAlert>{error}</AuthAlert> : null}
+          <FormField
+            id={emailInputId}
+            label="Email"
+            name="email"
+            placeholder="admin@gogocash.co"
+            type="email"
+            value={email}
+            autoComplete="username"
+            required
+            state={emailCheck.invalid ? "invalid" : "default"}
+            onBlur={emailCheck.onBlur}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              emailCheck.onChange(e);
+            }}
+          />
+          <AuthPasswordField
+            id={passwordInputId}
+            label="Password"
+            name="password"
+            placeholder={showMockQuickAccess ? "Mock: 1234" : "Enter password"}
+            value={password}
+            autoComplete="current-password"
+            required
+            state={passwordCheck.invalid ? "invalid" : "default"}
+            onBlur={passwordCheck.onBlur}
+            onChange={(value, e) => {
+              setPassword(value);
+              passwordCheck.onChange(e);
+            }}
+          />
+          <div className="flex items-center justify-between gap-3">
+            <AuthRemember
+              id={rememberInputId}
+              label="Keep me logged in"
+              checked={isChecked}
+              onChange={setIsChecked}
             />
+            <ButtonLink href="/forgot-password" variant="text">
+              Forgot password?
+            </ButtonLink>
           </div>
-          <div className="mb-5 sm:mb-8">
-            <h1 className="text-title-sm sm:text-title-md mb-2 font-semibold text-gray-800 dark:text-white/90">
-              Sign In
-            </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Enter your email and password to sign in!
-            </p>
-          </div>
-
-          {showMockQuickAccess && (
-            <>
-              {/* Quick access for internal use */}
-              <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50/80 p-4 dark:border-amber-700 dark:bg-amber-900/20">
-                <p className="mb-3 text-center text-xs font-medium tracking-wide text-amber-700 uppercase dark:text-amber-400">
-                  Quick access (internal use)
-                </p>
-                <button
-                  type="button"
-                  onClick={handleMockSignIn}
-                  disabled={isLoading}
-                  className="w-full rounded-lg border border-amber-400 bg-amber-100 px-4 py-3 text-sm font-semibold text-amber-900 transition-colors hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-600 dark:bg-amber-800/50 dark:text-amber-100 dark:hover:bg-amber-800/70"
-                >
-                  Sign in with mock account
-                </button>
-                <p className="mt-2 text-center text-xs text-amber-600 dark:text-amber-500">
-                  admin@gogocash.co / 1234
-                </p>
-              </div>
-
-              <div className="border-t border-gray-200 pt-6 dark:border-gray-700">
-                <p className="mb-4 text-center text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                  Or sign in with credentials
-                </p>
-              </div>
-            </>
-          )}
-
-          <div className="text-left">
-            <form onSubmit={handleSignIn}>
-              {error && (
-                <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
-                  {error}
-                </div>
-              )}
-              <div className="space-y-6">
-                <div>
-                  <Label htmlFor={emailInputId}>
-                    Email <span className="text-error-500">*</span>{" "}
-                  </Label>
-                  <Input
-                    id={emailInputId}
-                    name="email"
-                    placeholder="admin@gogocash.co"
-                    type="email"
-                    value={email}
-                    autoComplete="username"
-                    required
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor={passwordInputId}>
-                    Password <span className="text-error-500">*</span>{" "}
-                  </Label>
-                  <div className="relative">
-                    <Input
-                      id={passwordInputId}
-                      name="password"
-                      type={showPassword ? "text" : "password"}
-                      placeholder={
-                        showMockQuickAccess ? "Mock: 1234" : "Enter password"
-                      }
-                      value={password}
-                      autoComplete="current-password"
-                      required
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute top-1/2 right-4 z-30 -translate-y-1/2 cursor-pointer"
-                      aria-label={
-                        showPassword ? "Hide password" : "Show password"
-                      }
-                    >
-                      {showPassword ? (
-                        <EyeIcon className="fill-gray-500 dark:fill-gray-400" />
-                      ) : (
-                        <EyeCloseIcon className="fill-gray-500 dark:fill-gray-400" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <Checkbox
-                      id={rememberInputId}
-                      name="remember"
-                      checked={isChecked}
-                      onChange={setIsChecked}
-                      label="Keep me logged in"
-                    />
-                    {/* <span className="text-theme-sm block font-normal text-gray-700 dark:text-gray-400">
-                      Keep me logged in
-                    </span> */}
-                  </div>
-                  <Link
-                    href="/forgot-password"
-                    className="text-brand-500 hover:text-brand-600 dark:text-brand-400 text-sm"
-                  >
-                    Forgot password?
-                  </Link>
-                </div>
-                <div>
-                  <button
-                    type="submit"
-                    disabled={isLoading}
-                    className="w-full rounded-lg bg-blue-600 px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {isLoading ? "Signing in..." : "Sign in"}
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
+          <Button
+            type="submit"
+            variant="primary"
+            className="w-full"
+            disabled={isLoading}
+          >
+            {isLoading ? "Signing in..." : "Sign in"}
+          </Button>
+        </form>
       </div>
-    </div>
+    </AuthShell>
   );
 }

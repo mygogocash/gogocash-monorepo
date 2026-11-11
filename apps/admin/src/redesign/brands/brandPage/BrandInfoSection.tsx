@@ -102,17 +102,23 @@ const TOP_NOTE = "Holds a top-brand spot in the app";
  * (`PATCH /admin/brand-pages/:brand/:country`, superadmin on the server, as
  * today). Two frames: who the brand is, and its Platform and Top brand
  * switches. Edit opens both; Save sends only what changed, the same rules as
- * today's card.
+ * today's card. The save is Super Admin only on the API, so every other role
+ * gets no Edit and reads who can change it, as on the classic page (#4356).
  */
 export default function BrandInfoSection({
   page,
+  canEdit,
   onSave,
 }: {
   page: BrandPageView;
+  /** Whether this admin may save brand info (a Super Admin). */
+  canEdit: boolean;
   /** Resolves after the save; throws with the API's error. */
   onSave: (input: BrandPageInfoInput) => Promise<void>;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [editingState, setEditing] = useState(false);
+  // A role that changes while the form is open closes it with the Edit.
+  const editing = canEdit && editingState;
   const [draft, setDraft] = useState<BrandInfoDraft>(() =>
     brandInfoDraft(page),
   );
@@ -197,16 +203,20 @@ export default function BrandInfoSection({
                 {saving ? "Saving…" : "Save changes"}
               </Button>
             </>
-          ) : (
+          ) : canEdit ? (
             <Button variant="secondary" size="header" onClick={begin}>
               Edit
             </Button>
+          ) : (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              Only a Super Admin can change brand info.
+            </p>
           )
         }
       />
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       {editing ? (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] items-stretch gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] items-stretch gap-4">
           <div className="rounded-ggc-xl border-ggc-line border px-4 py-1">
             <EditRow label="Name">
               <FormField
@@ -330,7 +340,7 @@ export default function BrandInfoSection({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] items-stretch gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] items-stretch gap-4">
           <KeyValueList
             labelWidth={140}
             parts={[

@@ -3,8 +3,9 @@
  * fields already hold a partner tracking link (Involve, AccessTrade, Optimise
  * or Impact). The save paths now refuse new ones. A row found here keeps
  * serving its link to members until an admin replaces it, and a save that
- * sends that field is refused until then. A value longer than 4096 characters
- * is listed too: the save paths refuse it unread.
+ * sends that field is refused until then. A value the save paths refuse unread
+ * is listed too: one longer than 4096 characters, or with more than 16
+ * distinct links inside it (#5143).
  *
  * WHAT IT REPORTS: first the hosts the rule checked, per network (hosts only);
  * then, per collection, how many rows hold one, and per row only its `_id` and

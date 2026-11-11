@@ -255,6 +255,32 @@ export function executiveAnswer(overrides: Partial<Answer> = {}): Answer {
   } as Answer;
 }
 
+/** A Bangkok day's first instant, as the API's `parseBangkokDate` reads it. */
+function bangkokDayStart(day: string): number {
+  return Date.parse(`${day}T00:00:00.000+07:00`);
+}
+
+/**
+ * A custom range (the kit's Custom range, #4350), `custom:<from>:<to>`, as
+ * the API cuts it: from 00:00 on `from` to the last millisecond of `to`,
+ * both Bangkok days. Its numbers were made at 09:30 on 10/11/2026 in
+ * Bangkok. The other blocks are board 1A's.
+ */
+export function customAnswer(
+  days: { from: string; to: string },
+  overrides: Partial<Answer> = {},
+): Answer {
+  return executiveAnswer({
+    range: `custom:${days.from}:${days.to}`,
+    lastUpdated: "2026-11-10T02:30:00.000Z",
+    period: {
+      from: new Date(bangkokDayStart(days.from)).toISOString(),
+      to: new Date(bangkokDayStart(days.to) + 86_400_000 - 1).toISOString(),
+    },
+    ...overrides,
+  });
+}
+
 /**
  * The month chart's own read, `custom:2026-05-01:2026-10-15`: the last six
  * calendar months to 15/10/2026, October so far (board 1A's bars).

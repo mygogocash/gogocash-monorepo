@@ -17,7 +17,9 @@ export const FRAME_ICON_PATHS = {
     "M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13",
   sliders:
     "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4",
-  chart: "M5 20V11M11 20V5M17 20v-6M3 20h18",
+  // Centred bars (x 5, 12, 19), as the Dashboard board draws it; the menu
+  // line and the page header share it (founder decision, 7 Nov 2026, #5739).
+  chart: "M5 20V11M12 20V5M19 20v-6M3 20h18",
   pulse: "M3 12h4l3-7 4 14 3-7h4",
   flag: "M5 21V4M5 4h11l-2 4 2 4H5",
   swap: "M4 8h13l-3-3M20 16H7l3 3",
@@ -88,6 +90,18 @@ export const FRAME_ICON_PATHS = {
   world:
     "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z",
   bellAlert: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20h4",
+  // Icon audit (#5739): pictures a board already draws outside this set.
+  // `searchMinus` is the Missing conversions header (Missing.dc.html, tab 5),
+  // the same drawing as DashboardIcon `search`. `eye` and `eyeOff` are the
+  // sign-in page's show and hide password eyes, drawn there on a 20px grid
+  // and scaled by 1.2 onto this set's 24px grid.
+  searchMinus: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4M8.5 11h5",
+  eye: "M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM12 14.7a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4z",
+  eyeOff: "M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM4.8 4.8l14.4 14.4",
+  // Day and night switch (#5705 S5b): the icon names the mode a click moves to,
+  // a moon while light and a sun while dark.
+  sun: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4",
+  moon: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z",
 } as const;
 
 export type FrameIconName = keyof typeof FRAME_ICON_PATHS;

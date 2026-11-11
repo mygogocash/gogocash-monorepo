@@ -13,13 +13,15 @@ import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import {
-  ALERT_PAGE_SIZE,
   alertAbout,
   alertTitle,
   formatCopiedRoles,
   pageSlice,
   roleWord,
 } from "./alertRoutingModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
+import ProblemReportEmailCard from "./ProblemReportEmailCard";
 
 type AlertRow = AdminOpsRoutingResponse["events"][number];
 
@@ -63,9 +65,14 @@ const COLUMNS: readonly DataTableColumn<AlertRow>[] = [
  *
  * Read only: who gets each alert lives on the server (D1). The shared mailbox
  * address is never returned or shown — only whether it is configured.
+ *
+ * The one setting here is the problem report email (#5710 E7,
+ * `ProblemReportEmailCard`): where Send to Super Admin goes. Head office
+ * changes it; everyone else reads it or only whether it is set.
  */
 export default function AlertRoutingPage() {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const routingQuery = useQuery({
     queryKey: ["admin", "emails", "ops-routing"] as const,
     queryFn: fetchAdminOpsRouting,
@@ -77,8 +84,8 @@ export default function AlertRoutingPage() {
     routingQuery.data?.shared_mailbox_configured ?? false;
 
   const rows = useMemo(
-    () => pageSlice(events, page, ALERT_PAGE_SIZE),
-    [events, page],
+    () => pageSlice(events, page, pageSize),
+    [events, page, pageSize],
   );
 
   let body;
@@ -109,7 +116,8 @@ export default function AlertRoutingPage() {
         <Notice tone="rule">
           Shared mailbox stays in environment config and is never shown here.
           Role copies use the admin emails on file. Who gets each alert is set
-          on the server — this page is read only.
+          on the server, so the alert list is read only. The problem report
+          email above is the one setting you can change here.
         </Notice>
 
         <p className="text-ggc-body text-ggc-ink-muted m-0">
@@ -131,7 +139,7 @@ export default function AlertRoutingPage() {
           </h2>
           {adminEmails.length === 0 ? (
             <Notice tone="rule">
-              No admin emails on file. Super admin and admin-tier addresses are
+              No admin emails on file. Super Admin and admin-tier addresses are
               missing, so role copies cannot go out until they are added.
             </Notice>
           ) : (
@@ -153,17 +161,32 @@ export default function AlertRoutingPage() {
           )}
         </section>
 
+        {/* The cards below 768px sit one level under this heading, not under
+            "Admins who get copies" (review round 1, L2). */}
+        <h2 className="sr-only">Alerts</h2>
         <DataTable
           title="Alerts"
           columns={COLUMNS}
           rows={rows}
           rowKey={(row) => row.key}
           density="list"
+          stacked={{
+            title: (row) => alertTitle(row.key),
+            // Two keys can share a title ("Failed"); the key tells them apart.
+            tieBreak: (row) => row.key,
+            // The Alert cell is the title alone.
+            titleColumn: "alert",
+            facts: ["about", "roles"],
+          }}
           pager={{
             page,
-            pageSize: ALERT_PAGE_SIZE,
+            pageSize: pageSize,
             total: events.length,
             onPageChange: setPage,
+            onPageSizeChange: (size: number) => {
+              setPageSize(size);
+              setPage(1);
+            },
           }}
         />
       </>
@@ -171,13 +194,14 @@ export default function AlertRoutingPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Alert routing"
-        icon="bell"
+        icon="bellAlert"
         subtitle="Which team alerts go out by email, and which admins get a copy. Changes are made on the server."
       />
+      <ProblemReportEmailCard />
       {body}
-    </div>
+    </PageContainer>
   );
 }

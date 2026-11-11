@@ -16,8 +16,31 @@ export const FEATURE_ERROR_CODES = [
   // Withdraw replay refused as settled (apps/app/src/withdraw/staleWithdrawCommand.ts).
   'IDEMPOTENCY_KEY_ALREADY_SETTLED',
   // Spend import and bank link (apps/app/src/screens/CustomerSpendImportScreen.tsx).
+  // IN_FLIGHT also answers a durable media write (brand, offer, policy, quest)
+  // whose same request is still running, and an admin invite to an email that
+  // another send is still writing (admin-invite.service.ts): the admin error
+  // kit reads "still running", keeps its request key and checks first
+  // (apps/admin/src/redesign/ui/errorCases.ts, #5710).
   'BANK_LINK_UNAVAILABLE',
   'IN_FLIGHT',
+  // A request key sent again with another payload: a durable media write
+  // (policy-media-write.service.ts, quest-media-write.service.ts) or a member
+  // merge's mergeId (member-merge-write.ts). The admin error kit reads it as
+  // the admin's own earlier try, not someone else's change (#5710).
+  'REQUEST_KEY_REUSED',
+  // A durable media write's replay whose write committed but whose record
+  // could not be read back (policy-media-write.service.ts): the admin error
+  // kit keeps the request key, so a retry never saves it twice (#5710).
+  'REQUEST_ALREADY_SAVED',
+  // Money operations' replay (admin-money-operations.service.ts):
+  // OPERATION_IN_PROGRESS when this request id, or another admin's run on the
+  // same record, is still running, and OPERATION_FAILED_EARLIER when this id's
+  // run stopped or failed. The admin error kit keeps the request key while it
+  // runs, so the operation never runs twice, and reads a failed earlier run as
+  // the admin's own try, not someone else's change (#5710). The refresh and
+  // Held pages still match the words (refreshModel.ts).
+  'OPERATION_IN_PROGRESS',
+  'OPERATION_FAILED_EARLIER',
   // Policy category retire and delete content (apps/admin/src/components/policy/PolicyTable.tsx).
   'POLICY_CATEGORY_REVISION_CONFLICT',
   // Quest referral task rules (apps/admin/src/components/quest/QuestTable.tsx).
@@ -28,6 +51,12 @@ export const FEATURE_ERROR_CODES = [
   'QUEST_CONFIG_REVISION_CONFLICT',
   // Reward grant actor check (apps/admin/src/redesign/rewards/RewardsPage.tsx).
   'ADMIN_ACTOR_PRECONDITION_FAILED',
+  // An admin account save (PATCH /admin/:id) made from an older read: the
+  // role or the countries the page sent as expected are no longer stored, so
+  // nothing was saved (#5705, src/admin/admin-expected-role.ts). A client
+  // reads the admin again and shows the message as written.
+  'ADMIN_ROLE_CHANGED',
+  'ADMIN_SCOPE_CHANGED',
   // Stale stock save on page 69 (adminV2SettingsInboxStoreApi.ts, #4369).
   'CATALOG_PRODUCT_CHANGED',
   // Withdrawal whose own MyCashback void stamp is set (#810), refused on the
@@ -47,12 +76,20 @@ export const FEATURE_ERROR_CODES = [
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',
   'MEMBER_ACCOUNT_DISABLED',
+  // An admin credit to the acting admin's own member account (#5862 R-M1,
+  // src/admin/two-person-approval.ts): every admin credit refuses it.
+  'ADMIN_SELF_CREDIT_REFUSED',
   // A money write to an account merged into another one: the per-member
   // lock's 409 (#4336, src/user/merged-account-lock.ts).
   'MEMBER_ACCOUNT_MERGED',
   // A member merge that would move MyCashback links, asked by an admin who is
   // not head office (#4336, founder 6 Nov 2026; member-merge-write.ts).
   'MEMBER_MERGE_MYCASHBACK_HQ_ONLY',
+  // A replay of a finished member merge whose accounts are no longer both in
+  // the admin's markets: the merge went through, so the merge page keeps its
+  // mergeId instead of reading "nothing moved" (#4336, review L1 on #5671;
+  // member-merge-write.ts).
+  'MEMBER_MERGE_REPLAY_OUT_OF_SCOPE',
   // Admin save that raises a member rate above the partner limit (#4939,
   // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
   // message, which carries the numbers.
@@ -102,6 +139,21 @@ export const FEATURE_ERROR_CODES = [
   // precise reason (a fee record with no referral bonus yet), so a client
   // branches on the code, never the words.
   'GLOBAL_SETTING_COUNTRY_SCOPED',
+  // Transactional emails' 30-day counts (#5723 slice 2.3,
+  // src/notification-campaign/admin-email-counts.service.ts): 403 for anyone
+  // but head office, since the counts cover every country, and 503 until the
+  // count index is built (`migrate:email-count-index`), which trying again
+  // does not change. The admin shows the message as written, with no Try
+  // again on either.
+  'EMAIL_COUNTS_COUNTRY_SCOPED',
+  'EMAIL_COUNTS_INDEX_NOT_READY',
+  // Invite-code journey search (#5359,
+  // src/admin/referrals/referrals.service.ts): 503 until the converted-visit
+  // index is built (`migrate:referral-visit-converted-index`), so the search
+  // is refused instead of scanning every visit for the code. Each search
+  // checks again, so trying again works as soon as the index exists. The
+  // admin shows the message as written.
+  'INVITE_CODE_JOURNEYS_INDEX_NOT_READY',
   // A product access grant add or remove for a member outside the admin's
   // countries, or a member id nobody holds: one 404 for both, so it does not
   // reveal the member (#5342, src/product-access/product-access.service.ts).
@@ -125,6 +177,10 @@ export const FEATURE_ERROR_CODES = [
   'BRAND_JOIN_BRAND_SWITCHED_OFF',
   'BRAND_JOIN_CHANGED',
   'BRAND_JOIN_REQUEST_REUSED',
+  // A retry of a join that went through, now outside the admin's markets
+  // (#4336): the join ran, so Create brand must not say it did not finish.
+  // The message names nothing outside the markets.
+  'BRAND_JOIN_REPLAY_OUT_OF_SCOPE',
   'BRAND_JOIN_NOT_FOUND',
   'BRAND_JOIN_UNDO_CHANGED',
   // A brand grouping Undo that would put a link back into its old brand
@@ -136,4 +192,37 @@ export const FEATURE_ERROR_CODES = [
   // different members, which would credit both (#5559,
   // src/admin/wallets/wallets.service.ts). The admin shows the message.
   'CASHBACK_REQUEST_OWNER_CONFLICT',
+  // Transactional emails' preview (#5723 slice 2.2,
+  // src/notification-campaign/admin-email-preview.service.ts): an unknown
+  // message key (404), and a language or format the preview does not render
+  // (400). The admin shows the message as written.
+  'EMAIL_TEMPLATE_NOT_FOUND',
+  'EMAIL_PREVIEW_LOCALE_INVALID',
+  'EMAIL_PREVIEW_FORMAT_INVALID',
+  // A PDPA data export whose email may have been delivered (#5722, founder
+  // decision 7 Nov 2026; src/pdpa/pdpa-export.service.ts): the failed request
+  // (503) and a request within the next 24 hours (429). The app says to check
+  // the inbox, in the member's language (apps/app/src/pdpa/api.ts).
+  'PDPA_EXPORT_EMAIL_UNCONFIRMED',
+  // Attach member on a held order nobody claimed, asked by anyone but a
+  // Super Admin (#5862 R-L2,
+  // src/admin/money-operations/admin-money-operations.service.ts): the
+  // Unclaimed panel shows the message as written, with no Try again.
+  'CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN',
+  // A compensation marked not for an order while the reward record switch is
+  // off (#4179, src/admin/rewards/compensation-order.ts): nothing was written,
+  // so Give a reward releases its request key and says the kind is off.
+  'COMPENSATION_NOT_FOR_ORDER_OFF',
+  // Send to Super Admin (#5710 E7, src/problem-report/problem-report.service.ts):
+  // the report is over the size cap (413), the API found personal data in it
+  // again (422), no address is set (503), 50 went out in the last 24 hours
+  // (429), and the email did not go out (503: certainly not sent, or may have
+  // been delivered). The admin shows the message as written, with a Ref, and
+  // Copy for AI stays available.
+  'PROBLEM_REPORT_TOO_LARGE',
+  'PROBLEM_REPORT_NOT_REDACTED',
+  'PROBLEM_REPORT_NOT_CONFIGURED',
+  'PROBLEM_REPORT_DAILY_LIMIT',
+  'PROBLEM_REPORT_SEND_FAILED',
+  'PROBLEM_REPORT_SEND_UNCONFIRMED',
 ] as const;

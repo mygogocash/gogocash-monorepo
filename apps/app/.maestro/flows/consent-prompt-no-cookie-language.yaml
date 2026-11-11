@@ -7,14 +7,16 @@ appId: co.gogocash.app
 # Tracking Transparency. The binary has no WebView and sets no cookies; only the
 # wording was wrong.
 #
-# This flow is the on-device receipt for that fix: it asserts the running app
-# shows the corrected prompt and the word "cookie" appears nowhere on it, then
-# follows the prompt's own settings link and asserts the same of the Privacy
-# Center — the screen that used to say "advertising measurement cookies" one tap
-# behind the prompt.
+# Since 9 Nov 2026 the phones ask with the system alert (#5116 follow-up), not
+# the in-app sheet. This flow is the on-device receipt that the alert shows the
+# corrected words and that "cookie" appears nowhere on it. The alert has no
+# settings link, so the Privacy Center check is no longer in this flow; the
+# Privacy Center rows are pinned by consent-banner-copy.test.ts.
 #
-# Run this against a fresh install (clearState) — the prompt shows once per
-# install, and a dismissed one would make every assertion below vacuous.
+# Run this against a fresh install (clearState): the question is asked until it
+# is answered, and a saved answer would make every assertion below vacuous.
+# The alert flow was added with the change that introduced it; run it on a device
+# before promotion.
 - launchApp:
     clearState: true
 - extendedWaitUntil:
@@ -22,12 +24,5 @@ appId: co.gogocash.app
     timeout: 30000
 - assertVisible: "We use in-app analytics to improve GoGoCash."
 - assertVisible: "Essential only"
-- assertVisible: "Privacy settings"
 - assertNotVisible: ".*[Cc]ookie.*"
-- tapOn: "Privacy settings"
-- extendedWaitUntil:
-    visible: "Consent preferences"
-    timeout: 30000
-- assertNotVisible: ".*[Cc]ookie.*"
-- assertNotVisible: "Marketing analytics"
-- assertNotVisible: "Session replay"
+- tapOn: "Essential only"

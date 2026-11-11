@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import type {
@@ -25,12 +24,16 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 import DataTable from "../ui/DataTable";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
+import { useAddressView } from "../ui/useAddressView";
+import {
+  notesTabCorrection,
+  savedNotesHref,
+  waitingNotesHref,
+} from "./rejectionNotesAddress";
 import SavedNotes, { savedNoteColumns } from "./SavedNotes";
 import WaitingNotes from "./WaitingNotes";
 import {
   REJECTION_NOTES_LIMIT,
-  REJECTION_NOTES_PATH,
-  SAVED_NOTES_PATH,
   changedMessage,
   isRouteNotLive,
   parseRejectionNotesTab,
@@ -38,6 +41,7 @@ import {
   savedMessage,
   type RejectionNotesTab,
 } from "./rejectionNotesModel";
+import PageContainer from "../ui/PageContainer";
 
 const WAITING_KEY = ["conversion", "rejection-notes", "v2", "waiting"] as const;
 const SAVED_KEY = ["conversion", "rejection-notes", "v2", "saved"] as const;
@@ -80,8 +84,13 @@ type Failure = { input: MapInput; reason: string | null };
  * enforcement. A saved type never changes a status, an amount or a payout.
  */
 export default function RejectionNotesPage() {
-  const searchParams = useSearchParams();
-  const tab = parseRejectionNotesTab(searchParams.get("tab"));
+  const address = useAddressView();
+  const tab = parseRejectionNotesTab(address.params.get("tab"));
+  const { replace } = address;
+  useEffect(() => {
+    const patch = notesTabCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
   const { apiRole, can, isHq } = usePermissions();
   const canMap =
     isHq &&
@@ -200,12 +209,12 @@ export default function RejectionNotesPage() {
           ? [
               {
                 label: "Waiting",
-                href: REJECTION_NOTES_PATH,
+                href: waitingNotesHref(address.params.get("partner") ?? ""),
                 current: tab === "waiting",
               },
               {
                 label: "Saved notes",
-                href: SAVED_NOTES_PATH,
+                href: savedNotesHref(),
                 current: tab === "saved",
               },
             ]
@@ -217,12 +226,12 @@ export default function RejectionNotesPage() {
 
   if (!isHq) {
     return (
-      <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+      <PageContainer width="wide">
         {header}
         <Notice tone="rule">
           Rejection notes are for head-office admins only.
         </Notice>
-      </div>
+      </PageContainer>
     );
   }
 
@@ -323,7 +332,7 @@ export default function RejectionNotesPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       {header}
       <Notice tone="rule">{canMap ? RULE : `${RULE} ${VIEWER_RULE}`}</Notice>
       {done && done.tab === tab ? (
@@ -357,6 +366,6 @@ export default function RejectionNotesPage() {
           setFailure(null);
         }}
       />
-    </div>
+    </PageContainer>
   );
 }

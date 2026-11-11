@@ -1,8 +1,9 @@
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { SideScrollRow } from "@mobile/components/SideScrollRow";
 import { getMobileEnv } from "@mobile/config/env";
 import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GuideRoundButton, GuideSection } from "@mobile/design/guide/GuideControls";
@@ -11,6 +12,7 @@ import { GUIDE_ON_BAND, GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { webQuestMyRank } from "@mobile/design/webDesignParity";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { QUEST_HISTORY_ROUND_PERIOD_ID, questHistoryPeriodOptions } from "@mobile/quest/questHistoryPeriods";
 import { useMyQuestPointSumMonths, useMyQuestRank, useQuestLeaderboard, useQuestWindow } from "@mobile/quest/questRankResource";
 import { sameQuestWindow } from "@mobile/screens/customerQuest/questScreenModel";
@@ -40,7 +42,7 @@ function monthChip(path: string | undefined, loc: WalletGuideLocale): string {
 function PeriodChips({ chips, onPick, picked }: { chips: ReadonlyArray<{ id: string; label: string }>; onPick: (id: string) => void; picked: string }) {
   const g = useGuide();
   return (
-    <ScrollView contentContainerStyle={{ gap: 8, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
+    <SideScrollRow gap={8}>
       {chips.map((chip) => {
         const on = chip.id === picked;
         return (
@@ -51,7 +53,11 @@ function PeriodChips({ chips, onPick, picked }: { chips: ReadonlyArray<{ id: str
             accessibilityState={{ selected: on }}
             hitSlop={{ bottom: 4, top: 4 }}
             key={chip.id}
-            onPress={() => onPick(chip.id)}
+            onPress={() => {
+              // Only a real change ticks: the period already on changes nothing.
+              if (!on) playHaptic("segmentChange");
+              onPick(chip.id);
+            }}
             style={{ alignItems: "center", backgroundColor: g.onBandSoft, borderRadius: GUIDE_ROUND, height: 36, justifyContent: "center", paddingHorizontal: 16 }}
           >
             <GuideSelectedFill color={GUIDE_ON_BAND.white} radius={GUIDE_ROUND} selected={on} />
@@ -61,7 +67,7 @@ function PeriodChips({ chips, onPick, picked }: { chips: ReadonlyArray<{ id: str
           </MotionPressable>
         );
       })}
-    </ScrollView>
+    </SideScrollRow>
   );
 }
 
@@ -150,15 +156,17 @@ export function QuestGuideHistoryPage() {
   const { locale } = useLocale();
   const loc = walletLocale(locale);
   const sample = getMobileEnv().accountDataSource === "fixtures";
-  const { window: roundWindow } = useQuestWindow();
+  // This round's window is the round chip's address; its read's own state keeps that chip from loading for ever.
+  const roundRead = useQuestWindow();
+  const roundWindow = roundRead.window;
   const periods = useMemo(() => questHistoryPeriodOptions(roundWindow, new Date()), [roundWindow]);
   const [pickedId, setPickedId] = useState<string>(QUEST_HISTORY_ROUND_PERIOD_ID);
   const [allRanks, setAllRanks] = useState(false);
   const picked = periods.find((period) => period.id === pickedId) ?? periods[0];
   const isRound = picked.id === QUEST_HISTORY_ROUND_PERIOD_ID;
   const currentScoring = sameQuestWindow(picked.window, roundWindow) ? roundWindow?.scoring : null;
-  const myRank = useMyQuestRank(picked.window, { scoring: currentScoring });
-  const leaderboard = useQuestLeaderboard(picked.window, { scoring: currentScoring ?? myRank.scoring });
+  const myRank = useMyQuestRank(picked.window, { scoring: currentScoring, windowRead: roundRead });
+  const leaderboard = useQuestLeaderboard(picked.window, { scoring: currentScoring ?? myRank.scoring, windowRead: roundRead });
   const sums = useMyQuestPointSumMonths();
   const mine = { ...webQuestMyRank, ...myRank.data };
   // This round's own prizes; a past month's window carries none, so its ranks show no invented prize.

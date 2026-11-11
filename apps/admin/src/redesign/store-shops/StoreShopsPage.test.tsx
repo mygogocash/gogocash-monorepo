@@ -17,6 +17,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { cardParts, stackedCard } from "@/redesign/testing/stackedCards";
 import type { CatalogShop } from "@/types/catalog";
 
 const api = vi.hoisted(() => ({
@@ -302,5 +307,84 @@ describe("StoreShopsPage: permissions", () => {
     expect(
       screen.getAllByRole("button", { name: "Make a shop" }).length,
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("StoreShopsPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per shop under the page's h1, with its status, facts and Edit and Hide", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    const user = userEvent.setup();
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Shops" });
+    expect(screen.queryByRole("table")).toBeNull();
+    // A brand that is not a shop yet is not a row.
+    expect(within(list).getAllByRole("listitem")).toHaveLength(
+      FIXTURE_LIST.length,
+    );
+
+    const card = stackedCard(list, "Shop GadgetHub TH");
+    expect(card.heading.tagName).toBe("H2");
+    expect(within(card.status()).getByText("Live")).toBeTruthy();
+    expect(card.fact("shown").textContent).toBe("Shown");
+    expect(card.fact("help").textContent).toBe("support@gogocash.co");
+    expect(
+      within(card.actions()).getByRole("button", { name: "Hide GadgetHub TH" }),
+    ).toBeTruthy();
+    // A hidden shop offers no Hide.
+    const hidden = stackedCard(list, "Shop StyleMart ID");
+    expect(
+      within(hidden.actions()).queryByRole("button", {
+        name: "Hide StyleMart ID",
+      }),
+    ).toBeNull();
+
+    await user.click(
+      within(card.actions()).getByRole("button", { name: "Edit GadgetHub TH" }),
+    );
+    expect(screen.getByRole("dialog", { name: "GadgetHub TH" })).toBeTruthy();
+  });
+
+  it("gives a viewer cards with no action group", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    perms.denied.add("catalog:manage");
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Shops" });
+    expect(() => stackedCard(list, "Shop GadgetHub TH").actions()).toThrow();
+  });
+
+  it("tells two shops of one brand name apart by their shop slug (review round 1, L1)", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    api.listStoreShops.mockResolvedValue([
+      FIXTURE_LIST[0],
+      {
+        ...FIXTURE_LIST[0],
+        _id: "cs9",
+        brand_slug: "gadgethub-th-2",
+        shop_slug: "gadgethub-2",
+      },
+      FIXTURE_LIST[1],
+    ]);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Shops" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => cardParts(item).heading.textContent),
+    ).toEqual([
+      "Shop GadgetHub TH, gadgethub",
+      "Shop GadgetHub TH, gadgethub-2",
+      "Shop StyleMart ID",
+    ]);
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Shops" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Shops" })).toBeNull();
   });
 });

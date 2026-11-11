@@ -71,7 +71,7 @@ export default function MyCashbackProfileSection({
   if (error) {
     return (
       <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-        MyCashBack profile could not be loaded for this user ID.
+        MyCashback profile could not be loaded for this user ID.
       </div>
     );
   }
@@ -86,7 +86,7 @@ export default function MyCashbackProfileSection({
   return (
     <div className="rounded-lg border border-gray-200 bg-white/90 p-4 dark:border-gray-800 dark:bg-white/[0.03]">
       <h3 className="mb-3 text-sm font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">
-        MyCashBack profile
+        MyCashback profile
       </h3>
       <p className="mb-4 text-xs text-gray-500 dark:text-gray-500">
         Sourced from{" "}

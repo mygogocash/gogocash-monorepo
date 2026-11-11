@@ -24,6 +24,7 @@ import type {
 import {
   assertExpectedAdminActor,
   requireAdminActor,
+  requireMoneyApprovalActor,
 } from '../activity/admin-activity.actor';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { MoneyApproval } from '../money-approval';
@@ -78,7 +79,9 @@ export class RewardGiveController {
     @Body() body: RewardGiveDto,
     @Headers('x-expected-admin-id') expectedAdminId?: string,
   ): Promise<AdminV2RewardGiveResponse> {
-    const actor = requireAdminActor(req);
+    // #5862 R-M1: the admin's email, so no row pays the admin's own member
+    // account.
+    const actor = requireMoneyApprovalActor(req);
     assertExpectedAdminActor(expectedAdminId, actor.id);
     const access = await this.adminScope.resolveFromRequest(req);
     return this.rewardList.give(body?.rows, actor, access);

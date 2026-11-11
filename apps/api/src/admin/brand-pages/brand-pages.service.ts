@@ -52,11 +52,13 @@ import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import {
   activityGeoMetadata,
+  ADMIN_GEO_OUT_OF_SCOPE,
   assertInScope,
   assertOfferWritable,
   brandMediaEditRights,
   HQ_ACCESS,
   isHqCountrySet,
+  offerIsWritable,
   tokensFromOffer,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
@@ -497,6 +499,103 @@ function assertCanBePrimary(
   }
 }
 
+/** One main-link save, as savePrimary writes it. */
+type PrimaryChange = {
+  /** Countries whose main link this save sets. */
+  affected: string[];
+  /** `main_links` countries replaced by `mainLinks`. */
+  cleared: string[];
+  mainLinks: BrandMainLink[];
+  /** Saved orders replaced, one per country. */
+  orders: BrandProgramOrder[];
+};
+
+/** Who holds Top Brands once a save lands, and the links that change. */
+type TopBrandsPlan = {
+  wanted: (id: string, offer: PageOffer) => boolean;
+  /** The links whose Top Brands the save changes, in the brand's order. */
+  moving: PageOffer[];
+};
+
+/** The brand as savePrimary's one write leaves it, worked out before it. */
+function brandAfterPrimary(brand: PageBrand, change: PrimaryChange): PageBrand {
+  const orderCountries = change.orders.map((o) => o.country);
+  return {
+    ...brand,
+    main_links: [
+      ...(brand.main_links ?? []).filter(
+        (l) => !change.cleared.includes(l.country),
+      ),
+      ...change.mainLinks,
+    ],
+    program_orders: [
+      // #6002 review L1: a stored null entry stays, as the write keeps it;
+      // `savedOrderFor` skips it.
+      ...(brand.program_orders ?? []).filter(
+        (o) => !orderCountries.includes(o?.country),
+      ),
+      ...change.orders,
+    ],
+  };
+}
+
+/**
+ * Top Brands follows the main links of `brand`: a holder that is the main
+ * link nowhere lets go, and the main link of each of `affected` takes it.
+ * Null for a brand not in Top Brands: nothing moves.
+ */
+function planTopBrands(
+  brand: PageBrand,
+  ctx: Pick<PageContext, 'allOffers' | 'views' | 'countries'>,
+  affected: readonly string[],
+): TopBrandsPlan | null {
+  if (!ctx.allOffers.some((o) => o.extra_store === true)) return null;
+  const mainsAfter = mainsByCountry(brand, ctx.views, ctx.countries);
+  const mainAnywhere = mainLinksAnywhere({ mainByCountry: mainsAfter });
+  const gaining = new Set(
+    affected.map((c) => mainsAfter.get(c)).filter((id): id is string => !!id),
+  );
+  const wanted = (id: string, offer: PageOffer) =>
+    offer.extra_store === true ? mainAnywhere.has(id) : gaining.has(id);
+  return {
+    wanted,
+    moving: ctx.allOffers.filter(
+      (o) => (o.extra_store === true) !== wanted(idOf(o), o),
+    ),
+  };
+}
+
+/**
+ * #2890: the admin's markets cover every link whose Top Brands a save moves.
+ * Without it the save is refused with 403 before any write
+ * (`followTopBrands`), and the page's `can_make_main` is false.
+ */
+function topBrandsMoveInMarkets(
+  plan: TopBrandsPlan | null,
+  access: AdminGeoAccess,
+): boolean {
+  return (
+    !plan ||
+    plan.moving.every((offer) =>
+      offerIsWritable(tokensFromOffer(offer), access),
+    )
+  );
+}
+
+/**
+ * #2890: Brand info is written into every link of the brand, so the admin's
+ * markets must cover every one. Without it the save is refused with 403
+ * (`updateInfo`), and the page's `can_edit_info` is false.
+ */
+function everyLinkWritable(
+  offers: readonly PageOffer[],
+  access: AdminGeoAccess,
+): boolean {
+  return offers.every((offer) =>
+    offerIsWritable(tokensFromOffer(offer), access),
+  );
+}
+
 @Injectable()
 export class BrandPagesService {
   constructor(
@@ -698,7 +797,7 @@ export class BrandPagesService {
   }
 
   async get(brandId: string, country: string, access: AdminGeoAccess) {
-    return this.present(await this.load(brandId, country, access));
+    return this.present(await this.load(brandId, country, access), access);
   }
 
   /**
@@ -748,8 +847,9 @@ export class BrandPagesService {
     }
     const setsTopBrands =
       dto.top_brands === false || (dto.top_brands === true && holders.size > 0);
-    for (const offer of ctx.allOffers) {
-      assertOfferWritable(tokensFromOffer(offer), access);
+    // #2890: the page's `can_edit_info` reads the same check.
+    if (!everyLinkWritable(ctx.allOffers, access)) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
 
     // The brand info reaches every link first, on its own, so a Top Brands
@@ -909,30 +1009,12 @@ export class BrandPagesService {
     assertOfferWritable(tokensFromOffer(target), access);
     assertCanBePrimary(target, targetView, 'the main link');
 
-    const affected =
-      tab === ALL_VIEW
-        ? targetView.is_worldwide
-          ? ctx.countries
-          : targetView.countries
-        : [tab];
-    const cleared = tab === ALL_VIEW ? [ALL_VIEW, ...affected] : [tab];
-    const now = new Date();
-    const entry: BrandMainLink = {
-      country: ctx.country,
-      offer_id: target._id,
+    const change = this.mainLinkChange(ctx, target, targetView, {
       set_by: actor.label,
-      set_at: now,
-    };
-    await this.savePrimary(
-      ctx,
-      {
-        affected,
-        cleared,
-        mainLinks: [entry, ...this.keptFromOldAllPick(ctx, affected)],
-        orders: this.ordersLedBy(ctx, affected, target, actor, now),
-      },
-      access,
-    );
+      set_at: new Date(),
+    });
+    const { affected } = change;
+    await this.savePrimary(ctx, change, access);
 
     await this.activity.append({
       actor_type: 'admin',
@@ -997,7 +1079,7 @@ export class BrandPagesService {
     // Until then the page shows today's order, and keeping a program where it
     // is saves that order: Make primary on the first program listed in a
     // country with no Primary, or Save this order (#4537 review).
-    if (from === place && saved) return this.present(ctx);
+    if (from === place && saved) return this.present(ctx, access);
     // #3883: a country with two live programs and no choice waits for an
     // admin, so its first move picks the Primary, never a 2nd by itself.
     if (!saved && !primaryId && place !== 0) {
@@ -1305,6 +1387,66 @@ export class BrandPagesService {
   }
 
   /**
+   * What Make main link saves for `target` on this tab. On a country tab the
+   * pick is for that country. On the All tab it is the brand-wide pick: it
+   * replaces the country picks wherever that link works, and countries that
+   * still relied on the old All pick keep it. A country with a saved order
+   * gets the new main link as its Primary (#4537). #2890: the page's
+   * `can_make_main` works out the same save.
+   */
+  private mainLinkChange(
+    ctx: PageContext,
+    target: PageOffer,
+    targetView: ProgrammeView,
+    stamp: { set_by: string; set_at: Date },
+  ): PrimaryChange {
+    const tab = ctx.country;
+    const affected =
+      tab === ALL_VIEW
+        ? targetView.is_worldwide
+          ? ctx.countries
+          : targetView.countries
+        : [tab];
+    return {
+      affected,
+      cleared: tab === ALL_VIEW ? [ALL_VIEW, ...affected] : [tab],
+      mainLinks: [
+        { country: tab, offer_id: target._id, ...stamp },
+        ...this.keptFromOldAllPick(ctx, affected),
+      ],
+      orders: this.ordersLedBy(ctx, affected, target, stamp),
+    };
+  }
+
+  /**
+   * #2890: whether this admin's markets let Make main link save `offerId` on
+   * this tab, by setMainLink's own market checks on the save it would make:
+   * the programme itself (`assertOfferWritable`), then every link whose Top
+   * Brands the save moves (`followTopBrands`). Who saves, and when, changes
+   * neither. The role and the programme's state stay the page's to check.
+   */
+  private canMakeMain(
+    ctx: PageContext,
+    offerId: string,
+    access: AdminGeoAccess,
+  ): boolean {
+    const target = ctx.offers.find((o) => idOf(o) === offerId);
+    const targetView = ctx.views.find((v) => v.offer_id === offerId);
+    if (!target || !targetView) return false;
+    if (!offerIsWritable(tokensFromOffer(target), access)) return false;
+    const change = this.mainLinkChange(ctx, target, targetView, {
+      set_by: '',
+      set_at: new Date(0),
+    });
+    const plan = planTopBrands(
+      brandAfterPrimary(ctx.brand, change),
+      ctx,
+      change.affected,
+    );
+    return topBrandsMoveInMarkets(plan, access);
+  }
+
+  /**
    * #4537: the saved order of each of `countries` with `primary` moved to
    * Primary. A country with no saved order gets none: it keeps today's rule.
    */
@@ -1312,8 +1454,7 @@ export class BrandPagesService {
     ctx: PageContext,
     countries: readonly string[],
     primary: PageOffer,
-    actor: AdminActor,
-    now: Date,
+    stamp: { set_by: string; set_at: Date },
   ): BrandProgramOrder[] {
     const ids = new Map(ctx.allOffers.map((o) => [idOf(o), o._id]));
     return countries.flatMap((country) => {
@@ -1334,8 +1475,8 @@ export class BrandPagesService {
           country,
           offer_ids: order.map((offer) => ids.get(offer)!),
           in_use_offer_id: inUse ? ids.get(inUse)! : null,
-          set_by: actor.label,
-          set_at: now,
+          set_by: stamp.set_by,
+          set_at: stamp.set_at,
         },
       ];
     });
@@ -1348,37 +1489,13 @@ export class BrandPagesService {
    */
   private async savePrimary(
     ctx: PageContext,
-    change: {
-      /** Countries whose main link this save sets. */
-      affected: string[];
-      /** `main_links` countries replaced by `mainLinks`. */
-      cleared: string[];
-      mainLinks: BrandMainLink[];
-      /** Saved orders replaced, one per country. */
-      orders: BrandProgramOrder[];
-    },
+    change: PrimaryChange,
     access: AdminGeoAccess,
   ): Promise<void> {
     const { affected, cleared, mainLinks, orders } = change;
     const orderCountries = orders.map((o) => o.country);
-    const brandAfter: PageBrand = {
-      ...ctx.brand,
-      main_links: [
-        ...(ctx.brand.main_links ?? []).filter(
-          (l) => !cleared.includes(l.country),
-        ),
-        ...mainLinks,
-      ],
-      program_orders: [
-        ...(ctx.brand.program_orders ?? []).filter(
-          (o) => !orderCountries.includes(o.country),
-        ),
-        ...orders,
-      ],
-    };
-
     const topBrandsMoved = await this.followTopBrands(
-      brandAfter,
+      brandAfterPrimary(ctx.brand, change),
       ctx,
       affected,
       access,
@@ -1431,25 +1548,13 @@ export class BrandPagesService {
     affected: readonly string[],
     access: AdminGeoAccess,
   ): Promise<TopBrandsMove[]> {
-    if (!ctx.allOffers.some((o) => o.extra_store === true)) return [];
-    const mainsAfter = mainsByCountry(brand, ctx.views, ctx.countries);
-    const mainAnywhere = mainLinksAnywhere({ mainByCountry: mainsAfter });
-    const gaining = new Set(
-      affected.map((c) => mainsAfter.get(c)).filter((id): id is string => !!id),
-    );
-    const holdsNow = (o: PageOffer) => o.extra_store === true;
-    for (const offer of ctx.allOffers) {
-      const id = idOf(offer);
-      const changes =
-        (holdsNow(offer) && !mainAnywhere.has(id)) ||
-        (!holdsNow(offer) && gaining.has(id));
-      if (changes) assertOfferWritable(tokensFromOffer(offer), access);
+    const plan = planTopBrands(brand, ctx, affected);
+    if (!plan) return [];
+    // #2890: the page's `can_make_main` reads the same check (canMakeMain).
+    if (!topBrandsMoveInMarkets(plan, access)) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
-    return this.applyTopBrands(
-      ctx.allOffers,
-      (id, offer) => (holdsNow(offer) ? mainAnywhere.has(id) : gaining.has(id)),
-      access,
-    );
+    return this.applyTopBrands(ctx.allOffers, plan.wanted, access);
   }
 
   /**
@@ -1629,7 +1734,7 @@ export class BrandPagesService {
     };
   }
 
-  private async present(ctx: PageContext) {
+  private async present(ctx: PageContext, access: AdminGeoAccess) {
     const { brand, country, allOffers, views, countries, mainId } = ctx;
     const byId = new Map(allOffers.map((o) => [idOf(o), o]));
     const allPick = storedMain(brand, ALL_VIEW);
@@ -1694,6 +1799,9 @@ export class BrandPagesService {
       link_total: linkTotal,
       media: pageMedia(brand, shownMain ?? source),
       media_edit: ctx.mediaEdit,
+      // #2890: whether this admin's markets let the Brand info save through,
+      // by the save's own check (updateInfo). The page keeps its role gate.
+      can_edit_info: everyLinkWritable(ctx.allOffers, access),
       info: {
         name: text(source?.offer_name_display) || text(brand.brand_name),
         category: source ? displayCategory(source) : '',
@@ -1711,6 +1819,8 @@ export class BrandPagesService {
         countries: inScope(p.countries),
         main_in: inScope(p.main_in),
         primary_in: inScope(p.primary_in ?? []),
+        // #2890: Make main link's market checks on this programme.
+        can_make_main: this.canMakeMain(ctx, p.offer_id, access),
       })),
       main_link: mainId ? this.mainLinkInfo(brand, country, mainId) : null,
       // #4537: this country tab's order; null on the All tab.

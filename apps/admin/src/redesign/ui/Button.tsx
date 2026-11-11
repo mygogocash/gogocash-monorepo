@@ -6,6 +6,7 @@ import type {
 } from "react";
 
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
+import { PRESS } from "./interactiveMotion";
 
 /**
  * The looks on the Button card (docs/design/admin-redesign/guide/components/
@@ -50,15 +51,15 @@ const TEXT =
   "inline-flex items-center gap-0.5 border-0 bg-transparent font-ggc text-ggc-body disabled:cursor-not-allowed disabled:text-ggc-ink-disabled";
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: `${BOXED} ${FILLED_DISABLED} border-ggc-accent bg-ggc-accent text-ggc-on-accent`,
-  secondary: `${BOXED} border-ggc-line bg-ggc-surface-raised text-ggc-ink disabled:text-ggc-ink-disabled`,
-  danger: `${BOXED} ${FILLED_DISABLED} border-ggc-danger bg-ggc-danger text-ggc-on-accent`,
+  primary: `${BOXED} ${FILLED_DISABLED} border-ggc-accent bg-ggc-accent text-ggc-on-accent not-disabled:hover:border-ggc-accent-strong not-disabled:hover:bg-ggc-accent-strong`,
+  secondary: `${BOXED} border-ggc-line bg-ggc-surface-raised text-ggc-ink not-disabled:hover:bg-ggc-subtle disabled:text-ggc-ink-disabled`,
+  danger: `${BOXED} ${FILLED_DISABLED} border-ggc-danger bg-ggc-danger text-ggc-on-accent not-disabled:hover:border-ggc-danger-strong not-disabled:hover:bg-ggc-danger-strong`,
   // The card mixes `danger` 30% into `surface` because the light red line has
   // no token yet; swap for `border-ggc-danger-line` once tokens.json adds one.
-  dangerOutline: `${BOXED} border-[color-mix(in_srgb,var(--color-ggc-danger)_30%,var(--color-ggc-surface))] bg-ggc-surface-raised text-ggc-danger disabled:text-ggc-ink-disabled`,
-  text: `${TEXT} py-1 font-medium text-ggc-accent`,
-  textStrong: `${TEXT} py-1 font-bold text-ggc-accent`,
-  textDanger: `${TEXT} p-0 font-medium text-ggc-danger`,
+  dangerOutline: `${BOXED} border-[color-mix(in_srgb,var(--color-ggc-danger)_30%,var(--color-ggc-surface))] bg-ggc-surface-raised text-ggc-danger not-disabled:hover:bg-ggc-danger-soft disabled:text-ggc-ink-disabled`,
+  text: `${TEXT} py-1 font-medium text-ggc-accent not-disabled:hover:text-ggc-accent-strong`,
+  textStrong: `${TEXT} py-1 font-bold text-ggc-accent not-disabled:hover:text-ggc-accent-strong`,
+  textDanger: `${TEXT} p-0 font-medium text-ggc-danger not-disabled:hover:text-ggc-danger-strong`,
 };
 
 function isTextVariant(variant: ButtonVariant) {
@@ -71,8 +72,8 @@ export function buttonClasses(
   size: ButtonSize = "md",
 ): string {
   return isTextVariant(variant)
-    ? `${VARIANT_CLASSES[variant]} ${FOCUS}`
-    : `${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${FOCUS}`;
+    ? `${VARIANT_CLASSES[variant]} ${PRESS} ${FOCUS}`
+    : `${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${PRESS} ${FOCUS}`;
 }
 
 type LookProps = {
@@ -205,14 +206,14 @@ export function IconButton({
   ...rest
 }: IconButtonProps) {
   const look = bordered
-    ? `border border-ggc-line bg-ggc-surface-raised ${muted ? "text-ggc-ink-muted" : "text-ggc-ink"}`
-    : "border-0 bg-transparent text-ggc-ink-muted";
+    ? `border border-ggc-line bg-ggc-surface-raised not-disabled:hover:bg-ggc-subtle ${muted ? "text-ggc-ink-muted" : "text-ggc-ink"}`
+    : "border-0 bg-transparent text-ggc-ink-muted not-disabled:hover:bg-ggc-subtle not-disabled:hover:text-ggc-ink";
   return (
     <button
       type={type}
       aria-label={label}
       title={label}
-      className={`disabled:text-ggc-ink-disabled inline-flex shrink-0 items-center justify-center p-0 disabled:cursor-not-allowed ${ICON_BUTTON_CLASSES[size]} ${look} ${FOCUS}${className ? ` ${className}` : ""}`}
+      className={`disabled:text-ggc-ink-disabled inline-flex shrink-0 items-center justify-center p-0 disabled:cursor-not-allowed ${ICON_BUTTON_CLASSES[size]} ${look} ${PRESS} ${FOCUS}${className ? ` ${className}` : ""}`}
       {...rest}
     >
       <FrameIcon name={icon} size={ICON_SIZE[size]} strokeWidth={strokeWidth} />

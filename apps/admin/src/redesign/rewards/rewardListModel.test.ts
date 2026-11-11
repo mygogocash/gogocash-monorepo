@@ -347,6 +347,38 @@ describe("rewardListModel (#4373 slice 2a)", () => {
     ).toBe(
       `Not given: the account is closed (anonymized, being deleted, or merged into another account).${EARLIER_SEND}`,
     );
+    // #5376: a disabled account (it cannot sign in) takes no credit.
+    expect(
+      rowOutcomeWords(
+        row(MEMBER_A, {
+          key: null,
+          sent: false,
+          answer: { outcome: "not_given", code: "account_disabled" },
+        }),
+      ),
+    ).toBe("Not given: the account is disabled, so the member cannot sign in.");
+    // #5862 review round 1, L-3: the admin's own member account, final for
+    // its key on a first send; a retry stays on its key like every code.
+    expect(
+      rowOutcomeWords(
+        row(MEMBER_A, {
+          key: null,
+          sent: false,
+          answer: { outcome: "not_given", code: "own_account" },
+        }),
+      ),
+    ).toBe(
+      "Not given: this is your own member account. Ask another admin to give it.",
+    );
+    expect(
+      rowOutcomeWords(
+        row(MEMBER_A, {
+          answer: { outcome: "not_given", code: "own_account" },
+        }),
+      ),
+    ).toBe(
+      `Not given: this is your own member account. Ask another admin to give it.${EARLIER_SEND}`,
+    );
     // A retry the server could not write: its earlier send may still pay
     // (#5421 review round 2, M1). A first send it could not write kept
     // nothing under its key.

@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { loadCustomerSeed, seedJwtSession } from "./helpers";
+import { expect } from "@playwright/test";
+import { loadCustomerSeed, seedJwtSession, test } from "./helpers";
 
 test.describe("customer auth guard", () => {
   test("CUS-13 protected wallet redirects when logged out", async ({ page }) => {
@@ -10,6 +10,7 @@ test.describe("customer auth guard", () => {
 
 test.describe("public auth legal consent", () => {
   test("GGC-232 accepts Privacy Notice and Terms of Service with one checkbox", async ({
+    isMobile,
     page,
   }) => {
     const response = await page.goto("/login", {
@@ -23,6 +24,28 @@ test.describe("public auth legal consent", () => {
     });
     const privacyNotice = form.getByRole("link", { name: "Privacy Notice" });
     const termsOfService = form.getByRole("link", { name: "Terms of Service" });
+
+    // Two layouts, one rule. The form draws both ticks itself (desktop, and
+    // the legacy design on a phone). The new design on a phone asks for them
+    // in the "Before you sign in" sheet, which opens when Sign in is pressed.
+    // A preview spec never presses it (it sends the code), so the sheet itself
+    // is covered on the local stack by auth-consent-sheet.spec.ts; here the
+    // phone page must still lead to it.
+    const sheetNote = page.getByText(
+      "Next, we'll ask you to tick 2 terms to accept",
+    );
+    await expect(legalConsent.or(sheetNote)).toBeVisible();
+    if (await sheetNote.isVisible()) {
+      expect(isMobile, "desktop must draw the ticks on the form").toBe(true);
+      const submit = page.getByRole("button", { name: "Sign in", exact: true });
+      await expect(page.getByRole("checkbox")).toHaveCount(0);
+      await expect(submit).toBeDisabled();
+      await page
+        .getByRole("textbox", { name: "Phone number" })
+        .fill("0812345678");
+      await expect(submit).toBeEnabled();
+      return;
+    }
 
     await expect(legalConsent).toBeVisible();
     await expect(legalConsent).not.toBeChecked();

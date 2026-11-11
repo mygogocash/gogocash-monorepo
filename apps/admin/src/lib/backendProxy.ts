@@ -4,6 +4,8 @@
  * from the NextAuth JWT cookie and never trusts a client Authorization header.
  */
 
+import { REQUEST_ID_HEADER } from "@gogocash/contracts";
+
 import { normalizeAdminApiUrl } from "@/lib/adminApiMode";
 import {
   resolveAdminUpstream,
@@ -123,6 +125,11 @@ export function buildUpstreamUrl(
 /**
  * Strip hop-by-hop, edge-owned (cf-*), cookie, client Authorization, and
  * admin-forwarder headers. Only this server may set the forwarder pair.
+ *
+ * The browser's correlation id (#5710 E2) is dropped too: `proxyToBackend`
+ * always makes its own (#5862 A-1), so no caller can choose, collide with or
+ * plant the Ref an admin reports. The API's `x-request-id` comes back on the
+ * response with the other upstream headers (`privateBackendResponseHeaders`).
  */
 export function filterOutgoingRequestHeaders(incoming: Headers): Headers {
   const outgoing = new Headers();
@@ -134,6 +141,7 @@ export function filterOutgoingRequestHeaders(incoming: Headers): Headers {
     if (lower === "cookie") return;
     if (lower === ADMIN_FORWARDER_HEADER) return;
     if (lower === ADMIN_CLIENT_IP_HEADER) return;
+    if (lower === REQUEST_ID_HEADER) return;
     outgoing.set(key, value);
   });
   return outgoing;
@@ -356,6 +364,39 @@ function hardenProxiedResponseHeaders(headers: Headers): void {
   }
 }
 
+/** The error's own code for the BFF's log ("ECONNREFUSED"), never its message or the URL. */
+function fetchFailureCode(error: unknown): string {
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+  if (typeof cause?.code === "string") return cause.code;
+  const name = (error as { name?: unknown } | null)?.name;
+  return typeof name === "string" ? name : "unknown";
+}
+
+/**
+ * The API could not be reached (#5710 E2, review round 1 L2): a 502 the BFF
+ * writes itself, carrying the id it sent, so "It may have been saved" shows a
+ * Ref that matches the BFF's log line and, when the request got there, the
+ * API's. No `message` or `code`: the kit then reads it as no answer, never as
+ * words the server wrote.
+ */
+function upstreamUnreachableResponse(requestId: string): Response {
+  const headers = privateBackendResponseHeaders();
+  headers.set(REQUEST_ID_HEADER, requestId);
+  return Response.json({ statusCode: 502 }, { status: 502, headers });
+}
+
+/**
+ * Forward one browser request to the API.
+ *
+ * Every request that goes up carries a correlation id (#5710 E2), always a
+ * new one made here, never the browser's (#5862 A-1). The API reuses it
+ * only because the forwarder credential rides with it, so the BFF's log line
+ * and the API's share it. An answer the API never wrote (an edge 502 or 504)
+ * gets that id too, and so does the BFF's own 502 when the fetch fails, so
+ * each failure past this point has a Ref. The BFF's refusals before this
+ * point (no session, cross-site, too large, no upstream) never reach the API
+ * and carry none.
+ */
 export async function proxyToBackend(
   args: ProxyToBackendArgs,
 ): Promise<Response> {
@@ -367,6 +408,8 @@ export async function proxyToBackend(
   args.signal?.throwIfAborted();
 
   const headers = filterOutgoingRequestHeaders(args.requestHeaders);
+  const requestId = crypto.randomUUID();
+  headers.set(REQUEST_ID_HEADER, requestId);
   // FE-1: per-client rate-limit buckets upstream instead of one shared bucket
   // for every admin (forgot/reset-password and accept-invite included).
   for (const [name, value] of Object.entries(
@@ -403,8 +446,21 @@ export async function proxyToBackend(
     init.body = args.body;
   }
 
-  const upstream = await fetchImpl(upstreamUrl, init);
+  let upstream: Response;
+  try {
+    upstream = await fetchImpl(upstreamUrl, init);
+  } catch (error) {
+    // The browser went away: nobody reads an answer, and the abort stands.
+    if (args.signal?.aborted) throw error;
+    console.error(
+      `[api/backend] the API did not answer request_id=${requestId} method=${method}: ${fetchFailureCode(error)}`,
+    );
+    return upstreamUnreachableResponse(requestId);
+  }
   const responseHeaders = privateBackendResponseHeaders(upstream.headers);
+  if (!responseHeaders.has(REQUEST_ID_HEADER)) {
+    responseHeaders.set(REQUEST_ID_HEADER, requestId);
+  }
   hardenProxiedResponseHeaders(responseHeaders);
 
   return new Response(upstream.body, {

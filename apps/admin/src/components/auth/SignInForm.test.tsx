@@ -1,5 +1,12 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -64,6 +71,38 @@ describe("SignInForm", () => {
     expect(
       screen.getByRole("checkbox", { name: /keep me logged in/i }),
     ).toHaveAttribute("name", "remember");
+  });
+
+  // #5705 (ux-audit P3-24): the old TailAdmin look is gone. Both themes come
+  // from the ggc tokens, so nothing here may name a gray, blue or white
+  // utility, and the copy is calm (no exclamation mark).
+  it("given the sign-in page > then it is drawn with ggc tokens only and says its line calmly", () => {
+    const { container } = render(<SignInForm />);
+    expect(screen.getByText("Use your email and password.")).toBeTruthy();
+    expect(container.textContent).not.toMatch(/sign in!/i);
+    const classes = Array.from(container.querySelectorAll("[class]"))
+      .map((el) => el.getAttribute("class") ?? "")
+      .join(" ");
+    expect(classes).not.toMatch(
+      /(^|\s)(dark:)?(bg|text|border)-(gray|blue|white|black)(-|\s|$)/,
+    );
+    expect(classes).not.toMatch(/bg-blue-|text-gray-|bg-gray-|border-gray-/);
+    expect(container.querySelector("input")?.className).toMatch(/ggc/);
+    expect(screen.getByRole("button", { name: "Sign in" }).className).toMatch(
+      /bg-ggc-accent/,
+    );
+  });
+
+  // Sign in sits outside the frame, whose <main> every other page shares; with
+  // the `auth` piece off (every lane today) this form is the page's only
+  // content landmark (#5728 review, L3: the classic AuthShell's sibling).
+  it("given the sign-in page > then it is the page's one main landmark, holding the title and the fields", () => {
+    render(<SignInForm />);
+
+    const [main, ...more] = screen.getAllByRole("main");
+    expect(more).toEqual([]);
+    expect(within(main).getByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(within(main).getByLabelText(/^email/i)).toBeInTheDocument();
   });
 
   it("given the sign-in page > then the logo cannot render at its intrinsic 1024px size (#admin-signin-scroll)", () => {
@@ -138,6 +177,34 @@ describe("SignInForm", () => {
       "Something went wrong during sign in. Please try again.",
     );
     expect(message).toBeTruthy();
+    // Announced as it arrives (#5807 review round 1, L1).
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Something went wrong during sign in. Please try again.",
+    );
+  });
+
+  // #5807 review round 1, L3: the classic form draws the redesigned page's
+  // parts, so it reads the same (sentence-case title, 36px kit field) and
+  // its show and hide button is the kit's 32px target, not the 20px icon.
+  it("given the sign-in page > then show password is a 32px target and the form uses the redesigned page's parts", async () => {
+    render(<SignInForm />);
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Sign in" }),
+    ).toBeInTheDocument();
+    const password = screen.getByLabelText("Password");
+    expect(password).toHaveAttribute("type", "password");
+    expect(password.className).toMatch(/(^|\s)h-9(\s|$)/);
+    expect(screen.getByLabelText("Email").className).toMatch(/(^|\s)h-9(\s|$)/);
+    const eye = screen.getByRole("button", { name: "Show password" });
+    expect(eye.className).toMatch(/(^|\s)h-8(\s|$)/);
+    expect(eye.className).toMatch(/(^|\s)w-8(\s|$)/);
+
+    await userEvent.click(eye);
+    expect(password).toHaveAttribute("type", "text");
+    expect(
+      screen.getByRole("button", { name: "Hide password" }),
+    ).toBeInTheDocument();
   });
 
   it('given "Keep me logged in" is checked > then signIn receives rememberMe "true"', async () => {

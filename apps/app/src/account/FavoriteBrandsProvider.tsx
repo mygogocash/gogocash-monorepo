@@ -22,6 +22,7 @@ import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import {
   mobileSessionMatchesIdentity,
   resolveMobileSessionIdentity,
+  type MobileSessionIdentity,
 } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
@@ -104,10 +105,17 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
   // onto the resolved server favorites so a toggle never erases the user's existing set.
   const pendingTogglesRef = useRef<Map<string, boolean>>(new Map());
   const initialFetchInFlightRef = useRef(false);
+  // A heart saved while the first load is in flight; that load may predate the
+  // save, so the list is re-read once it settles.
+  const refreshAfterInitialFetchRef = useRef<MobileSessionIdentity | null>(null);
+  const refreshFavoriteBrandsRef = useRef<(identity: MobileSessionIdentity) => void>(
+    () => undefined,
+  );
 
   useEffect(() => {
     let cancelled = false;
     const fetchEpoch = ++favoritesFetchEpochRef.current;
+    refreshAfterInitialFetchRef.current = null;
 
     if (env.accountDataSource !== "backend" || !env.apiUrl) {
       initialFetchInFlightRef.current = false;
@@ -121,6 +129,7 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
       initialFetchInFlightRef.current = false;
       pendingTogglesRef.current.clear();
       setFavoriteIds([]);
+      setFavoriteBrands(null);
       return () => {
         cancelled = true;
       };
@@ -141,6 +150,11 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
       setFavoriteBrands(serverBrands);
       pendingTogglesRef.current.clear();
       initialFetchInFlightRef.current = false;
+      const deferredRefresh = refreshAfterInitialFetchRef.current;
+      refreshAfterInitialFetchRef.current = null;
+      if (deferredRefresh) {
+        refreshFavoriteBrandsRef.current(deferredRefresh);
+      }
     };
 
     const requestIdentity = ownerRef.current;
@@ -162,6 +176,35 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
       cancelled = true;
     };
   }, [env.accountDataSource, env.apiUrl, isAuthed]);
+
+  // A saved heart re-reads the list so a newly added brand arrives with its
+  // name and logo. Only the newest re-read lands, and a session change voids it.
+  const brandsRefreshEpochRef = useRef(0);
+  const refreshFavoriteBrands = useCallback(
+    (requestIdentity: MobileSessionIdentity) => {
+      if (!env.apiUrl) {
+        return;
+      }
+      if (initialFetchInFlightRef.current) {
+        refreshAfterInitialFetchRef.current = requestIdentity;
+        return;
+      }
+      const refreshEpoch = ++brandsRefreshEpochRef.current;
+      const fetchEpoch = favoritesFetchEpochRef.current;
+      void fetchFavoriteOffers({ apiUrl: env.apiUrl, requestIdentity })
+        .then(({ brands }) => {
+          if (
+            refreshEpoch === brandsRefreshEpochRef.current &&
+            fetchEpoch === favoritesFetchEpochRef.current
+          ) {
+            setFavoriteBrands(brands);
+          }
+        })
+        .catch(() => undefined);
+    },
+    [env.apiUrl],
+  );
+  refreshFavoriteBrandsRef.current = refreshFavoriteBrands;
 
   const isFavorite = useCallback(
     (id: string) => favoriteIds.includes(id),
@@ -208,7 +251,10 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
           apiUrl: env.apiUrl,
           offerId: id,
           requestIdentity,
-        }).then((): FavoriteToggleOutcome => kept, (): FavoriteToggleOutcome => {
+        }).then((): FavoriteToggleOutcome => {
+          refreshFavoriteBrands(requestIdentity);
+          return kept;
+        }, (): FavoriteToggleOutcome => {
           // Roll back the optimistic change, and if the fetch is still in flight, record
           // the reverted truth so the merge does not re-apply the failed toggle.
           if (initialFetchInFlightRef.current) {
@@ -230,12 +276,25 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
       }
       return Promise.resolve(kept);
     },
-    [env.accountDataSource, env.apiUrl, isAuthed],
+    [env.accountDataSource, env.apiUrl, isAuthed, refreshFavoriteBrands],
+  );
+
+  // The server list only changes on a re-read, so a removal would linger until
+  // then; following the hearts drops it at once and brings it back on rollback.
+  const visibleFavoriteBrands = useMemo(
+    () =>
+      favoriteBrands?.filter((brand) => favoriteIds.includes(brand.id)) ?? null,
+    [favoriteBrands, favoriteIds],
   );
 
   const value = useMemo(
-    () => ({ favoriteBrands, favoriteIds, isFavorite, toggleFavorite }),
-    [favoriteBrands, favoriteIds, isFavorite, toggleFavorite],
+    () => ({
+      favoriteBrands: visibleFavoriteBrands,
+      favoriteIds,
+      isFavorite,
+      toggleFavorite,
+    }),
+    [visibleFavoriteBrands, favoriteIds, isFavorite, toggleFavorite],
   );
 
   return (

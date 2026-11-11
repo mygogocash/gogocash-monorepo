@@ -715,3 +715,65 @@ describe('adminCreatePoint on a disabled account (#5325)', () => {
     },
   );
 });
+
+/**
+ * #5862 R-M1: "Give points now" refuses the acting admin's own member
+ * account, matched by the admin's sign-in email against the email on the
+ * member row the grant locks, after a spent key replays and before the
+ * ledger row is written.
+ */
+describe('adminCreatePoint to the admin own member account (#5862 R-M1)', () => {
+  const ADMIN = { ...ACTOR, email: 'ops@example.co' };
+
+  it('given the member row carries the admin email > 403 ADMIN_SELF_CREDIT_REFUSED, and no ledger row, no activity row and no analytics', async () => {
+    const h = makeService({
+      locked: { _id: MEMBER_ID, email: ' OPS@example.co ' },
+    });
+
+    await expect(
+      h.service.adminCreatePoint({ ...INPUT, user: MEMBER_ID }, ADMIN),
+    ).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'ADMIN_SELF_CREDIT_REFUSED' },
+    });
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.append).not.toHaveBeenCalled();
+    expect(h.capture).not.toHaveBeenCalled();
+    const [, , options] = h.findOneAndUpdate.mock.calls[0];
+    expect((options as { projection?: unknown }).projection).toMatchObject({
+      email: 1,
+    });
+  });
+
+  it('given another member > the points are granted as before', async () => {
+    const h = makeService({
+      locked: { _id: MEMBER_ID, email: 'member@example.co' },
+    });
+
+    await expect(
+      h.service.adminCreatePoint(INPUT, ADMIN),
+    ).resolves.toMatchObject({ point: 500, duplicate: false });
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.append).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a grant committed before > a retry with the same request key replays it, before the refusal', async () => {
+    const requestKey = 'grant-cmd-own';
+    const h = makeService({
+      locked: { _id: MEMBER_ID, email: 'ops@example.co' },
+      existingLedgerRow: ledgerRow({
+        idempotency_key: adminPointLedgerKey({
+          userId: MEMBER_ID,
+          action: GRANT_ACTION,
+          points: 500,
+          requestKey,
+        }),
+      }),
+    });
+
+    await expect(
+      h.service.adminCreatePoint(INPUT, ADMIN, requestKey),
+    ).resolves.toMatchObject({ point_id: 'point-1', duplicate: true });
+    expect(h.create).not.toHaveBeenCalled();
+  });
+});

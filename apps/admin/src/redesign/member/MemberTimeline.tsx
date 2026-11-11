@@ -4,6 +4,7 @@ import type { ActivityTone, TimelineItem } from "./memberModel";
 const DOT: Record<ActivityTone, string> = {
   pending: "bg-ggc-warning",
   // design-ok: #00AA80 and #9AA39F are the board's approved and tracked dots.
+  // dark-ok: #00AA80 and #9AA39F read at least 5.6:1 on the dark surface, above the 3:1 a dot needs.
   approved: "bg-[#00AA80]",
   tracked: "bg-[#9AA39F]",
   plus: "bg-ggc-plus",
@@ -56,12 +57,14 @@ export default function MemberTimeline({
               }`}
             />
           </span>
+          {/* #5797 review r2, M1: the hub card grows with its rows and no
+              longer cuts off, so a long offer name or reason wraps instead. */}
           <span className={`flex min-w-0 flex-col ${look.gap}`}>
-            <span className="text-ggc-body text-ggc-ink font-medium">
+            <span className="text-ggc-body text-ggc-ink font-medium [overflow-wrap:anywhere]">
               {item.title}
             </span>
             {item.sub ? (
-              <span className="text-ggc-caption text-ggc-ink-faint">
+              <span className="text-ggc-caption text-ggc-ink-faint [overflow-wrap:anywhere]">
                 {item.sub}
               </span>
             ) : null}

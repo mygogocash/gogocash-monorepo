@@ -76,6 +76,12 @@ export interface NotificationEventVars {
   readonly points?: string;
   readonly questName?: string;
   readonly reason?: string;
+  /**
+   * `security.*` only: when it happened, as an ISO-8601 instant (#5722). Like
+   * `dueAt`, an exception to "pre-formatted": each locale's copy shows it on
+   * the Bangkok clock in its own date format, so senders never write a time
+   * text or a zone label of their own.
+   */
   readonly occurredAt?: string;
   readonly detail?: string;
   /**
@@ -269,6 +275,37 @@ const definitions: Record<NotificationEventKey, NotificationEventDefinition> = {
 export const NOTIFICATION_EVENT_CATALOG: Readonly<
   Record<NotificationEventKey, NotificationEventDefinition>
 > = definitions;
+
+/**
+ * #5723: whether code in the API sends each event today. The admin's
+ * Transactional emails page reads `false` as "Not sent yet", so an event with
+ * words but no sender is never shown as if members got it.
+ * `notification-event-wiring.spec.ts` checks every value against the source:
+ * wire an unsent event, or remove the last sender of a sent one, and change
+ * this map in the same commit.
+ */
+export const NOTIFICATION_EVENT_SENT_BY_CODE: Readonly<
+  Record<NotificationEventKey, boolean>
+> = {
+  'cashback.tracked': true,
+  // #4158 removed the sender; #3107 sends it again once the partner has paid.
+  'cashback.confirmed': false,
+  'withdrawal.requested': true,
+  'withdrawal.approved': true,
+  'withdrawal.paid': true,
+  'withdrawal.rejected': true,
+  'withdrawal.returned': true,
+  'withdrawal.payout_details_requested': true,
+  'withdrawal.payout_details_reminder': true,
+  'withdrawal.payout_details_expired': true,
+  'quest.points_earned': true,
+  'referral.friend_joined': true,
+  'referral.bonus_credited': true,
+  'referral.bonus_taken_back': true,
+  'referral.bonus_restored': true,
+  'security.email_changed': true,
+  'security.new_sign_in': true,
+};
 
 export function isNotificationEventKey(
   value: string,

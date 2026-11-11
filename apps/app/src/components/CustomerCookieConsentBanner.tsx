@@ -3,10 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { reportReferralStep } from "@mobile/auth/referralStep";
 import { getMobileEnv } from "@mobile/config/env";
 import { useRouter } from "expo-router";
-import {
-  Cookie as CookieIcon,
-  ShieldCheck as ShieldCheckIcon,
-} from "@mobile/theme/icons";
+import { Cookie as CookieIcon } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
 import {
   Platform,
@@ -21,20 +18,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
 import { useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
 import {
-  resolveBannerAcceptGrants,
   resolveConsentBannerCopy,
   resolveConsentPolicyHref,
 } from "@mobile/pdpa/consentBannerCopy";
+import { saveWebBannerChoice } from "@mobile/pdpa/consentChoice";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { MotionPressable } from "@mobile/components/MotionPressable";
-import {
-  readCookieConsentDismissed,
-  readCookieConsentDismissedSync,
-  recordConsentDecision,
-  writeAnalyticsConsent,
-  writeCookieConsentDismissed,
-  writeGranularConsent,
-} from "@mobile/pdpa/cookieConsentStorage";
+import { readCookieConsentDismissedSync } from "@mobile/pdpa/cookieConsentStorage";
 import { motion } from "@mobile/theme/motion";
 import { darkColors, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -110,18 +100,18 @@ function dispatchCookieDismissedEvent() {
 }
 
 export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean }) {
-  // Native says nothing about cookies. The app's own code sets none, and the
-  // Learn Center guide runs in a private web view that keeps none (App Review
-  // 5.1.2(i), 2026-08-13). See pdpa/consentBannerCopy.ts for the full reasoning.
+  // Copy is platform-resolved. The phone apps render nothing here (they ask with
+  // the system alert), so on web this is the web copy. See
+  // pdpa/consentBannerCopy.ts for why native copy says nothing about cookies.
   const copy = resolveConsentBannerCopy(Platform.OS);
-  const ConsentIcon = Platform.OS === "web" ? CookieIcon : ShieldCheckIcon;
+  const ConsentIcon = CookieIcon;
   const styles = useThemedStyles(createCookieConsentBannerStyles);
   const tc = useCopy();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const [visible, setVisible] = useState(resolveInitialVisible);
-  const [hydrated, setHydrated] = useState(Platform.OS === "web");
+  const [hydrated] = useState(Platform.OS === "web");
   /*
    * This banner is `position: "absolute"; bottom: 0` inside the scene. Inside
    * (tabs) the dock is no longer a sibling in that scene — it is rendered by
@@ -137,27 +127,9 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
   const [writeFailed, setWriteFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (Platform.OS === "web") {
-      return;
-    }
-
-    let active = true;
-    void (async () => {
-      const dismissed = await readCookieConsentDismissed();
-      if (active) {
-        setVisible(!dismissed);
-        setHydrated(true);
-      }
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
+  // Web hydrates synchronously in useState above. On the phone apps this component
+  // renders nothing (see the Platform check below), so it never reads storage there.
   const dismissCookieBanner = useCallback(() => {
-    void writeCookieConsentDismissed();
     setVisible(false);
     dispatchCookieDismissedEvent();
   }, []);
@@ -178,67 +150,14 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
       apiUrl: getMobileEnv().apiUrl,
       step: "consent_accepted",
     });
-    // prod-readiness F13: persist consent to the real API and only mark the
-    // banner dismissed once the server confirms it — previously this POSTed to a
-    // non-existent web-relative `/api/pdpa/consent`, swallowed the 404, and
-    // dismissed regardless, so consent was never recorded.
-    // On web "Accept all cookies" grants product + marketing analytics (GA/Ads).
-    // On native the affirmative button grants product analytics ONLY: marketing
-    // maps to the GA destination, which is web-only, so granting it on iOS would
-    // record an ad-adjacent consent that nothing consumes. Session replay stays
-    // opt-in via Privacy Center on every platform (more invasive surface).
-    const grants = resolveBannerAcceptGrants(Platform.OS);
-    // PDPA demonstrability: the audit row must name the wording the person
-    // actually saw, and the two platforms no longer show the same prompt.
-    const surface = Platform.OS === "web" ? "web" : "app";
-    void (async () => {
-      let recorded = false;
-      setSubmitting(true);
-      setWriteFailed(false);
-      try {
-        recorded = await recordConsentDecision({
-          method: "IN_APP_ONBOARDING",
-          purposes: [
-            {
-              consentText: `Essential cashback & contract — banner accept (${surface})`,
-              granted: true,
-              purposeCode: "CASHBACK_TRACKING",
-            },
-            {
-              consentText: `Product analytics — banner accept (${surface})`,
-              granted: grants.product_analytics,
-              purposeCode: "ANALYTICS_TRACKING",
-            },
-            ...(grants.marketing_analytics
-              ? [
-                  {
-                    consentText: `Marketing analytics — banner accept (${surface})`,
-                    granted: true,
-                    purposeCode: "marketing_analytics",
-                  },
-                ]
-              : []),
-          ],
-        });
-      } catch {
-        recorded = false;
-      }
-      setSubmitting(false);
-      if (recorded) {
-        // PDPA: persist grants so PostHog + GA may initialize on the next load.
-        // skipRemote: the audit row was just written above.
-        await writeGranularConsent(
-          {
-            product_analytics: grants.product_analytics,
-            marketing_analytics: grants.marketing_analytics,
-          },
-          { skipRemote: true },
-        );
-        dismissCookieBanner();
-        return;
-      }
-      setWriteFailed(true);
-    })();
+    // prod-readiness F13: the choice is saved through the shared record
+    // (pdpa/consentChoice.ts) and the banner is marked dismissed only once the
+    // server confirms the audit row. Web grants product and marketing analytics.
+    void saveWebBannerChoice(Platform.OS, "accept", {
+      setSubmitting,
+      setWriteFailed,
+      dismiss: dismissCookieBanner,
+    });
   }, [dismissCookieBanner]);
 
   const openCookieSettings = useCallback(() => {
@@ -253,43 +172,11 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
       apiUrl: getMobileEnv().apiUrl,
       step: "consent_declined",
     });
-    const surface = Platform.OS === "web" ? "web" : "app";
-    void (async () => {
-      let recorded = false;
-      setSubmitting(true);
-      setWriteFailed(false);
-      try {
-        recorded = await recordConsentDecision({
-          method: "IN_APP_ONBOARDING",
-          purposes: [
-            {
-              consentText: `Essential cashback & contract — reject non-essential (${surface})`,
-              granted: true,
-              purposeCode: "CASHBACK_TRACKING",
-            },
-            {
-              consentText: `Product analytics — reject non-essential (${surface})`,
-              granted: false,
-              purposeCode: "ANALYTICS_TRACKING",
-            },
-            {
-              consentText: `Marketing analytics — banner decline (${surface})`,
-              granted: false,
-              purposeCode: "marketing_analytics",
-            },
-          ],
-        });
-      } catch {
-        recorded = false;
-      }
-      setSubmitting(false);
-      if (recorded) {
-        await writeAnalyticsConsent(false, { skipRemote: true });
-        dismissCookieBanner();
-        return;
-      }
-      setWriteFailed(true);
-    })();
+    void saveWebBannerChoice(Platform.OS, "decline", {
+      setSubmitting,
+      setWriteFailed,
+      dismiss: dismissCookieBanner,
+    });
   }, [dismissCookieBanner]);
 
   const openConsentPolicyDoc = useCallback(() => {
@@ -298,6 +185,12 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
     // and its copy deliberately carries no cookie language (App Review 5.1.2(i)).
     router.push(resolveConsentPolicyHref(Platform.OS));
   }, [router]);
+
+  // Web only. The phone apps ask with the system alert from NativeConsentAlertPrompt
+  // (#5116 follow-up). This check sits after every hook, so the hook order is fixed.
+  if (Platform.OS !== "web") {
+    return null;
+  }
 
   if (!hydrated || !visible) {
     return null;

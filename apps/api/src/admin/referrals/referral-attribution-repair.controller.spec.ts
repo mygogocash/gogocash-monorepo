@@ -1,4 +1,5 @@
 import { ROLES_KEY } from '../roles.decorator';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { ReferralAttributionRepairController } from './referral-attribution-repair.controller';
 
 /**
@@ -27,8 +28,10 @@ describe('attribution repair routes > who can reach them', () => {
       apply: jest.fn(async () => ({ status: 'applied' })),
       undo: jest.fn(async () => ({ status: 'undone' })),
     };
+    // #5862 R-L7: no scope service is a 403 now; this admin is head office.
     const controller = new ReferralAttributionRepairController(
       repairs as never,
+      { resolveFromRequest: jest.fn(async () => HQ_ACCESS) } as never,
     );
     const req = { user: { sub: 'admin-7', username: 'ops' } } as never;
 

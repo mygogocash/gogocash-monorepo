@@ -16,6 +16,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 
 /**
  * PointController is a thin HTTP delegator: it forwards each route to the right
@@ -98,6 +99,12 @@ describe('PointController', () => {
         { provide: QuestTaskCatalogService, useValue: questTaskCatalogMock },
         { provide: QuestRevisionService, useValue: questRevisionMock },
         { provide: ReferralProgrammeService, useValue: {} },
+        // #5862 R-L7: a controller with no scope service now refuses, so the
+        // unit wires one that answers head office, as the tests expect.
+        {
+          provide: AdminScopeService,
+          useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+        },
       ],
     })
       // The guards have their own DB/JWT deps; the controller's behavior does not
@@ -499,10 +506,11 @@ describe('PointController', () => {
   });
 
   describe('getAdminQuestOpen', () => {
-    it('getAdminQuestOpen > when called > then it delegates to PointService.getQuestAdmin', () => {
-      const result = controller.getAdminQuestOpen();
+    it('getAdminQuestOpen > when called > then it delegates to PointService.getQuestAdmin with the admin scope', async () => {
+      const result = await controller.getAdminQuestOpen();
 
       expect(pointService.getQuestAdmin).toHaveBeenCalledTimes(1);
+      expect(pointService.getQuestAdmin).toHaveBeenCalledWith(HQ_ACCESS);
       expect(result).toBe(RESULT);
     });
   });

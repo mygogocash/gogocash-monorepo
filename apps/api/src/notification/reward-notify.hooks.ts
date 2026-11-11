@@ -1,8 +1,7 @@
-import { cutMoney2 } from '@gogocash/contracts';
-
 import type { ReferralBonusClawbackNotifyHook } from 'src/point/referral-bonus-clawback';
 import type { ReferralBonusNotifyHook } from 'src/point/referral-bonus-hook';
 import type { ReferralFriendJoinedNotifyHook } from 'src/quest-task-engine/account-registration.service';
+import { formatNotificationMoneyAmount } from './notification-money-amount';
 import type {
   NotificationDispatchInput,
   NotificationDispatchResult,
@@ -28,8 +27,14 @@ export function buildReferralBonusNotifyHook(
       event: 'referral.bonus_credited',
       occurrenceId: input.idempotencyKey,
       // Cash, with its currency. Sent as `points` until #2588, which is what
-      // made every locale describe a wallet credit as a points balance.
-      vars: { amount: String(input.amount), currency: input.currency },
+      // made every locale describe a wallet credit as a points balance. Cut to
+      // 2 decimals, never rounded, like every money notice (#3106, #5722):
+      // `String(amount)` sent a 12.3456 share as "12.3456".
+      vars: {
+        // Shared catalog helper: cutMoney2 then toFixed(2) (#3106, #5722).
+        amount: formatNotificationMoneyAmount(input.amount),
+        currency: input.currency,
+      },
     });
 }
 
@@ -52,7 +57,7 @@ export function buildReferralBonusClawbackNotifyHook(
           : 'referral.bonus_restored',
       occurrenceId: input.idempotencyKey,
       vars: {
-        amount: cutMoney2(input.amount).toFixed(2),
+        amount: formatNotificationMoneyAmount(input.amount),
         currency: input.currency,
         reference: input.reference,
       },

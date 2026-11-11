@@ -4,11 +4,11 @@ import { DASHBOARD_ANSWER_INCOMPLETE } from "../dashboard/dashboardAnswer";
 import { readExecutiveAnswer } from "./executiveAnswer";
 import {
   CARD_LABELS,
+  EXEC_PERIODS,
   NOT_YET,
   WAITING,
   asksForShare,
   bangkokDateTime,
-  bangkokStamp,
   buildBrands,
   buildCards,
   buildChart,
@@ -22,6 +22,8 @@ import {
   loadingSentence,
   monthsRange,
   periodRange,
+  periodSentence,
+  readsSixMonths,
   scorecardSentence,
   type ScoreCard,
 } from "./executiveModel";
@@ -30,6 +32,7 @@ import {
   THB_NOW,
   USD_BEFORE,
   USD_NOW,
+  customAnswer,
   executiveAnswer,
   monthsAnswer,
   noSalesAnswer,
@@ -84,6 +87,15 @@ function read(card: ScoreCard | undefined): string[] {
 
 function card(cards: ScoreCard[], key: ScoreCard["key"]) {
   return cards.find((c) => c.key === key);
+}
+
+/**
+ * A card with a figure and no trend line to draw: the server sends no series
+ * for it (and it is not a window of one day). The page draws nothing there,
+ * no "Waiting on the server" line (#5705, ux-audit P3-21).
+ */
+function noLine(c: ScoreCard | undefined): boolean {
+  return Boolean(c && c.lines.length > 0 && c.trend === null && !c.trendOneDay);
 }
 
 describe("periodRange", () => {
@@ -427,6 +439,219 @@ describe("the scorecard sentence", () => {
   });
 });
 
+describe("a custom range (the kit's Custom range, #4350)", () => {
+  /** 15/09 to 31/10/2026: 47 Bangkok days, so it is charted by month. */
+  const LONG = { from: "2026-09-15", to: "2026-10-31" };
+  /** 06/10 to 15/10/2026: 10 Bangkok days, so it is charted by day. */
+  const SHORT = { from: "2026-10-06", to: "2026-10-15" };
+  const ONE_DAY = { from: "2026-11-01", to: "2026-11-01" };
+  // 09:30 on 10/11/2026 in Bangkok.
+  const now = new Date("2026-11-10T02:30:00.000Z");
+
+  /** A month bundle with only the sales series, as the API names it. */
+  function salesByMonth(months: string[], sales: number[]) {
+    const base = executiveAnswer();
+    return {
+      ...base.statistics,
+      month: {
+        description: "",
+        categories: months,
+        series: [{ name: "Sale Amount", data: sales }],
+      },
+    } as typeof base.statistics;
+  }
+
+  it("asks the API for the Bangkok days applied, whatever the clock says, and for GoGoCash's share", () => {
+    expect(periodRange(LONG, now)).toBe("custom:2026-09-15:2026-10-31");
+    expect(periodRange(ONE_DAY, now)).toBe("custom:2026-11-01:2026-11-01");
+    expect(asksForShare(LONG)).toBe(true);
+    expect(asksForShare(ONE_DAY)).toBe(true);
+  });
+
+  it("names its days, as the kit's button does, before the numbers come", () => {
+    expect(loadingSentence(LONG)).toBe(
+      "Loading the numbers for 15/09/2026 to 31/10/2026.",
+    );
+    expect(periodSentence(LONG)).toBe("15/09/2026 to 31/10/2026.");
+    expect(loadingSentence(ONE_DAY)).toBe(
+      "Loading the numbers for 01/11/2026.",
+    );
+    expect(periodSentence(ONE_DAY)).toBe("01/11/2026.");
+  });
+
+  it("charts up to 31 days by day and a longer range by month, always from its own read, never the six-month one", () => {
+    const cases = [
+      [{ from: "2026-10-01", to: "2026-10-31" }, false],
+      [{ from: "2026-10-01", to: "2026-11-01" }, true],
+      // 31 days over a year's end and over a leap February; 32 over a
+      // common February.
+      [{ from: "2026-12-15", to: "2027-01-14" }, false],
+      [{ from: "2028-02-01", to: "2028-03-02" }, false],
+      [{ from: "2026-02-01", to: "2026-03-04" }, true],
+      [ONE_DAY, false],
+      [SHORT, false],
+      [LONG, true],
+    ] as const;
+    for (const [days, byMonth] of cases) {
+      expect([days, chartsByMonth(days)]).toEqual([days, byMonth]);
+      expect([days, readsSixMonths(days)]).toEqual([days, false]);
+    }
+    // 30D, 90D and All chart the last six months from their own read.
+    expect(EXEC_PERIODS.map((period) => readsSixMonths(period))).toEqual([
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(chartTitle(SHORT, "sales")).toBe("Sales through GoGoCash by day");
+    expect(chartTitle(LONG, "conversions")).toBe("Conversions by month");
+  });
+
+  it("compares with as many days before, on Bangkok days in every viewer's zone", () => {
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        expect([zone, scorecardSentence(LONG, customAnswer(LONG))]).toEqual([
+          zone,
+          "15/09 to 31/10/2026, against the 47 days before. Pick a number to chart it.",
+        ]);
+        expect([
+          zone,
+          scorecardSentence(ONE_DAY, customAnswer(ONE_DAY)),
+        ]).toEqual([
+          zone,
+          "01/11/2026, against the day before. Pick a number to chart it.",
+        ]);
+      });
+    }
+  });
+
+  it("draws a range of a month or less by day, every day of it, named by its days", () => {
+    const chart = buildChart(customAnswer(SHORT), SHORT, "sales");
+    expect(chart.title).toBe("Sales through GoGoCash by day");
+    expect(chart.bars.map((b) => [b.label, b.text])).toEqual([
+      ["06/10", "0"],
+      ["07/10", "0"],
+      ["08/10", "0"],
+      ["09/10", "0"],
+      ["10/10", "0"],
+      ["11/10", "0"],
+      ["12/10", "0"],
+      ["13/10", "0"],
+      ["14/10", "80,000"],
+      ["15/10", "76,000"],
+    ]);
+    expect(chart.sentence).toBe("06/10/2026 to 15/10/2026. Amounts in THB.");
+  });
+
+  it("draws a longer range by its own months, each by its name, and names its days: never 'so far' on a range that has closed", () => {
+    const days = { from: "2026-08-15", to: "2026-10-20" };
+    const chart = buildChart(
+      customAnswer(days, {
+        statistics: salesByMonth(
+          ["2026-08", "2026-09", "2026-10"],
+          [100, 200, 300],
+        ),
+      }),
+      days,
+      "sales",
+    );
+    expect(chart.title).toBe("Sales through GoGoCash by month");
+    expect(chart.bars.map((b) => [b.label, b.text])).toEqual([
+      ["Aug", "100"],
+      ["Sep", "200"],
+      ["Oct", "300"],
+    ]);
+    expect(chart.sentence).toBe("15/08/2026 to 20/10/2026. Amounts in THB.");
+  });
+
+  it("never says 'so far' on a month a range still running has not reached", () => {
+    // 01/09 to 31/12/2026, read at 09:30 on 10/11/2026.
+    const days = { from: "2026-09-01", to: "2026-12-31" };
+    const chart = buildChart(
+      customAnswer(days, {
+        statistics: salesByMonth(
+          ["2026-09", "2026-10", "2026-11"],
+          [100, 200, 300],
+        ),
+      }),
+      days,
+      "sales",
+    );
+    expect(chart.bars.map((b) => [b.label, b.text])).toEqual([
+      ["Sep", "100"],
+      ["Oct", "200"],
+      ["Nov", "300"],
+      ["Dec", "0"],
+    ]);
+    expect(chart.sentence).toBe("01/09/2026 to 31/12/2026. Amounts in THB.");
+  });
+
+  it("draws only the last six months of a longer range, and says so", () => {
+    const days = { from: "2025-01-01", to: "2026-10-20" };
+    const months = Array.from({ length: 22 }, (_, index) => {
+      const month = index % 12;
+      return `${2025 + Math.floor(index / 12)}-${String(month + 1).padStart(2, "0")}`;
+    });
+    const chart = buildChart(
+      customAnswer(days, {
+        statistics: salesByMonth(
+          months,
+          months.map((_, index) => index + 1),
+        ),
+      }),
+      days,
+      "sales",
+    );
+    expect(chart.bars.map((b) => [b.key, b.label, b.text])).toEqual([
+      ["2026-05", "May", "17"],
+      ["2026-06", "Jun", "18"],
+      ["2026-07", "Jul", "19"],
+      ["2026-08", "Aug", "20"],
+      ["2026-09", "Sep", "21"],
+      ["2026-10", "Oct", "22"],
+    ]);
+    expect(chart.sentence).toBe(
+      "01/01/2025 to 20/10/2026. The chart shows its last 6 months. Amounts in THB.",
+    );
+  });
+
+  it("splits the commission (it asked for the share), compares with the days before, and counts members as now once the range has closed", () => {
+    const cards = buildCards(customAnswer(LONG), LONG);
+    expect(
+      card(cards, "commission")?.parts.map((part) => [
+        part.label,
+        part.note,
+        part.lines.map((line) => `${line.value} ${line.unit}`),
+      ]),
+    ).toEqual([
+      ["Cashback to members", null, ["67,488.75 THB"]],
+      ["GoGoCash's share", null, ["28,923.75 THB"]],
+    ]);
+    expect(read(card(cards, "sales"))).toEqual(["2,480,320.00 THB Up 8.2%"]);
+    // The range closed on 31/10 and its numbers were made on 10/11: the
+    // count is today's, never the range's own.
+    expect(read(card(cards, "members"))).toEqual(["18,240 Right now"]);
+  });
+
+  it("names its days in the export's file name and Period line", () => {
+    const answer = customAnswer(LONG);
+    expect(exportFileName(LONG, answer.period)).toBe(
+      "executive-overview-15-09-2026-to-31-10-2026.csv",
+    );
+    const csv = buildExportCsv({
+      range: LONG,
+      period: answer.period,
+      cards: buildCards(answer, LONG),
+      partners: buildPartners(answer),
+      brands: buildBrands(answer),
+      brandsSentence: brandsSentence(answer.topOffers.length),
+    });
+    expect(csv.split("\r\n")[1]).toBe("Period,15/09/2026 to 31/10/2026,,,");
+  });
+});
+
 describe("buildCards (board 1A)", () => {
   it("keeps the board's eight cards in the board's order", () => {
     const cards = buildCards(executiveAnswer(), "30D");
@@ -467,63 +692,59 @@ describe("buildCards (board 1A)", () => {
     expect(read(card(cards, "approved"))).toEqual(["62.5%"]);
   });
 
-  it("1A: a change or a trend line the server has nothing for yet is waiting on the server, never left out", () => {
-    const waits = (cards: ScoreCard[]) =>
-      cards.map((c) => [c.key, c.changeWaiting, c.trendWaiting]);
-    // Board 1A draws a change and a trend line on all eight cards. The server
-    // sends no approval rate before, no daily member count, and no history of
-    // the catalogue or the fees.
-    expect(waits(buildCards(executiveAnswer(), "30D"))).toEqual([
-      ["sales", false, false],
-      ["commission", false, false],
-      ["conversions", false, false],
-      ["approved", true, true],
-      ["members", false, true],
-      ["newMembers", false, false],
-      ["liveBrands", true, true],
-      ["fees", true, true],
+  it("1A: a change or a trend line the server has nothing for yet is left out, and the card carries no waiting flag the page would not draw (#5807 review round 1, L5)", () => {
+    const lineless = (cards: ScoreCard[]) =>
+      cards.map((c) => [c.key, noLine(c)]);
+    // The server sends no approval rate before, no daily member count, and
+    // no history of the catalogue or the fees: those cards draw no line.
+    const month = buildCards(executiveAnswer(), "30D");
+    expect(lineless(month)).toEqual([
+      ["sales", false],
+      ["commission", false],
+      ["conversions", false],
+      ["approved", true],
+      ["members", true],
+      ["newMembers", false],
+      ["liveBrands", true],
+      ["fees", true],
     ]);
-    // All has no period before, so no change waits; the trend lines still do.
-    expect(waits(buildCards(executiveAnswer({ range: "all" }), "All"))).toEqual(
-      [
-        ["sales", false, false],
-        ["commission", false, false],
-        ["conversions", false, false],
-        ["approved", false, true],
-        ["members", false, true],
-        ["newMembers", false, false],
-        ["liveBrands", false, true],
-        ["fees", false, true],
-      ],
-    );
-    // Last month: the member count is right now, so its change for the month
-    // is one the server cannot give yet.
+    const all = buildCards(executiveAnswer({ range: "all" }), "All");
+    expect(lineless(all)).toEqual([
+      ["sales", false],
+      ["commission", false],
+      ["conversions", false],
+      ["approved", true],
+      ["members", true],
+      ["newMembers", false],
+      ["liveBrands", true],
+      ["fees", true],
+    ]);
+    // Nothing on a card says it waits: the page draws no "Change" or
+    // "Trend line" placeholder, and the report writes none.
+    for (const c of [...month, ...all]) {
+      expect([c.key, Object.keys(c).filter((k) => /Waiting/.test(k))]).toEqual([
+        c.key,
+        [],
+      ]);
+    }
+    // Last month: the member count is right now, said as such.
     const lastMonth = card(
       buildCards(executiveAnswer(), "Last month"),
       "members",
     );
-    expect([lastMonth?.note, lastMonth?.changeWaiting]).toEqual([
-      "Right now",
+    expect(lastMonth?.note).toBe("Right now");
+    // No conversion to rate: the note says so, and there is no line.
+    const unrated = card(buildCards(noSalesAnswer(), "7D"), "approved");
+    expect([unrated?.note, noLine(unrated)]).toEqual([
+      "No conversions to rate",
       true,
     ]);
-    // No conversion to rate: nothing to compare, so no change waits.
-    const unrated = card(buildCards(noSalesAnswer(), "7D"), "approved");
-    expect([
-      unrated?.note,
-      unrated?.changeWaiting,
-      unrated?.trendWaiting,
-    ]).toEqual(["No conversions to rate", false, true]);
-    // A card the server does not send at all is Not available yet (1E):
-    // nothing on it waits.
+    // A card the server does not send at all is Not available yet (1E).
     const missing = card(
       buildCards(executiveAnswer({ conversionHealth: undefined }), "30D"),
       "approved",
     );
-    expect([
-      missing?.lines,
-      missing?.changeWaiting,
-      missing?.trendWaiting,
-    ]).toEqual([[], false, false]);
+    expect([missing?.lines, noLine(missing)]).toEqual([[], false]);
   });
 
   it("1E: Live brands with either count missing is Not available yet, never 'of NaN'", () => {
@@ -828,9 +1049,10 @@ describe("buildCards (board 1A)", () => {
     expect(card(cards, "conversions")?.trend).toEqual(windowLine({ 29: 39 }));
     expect(card(cards, "newMembers")?.trend).toEqual(windowLine({ 16: 150 }));
     for (const key of ["sales", "commission", "conversions", "newMembers"]) {
-      expect([key, card(cards, key as ScoreCard["key"])?.trendWaiting]).toEqual(
-        [key, false],
-      );
+      expect([key, noLine(card(cards, key as ScoreCard["key"]))]).toEqual([
+        key,
+        false,
+      ]);
     }
     // A window with no activity at all is a level line at 0: the server sent
     // the series, and it says nothing happened.
@@ -839,7 +1061,7 @@ describe("buildCards (board 1A)", () => {
     expect(card(quiet, "sales")?.trend).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 
-  it("a card with a figure and no trend line draws the line greyed, waiting on the server: never nothing", () => {
+  it("a card with a figure and no series draws no trend line, and a window of one day says so (#5705, P3-21)", () => {
     const answer = executiveAnswer();
     // No daily bundle and no growth block: no series to draw a line from.
     const unsent = buildCards(
@@ -851,7 +1073,7 @@ describe("buildCards (board 1A)", () => {
     );
     for (const key of ["sales", "commission", "conversions", "newMembers"]) {
       const c = card(unsent, key as ScoreCard["key"]);
-      expect([key, c?.lines.length, c?.trend, c?.trendWaiting]).toEqual([
+      expect([key, c?.lines.length, c?.trend, noLine(c)]).toEqual([
         key,
         1,
         null,
@@ -879,21 +1101,21 @@ describe("buildCards (board 1A)", () => {
     );
     expect([
       card(oneDay, "sales")?.trend,
-      card(oneDay, "sales")?.trendWaiting,
+      noLine(card(oneDay, "sales")),
       card(oneDay, "sales")?.trendOneDay,
     ]).toEqual([null, false, true]);
-    // Every card with a figure draws one of the three, and only one.
+    // A card draws a line, the one-day note, or nothing: never two. A card
+    // with no figure draws neither.
     for (const cards of [unsent, oneDay, buildCards(answer, "30D")]) {
       for (const c of cards) {
+        const drawn = [Boolean(c.trend), c.trendOneDay];
         if (c.lines.length > 0) {
-          const drawn = [Boolean(c.trend), c.trendWaiting, c.trendOneDay];
-          expect([c.key, drawn.filter(Boolean).length]).toEqual([c.key, 1]);
-        } else {
-          expect([c.key, c.trendWaiting, c.trendOneDay]).toEqual([
+          expect([c.key, drawn.filter(Boolean).length <= 1]).toEqual([
             c.key,
-            false,
-            false,
+            true,
           ]);
+        } else {
+          expect([c.key, ...drawn]).toEqual([c.key, false, false]);
         }
       }
     }
@@ -929,12 +1151,12 @@ describe("buildCards (board 1A)", () => {
       }),
       "This month",
     );
-    const gaps = oneDay.map((c) => [c.key, c.trendWaiting, c.trendOneDay]);
+    const gaps = oneDay.map((c) => [c.key, noLine(c), c.trendOneDay]);
     expect(gaps).toEqual([
       ["sales", false, true],
       ["commission", false, true],
       ["conversions", false, true],
-      // These have no series on the server at all: they still wait on it.
+      // These have no series on the server at all: no line, no note.
       ["approved", true, false],
       ["members", true, false],
       ["newMembers", false, true],
@@ -957,7 +1179,7 @@ describe("buildCards (board 1A)", () => {
     expect(
       ["sales", "commission"].map((key) => {
         const c = card(other, key as ScoreCard["key"]);
-        return [key, c?.trendWaiting, c?.trendOneDay];
+        return [key, noLine(c), c?.trendOneDay];
       }),
     ).toEqual([
       ["sales", true, false],
@@ -976,7 +1198,7 @@ describe("buildCards (board 1A)", () => {
     );
     expect(
       [card(unsent, "sales"), card(unsent, "conversions")].map((c) => [
-        c?.trendWaiting,
+        noLine(c),
         c?.trendOneDay,
       ]),
     ).toEqual([
@@ -996,7 +1218,7 @@ describe("buildCards (board 1A)", () => {
       const cards = buildCards(executiveAnswer(overrides), "30D");
       return ["sales", "commission", "conversions"].map((key) => {
         const c = card(cards, key as ScoreCard["key"]);
-        return [key, c?.trend ? "line" : null, c?.trendWaiting];
+        return [key, c?.trend ? "line" : null, noLine(c)];
       });
     };
     // Sales only in MYR: the THB series is a line of zeros under 5,000.00
@@ -2774,9 +2996,7 @@ describe("export", () => {
       brandsSentence: brandsSentence(answer.topOffers.length),
     }).split("\r\n");
     expect(lines[1]).toBe("Period,01/10/2026 to 31/10/2026,,,");
-    expect(lines).toContain(
-      "Scorecard,Members,18240,,Right now; Change · Waiting on the server",
-    );
+    expect(lines).toContain("Scorecard,Members,18240,,Right now");
   });
 
   it("writes the commission's parts as the card draws them: waiting on All, Not available yet when the server leaves them out, No sales", () => {
@@ -2822,7 +3042,7 @@ describe("export", () => {
     ]);
   });
 
-  it("writes a change the server has nothing for yet as waiting on the server, as the page draws it", () => {
+  it("leaves out a change the server has nothing for yet, as the page does (#5807 review round 1, L5)", () => {
     const answer = executiveAnswer();
     const lines = buildExportCsv({
       range: "30D",
@@ -2832,15 +3052,12 @@ describe("export", () => {
       brands: buildBrands(answer),
       brandsSentence: brandsSentence(answer.topOffers.length),
     }).split("\r\n");
+    expect(lines).toContain("Scorecard,Approved by partners,62.4%,,");
+    expect(lines).toContain("Scorecard,Live brands,204,of 633,Right now");
     expect(lines).toContain(
-      "Scorecard,Approved by partners,62.4%,,Change · Waiting on the server",
+      "Scorecard,Withdrawal fees kept,6240.00,THB,All time",
     );
-    expect(lines).toContain(
-      "Scorecard,Live brands,204,of 633,Right now; Change · Waiting on the server",
-    );
-    expect(lines).toContain(
-      "Scorecard,Withdrawal fees kept,6240.00,THB,All time; Change · Waiting on the server",
-    );
+    expect(lines.join("\n")).not.toContain("Change · Waiting on the server");
     // A change the server sends is written as it is.
     expect(lines).toContain("Scorecard,Members,18240,,Up 1.7%");
   });
@@ -2916,19 +3133,6 @@ describe("bangkokDateTime", () => {
     expect(bangkokDateTime("not a date")).toBe("—");
     expect(bangkokDateTime(null)).toBe("—");
     expect(bangkokDateTime(undefined)).toBe("—");
-  });
-
-  it("names its clock, since page 7 prints the viewer's own: an unreadable time is only the kit's dash", () => {
-    for (const zone of VIEWER_ZONES) {
-      inZone(zone, () => {
-        expect([zone, bangkokStamp("2026-11-01T14:00:00.000Z")]).toEqual([
-          zone,
-          "01/11/2026 · 21:00 (Bangkok time)",
-        ]);
-      });
-    }
-    expect(bangkokStamp("not a date")).toBe("—");
-    expect(bangkokStamp(null)).toBe("—");
   });
 });
 

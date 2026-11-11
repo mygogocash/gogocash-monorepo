@@ -19,8 +19,9 @@ import type { FrameIconName } from "./frameIcons";
  * each item opens follows that drawing's map (`MenuPages.dc.html`). Every
  * sidebar page sits in exactly one item, and every item opens a page the app
  * has (frameNav.test.ts pins both). Cash flow and Quest home are drawn but not
- * built: they open blank pages until their server is ready (owner, 25 Oct
- * 2026; blankPages.test.tsx pins them). Quest tasks (#4250) opens `/quest/tasks`
+ * built: their routes render nothing until their server is ready (owner, 25 Oct
+ * 2026; blankPages.test.tsx pins them). Cash flow's line stays hidden until its
+ * page is built, and Quest home's while its piece is off. Quest tasks (#4250) opens `/quest/tasks`
  * while its piece is on and is hidden while it is off (#5128). Winners and
  * Rank prizes open their redesigned pages while their pieces are on
  * (`PIECE_ROUTED_PATHS`): Winners opens `/quest/winners` (#4251), and Rank
@@ -117,7 +118,7 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
             icon: "swap",
           },
           { label: "Transactions", path: "/transactions", icon: "receipt" },
-          { label: "Fee structure", path: "/fee", icon: "tag" },
+          { label: "Fee structure", path: "/fee", icon: "receipt" },
         ],
       },
     ],
@@ -502,11 +503,22 @@ function frameGate(path: string): NavSubItem {
  * Lines whose page is built behind its own piece. The route renders nothing
  * while the piece is off, so the line is hidden until it is on (#5128).
  */
-const PIECE_GATED_PATHS: Readonly<Record<string, "quest-tasks">> = {
+const PIECE_GATED_PATHS: Readonly<
+  Record<string, "quest-tasks" | "quest-home">
+> = {
   "/quest/tasks": "quest-tasks",
+  "/quest/home": "quest-home",
 };
 
+/**
+ * Lines whose route renders nothing whatever the mix: the page is drawn but not
+ * built (Cash flow waits on #4198 and #5360). Hidden until the route renders a
+ * page; then move the line to PIECE_GATED_PATHS.
+ */
+const UNBUILT_PATHS: ReadonlySet<string> = new Set(["/transactions/cash-flow"]);
+
 function pieceIsOn(item: FrameNavItem): boolean {
+  if (UNBUILT_PATHS.has(item.path)) return false;
   const piece = PIECE_GATED_PATHS[item.path];
   return !piece || isAdminDesignMixOn(piece);
 }
@@ -575,6 +587,43 @@ export function visibleFrameSections(
   })).filter((section) => section.groups.length > 0);
 }
 
+/**
+ * The phone dock's own sections (#5707): the classic phone dock's daily four
+ * (Dashboard, Users, Brands, Withdraw) as their frame sections.
+ */
+const DOCK_PREFERRED: ReadonlySet<FrameSectionKey> = new Set([
+  "home",
+  "money",
+  "members",
+  "brands",
+]);
+const DOCK_SLOTS = 4;
+
+/**
+ * Which of the admin's sections sit on the phone dock and which go under More
+ * (#5707). The dock holds four, in rail order; a preferred section the admin
+ * cannot open gives its slot to the next section in rail order. With five
+ * sections or fewer all of them fit, since More would take the fifth slot to
+ * hold one.
+ */
+export function dockSections(sections: readonly FrameNavSection[]): {
+  primary: FrameNavSection[];
+  more: FrameNavSection[];
+} {
+  if (sections.length <= DOCK_SLOTS + 1) {
+    return { primary: [...sections], more: [] };
+  }
+  const ranked = [
+    ...sections.filter((s) => DOCK_PREFERRED.has(s.key)),
+    ...sections.filter((s) => !DOCK_PREFERRED.has(s.key)),
+  ];
+  const onDock = new Set(ranked.slice(0, DOCK_SLOTS).map((s) => s.key));
+  return {
+    primary: sections.filter((s) => onDock.has(s.key)),
+    more: sections.filter((s) => !onDock.has(s.key)),
+  };
+}
+
 export type FrameLocation = {
   section: FrameNavSection;
   group: FrameNavGroup;
@@ -634,9 +683,74 @@ export function resolveFrameLocation(
 export function frameBreadcrumbTrail(location: FrameLocation | null): string[] {
   if (!location) return [];
   const { section, group, item } = location;
-  return !group.title || group.title === section.label
-    ? [section.label, item.label]
-    : [section.label, group.title, item.label];
+  const crumbs = [
+    section.label,
+    ...(group.title ? [group.title] : []),
+    item.label,
+  ];
+  // A crumb that only repeats the one before it adds nothing: Brands › Brands,
+  // Quest › Quests › Quest list (#5705 P2-13).
+  const kept: string[] = [];
+  for (const crumb of crumbs) {
+    if (kept.length === 0 || !repeats(kept[kept.length - 1], crumb)) {
+      kept.push(crumb);
+    }
+  }
+  return kept;
+}
+
+/** The same word, ignoring case and a plural s. */
+function repeats(crumb: string, next: string): boolean {
+  const stem = (text: string) => text.toLowerCase().replace(/s$/, "");
+  return stem(crumb) === stem(next);
+}
+
+/**
+ * Where the menu keeps a page: its section, then its group unless the group
+ * only repeats the section, by the breadcrumb's rule (Quest › Quests is
+ * Quest). The page's own label is left out, so a page that shares its
+ * section's word, such as Brands, still has a place in the command palette
+ * (#5796).
+ */
+export function frameMenuPlace(
+  section: FrameNavSection,
+  group: FrameNavGroup,
+): string[] {
+  return group.title && !repeats(section.label, group.title)
+    ? [section.label, group.title]
+    : [section.label];
+}
+
+/**
+ * The menu's own word for a page: the label of the item that opens `path`.
+ * The headings, the breadcrumb and the menu all read it, so a label has one
+ * spelling (#5705 P2-12). It throws for a path no item opens, so a typo in a
+ * page fails its test instead of drawing a made-up heading.
+ */
+export function frameLabel(path: string): string {
+  for (const section of FRAME_SECTIONS) {
+    for (const group of section.groups) {
+      for (const item of group.items) {
+        if (item.path === path) return item.label;
+      }
+    }
+  }
+  throw new Error(`frameLabel: no menu item opens ${path}`);
+}
+
+/**
+ * The two pages the profile menu opens. They sit outside the menu (pages 82
+ * and 83, #4354), so the rail shows no section, but the bar's breadcrumb still
+ * says where you are (#5705 P2-13).
+ */
+export const ACCOUNT_PAGES = {
+  "/profile": "Profile",
+  "/account-settings": "Account settings",
+} as const;
+
+export function accountPageTrail(pathname: string): string[] | null {
+  const label = (ACCOUNT_PAGES as Readonly<Record<string, string>>)[pathname];
+  return label ? ["Account", label] : null;
 }
 
 /** Pages whose `?view=` opens a sub-page the board names in the breadcrumb. */
@@ -657,20 +771,41 @@ export function frameSubPageCrumb(
 }
 
 /**
- * The page area under the top bar. Each board draws its own: the dashboard
- * board 1088px wide with 48px under the page, the Withdraw board 1240px with
- * 40px, a member page (`/withdraw/[id]`, the MemberC board) the full width
- * with 20px above. A page without its own board keeps the dashboard's.
+ * The page area under the top bar. Each board draws its own space around the
+ * page: the dashboard board 24px above and 48px under, the Withdraw board 24px
+ * and 40px, a member page (`/withdraw/[id]`, the MemberC board) 20px above and
+ * 48px under. A page without its own board keeps the dashboard's. The area has
+ * no width cap (#5707): the page's own `PageContainer` decides, `wide` using
+ * the whole panel and `reading` stopping at 1040px.
+ *
+ * The side panel docks over the right 440px of the main panel. From a 1760px
+ * window (a main panel about 1440px wide) an open docked panel keeps that
+ * strip clear: the shell's right padding grows to the panel's width plus the
+ * usual 24px, so the list's last column and row actions stay visible
+ * (#5707 review round 1, L1). Narrower, the panel covers the list's right
+ * edge as before.
+ *
+ * Each area also publishes the room under it at the page's end,
+ * `--admin-content-foot`: its own bottom padding, plus the 8px margin and
+ * 1px border of the frame's card (`main` in AdminFrame). A DataTable takes it
+ * off its scroll region's height bound, so a list that ends the page keeps
+ * its sticky header under the top bar with the page scrolled to its end
+ * (#5707 review round 2, M1). Literal classes, so Tailwind finds them.
  */
-const CONTENT_SHELL = "w-full min-w-0 px-4 sm:px-6";
+// design-ok: 464px is the side panel's 440px (`panel-width`, DetailPanel's
+// w-[440px]) plus the shell's own 24px padding.
+const CONTENT_SHELL =
+  "w-full min-w-0 px-4 sm:px-6 min-[1760px]:group-has-[[data-panel-layer]_[data-detail-panel]]/panel-layer:pr-[464px]";
 const PAGE_AREAS: Readonly<Record<string, string>> = {
-  "/withdraw": "max-w-[1240px] pt-6 pb-10",
+  "/withdraw": "pt-6 pb-10 [--admin-content-foot:calc(2.5rem+0.5rem+1px)]",
 };
 const MEMBER_PAGE = /^\/withdraw\/[^/]+$/;
+const MEMBER_AREA = "pt-5 pb-12 [--admin-content-foot:calc(3rem+0.5rem+1px)]";
+const BOARD_AREA = "pt-6 pb-12 [--admin-content-foot:calc(3rem+0.5rem+1px)]";
 
 export function frameContentShell(pathname: string): string {
   const area =
     PAGE_AREAS[pathname] ??
-    (MEMBER_PAGE.test(pathname) ? "pt-5 pb-12" : "max-w-[1088px] pt-6 pb-12");
+    (MEMBER_PAGE.test(pathname) ? MEMBER_AREA : BOARD_AREA);
   return `${CONTENT_SHELL} ${area}`;
 }

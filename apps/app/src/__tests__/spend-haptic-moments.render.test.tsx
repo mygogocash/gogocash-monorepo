@@ -369,3 +369,88 @@ describe("GoGoSpend records > moments that fire", () => {
     expect(spendApi.addSpendTx).not.toHaveBeenCalled();
   });
 });
+
+/*
+ * #6058 task 4: "never on re-select". A segment, chip or menu row that is
+ * already on changes nothing, so pressing it is silent. (Each control above
+ * ticks when it really changes; these are the other half, and they used to
+ * tick anyway.)
+ */
+describe("GoGoSpend overview > re-selecting what is already on stays silent", () => {
+  it("given the status segment already on > then nothing fires", async () => {
+    renderOverview();
+
+    fireEvent.click(await screen.findByRole("button", { name: "All" }));
+
+    expect(fired()).toEqual([]);
+  });
+
+  it("given the month already shown is picked again > then nothing fires", async () => {
+    const currentMonth = new Date(Date.now() + 7 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 7);
+    spendApi.fetchSpendMonths.mockResolvedValue([
+      { month: currentMonth, expense_minor: 123_456, income_minor: 0 },
+      { month: "2026-08", expense_minor: 90_000, income_minor: 0 },
+    ]);
+    renderOverview();
+    fireEvent.click(
+      await screen.findByLabelText(spendMonthLabel(currentMonth, "en")),
+    );
+    await act(async () => {});
+    haptics.moment.mockClear();
+
+    // The toggle names the month as well as the menu, so take the menu's row (the later one).
+    const rows = await screen.findAllByText(spendMonthLabel(currentMonth, "en"));
+    fireEvent.click(rows[rows.length - 1]);
+
+    expect(fired()).toEqual([]);
+  });
+
+  it("given the sheet's type switch already on > then nothing fires", async () => {
+    renderOverview();
+    fireEvent.click(await screen.findByLabelText("Add a transaction"));
+    await act(async () => {});
+    haptics.moment.mockClear();
+
+    const switches = await screen.findAllByText("Expense");
+    fireEvent.click(switches[switches.length - 1]);
+
+    expect(fired()).toEqual([]);
+  });
+
+  it("given the category chip already picked > then nothing fires", async () => {
+    renderOverview();
+    fireEvent.click(await screen.findByLabelText("Add a transaction"));
+    await act(async () => {});
+    haptics.moment.mockClear();
+
+    // The first starter category is the one picked when the sheet opens.
+    const chips = await screen.findAllByText("Food");
+    fireEvent.click(chips[chips.length - 1]);
+
+    expect(fired()).toEqual([]);
+  });
+});
+
+describe("GoGoSpend records > re-selecting what is already on stays silent", () => {
+  it("given the direction segment already on > then nothing fires", async () => {
+    renderRecords();
+
+    fireEvent.click(await screen.findByRole("button", { name: "All" }));
+
+    expect(fired()).toEqual([]);
+  });
+
+  it("given the category chip already picked in the add panel > then nothing fires", async () => {
+    renderRecords();
+    fireEvent.click(await screen.findByText("＋ Add expense"));
+    await act(async () => {});
+    haptics.moment.mockClear();
+
+    const chips = await screen.findAllByText("Food");
+    fireEvent.click(chips[chips.length - 1]);
+
+    expect(fired()).toEqual([]);
+  });
+});

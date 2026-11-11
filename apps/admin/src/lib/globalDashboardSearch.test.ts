@@ -11,9 +11,12 @@ import {
   conversionSearchHref,
   createSearchGenerationGate,
   memberSearchHref,
+  opsSearchHref,
+  opsSearchIdHref,
   resolveGlobalSearchHref,
   searchGlobalAdminCatalog,
 } from "./globalDashboardSearch";
+import { readLinkedSearch, readMemberListSearch } from "./linkedSearchHandoff";
 
 function linkedResult(query: string): UniversalSearchResult {
   return {
@@ -167,42 +170,99 @@ describe("createSearchGenerationGate", () => {
 });
 
 describe("resolveGlobalSearchHref", () => {
-  it("given only a MyCashback hit > then opens the MyCashback users table with that search", () => {
-    expect(
-      resolveGlobalSearchHref("prajuabmon@gmail.com", {
+  it("given only a MyCashback hit > then opens the MyCashback users table with that search, kept out of the address (#5862 P-L4)", () => {
+    vi.stubGlobal("window", {});
+    try {
+      const href = resolveGlobalSearchHref("nok.s@example.com", {
         users: [],
         mycashbackUsers: [
-          { _id: "652a3ed1d92d82000b8b5035", email: "prajuabmon@gmail.com" },
+          { _id: "652a3ed1d92d82000b8b5035", email: "nok.s@example.com" },
         ],
         offers: [],
         withdraws: [],
-        universal: emptyUniversalSearchResult("prajuabmon@gmail.com"),
-      }),
-    ).toBe("/users/mycashback?search=prajuabmon%40gmail.com");
+        universal: emptyUniversalSearchResult("nok.s@example.com"),
+      });
+      expect(href).toMatch(/^\/users\/mycashback\?ref=[0-9a-f]{16}$/);
+      expect(href).not.toContain("nok");
+      expect(
+        readMemberListSearch(new URL(href, "http://admin.test").searchParams),
+      ).toEqual({ search: "nok.s@example.com", lost: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
-  it("given nothing matched > then keeps the member search fallback", () => {
+  it("given nothing matched > then keeps the member search fallback, the search kept out of the address (#5862 P-L4)", () => {
+    vi.stubGlobal("window", {});
+    try {
+      const href = resolveGlobalSearchHref("0812345678", {
+        users: [],
+        mycashbackUsers: [],
+        offers: [],
+        withdraws: [],
+        universal: null,
+      });
+      expect(href).toMatch(/^\/users\?ref=[0-9a-f]{16}$/);
+      expect(
+        readMemberListSearch(new URL(href, "http://admin.test").searchParams),
+      ).toEqual({ search: "0812345678", lost: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("given nothing matched for an exact member ID > then the ID stays in the address", () => {
     expect(
-      resolveGlobalSearchHref("nobody", {
+      resolveGlobalSearchHref("652a3ed1d92d82000b8b5035", {
         users: [],
         mycashbackUsers: [],
         offers: [],
         withdraws: [],
         universal: null,
       }),
-    ).toBe("/users?search=nobody");
+    ).toBe("/users?search=652a3ed1d92d82000b8b5035");
   });
 
-  it("given a universal order hit > then opens the linked ops-search page", () => {
-    expect(
-      resolveGlobalSearchHref("LZD-1", {
+  it("given a universal order hit > then opens the linked ops-search page, the search kept in memory (#5796 L4)", () => {
+    vi.stubGlobal("window", {});
+    try {
+      const href = resolveGlobalSearchHref("LZD-1", {
         users: [],
         mycashbackUsers: [],
         offers: [],
         withdraws: [],
         universal: linkedResult("LZD-1"),
-      }),
-    ).toBe("/ops-search?q=LZD-1");
+      });
+      expect(href).toMatch(/^\/ops-search\?ref=[0-9a-f]{16}$/);
+      expect(
+        readLinkedSearch(new URL(href, "http://admin.test").searchParams),
+      ).toEqual({ q: "LZD-1", lost: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("Find linked records addresses (#5796 L4)", () => {
+  it("opsSearchIdHref keeps a known record ID in the address, digits included", () => {
+    expect(opsSearchIdHref(" 763322654 ")).toBe("/ops-search?q=763322654");
+    expect(opsSearchIdHref("66f1c2a9e4b07d3a1c5e8f20")).toBe(
+      "/ops-search?q=66f1c2a9e4b07d3a1c5e8f20",
+    );
+  });
+
+  it("opsSearchHref keeps an exact ID in the address and parks anything else", () => {
+    vi.stubGlobal("window", {});
+    try {
+      expect(opsSearchHref("66f1c2a9e4b07d3a1c5e8f20")).toBe(
+        "/ops-search?q=66f1c2a9e4b07d3a1c5e8f20",
+      );
+      expect(opsSearchHref("nok@example.com")).toMatch(
+        /^\/ops-search\?ref=[0-9a-f]{16}$/,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

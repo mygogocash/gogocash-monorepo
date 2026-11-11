@@ -9,6 +9,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { personalValuesOnPage } from "@/lib/diagnostics/redact";
+import { contrastRatio, drawnColour } from "@/redesign/testing/themeColours";
 import type { DataWithdrawsList } from "@/types/api";
 
 const h = vi.hoisted(() => ({
@@ -24,7 +26,10 @@ vi.mock("@/hooks/useObjectUrl", () => ({
   useObjectUrl: (file: File | null) => (file ? "blob:slip" : null),
 }));
 
+import { EMPTY_VALUE } from "../format";
+
 import WithdrawPanel from "./WithdrawPanel";
+import { PayToList } from "./WithdrawPanelParts";
 import {
   approvedBank,
   awaitingBank,
@@ -89,9 +94,9 @@ const classesOf = (el: Element | null | undefined) =>
   (el?.className ?? "").split(/\s+/);
 
 describe("WithdrawPanel: the frame as the panel board draws it (Panel.dc.html, 2B)", () => {
-  it("is the board's roomy 440px panel", () => {
+  it("is the board's roomy 440px panel from 768px (below it, the kit's full-screen sheet, #5707 S10)", () => {
     renderPanel(pendingBank);
-    expect(classesOf(screen.getByRole("dialog"))).toContain("w-[440px]");
+    expect(classesOf(screen.getByRole("dialog"))).toContain("md:w-[440px]");
   });
 
   it("the header holds the title, the dotted pill, the member and their two links; no Filed line", () => {
@@ -110,6 +115,21 @@ describe("WithdrawPanel: the frame as the panel board draws it (Panel.dc.html, 2
       );
     }
     expect(within(header).queryByText(/^Filed /)).toBeNull();
+  });
+
+  it("the header says the request's market, which the list hides below 1440px (review round 1, L4)", () => {
+    renderPanel({ ...pendingBank, market: "TH" });
+    const header = screen
+      .getByRole("heading", { name: "Review withdrawal" })
+      .closest(".border-b") as HTMLElement;
+    expect(within(header).getByText("Market: TH")).toBeTruthy();
+    cleanup();
+    // No market stored: the list's own dash, never a guessed TH.
+    renderPanel({ ...pendingBank, market: undefined });
+    const bare = screen
+      .getByRole("heading", { name: "Review withdrawal" })
+      .closest(".border-b") as HTMLElement;
+    expect(within(bare).getByText("Market: \u2014")).toBeTruthy();
   });
 
   it("the amount box: deducted and fee in ink with their working lines, no rule, then Send to member and a boxed Copy", () => {
@@ -156,6 +176,39 @@ describe("WithdrawPanel: the frame as the panel board draws it (Panel.dc.html, 2
     ).toContain("grid-cols-[140px_minmax(0,1fr)_auto]");
   });
 
+  it("Pay to: a row with no value to copy keeps a spacer as wide as the copy button, 28px from 768px and 44px below, so the values line up (#5789 review r1, L1)", () => {
+    render(
+      <PayToList
+        lines={[
+          {
+            label: "Bank name",
+            value: "Kasikorn Bank",
+            copyLabel: "Copy bank name",
+          },
+          {
+            label: "Account name (EN)",
+            value: EMPTY_VALUE,
+            copyLabel: "Copy account name (EN)",
+          },
+        ]}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Copy account name (EN)" }),
+    ).toBeNull();
+    const copy = screen.getByRole("button", { name: "Copy bank name" });
+    expect(classesOf(copy)).toEqual(
+      expect.arrayContaining(["h-7", "w-7", "max-md:min-w-11"]),
+    );
+    const empty = screen.getByText("Account name (EN)")
+      .parentElement as HTMLElement;
+    const spacer = empty.lastElementChild;
+    expect(spacer?.getAttribute("aria-hidden")).toBe("true");
+    expect(classesOf(spacer)).toEqual(
+      expect.arrayContaining(["w-7", "max-md:w-11"]),
+    );
+  });
+
   it("the footer: Close beside the decision's own button", () => {
     const { onClose } = renderPanel(pendingBank);
     const close = screen.getByRole("button", { name: "Close" });
@@ -176,7 +229,14 @@ describe("WithdrawPanel: a pending bank transfer", () => {
     expect(screen.getByText("− 20.00 THB").className).toContain(
       "text-ggc-danger",
     );
-    expect(screen.getByText("30.00 fee − 10.00 coupon WDFEE10")).toBeTruthy();
+    // One line on screen; the coupon code sits in its own marked span (#5862).
+    expect(
+      screen.getByText(
+        (_, node) =>
+          node?.textContent === "30.00 fee − 10.00 coupon WDFEE10" &&
+          node.tagName === "SPAN",
+      ),
+    ).toBeTruthy();
     expect(screen.getByText("1,980.00 THB")).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Copy amount to send" }),
@@ -439,21 +499,31 @@ describe("WithdrawPanel: awaiting details (2F)", () => {
   // 20:10 in Bangkok, with its offset: this runs when the file loads, before the
   // beforeEach pin, so a local-time constructor would follow the machine's zone.
   const askedAt = new Date("2026-10-13T20:10:00+07:00");
+  // #3473: what the daily job stores for that ask. Its first run after the ask
+  // is 06:10 on 14/10, 15 days on is 29/10, moved to the end of that Bangkok
+  // day: midnight starting 30/10, 17:00Z. The ask plus 15 days is a day early.
+  const storedDeadline = "2026-10-29T17:00:00.000Z";
+  const awaitingStamped = {
+    ...awaitingBank,
+    payout_correction_requested_at: askedAt,
+    payout_correction_expires_at: storedDeadline,
+  };
 
-  it("the blue expiry box: 15 days from the ask, counted down, in place of a fields list", () => {
+  it("the blue expiry box counts down to the stored deadline's last day, not 15 days from the ask, in place of a fields list (#4356)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 9, 14, 10, 0));
-    renderPanel({ ...awaitingBank, payout_correction_requested_at: askedAt });
+    vi.setSystemTime(new Date("2026-10-14T10:00:00+07:00"));
+    renderPanel(awaitingStamped);
 
-    const title = screen.getByText("Expires in 14 days");
+    const title = screen.getByText("Expires in 15 days");
     expect(classesOf(title)).toEqual(
       expect.arrayContaining(["font-bold", "text-ggc-info"]),
     );
     expect(
       screen.getByText(
-        "Asked the member on 13/10/2026 20:10. If they don’t update by 28/10/2026 20:10, the request expires.",
+        "Asked the member on 13/10/2026 20:10. Last day to update: 29/10/2026.",
       ),
     ).toBeTruthy();
+    expect(screen.queryByText(/28\/10\/2026/)).toBeNull();
     expect(classesOf(title.closest(".rounded-ggc-lg"))).toContain(
       "bg-[#EAF0FB]",
     );
@@ -462,11 +532,65 @@ describe("WithdrawPanel: awaiting details (2F)", () => {
     ).toBeNull();
   });
 
-  it("the expiry box counts one day as a day", () => {
+  it.each([
+    [
+      "the day before the last day",
+      "2026-10-28T10:00:00+07:00",
+      "Expires in 1 day",
+    ],
+    ["the last day", "2026-10-29T23:30:00+07:00", "Expires today"],
+    [
+      "the day after the last day",
+      "2026-10-30T00:30:00+07:00",
+      "Deadline passed",
+    ],
+  ])(
+    "the expiry box on %s reads %s, counted in Bangkok days (#4356)",
+    (_, now, countdown) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(now));
+      renderPanel(awaitingStamped);
+      expect(screen.getByText(countdown)).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Asked the member on 13/10/2026 20:10. Last day to update: 29/10/2026.",
+        ),
+      ).toBeTruthy();
+    },
+  );
+
+  it("an admin east of Bangkok reads the day the member was told, not their own next day (#4356)", () => {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    // The check that the pin took: in Tokyo the stored instant is already 30/10.
+    expect(new Date(storedDeadline).getDate()).toBe(30);
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 9, 27, 10, 0));
-    renderPanel({ ...awaitingBank, payout_correction_requested_at: askedAt });
-    expect(screen.getByText("Expires in 1 day")).toBeTruthy();
+    vi.setSystemTime(new Date("2026-10-29T23:30:00+07:00"));
+    renderPanel(awaitingStamped);
+    expect(screen.getByText("Expires today")).toBeTruthy();
+    expect(
+      screen.getByText(/Last day to update: 29\/10\/2026\.$/),
+    ).toBeTruthy();
+  });
+
+  it("with no stored deadline the box says when the member was asked, with no countdown and no date (#4356)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-14T10:00:00+07:00"));
+    renderPanel({
+      ...awaitingBank,
+      payout_correction_requested_at: askedAt,
+      payout_correction_expires_at: null,
+    });
+    expect(
+      screen.getByText("Asked the member on 13/10/2026 20:10."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Expires|Deadline passed|Last day/)).toBeNull();
+    expect(screen.queryByText(/28\/10\/2026/)).toBeNull();
+  });
+
+  it("a request the member already fixed keeps both dates but shows no expiry box (#4356)", () => {
+    renderPanel({ ...awaitingStamped, status: "pending" });
+    expect(screen.queryByText(/Asked the member on/)).toBeNull();
+    expect(screen.queryByText(/Expires|Deadline passed|Last day/)).toBeNull();
   });
 });
 
@@ -782,6 +906,18 @@ describe("WithdrawPanel: records as the board draws them (2H to 2L)", () => {
     ).toBeTruthy();
   });
 
+  it("approved (2H): Transfer returned keeps #F3C2AE in light; in dark its outline is at least 3:1 on the button yet quieter than its word, which reads 4.5:1 (#5705)", () => {
+    renderPanel(approvedBank);
+    const returned = screen.getByRole("button", { name: "Transfer returned" });
+    expect(drawnColour(returned, "border", "light")).toBe("#f3c2ae");
+    const fill = drawnColour(returned, "bg", "dark");
+    const line = contrastRatio(drawnColour(returned, "border", "dark"), fill);
+    const word = contrastRatio(drawnColour(returned, "text", "dark"), fill);
+    expect(word).toBeGreaterThanOrEqual(4.5);
+    expect(line).toBeGreaterThanOrEqual(3);
+    expect(line).toBeLessThan(word);
+  });
+
   it("paid crypto (2I): no Pay to, the transaction hash in mono", () => {
     renderPanel(paidCrypto);
     expect(screen.queryByRole("heading", { name: "Pay to" })).toBeNull();
@@ -898,6 +1034,26 @@ describe("WithdrawPanel: records as the board draws them (2H to 2L)", () => {
       ),
     ).toBeTruthy();
   });
+
+  it.each([
+    ["Asia/Tokyo", 15],
+    ["America/Los_Angeles", 14],
+    ["UTC", 14],
+  ])(
+    "expired, read by an admin in %s > then Expired on the Bangkok day the member was told, whatever the viewer's zone (#4356)",
+    (zone, localDay) => {
+      vi.stubEnv("TZ", zone);
+      // The check that the pin took: the stored instant's own local day.
+      expect(new Date("2026-10-14T17:00:00.000Z").getDate()).toBe(localDay);
+      renderPanel({
+        ...expiredBank,
+        payout_correction_expires_at: "2026-10-14T17:00:00.000Z",
+      });
+      expect(
+        screen.getByText(/^Expired on 14\/10\/2026\. The member didn't/),
+      ).toBeTruthy();
+    },
+  );
 });
 
 describe("WithdrawPanel: records", () => {
@@ -952,5 +1108,52 @@ describe("WithdrawPanel: records", () => {
     expect(
       within(panel).queryByRole("button", { name: "Transfer returned" }),
     ).toBeNull();
+  });
+});
+
+/**
+ * #5862 P-L5: "Copy for AI" removes what the page marks with
+ * `data-personal`. The panel marks the member's name and email, the account
+ * names and number, the recipient wallet and the coupon code; the bank's
+ * name, the network and the token are not personal and stay readable.
+ */
+describe("WithdrawPanel marks personal values for Copy for AI (#5862 P-L5)", () => {
+  it("given a bank request > then the member, account names, account number and coupon are marked", () => {
+    renderPanel(pendingBank);
+    const marked = personalValuesOnPage(document);
+    for (const value of [
+      "somchai.p",
+      "somchai@example.com",
+      "Somchai Jaidee",
+      "สมชาย ใจดี",
+      "0123456789",
+      "WDFEE10",
+    ]) {
+      expect([value, marked.includes(value)]).toEqual([value, true]);
+    }
+    expect(marked).not.toContain("Kasikorn Bank");
+    // The coupon line still reads whole on screen.
+    expect(
+      screen.getByText(
+        (_, node) =>
+          node?.textContent === "30.00 fee − 10.00 coupon WDFEE10" &&
+          node.tagName === "SPAN",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("given a bank request whose name is one piece > then the single Account name is marked (#5862 round 3 M-1)", () => {
+    renderPanel(awaitingBank);
+    const marked = personalValuesOnPage(document);
+    expect(marked).toContain("Nicha Wongsa");
+    expect(marked).not.toContain("SCB");
+  });
+
+  it("given a crypto request > then the recipient wallet is marked, the network and token are not", () => {
+    renderPanel(manualCrypto);
+    const marked = personalValuesOnPage(document);
+    expect(marked).toContain(RECIPIENT);
+    expect(marked).not.toContain("CELO");
+    expect(marked).not.toContain("USDC");
   });
 });

@@ -16,12 +16,13 @@ const NUMBER = new Intl.NumberFormat("en-US");
 type Props = {
   tiers: readonly TierRow[];
   /**
-   * Add a tier, Edit and Delete: a Super Admin who may change worldwide
-   * records. Tiers have no country, so a country team only reads them.
+   * Add a tier, Edit and Delete: a Super Admin whose markets include
+   * Thailand. Tiers have no country, one THB list, so they are Thailand's
+   * (#5287): any other admin only reads them.
    */
   canChange: boolean;
-  /** A Super Admin scoped to some countries: says why there is no change. */
-  countryTeam: boolean;
+  /** A Super Admin whose markets leave out Thailand: says why there is no change. */
+  outsideThailand: boolean;
   onAdd: () => void;
   onEdit: (tier: TierRow) => void;
   onDelete: (tier: TierRow) => void;
@@ -65,12 +66,14 @@ function columns(
       key: "month",
       header: "Price a month",
       width: "150px",
+      type: "money",
       cell: (tier) => <TextCell>{tierPriceWords(tier)}</TextCell>,
     },
     {
       key: "year",
       header: "Price a year",
       width: "120px",
+      type: "money",
       cell: () => <Waiting />,
     },
     {
@@ -85,6 +88,7 @@ function columns(
       key: "cap",
       header: "Monthly cap",
       width: "120px",
+      type: "money",
       cell: () => <Waiting />,
     },
     {
@@ -140,7 +144,7 @@ function columns(
 export default function TiersTable({
   tiers,
   canChange,
-  countryTeam,
+  outsideThailand,
   onAdd,
   onEdit,
   onDelete,
@@ -161,10 +165,10 @@ export default function TiersTable({
           <p className="text-ggc-body text-ggc-ink-muted m-0">
             What each paid tier gives. Only a Super Admin can change prices.
           </p>
-          {countryTeam ? (
+          {outsideThailand ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0">
-              Country teams cannot change tiers: one tier list serves every
-              country.
+              Only admins whose markets include Thailand can change tiers: one
+              THB tier list serves every country.
             </p>
           ) : null}
         </div>
@@ -187,6 +191,13 @@ export default function TiersTable({
           rows={tiers}
           rowKey={(tier) => tier.id}
           minWidth={920}
+          stacked={{
+            title: (tier) => `Tier ${tier.name}`,
+            // The tier cell carries the On or Off pill, so it is a fact the
+            // card shows, not one under More details (#5707 S12).
+            facts: ["tier", "month", "cashback", "members"],
+            action: canChange ? "actions" : undefined,
+          }}
         />
       )}
     </section>

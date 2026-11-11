@@ -7,12 +7,11 @@ import {
   affiliateNetworkName,
   resolveAffiliateNetworkIdForOffer,
 } from "@/data/affiliateNetworks";
+import { partnerPercentsFromCommissions } from "@/lib/autoCommissionFromPartner";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { offerToEditForm } from "@/lib/offerEditForm";
-import {
-  buildSuggestedAppDeeplink,
-  formatPartnerRatesMinMax,
-} from "@/lib/offerDeeplink";
+import { buildSuggestedAppDeeplink } from "@/lib/offerDeeplink";
+import { NO_PARTNER_PERCENT_LINE } from "@/redesign/commission/commissionModel";
 import type { Offer } from "@/types/api";
 
 import FormField from "../../ui/FormField";
@@ -43,6 +42,25 @@ function availabilityLabel(value: Offer["partner_availability"]): string {
       return unexpected;
     }
   }
+}
+
+/**
+ * #5582: the partner's percents as the API's member-rate limit and Get best
+ * rate read them (`partnerPercentsFromCommissions`, on the program's
+ * network), each exactly as read. So the Max is the partner rate the Cashback
+ * section's Auto box starts from and its limit is taken from: "Up to 12%" is
+ * no percent, a range reads as its top, and on AccessTrade and Impact a value
+ * without % is none. With rows on file and no percent among them, the row
+ * says so, as the Commission page does, never a dash.
+ */
+function partnerRateText(offer: Offer): string {
+  const rows = offer.commissions ?? [];
+  if (rows.length === 0) return "—";
+  const percents = partnerPercentsFromCommissions(rows, offer.source);
+  if (percents.length === 0) return NO_PARTNER_PERCENT_LINE;
+  const min = Math.min(...percents);
+  const max = Math.max(...percents);
+  return min === max ? `${max}%` : `Min ${min}% · Max ${max}%`;
 }
 
 /**
@@ -151,7 +169,7 @@ export default function PartnerLinkSection({
       // ever "link" (#5522).
       value: offer.commission_tracking?.trim() || "—",
     },
-    { label: "Partner rate", value: formatPartnerRatesMinMax(offer) },
+    { label: "Partner rate", value: partnerRateText(offer) },
     { label: "Currency", value: offer.currency || "—" },
     { label: "Category", value: offer.categories || "—" },
     ...(available ? [{ label: "Availability", value: available }] : []),

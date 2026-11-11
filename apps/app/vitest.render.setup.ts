@@ -134,6 +134,7 @@ vi.mock("@testing-library/react", async (importOriginal) => {
 import { cleanup } from "@testing-library/react";
 
 import { resetOfflineGoGoTrackSettingsForTests } from "@mobile/gototrack/useGoGoTrackSettings";
+import { resetHapticThrottleForTests } from "@mobile/lib/hapticThrottle";
 import { resetAnimationCallbacksForTests } from "@mobile/test-support/reanimatedStub";
 
 // Unmount React trees between render tests so happy-dom state never leaks.
@@ -142,5 +143,6 @@ afterEach(() => {
   resetOfflineGoGoTrackSettingsForTests();
   // A test that failed before flushing its held animations must not leave them held.
   resetAnimationCallbacksForTests();
+  resetHapticThrottleForTests();
   cleanup();
 });

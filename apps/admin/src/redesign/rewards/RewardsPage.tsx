@@ -46,6 +46,7 @@ import {
   rewardScheduleSwitch,
 } from "./rewardListModel";
 import { GIVE_RULES, NO_GIVE_WORDS, mayGiveReward } from "./rewardsModel";
+import PageContainer from "../ui/PageContainer";
 
 function subscribeToClientReady(): () => void {
   return () => undefined;
@@ -229,7 +230,7 @@ export default function RewardsPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Rewards and compensation"
         icon="gift"
@@ -311,6 +312,6 @@ export default function RewardsPage() {
         onKindChange={setKind}
         highlightId={highlightId}
       />
-    </div>
+    </PageContainer>
   );
 }

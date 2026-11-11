@@ -21,6 +21,9 @@ function tileFor(name: string): string {
 /**
  * A brand's square logo on a 40px tile with a hairline, or its initials on a
  * soft tile when it has no logo yet. Decorative: the name sits next to it.
+ * The image fills the tile's inside (38px, inside the hairline) on both axes:
+ * sized at the tile's own 40px, the image's `max-width: 100%` trimmed only its
+ * width, and Next warned that one side was changed and not the other (#5705).
  */
 export default function BrandLogo({
   name,
@@ -40,7 +43,7 @@ export default function BrandLogo({
           alt=""
           width={40}
           height={40}
-          className="h-10 w-10 object-contain"
+          className="h-full w-full object-contain"
         />
       </span>
     );

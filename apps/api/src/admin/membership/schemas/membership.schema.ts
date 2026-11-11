@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type MembershipDocument = HydratedDocument<Membership>;
 
@@ -11,7 +11,11 @@ export class MembershipEntitlementPeriod {
   @Prop({ type: Date, required: true })
   end_date: Date;
 
-  @Prop({ type: Types.ObjectId, required: true, ref: 'MembershipTier' })
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    required: true,
+    ref: 'MembershipTier',
+  })
   tier_id: Types.ObjectId;
 
   @Prop({ type: String, required: true, trim: true })
@@ -38,13 +42,17 @@ const MembershipEntitlementPeriodSchema = SchemaFactory.createForClass(
 @Schema({ timestamps: true, autoIndex: false })
 export class Membership {
   @Prop({
-    type: Types.ObjectId,
+    type: MongooseSchema.Types.ObjectId,
     required: true,
     ref: 'User',
   })
   user_id: Types.ObjectId;
 
-  @Prop({ type: Types.ObjectId, required: true, ref: 'MembershipTier' })
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    required: true,
+    ref: 'MembershipTier',
+  })
   tier_id: Types.ObjectId;
 
   @Prop({ type: Date, required: true, default: Date.now })

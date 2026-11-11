@@ -1267,6 +1267,22 @@ describe('ops.fx.bot_rate_unavailable', () => {
     );
   });
 
+  it('given a stale feed > then the cause says BOT answered with a rate more than 6 days old (#5862 R-L5)', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.bot_rate_unavailable', {
+      reason: 'stale_rate',
+    });
+
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Cause',
+          value:
+            'The Bank of Thailand answered, but its newest rate is more than 6 days old',
+        }),
+      ]),
+    );
+  });
+
   it('given a cause that is not one of the codes > then no cause row, so free text never reaches the email', () => {
     // The times are always sent (BotFxOutageService sends them); without them
     // the render has no rows at all and `rows` is undefined.
@@ -1278,6 +1294,97 @@ describe('ops.fx.bot_rate_unavailable', () => {
 
     expect(rendered.rows?.map((row) => row.label)).not.toContain('Cause');
     expect(rendered.text).not.toContain('HTTP 401');
+  });
+});
+
+/**
+ * #5862 (#5869 review R7, #5907 review L1): the free exchange-rate website
+ * has given only implausible rates for one currency for 6 hours, so orders
+ * that need them wait for a rate. Raised by `FallbackFxRefusalAlertService`
+ * once per currency per episode, listing the tables it was refused in. The
+ * currency, tables, times and a closed cause code only: no rate, no order, no
+ * member.
+ */
+describe('ops.fx.fallback_rate_refused', () => {
+  it('given the currency, the tables, the times and a cause > then it names the currency and the tables, says orders wait and nothing is lost, and to get a developer', () => {
+    expect(OPS_ALERT_EVENT_KEYS).toContain('ops.fx.fallback_rate_refused');
+    const rendered = renderOpsAlertEvent('ops.fx.fallback_rate_refused', {
+      currency: 'VND',
+      fxBases: 'MYR, USD, VND',
+      occurredAt: '2026-11-07T23:00:00.000Z',
+      occurredAtFailure: '2026-11-08T05:00:00.000Z',
+      reason: 'outside_band',
+    });
+
+    expect(rendered.subject).toBe(
+      'The VND exchange rate has looked wrong for 6 hours, so orders that need it are waiting',
+    );
+    expect(rendered.rows).toEqual([
+      expect.objectContaining({ label: 'Currency', value: 'VND' }),
+      expect.objectContaining({
+        label: 'Refused in the rates for',
+        value: 'MYR, USD, VND',
+      }),
+      // Bangkok clock: 23:00Z is 06:00 the next day in Bangkok.
+      expect.objectContaining({
+        label: 'Refused since',
+        value: '08-11-2026 (06:00)',
+      }),
+      expect.objectContaining({
+        label: 'Last refused',
+        value: '08-11-2026 (12:00)',
+      }),
+      expect.objectContaining({
+        label: 'Cause',
+        value: 'The rate was far outside the range this currency can be in',
+      }),
+    ]);
+    expect(rendered.text).toMatch(/for this currency looked wrong/);
+    expect(rendered.text).toMatch(/No order is lost/);
+    expect(rendered.text).toMatch(/until a plausible rate returns/);
+    expect(rendered.text).toMatch(/Send this email to a developer/);
+    expect(rendered.text).toMatch(
+      /While the refusals last, this email does not come again/,
+    );
+  });
+
+  it('given a jump > then the cause says the rate moved more than 20% from the last good one', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.fallback_rate_refused', {
+      currency: 'TWD',
+      fxBases: 'USD',
+      reason: 'jumped',
+    });
+
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Cause',
+          value:
+            'The rate moved more than 20% from the last good rate we saved',
+        }),
+      ]),
+    );
+  });
+
+  it('given no currency > then the subject still reads, without a blank, and no empty row', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.fallback_rate_refused', {});
+
+    expect(rendered.subject).toBe(
+      'An exchange rate has looked wrong for 6 hours, so orders that need it are waiting',
+    );
+    expect(rendered.rows?.map((row) => row.label)).not.toEqual(
+      expect.arrayContaining(['Currency', 'Refused in the rates for']),
+    );
+  });
+
+  it('given a cause that is not one of the codes > then no cause row, so free text never reaches the email', () => {
+    const rendered = renderOpsAlertEvent('ops.fx.fallback_rate_refused', {
+      currency: 'VND',
+      reason: 'rate 0.04 from https://example.test',
+    });
+
+    expect(rendered.rows?.map((row) => row.label)).not.toContain('Cause');
+    expect(rendered.text).not.toContain('example.test');
   });
 });
 

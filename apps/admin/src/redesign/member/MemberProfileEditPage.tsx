@@ -2,11 +2,10 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
 
 import { updateWithdrawUserProfile } from "@/lib/api/withdrawUserContactApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
 import {
   buildWithdrawUserContactSavePlan,
@@ -18,6 +17,7 @@ import {
 } from "@/lib/withdrawUserContactState";
 
 import Button, { ButtonLink } from "../ui/Button";
+import ErrorLine from "../ui/ErrorLine";
 import { CopyButton } from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 
@@ -33,6 +33,7 @@ import {
 import { birthTextToIso, profileEditStart } from "./memberEdit";
 import type { MemberLinks } from "./memberLinks";
 import type { MemberChip, MemberUser } from "./memberModel";
+import PageContainer from "../ui/PageContainer";
 
 /** What a save sends, so Save stays off until one of these changes. */
 function contactValues(rows: WithdrawUserEditDraft["emailRows"]): string[] {
@@ -92,7 +93,10 @@ export default function MemberProfileEditPage({
   const [draft, setDraft] = useState(start.draft);
   const [birthText, setBirthText] = useState(start.birthText);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const genderRef = useRef<HTMLSelectElement>(null);
+  const birthRef = useRef<HTMLInputElement>(null);
 
   // #5361: an untouched birth date is neither checked nor sent, so a stored
   // date that does not exist (1994-02-30) cannot hold a save of other fields.
@@ -160,7 +164,7 @@ export default function MemberProfileEditPage({
       );
       router.push(links.profile);
     } catch (error) {
-      setSaveError(getApiErrorMessage(error, "Failed to save changes"));
+      setSaveError(error);
     } finally {
       setSaving(false);
     }
@@ -168,7 +172,7 @@ export default function MemberProfileEditPage({
 
   const rowProps = { userId, draft, setDraft, showMockOtpHint };
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="reading" gap="tight">
       <DrillHeader
         backHref={links.profile}
         backLabel="Profile details"
@@ -180,7 +184,7 @@ export default function MemberProfileEditPage({
           </ButtonLink>
         }
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         {plan.deferredChannels.length > 0 ? (
           <Notice tone="rule">
             Unverified email or phone changes will not be saved. You can still
@@ -192,17 +196,19 @@ export default function MemberProfileEditPage({
           desc="User ID can't be changed from this screen."
         >
           <div className="border-ggc-line rounded-ggc-xl flex flex-col gap-0.5 border py-2.5 pr-2 pl-4">
-            <div
-              className="grid min-h-9 items-center gap-3"
-              style={{ gridTemplateColumns: "170px minmax(0, 1fr) 28px" }}
-            >
+            {/* As KeyValueList draws a row (#5707): the label stacks over
+                the value below 400px, and the copy column is 44px, the copy
+                button's phone size, below 768px. */}
+            <div className="grid min-h-9 grid-cols-1 items-center gap-x-3 gap-y-0.5 min-[400px]:grid-cols-[170px_minmax(0,1fr)]">
               <span className="text-ggc-body text-ggc-ink-muted">User ID</span>
-              <span className="font-ggc-mono text-ggc-id-body text-ggc-ink min-w-0 [overflow-wrap:anywhere]">
-                {userId || "—"}
-              </span>
-              {userId ? (
-                <CopyButton value={userId} label="Copy user ID" size={28} />
-              ) : null}
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_28px] items-center gap-3 max-md:grid-cols-[minmax(0,1fr)_44px]">
+                <span className="font-ggc-mono text-ggc-id-body text-ggc-ink min-w-0 [overflow-wrap:anywhere]">
+                  {userId || "—"}
+                </span>
+                {userId ? (
+                  <CopyButton value={userId} label="Copy user ID" size={28} />
+                ) : null}
+              </div>
             </div>
           </div>
         </DrillBlock>
@@ -210,12 +216,14 @@ export default function MemberProfileEditPage({
           kind="email"
           initial={start.initialEmails}
           channelVerified={user.emailVerified === true}
+          listHref={links.hub}
           {...rowProps}
         />
         <MemberContactRows
           kind="mobile"
           initial={start.initialMobiles}
           channelVerified={user.phoneVerified === true}
+          listHref={links.hub}
           {...rowProps}
         />
         <DrillBlock title="Name and birth date">
@@ -230,6 +238,7 @@ export default function MemberProfileEditPage({
               {(id) => (
                 <input
                   id={id}
+                  ref={usernameRef}
                   type="text"
                   autoComplete="off"
                   maxLength={200}
@@ -245,6 +254,7 @@ export default function MemberProfileEditPage({
               {(id) => (
                 <select
                   id={id}
+                  ref={genderRef}
                   value={draft.gender}
                   onChange={(event) =>
                     setDraft((d) => ({ ...d, gender: event.target.value }))
@@ -272,6 +282,7 @@ export default function MemberProfileEditPage({
               {(id, helpId) => (
                 <input
                   id={id}
+                  ref={birthRef}
                   type="text"
                   inputMode="numeric"
                   autoComplete="bday"
@@ -302,13 +313,31 @@ export default function MemberProfileEditPage({
               </Button>
             </span>
           </form>
-          {saveError ? (
-            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-              {saveError}
-            </p>
-          ) : null}
+          <ErrorLine
+            error={saveError}
+            op="write"
+            about="Could not save these profile changes."
+            fields={{
+              fullName: "Username",
+              username: "Username",
+              gender: "Gender",
+              birthdate: "Birth date",
+            }}
+            onFixField={(field) => {
+              if (field === "fullName" || field === "username") {
+                usernameRef.current?.focus();
+              } else if (field === "gender") {
+                genderRef.current?.focus();
+              } else if (field === "birthdate") {
+                birthRef.current?.focus();
+              }
+            }}
+            onRetry={canSave ? () => void save() : undefined}
+            onReload={canSave ? () => void save() : undefined}
+            listHref={links.hub}
+          />
         </DrillBlock>
       </div>
-    </div>
+    </PageContainer>
   );
 }

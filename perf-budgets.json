@@ -1,0 +1,127 @@
+{
+  "$comment": "Performance budgets for the customer web and the admin (#3359). Checked by scripts/perf-budgets.mjs in .depot/workflows/perf-budgets.yml. Bytes; 1 KB = 1,000 bytes. A budget goes up only in a pull request that says why, and goes down in the pull request that wins the bytes.",
+  "baseline": {
+    "issue": "#3346",
+    "commit": "2f54bbfb3cef020094535621c4498cac39bb41d7",
+    "doc": "docs/frontend/perf-baseline.md"
+  },
+  "measured": {
+    "web": {
+      "commit": "ab84aa605adb12314c0ea73cc7b86e018b875c45",
+      "date": "2026-11-06",
+      "note": "The first build of main with Expo granular chunking (#4148, #5668). Each route now loads __shared chunks that only its async-import list names, so the web numbers were measured again and the web budgets reset in #3359 review round 2."
+    },
+    "admin": {
+      "commit": "6b7381991a3c66f3b789202abe7f94716b6033e1",
+      "date": "2026-11-08",
+      "note": "PR #5841: AdminFrame and CarriedToast load through next/dynamic from the (admin) layout, so a classic build (NEXT_PUBLIC_ADMIN_DESIGN_MIX empty, as in production and in this check) no longer ships the redesign frame (motion, the command palette, the kit Dialog) on every page's first load. The Perf budgets admin check on that pull request's head 6b7381991 measured shared 296.4, median 368.6 and heaviest 546.1 KB, rounded to 0.1 KB as the check prints them. Only the shared row was reset on that build (296400, budget 315000 by budgetRule). The median and heaviest rows keep the #5748 reset measured on 9391d856a (361200 and 531800, budgets 380000 and 560000), so no budget goes up here; both numbers measured on 6b7381991 sit inside those budgets."
+    },
+    "note": "measuredBytes: the same metric at measured.<app>.commit, built with the flags in .depot/workflows/perf-budgets.yml. That commit is on main, or it is the head of the pull request that reset the app's budgets, which the app's note names (PR #N): a squash merge never puts a pull request's head on main."
+  },
+  "budgetRule": "budgetBytes = measuredBytes plus 5%, rounded up to the next 5 KB. baselineBytes keeps the #3346 number for comparison: the customer web went below it with #4148, so its budgets came down to the split build, except all JavaScript (raw), which the split build raised by 561 KB over 2f0a3a4f7.",
+  "budgets": [
+    {
+      "id": "web-index-scripts",
+      "app": "web",
+      "metric": "index-scripts",
+      "encoding": "brotli",
+      "label": "Customer web, index.html scripts",
+      "baselineRow": "Customer web, index.html scripts, Brotli",
+      "baselineBytes": 1581000,
+      "measuredBytes": 243297,
+      "budgetBytes": 260000
+    },
+    {
+      "id": "web-home",
+      "app": "web",
+      "metric": "route",
+      "route": "app/(tabs)/index.tsx",
+      "encoding": "brotli",
+      "label": "Customer web, Home first load",
+      "baselineRow": "Customer web, Home first load, Brotli",
+      "baselineBytes": 1655000,
+      "measuredBytes": 1570255,
+      "budgetBytes": 1650000
+    },
+    {
+      "id": "web-brand",
+      "app": "web",
+      "metric": "route",
+      "route": "app/shop/[id].tsx",
+      "encoding": "brotli",
+      "label": "Customer web, brand page first load",
+      "baselineRow": "Customer web, brand page first load, Brotli",
+      "baselineBytes": 1644000,
+      "measuredBytes": 1497953,
+      "budgetBytes": 1575000
+    },
+    {
+      "id": "web-wallet",
+      "app": "web",
+      "metric": "route",
+      "route": "app/(tabs)/wallet.tsx",
+      "encoding": "brotli",
+      "label": "Customer web, wallet first load, signed in",
+      "baselineRow": "Customer web, wallet first load for a signed-in visit (prediction), Brotli",
+      "baselineBytes": 1615000,
+      "measuredBytes": 1535172,
+      "budgetBytes": 1615000
+    },
+    {
+      "id": "web-signin",
+      "app": "web",
+      "metric": "route",
+      "route": "app/login.tsx",
+      "encoding": "brotli",
+      "label": "Customer web, sign-in first load",
+      "baselineRow": "Customer web, sign-in first load, Brotli",
+      "baselineBytes": 1605000,
+      "measuredBytes": 1506998,
+      "budgetBytes": 1585000
+    },
+    {
+      "id": "web-all-js",
+      "app": "web",
+      "metric": "all-js",
+      "encoding": "raw",
+      "label": "Customer web, all JavaScript in the export",
+      "baselineRow": "Customer web, all JavaScript in the export, raw",
+      "baselineBytes": 12229000,
+      "measuredBytes": 12933254,
+      "budgetBytes": 13580000
+    },
+    {
+      "id": "admin-shared",
+      "app": "admin",
+      "metric": "shared",
+      "encoding": "gzip",
+      "label": "Admin, files shared by every page",
+      "baselineRow": "Admin, files shared by every page, gzip",
+      "baselineBytes": 290000,
+      "measuredBytes": 296400,
+      "budgetBytes": 315000
+    },
+    {
+      "id": "admin-median-page",
+      "app": "admin",
+      "metric": "median-page",
+      "encoding": "gzip",
+      "label": "Admin, median page first load",
+      "baselineRow": "Admin, median page first load, gzip",
+      "baselineBytes": 312000,
+      "measuredBytes": 361200,
+      "budgetBytes": 380000
+    },
+    {
+      "id": "admin-heaviest-page",
+      "app": "admin",
+      "metric": "heaviest-page",
+      "encoding": "gzip",
+      "label": "Admin, heaviest page first load",
+      "baselineRow": "Admin, heaviest page first load (/withdraw/[id]), gzip",
+      "baselineBytes": 471000,
+      "measuredBytes": 531800,
+      "budgetBytes": 560000
+    }
+  ]
+}

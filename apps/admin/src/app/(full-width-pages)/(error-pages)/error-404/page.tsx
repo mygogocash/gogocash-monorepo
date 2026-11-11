@@ -11,9 +11,8 @@ import Link from "next/link";
 import React from "react";
 
 export const metadata: Metadata = {
-  title: "Next.js Error 404 | TailAdmin - Next.js Dashboard Template",
-  description:
-    "This is Next.js Error 404 page for TailAdmin - Next.js Tailwind CSS Admin Dashboard Template",
+  title: "Page not found | GoGoCash Admin",
+  description: "The address may be wrong, or the page may have moved.",
 };
 
 export default async function Error404(props: DefaultAppPageProps) {
@@ -21,7 +20,9 @@ export default async function Error404(props: DefaultAppPageProps) {
   // Redesign page 82 · 2A (#4334), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=errors.
   if (isAdminDesignMixOn("errors")) return <NotFoundRoute />;
   return (
-    <div className="relative z-1 flex min-h-screen flex-col items-center justify-center overflow-hidden p-6">
+    // The page's one main landmark: it sits outside the admin frame, whose
+    // <main> every other page shares (#5728 review round 2, L3).
+    <main className="relative z-1 flex min-h-screen flex-col items-center justify-center overflow-hidden p-6">
       <GridShape />
       <div className="mx-auto w-full max-w-[242px] text-center sm:max-w-[472px]">
         <h1 className="text-title-md xl:text-title-2xl mb-8 font-bold text-gray-800 dark:text-white/90">
@@ -56,8 +57,8 @@ export default async function Error404(props: DefaultAppPageProps) {
       </div>
       {/* <!-- Footer --> */}
       <p className="absolute bottom-6 left-1/2 -translate-x-1/2 text-center text-sm text-gray-500 dark:text-gray-400">
-        &copy; {new Date().getFullYear()} - TailAdmin
+        &copy; {new Date().getFullYear()} GoGoCash
       </p>
-    </div>
+    </main>
   );
 }

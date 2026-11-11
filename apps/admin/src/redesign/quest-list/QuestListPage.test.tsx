@@ -64,6 +64,17 @@ import {
 } from "./questListFixtures";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedCards";
+import { formatDateTimeLine } from "@/redesign/format";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -148,5 +159,86 @@ describe("QuestListPage: drawn states", () => {
       expect(screen.getByText(/Could not load quest list/i)).toBeTruthy();
     });
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
+
+describe("QuestListPage: on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("draws one card per quest with its status, facts and both links, and no table", async () => {
+    stubViewport(390);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Quests" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(4);
+    const first = items[0];
+    // Only the page's h1 is above the list, so each card is an h2 (#5707
+    // review round 1, L3); the heading adds the start, as Runs shows it (L4).
+    expect(
+      within(first).getByRole("heading", {
+        level: 2,
+        name: `Quest GGC October 2026, starts ${formatDateTimeLine(FIXTURE_OCTOBER.start_date)}`,
+      }),
+    ).toBeInTheDocument();
+    expect(within(first).getByText("Running").closest("details")).toBeNull();
+    // Every fact on the card's face, never under More details (L1).
+    expectOnCardFace(first, {
+      status: "Running",
+      runs: formatDateTimeLine(FIXTURE_OCTOBER.start_date),
+      tasks: "2 tasks",
+      winners: "Not final",
+    });
+    const edit = within(first).getByRole("link", {
+      name: "Edit GGC October 2026",
+    });
+    expect(edit).toHaveAttribute("href", "/quest/q_oct_2026/edit");
+    expect(edit.closest("details")).toBeNull();
+    expect(
+      within(first).getByRole("link", { name: "Winners of GGC October 2026" }),
+    ).toHaveAttribute("href", "/quest/q_oct_2026/edit?panel=winners");
+  });
+
+  it("from 768px it is the table", async () => {
+    stubViewport(768);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Quests" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("QuestListPage: Show on page 1 (#5707)", () => {
+  it("draws the rows the chosen size says, without pressing Next first", async () => {
+    api.fetchAdminQuests.mockResolvedValue(
+      Array.from({ length: 60 }, (_, i) => ({
+        ...FIXTURE_OCTOBER,
+        _id: `q${String(i).padStart(4, "0")}`,
+        name: `Quest number ${String(i).padStart(2, "0")}`,
+      })),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Quests" });
+    await within(table).findByText("Quest number 00");
+    const bodyRows = () => within(table).getAllByRole("row").length - 1;
+    const nav = pagerNav();
+    expect(bodyRows()).toBe(25);
+    chooseShow(nav, 10);
+    expect(pagerRange(nav)).toBe("Showing 1 to 10 of 60 results");
+    expect(bodyRows()).toBe(10);
+    chooseShow(nav, 50);
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 60 results");
+    expect(bodyRows()).toBe(50);
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Quest and its links, and at 1280 it fits with no forced 960px", async () => {
+    renderPage();
+    expectTableFit(await screen.findByRole("table", { name: "Quests" }), {
+      pinStart: "Quest",
+      pinEnd: "Actions",
+      fitsAt1280: true,
+    });
   });
 });

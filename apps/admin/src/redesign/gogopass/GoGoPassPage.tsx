@@ -17,7 +17,6 @@ import {
   getGoGoPassSummary,
 } from "@/lib/api/adminV2MembersQuestApi";
 import { useFeatureStatus } from "@/lib/api/featureStatusApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import { EMPTY_VALUE, formatMoney } from "../format";
 import { useDebouncedState } from "../member/useDebounced";
@@ -26,6 +25,7 @@ import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import FilterBar from "../ui/FilterBar";
 import KeyValueList from "../ui/KeyValueList";
 import MemberCell from "../ui/MemberCell";
@@ -34,7 +34,6 @@ import StatusPill from "../ui/StatusPill";
 import SummaryFrames, { type SummaryTotal } from "../ui/SummaryFrames";
 import GoGoPassMemberPanel from "./GoGoPassMemberPanel";
 import {
-  GOGOPASS_PAGE_SIZE,
   GOGOPASS_QUERY_ROOT,
   GOGOPASS_STATUS_OPTIONS,
   gogopassBenefitLines,
@@ -47,11 +46,13 @@ import {
   parseStatusFilter,
   type GoGoPassStatusFilter,
 } from "./gogopassModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const SUBTITLE =
   "Watch the paid GoGoPass pilot: how full it is, what members used, and one member's membership. Read only.";
 
 const MEMBERS_HEADING_ID = "gogopass-members-heading";
+const LIST_HREF = "/gogopass";
 
 /**
  * Page 28 · GoGoPass (#4214). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=gogopass.
@@ -67,19 +68,19 @@ export default function GoGoPassPage() {
   const gate = gogopassSwitch(featureStatus);
 
   let body: ReactNode;
-  if (gate.state === "loading") {
-    body = <PageLoading />;
-  } else if (gate.state === "error") {
+  if (gate.state === "loading" || gate.state === "error") {
     body = (
-      <StateBlock
-        variant="error"
-        what="the GoGoPass switch"
-        reason={getApiErrorMessage(
-          featureStatus.error,
-          "the server did not answer.",
-        )}
-        onRetry={() => void featureStatus.refetch()}
-      />
+      <>
+        {gate.state === "loading" ? <PageLoading /> : null}
+        <ErrorLine
+          error={gate.state === "error" ? featureStatus.error : null}
+          op="read"
+          about="Could not load the GoGoPass switch."
+          onRetry={() => void featureStatus.refetch()}
+          onReload={() => void featureStatus.refetch()}
+          listHref={LIST_HREF}
+        />
+      </>
     );
   } else if (gate.state === "off") {
     body = <StateBlock variant="off" switchName={gate.label} />;
@@ -169,6 +170,7 @@ function GoGoPassLive() {
   const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const [status, setStatus] = useState<GoGoPassStatusFilter>("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   // Any new search or status starts at page 1 (render-time adjust, as
   // MissingConversionsPage does; no effect).
   const filterKey = `${status}|${search}`;
@@ -183,7 +185,7 @@ function GoGoPassLive() {
     null,
   );
 
-  const query = gogopassMembersQuery({ search, status, page });
+  const query = gogopassMembersQuery({ search, status, page, pageSize });
   const listQ = useQuery({
     queryKey: [...GOGOPASS_QUERY_ROOT, "members", query, listRead],
     queryFn: () => getGoGoPassMembers(query),
@@ -222,19 +224,32 @@ function GoGoPassLive() {
     />
   );
 
+  const listData = listQ.data;
+  const routeNotLive = listQ.isError && isRouteNotLive(listQ.error);
+  // The last list's No match is not this list's answer (#5812 review r3, M1).
+  const listWaiting =
+    !routeNotLive &&
+    (listQ.isPending ||
+      listQ.isError ||
+      (listQ.isPlaceholderData && listData?.meta.total === 0));
   let list: ReactNode;
-  if (listQ.isPending) {
-    list = <RowsLoading />;
-  } else if (listQ.isError) {
+  if (routeNotLive) {
+    list = null;
+  } else if (listWaiting) {
     list = (
-      <StateBlock
-        variant="error"
-        what="GoGoPass members"
-        reason={getApiErrorMessage(listQ.error, "the server did not answer.")}
-        onRetry={() => void listQ.refetch()}
-      />
+      <>
+        {listQ.isError ? null : <RowsLoading />}
+        <ErrorLine
+          error={listQ.isError ? listQ.error : null}
+          op="read"
+          about="Could not load GoGoPass members."
+          onRetry={() => void listQ.refetch()}
+          onReload={() => void listQ.refetch()}
+          listHref={LIST_HREF}
+        />
+      </>
     );
-  } else if (listQ.data.meta.total === 0) {
+  } else if (listData && listData.meta.total === 0) {
     // The total decides, not this page's rows: a page past the end has none.
     list =
       search !== "" || status !== "" ? (
@@ -255,27 +270,40 @@ function GoGoPassLive() {
           text="Members show here once they buy GoGoPass in the app store."
         />
       );
-  } else if (listQ.data.data.length === 0 && listQ.isFetching) {
+  } else if (listData && listData.data.length === 0 && listQ.isFetching) {
     // No rows to show yet, but members exist: page 1 is on its way.
     list = <RowsLoading />;
-  } else {
+  } else if (listData) {
     list = (
       <DataTable
         title="Members"
         columns={columns}
-        rows={listQ.data.data}
+        rows={listData.data}
         rowKey={(row) => row.userId}
         selectedKey={openMember?.userId ?? null}
         minWidth={900}
+        stacked={{
+          title: (row) =>
+            `GoGoPass member ${gogopassMemberName(row) ?? row.userId}`,
+          status: "status",
+          facts: ["joined", "store", "withdrawals"],
+          action: "view",
+        }}
         pager={{
           page,
-          pageSize: GOGOPASS_PAGE_SIZE,
-          total: listQ.data.meta.total,
+          pageSize: pageSize,
+          total: listData.meta.total,
           onPageChange: setPage,
+          onPageSizeChange: (size: number) => {
+            setPageSize(size);
+            setPage(1);
+          },
         }}
         pagerPlacement="inside"
       />
     );
+  } else {
+    list = <RowsLoading />;
   }
 
   return (
@@ -293,6 +321,8 @@ function GoGoPassLive() {
                 rows={[]}
                 rowKey={(row) => row.userId}
                 minWidth={900}
+                // No `stacked`: this greyed table has no rows, and its column
+                // heads are what shows what will appear, at 390 too (#5707).
               />
             </div>
           </StateBlock>
@@ -322,25 +352,29 @@ function PilotPart({
 }: {
   query: UseQueryResult<AdminV2GoGoPassSummaryResponse>;
 }) {
-  if (query.isPending) return <FramesLoading />;
-  if (query.isError) {
-    if (isRouteNotLive(query.error)) {
-      return (
-        <StateBlock variant="waiting">
-          <div className="flex flex-col gap-5">
-            <SummaryFrames totals={pilotFrames(null)} />
-            <Benefits summary={null} />
-          </div>
-        </StateBlock>
-      );
-    }
+  if (query.isError && isRouteNotLive(query.error)) {
     return (
-      <StateBlock
-        variant="error"
-        what="the GoGoPass pilot"
-        reason={getApiErrorMessage(query.error, "the server did not answer.")}
-        onRetry={() => void query.refetch()}
-      />
+      <StateBlock variant="waiting">
+        <div className="flex flex-col gap-5">
+          <SummaryFrames totals={pilotFrames(null)} />
+          <Benefits summary={null} />
+        </div>
+      </StateBlock>
+    );
+  }
+  if (query.isPending || query.isError) {
+    return (
+      <>
+        {query.isPending ? <FramesLoading /> : null}
+        <ErrorLine
+          error={query.isError ? query.error : null}
+          op="read"
+          about="Could not load the GoGoPass pilot."
+          onRetry={() => void query.refetch()}
+          onReload={() => void query.refetch()}
+          listHref={LIST_HREF}
+        />
+      </>
     );
   }
   return (

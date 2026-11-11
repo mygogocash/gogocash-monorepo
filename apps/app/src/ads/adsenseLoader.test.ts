@@ -6,11 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ADSENSE_CLIENT_ID,
+  ADSENSE_CONSENT_RELOAD_KEY,
   ADSENSE_IDLE_CAP_MS,
   ADSENSE_SCRIPT_SRC,
   injectAdSenseScript,
+  isAdSenseScriptOnPage,
   loadAdSenseAfterLaunch,
+  reloadIfAdConsentWithdrawn,
   shouldLoadAdSense,
+  type AdConsentReloadHost,
   type AdSenseHost,
 } from "./adsenseLoader";
 
@@ -150,5 +154,120 @@ describe("AdSense loader", () => {
     [{ platformOS: "android", appReady: true, marketingConsent: true }, false],
   ])("shouldLoadAdSense > given %o > then %s (#5106)", (input, expected) => {
     expect(shouldLoadAdSense(input)).toBe(expected);
+  });
+});
+
+/** A web page for the consent reload: the script on it or not, a tab store, a reload counter. */
+function reloadPage(options: { scriptOnPage: boolean; storage?: "ok" | "throws" | "none" }) {
+  const store = new Map<string, string>();
+  const reload = vi.fn();
+  const storage =
+    options.storage === "throws"
+      ? {
+          getItem: () => {
+            throw new Error("SecurityError");
+          },
+          setItem: () => {
+            throw new Error("SecurityError");
+          },
+          removeItem: () => {
+            throw new Error("SecurityError");
+          },
+        }
+      : {
+          getItem: (key: string) => store.get(key) ?? null,
+          setItem: (key: string, value: string) => void store.set(key, value),
+          removeItem: (key: string) => void store.delete(key),
+        };
+  const host: AdConsentReloadHost = {
+    document: {
+      querySelector: ((selector: string) =>
+        options.scriptOnPage && selector === `script[src="${ADSENSE_SCRIPT_SRC}"]`
+          ? ({} as Element)
+          : null) as Document["querySelector"],
+    },
+    location: { reload },
+    sessionStorage: options.storage === "none" ? null : storage,
+  };
+  return { host, reload, store };
+}
+
+const WITHDRAWN = { platformOS: "web", previous: true, current: false } as const;
+
+describe("AdSense after marketing consent is withdrawn (#5862 P-L8)", () => {
+  it("isAdSenseScriptOnPage > given the injected script > then it is on the page", () => {
+    const { host } = fakeHost({ readyState: "complete", idle: true });
+    expect(isAdSenseScriptOnPage(host.document)).toBe(false);
+    injectAdSenseScript(host.document);
+    expect(isAdSenseScriptOnPage(host.document)).toBe(true);
+  });
+
+  it("given consent withdrawn on web with the script on the page > then the page reloads once", () => {
+    const page = reloadPage({ scriptOnPage: true });
+    expect(reloadIfAdConsentWithdrawn(WITHDRAWN, page.host)).toBe(true);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    expect(page.store.get(ADSENSE_CONSENT_RELOAD_KEY)).toBe("1");
+  });
+
+  it("given the script never loaded > then nothing reloads", () => {
+    const page = reloadPage({ scriptOnPage: false });
+    expect(reloadIfAdConsentWithdrawn(WITHDRAWN, page.host)).toBe(false);
+    expect(page.reload).not.toHaveBeenCalled();
+  });
+
+  it.each(["ios", "android"])("given %s > then nothing reloads, there is no page", (platformOS) => {
+    const page = reloadPage({ scriptOnPage: true });
+    expect(reloadIfAdConsentWithdrawn({ ...WITHDRAWN, platformOS }, page.host)).toBe(false);
+    expect(page.reload).not.toHaveBeenCalled();
+  });
+
+  it("given no window (server render) > then nothing reloads", () => {
+    expect(reloadIfAdConsentWithdrawn(WITHDRAWN, undefined)).toBe(false);
+  });
+
+  it.each([
+    [{ previous: false, current: false }],
+    [{ previous: true, current: true }],
+    [{ previous: false, current: true }],
+  ])("given consent %o > then nothing reloads, only granted to withdrawn does", (change) => {
+    const page = reloadPage({ scriptOnPage: true });
+    expect(reloadIfAdConsentWithdrawn({ platformOS: "web", ...change }, page.host)).toBe(false);
+    expect(page.reload).not.toHaveBeenCalled();
+  });
+
+  it("given a second withdrawal in the tab with no grant between > then it does not reload again (no loop)", () => {
+    const page = reloadPage({ scriptOnPage: true });
+    expect(reloadIfAdConsentWithdrawn(WITHDRAWN, page.host)).toBe(true);
+    // The page after the reload: the same withdrawal seen again.
+    expect(reloadIfAdConsentWithdrawn(WITHDRAWN, page.host)).toBe(false);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a grant after the reload, then a new withdrawal > then that withdrawal reloads once too", () => {
+    const page = reloadPage({ scriptOnPage: true });
+    expect(reloadIfAdConsentWithdrawn(WITHDRAWN, page.host)).toBe(true);
+    expect(
+      reloadIfAdConsentWithdrawn({ platformOS: "web", previous: false, current: true }, page.host),
+    ).toBe(false);
+    expect(page.store.has(ADSENSE_CONSENT_RELOAD_KEY)).toBe(false);
+    expect(reloadIfAdConsentWithdrawn(WITHDRAWN, page.host)).toBe(true);
+    expect(page.reload).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["throws", "none"] as const)(
+    "given tab storage that is %s > then it does not reload, since a loop could not be stopped",
+    (storage) => {
+      const page = reloadPage({ scriptOnPage: true, storage });
+      expect(reloadIfAdConsentWithdrawn(WITHDRAWN, page.host)).toBe(false);
+      expect(page.reload).not.toHaveBeenCalled();
+    },
+  );
+
+  it("AppProviders > given a marketing consent change on web > then it hands the previous and the new value to the reload", () => {
+    const providers = readFileSync(join(mobileRoot, "src/providers/AppProviders.tsx"), "utf8");
+    expect(providers).toMatch(
+      /const previousMarketingConsent = useRef\(consent\.marketing_analytics\);\s*useEffect\(\(\) => \{\s*const previous = previousMarketingConsent\.current;\s*previousMarketingConsent\.current = consent\.marketing_analytics;\s*reloadIfAdConsentWithdrawn\(\s*\{\s*platformOS: Platform\.OS,\s*previous,\s*current: consent\.marketing_analytics,?\s*\},\s*Platform\.OS === "web" && typeof window !== "undefined" \? window : undefined,?\s*\);\s*\}, \[consent\.marketing_analytics\]\);/,
+    );
+    expect(providers.match(/reloadIfAdConsentWithdrawn\(/g)).toHaveLength(1);
   });
 });

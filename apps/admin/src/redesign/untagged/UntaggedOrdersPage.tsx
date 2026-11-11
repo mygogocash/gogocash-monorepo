@@ -13,7 +13,12 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import PageHeader from "../PageHeader";
 import { formatDateTimeLine } from "../format";
 import Button from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
+import { distinctTitles } from "../ui/distinctTitles";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
@@ -29,6 +34,31 @@ import {
   shopsOverAlert,
   weekOptions,
 } from "./untaggedModel";
+import PageContainer from "../ui/PageContainer";
+
+/**
+ * Below 768px a shop is a card (#5707 S12): headed by the shop and its
+ * partner, with the count, the change on the week before and the alert. The
+ * greyed Open brand button sits under More details. A shop with no name is
+ * named by its offer, and two offers with one shop name and partner add the
+ * offer ID, so two cards never share a heading. No h2 sits between the page's
+ * h1 and the list, so the cards are h2.
+ */
+function shopStacked(
+  rows: readonly UntaggedShopWeek[],
+): DataTableStacked<UntaggedShopWeek> {
+  return {
+    title: distinctTitles(rows, shopTitle, (row) => `offer ${row.offerId}`),
+    facts: ["partner", "count", "against", "alert"],
+    headingLevel: 2,
+  };
+}
+
+function shopTitle(row: UntaggedShopWeek): string {
+  const shop = row.shop.trim() || `Offer ${row.offerId}`;
+  const network = row.network.trim();
+  return network ? `${shop}, ${network}` : shop;
+}
 
 /**
  * Untagged orders (redesign tab 18, #4203). Behind
@@ -146,7 +176,10 @@ export default function UntaggedOrdersPage() {
     },
     {
       key: "open",
-      header: "",
+      // Named for screen readers only: a header cell with no name reads as
+      // an unnamed column (#5705 review round 1, L3).
+      header: "Open brand",
+      hideHeader: true,
       width: "140px",
       cell: () => (
         <StateBlock variant="waiting">
@@ -160,7 +193,7 @@ export default function UntaggedOrdersPage() {
 
   if (!isHq) {
     return (
-      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+      <PageContainer width="wide">
         <PageHeader
           title="Untagged orders"
           icon="tag"
@@ -169,7 +202,7 @@ export default function UntaggedOrdersPage() {
         <Notice tone="rule">
           Untagged orders are visible to head-office admins only.
         </Notice>
-      </div>
+      </PageContainer>
     );
   }
 
@@ -235,7 +268,11 @@ export default function UntaggedOrdersPage() {
             columns={columns}
             rows={shopRows}
             rowKey={(row) => `${row.week}:${row.network}:${row.offerId}`}
+            // The 1000px least width it always had, until this page gets its
+            // own fit pass (#5707 review round 1, L2).
+            minWidth={1000}
             density="list"
+            stacked={shopStacked(shopRows)}
           />
         )}
       </>
@@ -243,13 +280,13 @@ export default function UntaggedOrdersPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Untagged orders"
         icon="tag"
         subtitle="Head office spots a shop whose orders arrive with no member on them (tracking broken), before members complain. Counts only — no order numbers and no member IDs."
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

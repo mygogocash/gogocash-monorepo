@@ -38,6 +38,7 @@ import { useProductAccessMe } from "@mobile/productAccess";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { ExternalLink as ExternalLinkIcon, LogOut as LogOutIcon } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
+import { MaskedAmountPair } from "@mobile/wallet/MaskedAmount";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -166,8 +167,12 @@ function PopoverWalletHeroCard({
         <HeroGlassWash />
         <Text style={styles.heroKicker}>{tc("Accumulated cashback from GoGoCash")}</Text>
         <View style={styles.heroAmountRow}>
-          <Text style={styles.heroAmount}>{amount}</Text>
-          <Text style={styles.heroCurrency}>{currency}</Text>
+          <MaskedAmountPair
+            amount={amount}
+            amountStyle={styles.heroAmount}
+            currency={currency}
+            currencyStyle={styles.heroCurrency}
+          />
         </View>
         {lastUpdated ? <Text style={styles.heroUpdated}>{lastUpdated}</Text> : null}
         <Link asChild href="/withdraw" onPress={onWithdraw}>

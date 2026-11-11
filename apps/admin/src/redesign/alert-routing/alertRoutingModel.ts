@@ -29,6 +29,7 @@ const ALERT_TITLES: Readonly<Record<string, string>> = {
   "ops.conversion.floor_skipped_member_tag": "Legacy row named a member",
   "ops.fx.rate_fetch_failed": "Exchange rate unavailable",
   "ops.fx.bot_rate_unavailable": "Bank of Thailand rate unavailable",
+  "ops.fx.fallback_rate_refused": "Exchange rate refused for 6 hours",
   "ops.conversion.involve_notice_silence":
     "No Involve order notices for 24 hours",
   "ops.conversion.save_failed": "Order notice could not be saved",
@@ -57,8 +58,8 @@ const ALERT_TITLES: Readonly<Record<string, string>> = {
 };
 
 const ROLE_WORDS: Readonly<Record<string, string>> = {
-  superadmin: "Super admin",
-  super_admin: "Super admin",
+  superadmin: "Super Admin",
+  super_admin: "Super Admin",
   admin: "Admin",
   approver: "Approver",
   accountant: "Accountant",
@@ -96,8 +97,6 @@ export function formatCopiedRoles(roles: readonly string[]): string {
   if (roles.length === 0) return "Team mailbox only";
   return roles.map(roleWord).join(", ");
 }
-
-export const ALERT_PAGE_SIZE = 10;
 
 export function pageSlice<T>(
   rows: readonly T[],

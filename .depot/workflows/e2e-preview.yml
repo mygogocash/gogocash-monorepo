@@ -47,9 +47,12 @@ name: E2E preview (advisory)
 # (apps/api/src/auth/auth.service.ts), so a stored token goes stale; see
 # knowledge/testing/index.md before setting them.
 
+# Cost cut (Depot CI minutes, 2026-11-11): nightly plus manual only. It used to
+# run after every preview push too, which at ~50 merges a day meant a full
+# Playwright run per promotion. The lane is advisory and gates nothing, so one
+# run a day against whatever preview serves keeps the signal at a fraction of
+# the minutes. Run it by hand (workflow_dispatch on main) after a risky push.
 on:
-  push:
-    branches: [preview]
   schedule:
     - cron: "30 3 * * *" # daily 03:30 UTC, clear of the 02:00/14:00 smokes
   workflow_dispatch:
@@ -137,6 +140,13 @@ jobs:
           APP_IMAGE_CHANGED: ${{ steps.filter.outputs.app_image }}
         run: |
           set -euo pipefail
+          # Fail closed. On a push the filter always answers true or false; no
+          # answer means its step did not run or its output was renamed, and
+          # reading that as "no rebuild" would test the old preview build.
+          if [ "$EVENT_NAME" = "push" ] && [ "${APP_IMAGE_CHANGED:-}" != "true" ] && [ "${APP_IMAGE_CHANGED:-}" != "false" ]; then
+            echo "::error::The path filter gave no answer for this preview push (app_image='${APP_IMAGE_CHANGED:-}'). Check the step 'Detect whether this push rebuilds the preview app'."
+            exit 1
+          fi
           manifest_url="${APP_WEB_URL}/env-manifest.json"
           expected="${EXPECTED_SHA:0:12}"
           fetch_manifest() {

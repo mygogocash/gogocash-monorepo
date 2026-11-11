@@ -1,6 +1,8 @@
 import { Types } from 'mongoose';
 
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
+import { CampaignRecipientSchema } from './schemas/campaign-recipient.schema';
+import { EmailDeliveryError } from 'src/email/email-delivery-error';
 
 const CAMPAIGN_ID = new Types.ObjectId();
 
@@ -33,6 +35,8 @@ function harness(options: {
   capSlots?: Set<string>;
   /** What the push dispatcher reports for every member. */
   pushStatus?: string;
+  /** No email transport injected (both are `@Optional`). */
+  noEmailTransport?: boolean;
 }) {
   const sendToken = 'token-1';
   const claimed = new Set(options.alreadyClaimed ?? []);
@@ -208,8 +212,8 @@ function harness(options: {
     dispatcher as never,
     campaigns as never,
     updates as never,
-    emailService as never,
-    branded as never,
+    options.noEmailTransport ? undefined : (emailService as never),
+    options.noEmailTransport ? undefined : (branded as never),
   );
 
   return {
@@ -331,6 +335,104 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
 
     expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
     expect(h.emailed).toEqual(['member@example.com']);
+    // #5724 slice 3.1: every send is tagged.
+    expect(h.emailService.sendEmail.mock.calls[0][0]).toMatchObject({
+      tags: { event: 'campaign', category: 'campaign' },
+    });
+    // #5722 review round 1: the Resend key is derived from the (campaign,
+    // member) claim, so a replay of the same email within Resend's 24 hours
+    // is answered with the first result instead of a second email.
+    expect(h.emailService.sendEmail.mock.calls[0][0]).toMatchObject({
+      idempotencyKey: `campaign:${String(CAMPAIGN_ID)}:email:${String(user)}`,
+    });
+    // A sent email records no failure kind.
+    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
+      { campaign_id: CAMPAIGN_ID, user_id: user },
+      { $set: { dispatch_status: 'sent' } },
+    );
+  });
+
+  it.each([
+    ['rate_limited', new EmailDeliveryError('rate_limited'), 'rate_limited'],
+    ['network', new EmailDeliveryError('network'), 'network'],
+    ['an unclassified throw', new Error('render broke'), 'internal'],
+  ])(
+    'given the campaign email fails with %s > then the recipient row records that email failure kind (#5722 review round 1)',
+    async (_label, failure, kind) => {
+      const user = new Types.ObjectId();
+      const h = harness({
+        users: [user],
+        optedIn: [user],
+        emailUsers: [{ id: user, email: 'member@example.com' }],
+        campaign: { channels: ['email'] },
+      });
+      h.emailService.sendEmail.mockRejectedValueOnce(failure);
+
+      await h.service.drainOne();
+
+      expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
+        { campaign_id: CAMPAIGN_ID, user_id: user },
+        { $set: { dispatch_status: 'skipped', email_error_kind: kind } },
+      );
+      // Declared, or Mongoose strips it from the `$set` before it is written.
+      expect(CampaignRecipientSchema.path('email_error_kind')).toBeDefined();
+    },
+  );
+
+  /**
+   * #5722 (#5747 review L2): the two failures before any send say what they
+   * were, like a failed send does.
+   */
+  it('given no email transport is wired > then the recipient row records not_configured and nothing is sent', async () => {
+    const user = new Types.ObjectId();
+    const h = harness({
+      users: [user],
+      optedIn: [user],
+      emailUsers: [{ id: user, email: 'member@example.com' }],
+      campaign: { channels: ['email'] },
+      noEmailTransport: true,
+    });
+
+    await h.service.drainOne();
+
+    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
+      { campaign_id: CAMPAIGN_ID, user_id: user },
+      {
+        $set: {
+          dispatch_status: 'skipped',
+          email_error_kind: 'not_configured',
+        },
+      },
+    );
+  });
+
+  it('given campaign copy with no usable words in any language > then the email fails with kind internal before any send', async () => {
+    // Unreachable through drainOne today, which drops a campaign without
+    // usable English copy first; the guard stays, so its kind is pinned here.
+    const h = harness({});
+    const dispatchCampaignEmail = (
+      h.service as unknown as {
+        dispatchCampaignEmail: (args: {
+          campaignId: Types.ObjectId;
+          userId: string;
+          email: string;
+          locale?: string;
+          copy: unknown;
+        }) => Promise<{ status: string; kind?: string }>;
+      }
+    ).dispatchCampaignEmail.bind(h.service);
+
+    const outcome = await dispatchCampaignEmail({
+      campaignId: CAMPAIGN_ID,
+      userId: String(new Types.ObjectId()),
+      email: 'member@example.com',
+      locale: 'th',
+      copy: { en: { title: ' ', body: '' } },
+    });
+
+    expect(outcome).toEqual({ status: 'failed', kind: 'internal' });
+    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
   });
 
   it('still emails an email-only campaign when the push kill switch is off', async () => {

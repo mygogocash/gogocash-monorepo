@@ -21,13 +21,16 @@ import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import { useAddressView } from "../ui/useAddressView";
 import RoleEditorPanel, {
   type RoleEditorHandle,
   type RoleEditorTarget,
 } from "./RoleEditorPanel";
 import RoleViewPanel from "./RoleViewPanel";
+import { rolesCorrection } from "./rolesAddress";
 import {
   actionCountLine,
   adminCountLine,
@@ -42,6 +45,10 @@ const ROLES_V2_KEY = ["admin", "v2", "roles"] as const;
 
 const DELETE_CONSEQUENCE =
   "This cannot be undone. A role an admin still has is not deleted: move them to another role first.";
+
+/** Why a Super Admin outside head office has no Make a role, Edit or Delete (#5862). */
+const HEAD_OFFICE_NOTE =
+  "Roles apply to admins in every country, so head office makes and changes them. They are read only here.";
 
 /**
  * Where the page goes when the open editor closes for something else. An
@@ -68,22 +75,31 @@ function focusedControl(): HTMLElement | null {
  * Boards: 1A the role list, 1B a role opened (read only), 1C make a role,
  * 1D delete a role (asks first), 1E could not load. Built-in roles never
  * change here. Only a Super Admin holding `adminUsers:manage` makes, edits or
- * deletes a custom role, as the server requires; everyone else reads. Until
- * the server takes role writes (`isRoleMutationEnabled`), those controls are
- * drawn greyed with "Waiting on the server". Closing an editor that holds
- * typed words or ticks asks first.
+ * deletes a custom role, as the server requires; everyone else reads. A
+ * role holds in every country, so a Super Admin who is a region lead or
+ * assigned to countries reads too, with a note (#5862, the server's
+ * `requireGlobalSettingWrite`). Until the server takes role writes
+ * (`isRoleMutationEnabled`), those controls are drawn greyed with "Waiting
+ * on the server". Closing an editor that holds typed words or ticks asks
+ * first.
  */
 export default function RolesPage() {
   const queryClient = useQueryClient();
-  const { can, apiRole } = usePermissions();
+  const { can, apiRole, canChangeGlobalSetting } = usePermissions();
   // POST, PUT and DELETE /admin/roles take `@Roles('superadmin')` with
   // `@RequirePermission('adminUsers:manage')`, and a custom role is capped
   // below Super Admin: one that holds the permission would only get a 403.
-  const canManage = can("adminUsers:manage") && isSuperadminApiRole(apiRole);
+  const roleCanManage =
+    can("adminUsers:manage") && isSuperadminApiRole(apiRole);
+  // #5862: and head office only, as the server refuses anyone else with 403
+  // GLOBAL_SETTING_COUNTRY_SCOPED.
+  const canManage = roleCanManage && canChangeGlobalSetting;
+  const headOfficeOnly = roleCanManage && !canChangeGlobalSetting;
   const writesLive = isRoleMutationEnabled();
   const canWrite = canManage && writesLive;
 
-  const [viewId, setViewId] = useState<string | null>(null);
+  const { params, openId, replace, openRecord, closeRecord, dropRecord } =
+    useAddressView();
   const [editor, setEditor] = useState<RoleEditorTarget | null>(null);
   const [editorKey, setEditorKey] = useState(0);
   const [editorError, setEditorError] = useState<string | null>(null);
@@ -130,7 +146,20 @@ export default function RolesPage() {
     refetchOnMount: "always",
   });
   const roles = rolesQuery.data?.data ?? [];
-  const viewed = roles.find((role) => role.id === viewId) ?? null;
+  const listed = rolesQuery.data?.data;
+  const viewed = roles.find((role) => role.id === openId) ?? null;
+
+  // A bad `open` leaves the address. A well-formed id stays until the list
+  // answers, then leaves when that role is not in the catalog.
+  useEffect(() => {
+    const patch = rolesCorrection(params);
+    if (Object.keys(patch).length > 0) {
+      replace(patch);
+      return;
+    }
+    if (!listed || openId === null) return;
+    if (!listed.some((role) => role.id === openId)) dropRecord(openId);
+  }, [params, replace, listed, openId, dropRecord]);
 
   const refreshRoles = async () => {
     await Promise.all([
@@ -158,9 +187,7 @@ export default function RolesPage() {
     const held = typeof live?.adminCount === "number" && live.adminCount > 0;
     if (!fresh || (live && !held)) return;
     closeQuestion();
-    if (!live) {
-      setViewId((current) => (current === role.id ? null : current));
-    }
+    if (!live) dropRecord(role.id);
     setDeleteRefusal(`Could not delete ${role.label}: ${refusal}`);
     focusMake();
   };
@@ -196,7 +223,7 @@ export default function RolesPage() {
               ? { ...current, data: withSavedRole(current.data, saved) }
               : current,
         );
-        setViewId(saved.id);
+        openRecord(saved.id);
       }
       void refreshRoles();
     },
@@ -210,7 +237,7 @@ export default function RolesPage() {
     onSuccess: () => {
       focusMake();
       closeQuestion();
-      setViewId(null);
+      closeRecord();
       void refreshRoles();
     },
     onError: (error, role) => {
@@ -227,7 +254,7 @@ export default function RolesPage() {
     setDeleteRefusal(null);
     if (next.to === "editor") {
       editorOpener.current = next.opener;
-      setViewId(null);
+      replace({ open: null });
       setEditorError(null);
       setEditorKey((key) => key + 1);
       setEditor(next.target);
@@ -236,7 +263,7 @@ export default function RolesPage() {
     if (next.to === "close") focusOnceClosed(editorOpener.current);
     editorOpener.current = null;
     setEditor(null);
-    if (next.to === "view") setViewId(next.roleId);
+    if (next.to === "view") openRecord(next.roleId);
   };
 
   /** Nothing moves while a save runs; a typed editor asks before it goes. */
@@ -284,7 +311,12 @@ export default function RolesPage() {
       width: "minmax(220px, 2fr)",
       cell: (role) => (
         <div className="flex min-w-0 flex-col items-start gap-0.5">
-          <Button variant="textStrong" onClick={() => openView(role.id)}>
+          {/* control-ok: the card's way into the role is 44px on a phone (#5707 S12). */}
+          <Button
+            variant="textStrong"
+            className="max-md:min-h-11"
+            onClick={() => openView(role.id)}
+          >
             {role.label}
           </Button>
           {role.description ? (
@@ -382,9 +414,16 @@ export default function RolesPage() {
         columns={columns}
         rows={roles}
         rowKey={(role) => role.id}
-        selectedKey={viewId}
+        selectedKey={openId}
         density="list"
         minWidth={720}
+        stacked={{
+          title: (role) => `Role ${role.label}`,
+          // The page has no h2: the cards sit straight under its h1.
+          headingLevel: 2,
+          facts: ["role", "actions", "admins"],
+          action: "kind",
+        }}
       />
     );
   }
@@ -407,6 +446,8 @@ export default function RolesPage() {
         }
       />
 
+      {headOfficeOnly ? <Notice tone="rule">{HEAD_OFFICE_NOTE}</Notice> : null}
+
       {deleteRefusal ? (
         <p role="alert" className="text-ggc-body text-ggc-danger-strong m-0">
           {deleteRefusal}
@@ -420,7 +461,7 @@ export default function RolesPage() {
           role={editor ? null : viewed}
           canManage={canManage}
           writesLive={writesLive}
-          onClose={() => setViewId(null)}
+          onClose={() => closeRecord()}
           onMakeFrom={(role) => openEditor({ mode: "make", from: role })}
           onEdit={(role) => openEditor({ mode: "edit", role })}
           onDelete={askDelete}

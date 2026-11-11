@@ -1,12 +1,20 @@
 "use client";
 
 import {
+  keepPreviousData,
   useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from "react";
 
 import {
   decideHeldConversion,
@@ -17,8 +25,10 @@ import {
 } from "@/lib/api/moneyOperationsApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
+import Button from "../ui/Button";
 import { DetailPanelSection } from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
+import { useKitPartOpen } from "../ui/MotionRoot";
 import StateBlock from "../ui/StateBlock";
 import TickConfirm from "../ui/TickConfirm";
 import {
@@ -35,6 +45,7 @@ import {
   PICK_A_DECISION,
   REASON_CLEARED,
   sameKeepNote,
+  waitsForClickProofReread,
   type HeldDecisionKind,
   type UnknownDecision,
 } from "./heldModel";
@@ -59,17 +70,49 @@ function previewKey(id: string) {
  * panel's facts (#5185, `include_review`). The panel's facts and the cards
  * read this one answer, so the click proof the tick confirms is the proof the
  * decision acts on (#5218). Kept only while the panel shows the row.
+ *
+ * A closed panel stays on the page while it slides out (#5709 M2). From its
+ * close it lets go of the row's preview (review round 3 of PR #5748, M1): it
+ * never reads it again and keeps drawing what it showed, and the preview,
+ * with the member's facts, leaves memory at once. So a panel opened on the row
+ * again within the exit reads its own preview, and a "read it again" after a
+ * late answer reads it for that panel only, never for the one closing.
  */
 export function useHeldPreview(id: string) {
-  return useQuery({
+  const queryClient = useQueryClient();
+  const open = useKitPartOpen();
+  const query = useQuery({
     queryKey: previewKey(id),
     queryFn: () => previewHeldConversion(id, { includeReview: true }),
+    enabled: open,
+    placeholderData: open ? undefined : keepPreviousData,
     retry: false,
     staleTime: Infinity,
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+  // Dropped once no open panel reads it: at the close, before the slide out
+  // ends, and when the panel goes, before the cache's own sweep. An open
+  // panel on the row keeps it (`inactive` only).
+  useEffect(() => {
+    if (open) return;
+    queryClient.removeQueries({
+      queryKey: previewKey(id),
+      exact: true,
+      type: "inactive",
+    });
+  }, [open, id, queryClient]);
+  useEffect(
+    () => () =>
+      queryClient.removeQueries({
+        queryKey: previewKey(id),
+        exact: true,
+        type: "inactive",
+      }),
+    [id, queryClient],
+  );
+  return query;
 }
 
 type Props = {
@@ -140,21 +183,54 @@ export default function HeldDecision({
   /** The decide sent with no answer yet; the next press sends it again. */
   const [unanswered, setUnanswered] = useState<DecideBody | null>(null);
   const problemRef = useRef<HTMLParagraphElement>(null);
-  /** False once this panel closed: its outcome then shows on the page. */
-  const mounted = useRef(false);
+  const partOpen = useKitPartOpen();
+  /**
+   * False once this panel closed: its outcome then shows on the page. Closed
+   * from the moment it is closed, not when it leaves the page: a closed panel
+   * slides out for a while still mounted (#5709 M2), and an answer that lands
+   * then must not count as said in it (review round 3 of PR #5748, M1). Set in
+   * the commit, so no answer reads an old value.
+   */
+  const open = useRef(false);
   const running = useIsMutating({ mutationKey: DECIDE_KEY }) > 0;
 
-  useEffect(() => {
-    mounted.current = true;
+  useLayoutEffect(() => {
+    open.current = partOpen;
     return () => {
-      mounted.current = false;
+      open.current = false;
     };
-  }, []);
+  }, [partOpen]);
 
   const preview = useHeldPreview(id);
   const previewAgain = () => {
     void queryClient.resetQueries({ queryKey: previewKey(id), exact: true });
   };
+
+  /*
+   * #5185 (founder decision, 7 Nov 2026): Try again after the server could
+   * not read the click proof reads the preview again. The pressed button is
+   * gone while it loads, so once the answer lands focus goes to what it
+   * leaves to press: Release when it opened, Try again when the proof still
+   * could not be read, or Could not load's Try again. Focus the admin moved
+   * meanwhile stays where it is.
+   */
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const rereadPressed = useRef(false);
+  const reread = () => {
+    rereadPressed.current = true;
+    previewAgain();
+  };
+  useEffect(() => {
+    if (!rereadPressed.current || preview.isPending) return;
+    rereadPressed.current = false;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const root = bodyRef.current;
+    const target =
+      root?.querySelector<HTMLElement>("[data-reread-focus]:not(:disabled)") ??
+      root?.querySelector<HTMLElement>("button:not(:disabled)");
+    target?.focus();
+  }, [preview.isPending, preview.dataUpdatedAt, preview.errorUpdatedAt]);
 
   /**
    * No clear answer: keep the request for the retry and say it may have been
@@ -165,11 +241,11 @@ export default function HeldDecision({
   function noAnswer(body: DecideBody) {
     setUnanswered(body);
     setProblem(DECISION_UNKNOWN);
-    onUnknown(DECISION_UNKNOWN_CLOSED, mounted.current, {
+    onUnknown(DECISION_UNKNOWN_CLOSED, open.current, {
       decision: body.decision,
       note: body.reason,
     });
-    if (!mounted.current) previewAgain();
+    if (!open.current) previewAgain();
     setRound((count) => count + 1);
   }
 
@@ -191,7 +267,7 @@ export default function HeldDecision({
       }
       const words = `Not done: ${decisionRefusalWords(result.reason)}.`;
       setProblem(words);
-      onProblem(words, mounted.current);
+      onProblem(words, open.current);
       setRound((count) => count + 1);
       previewAgain();
     },
@@ -206,7 +282,7 @@ export default function HeldDecision({
         "The decision was not saved. Nothing was written.",
       );
       setProblem(words);
-      onProblem(words, mounted.current);
+      onProblem(words, open.current);
       previewAgain();
       setRound((count) => count + 1);
     },
@@ -321,6 +397,7 @@ export default function HeldDecision({
         locked={unanswered !== null}
         resetKey={`${id}:${round}:${preview.data.preview_token ?? "none"}`}
         onSubmit={submit}
+        onReread={reread}
       />
     );
   }
@@ -337,7 +414,9 @@ export default function HeldDecision({
           {problem}
         </p>
       ) : null}
-      {body}
+      <div ref={bodyRef} className="contents">
+        {body}
+      </div>
     </DetailPanelSection>
   );
 }
@@ -357,6 +436,7 @@ function DecisionForm({
   locked,
   resetKey,
   onSubmit,
+  onReread,
 }: {
   id: string;
   groupId: string;
@@ -375,6 +455,8 @@ function DecisionForm({
   locked: boolean;
   resetKey: string;
   onSubmit: (choice: HeldDecisionKind, token: string | null) => void;
+  /** Reads the preview again (#5185): offered while the click proof could not be read. */
+  onReread: () => void;
 }) {
   const open = options.some((option) => !option.disabled);
   // #5218 round 3: the chosen card is Update note on a kept row.
@@ -402,6 +484,8 @@ function DecisionForm({
                 name={`held-decision-${id}`}
                 aria-label={option.label}
                 aria-describedby={helpId}
+                // #5185: where focus lands when a re-read opens Release.
+                data-reread-focus={option.key === "release" ? "" : undefined}
                 checked={on}
                 disabled={option.disabled || busy || locked}
                 onChange={() => onPick(option.key)}
@@ -419,6 +503,22 @@ function DecisionForm({
           );
         })}
       </fieldset>
+      {waitsForClickProofReread(summary) ? (
+        // #5185 (founder decision, 7 Nov 2026): Release stays off until a
+        // re-read works; the Release card above says why, in the words this
+        // button is described by.
+        <div>
+          <Button
+            variant="secondary"
+            data-reread-focus=""
+            aria-describedby={`${groupId}-release`}
+            disabled={busy || locked}
+            onClick={onReread}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
       {choice ? (
         <>
           <FormField

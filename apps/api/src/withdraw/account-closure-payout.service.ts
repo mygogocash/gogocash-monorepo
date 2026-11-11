@@ -30,6 +30,10 @@ import {
   pickClosurePayoutMethod,
   toAccountClosurePayoutAnswer,
 } from './account-closure-payout';
+import {
+  type AccountClosurePayoutCancelOutcome,
+  findClosurePayoutsOfCancelledDeletions,
+} from './account-closure-payout-cancel';
 import { CreateWithdrawDto } from './dto/create-withdraw.dto';
 import { isPayoutValidationEnforced } from './dto/payout.validators';
 import { resolveBaseWithdrawFee } from './resolve-withdraw-fee';
@@ -37,6 +41,15 @@ import { Withdraw } from './schemas/withdraw.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import { isWithdrawalRequestsEnabledForMarket } from './withdraw-gate';
 import { BALANCE_READ_FX, WithdrawService } from './withdraw.service';
+
+/** #5862 L-6: one daily sweep's counts (no member is named). */
+export type AccountClosurePayoutSweepCounts = {
+  found: number;
+  rejected: number;
+  /** Kept as they are: asked to delete again, already released, or sent. */
+  kept: number;
+  failed: number;
+};
 
 type ClosureMember = {
   market?: unknown;
@@ -92,6 +105,93 @@ export class AccountClosurePayoutService implements OnModuleInit {
     this.userService.setAccountClosurePayout((userId) =>
       this.fileForDeletion(userId),
     );
+    // #5862 R-L6: a cancelled deletion takes its unsent closure payout back.
+    this.userService.setAccountClosurePayoutCancel((userId) =>
+      this.cancelForDeletion(userId),
+    );
+    // #5862 review round 1, L-6: and the daily deletion run takes back one
+    // whose cancel failed to.
+    this.userService.setAccountClosurePayoutSweep(() =>
+      this.sweepCancelledDeletions(),
+    );
+  }
+
+  /**
+   * #5862 review round 1, L-6: run by `UserService.purgeDueAccountDeletions`,
+   * the daily deletion run. Rejects, one member at a time, every still-unsent
+   * closure payout whose deletion was cancelled
+   * (`findClosurePayoutsOfCancelledDeletions`), through the same reject as the
+   * cancel with `source: 'daily_sweep'` on its activity row. Idempotent: a
+   * rejected payout leaves the set, and a second run finds nothing. One
+   * member's error is logged with the error class and `userRef` and never
+   * stops the next. Not gated on the switch, as the cancel is not.
+   */
+  async sweepCancelledDeletions(): Promise<AccountClosurePayoutSweepCounts> {
+    const memberIds = await findClosurePayoutsOfCancelledDeletions({
+      withdrawModel: this.withdrawModel,
+      userModel: this.userModel,
+    });
+    const counts: AccountClosurePayoutSweepCounts = {
+      found: memberIds.length,
+      rejected: 0,
+      kept: 0,
+      failed: 0,
+    };
+    for (const userId of memberIds) {
+      try {
+        const outcome =
+          await this.withdrawService.rejectAccountClosurePayoutOnCancel(
+            userId,
+            'daily_sweep',
+          );
+        if (outcome.kind === 'rejected') {
+          counts.rejected += 1;
+          this.logger.log(
+            `account_closure_payout cancelled source=daily_sweep userRef=${closureUserRef(userId)}`,
+          );
+        } else {
+          counts.kept += 1;
+        }
+      } catch (error) {
+        counts.failed += 1;
+        this.logger.error(
+          `account_closure_payout sweep_failed ${
+            error instanceof Error ? error.name : 'unknown error'
+          } userRef=${closureUserRef(userId)}`,
+        );
+      }
+    }
+    if (counts.found > 0) {
+      this.logger.log(
+        `account_closure_payout sweep found=${counts.found} rejected=${counts.rejected} kept=${counts.kept} failed=${counts.failed}`,
+      );
+    }
+    return counts;
+  }
+
+  /**
+   * #5862 R-L6: called by `UserService.cancelAccountDeletion` after the
+   * deletion is cleared. Rejects the member's closure payout while it is still
+   * unsent (account-closure-payout-cancel.ts), and leaves an approved or paid
+   * one to the accountant with a warning. Not gated on the switch: a payout
+   * filed while it was on is still taken back after it is turned off. Logs
+   * carry the outcome, the status and `userRef` only.
+   */
+  async cancelForDeletion(
+    userId: string,
+  ): Promise<AccountClosurePayoutCancelOutcome> {
+    const outcome =
+      await this.withdrawService.rejectAccountClosurePayoutOnCancel(userId);
+    if (outcome.kind === 'rejected') {
+      this.logger.log(
+        `account_closure_payout cancelled userRef=${closureUserRef(userId)}`,
+      );
+    } else if (outcome.kind === 'left') {
+      this.logger.warn(
+        `account_closure_payout left_on_cancel status=${outcome.status} userRef=${closureUserRef(userId)}`,
+      );
+    }
+    return outcome;
   }
 
   /**

@@ -38,6 +38,8 @@ const api = vi.hoisted(() => ({
     /** The session's API rank. The server takes role writes from a Super Admin only. */
     apiRole: "superadmin" as string | undefined,
     can: vi.fn((permission: string) => permission === "adminUsers:manage"),
+    /** Head office: the only scope the server takes role writes from (#5862). */
+    canChangeGlobalSetting: true,
   },
 }));
 
@@ -64,11 +66,22 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCards";
 import { ROLES_QUERY_KEY } from "@/hooks/useRoles";
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { PERMISSION_CATALOG } from "@/lib/rbac";
 
+import { address, startAt } from "../testing/addressHistory";
 import RolesPage from "./RolesPage";
 
 const B = BUILT_IN_ADMIN_ROLE_PERMISSIONS;
@@ -200,6 +213,7 @@ function tickNames(panel: HTMLElement): string[] {
 }
 
 beforeEach(() => {
+  startAt("/roles");
   api.getRoleList.mockReset().mockResolvedValue({ data: ROLES });
   api.createCustomRole.mockReset().mockResolvedValue({
     ...NIGHT_SHIFT,
@@ -212,6 +226,7 @@ beforeEach(() => {
     .mockResolvedValue({ ok: true, id: "night_shift" });
   api.mutation.enabled = true;
   api.permissions.apiRole = "superadmin";
+  api.permissions.canChangeGlobalSetting = true;
   api.permissions.can.mockReset();
   api.permissions.can.mockImplementation(
     (permission: string) => permission === "adminUsers:manage",
@@ -1657,6 +1672,67 @@ describe("RolesPage permissions", () => {
     expect(screen.queryByText("Waiting on the server")).toBe(null);
   });
 
+  it("a Super Admin outside head office > reads only, with one sentence saying head office makes and changes roles (#5862)", async () => {
+    const user = userEvent.setup();
+    // A region lead or a country-scoped Super Admin: POST, PUT and DELETE
+    // /admin/roles answer 403 GLOBAL_SETTING_COUNTRY_SCOPED.
+    api.permissions.canChangeGlobalSetting = false;
+    renderPage();
+
+    const night = await findRow("Night shift");
+    expect(
+      screen.getByText(
+        "Roles apply to admins in every country, so head office makes and changes them. They are read only here.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make a role" })).toBe(null);
+    expect(within(night).queryByRole("button", { name: /^Edit / })).toBe(null);
+    const custom = await openRole("Night shift");
+    expect(within(custom).queryByRole("button", { name: /^Edit/ })).toBe(null);
+    expect(within(custom).queryByRole("button", { name: /^Delete/ })).toBe(
+      null,
+    );
+    await user.keyboard("{Escape}");
+    const admin = await openRole("Admin");
+    expect(
+      within(admin).queryByRole("button", { name: /^Make a role from/ }),
+    ).toBe(null);
+    expect(screen.queryByText("Waiting on the server")).toBe(null);
+  });
+
+  it("head office > no head-office note (#5862)", async () => {
+    renderPage();
+    await findRow("Night shift");
+    expect(screen.queryByText(/so head office makes and changes them/)).toBe(
+      null,
+    );
+    expect(screen.getByRole("button", { name: "Make a role" })).toBeTruthy();
+  });
+
+  it("a save the server refuses as head office only > its words, and nothing else is claimed (#5862)", async () => {
+    const user = userEvent.setup();
+    const words =
+      "This setting applies to every country, so only head office can change it. Nothing was saved.";
+    api.createCustomRole.mockRejectedValue(refusal(403, words));
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Make a role" }),
+    );
+    const editor = await screen.findByRole("dialog", { name: "Make a role" });
+    await user.type(
+      within(editor).getByRole("textbox", { name: "Name" }),
+      "Night owls",
+    );
+    await user.click(
+      within(editor).getByRole("checkbox", { name: "View customers" }),
+    );
+    await user.click(within(editor).getByRole("button", { name: "Make role" }));
+
+    expect((await within(editor).findByRole("alert")).textContent).toContain(
+      words,
+    );
+  });
+
   it("losing adminUsers:manage while an editor is open > the editor closes, and nothing is sent", async () => {
     const user = userEvent.setup();
     const { rerender } = renderPage();
@@ -1702,5 +1778,107 @@ describe("RolesPage permissions", () => {
     expect(panel.textContent).toContain("Waiting on the server");
     expect(api.createCustomRole).not.toHaveBeenCalled();
     expect(api.deleteCustomRole).not.toHaveBeenCalled();
+  });
+});
+
+describe("RolesPage below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per role, an h2 under the page's h1, with Edit in its action group, and no table", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "Roles" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(ROLES.length);
+
+    const night = stackedCard(list, "Role Night shift");
+    expect(night.heading.tagName).toBe("H2");
+    expect(night.fact("role").textContent).toContain(
+      "Answers members after hours.",
+    );
+    expect(night.fact("actions").textContent).toBe("3 actions");
+    expect(night.fact("admins").textContent).toBe("No admins");
+    expect(
+      within(night.actions()).getByRole("button", { name: "Edit Night shift" }),
+    ).toBeTruthy();
+    // A built-in role keeps its pill and offers no Edit.
+    const superCard = stackedCard(list, "Role Super Admin");
+    expect(within(superCard.actions()).getByText("Built in")).toBeTruthy();
+    expect(
+      within(superCard.card).queryByRole("button", { name: /^Edit/ }),
+    ).toBeNull();
+  });
+
+  it("opens the role's panel from the card's role name, a 44px target on a phone", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const user = userEvent.setup();
+    const list = await screen.findByRole("list", { name: "Roles" });
+    const name = within(
+      stackedCard(list, "Role Content lead").fact("role"),
+    ).getByRole("button", { name: "Content lead" });
+    expect(name.className.split(" ")).toContain("max-md:min-h-11");
+    await user.click(name);
+    expect(
+      await screen.findByRole("dialog", { name: "Content lead" }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Roles" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Roles" })).toBeNull();
+  });
+});
+
+describe("Roles keeps its view in the address (#5707)", () => {
+  it("a copied link opens that role", async () => {
+    startAt("/roles?open=night_shift");
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Night shift" }),
+    ).toBeTruthy();
+    expect(address()).toBe("/roles?open=night_shift");
+  });
+
+  it("opening a role adds one entry, and Back closes the panel", async () => {
+    renderPage();
+    const before = window.history.length;
+    await openRole("Night shift");
+    expect(address()).toBe("/roles?open=night_shift");
+    expect(window.history.length).toBe(before + 1);
+    act(() => window.history.back());
+    expect(address()).toBe("/roles");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps a well-formed id until the list answers, then drops one the list does not have", async () => {
+    let answer: (value: { data: AdminV2Role[] }) => void = () => {};
+    api.getRoleList.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    startAt("/roles?open=missing_role");
+    renderPage();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(address()).toBe("/roles?open=missing_role");
+    await act(async () => {
+      answer({ data: ROLES });
+    });
+    await waitFor(() => expect(address()).toBe("/roles"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("strips an open value that is not a role id and leaves the other keys", async () => {
+    startAt("/roles?open=ada%40example.com&kept=1");
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Roles" });
+    await waitFor(() => expect(address()).toBe("/roles?kept=1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

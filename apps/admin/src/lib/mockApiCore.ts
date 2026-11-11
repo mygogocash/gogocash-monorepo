@@ -57,7 +57,7 @@ import type {
 } from "@/types/catalog";
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
 import { mockPhoneMatchKey } from "@/lib/mockMyCashbackContact";
-import type { AdminGeoScope } from "@/lib/rbac/geoScope";
+import { parseAdminGeoScope, type AdminGeoScope } from "@/lib/rbac/geoScope";
 import { sortUsers, type UserSort } from "@/lib/userSort";
 // Customer inbox fixtures (LINE OA, Messenger, in-app) live in their own module.
 import {
@@ -66,7 +66,10 @@ import {
   mockCustomerInboxWrite,
 } from "@/lib/mockCustomerInbox";
 // #3132 — linked search mock (compensations + order-number keys).
-import { mockUniversalSearch } from "@/lib/mockUniversalSearch";
+import {
+  mockUniversalSearch,
+  mockUniversalSearchBodyRefusal,
+} from "@/lib/mockUniversalSearch";
 import { filterUsers } from "@/lib/userFilter";
 import {
   filterMyCashbackByBanned,
@@ -94,6 +97,7 @@ import {
   tryMockAdminV2MembersQuestRequest,
 } from "@/lib/mockAdminV2MembersQuest";
 import { tryMockAdminV2MemberMergeRequest } from "@/lib/mockAdminV2MemberMerge";
+import { tryMockMemberMessagesRequest } from "@/lib/mockMemberMessages";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
 import {
@@ -105,12 +109,16 @@ import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2Conve
 import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 import { tryMockAdminV2RewardsRequest } from "@/lib/mockAdminV2Rewards";
 import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
+import { tryMockEmailCountsRequest } from "@/lib/mockEmailCounts";
+import { tryMockProblemReportsRequest } from "@/lib/mockProblemReports";
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
 import { tryMockBulkAttachTrackingRequest } from "@/lib/mockBulkAttachTracking";
 import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
 import { tryMockBrandProgramOrderRequest } from "@/lib/mockBrandProgramOrder";
+import { tryMockBrandGroupingRequest } from "@/lib/mockBrandGrouping";
+import { tryMockUntaggedOrdersRequest } from "@/lib/mockUntaggedOrders";
 import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
 import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
@@ -160,6 +168,12 @@ import {
   ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
   adminV2ReferralHoldReasonProblem,
   adminV2ReferralHoldReasonText,
+  ADMIN_V2_ADMIN_ROLE_CHANGED_CODE,
+  ADMIN_V2_ADMIN_ROLE_CHANGED_MESSAGE,
+  ADMIN_V2_ADMIN_SCOPE_CHANGED_MESSAGE,
+  adminV2AdminUpdateConflict,
+  type AdminV2AdminGeoScope,
+  type AdminV2AdminUpdateConflictCode,
 } from "@gogocash/contracts";
 import { resolveWithdrawAmountBreakdown } from "@/components/withdraw/withdrawAmountBreakdown";
 import type { OfferTermsHistoryResponse, WithdrawSummary } from "@/types/api";
@@ -2533,6 +2547,8 @@ function handleMockGET(
 
   // #3132 — linked search (mock preview). Exact conversion id and order-number
   // key matches; every chain carries compensations (see mockUniversalSearch).
+  // The admin now sends the POST (handleMockPOST); this GET is for an older
+  // build during the rollout (#5862 P-L4).
   if (joined === "admin/universal-search") {
     return mockUniversalSearch(
       searchParams.get("q") || search || "",
@@ -2594,6 +2610,27 @@ function handleMockGET(
         ...mockReferralCampaign,
       },
       errors: [],
+    });
+  }
+
+  /*
+   * The open read the app's referral card and Referral payouts' rule line use
+   * (`ReferralProgrammeService.getForApp`): the rate the engine pays, its
+   * conversion limit and window, and whether a new sign-up earns a bonus, from
+   * the same numbers the admin page above saves. `copy` is the API's resolved
+   * overrides; the mock does not re-implement the wording rules (see above),
+   * so it answers none, which is the API's answer before any are saved.
+   */
+  if (joined === "point/referral-programme") {
+    return ok({
+      referral_bonus_percent:
+        mockReferralReward.inviter_reward_percent ?? mockReferralBonusPercent(),
+      inviter_max_conversions: mockReferralReward.inviter_max_conversions ?? 10,
+      friend_purchase_window_days:
+        mockReferralReward.friend_purchase_window_days ?? 90,
+      referral_bonus_enabled:
+        mockReferralSwitches.referral_bonus_enabled ?? false,
+      copy: { en: {}, th: {} },
     });
   }
 
@@ -2716,6 +2753,58 @@ function handleMockGET(
 
   if (joined === "admin/catalog/shops") {
     return ok(mockCatalogShops);
+  }
+
+  // #3112: each partner's short-list guard (`PartnerListsService.status`), as
+  // the API answers with a good run on record and no list refused: the
+  // minimum is 80% of the last good list, rounded up (`shortListMinimum`), and
+  // there is nothing to accept. Every admin may read it.
+  if (joined === "admin/partner-lists") {
+    return ok({
+      data: [
+        { source: "involve", partner: "Involve", count: 1240 },
+        { source: "optimise", partner: "Optimise", count: 310 },
+      ].map(({ source, partner, count }) => ({
+        source,
+        partner,
+        last_good_count: count,
+        last_good_at: "2026-11-06T19:00:00.000Z",
+        minimum_count: Math.ceil((count * 80) / 100),
+        refused: null,
+        can_accept: false,
+        cannot_accept_reason: "nothing_refused",
+        last_accepted: null,
+      })),
+    });
+  }
+
+  // Every brand, not shops only (#4255, `listAdminBrands`): Store shops' Make
+  // a shop picker, so a brand with no shop link can still be chosen.
+  if (joined === "admin/catalog/brands") {
+    return ok([...mockCatalogShops, ...mockCatalogBrandsWithoutShop]);
+  }
+
+  // A quest's per-task clicks and views (`QuestTaskInsightsService
+  // .getInsights`). The mock records no first-party events, so it answers as
+  // the API does for a quest nobody has opened yet: no task rows, zero totals,
+  // and no click-through rate (no views).
+  if (
+    path.length === 4 &&
+    path[0] === "point" &&
+    path[1] === "quest-tasks" &&
+    path[3] === "insights"
+  ) {
+    return ok({
+      tasks: [],
+      totals: {
+        clicks: 0,
+        clickPeople: 0,
+        clickPeopleAuthed: 0,
+        views: 0,
+        viewPeople: 0,
+        clickThroughRatePct: null,
+      },
+    });
   }
 
   if (joined === "admin/catalog/products") {
@@ -2934,6 +3023,70 @@ function mockAdminGeoScopeFromBody(
   return { error: "Invite scope must be hq, region, or country" };
 }
 
+/**
+ * #5705: what the API's UpdateAdminDto refuses in `expectedRole` and
+ * `expectedScope` (null or left out is no check), or null.
+ */
+function mockAdminExpectedFieldsProblem(
+  body: Record<string, unknown>,
+): string | null {
+  const { expectedRole, expectedScope } = body;
+  if (
+    expectedRole != null &&
+    (typeof expectedRole !== "string" || expectedRole.length > 64)
+  ) {
+    return "expectedRole must be a string of at most 64 characters";
+  }
+  if (expectedScope == null) return null;
+  const raw = (typeof expectedScope === "object" ? expectedScope : {}) as {
+    kind?: unknown;
+  };
+  if (raw.kind !== "hq" && raw.kind !== "region" && raw.kind !== "country") {
+    return "expectedScope.kind must be one of the following values: hq, region, country";
+  }
+  return null;
+}
+
+/**
+ * #5705: the API's check of a save made from an older read. The stored and
+ * expected countries are normalized as the API's `parseAdminGeoScope` does
+ * (no scope is head office, codes in upper case), then the contract's
+ * `adminV2AdminUpdateConflict` decides, as it does on the server.
+ */
+function mockAdminUpdateConflict(
+  stored: { role?: unknown; scope?: unknown },
+  body: Record<string, unknown>,
+): AdminV2AdminUpdateConflictCode | null {
+  const normalized = (value: unknown): AdminV2AdminGeoScope => {
+    const scope = parseAdminGeoScope(value);
+    if (scope.kind === "region") {
+      return {
+        kind: "region",
+        regionIds: (scope.regionIds ?? [])
+          .map((id) => id.trim())
+          .filter(Boolean),
+      };
+    }
+    if (scope.kind === "country") {
+      return {
+        kind: "country",
+        countryCodes: (scope.countryCodes ?? [])
+          .map((code) => code.trim().toUpperCase())
+          .filter(Boolean),
+      };
+    }
+    return { kind: "hq" };
+  };
+  const { expectedRole, expectedScope } = body;
+  return adminV2AdminUpdateConflict(
+    { role: stored.role, scope: normalized(stored.scope) },
+    {
+      expectedRole: typeof expectedRole === "string" ? expectedRole : null,
+      expectedScope: expectedScope == null ? null : normalized(expectedScope),
+    },
+  );
+}
+
 async function handleMockPOST(
   path: string[],
   joined: string,
@@ -2941,6 +3094,13 @@ async function handleMockPOST(
   searchParams: URLSearchParams,
 ): Promise<MockApiResult> {
   const specificPageTarget = specificPageTargetFromPath(path, joined);
+
+  // #5862 P-L4: the linked search as the admin sends it, the search in the
+  // body; the same answer as the older GET below.
+  if (joined === "admin/universal-search") {
+    const q = (body as { q?: unknown } | null | undefined)?.q;
+    return mockUniversalSearch(typeof q === "string" ? q : "", mockConversions);
+  }
 
   if (joined === "admin/change-password") {
     const b = (body || {}) as {
@@ -5175,6 +5335,15 @@ const mockCatalogShops: CatalogShop[] = [
   },
 ];
 
+/** Brands with no shop link yet: off the shops list, on the brands list. */
+const mockCatalogBrandsWithoutShop: CatalogShop[] = [
+  {
+    _id: "cs3",
+    brand_name: "BookNook TH",
+    brand_slug: "booknook-th",
+  },
+];
+
 const mockCatalogProducts: CatalogProduct[] = [
   {
     _id: "cp_sku1",
@@ -6306,6 +6475,10 @@ async function handleMockPATCH(
   }
 
   if (path[0] === "admin" && path.length === 2) {
+    // #5705: the API's DTO checks the expected role and countries before the
+    // service reads anything.
+    const expectedProblem = mockAdminExpectedFieldsProblem(b);
+    if (expectedProblem) return jsonErr(400, { message: expectedProblem });
     // AdminService.update reads the role before anything else and refuses a
     // body without one, so a scope-only PATCH is a 400 here too.
     const role = typeof b.role === "string" ? b.role.trim() : "";
@@ -6331,6 +6504,20 @@ async function handleMockPATCH(
       if (parsedScope.scope.kind === "country") {
         patch.countrySet = parsedScope.scope.countryCodes ?? [];
       }
+    }
+    // #5705: the API's AdminService.update refuses a save made from an older
+    // read (the role or countries the page read are no longer stored), with
+    // the same contract rule and words, and writes nothing.
+    const conflict = mockAdminUpdateConflict(mockAdminUsers[idx], b);
+    if (conflict) {
+      return jsonErr(409, {
+        statusCode: 409,
+        code: conflict,
+        message:
+          conflict === ADMIN_V2_ADMIN_ROLE_CHANGED_CODE
+            ? ADMIN_V2_ADMIN_ROLE_CHANGED_MESSAGE
+            : ADMIN_V2_ADMIN_SCOPE_CHANGED_MESSAGE,
+      });
     }
     mockAdminUsers[idx] = {
       ...mockAdminUsers[idx],
@@ -6852,6 +7039,12 @@ const WRITE_READ_ALLOWLIST = new Set<string>([
   "admin/getConversionInWithdraw",
   "admin/commission-management/fetch-best",
   "admin/notification-campaigns/preview",
+  // #5796: the palette lookup is a read sent as a POST so the search stays
+  // out of the address; mockAdminV2Shared checks its roles as the API does.
+  "admin/lookup",
+  // #5862 P-L4: the linked search is a read sent as a POST for the same
+  // reason; viewer and up, as the API's GET and POST.
+  "admin/universal-search",
 ]);
 
 /**
@@ -7081,6 +7274,17 @@ function requiredWritePermission(
   // (Super Admin, no permission, as brand grouping). Skipping the fail-closed
   // adminUsers:manage check keeps every other role on that module's envelope.
   if (m === "POST" && p0 === "admin" && p1 === "brand-join") return null;
+  // #5705 review round 1, L2: mockBrandGrouping checks a grouping's Undo the
+  // same way (Super Admin, no permission).
+  if (
+    m === "POST" &&
+    p0 === "admin" &&
+    p1 === "brand-grouping" &&
+    path.length === 4 &&
+    path[3] === "undo"
+  ) {
+    return null;
+  }
   // #4377: search clash dry-run and brand country list write.
   if (
     p0 === "admin" &&
@@ -7587,6 +7791,11 @@ export async function handleMockApiRequest(
   const adminV2MemberMergeHit = tryMockAdminV2MemberMergeRequest(input);
   if (adminV2MemberMergeHit) return adminV2MemberMergeHit;
 
+  // #5723 slice 2.4: the member page's Messages tab. Its own module, one
+  // route no other module answers, so this order does not matter.
+  const memberMessagesHit = tryMockMemberMessagesRequest(input);
+  if (memberMessagesHit) return memberMessagesHit;
+
   // Admin redesign v2 Phase 2 contracts (#4376). Before the older modules,
   // because it owns routes they also answer; it returns null for everything
   // else. It shares no routes with Phase 1, so their order does not matter.
@@ -7608,6 +7817,17 @@ export async function handleMockApiRequest(
     tryMockAdminV2SettingsInboxStoreRequest(input);
   if (adminV2SettingsInboxStoreHit) return adminV2SettingsInboxStoreHit;
 
+  // #5723 slice 2.3: Transactional emails' 30-day counts. Its own module, one
+  // route no other module answers, so this order does not matter.
+  const emailCountsHit = tryMockEmailCountsRequest(input);
+  if (emailCountsHit) return emailCountsHit;
+
+  // #5710 E7: Send to Super Admin (the address setting and the send). Its own
+  // module and paths under /admin/problem-reports, which no other module
+  // answers, so this order does not matter.
+  const problemReportsHit = tryMockProblemReportsRequest(input);
+  if (problemReportsHit) return problemReportsHit;
+
   // Admin redesign v2 Phase 3 contracts (#4377). Before the older modules,
   // because it owns a route they also answer (the admin category list); it
   // returns null for everything else and shares no route with Phases 1 and 2.
@@ -7618,6 +7838,14 @@ export async function handleMockApiRequest(
   // fixture brands only; null for everything else.
   const brandProgramOrderHit = tryMockBrandProgramOrderRequest(input);
   if (brandProgramOrderHit) return brandProgramOrderHit;
+
+  // #5705: Group links into a brand's recent groupings and Untagged orders'
+  // weekly report. One route each that no other module answers, so this
+  // order does not matter.
+  const brandGroupingHit = tryMockBrandGroupingRequest(input);
+  if (brandGroupingHit) return brandGroupingHit;
+  const untaggedOrdersHit = tryMockUntaggedOrdersRequest(input);
+  if (untaggedOrdersHit) return untaggedOrdersHit;
 
   // #4225: Program rules report for the redesign page (empty / error / refused
   // via NEXT_PUBLIC_ADMIN_V2_MOCK=program-rules:<state>).
@@ -7704,6 +7932,13 @@ export async function handleMockApiRequest(
   // #4237: brand-coupon Record a use (POST /offer/coupons/:id/redemptions).
   const couponRedemptionsHit = tryMockCouponRedemptionsRequest(input);
   if (couponRedemptionsHit) return couponRedemptionsHit;
+
+  // #5862 review L4: the linked search POST refuses the bodies the API's DTO
+  // refuses, before any answer (the samples below included).
+  if (m === "POST" && joined === "admin/universal-search") {
+    const refusal = mockUniversalSearchBodyRefusal(body);
+    if (refusal) return refusal;
+  }
 
   // #4208: Find linked records sample searches (1A whole chain, 1E part not
   // read). Before the GET switch, which answers every other linked search.

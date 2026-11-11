@@ -12,6 +12,10 @@ import { Model, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
+import {
+  emailFailureKind,
+  type EmailProviderErrorKind,
+} from 'src/email/email-delivery-error';
 import { EmailService } from 'src/email/email.service';
 import { PushDispatcherService } from 'src/notification/push-dispatcher.service';
 import { isPushEnabled } from 'src/notification/push-enabled';
@@ -542,15 +546,17 @@ export class CampaignOutboxConsumerService {
             await this.releasePromoPushSlot(capSlot);
           }
         }
+        let emailErrorKind: EmailProviderErrorKind | undefined;
         if (doEmail && email) {
-          const emailStatus = await this.dispatchCampaignEmail({
+          const emailOutcome = await this.dispatchCampaignEmail({
             campaignId: args.campaignId,
             userId: id,
             email: email.email,
             locale: email.locale,
             copy: args.copy,
           });
-          if (emailStatus === 'sent') status = 'sent';
+          if (emailOutcome.status === 'sent') status = 'sent';
+          else emailErrorKind = emailOutcome.kind;
         }
         dispatched += 1;
 
@@ -561,6 +567,7 @@ export class CampaignOutboxConsumerService {
               $set: {
                 dispatch_status: status,
                 ...(pushStatus ? { push_status: pushStatus } : {}),
+                ...(emailErrorKind ? { email_error_kind: emailErrorKind } : {}),
               },
             },
           );
@@ -696,19 +703,27 @@ export class CampaignOutboxConsumerService {
     return out;
   }
 
+  /**
+   * One campaign email. A failure says what kind it was (#5722 review round
+   * 1), so the recipient row can record it beside `dispatch_status`.
+   */
   private async dispatchCampaignEmail(args: {
     campaignId: Types.ObjectId;
     userId: string;
     email: string;
     locale?: string;
     copy: NotificationCampaignCopyByLocale | undefined;
-  }): Promise<'sent' | 'failed'> {
-    if (!this.emailService || !this.branded) return 'failed';
+  }): Promise<
+    { status: 'sent' } | { status: 'failed'; kind: EmailProviderErrorKind }
+  > {
+    if (!this.emailService || !this.branded) {
+      return { status: 'failed', kind: 'not_configured' };
+    }
     const rendered = campaignEmailCopy(
       args.copy,
       normalizeUserLocale(args.locale),
     );
-    if (!rendered) return 'failed';
+    if (!rendered) return { status: 'failed', kind: 'internal' };
     try {
       const html = await this.branded.renderNotification({
         subject: rendered.subject,
@@ -721,15 +736,19 @@ export class CampaignOutboxConsumerService {
         subject: rendered.subject,
         html,
         text: rendered.text,
+        tags: { event: 'campaign', category: 'campaign' },
+        // #5722 review round 1: derived from the (campaign, member) claim,
+        // which is taken once and never released, so the transport's retries
+        // and any replay within Resend's 24 hours carry one key.
+        idempotencyKey: `campaign:${String(args.campaignId)}:email:${args.userId}`,
       });
-      return 'sent';
+      return { status: 'sent' };
     } catch (error) {
+      const kind = emailFailureKind(error);
       this.logger.error(
-        `Campaign email failed for ${String(args.campaignId)}: ${
-          error instanceof Error ? error.name : 'unknown error'
-        }`,
+        `Campaign email failed for ${String(args.campaignId)}: ${kind}`,
       );
-      return 'failed';
+      return { status: 'failed', kind };
     }
   }
 

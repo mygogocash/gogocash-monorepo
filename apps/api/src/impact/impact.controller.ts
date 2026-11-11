@@ -12,29 +12,17 @@ import { ApiTags } from '@nestjs/swagger';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
-import { ImpactPostbackTokenGuard } from './impact-postback-token.guard';
+import {
+  ImpactPostbackTokenGuard,
+  isImpactNoticeRouteOpen,
+} from './impact-postback-token.guard';
 import { mapImpactNoticeToConversionPayload } from './impact.mappers';
-import { isImpactEnabled } from './impact.provider';
 
 /** The AccessTrade postback budget, per route (RateLimitGuard keys on the path). */
 const IMPACT_POSTBACK_RATE_LIMIT = {
   windowMs: 60_000,
   max: 600,
 } as const;
-
-/**
- * #3111 slice 2: the notice route is open only with the Impact order intake
- * switch (exactly `true`) and the founder's Impact gate (credentials plus
- * `IMPACT_ACTIVE_CONTRACT_GATE=1`) on this service. Read on every notice, so
- * unsetting `ENABLE_IMPACT_CONVERSION_INGESTION` closes the route at once.
- */
-function isImpactNoticeRouteOpen(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  return (
-    env.ENABLE_IMPACT_CONVERSION_INGESTION === 'true' && isImpactEnabled(env)
-  );
-}
 
 /**
  * #3111 slice 2: Impact order notices. Each one goes through the same network
@@ -76,6 +64,8 @@ export class ImpactController {
   private async ingestNotice(
     payload: Record<string, unknown>,
   ): Promise<string> {
+    // The guard checks the switch first (#5862 W-2); read again here so the
+    // handler never ingests on a closed route whatever guards run before it.
     if (!isImpactNoticeRouteOpen()) {
       throw new ServiceUnavailableException({
         message:

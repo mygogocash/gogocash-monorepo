@@ -1,11 +1,6 @@
 {
   "findings": [
     {
-      "file": "src/redesign/brands/BrandsListPage.test.tsx",
-      "rule": "test-query-client",
-      "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
-    },
-    {
       "file": "src/redesign/conversions/ConversionListsPage.test.tsx",
       "rule": "test-query-client",
       "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
@@ -52,11 +47,6 @@
     },
     {
       "file": "src/redesign/referral-program/ReferralProgramPage.test.tsx",
-      "rule": "test-query-client",
-      "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
-    },
-    {
-      "file": "src/redesign/withdraw/WithdrawPage.test.tsx",
       "rule": "test-query-client",
       "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
     }

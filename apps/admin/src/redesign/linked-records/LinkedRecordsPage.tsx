@@ -9,8 +9,10 @@ import {
   type UniversalSearchChain,
   type UniversalSearchResult,
 } from "@/lib/api/universalSearchApi";
+import { useLinkedSearch } from "@/hooks/useHandedSearch";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { memberSearchHref, opsSearchHref } from "@/lib/globalDashboardSearch";
+import { LINKED_SEARCH_NOT_KEPT } from "@/lib/linkedSearchHandoff";
 
 import PageHeader from "../PageHeader";
 import Button, { ButtonLink } from "../ui/Button";
@@ -64,14 +66,20 @@ export default function LinkedRecordsRoute() {
  * Nothing found, 1E Could not search (a part of the chain could not be
  * read). Read only for every role: no edit or decision control.
  *
- * The address is the search. The top search box and Cmd+K send
- * `/ops-search?q=` (FrameTopBar.tsx), and Find writes the same address, so a
- * page opened with a search runs it at once.
+ * The address names the search. The command palette, which the top search
+ * box and Cmd+K open, sends `/ops-search` (CommandPalette.tsx), and Find
+ * writes the same kind of address,
+ * so a page opened with a search runs it at once. An exact ID sits in the
+ * address as `?q=`; anything else (an email, a phone number, a name) is
+ * handed over in memory under `?ref=` and never sits in the address bar
+ * (#5796 L4). After a reload that memory is gone, and the page says so.
  */
 function LinkedRecordsPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const q = (searchParams?.get("q") ?? "").trim();
+  // Read once per address, so a search the tab later drops from memory stays
+  // on screen (#5862 review L2).
+  const { q, lost } = useLinkedSearch(searchParams);
   // The server answers a longer search with a 400 and still counts it against
   // the admin's 60 searches a minute, so one is never sent (#5214).
   const tooLong = q.length > SEARCH_MAX_LENGTH;
@@ -103,7 +111,9 @@ function LinkedRecordsPage() {
       />
       <SearchForm q={q} onFind={find} />
       {q === "" ? (
-        <p className="text-ggc-body text-ggc-ink-muted m-0">{SHORTCUT_LINE}</p>
+        <p className="text-ggc-body text-ggc-ink-muted m-0">
+          {lost ? LINKED_SEARCH_NOT_KEPT : SHORTCUT_LINE}
+        </p>
       ) : tooLong ? (
         <StateBlock
           variant="empty"
@@ -160,7 +170,9 @@ function SearchForm({
         <FormField
           label={SEARCH_LABEL}
           type="search"
-          name="q"
+          // No `name`: `preventDefault` covers the hydrated submit; without a
+          // name a pre-hydration GET cannot put a typed email or phone into
+          // `?q=` (#5816 / #5887 address rule).
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           autoComplete="off"

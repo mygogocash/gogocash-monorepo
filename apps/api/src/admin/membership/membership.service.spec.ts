@@ -676,7 +676,7 @@ describe('MembershipService tier delete (#4367)', () => {
     await expect(outcomeOf()).resolves.toEqual({ deleted: true });
 
     expect(membershipModel.countDocuments).toHaveBeenCalledWith({
-      tier_id: { $in: [tierId, tierId.toHexString()] },
+      tier_id: tierId,
       status: 'active',
     });
     const [read] = membershipTierModel.findById.mock.invocationCallOrder;

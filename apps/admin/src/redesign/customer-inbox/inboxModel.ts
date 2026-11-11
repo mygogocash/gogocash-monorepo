@@ -615,14 +615,13 @@ export function isSearchProblem(error: unknown, search: string): boolean {
 /* ---------- Server gates ---------- */
 
 /**
- * Notes for admins and member photos are later #4273 slices: #5295 shipped
- * the list fields, the flags, block and search only. Until each lands it
- * lives only on the admin mock; on a real API (`NEXT_PUBLIC_API_URL` set) the
- * page never asks for it and greys it "Waiting on the server". Once a slice
- * is live, a one-line admin PR makes its gate true.
+ * Notes for admins and saved replies shipped in #5597. The page asks the real
+ * API for both. Member photos are still a later #4273 slice: on a real API
+ * (`NEXT_PUBLIC_API_URL` set) the page never asks for them and greys them
+ * "Waiting on the server".
  */
 export function notesReady(): boolean {
-  return !isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL);
+  return true;
 }
 
 export function photosReady(): boolean {

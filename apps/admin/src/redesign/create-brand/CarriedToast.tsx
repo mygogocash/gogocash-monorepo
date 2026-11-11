@@ -77,11 +77,14 @@ export default function CarriedToast() {
     }
   };
 
+  // z-50, the kit Toast's layer: the admin layout draws this at the body, so
+  // the side panel's phone sheet (z-45) leaves it live; under the sheet its
+  // Undo would take Tab while hidden (#5707 review round 2 L3).
   return (
     <div
       role="status"
       aria-live="polite"
-      className="rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog fixed right-6 bottom-6 z-40 flex w-[420px] max-w-[calc(100vw-32px)] items-start gap-3 border px-4 py-3.5"
+      className="rounded-ggc-xl border-ggc-line bg-ggc-surface shadow-ggc-dialog fixed right-6 bottom-[calc(var(--admin-dock-height,0px)+1.5rem)] z-50 flex w-[420px] max-w-[calc(100vw-32px)] items-start gap-3 border px-4 py-3.5"
     >
       <FrameIcon
         name="tickCircle"

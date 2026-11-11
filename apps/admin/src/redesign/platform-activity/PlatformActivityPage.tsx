@@ -20,6 +20,7 @@ import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import FormField from "../ui/FormField";
 import StateBlock from "../ui/StateBlock";
+import Tabs from "../ui/Tabs";
 import ActivityPanel from "./ActivityPanel";
 import {
   ACTIVITY_ACTION_FILTERS,
@@ -30,12 +31,14 @@ import {
   eventTimeLabel,
   groupByDay,
   isReadEvent,
+  viaLabel,
   type ActivityTab,
 } from "./activityModel";
 import {
   downloadPlatformActivityCsv,
   exportPlatformActivityCsv,
 } from "./exportActivity";
+import Pager, { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /**
  * Platform activity redesign (tab 11, #3959). Behind
@@ -44,8 +47,6 @@ import {
  * Builds against the contract mock (`changes[]`). Parts that still need the
  * remaining #3960 list enrichment grey with "Waiting on the server".
  */
-
-const PAGE_SIZE = 25;
 
 /** Confirmed gate for Views of personal data: `users:view` in permissions.ts
  *  (no dedicated personal-data permission exists; those events are member
@@ -91,6 +92,7 @@ export default function PlatformActivityPage() {
   const [to, setTo] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -110,7 +112,7 @@ export default function PlatformActivityPage() {
   const queryParams: AdminV2ActivityQuery = useMemo(
     () => ({
       page,
-      limit: PAGE_SIZE,
+      limit: pageSize,
       search: debouncedSearch || undefined,
       action: action || undefined,
       actor_id: actorId.trim() || undefined,
@@ -119,7 +121,17 @@ export default function PlatformActivityPage() {
       to: to || undefined,
       include_reads: activeTab === "personal" ? true : undefined,
     }),
-    [page, debouncedSearch, action, actorId, entityId, from, to, activeTab],
+    [
+      page,
+      pageSize,
+      debouncedSearch,
+      action,
+      actorId,
+      entityId,
+      from,
+      to,
+      activeTab,
+    ],
   );
 
   const listQ = useQuery<AdminV2ActivityListResponse>({
@@ -141,6 +153,16 @@ export default function PlatformActivityPage() {
     events.find((row) => row._id === selectedId) ??
     listData?.data.find((row) => row._id === selectedId) ??
     null;
+
+  const filtersActive = Boolean(
+    search.trim() || action || actorId || entityId || from || to,
+  );
+  // The last list's answer stays on screen while this one loads. With none of
+  // its events on this tab, it is not this list's answer: wait, never say
+  // nothing is recorded (#5812 review r3, M1).
+  const waiting =
+    (listQ.isLoading && !listQ.data) ||
+    (listQ.isPlaceholderData && events.length === 0);
 
   const clearFilters = () => {
     setSearch("");
@@ -171,6 +193,7 @@ export default function PlatformActivityPage() {
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
+        timeZoneNote="bangkok"
         title="Platform activity"
         icon="pulse"
         tile="accent"
@@ -190,45 +213,36 @@ export default function PlatformActivityPage() {
         }
       />
 
-      <nav
-        aria-label="Platform activity views"
-        className="border-ggc-line -mt-2 flex flex-wrap gap-6 border-b"
-      >
-        <button
-          type="button"
-          className={`font-ggc text-ggc-body -mb-px pb-2.5 ${
-            activeTab === "changes"
-              ? "border-ggc-ink text-ggc-ink border-b-2 font-bold"
-              : "text-ggc-ink-muted hover:text-ggc-ink"
-          }`}
-          aria-current={activeTab === "changes" ? "page" : undefined}
-          onClick={() => {
-            setTab("changes");
-            setSelectedId(null);
-            setPage(1);
-          }}
-        >
-          Changes
-        </button>
-        {canSeePersonalTab ? (
-          <button
-            type="button"
-            className={`font-ggc text-ggc-body -mb-px pb-2.5 ${
-              activeTab === "personal"
-                ? "border-ggc-ink text-ggc-ink border-b-2 font-bold"
-                : "text-ggc-ink-muted hover:text-ggc-ink"
-            }`}
-            aria-current={activeTab === "personal" ? "page" : undefined}
-            onClick={() => {
-              setTab("personal");
+      <Tabs
+        label="Platform activity views"
+        className="-mt-2"
+        items={[
+          {
+            key: "changes",
+            label: "Changes",
+            current: activeTab === "changes",
+            onSelect: () => {
+              setTab("changes");
               setSelectedId(null);
               setPage(1);
-            }}
-          >
-            Views of personal data
-          </button>
-        ) : null}
-      </nav>
+            },
+          },
+          ...(canSeePersonalTab
+            ? [
+                {
+                  key: "personal",
+                  label: "Views of personal data",
+                  current: activeTab === "personal",
+                  onSelect: () => {
+                    setTab("personal");
+                    setSelectedId(null);
+                    setPage(1);
+                  },
+                },
+              ]
+            : []),
+        ]}
+      />
 
       {exportError ? (
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">
@@ -309,13 +323,6 @@ export default function PlatformActivityPage() {
         </div>
       ) : null}
 
-      {/* Remaining #3960 slices (banners, quests, …) still enrich the feed. */}
-      <StateBlock variant="waiting">
-        <p className="text-ggc-caption text-ggc-ink-muted m-0">
-          Extra change types from banners, quests, tiers and plans
-        </p>
-      </StateBlock>
-
       <section
         aria-labelledby="activity-list-heading"
         aria-busy={listQ.isLoading}
@@ -324,7 +331,7 @@ export default function PlatformActivityPage() {
           {activeTab === "personal" ? "Views of personal data" : "Changes"}
         </h2>
 
-        {listQ.isLoading && !listQ.data ? (
+        {waiting ? (
           <StateBlock
             variant="loading"
             shape="rows"
@@ -344,13 +351,18 @@ export default function PlatformActivityPage() {
           />
         ) : null}
 
-        {!listQ.isLoading && !listQ.isError && events.length === 0 ? (
-          <StateBlock
-            variant="empty"
-            title="No changes for these filters"
-            text="Try another date, person or action, or clear the filters."
-            onClearFilters={clearFilters}
-          />
+        {!waiting && !listQ.isError && events.length === 0 ? (
+          filtersActive ? (
+            <StateBlock
+              variant="empty"
+              title="No changes for these filters"
+              text="Try another date, person or action, or clear the filters."
+              onClearFilters={clearFilters}
+            />
+          ) : (
+            // Nothing filtered: Clear filters would change nothing (#5812 review M4).
+            <StateBlock variant="empty" title="Nothing recorded yet" />
+          )
         ) : null}
 
         {groups.map((group) => (
@@ -375,27 +387,19 @@ export default function PlatformActivityPage() {
           </div>
         ))}
 
-        {listData && listData.total > PAGE_SIZE ? (
-          <div className="mt-4 flex items-center justify-between gap-3">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              Previous
-            </Button>
-            <span className="text-ggc-caption text-ggc-ink-muted tabular-nums">
-              {`Page ${listData.page} · ${listData.total} total`}
-            </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={page * PAGE_SIZE >= listData.total}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </Button>
+        {listData && listData.total > Math.min(pageSize, DEFAULT_PAGE_SIZE) ? (
+          <div className="mt-4">
+            <Pager
+              title="Platform activity"
+              page={page}
+              pageSize={pageSize}
+              total={listData.total}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
           </div>
         ) : null}
       </section>
@@ -421,12 +425,15 @@ function ActivityRow({
   onOpen: () => void;
 }) {
   const area = actionArea(event.action);
+  const via = viaLabel(event);
   return (
     <button
       type="button"
       onClick={onOpen}
       aria-pressed={selected}
-      aria-label={`Open ${actionLabel(event.action, event.summary)}`}
+      aria-label={`Open ${actionLabel(event.action, event.summary)}${
+        via ? `, ${via}` : ""
+      }`}
       className={`font-ggc flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors ${
         selected ? "bg-ggc-accent-soft" : "hover:bg-ggc-subtle bg-ggc-surface"
       } focus-visible:outline-ggc-focus focus-visible:outline-2 focus-visible:outline-offset-[-2px]`}
@@ -450,6 +457,12 @@ function ActivityRow({
             <>
               <span aria-hidden>·</span>
               <span>{event.actor_label}</span>
+            </>
+          ) : null}
+          {via ? (
+            <>
+              <span aria-hidden>·</span>
+              <span>{via}</span>
             </>
           ) : null}
         </span>

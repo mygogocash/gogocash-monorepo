@@ -11,6 +11,14 @@ import { InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'crypto';
 import { Model, Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
+import {
+  UNDELIVERABLE_MARK_UNSET,
+  emailAddressFingerprint,
+} from 'src/email/email-undeliverable';
+import {
+  emailMayHaveBeenDelivered,
+  emailUnconfirmedError,
+} from 'src/email/email-delivery-error';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
 import { UserIdentity } from 'src/user/schemas/user-identity.schema';
@@ -50,7 +58,9 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
-const OTP_TTL_MS = 10 * 60_000;
+/** The contact code's lifetime; the code email states the same minutes (#5722). */
+const OTP_TTL_MINUTES = 10;
+const OTP_TTL_MS = OTP_TTL_MINUTES * 60_000;
 /** How long a successful verify may be used as proof for a profile save. */
 const VERIFIED_PROOF_TTL_MS = 30 * 60_000;
 const MAX_ATTEMPTS = 5;
@@ -225,9 +235,24 @@ export class UserContactOtpService {
       .exec();
 
     try {
-      await this.emailService.sendOtp(target, otp);
+      await this.emailService.sendOtp(target, otp, OTP_TTL_MINUTES);
     } catch (err) {
-      await this.otpModel.deleteOne({ userId, channel, target }).exec();
+      // #5722 slice 1.3b: a send that may have been delivered keeps its code
+      // for its whole lifetime, since the member most likely holds it. Only a
+      // send that was certainly not delivered gives the code up.
+      if (emailMayHaveBeenDelivered(err)) {
+        throw emailUnconfirmedError({
+          carried: 'code',
+          check: 'Ask the member to check their inbox',
+          validFor: `${OTP_TTL_MINUTES} minutes`,
+          retry: 'send the code again',
+        });
+      }
+      // #5722 (#5765 review L3): only the code this request wrote. A double
+      // submit's newer code, in the member's inbox, stays valid.
+      await this.otpModel
+        .deleteOne({ userId, channel, target, otpHash })
+        .exec();
       throw err;
     }
 
@@ -306,6 +331,10 @@ export class UserContactOtpService {
 
     const patch: Record<string, unknown> = {};
     const unset: Partial<Record<'email' | 'mobile' | 'id_password', ''>> = {};
+    // #5724 review round 2, F1: the undeliverable mark's fields, kept out of
+    // `patch` and `unset`, which the last sign-in guard reads.
+    let markSet: { email_undeliverable_cleared_at: Date } | null = null;
+    let markUnset: typeof UNDELIVERABLE_MARK_UNSET | null = null;
     const proofsToConsume: Array<{
       userId: Types.ObjectId;
       channel: 'email' | 'mobile';
@@ -351,6 +380,14 @@ export class UserContactOtpService {
         });
         patch.email = nextEmail;
         patch.email_verified = true;
+        // #5724 review round 2, F1: the address is stored only after a code
+        // to it, so, as in the member's own change and link, the same write
+        // lifts any undeliverable mark and stamps when. The code (verifyOtp)
+        // ran while the account held another address, so the verify-otp
+        // clear could not find it: without this, X to Y to X brought X's old
+        // mark back and skipped this save's own security alert.
+        markSet = { email_undeliverable_cleared_at: new Date() };
+        markUnset = UNDELIVERABLE_MARK_UNSET;
         if (String(user.email ?? '').trim() !== '') releaseOldPasswordLogins();
       } else if (!nextEmail && user.email !== undefined) {
         // #2812 — remove, never blank. Production's UNIQUE sparse `email_1`
@@ -359,6 +396,10 @@ export class UserContactOtpService {
         // heals an account already holding a legacy '', whitespace or null.
         unset.email = '';
         patch.email_verified = false;
+        // #5724 review round 2, F1: the mark names the address by its
+        // fingerprint, so it goes with the address, as on erasure. No code
+        // proved anything, so no clear time is stamped.
+        markUnset = UNDELIVERABLE_MARK_UNSET;
         // A blank or junk stored value names no address, so it has no
         // password login to take with it.
         if (String(user.email ?? '').trim() !== '') releaseOldPasswordLogins();
@@ -445,8 +486,10 @@ export class UserContactOtpService {
           .findOneAndUpdate(
             contactSaveFilter(userId, user),
             {
-              ...(hasSet ? { $set: patch } : {}),
-              ...(hasUnset ? { $unset: unset } : {}),
+              ...(hasSet ? { $set: { ...patch, ...markSet } } : {}),
+              ...(hasUnset || markUnset
+                ? { $unset: { ...unset, ...markUnset } }
+                : {}),
               ...(hasAddToSet ? { $addToSet: addToSet } : {}),
             },
             { returnDocument: 'after' },
@@ -539,7 +582,9 @@ export class UserContactOtpService {
         event: 'security.email_changed',
         // Keyed on the destination address: replaying the same change is
         // idempotent, while a later change to a different address still fires.
-        occurrenceId: `email:${userId}:${newEmail}`,
+        // #5862: on the address's sha256 (trimmed, lower-cased), so the
+        // delivery ledger's idempotency key never holds the address itself.
+        occurrenceId: `email:${userId}:${emailAddressFingerprint(newEmail) ?? ''}`,
         vars: { occurredAt: new Date().toISOString() },
       });
     } catch {

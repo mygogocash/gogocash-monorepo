@@ -26,11 +26,22 @@ import {
   NotificationPreferenceSchema,
 } from 'src/notification/schemas/notification-preference.schema';
 import {
+  NotificationSkipCount,
+  NotificationSkipCountSchema,
+} from 'src/notification/schemas/notification-skip-count.schema';
+import {
   PushDevice,
   PushDeviceSchema,
 } from 'src/notification/schemas/push-device.schema';
+import {
+  OpsAlertDelivery,
+  OpsAlertDeliverySchema,
+} from 'src/ops-alert/schemas/ops-alert-delivery.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { AdminEmailCountsController } from './admin-email-counts.controller';
+import { AdminEmailCountsService } from './admin-email-counts.service';
+import { AdminEmailPreviewService } from './admin-email-preview.service';
 import { AdminEmailsController } from './admin-emails.controller';
 import { AdminEmailsService } from './admin-emails.service';
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
@@ -96,11 +107,18 @@ import {
       // The promotional push daily cap claims its slots in this ledger, for the
       // unique idempotency key it already carries.
       { name: NotificationDelivery.name, schema: NotificationDeliverySchema },
+      // Transactional emails' 30-day counts (#5723 slice 2.3) read both
+      // delivery ledgers; this module never writes the ops one.
+      { name: OpsAlertDelivery.name, schema: OpsAlertDeliverySchema },
+      // #5813: and the skip counter, by reason. Read only here: the counter
+      // is written by NotificationService and OpsAlertService.
+      { name: NotificationSkipCount.name, schema: NotificationSkipCountSchema },
     ]),
   ],
   controllers: [
     NotificationCampaignAdminController,
     AdminEmailsController,
+    AdminEmailCountsController,
     // Member feed at /notifications/updates. Same guard trio as the other
     // member routes: FirebaseAuthGuard, TermsAcceptanceGuard (global module),
     // RateLimitGuard.
@@ -109,6 +127,8 @@ import {
   providers: [
     NotificationCampaignService,
     AdminEmailsService,
+    AdminEmailCountsService,
+    AdminEmailPreviewService,
     // Writes inbox items during fan-out and serves every member read of them.
     CampaignUpdatesService,
     // Drains `campaign_outbox` on an @Interval. Gated by CRON_ENABLED (which

@@ -1134,6 +1134,10 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     ].sort();
     expect(questCodes).toEqual([
       "QUEST_LEADERBOARD_NOT_AUTHORITATIVE",
+      "QUEST_PRIZE_BOARD_NOT_AUTHORITATIVE",
+      "QUEST_PRIZE_BOARD_NOT_FROZEN",
+      "QUEST_PRIZE_CHECK_UNAVAILABLE",
+      "QUEST_PRIZE_ORDERS_NOT_CONFIRMED",
       "QUEST_RANK_ALREADY_PAID",
       "QUEST_RANK_HOLDER_CHANGED",
       "QUEST_RANK_NOT_FUNDED",

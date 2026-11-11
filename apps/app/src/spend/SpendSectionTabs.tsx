@@ -64,6 +64,10 @@ export function SpendSectionTabs({ active }: { active: SpendSection }) {
 
   return (
     <CustomerSectionTabs
+      // These tabs navigate to another screen (see above), and navigation is
+      // silent in the haptic language; the strip's default tick is for tabs that
+      // swap a panel in place.
+      haptic="navigate"
       items={items}
       onValueChange={onValueChange}
       value={active}

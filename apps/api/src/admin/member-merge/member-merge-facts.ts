@@ -36,9 +36,10 @@ export const MEMBER_MERGE_SCOPE_PROJECTION = { _id: 1, market: 1 } as const;
 
 /**
  * Both stored forms of a member id. `user_id` on withdraws, withdraw methods,
- * conversions, points and memberships is a Mixed path (#2867,
+ * conversions and points is a Mixed path (#2867,
  * `audit/mixed-object-id-paths.ts`) that Mongoose does not cast, so a filter
- * on one form misses rows stored in the other.
+ * on one form misses rows stored in the other. `memberships.user_id` is an
+ * ObjectId path since #2867: Mongoose casts both forms to the ObjectId there.
  */
 export function memberMergeIdForms(id: Types.ObjectId): {
   $in: [Types.ObjectId, string];
@@ -81,6 +82,8 @@ export const MEMBER_MERGE_USER_PROJECTION = {
   wallet_frozen: 1,
   wallet_frozen_at: 1,
   wallet_frozen_by: 1,
+  // #5862 X3: a disabled account is a block (founder decision #5376).
+  disabled: 1,
   market: 1,
   anonymized_at: 1,
   deletion_requested_at: 1,
@@ -104,6 +107,7 @@ export type MemberMergeUserRow = {
   wallet_frozen?: unknown;
   wallet_frozen_at?: unknown;
   wallet_frozen_by?: unknown;
+  disabled?: unknown;
   market?: unknown;
   anonymized_at?: unknown;
   deletion_requested_at?: unknown;
@@ -312,9 +316,9 @@ function laterFirst(left: Date | null, right: Date | null): number {
 
 /**
  * The member's GoGoPass from all of their `memberships` rows (#4336 slice B1,
- * L3 of the #5165 review). `memberships.user_id` is Mixed (#2867) and its
- * unique index treats an ObjectId and its hex string as different keys, so a
- * member can hold one row under each form: a legacy admin row under the
+ * L3 of the #5165 review). While `memberships.user_id` was Mixed (#2867), its
+ * unique index treated an ObjectId and its hex string as different keys, so
+ * a member could hold one row under each form: a legacy admin row under the
  * string and the RevenueCat projector's row under the ObjectId. Every row is
  * read; the pass is chosen by rule, never by which row Mongo returns first: a
  * renewing pass wins (so `both_gogopass` cannot be skipped), then the later

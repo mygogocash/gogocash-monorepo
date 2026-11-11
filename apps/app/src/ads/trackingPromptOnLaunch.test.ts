@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureHandledException } from "@mobile/observability/client";
 
 import {
+  _resetTrackingPromptSettleForTesting,
   defaultTrackingPromptDeps,
   shouldAskTrackingOnLaunch,
   startTrackingPromptOnLaunch,
   toTrackingPromptStatus,
+  trackingPromptOnLaunchSettled,
   TRACKING_PROMPT_MAX_ATTEMPTS,
   TRACKING_PROMPT_SETTLE_MS,
   type TrackingPromptOnLaunchDeps,
@@ -41,6 +43,7 @@ beforeEach(() => {
   native.platform.OS = "ios";
   native.appState.currentState = "active";
   flags.isRewardedAdsEnabled.mockReturnValue(true);
+  _resetTrackingPromptSettleForTesting();
 });
 
 type Listener = (state: string) => void;
@@ -434,6 +437,132 @@ describe("startTrackingPromptOnLaunch", () => {
     expect(captureHandledException).toHaveBeenCalledTimes(1);
     expect(listenersWhenReported).toBe(0);
     expect(fake.deps.requestPrompt).not.toHaveBeenCalled();
+    stop();
+  });
+});
+
+describe("trackingPromptOnLaunchSettled", () => {
+  for (const [platformOS, adsEnabled] of [
+    ["android", true],
+    ["web", true],
+    ["ios", false],
+  ] as const) {
+    it(`given ${platformOS} with ads ${adsEnabled ? "on" : "off"} > then it resolves at once, because no launch ask will run`, async () => {
+      await expect(
+        trackingPromptOnLaunchSettled(platformOS, adsEnabled),
+      ).resolves.toBeUndefined();
+    });
+  }
+
+  it("given ios with ads on and the ask still open > then it stays pending until the flow answers", async () => {
+    let answer: (status: TrackingPromptStatus) => void = () => undefined;
+    const fake = fakeDeps({
+      requestPrompt: vi.fn(
+        () =>
+          new Promise<TrackingPromptStatus>((resolve) => {
+            answer = resolve;
+          }),
+      ),
+    });
+    const settled = vi.fn();
+    void trackingPromptOnLaunchSettled("ios", true).then(settled);
+
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(1);
+    expect(settled).not.toHaveBeenCalled();
+
+    answer("granted");
+    await settle();
+    expect(settled).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("given ios with ads on and the status already answered > then it resolves once the flow stops, and not before", async () => {
+    const fake = fakeDeps({
+      getStatus: vi.fn(async (): Promise<TrackingPromptStatus> => "granted"),
+    });
+    const settled = vi.fn();
+    void trackingPromptOnLaunchSettled("ios", true).then(settled);
+    await settle();
+    expect(settled).not.toHaveBeenCalled();
+
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    await settle();
+    expect(fake.deps.requestPrompt).not.toHaveBeenCalled();
+    expect(settled).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("given ios with ads on and the module is stopped during the settle wait > then it resolves", async () => {
+    const fake = fakeDeps({
+      wait: vi.fn(
+        () =>
+          new Promise<void>(() => {
+            // Never resolves: the flow stays in its settle wait until it is stopped.
+          }),
+      ),
+    });
+    const settled = vi.fn();
+    void trackingPromptOnLaunchSettled("ios", true).then(settled);
+
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    await settle();
+    expect(settled).not.toHaveBeenCalled();
+
+    stop();
+    await settle();
+    expect(settled).toHaveBeenCalledTimes(1);
+  });
+
+  it("given the first ask is not shown (undetermined) > then the settle stays pending through the retry wait, and resolves after the retry is answered", async () => {
+    const answers: TrackingPromptStatus[] = ["undetermined", "denied"];
+    const gate = gatedWait();
+    const fake = fakeDeps({
+      wait: gate.wait,
+      requestPrompt: vi.fn(
+        async (): Promise<TrackingPromptStatus> => answers.shift() ?? "granted",
+      ),
+    });
+    const settled = vi.fn();
+    void trackingPromptOnLaunchSettled("ios", true).then(settled);
+
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    await settle();
+
+    gate.release(); // the first settle wait ends and the first ask is not shown
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(1);
+    expect(settled).not.toHaveBeenCalled(); // the retry can still show the prompt
+
+    gate.release(); // the retry wait ends and the second ask is answered
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(2);
+    expect(settled).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("given the app leaves active during the settle wait > then the settle stays pending, and resolves after the next active event's ask is answered", async () => {
+    const gate = gatedWait();
+    const fake = fakeDeps({ wait: gate.wait });
+    const settled = vi.fn();
+    void trackingPromptOnLaunchSettled("ios", true).then(settled);
+
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    await settle();
+
+    fake.emit("background");
+    gate.release(); // the attempt sees the app is not active and waits for "active"
+    await settle();
+    expect(fake.deps.requestPrompt).not.toHaveBeenCalled();
+    expect(settled).not.toHaveBeenCalled(); // the next active event will still ask
+
+    fake.emit("active");
+    await settle();
+    gate.release();
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(1);
+    expect(settled).toHaveBeenCalledTimes(1);
     stop();
   });
 });

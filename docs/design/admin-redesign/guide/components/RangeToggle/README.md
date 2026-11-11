@@ -57,8 +57,8 @@ The range toggle picks a time window for a list or a chart, such as 7D, 30D, 90D
   - A day before 01/01/2000: "Choose a date on or after 01/01/2000."
   - A last day before the first: "The period cannot end before it starts." One day is a range.
 - A refusal is a `role="alert"` line, tied to the box to fix by `aria-describedby`. That box is marked invalid and then takes focus. Changing either day takes the refusal away. Nothing is applied until the range passes.
-- Apply with a good range, Cancel, Escape (in the boxes or on the button), or the button again closes the boxes. Focus goes back to the button once it says the result, so a screen reader reads the applied days. Cancel and Escape keep the range in use and drop what was typed. Picking a window closes the boxes and drops what was typed too.
-- The approved drafts show no hover or pressed look for this control, so this card adds none.
+- Apply with a good range, Cancel, Escape (in the boxes or on the button, inside a Dialog too, where the next Escape closes the dialog), or the button again closes the boxes. Focus goes back to the button once it says the result, so a screen reader reads the applied days. Cancel and Escape keep the range in use and drop what was typed. Picking a window closes the boxes and drops what was typed too.
+- Hover and press follow the Motion card (#5709): the selected fill eases on the small spring, and a press scales to 98%. The selected shadow snaps. This card does not add a sliding thumb.
 
 ## Do / Don't
 

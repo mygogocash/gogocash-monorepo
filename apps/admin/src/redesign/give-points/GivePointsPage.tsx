@@ -41,6 +41,8 @@ import {
   pointsNameCheck,
   pointsWords,
 } from "./givePointsModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 const NO_GIVER =
   "Giving points needs a Super Admin or the Accountant at head office.";
@@ -372,7 +374,7 @@ const GIVEN_COLUMNS: readonly DataTableColumn<never>[] = [
 /** Paging as drawn on board 1A, greyed with the list: never hidden. */
 const GIVEN_PAGER: DataTablePagerProps = {
   page: 1,
-  pageSize: 10,
+  pageSize: DEFAULT_PAGE_SIZE,
   total: 0,
   onPageChange: keepGiveNow,
 };
@@ -441,7 +443,7 @@ export default function GivePointsPage() {
   const mayGive = isHq && canGivePoints(role, apiRole);
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title={GIVE_POINTS_TITLE}
         icon="coins"
@@ -460,6 +462,6 @@ export default function GivePointsPage() {
         <Notice tone="rule">{NO_GIVER}</Notice>
       )}
       <GivenList />
-    </div>
+    </PageContainer>
   );
 }

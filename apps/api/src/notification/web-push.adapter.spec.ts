@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common';
+
 import type { PushTarget } from './push-transport';
 import { WebPushAdapter, type WebPushSender } from './web-push.adapter';
 
@@ -159,6 +161,52 @@ describe('WebPushAdapter', () => {
     });
     expect(sendOne).not.toHaveBeenCalled();
   });
+
+  /*
+   * #5862 W-5: a row stored before the host rule (or written another way) is
+   * never posted to. It is kept, not deleted, and never retried.
+   */
+  it.each([
+    ['an IPv4 literal', 'https://169.254.169.254/latest/meta-data'],
+    ['localhost', 'https://localhost:8443/push'],
+    ['any other host', 'https://attacker.example/push'],
+    ['an allowed host on another port', 'https://fcm.googleapis.com:8443/x'],
+    ['an allowed host over plain http', 'http://fcm.googleapis.com/fcm/send/x'],
+  ])(
+    'skips a stored row whose endpoint is %s: not posted, permanent, kept',
+    async (_label, endpoint) => {
+      const sendOne = jest.fn();
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      const results = await new WebPushAdapter(sendOne).send(
+        [
+          {
+            ...target(1),
+            token: endpoint,
+            subscription: { ...target(1).subscription!, endpoint },
+          },
+          target(2),
+        ],
+        PAYLOAD,
+      );
+
+      expect(results[0]).toMatchObject({
+        outcome: 'permanent',
+        reason: 'endpoint_not_allowed',
+      });
+      expect(results[1]).toMatchObject({ outcome: 'sent' });
+      expect(sendOne).toHaveBeenCalledTimes(1);
+      expect(sendOne.mock.calls[0][0].subscription.endpoint).toBe(
+        target(2).subscription!.endpoint,
+      );
+      // #5862 L5: nothing is logged per send; the dispatcher marks the row
+      // and logs once, so a stored row cannot flood the logs on every send.
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    },
+  );
 
   it('never throws', async () => {
     const adapter = new WebPushAdapter(async () => {

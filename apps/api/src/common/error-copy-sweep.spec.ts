@@ -122,19 +122,24 @@ describe('error-copy standard (user-facing HttpException messages)', () => {
     expect(src).not.toContain('Stripe is not configured');
   });
 
-  it('common/api-key.guard.ts > no "API key not configured" leak', () => {
-    const src = read('common/api-key.guard.ts');
+  // #5862 W-2: the unset-secret copy lives in the one shared check; each guard
+  // below refuses through it (`requireSharedSecret`).
+  it('common/shared-secret-token.ts > plain unset-secret copy', () => {
+    const src = read('common/shared-secret-token.ts');
     expect(src).toContain(
       'This service is temporarily unavailable. Please try again later.',
     );
+  });
+
+  it('common/api-key.guard.ts > no "API key not configured" leak', () => {
+    const src = read('common/api-key.guard.ts');
+    expect(src).toContain('requireSharedSecret(');
     expect(src).not.toContain('Endpoint disabled: API key not configured');
   });
 
   it('involve/involve-postback-token.guard.ts > no "postback secret" leak', () => {
     const src = read('involve/involve-postback-token.guard.ts');
-    expect(src).toContain(
-      'This service is temporarily unavailable. Please try again later.',
-    );
+    expect(src).toContain('requireSharedSecret(');
     expect(src).not.toContain(
       'Endpoint disabled: postback secret not configured',
     );
@@ -142,9 +147,7 @@ describe('error-copy standard (user-facing HttpException messages)', () => {
 
   it('optimise/optimise-postback-token.guard.ts > no "postback secret" leak', () => {
     const src = read('optimise/optimise-postback-token.guard.ts');
-    expect(src).toContain(
-      'This service is temporarily unavailable. Please try again later.',
-    );
+    expect(src).toContain('requireSharedSecret(');
     expect(src).not.toContain(
       'Endpoint disabled: postback secret not configured',
     );
@@ -152,9 +155,7 @@ describe('error-copy standard (user-facing HttpException messages)', () => {
 
   it('accesstrade/accesstrade-postback-token.guard.ts > no "postback secret" leak', () => {
     const src = read('accesstrade/accesstrade-postback-token.guard.ts');
-    expect(src).toContain(
-      'This service is temporarily unavailable. Please try again later.',
-    );
+    expect(src).toContain('requireSharedSecret(');
     expect(src).not.toContain(
       'Endpoint disabled: postback secret not configured',
     );

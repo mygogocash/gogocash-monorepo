@@ -671,9 +671,19 @@ export class CreditScoresService {
     if (data.weights !== undefined) {
       // Merge before validating: every weight field is optional on the DTO, so a
       // partial patch must be judged against the resulting whole.
+      //
+      // `data.weights` is the transformed DTO (#5247): swc gives it an own
+      // `undefined` for every weight the body left out, so spreading it would
+      // blank the stored weight. Only a weight the body sent counts; a `null`
+      // is sent, and `assertValidWeights` refuses it.
+      const sent = Object.fromEntries(
+        Object.entries(data.weights).filter(
+          ([, weight]) => weight !== undefined,
+        ),
+      );
       const merged = {
         ...(existing.weights ?? {}),
-        ...data.weights,
+        ...sent,
       } as Record<string, number>;
       this.assertValidWeights(merged);
       patch.weights = merged;

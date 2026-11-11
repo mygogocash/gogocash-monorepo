@@ -32,7 +32,6 @@ import {
 import {
   PRODUCT_CAP_NOTICE,
   PRODUCT_FETCH_LIMIT,
-  PRODUCT_PAGE_SIZE,
   STATUS_FILTER_OPTIONS,
   availableUnits,
   draftFromProduct,
@@ -42,12 +41,15 @@ import {
   paginateProducts,
   productNameSub,
   productStatusWord,
+  productTieBreak,
   type ProductDraft,
   type ProductSavePayload,
   type ProductStatusFilter,
 } from "./productModel";
 import StoreProductEditor from "./StoreProductEditor";
 import type { AdminV2CatalogProduct } from "./productModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 const PRODUCTS_QUERY_KEY = ["catalog", "products", "v2"] as const;
 const SHOPS_QUERY_KEY = ["catalog", "shops"] as const;
@@ -68,6 +70,7 @@ export default function StoreProductsPage() {
   const [status, setStatus] = useState<ProductStatusFilter>("");
   const [shop, setShop] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const [draft, setDraft] = useState<ProductDraft>(emptyProductDraft());
   const [baseline, setBaseline] = useState<ProductDraft>(emptyProductDraft());
@@ -96,8 +99,8 @@ export default function StoreProductsPage() {
     [products, search, status],
   );
   const paged = useMemo(
-    () => paginateProducts(filtered, page, PRODUCT_PAGE_SIZE),
-    [filtered, page],
+    () => paginateProducts(filtered, page, pageSize),
+    [filtered, page, pageSize],
   );
   const filtersActive = Boolean(search.trim() || status || shop);
 
@@ -210,6 +213,7 @@ export default function StoreProductsPage() {
         key: "price",
         header: "Price",
         width: "120px",
+        type: "money",
         cell: (row) => formatSatangMoney(row.price_amount, row.currency),
       },
       {
@@ -386,11 +390,25 @@ export default function StoreProductsPage() {
             rows={paged.rows}
             rowKey={(row) => row._id}
             minWidth={960}
+            stacked={{
+              title: (row) => `Product ${row.title}`,
+              // Titles repeat; the SKU, else the slug, is the product's own.
+              tieBreak: productTieBreak,
+              // The page has no h2: the cards sit straight under its h1.
+              headingLevel: 2,
+              status: "status",
+              facts: ["shop", "price", "available"],
+              action: "actions",
+            }}
             pager={{
               page: paged.page,
-              pageSize: PRODUCT_PAGE_SIZE,
+              pageSize: pageSize,
               total: paged.total,
               onPageChange: setPage,
+              onPageSizeChange: (size: number) => {
+                setPageSize(size);
+                setPage(1);
+              },
             }}
           />
         )}
@@ -399,10 +417,10 @@ export default function StoreProductsPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Products"
-        icon="store"
+        icon="box"
         tile="accent"
         subtitle="Add and look after what the GoGoCash store sells: name, pictures, price, sizes and whether members can buy it."
         sample
@@ -420,6 +438,6 @@ export default function StoreProductsPage() {
         }
       />
       {body}
-    </div>
+    </PageContainer>
   );
 }

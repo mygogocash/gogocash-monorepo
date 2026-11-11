@@ -428,7 +428,7 @@ export function GoGoTrackGuide(props: GoGoTrackGuideProps) {
     footer = <GuideButton label={tc(COPY.retry)} onPress={props.onRetry} testID="gototrack-guide-retry" />;
   } else if (state === "unavailable") {
     body = <AmberNote body={tc(COPY.pausedBody)} testID="gototrack-guide-paused" title={tc(COPY.pausedTitle)} />;
-    footer = <GuideButton label={tc(COPY.goLink)} onPress={props.onGoLink} testID="gototrack-guide-golink" />;
+    footer = <GuideButton haptic="navigate" label={tc(COPY.goLink)} onPress={props.onGoLink} testID="gototrack-guide-golink" />;
   } else if (state === "catalog") {
     body = (
       <View style={styles.board} testID="gototrack-guide-catalog">
@@ -436,7 +436,7 @@ export function GoGoTrackGuide(props: GoGoTrackGuideProps) {
         <ShopList loading={props.shopsLoading} onOpenShop={props.onOpenShop} shops={props.shops} />
       </View>
     );
-    footer = <GuideButton label={tc(COPY.goLink)} onPress={props.onGoLink} testID="gototrack-guide-golink" />;
+    footer = <GuideButton haptic="navigate" label={tc(COPY.goLink)} onPress={props.onGoLink} testID="gototrack-guide-golink" />;
   } else if (state === "on") {
     body = (
       <OnBoard

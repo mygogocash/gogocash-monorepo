@@ -697,6 +697,65 @@ describe('POST /admin/rewards/give: outcomes, in the order sent (#3504 S1)', () 
     expect(answer.results[0].code).toBe('account_closed');
   });
 
+  // #5376 (founder, 3 Nov 2026): every admin credit refuses a disabled
+  // account, read from the row the writer locks; the other rows still pay.
+  it('a disabled member is account_disabled, nothing written, and the other rows still pay (#5376)', async () => {
+    const h = harness();
+    const a = h.member();
+    const disabled = h.member({ disabled: true });
+
+    const answer = await give(h, [row(a), row(disabled), row(a)]);
+
+    expect(answer.results.map((r) => [r.outcome, r.code ?? null])).toEqual([
+      ['paid', null],
+      ['not_given', 'account_disabled'],
+      ['paid', null],
+    ]);
+    expect(answer.results[1].replayed).toBe(false);
+    expect(answer.counts).toEqual({ paid: 2, scheduled: 0, not_given: 1 });
+    expect(
+      h.adjustments.map((adjustment) => String(adjustment.user_id)),
+    ).toEqual([a, a]);
+    expect(
+      h.activity.find((entry) => entry.row.action === 'reward.list_given')?.row
+        .metadata,
+    ).toMatchObject({ not_given_codes: { account_disabled: 1 } });
+  });
+
+  it.each<[string, string, Row]>([
+    [
+      'anonymized and disabled',
+      'account_closed',
+      {
+        anonymized_at: new Date('2026-10-30T00:00:00.000Z'),
+        disabled: true,
+      },
+    ],
+    [
+      'merged and disabled',
+      'account_closed',
+      { merged_into_user_id: new Types.ObjectId(), disabled: true },
+    ],
+    [
+      'disabled and frozen',
+      'account_disabled',
+      { disabled: true, wallet_frozen: true },
+    ],
+    ['disabled: false', 'paid', { disabled: false }],
+    ['disabled: "true" (not the literal true)', 'paid', { disabled: 'true' }],
+  ])(
+    'a member %s > %s (closed, then disabled, then frozen) (#5376)',
+    async (_label, expected, fields) => {
+      const h = harness();
+
+      const answer = await give(h, [row(h.member(fields))]);
+
+      expect(answer.results[0].code ?? answer.results[0].outcome).toBe(
+        expected,
+      );
+    },
+  );
+
   it('answers the member ID in lower case', async () => {
     const h = harness();
     const a = h.member();
@@ -1292,6 +1351,11 @@ describe('POST /admin/rewards/give: a row that pays later (#3504 S2)', () => {
       { merged_into_user_id: new Types.ObjectId() },
       'account_closed',
     ],
+    [
+      'whose account is disabled (#5376)',
+      { disabled: true },
+      'account_disabled',
+    ],
     ['that does not exist', null, 'member_not_found'],
   ])(
     'a later row to a member %s > not_given %s, nothing kept',
@@ -1323,6 +1387,32 @@ describe('POST /admin/rewards/give: a row that pays later (#3504 S2)', () => {
 
     expect(answer.results[0].code).toBe('account_closed');
   });
+
+  it.each<[string, string, Row]>([
+    [
+      'anonymized and disabled',
+      'account_closed',
+      {
+        anonymized_at: new Date('2026-10-30T00:00:00.000Z'),
+        disabled: true,
+      },
+    ],
+    [
+      'disabled and frozen',
+      'account_disabled',
+      { disabled: true, wallet_frozen: true },
+    ],
+  ])(
+    'a later row to a member %s > %s (closed, then disabled, then frozen) (#5376)',
+    async (_label, code, fields) => {
+      const h = harness();
+
+      const answer = await give(h, [later(h.member(fields))]);
+
+      expect(answer.results[0].code).toBe(code);
+      expect(h.scheduled).toEqual([]);
+    },
+  );
 
   it('the same list again before its time: replayed as scheduled with its first scheduled_id, nothing written, no member lock taken', async () => {
     const h = harness();
@@ -1722,6 +1812,26 @@ describe('POST /admin/rewards/give: refused keys are recorded, released keys nev
     );
   });
 
+  it('records a row refused for a disabled account, paying now or later, as account_disabled (#5376)', async () => {
+    process.env.REWARD_SCHEDULE_ENABLED = '1';
+    const h = harness();
+    const disabled = h.member({ disabled: true });
+    const rows = [row(disabled), row(disabled, { pay_at: at(10 * MINUTE) })];
+
+    const answer = await give(h, rows);
+
+    expect(answer.results.map((r) => r.code)).toEqual([
+      'account_disabled',
+      'account_disabled',
+    ]);
+    expect(
+      h.keys.refusals.map((r) => [r.idempotency_key, r.code, r.source]),
+    ).toEqual([
+      [rows[0].key, 'account_disabled', 'list'],
+      [rows[1].key, 'account_disabled', 'list'],
+    ]);
+  });
+
   it('records a later row refused when it is kept (closed, frozen, missing member)', async () => {
     process.env.REWARD_SCHEDULE_ENABLED = '1';
     const h = harness();
@@ -1905,6 +2015,199 @@ describe('POST /admin/rewards/give: a key recorded as refused for another member
     const answer = await give(h, [retry]);
 
     expect(answer.results[0].outcome).toBe('paid');
+    expect(h.adjustments).toHaveLength(1);
+  });
+});
+
+/**
+ * #5862 R-M1: no admin credit goes to the acting admin's own member account.
+ * Review round 1, L-3: a new row to that account is that row's `not_given`
+ * `own_account`, final for its key, and the other rows pay. Each row's own
+ * transaction checks the locked member row again, so a change between the
+ * read and the write pays nothing and answers the same code, never `failed`
+ * (which the browser would send again, under the same key, forever).
+ */
+describe('POST /admin/rewards/give: a row to the admin own member account (#5862 R-M1)', () => {
+  const ADMIN = { ...ACTOR, email: 'owner@gogocash.co' };
+  const giveAs = (
+    h: ReturnType<typeof harness>,
+    rows: unknown,
+    actor: Row = ADMIN,
+  ) => h.service.give(rows, actor as never, HQ_ACCESS, NOW);
+  /** The fake reads members for the list's own-account check. */
+  function withFind(h: ReturnType<typeof harness>, after?: () => void) {
+    const find = jest.fn((filter: Row) => ({
+      lean: () => ({
+        exec: async () => {
+          const ids = (filter._id as { $in: unknown[] }).$in.map(String);
+          const found = ids
+            .filter((id) => h.members.has(id))
+            .map((id) => ({ _id: id, email: h.members.get(id)?.email }));
+          after?.();
+          return found;
+        },
+      }),
+    }));
+    (h.userModel as unknown as Row).find = find;
+    return find;
+  }
+
+  it('a new row to the admin own member account, beside another member > that row is not_given own_account with nothing written for it, and the other row pays', async () => {
+    const h = harness();
+    withFind(h);
+    const own = h.member({ email: '  Owner@GoGoCash.co ' });
+    const other = h.member({ email: 'member@example.com' });
+
+    const answer = await giveAs(h, [row(other), row(own)]);
+
+    expect(answer.results.map((r) => [r.outcome, r.code ?? null])).toEqual([
+      ['paid', null],
+      ['not_given', 'own_account'],
+    ]);
+    expect(answer.results[1].replayed).toBe(false);
+    expect(answer.counts).toEqual({ paid: 1, scheduled: 0, not_given: 1 });
+    expect(h.adjustments).toHaveLength(1);
+    expect(String(h.adjustments[0].user_id)).toBe(other);
+    // The own row never opens a transaction, and is never recorded as a
+    // refused key (#5484 records member-state refusals only).
+    expect(h.connection.startSession).toHaveBeenCalledTimes(2);
+    expect(h.keys.refusals).toEqual([]);
+    const list = h.activity.find(
+      (event) => event.row.action === 'reward.list_given',
+    );
+    expect(list?.row.metadata).toMatchObject({
+      not_given: 1,
+      not_given_codes: { own_account: 1 },
+    });
+  });
+
+  it('a later row to the admin own member account > not_given own_account, nothing kept, and the schedule switch is not asked', async () => {
+    delete process.env.REWARD_SCHEDULE_ENABLED;
+    const h = harness();
+    withFind(h);
+    const own = h.member({ email: 'owner@gogocash.co' });
+
+    const answer = await giveAs(h, [
+      row(own, {
+        pay_at: new Date(NOW.getTime() + 10 * MINUTE).toISOString(),
+      }),
+    ]);
+
+    expect(answer.results[0]).toMatchObject({
+      outcome: 'not_given',
+      code: 'own_account',
+      replayed: false,
+    });
+    expect(h.scheduled).toEqual([]);
+    expect(h.adjustments).toEqual([]);
+  });
+
+  it('rows to other members only > paid as before', async () => {
+    const h = harness();
+    withFind(h);
+    const a = h.member({ email: 'a@example.com' });
+    const b = h.member();
+
+    const answer = await giveAs(h, [row(a), row(b)]);
+
+    expect(answer.counts).toEqual({ paid: 2, scheduled: 0, not_given: 0 });
+    expect(h.adjustments).toHaveLength(2);
+  });
+
+  it('the same list sent again after a row to that account was paid (before this rule) > replayed, not refused', async () => {
+    const h = harness();
+    const own = h.member({ email: 'owner@gogocash.co' });
+    const rows = [row(own)];
+    // Paid before the rule, by an admin session with no email.
+    const first = await giveAs(h, rows, ACTOR);
+    withFind(h);
+
+    const again = await giveAs(h, rows);
+
+    expect(again.results).toEqual(
+      first.results.map((result) => ({ ...result, replayed: true })),
+    );
+    expect(h.adjustments).toHaveLength(1);
+  });
+
+  it('the member becomes the admin own account between the read and the write > the row is not paid and answers own_account, never failed (its own transaction refuses it)', async () => {
+    const h = harness();
+    const own = h.member({ email: 'member@example.com' });
+    withFind(h, () => {
+      h.members.set(own, { ...h.members.get(own), email: 'owner@gogocash.co' });
+    });
+
+    const answer = await giveAs(h, [row(own)]);
+
+    expect(answer.counts).toEqual({ paid: 0, scheduled: 0, not_given: 1 });
+    expect(answer.results[0]).toMatchObject({
+      outcome: 'not_given',
+      code: 'own_account',
+      replayed: false,
+    });
+    expect(h.adjustments).toEqual([]);
+  });
+
+  it('L-3, the stuck list: a row whose member became the admin own account mid-request, and the same list sent again > own_account both times, never a refusal of the whole list, and the other row pays once', async () => {
+    const h = harness();
+    const other = h.member({ email: 'member@example.com' });
+    const own = h.member({ email: 'member2@example.com' });
+    let reads = 0;
+    withFind(h, () => {
+      reads += 1;
+      if (reads === 1) {
+        h.members.set(own, {
+          ...h.members.get(own),
+          email: 'owner@gogocash.co',
+        });
+      }
+    });
+    // The browser keeps both keys and sends the same rows again.
+    const rows = [row(other), row(own)];
+
+    const first = await giveAs(h, rows);
+    const again = await giveAs(h, rows);
+
+    expect(first.results.map((r) => [r.outcome, r.code ?? null])).toEqual([
+      ['paid', null],
+      ['not_given', 'own_account'],
+    ]);
+    expect(again.results).toEqual([
+      { ...first.results[0], replayed: true },
+      first.results[1],
+    ]);
+    expect(h.adjustments).toHaveLength(1);
+    expect(String(h.adjustments[0].user_id)).toBe(other);
+  });
+
+  it('a later row whose member becomes the admin own account between the read and the write > not kept (keepPayout refuses it)', async () => {
+    process.env.REWARD_SCHEDULE_ENABLED = '1';
+    const h = harness();
+    const own = h.member({ email: 'member@example.com' });
+    withFind(h, () => {
+      h.members.set(own, { ...h.members.get(own), email: 'owner@gogocash.co' });
+    });
+
+    const answer = await giveAs(h, [
+      row(own, { pay_at: new Date(NOW.getTime() + 10 * MINUTE).toISOString() }),
+    ]);
+
+    expect(answer.counts).toEqual({ paid: 0, scheduled: 0, not_given: 1 });
+    expect(answer.results[0]).toMatchObject({
+      outcome: 'not_given',
+      code: 'own_account',
+    });
+    expect(h.scheduled).toEqual([]);
+  });
+
+  it('an admin session with no email > no member read, the list pays as before', async () => {
+    const h = harness();
+    const find = withFind(h);
+    const a = h.member({ email: 'owner@gogocash.co' });
+
+    await giveAs(h, [row(a)], ACTOR);
+
+    expect(find).not.toHaveBeenCalled();
     expect(h.adjustments).toHaveLength(1);
   });
 });

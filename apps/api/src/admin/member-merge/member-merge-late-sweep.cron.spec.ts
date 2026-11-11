@@ -58,6 +58,10 @@ function cron(
       },
     } as never,
     { collection: { find: conversionsFind } } as never,
+    // #5862 X2: the late lines' collection; none to move here.
+    {
+      collection: { find: jest.fn(() => ({ toArray: async () => [] })) },
+    } as never,
     { dispatch } as never,
     { appendRequired: jest.fn(async () => undefined) } as never,
   );

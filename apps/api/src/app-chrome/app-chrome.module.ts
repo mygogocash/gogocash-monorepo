@@ -6,6 +6,7 @@ import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { CountriesModule } from '../countries/countries.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AdminAppChromeController } from './admin-app-chrome.controller';
 import { AppChromeController } from './app-chrome.controller';
 import { AppChromeService } from './app-chrome.service';
@@ -28,6 +29,8 @@ import {
       { name: AppChromeEntry.name, schema: AppChromeEntrySchema },
     ]),
     AdminActivityModule,
+    // #5650: the admin controller reads each admin's countries from it.
+    AdminScopeModule,
     CountriesModule,
   ],
   controllers: [AdminAppChromeController, AppChromeController],

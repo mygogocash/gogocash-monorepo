@@ -12,7 +12,10 @@ import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQ
 
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
-import DataTable, { type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
@@ -36,6 +39,7 @@ import {
   partnerRatesLine,
   type PartnerNetworkRow,
 } from "./commissionModel";
+import PageContainer from "../ui/PageContainer";
 
 const COVERAGE_QUERY_KEY = ["admin", "affiliate-catalog-coverage"] as const;
 const NETWORKS_QUERY_KEY = ["commission-management-networks"] as const;
@@ -91,6 +95,17 @@ type ProgramKey = { offerId: string; affiliateNetworkId: string };
  * many Partner or Program changes came before it.
  */
 type BestRateAsk = ProgramKey & { name: string; changeCount: number };
+
+/**
+ * Below 768px a partner network is a card (#5707 S12): headed by its name,
+ * with its connection pill beside it and the programs sent, the live count
+ * and the last sync under it. Read only, so no action.
+ */
+const NETWORK_STACKED: DataTableStacked<PartnerNetworkRow> = {
+  title: (row) => row.name,
+  status: "connection",
+  facts: ["programs", "live", "synced"],
+};
 
 /** One press of Save link: the program, its own link, and the toast line. */
 type LinkSave = ProgramKey & { deeplink: string; programLine: string };
@@ -453,12 +468,13 @@ export default function CommissionPage() {
         rowKey={(row) => row.key}
         minWidth={720}
         density="list"
+        stacked={NETWORK_STACKED}
       />
     );
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Commission"
         icon="coins"
@@ -609,7 +625,7 @@ export default function CommissionPage() {
               disabled={!selected || !canManage || saveLink.isPending}
               onChange={(event) => editLink(event.target.value)}
               placeholder="https://…"
-              className="border-ggc-line bg-ggc-surface-raised text-ggc-body text-ggc-ink font-ggc-mono focus-visible:outline-ggc-focus rounded-ggc-md h-9 border px-3 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+              className="border-ggc-line bg-ggc-surface-raised text-ggc-body text-ggc-ink placeholder:text-ggc-ink-faint font-ggc-mono focus-visible:outline-ggc-focus rounded-ggc-md h-9 border px-3 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
             />
           </label>
           {canManage ? (
@@ -675,7 +691,7 @@ export default function CommissionPage() {
       ) : null}
 
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }
 

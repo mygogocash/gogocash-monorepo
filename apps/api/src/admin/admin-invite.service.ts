@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
@@ -18,6 +19,10 @@ import {
 import { AdminToken } from './schemas/admin-token.schema';
 import { AdminInviteState } from './schemas/admin-invite-state.schema';
 import { EmailService } from 'src/email/email.service';
+import {
+  emailMayHaveBeenDelivered,
+  emailUnconfirmedError,
+} from 'src/email/email-delivery-error';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { adminEmailEquals, normalizeAdminEmail } from './normalize-admin-email';
 import { AdminActivityService } from './activity/admin-activity.service';
@@ -34,14 +39,28 @@ import {
   type AdminGeoAccess,
   type AdminGeoScope,
 } from './scope/admin-geo-scope';
+import { AdminScopeService } from './scope/admin-scope.service';
 
 const BCRYPT_ROUNDS = 10;
-const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const INVITE_TTL_DAYS = 7;
+const INVITE_TTL_MS = INVITE_TTL_DAYS * 24 * 60 * 60 * 1000;
 const INVITE_LEASE_MS = 2 * 60 * 1000; // 2 minutes
 const RESET_TTL_MS = 60 * 60 * 1000; // 1 hour
 const DEFAULT_ADMIN_APP_URL = 'https://admin.gogocash.co';
 const INVITE_IN_PROGRESS_MESSAGE =
   'An invitation is already being sent for this email. Please wait a moment and try again.';
+
+/**
+ * Another send to this email is still running. Coded (FEATURE_ERROR_CODES) so
+ * the admin error kit reads "still running" with these words, not someone
+ * else's change (#5710 round 2).
+ */
+function inviteInProgress(): ConflictException {
+  return new ConflictException({
+    code: 'IN_FLIGHT',
+    message: INVITE_IN_PROGRESS_MESSAGE,
+  });
+}
 
 const isDuplicateKeyError = (error: unknown): boolean =>
   typeof error === 'object' &&
@@ -73,6 +92,10 @@ export class AdminInviteService {
     // Provided by AdminModule; optional only so unit tests can build the
     // service positionally.
     private readonly loginLockout?: AdminLoginLockout,
+    // #5650: lists the regions a region scope is checked against. Provided by
+    // AdminModule. Without it no region id is known, so a region invite is
+    // refused (400); head office and country invites name no region.
+    @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
   private appUrl(): string {
@@ -117,7 +140,7 @@ export class AdminInviteService {
         .exec();
 
       if (!state) {
-        throw new ConflictException(INVITE_IN_PROGRESS_MESSAGE);
+        throw inviteInProgress();
       }
 
       return {
@@ -128,7 +151,7 @@ export class AdminInviteService {
       // With the unique email index, a locked existing row cannot match the
       // update filter, so the attempted upsert loses with E11000.
       if (error instanceof ConflictException || isDuplicateKeyError(error)) {
-        throw new ConflictException(INVITE_IN_PROGRESS_MESSAGE);
+        throw inviteInProgress();
       }
       throw error;
     }
@@ -199,8 +222,14 @@ export class AdminInviteService {
     if (scope === undefined && !isHqCountrySet(access.countrySet)) {
       throw new BadRequestException('Invite scope is required');
     }
+    // #5650: each region id is lower-cased and must name a region that exists.
     const assignedScope: AdminGeoScope =
-      scope === undefined ? HQ_SCOPE : requireInviteAdminGeoScope(scope);
+      scope === undefined
+        ? HQ_SCOPE
+        : requireInviteAdminGeoScope(
+            scope,
+            await this.adminScope?.listRegions(),
+          );
     assertActorCanInvite(access, assignedScope);
 
     const { leaseOwner, previousActiveTokenHash } =
@@ -208,10 +237,15 @@ export class AdminInviteService {
     const raw = this.freshToken();
     const candidateTokenHash = this.hash(raw);
     let candidateId: unknown = null;
+    // #5722 slice 1.3b: set when the send failed in a way that may still have
+    // delivered the email. The new admin most likely holds this link, so it
+    // is promoted as when the send is confirmed, instead of being deleted.
+    let deliveryUnconfirmed = false;
 
     try {
       // The previous authoritative hash remains unchanged until the provider
-      // acknowledges this replacement and the promotion below succeeds.
+      // acknowledges this replacement (or may have delivered it, #5722 slice
+      // 1.3b) and the promotion below succeeds.
       const candidate = await this.tokenModel.create({
         email: normalizedEmail,
         purpose: 'invite',
@@ -225,12 +259,18 @@ export class AdminInviteService {
 
       const url = this.link('/accept-invite', raw, normalizedEmail);
       const inviteHtml = await this.branded.renderAdminInvite(role, url);
-      await this.emailService.sendEmail({
-        to: normalizedEmail,
-        subject: "You're invited to GoGoCash Admin",
-        html: inviteHtml,
-        text: `You've been invited to GoGoCash Admin as ${role}. Set your password: ${url} (expires in 7 days)`,
-      });
+      try {
+        await this.emailService.sendEmail({
+          to: normalizedEmail,
+          subject: "You're invited to GoGoCash Admin",
+          html: inviteHtml,
+          text: `You've been invited to GoGoCash Admin as ${role}. Set your password: ${url} (expires in 7 days)`,
+          tags: { event: 'admin.invite', category: 'admin_account' },
+        });
+      } catch (error) {
+        if (!emailMayHaveBeenDelivered(error)) throw error;
+        deliveryUnconfirmed = true;
+      }
 
       // Matching the opaque lease owner prevents a timed-out sender from
       // overwriting a newer request that acquired the expired lease.
@@ -292,8 +332,22 @@ export class AdminInviteService {
       entity_type: 'admin_user',
       entity_id: normalizedEmail,
       summary: `Invited admin user ${normalizedEmail}`,
-      metadata: { email: normalizedEmail, role, scope: assignedScope },
+      metadata: {
+        email: normalizedEmail,
+        role,
+        scope: assignedScope,
+        ...(deliveryUnconfirmed ? { delivery: 'unconfirmed' } : {}),
+      },
     });
+
+    if (deliveryUnconfirmed) {
+      throw emailUnconfirmedError({
+        carried: 'invitation link',
+        check: 'Ask them to check their inbox',
+        validFor: `${INVITE_TTL_DAYS} days`,
+        retry: 'send the invitation again',
+      });
+    }
 
     return {
       message: 'Invitation accepted for delivery',
@@ -409,6 +463,7 @@ export class AdminInviteService {
           subject: 'Reset your GoGoCash Admin password',
           html: resetHtml,
           text: `Reset your GoGoCash Admin password: ${url} (expires in 1 hour). If you didn't request this, ignore this email.`,
+          tags: { event: 'admin.password_reset', category: 'admin_account' },
         });
       } catch {
         // This endpoint is public and must return the same response for known

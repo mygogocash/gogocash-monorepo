@@ -11,7 +11,12 @@ import type { AdminActor } from '../activity/admin-activity.actor';
 import type { RewardKind } from '../rewards/reward-record';
 import type { CompensationOrderRecord } from '../rewards/compensation-order';
 import type { User } from 'src/user/schemas/user.schema';
-import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
+import {
+  NOT_MERGED,
+  mergedAccountRefusal,
+  mergedKeyOwners,
+} from 'src/user/merged-account-lock';
+import { assertNotOwnMemberCredit } from '../two-person-approval';
 import type { WalletAdjustment } from './schemas/wallet-adjustment.schema';
 import {
   closedAccountCreditRefusal,
@@ -145,8 +150,8 @@ export type WalletAdjustmentWriteInput = {
    * `isAccountDisabled`), from the same locked row, after the closed check
    * and before the frozen check. It turns the closed check on too, whatever
    * `refuseClosedAccount` says, so an anonymized account (also disabled) is
-   * always refused as closed. "Add extra cashback" sets it; Create Reward
-   * does not yet.
+   * always refused as closed. "Add extra cashback" and Create Reward (the
+   * single give, a list row and a later payout) set it.
    */
   refuseDisabledAccount?: boolean;
   /**
@@ -205,8 +210,28 @@ export async function commitWalletAdjustmentWithOutcome(
         .lean()
         .exec();
       if (!user) {
-        await refuseIfMerged(deps.userModel, memberId, session);
-        throw new NotFoundException(`User ${userId} not found`);
+        // #5384 (#5862 X1): a merge moved this member's adjustments to the
+        // kept account, so a key that already paid lives there now. Replay
+        // it before the merged 409, or the retry of a credit whose answer
+        // was lost reads "nothing was changed" and invites a second grant
+        // to the kept account. Only that exact replay (the same key and
+        // effect) answers here; any other send keeps the merged 409 it
+        // always had, which is final for its key too. A member that was
+        // never merged never gets here: its lock matched.
+        const owners = await mergedKeyOwners(deps.userModel, memberId, session);
+        if (!owners) throw new NotFoundException(`User ${userId} not found`);
+        const spent = await deps.walletAdjustmentModel
+          .findOne({
+            user_id: { $in: owners },
+            idempotency_key: idempotencyKey,
+          })
+          .session(session)
+          .exec();
+        if (spent?.idempotency_effect_hash !== effectHash) {
+          throw mergedAccountRefusal();
+        }
+        adjustment = spent;
+        return;
       }
 
       const existing = await deps.walletAdjustmentModel
@@ -226,11 +251,21 @@ export async function commitWalletAdjustmentWithOutcome(
 
       await input.beforeWrite?.(session);
 
+      // #5862 R-M1: no credit to the acting admin's own member account, read
+      // from the row locked above and after the replay, so a key that already
+      // paid still answers its first row. A debit (a take-back) goes through.
+      if (effect.type === 'credit') {
+        assertNotOwnMemberCredit({
+          adminEmail: actor.email,
+          memberEmail: (user as { email?: unknown }).email,
+        });
+      }
+
       // #3504 S0, #5376: a caller that refuses a closed or a disabled account
-      // (Create Reward's single give, its list and its later payouts refuse
-      // closed; "Add extra cashback" refuses both) reads it from the same
-      // locked row, after the same replay and caller checks, so a key that
-      // already paid still replays. The order is closed, disabled, frozen:
+      // (Create Reward's single give, its list and its later payouts, and
+      // "Add extra cashback" refuse both) reads it from the same locked row,
+      // after the same replay and caller checks, so a key that already paid
+      // still replays. The order is closed, disabled, frozen:
       // anonymizing also sets `disabled`, so asking for the disabled refusal
       // alone still answers an anonymized account as closed.
       if (

@@ -9,13 +9,18 @@ import type {
   AdminV2CreditScoresSummary,
   AdminV2SummaryResponse,
 } from "@gogocash/contracts";
-import { useState, type ChangeEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { getCreditScoresSummary } from "@/lib/api/adminV2SharedApi";
 import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csvExport";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import { EMPTY_VALUE } from "../format";
 import { useDebouncedState } from "../member/useDebounced";
@@ -24,14 +29,22 @@ import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import FilterBar from "../ui/FilterBar";
 import FormField from "../ui/FormField";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
+import {
+  creditPagePatch,
+  creditScoreCorrection,
+  creditSizePatch,
+  creditTierPatch,
+  parseCreditPageSize,
+  parseCreditTier,
+} from "./creditScoreAddress";
 import { getCreditScorePage, getScoringConfig } from "./creditScoreApi";
 import {
-  CREDIT_PAGE_SIZE,
   CREDIT_QUERY_ROOT,
   DEFAULT_MAX_SCORE,
   canChangeScore,
@@ -50,6 +63,7 @@ import {
 } from "./creditScoreModel";
 import MemberScorePanel, { memberTitle } from "./MemberScorePanel";
 import ScoringSection from "./ScoringSection";
+import { useAddressView } from "../ui/useAddressView";
 
 /** The top score is the stored `max_score`, not a fixed 1,000 (review L6 on #5252). */
 function subtitle(maxScore: number): string {
@@ -101,8 +115,15 @@ export default function CreditScorePage() {
   const config = configQ.data ?? null;
   const maxScore = config?.maxScore ?? DEFAULT_MAX_SCORE;
 
-  // Search, range, tier, page and the open member stay in this component,
-  // never in the URL: the list shows emails.
+  // Names, emails and the score boxes stay in this component. Tier, page,
+  // Show and the open member are in the address (#5707 S13).
+  const address = useAddressView();
+  const { replace, openRecord, closeRecord, dropRecord } = address;
+  const tier = parseCreditTier(
+    address.params,
+    config ? config.tiers.map((item) => item.name) : null,
+  );
+  const pageSize = parseCreditPageSize(address.params);
   const [searchInput, setSearchInput] = useState("");
   const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const [fromInput, setFromInput] = useState("");
@@ -114,7 +135,14 @@ export default function CreditScorePage() {
   const range = scoreRange(fromText, toText, maxScore);
   // The boxes say what is wrong at once; the list waits for the pause.
   const typed = scoreRange(fromInput, toInput, maxScore);
-  const [tier, setTier] = useState("");
+  // A search or a score range moves the list back to page 1 on this render,
+  // before the address write, so page 2 of the new filter is never requested.
+  // The first render matches, so a deep link's page stays.
+  const filterStamp = `${search}\u0001${rangeText}`;
+  const [appliedStamp, setAppliedStamp] = useState(filterStamp);
+  const filtersMoved = appliedStamp !== filterStamp;
+  if (filtersMoved) setAppliedStamp(filterStamp);
+  const page = filtersMoved ? 1 : address.page;
   const filters: CreditFilters = {
     search,
     tier,
@@ -122,16 +150,7 @@ export default function CreditScorePage() {
     maxScore: range.max,
   };
 
-  // Any new filter starts at page 1 (render-time adjust, no effect).
-  const [page, setPage] = useState(1);
-  const filterKey = JSON.stringify(filters);
-  const [pagedFor, setPagedFor] = useState(filterKey);
-  if (pagedFor !== filterKey) {
-    setPagedFor(filterKey);
-    setPage(1);
-  }
-
-  const listQuery = creditListQuery(filters, page);
+  const listQuery = creditListQuery(filters, page, pageSize);
   const listQ = useQuery({
     queryKey: [...CREDIT_QUERY_ROOT, "list", listQuery],
     queryFn: () => getCreditScorePage(listQuery),
@@ -145,8 +164,6 @@ export default function CreditScorePage() {
     queryFn: () => getCreditScoresSummary(summaryQuery),
   });
 
-  const [openMember, setOpenMember] = useState<CreditRow | null>(null);
-
   const frames = tierFrames(
     config,
     summaryQ.isSuccess ? summaryQ.data.summary.counts : null,
@@ -159,12 +176,45 @@ export default function CreditScorePage() {
     setFromInput("");
     setToInput("");
     settleRange(RANGE_JOIN);
-    setTier("");
+    replace({ tier: null, page: null });
   }
+
+  useEffect(() => {
+    const patch = creditScoreCorrection(
+      address.params,
+      config ? config.tiers.map((item) => item.name) : null,
+    );
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, config, replace]);
+
+  // The first run is the address the page opened on, so a deep link's page
+  // stays. A later search or score range only drops the page. Names, emails
+  // and the score boxes are not written.
+  const filtersSeen = useRef<string | null>(null);
+  useEffect(() => {
+    const stamp = `${search}\u0001${rangeText}`;
+    if (filtersSeen.current === stamp) return;
+    const first = filtersSeen.current === null;
+    filtersSeen.current = stamp;
+    if (first) return;
+    replace({ page: null });
+  }, [search, rangeText, replace]);
+
+  const answered = listQ.isSuccess && !listQ.isPlaceholderData;
+  const openMember =
+    address.openId === null
+      ? null
+      : (listQ.data?.rows.find((row) => row.userId === address.openId) ?? null);
+  const missingOpen =
+    answered && address.openId !== null && openMember === null
+      ? address.openId
+      : null;
+  useEffect(() => {
+    if (missingOpen !== null) dropRecord(missingOpen);
+  }, [missingOpen, dropRecord]);
 
   // While a new filter loads, the last answer stays on screen (keepPreviousData)
   // but is never exported or described as the new one (review L1 on #5252).
-  const answered = listQ.isSuccess && !listQ.isPlaceholderData;
   const rows = answered ? listQ.data.rows : [];
   const updatedSent = listQ.data?.updatedSent ?? false;
   function exportCsv() {
@@ -184,24 +234,31 @@ export default function CreditScorePage() {
     );
   }
 
+  // Pending, a failed read, and a placeholder whose last filter had no rows
+  // share one block. The kit's status region is already mounted when a rate
+  // limit arrives (#5710), and the last filter's "No match" is not this
+  // filter's answer. A failure hides the old rows.
+  const listFailed = listQ.isError;
+  const listWaiting =
+    listQ.isPending ||
+    listFailed ||
+    (listQ.isPlaceholderData && listQ.data.total === 0);
+
   let list: ReactNode;
-  if (listQ.isPending) {
-    list = <RowsLoading />;
-  } else if (listQ.isError) {
+  if (listWaiting) {
     list = (
-      <StateBlock
-        variant="error"
-        what="the credit scores"
-        reason={getApiErrorMessage(
-          listQ.error,
-          "The server did not answer. Try again in a moment.",
-        )}
-        onRetry={() => void listQ.refetch()}
-      />
+      <>
+        {listFailed ? null : <RowsLoading />}
+        <ErrorLine
+          error={listFailed ? listQ.error : null}
+          op="read"
+          about="Could not load the credit scores."
+          onRetry={() => void listQ.refetch()}
+          onReload={() => void listQ.refetch()}
+          listHref="/credit-score"
+        />
+      </>
     );
-  } else if (listQ.isPlaceholderData && listQ.data.total === 0) {
-    // The last filter's No match is not this filter's answer.
-    list = <RowsLoading />;
   } else if (listQ.data.total === 0) {
     const words = emptyWords(filters, pressedLabel ?? null);
     list = (
@@ -218,16 +275,24 @@ export default function CreditScorePage() {
     list = (
       <DataTable
         title="Members by score"
-        columns={memberColumns(maxScore, updatedSent, setOpenMember)}
+        columns={memberColumns(maxScore, updatedSent, (row) =>
+          openRecord(row.userId),
+        )}
         rows={listQ.data.rows}
         rowKey={(row) => row.userId}
         selectedKey={openMember?.userId ?? null}
         minWidth={900}
+        stacked={{
+          title: (row) => `Score of ${memberTitle(row)}`,
+          facts: ["email", "score", "tier"],
+          action: "view",
+        }}
         pager={{
           page,
-          pageSize: CREDIT_PAGE_SIZE,
+          pageSize,
           total: listQ.data.total,
-          onPageChange: setPage,
+          onPageChange: (next) => replace(creditPagePatch(next)),
+          onPageSizeChange: (size) => replace(creditSizePatch(size)),
         }}
         pagerPlacement="inside"
       />
@@ -248,7 +313,7 @@ export default function CreditScorePage() {
         configQ={configQ}
         frames={frames}
         pressed={tier}
-        onToggle={(key) => setTier((current) => (current === key ? "" : key))}
+        onToggle={(key) => replace(creditTierPatch(tier === key ? "" : key))}
       />
 
       <ScoringSection
@@ -335,7 +400,7 @@ export default function CreditScorePage() {
           member={openMember}
           config={config}
           canChange={canChange}
-          onClose={() => setOpenMember(null)}
+          onClose={() => closeRecord()}
         />
       </DetailPanelDock>
     </div>
@@ -367,27 +432,28 @@ function TierFramesPart({
   pressed: string;
   onToggle: (key: string) => void;
 }) {
-  if (summaryQ.isPending || configQ.isPending) {
+  // One child of the page column. Pending and failed share it so the kit's
+  // status region exists before a rate limit, and the frames stay one block.
+  if (summaryQ.isPending || configQ.isPending || summaryQ.isError) {
     return (
-      <StateBlock
-        variant="loading"
-        shape="frames"
-        count={4}
-        label="Loading the tier counts"
-      />
-    );
-  }
-  if (summaryQ.isError) {
-    return (
-      <StateBlock
-        variant="error"
-        what="the tier counts"
-        reason={getApiErrorMessage(
-          summaryQ.error,
-          "The server did not answer. Try again in a moment.",
+      <div className="flex min-w-0 flex-col gap-3">
+        {summaryQ.isError ? null : (
+          <StateBlock
+            variant="loading"
+            shape="frames"
+            count={4}
+            label="Loading the tier counts"
+          />
         )}
-        onRetry={() => void summaryQ.refetch()}
-      />
+        <ErrorLine
+          error={summaryQ.isError ? summaryQ.error : null}
+          op="read"
+          about="Could not load the tier counts."
+          onRetry={() => void summaryQ.refetch()}
+          onReload={() => void summaryQ.refetch()}
+          listHref="/credit-score"
+        />
+      </div>
     );
   }
   return (

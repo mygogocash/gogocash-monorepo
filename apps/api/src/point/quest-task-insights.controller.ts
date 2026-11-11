@@ -20,7 +20,7 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
-import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { requireAdminAccess } from 'src/admin/scope/require-admin-access';
 import { resolveAnalyticsActor } from 'src/analytics/actor-key';
 import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -41,10 +41,9 @@ export class QuestTaskInsightsController {
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
+  // #5862 R-L7: no scope service is a 403, never head office.
   private resolveAccess(req?: Request) {
-    return this.adminScope
-      ? this.adminScope.resolveFromRequest(req ?? {})
-      : Promise.resolve(HQ_ACCESS);
+    return requireAdminAccess(this.adminScope, req ?? {});
   }
 
   @Post('events')

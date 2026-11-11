@@ -17,7 +17,11 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AdminV2MemberLookupHit } from "@gogocash/contracts";
+import {
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES,
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE,
+  type AdminV2MemberLookupHit,
+} from "@gogocash/contracts";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
@@ -129,6 +133,9 @@ const DONE_RECORD =
 const DONE_CONVERSION = `${DONE_RECORD} The server kept it as a conversion named by the reason, without its type or reference.`;
 const COMPENSATION =
   "Compensation must name its order. Give it from the member's page with Add extra cashback, type Compensation. A compensation with no order comes here once the server allows it.";
+const TICKET_INVALID =
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES.COMPENSATION_TICKET_INVALID;
+const TICKET = "CS-2041";
 const NO_ANSWER =
   "Couldn't reach the server. Check your connection and try again.";
 const EMPTY_LIST = {
@@ -513,14 +520,233 @@ describe("RewardsPage (#4373 slice 1)", () => {
     await within(form()).findByText("Member found by member ID.");
     await fillSettings(user, { kind: "compensation" });
     expect(within(form()).getByText(COMPENSATION)).toBeInTheDocument();
+    expect(
+      within(form()).getByRole("checkbox", { name: "Not for an order" }),
+    ).not.toBeChecked();
+    expect(
+      within(form()).queryByRole("textbox", { name: "Ticket reference" }),
+    ).toBeNull();
     expect(reviewButton()).toBeDisabled();
     await user.selectOptions(
       within(form()).getByRole("combobox", { name: "Type" }),
       "prize",
     );
     expect(within(form()).queryByText(COMPENSATION)).toBeNull();
+    expect(
+      within(form()).queryByRole("checkbox", { name: "Not for an order" }),
+    ).toBeNull();
     expect(reviewButton()).toBeEnabled();
   });
+
+  it("a compensation not for an order hides the order fields, checks the ticket, and sends the mark", async () => {
+    mocks.createConversionReward.mockImplementation(
+      async (payload: { reference?: string }, key: string) =>
+        recordAnswer(key, {
+          reward_kind: "compensation",
+          reason: REASON,
+          reference: payload.reference,
+          not_for_order: true,
+        }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await typeMember(user, MEMBER_A);
+    await within(form()).findByText("Member found by member ID.");
+    await user.selectOptions(
+      within(form()).getByRole("combobox", { name: "Type" }),
+      "compensation",
+    );
+    await user.click(
+      within(form()).getByRole("checkbox", { name: "Not for an order" }),
+    );
+    expect(within(form()).queryByText(COMPENSATION)).toBeNull();
+    expect(
+      within(form()).queryByRole("textbox", {
+        name: /Partner|Shop offer|Order number/,
+      }),
+    ).toBeNull();
+    const ticket = within(form()).getByRole("textbox", {
+      name: "Ticket reference",
+    });
+    const edges: ReadonlyArray<[string, string | null]> = [
+      ["12", TICKET_INVALID],
+      [`1${"a".repeat(100)}`, TICKET_INVALID],
+      ["no-digit", TICKET_INVALID],
+      [TICKET, null],
+    ];
+    for (const [value, message] of edges) {
+      fireEvent.change(ticket, { target: { value } });
+      if (message) {
+        expect(within(form()).getByText(message)).toBeInTheDocument();
+        expect(reviewButton()).toBeDisabled();
+      } else {
+        expect(within(form()).queryByText(TICKET_INVALID)).toBeNull();
+      }
+    }
+    // A one-line input cannot hold a line break, so a pasted newline is
+    // dropped before the ticket rule runs. The model still refuses one.
+    fireEvent.change(ticket, { target: { value: "CS-\n2041" } });
+    expect(ticket).toHaveValue("CS-2041");
+    expect(within(form()).queryByText(TICKET_INVALID)).toBeNull();
+    await user.type(
+      within(form()).getByRole("textbox", { name: "Amount" }),
+      "30",
+    );
+    await user.type(
+      within(form()).getByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await waitFor(() => expect(reviewButton()).toBeEnabled());
+    await user.click(reviewButton());
+    await user.click(tick());
+    await user.click(giveButton());
+    expect(await screen.findByText(/^Given\. 1 reward/)).toBeInTheDocument();
+    expect(mocks.createConversionReward).toHaveBeenCalledTimes(1);
+    expect(mocks.createConversionReward.mock.calls[0][0]).toEqual({
+      reward_type: REASON,
+      reward_amount: 30,
+      reward_currency: "THB",
+      user: MEMBER_A,
+      reward_kind: "compensation",
+      reason: REASON,
+      reference: TICKET,
+      not_for_order: true,
+    });
+    const sent = mocks.createConversionReward.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
+    expect(sent).not.toHaveProperty("order_partner");
+    expect(sent).not.toHaveProperty("order_shop_offer_id");
+    expect(sent).not.toHaveProperty("order_number");
+  });
+
+  it("503 COMPENSATION_NOT_FOR_ORDER_OFF releases the key so the next reward is not blocked", async () => {
+    mocks.createConversionReward
+      .mockRejectedValueOnce(
+        Object.assign(new Error("unavailable"), {
+          status: 503,
+          code: "COMPENSATION_NOT_FOR_ORDER_OFF",
+        }),
+      )
+      .mockImplementation(
+        async (
+          payload: {
+            reward_amount?: number;
+            reward_kind?: string;
+            reason?: string;
+            reference?: string;
+          },
+          key: string,
+        ) =>
+          recordAnswer(key, {
+            amount: payload.reward_amount,
+            reward_kind: payload.reward_kind ?? "giveaway",
+            reason: payload.reason ?? REASON,
+            reference: payload.reference ?? REFERENCE,
+          }),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    await typeMember(user, MEMBER_A);
+    await within(form()).findByText("Member found by member ID.");
+    await user.selectOptions(
+      within(form()).getByRole("combobox", { name: "Type" }),
+      "compensation",
+    );
+    await user.click(
+      within(form()).getByRole("checkbox", { name: "Not for an order" }),
+    );
+    fireEvent.change(
+      within(form()).getByRole("textbox", { name: "Ticket reference" }),
+      { target: { value: TICKET } },
+    );
+    await user.type(
+      within(form()).getByRole("textbox", { name: "Amount" }),
+      "30",
+    );
+    await user.type(
+      within(form()).getByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await waitFor(() => expect(reviewButton()).toBeEnabled());
+    await user.click(reviewButton());
+    await user.click(tick());
+    await user.click(giveButton());
+    const refused = await screen.findByRole("alert");
+    expect(refused).toHaveTextContent(
+      ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE,
+    );
+    expect(refused).not.toHaveTextContent("It may have been given.");
+    expect(window.localStorage.getItem(PENDING_KEY)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Ready to give" })).toBeNull();
+    await user.selectOptions(
+      within(form()).getByRole("combobox", { name: "Type" }),
+      "giveaway",
+    );
+    await typeMember(user, MEMBER_A);
+    await within(form()).findByText("Member found by member ID.");
+    const amount = within(form()).getByRole("textbox", { name: "Amount" });
+    await user.clear(amount);
+    await user.type(amount, "31");
+    await waitFor(() => expect(reviewButton()).toBeEnabled());
+    await user.click(reviewButton());
+    await user.click(tick());
+    await user.click(giveButton());
+    expect(
+      await screen.findByText(/^Given\. 1 reward \(31\.00 THB\)/),
+    ).toBeInTheDocument();
+    expect(mocks.createConversionReward).toHaveBeenCalledTimes(2);
+    expect(mocks.createConversionReward.mock.calls[1][0]).toMatchObject({
+      reward_kind: "giveaway",
+      reward_amount: 31,
+    });
+  });
+
+  it.each([
+    ["a generic 503", { status: 503, code: "SERVICE_UNAVAILABLE" }],
+    ["a timeout", { status: 0 }],
+  ] as const)(
+    "%s on a marked compensation keeps the key",
+    async (_name, failure) => {
+      mocks.createConversionReward.mockRejectedValueOnce(
+        Object.assign(new Error(NO_ANSWER), failure),
+      );
+      const user = userEvent.setup();
+      renderPage();
+      await typeMember(user, MEMBER_A);
+      await within(form()).findByText("Member found by member ID.");
+      await user.selectOptions(
+        within(form()).getByRole("combobox", { name: "Type" }),
+        "compensation",
+      );
+      await user.click(
+        within(form()).getByRole("checkbox", { name: "Not for an order" }),
+      );
+      fireEvent.change(
+        within(form()).getByRole("textbox", { name: "Ticket reference" }),
+        { target: { value: TICKET } },
+      );
+      await user.type(
+        within(form()).getByRole("textbox", { name: "Amount" }),
+        "30",
+      );
+      await user.type(
+        within(form()).getByRole("textbox", { name: "Reason" }),
+        REASON,
+      );
+      await waitFor(() => expect(reviewButton()).toBeEnabled());
+      await user.click(reviewButton());
+      await user.click(tick());
+      await user.click(giveButton());
+      const alert = await within(card()).findByRole("alert");
+      expect(alert).toHaveTextContent("It may have been given.");
+      expect(
+        JSON.parse(window.localStorage.getItem(PENDING_KEY) ?? "{}"),
+      ).toEqual(expect.objectContaining({ status: "pending" }));
+      expect(mocks.createConversionReward).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("keeps Review off above the cap, read from the text in whole satang", async () => {
     const user = userEvent.setup();
@@ -807,6 +1033,73 @@ describe("RewardsPage (#4373 slice 1)", () => {
       expect(screen.queryByText(NO_GIVE) !== null).toBe(!mayGive);
     },
   );
+
+  it("#5710 UX 17: Given rewards shows a dash in its count badge while it loads and after it failed, never 0", async () => {
+    mocks.getRewardHistory.mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    const heading = await screen.findByRole("heading", {
+      name: "Given rewards",
+    });
+    expect(within(heading.parentElement!).getByText("—")).toBeTruthy();
+    cleanup();
+    mocks.getRewardHistory.mockImplementation(async () => {
+      throw { status: 503, data: { message: "Down." }, headers: {} };
+    });
+    renderPage();
+    const failed = await screen.findByRole("heading", {
+      name: "Given rewards",
+    });
+    await screen.findByText("Could not load given rewards");
+    expect(within(failed.parentElement!).getByText("—")).toBeTruthy();
+    expect(within(failed.parentElement!).queryByText(/of 0/)).toBeNull();
+  });
+
+  it("#5710 review L1: a Refresh that fails while the old page is held > the Given rewards badge drops the old count for a dash", async () => {
+    mocks.getRewardHistory.mockImplementation(async () => ({
+      data: [historyRow({})],
+      meta: { total: 7, page: 1, limit: 20, totalPages: 1 },
+    }));
+    const user = userEvent.setup();
+    renderPage();
+    const heading = await screen.findByRole("heading", {
+      name: "Given rewards",
+    });
+    expect(
+      await within(heading.parentElement!).findByText("1 of 7"),
+    ).toBeTruthy();
+    mocks.getRewardHistory.mockImplementation(async () => {
+      throw { status: 503, data: { message: "Down." }, headers: {} };
+    });
+    await user.click(
+      within(heading.parentElement!).getByRole("button", { name: "Refresh" }),
+    );
+    expect(await within(heading.parentElement!).findByText("—")).toBeTruthy();
+    expect(within(heading.parentElement!).queryByText("1 of 7")).toBeNull();
+  });
+
+  it("#5710 review L5: a type frame is loading while the old page is held > the Given rewards badge shows a dash, not the old count", async () => {
+    mocks.getRewardHistory.mockImplementation(async () => ({
+      data: [historyRow({})],
+      meta: { total: 7, page: 1, limit: 20, totalPages: 1 },
+    }));
+    const user = userEvent.setup();
+    renderPage();
+    const heading = await screen.findByRole("heading", {
+      name: "Given rewards",
+    });
+    expect(
+      await within(heading.parentElement!).findByText("1 of 7"),
+    ).toBeTruthy();
+    mocks.getRewardHistory.mockImplementation(() => new Promise(() => {}));
+    await user.click(await screen.findByRole("button", { name: /^Prizes/ }));
+    await waitFor(() =>
+      expect(mocks.getRewardHistory.mock.calls.at(-1)?.[0]).toMatchObject({
+        kind: "prize",
+      }),
+    );
+    expect(await within(heading.parentElement!).findByText("—")).toBeTruthy();
+    expect(within(heading.parentElement!).queryByText("1 of 7")).toBeNull();
+  });
 
   it("a type frame filters Given rewards to its type, and a second press shows every type", async () => {
     const user = userEvent.setup();
@@ -1104,6 +1397,95 @@ describe("RewardsPage (#4373 slice 1)", () => {
     expect(mocks.createConversionReward.mock.calls[1][1]).toBe(
       mocks.createConversionReward.mock.calls[0][1],
     );
+  });
+
+  // #4179: Retry rebuilds the review from the stored intent. A compensation
+  // marked not for an order must post that same body again, mark included.
+  it("after a marked compensation times out, Retry posts the same body and the same key", async () => {
+    const markedBody = {
+      reward_type: REASON,
+      reward_amount: 30,
+      reward_currency: "THB",
+      user: MEMBER_A,
+      reward_kind: "compensation",
+      reason: REASON,
+      reference: TICKET,
+      not_for_order: true,
+    };
+    mocks.createConversionReward
+      .mockRejectedValueOnce(refused(NO_ANSWER, 0))
+      .mockImplementationOnce(
+        async (
+          payload: {
+            reward_kind?: string;
+            reason?: string;
+            reference?: string;
+            reward_amount?: number;
+            not_for_order?: boolean;
+          },
+          key: string,
+        ) =>
+          recordAnswer(key, {
+            reward_kind: payload.reward_kind,
+            reason: payload.reason,
+            reference: payload.reference,
+            amount: payload.reward_amount,
+            ...(payload.not_for_order === true ? { not_for_order: true } : {}),
+          }),
+      );
+    const user = userEvent.setup();
+    const first = renderPage();
+    await typeMember(user, MEMBER_A);
+    await within(form()).findByText("Member found by member ID.");
+    await user.selectOptions(
+      within(form()).getByRole("combobox", { name: "Type" }),
+      "compensation",
+    );
+    await user.click(
+      within(form()).getByRole("checkbox", { name: "Not for an order" }),
+    );
+    fireEvent.change(
+      within(form()).getByRole("textbox", { name: "Ticket reference" }),
+      { target: { value: TICKET } },
+    );
+    await user.type(
+      within(form()).getByRole("textbox", { name: "Amount" }),
+      "30",
+    );
+    await user.type(
+      within(form()).getByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await waitFor(() => expect(reviewButton()).toBeEnabled());
+    await user.click(reviewButton());
+    await user.click(tick());
+    await user.click(giveButton());
+    await within(card()).findByRole("alert");
+    first.unmount();
+
+    renderPage();
+    const pending = await screen.findByRole("region", {
+      name: "Waiting for an answer",
+    });
+    await user.click(
+      within(pending).getByRole("button", { name: "Retry that exact reward" }),
+    );
+    await user.click(tick());
+    await user.click(giveButton());
+    await waitFor(() =>
+      expect(mocks.createConversionReward).toHaveBeenCalledTimes(2),
+    );
+    expect(mocks.createConversionReward.mock.calls[1][0]).toEqual(
+      mocks.createConversionReward.mock.calls[0][0],
+    );
+    expect(mocks.createConversionReward.mock.calls[0][0]).toEqual(markedBody);
+    expect(mocks.createConversionReward.mock.calls[1][1]).toBe(
+      mocks.createConversionReward.mock.calls[0][1],
+    );
+    expect(mocks.createConversionReward.mock.calls[1][1]).toMatch(
+      /^admin-reward:/,
+    );
+    expect(await screen.findByText(/^Given\. 1 reward/)).toBeInTheDocument();
   });
 
   // #5383 (review I2): retry is read from the staged command, so an owner

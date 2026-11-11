@@ -152,8 +152,14 @@ const NOT_GIVEN_WORDS: Readonly<Record<AdminV2RewardNotGivenCode, string>> = {
   member_not_found: "Not given: no member has this member ID.",
   account_closed:
     "Not given: the account is closed (anonymized, being deleted, or merged into another account).",
+  // #5376: a disabled account (it cannot sign in) takes no credit.
+  account_disabled:
+    "Not given: the account is disabled, so the member cannot sign in.",
   key_conflict:
     "Not given: this reward's key already names a different reward.",
+  // #5862 R-M1, review round 1 L-3: no admin credit to the admin's own member account.
+  own_account:
+    "Not given: this is your own member account. Ask another admin to give it.",
   failed:
     "Not given: the server could not write it. Give the list again: it is sent with the same key and never pays twice.",
 };

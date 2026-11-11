@@ -1672,6 +1672,8 @@
   "guideWalletTransactions": "ธุรกรรม",
   "guideWalletTxId": "รหัสรายการ",
   "guideWalletWithdrawable": "ยอดเงินคืนที่ถอนได้",
+  "guideWalletHideBalance": "ซ่อนยอดเงิน",
+  "guideWalletShowBalance": "แสดงยอดเงิน",
   "guideWalletWithdrawalFees": "ค่าธรรมเนียมการถอน",
   "guideWalletWithdrawalsInProgress": "กำลังดำเนินการถอน",
   "guideWalletBalanceAdjustments": "ปรับยอดโดยระบบ",
@@ -1688,6 +1690,8 @@
   "guideProfileGroupRewards": "เงินคืนและรางวัล",
   "guideProfileGroupShopping": "การช้อป",
   "guideProfileId": "ID {id}",
+  "guideProfileIdHide": "ซ่อน ID",
+  "guideProfileIdShow": "แสดง ID",
   "guideProfileInfoAddressTitle": "ที่อยู่ตามทะเบียน",
   "guideProfileInfoBirthLabel": "วันเกิด",
   "guideProfileInfoChangePhoto": "เปลี่ยนรูปโปรไฟล์",
@@ -2092,7 +2096,7 @@
   "guideHomePopularShops": "ร้านยอดนิยม",
   "guideHomeWithdrawable": "ยอดถอนได้",
   "homeMixCoverBanner": "ปิดแบนเนอร์",
-  "homeMixFavoriteShops": "ร้านโปรดของฉัน",
+  "homeMixFavoriteShops": "แบรนด์โปรดของฉัน",
   "homeMixFavoritesTile": "ร้านโปรด",
   "homeMixShowBanner": "แสดงแบนเนอร์",
   "homeMixSwitchToDay": "เปลี่ยนเป็นโหมดกลางวัน",
@@ -2371,5 +2375,6 @@
   "shopLinksOpenShop": "ช้อปที่ร้าน {shop}",
   "authSocialLoginHeldGoogle": "บัญชี Google นี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม แล้วเชื่อมต่อ Google จากโปรไฟล์",
   "authSocialLoginHeldFacebook": "บัญชี Facebook นี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม แล้วเชื่อมต่อ Facebook จากโปรไฟล์",
-  "authSocialLoginHeldOther": "วิธีเข้าสู่ระบบนี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม"
+  "authSocialLoginHeldOther": "วิธีเข้าสู่ระบบนี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม",
+  "mobilePdpaExportEmailUnconfirmed": "เราไม่สามารถยืนยันได้ว่าส่งอีเมลไฟล์ข้อมูลของคุณแล้ว โปรดตรวจสอบกล่องจดหมายและโฟลเดอร์สแปม คุณขอใหม่ได้อีกครั้งหลังจาก 24 ชั่วโมง"
 }

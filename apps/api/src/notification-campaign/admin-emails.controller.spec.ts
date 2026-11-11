@@ -4,6 +4,7 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 
 import { AdminEmailsController } from './admin-emails.controller';
 
@@ -69,6 +70,46 @@ describe('AdminEmailsController wiring', () => {
       ).toBe(0);
     },
   );
+
+  // #5723 (email slice 2.2): any admin who can see the catalog can preview a
+  // message. It shows fixed sample values, never member data, so it writes no
+  // access-log row and has no market scope; each admin gets 30 a minute.
+  it('serves the preview at GET templates/:key/preview to viewer with notification:view, rate-limited per admin', () => {
+    const handler = proto.preview as object;
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(
+      'templates/:key/preview',
+    );
+    expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(0);
+    expect(rolesOf('preview')).toEqual(['viewer']);
+    expect(permissionsOf('preview')).toEqual(['notification:view']);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+      windowMs: 60_000,
+      max: 30,
+      authenticatedPrincipal: { maxPerClient: 120 },
+    });
+  });
+});
+
+describe('AdminEmailsController preview', () => {
+  it('passes the key, locale and format to the preview service as they came', async () => {
+    const answer = { key: 'withdrawal.paid' };
+    const preview = jest.fn().mockResolvedValue(answer);
+    const controller = new AdminEmailsController(
+      {} as never,
+      {} as never,
+      {} as never,
+      { preview } as never,
+    );
+
+    await expect(
+      controller.preview('withdrawal.paid', 'th', 'text'),
+    ).resolves.toBe(answer);
+    expect(preview).toHaveBeenCalledWith('withdrawal.paid', 'th', 'text');
+  });
 });
 
 const HQ = { scope: { kind: 'hq' }, countrySet: 'all' };
@@ -89,6 +130,7 @@ describe('AdminEmailsController members geo scope', () => {
       { listMembers, catalog: jest.fn(), opsRouting: jest.fn() } as never,
       { appendRead: jest.fn().mockResolvedValue(undefined) } as never,
       { resolveFromRequest } as never,
+      {} as never,
     );
 
     await controller.members(undefined, 1, 50, req as never);
@@ -111,6 +153,7 @@ describe('AdminEmailsController members audit', () => {
       { listMembers, catalog: jest.fn(), opsRouting: jest.fn() } as never,
       { appendRead } as never,
       { resolveFromRequest: jest.fn().mockResolvedValue(HQ) } as never,
+      {} as never,
     );
     const req = {
       user: { sub: 'admin-1', email: 'ops@gogocash.com' },
@@ -144,6 +187,7 @@ describe('AdminEmailsController members audit', () => {
       } as never,
       { appendRead } as never,
       { resolveFromRequest: jest.fn().mockResolvedValue(HQ) } as never,
+      {} as never,
     );
 
     await expect(

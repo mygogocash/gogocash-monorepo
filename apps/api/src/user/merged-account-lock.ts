@@ -1,6 +1,12 @@
 import { ConflictException } from '@nestjs/common';
 import type { ClientSession, Model, Types } from 'mongoose';
 
+import {
+  MERGE_LINK_PROJECTION,
+  MergedAccountUnresolvedError,
+  followMergedAccount,
+  type MergeLinkRow,
+} from './merged-account';
 import type { User } from './schemas/user.schema';
 
 /**
@@ -87,4 +93,48 @@ export async function refuseIfMerged(
     session ? { session, lean: true } : { lean: true },
   )) as { merged_into_user_id?: unknown } | null;
   if (hasMergePointer(current)) throw mergedAccountRefusal();
+}
+
+/**
+ * #5384 (#5862 X1): where a key spent on a member may live once that member
+ * was merged. A merge moves the closed account's keyed money records (wallet
+ * adjustments, withdrawals, conversions) to the kept account, so a retry
+ * that names the closed account no longer finds its key there; the lock then
+ * refuses the retry as merged, and that 409 invites a second grant to the
+ * kept account. A keyed writer calls this when its lock with
+ * {@link NOT_MERGED} matched nothing, and replays a spent key found on any of
+ * the accounts returned before it refuses as merged.
+ *
+ * Returns null when the member does not exist or holds no merge pointer: the
+ * caller answers as it did before (its own "not found"). Otherwise the
+ * member's own id, then each account of its merge chain, in order, ending on
+ * the kept account. Every row is read raw (lean), in the caller's
+ * transaction. A chain that cannot be followed (a malformed pointer, a loop,
+ * too many hops, a missing account) ends the list where the walk stopped:
+ * the caller still refuses as merged (fail closed).
+ */
+export async function mergedKeyOwners(
+  userModel: Pick<Model<User>, 'findOne'>,
+  userId: Types.ObjectId,
+  session?: ClientSession,
+): Promise<Types.ObjectId[] | null> {
+  const read = async (id: Types.ObjectId): Promise<MergeLinkRow | null> =>
+    (await userModel.findOne(
+      { _id: id },
+      MERGE_LINK_PROJECTION,
+      session ? { session, lean: true } : { lean: true },
+    )) as unknown as MergeLinkRow | null;
+  const start = await read(userId);
+  if (!start || !hasMergePointer(start)) return null;
+  const owners: Types.ObjectId[] = [userId];
+  try {
+    await followMergedAccount(start, async (id) => {
+      const row = await read(id);
+      if (row) owners.push(id);
+      return row;
+    });
+  } catch (error) {
+    if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+  }
+  return owners;
 }

@@ -53,6 +53,10 @@ import { PdpaExportService } from './pdpa-export.service';
 import { PdpaGatherService } from './pdpa-gather.service';
 import { PdpaConsentService } from './pdpa-consent.service';
 import {
+  DataExportClaim,
+  DataExportClaimSchema,
+} from './schemas/data-export-claim.schema';
+import {
   DataExportRequest,
   DataExportRequestSchema,
 } from './schemas/data-export-request.schema';
@@ -120,6 +124,7 @@ import { MemberSignInModule } from 'src/member-sign-in/member-sign-in.module';
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: DataExportRequest.name, schema: DataExportRequestSchema },
+      { name: DataExportClaim.name, schema: DataExportClaimSchema },
       { name: PdpaConsent.name, schema: PdpaConsentSchema },
       { name: User.name, schema: UserSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },

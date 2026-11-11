@@ -1,6 +1,7 @@
 "use client";
 
 import "@/lib/installFirebaseStaticShims";
+import "@/lib/diagnostics/installProblemLog";
 import { SidebarProvider } from "@/context/SidebarContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import ThemeColorMeta from "@/components/theme/ThemeColorMeta";

@@ -1,7 +1,9 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
+import { MembershipSchema } from 'src/admin/membership/schemas/membership.schema';
 import {
   GOGOPASS_ENTITLEMENT_FRESHNESS_MS,
   revenueCatBenefitMembershipFilter,
+  revenueCatHistoricalBenefitMembershipFilter,
   revenueCatMembershipQualifiesForBenefitAt,
 } from './revenuecat-benefit-eligibility';
 import type { RevenueCatOptions } from './revenuecat.types';
@@ -59,6 +61,31 @@ describe('RevenueCat benefit eligibility', () => {
       status: 'active',
       tier_id: tierId.toHexString(),
     });
+  });
+
+  it('builds the historical filter the Quest bonus reads: the current one without status and dates, freshness kept (#2867)', () => {
+    expect(
+      revenueCatHistoricalBenefitMembershipFilter(options, verifiedAt),
+    ).toEqual({
+      last_verified_at: {
+        $gte: new Date(
+          verifiedAt.getTime() - GOGOPASS_ENTITLEMENT_FRESHNESS_MS,
+        ),
+      },
+      provider_entitlement_id: 'gogopass',
+      provider_environment: 'production',
+      provider_product_id: {
+        $in: ['gogopass_annual_thb', 'gogopass_monthly_thb'],
+      },
+      source: 'revenuecat',
+      tier_id: tierId.toHexString(),
+    });
+    expect(
+      revenueCatHistoricalBenefitMembershipFilter(
+        { ...options, tierId: '' },
+        verifiedAt,
+      ),
+    ).toEqual({ _id: { $exists: false } });
   });
 
   it.each([
@@ -194,5 +221,53 @@ describe('RevenueCat benefit eligibility', () => {
         verifiedAt,
       ),
     ).toBe(false);
+  });
+});
+
+/**
+ * #2867: the withdraw fee waiver, the rating boost and the Quest bonus read
+ * the member's row with these filters, and the RevenueCat sync stores
+ * `tier_id` as an ObjectId. While Membership.tier_id was a Mixed path, the
+ * configured tier id stayed a string and the filters matched no row.
+ */
+describe('RevenueCat benefit filters on the Membership schema (#2867)', () => {
+  function castOnMemberships(
+    filter: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const model = (mongoose.models.BenefitFilterCastSpec ??
+      mongoose.model(
+        'BenefitFilterCastSpec',
+        MembershipSchema,
+        'memberships',
+      )) as unknown as mongoose.Model<Record<string, unknown>>;
+    return model.find(filter).cast(model) as Record<string, unknown>;
+  }
+
+  it('casts the configured tier id in the current filter to the ObjectId the sync stores', () => {
+    const cast = castOnMemberships(
+      revenueCatBenefitMembershipFilter(options, verifiedAt),
+    );
+
+    expect(cast.tier_id).toBeInstanceOf(Types.ObjectId);
+    expect(String(cast.tier_id)).toBe(tierId.toHexString());
+  });
+
+  it('casts it in the historical filter the Quest bonus reads too', () => {
+    const cast = castOnMemberships(
+      revenueCatHistoricalBenefitMembershipFilter(options, verifiedAt),
+    );
+
+    expect(cast.tier_id).toBeInstanceOf(Types.ObjectId);
+    expect(String(cast.tier_id)).toBe(tierId.toHexString());
+  });
+
+  it('casts the filter for an unconfigured tier without a CastError, still matching no row', () => {
+    const unconfigured = { ...options, tierId: '' };
+
+    expect(
+      castOnMemberships(
+        revenueCatBenefitMembershipFilter(unconfigured, verifiedAt),
+      ),
+    ).toEqual({ _id: { $exists: false } });
   });
 });

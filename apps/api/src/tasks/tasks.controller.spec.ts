@@ -11,6 +11,14 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import * as helper from 'src/utils/helper';
+import { timingSafeEqual } from 'crypto';
+
+// #5862 (#5899 review I2 sweep): the cron key check goes through
+// `sharedSecretMatches`, which imports `crypto`.
+jest.mock('crypto', () => {
+  const actual = jest.requireActual<typeof import('crypto')>('crypto');
+  return { ...actual, timingSafeEqual: jest.fn(actual.timingSafeEqual) };
+});
 
 // `rateCurrencyUSD` does a live HTTP fetch to an exchange-rate API. It is the
 // only non-injected dependency in the controller, so we mock it at the module
@@ -150,6 +158,48 @@ describe('TasksController', () => {
     });
   });
 
+  // #5862 (#5899 review I2 sweep): the key is compared in constant time, as
+  // two SHA-256 digests through one timingSafeEqual, so the time taken says
+  // nothing about the key or its length. The answers are unchanged.
+  describe('the api key check', () => {
+    it.each([
+      ['the correct key', VALID_KEY, true],
+      ['a wrong key of another length', WRONG_KEY, false],
+      ['a wrong key of the same length', 'test-firebase-api-kez', false],
+    ])(
+      'given %s > then one comparison of two 32-byte digests',
+      async (_label, key, synced) => {
+        jest.mocked(timingSafeEqual).mockClear();
+
+        await controller.updateOffers(key);
+
+        const calls = jest.mocked(timingSafeEqual).mock.calls;
+        expect(calls).toHaveLength(1);
+        expect(calls[0][0]).toHaveLength(32);
+        expect(calls[0][1]).toHaveLength(32);
+        expect(involveProvider.syncOffers).toHaveBeenCalledTimes(
+          synced ? 1 : 0,
+        );
+      },
+    );
+
+    it.each([
+      ['unset', undefined],
+      ['empty', ''],
+    ])(
+      'given the configured key is %s > then an empty key never matches it',
+      async (_label, value) => {
+        if (value === undefined) delete process.env.FIREBASE_API_KEY;
+        else process.env.FIREBASE_API_KEY = value;
+
+        await expect(controller.updateOffers('')).resolves.toEqual({
+          message: 'error',
+        });
+        expect(involveProvider.syncOffers).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe('updatePoints', () => {
     it('updatePoints > given a wrong api key > then no points are awarded', async () => {
       const result = await controller.updatePoints(WRONG_KEY);
@@ -159,12 +209,15 @@ describe('TasksController', () => {
     });
 
     it('updatePoints > given the correct api key > then it awaits the shared exact-once writer', async () => {
+      // #5602: the receipt also counts the purchases held for their member.
       tasksService.awardApprovedConversionPoints.mockResolvedValue({
         scanned: 2,
+        held: 1,
       });
 
       await expect(controller.updatePoints(VALID_KEY)).resolves.toEqual({
         scanned: 2,
+        held: 1,
       });
       expect(tasksService.awardApprovedConversionPoints).toHaveBeenCalledTimes(
         1,

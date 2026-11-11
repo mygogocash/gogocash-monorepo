@@ -50,7 +50,11 @@
  *   name), c2 leaving.b (scheduled for deletion), c3 merged.m (merged into
  *   somchai.k: only `merged_into_user_id` is set, #4336) and c4 closed.frozen
  *   (scheduled for deletion and frozen: `account_closed`, not
- *   `wallet_frozen`).
+ *   `wallet_frozen`). c1 is also disabled, as anonymizing sets `disabled`:
+ *   still `account_closed`, since closed is checked first.
+ * - 665f0c0ffee00000000000a3 (the lookup's disabled member, no username): a
+ *   disabled account, so `account_disabled` now and later (#5376, founder
+ *   3 Nov 2026), checked after closed and before frozen.
  * - One member's rows in one list add up to at most 10,000.00 THB or 300.00
  *   USD (founder, 1 Nov 2026, (a) A): 6,000.00 and 4,000.00 THB to somchai.k
  *   pay; 6,000.00 and 4,000.01 refuse the whole list, 400 REWARD_OVER_CAP
@@ -82,8 +86,8 @@
  * - The worker: on every request here, unless `schedule-off`, a waiting
  *   payout whose time has come is settled as the API's worker would (paid,
  *   `late` when more than 5 minutes after its time; or not given: its key
- *   held by another record, then the member missing, the account closed or
- *   the wallet frozen; or failed).
+ *   held by another record, then the member missing, the account closed,
+ *   the account disabled or the wallet frozen; or failed).
  *
  * Roles, as the API: the writes are superadmin with `@MoneyApproval()`. With
  * WITHDRAW_APPROVAL_ACCOUNTANT_ONLY unset, a Super Admin and the built-in
@@ -193,6 +197,8 @@ type Member = {
   /** "" once anonymized: the list shows no name. */
   username: string;
   frozen: boolean;
+  /** #5376: `disabled: true` on the member row (the member cannot sign in). */
+  disabled: boolean;
   /** The stored fields `adminV2RewardAccountClosed` reads. */
   account: AdminV2RewardAccountState;
   /** The mock's stand-in for a write that never commits. */
@@ -203,23 +209,34 @@ const SOMCHAI = "665f0c0ffee00000000000a1";
 const NOK = "665f0c0ffee00000000000a2";
 const TWIN_A = "665f0c0ffee00000000000a4";
 const TWIN_B = "665f0c0ffee00000000000a5";
+/** The member lookup's disabled member (mockAdminV2Shared.ts). */
+const DISABLED = "665f0c0ffee00000000000a3";
 const GONE = "665f0c0ffee00000000000c1";
 const LEAVING = "665f0c0ffee00000000000c2";
 const MERGED = "665f0c0ffee00000000000c3";
 const CLOSED_FROZEN = "665f0c0ffee00000000000c4";
 const PIM = "665f0c0ffee00000000000f1";
+/**
+ * The mock admin's own member account (#5862 review round 3, L-1): a row that
+ * names it is answered `not_given` / `own_account`, as the real API does,
+ * with nothing kept. The members map carries it so the id is a known member.
+ */
+const OWN_MEMBER = "665f0c0ffee00000000000f2";
 
-const OPEN = { frozen: false, account: {}, busy: false };
+const OPEN = { frozen: false, disabled: false, account: {}, busy: false };
 const MEMBERS: ReadonlyMap<string, Member> = new Map([
   [SOMCHAI, { ...OPEN, username: "somchai.k" }],
   [NOK, { ...OPEN, username: "nok.p", frozen: true }],
   [TWIN_A, { ...OPEN, username: "twin.a" }],
   [TWIN_B, { ...OPEN, username: "twin.b" }],
+  [DISABLED, { ...OPEN, username: "", disabled: true }],
   [
     GONE,
     {
       ...OPEN,
       username: "",
+      // Anonymizing also sets `disabled`: still closed, checked first.
+      disabled: true,
       account: { anonymized_at: "2026-10-30T00:00:00.000Z" },
     },
   ],
@@ -250,17 +267,20 @@ const MEMBERS: ReadonlyMap<string, Member> = new Map([
     },
   ],
   [PIM, { ...OPEN, username: "pim.r", busy: true }],
+  [OWN_MEMBER, { ...OPEN, username: "mock.admin" }],
 ]);
 
 /**
- * Why a member takes no reward, in #5124's order (closed before frozen), for
- * a row paying now, a row scheduling and a payout at its time alike; or null.
+ * Why a member takes no reward, in #5124's order (closed, then disabled
+ * (#5376), then frozen), for a row paying now, a row scheduling and a payout
+ * at its time alike; or null.
  */
 function memberRefusal(
   member: Member | undefined,
 ): AdminV2RewardScheduleNotGivenCode | null {
   if (!member) return "member_not_found";
   if (adminV2RewardAccountClosed(member.account)) return "account_closed";
+  if (member.disabled) return "account_disabled";
   if (member.frozen) return "wallet_frozen";
   return null;
 }
@@ -714,7 +734,7 @@ function giveRow(
 ): AdminV2RewardRowResult {
   const { row, user } = plan;
   const notGiven = (
-    code: AdminV2RewardScheduleNotGivenCode | "failed",
+    code: AdminV2RewardScheduleNotGivenCode | "own_account" | "failed",
   ): AdminV2RewardRowResult => ({
     key: row.key,
     user,
@@ -722,6 +742,9 @@ function giveRow(
     code,
     replayed: false,
   });
+  // After the key read (a replay never reaches here), before the closed,
+  // disabled and frozen checks; final for its key, nothing kept.
+  if (user === OWN_MEMBER) return notGiven("own_account");
   const member = MEMBERS.get(user);
   const refused = memberRefusal(member);
   if (!member || refused !== null) {

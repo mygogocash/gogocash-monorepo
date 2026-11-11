@@ -19,20 +19,34 @@ export const PANEL_PRIMARY = `${PANEL_BUTTON} border-ggc-accent bg-ggc-accent te
 export const PANEL_SECONDARY = `${PANEL_BUTTON} border-ggc-line bg-ggc-surface-raised text-ggc-ink font-normal disabled:text-ggc-ink-disabled`;
 /** Transfer returned: the board's light red outline, bold red word. */
 // design-ok: #F3C2AE is the board's light red outline; no token carries it.
-export const PANEL_RETURNED = `${PANEL_BUTTON} self-start border-[#F3C2AE] bg-ggc-surface-raised text-ggc-danger font-bold`;
+// Dark mixes the danger ink into the button instead (#5705).
+export const PANEL_RETURNED = `${PANEL_BUTTON} self-start border-[#F3C2AE] dark:border-[color-mix(in_srgb,var(--color-ggc-danger)_60%,var(--color-ggc-surface-raised))] bg-ggc-surface-raised text-ggc-danger font-bold`;
 
-/** The board's text boxes: line-strong border, 10px by 12px inside. */
+/**
+ * The board's text boxes: line-strong border, 10px by 12px inside. The
+ * placeholder is `ink-faint`, not the board's #757575 (3.85:1 on the dark
+ * field; #5705).
+ */
 const PANEL_TEXTAREA =
-  "font-ggc text-ggc-body text-ggc-ink rounded-ggc-md border-ggc-line-strong bg-ggc-field resize-y border px-3 py-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ggc-focus placeholder:text-[#757575] disabled:text-ggc-ink-disabled";
-// design-ok: #757575 is the browser placeholder grey the board draws.
+  "font-ggc text-ggc-body text-ggc-ink rounded-ggc-md border-ggc-line-strong bg-ggc-field resize-y border px-3 py-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ggc-focus placeholder:text-ggc-ink-faint disabled:text-ggc-ink-disabled";
 
 /** The red star after a required field's label. */
 function Required() {
   return <span className="text-ggc-danger">*</span>;
 }
 
-/** Awaiting details: when the member was asked and when the request expires. */
+/**
+ * Awaiting details: the countdown to the deadline the expiry job stored, when
+ * the member was asked, and their last day to update (#3473, #4356). With no
+ * stored deadline it says only when the member was asked.
+ */
 export function ExpiryNote({ expiry }: { expiry: PayoutExpiry }) {
+  const text = [
+    expiry.askedAt ? `Asked the member on ${expiry.askedAt}.` : null,
+    expiry.lastDay ? `Last day to update: ${expiry.lastDay}.` : null,
+  ]
+    .filter((line): line is string => line !== null)
+    .join(" ");
   return (
     // design-ok: #EAF0FB is the board's Awaiting fill, as on its pill.
     <div className="rounded-ggc-lg dark:bg-ggc-info-soft flex gap-2.5 bg-[#EAF0FB] px-3.5 py-3">
@@ -43,10 +57,10 @@ export function ExpiryNote({ expiry }: { expiry: PayoutExpiry }) {
         className="text-ggc-info mt-px shrink-0"
       />
       <div className="flex flex-col gap-0.5">
-        <span className="text-ggc-info font-bold">{expiry.title}</span>
-        <span className="text-ggc-ink-muted">
-          {`Asked the member on ${expiry.askedAt}. If they don’t update by ${expiry.expiresAt}, the request expires.`}
-        </span>
+        {expiry.countdown ? (
+          <span className="text-ggc-info font-bold">{expiry.countdown}</span>
+        ) : null}
+        {text ? <span className="text-ggc-ink-muted">{text}</span> : null}
       </div>
     </div>
   );
@@ -381,7 +395,11 @@ export function CryptoPayoutBox({
         </span>
         <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5">
           <dt className="text-ggc-ink-muted">Recipient wallet</dt>
-          <dd className="font-ggc-mono text-ggc-id-body m-0 [overflow-wrap:anywhere]">
+          {/* data-personal: "Copy for AI" removes it (#5862 P-L5). */}
+          <dd
+            data-personal=""
+            className="font-ggc-mono text-ggc-id-body m-0 [overflow-wrap:anywhere]"
+          >
             {wallet || EMPTY_VALUE}
           </dd>
           <dt className="text-ggc-ink-muted">Amount to send</dt>
@@ -443,7 +461,7 @@ export function TxHashStep({
           aria-describedby={txError ? `${id}-error` : undefined}
           onChange={(event) => onTxHash(event.target.value)}
           // control-ok: the board's 36px input.
-          className="font-ggc-mono text-ggc-id-body text-ggc-ink rounded-ggc-md border-ggc-line-strong bg-ggc-field focus-visible:outline-ggc-focus h-9 border px-3 focus-visible:outline-2 focus-visible:outline-offset-1"
+          className="font-ggc-mono text-ggc-id-body text-ggc-ink placeholder:text-ggc-ink-faint rounded-ggc-md border-ggc-line-strong bg-ggc-field focus-visible:outline-ggc-focus h-9 border px-3 focus-visible:outline-2 focus-visible:outline-offset-1"
         />
         {txError ? (
           <span id={`${id}-error`} className="text-ggc-caption text-ggc-danger">
@@ -554,7 +572,7 @@ function AmountRow({
   label: string;
   value: string;
   /** The working line under the row; drawn even when empty. */
-  working: string;
+  working: ReactNode;
   danger?: boolean;
 }) {
   return (
@@ -569,6 +587,21 @@ function AmountRow({
         {working}
       </span>
     </div>
+  );
+}
+
+/**
+ * The fee's working line, its coupon code marked as personal so "Copy for AI"
+ * removes it (#5862 P-L5); the line reads the same on screen.
+ */
+function FeeWorking({ amounts }: { amounts: AmountLines }) {
+  const { feeWorking, coupon } = amounts;
+  if (!coupon || !feeWorking.endsWith(coupon)) return <>{feeWorking}</>;
+  return (
+    <>
+      {feeWorking.slice(0, feeWorking.length - coupon.length)}
+      <span data-personal="">{coupon}</span>
+    </>
   );
 }
 
@@ -595,7 +628,7 @@ export function AmountBox({
           <AmountRow
             label="Withdraw fee"
             value={amounts.fee}
-            working={amounts.feeWorking}
+            working={<FeeWorking amounts={amounts} />}
             danger
           />
         </div>
@@ -634,6 +667,7 @@ export function PayToList({ lines }: { lines: readonly PayToLine[] }) {
               {line.label}
             </span>
             <span
+              data-personal={line.personal ? "" : undefined}
               className={`text-ggc-ink min-w-0 [overflow-wrap:anywhere] ${line.mono ? "font-ggc-mono text-ggc-id-body" : "text-ggc-body"}`}
             >
               {line.value}
@@ -641,7 +675,8 @@ export function PayToList({ lines }: { lines: readonly PayToLine[] }) {
             {line.value && line.value !== EMPTY_VALUE ? (
               <CopyButton value={line.value} label={line.copyLabel} size={28} />
             ) : (
-              <span className="w-7" aria-hidden="true" />
+              // As wide as the copy button: 28px, 44px below 768px (#5707).
+              <span className="w-7 max-md:w-11" aria-hidden="true" />
             )}
           </div>
         ))}

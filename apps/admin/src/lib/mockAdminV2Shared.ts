@@ -20,6 +20,8 @@
  *   /admin/feature-status                         feature-status
  *   /admin/members/lookup?q=                      member-lookup
  *   /point/admin-quest/:id/live-scoring           quest-live-scoring
+ * and one POST, a read with the search in the body (#5796 slice 2):
+ *   /admin/lookup                                 admin-lookup
  * It owns /admin/activity and /admin/feature-status in mock mode (the classic
  * pages read the same shape plus the new fields).
  *
@@ -42,10 +44,14 @@
  *
  * Roles, as the API: the membership summary is superadmin,
  * the member lookup is support and up, plus the built-in Accountant (rewards
- * and points). Reads at the viewer floor are not checked.
+ * and points). The palette lookup admits every built-in role and a custom
+ * role holding conversion:view, users:view, withdraw:view and brands:view.
+ * Other reads at the viewer floor are not checked.
  */
 
 import { mockCategories } from "@/app/api/mock/data";
+import type { Permission } from "@/lib/rbac/permissions";
+import { roleCan } from "@/lib/rbac/roleStore";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 import {
   ADMIN_V2_ACTIVITY_DEFAULT_LIMIT,
@@ -53,6 +59,10 @@ import {
   ADMIN_V2_FEATURE_KEYS,
   ADMIN_V2_INBOX_SEARCH_MAX_LENGTH,
   ADMIN_V2_INBOX_SEARCH_MESSAGE,
+  ADMIN_V2_LOOKUP_INVALID_MESSAGE,
+  ADMIN_V2_LOOKUP_PAGE_SIZE,
+  ADMIN_V2_LOOKUP_PATH,
+  ADMIN_V2_LOOKUP_QUERY_PATTERN,
   ADMIN_V2_MEMBER_LOOKUP_INVALID_MESSAGE,
   ADMIN_V2_MEMBER_LOOKUP_MAX_QUERY_LENGTH,
   ADMIN_V2_SUMMARY_PATHS,
@@ -67,11 +77,15 @@ import type {
   AdminV2ConversionListSummary,
   AdminV2CreditScoresSummary,
   AdminV2CustomerInboxCounts,
-  AdminV2CustomerInboxSummary,
+  AdminV2CustomerInboxSummaryResponse,
   AdminV2FeatureKey,
   AdminV2FeatureStatus,
   AdminV2FeatureStatusResponse,
   AdminV2FeeCouponsSummary,
+  AdminV2LookupMember,
+  AdminV2LookupMemberMatch,
+  AdminV2LookupRecord,
+  AdminV2LookupResponse,
   AdminV2MarketsSummary,
   AdminV2MemberLookupHit,
   AdminV2MemberLookupMatch,
@@ -194,13 +208,13 @@ function block<TCounts, TTotals, TItems>(
 
 /* ---------- Summaries (BE-02) ---------- */
 
-function inboxReply(
-  empty: boolean,
-): AdminV2SummaryResponse<AdminV2CustomerInboxSummary> {
+function inboxReply(empty: boolean): AdminV2CustomerInboxSummaryResponse {
   const counts: AdminV2CustomerInboxCounts = empty
     ? { all: 0, waiting: 0, in_app: 0, line_oa: 0, messenger: 0 }
     : { all: 42, waiting: 7, in_app: 12, line_oa: 21, messenger: 9 };
-  return { summary: block(counts, NONE, NONE) };
+  // Mock mode matches the feature-status mock (support_chat on). The API
+  // itself is fail-closed: unset SUPPORT_CHAT_ENABLED answers false.
+  return { summary: block(counts, NONE, NONE), in_app_enabled: true };
 }
 
 /**
@@ -535,6 +549,24 @@ function activityFixture(now: number): AdminV2ActivityEvent[] {
       changes: [],
     },
     {
+      // #5706 S17: a read the admin's in-page browser agent made (its
+      // `search_users` tool), which the API stores with `via: "webmcp"`.
+      _id: "act_read_agent",
+      occurred_at: hoursAgo(2.5),
+      actor_type: "admin",
+      actor_id: "a1",
+      actor_label: "admin@gogocash.co",
+      action: "user.list_viewed",
+      entity_type: "user",
+      summary: "Viewed customer list",
+      metadata: { result_count: 3, query_kind: "text", query_len: 6 },
+      access_kind: "read",
+      via: "webmcp",
+      expire_at: new Date(now + 365 * DAY_MS).toISOString(),
+      __v: 0,
+      changes: [],
+    },
+    {
       _id: "act_withdraw",
       occurred_at: hoursAgo(3),
       actor_type: "admin",
@@ -798,7 +830,10 @@ function featureReply(empty: boolean): AdminV2FeatureStatusResponse {
 
 /* ---------- Member lookup (BE-05) ---------- */
 
-/** A seeded member; `username` is "" when the account has none. */
+/**
+ * A seeded member; `username` is "" when the account has none. `market` is
+ * read only by the palette lookup (#5796); a row without one has none stored.
+ */
 type MemberRow = {
   userId: string;
   username: string;
@@ -807,6 +842,7 @@ type MemberRow = {
   disabled: boolean;
   walletFrozen: boolean;
   walletFrozenAt: string | null;
+  market?: string;
 };
 
 const MEMBER_ROWS: MemberRow[] = [
@@ -818,6 +854,7 @@ const MEMBER_ROWS: MemberRow[] = [
     disabled: false,
     walletFrozen: false,
     walletFrozenAt: null,
+    market: "TH",
   },
   {
     userId: "665f0c0ffee00000000000a2",
@@ -875,6 +912,17 @@ const MEMBER_ROWS: MemberRow[] = [
     disabled: false,
     walletFrozen: false,
     walletFrozenAt: null,
+  },
+  // Email OTP sign-up: the username is the email's first part (#5796).
+  {
+    userId: "665f0c0ffee00000000000b1",
+    username: "linh.tran",
+    email: "linh.tran@example.vn",
+    phone: "+84901234567",
+    disabled: false,
+    walletFrozen: false,
+    walletFrozenAt: null,
+    market: "VN",
   },
 ];
 
@@ -958,6 +1006,230 @@ function lookupReply(q: string, rows: MemberRow[]): MockApiResult {
   return ok(reply);
 }
 
+/* ---------- Command palette lookup (#5796 slice 2) ---------- */
+
+/**
+ * The read permissions of every screen a result opens. Built-in roles pass on
+ * the `viewer` floor; a custom role needs all four, as the API.
+ */
+const PALETTE_LOOKUP_PERMISSIONS: readonly Permission[] = [
+  "conversion:view",
+  "users:view",
+  "withdraw:view",
+  "brands:view",
+];
+
+type PaletteRecordRow = Omit<AdminV2LookupRecord, "matchedBy">;
+
+/** Newest first within each kind, as the API sorts them. */
+const PALETTE_RECORD_ROWS: PaletteRecordRow[] = [
+  // An untagged order: no member.
+  {
+    kind: "partner_record",
+    id: "900000002",
+    userId: null,
+    orderNumber: "LZD-555",
+    shopName: "Lazada TH",
+    status: "pending",
+    market: "TH",
+    occurredAt: "2026-11-03T03:00:00.000Z",
+  },
+  {
+    kind: "partner_record",
+    id: "763322654",
+    userId: "665f0c0ffee00000000000a1",
+    orderNumber: "LZD-555",
+    shopName: "Lazada TH",
+    status: "approved",
+    market: "TH",
+    occurredAt: "2026-11-01T03:00:00.000Z",
+  },
+  // The shop reported its own record ID as the order number: found once.
+  {
+    kind: "partner_record",
+    id: "800000001",
+    userId: "665f0c0ffee00000000000a2",
+    orderNumber: "800000001",
+    shopName: "Shopee TH",
+    status: "pending",
+    market: "TH",
+    occurredAt: "2026-10-30T03:00:00.000Z",
+  },
+  {
+    kind: "payout",
+    id: "665f0c0ffee00000000000d1",
+    userId: "665f0c0ffee00000000000a1",
+    orderNumber: null,
+    shopName: null,
+    status: "pending",
+    market: "TH",
+    occurredAt: "2026-11-04T03:00:00.000Z",
+  },
+  {
+    kind: "claim",
+    id: "665f0c0ffee00000000000e1",
+    userId: "665f0c0ffee00000000000a2",
+    orderNumber: "SHP-777",
+    shopName: "Shopee TH",
+    status: "pending",
+    market: "TH",
+    occurredAt: "2026-11-05T03:00:00.000Z",
+  },
+];
+
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
+/** `a***@domain`, as the API masks it; null when there is no email. */
+function paletteMaskedEmail(email: string): string | null {
+  if (!email.includes("@")) return null;
+  const [local = "", domain = ""] = email.split("@");
+  return `${local.slice(0, 1)}***@${domain}`;
+}
+
+/** A username that is an email, a phone or the email's first part is masked, as in the API. */
+function paletteName(row: MemberRow) {
+  const name = row.username.trim();
+  const local = row.email.split("@")[0]?.trim().toLowerCase() ?? "";
+  const revealing =
+    name.includes("@") ||
+    /^\+?[\d\s-]{6,}$/.test(name) ||
+    (local !== "" && name.toLowerCase() === local);
+  return adminV2MemberName(revealing ? `${name.slice(0, 1)}***` : name);
+}
+
+/** How a row matches the palette search, or null, by the API's branches. */
+function paletteMemberMatch(
+  row: MemberRow,
+  q: string,
+): AdminV2LookupMemberMatch | null {
+  if (OBJECT_ID_HEX.test(q)) {
+    return row.userId === q.toLowerCase() ? "user_id" : null;
+  }
+  const emailStarts =
+    row.email !== "" &&
+    [q, q.toLowerCase()].some((form) => row.email.startsWith(form));
+  if (q.includes("@")) return emailStarts ? "email" : null;
+  const compact = q.replace(/[\s\-()]/g, "");
+  if (/^\+?[\d\s\-()]+$/.test(q) && compact.replace(/\D/g, "").length >= 3) {
+    const forms = [compact];
+    if (/^0\d/.test(compact)) forms.push(`+66${compact.slice(1)}`);
+    if (compact.startsWith("+66")) forms.push(`0${compact.slice(3)}`);
+    return row.phone !== "" && forms.some((form) => row.phone.startsWith(form))
+      ? "phone"
+      : null;
+  }
+  if (row.username.toLowerCase().includes(q.toLowerCase())) return "name";
+  return emailStarts ? "email" : null;
+}
+
+function paletteMember(
+  row: MemberRow,
+  matchedBy: AdminV2LookupMemberMatch,
+): AdminV2LookupMember {
+  return {
+    userId: row.userId,
+    name: paletteName(row),
+    maskedEmail: paletteMaskedEmail(row.email),
+    maskedPhone: row.phone.trim() ? `***${row.phone.trim().slice(-4)}` : null,
+    market: row.market ?? null,
+    status: row.disabled ? "disabled" : "active",
+    matchedBy,
+  };
+}
+
+/** Exact IDs first, then partner records by order number, each record once. */
+function paletteRecords(q: string): AdminV2LookupRecord[] {
+  const byId = PALETTE_RECORD_ROWS.filter((row) =>
+    /^[1-9]\d{0,15}$/.test(q)
+      ? row.kind === "partner_record" && row.id === q
+      : OBJECT_ID_HEX.test(q) &&
+        row.kind !== "partner_record" &&
+        row.id === q.toLowerCase(),
+  );
+  const key = q.normalize("NFKC").toUpperCase();
+  const orderShaped =
+    /^[A-Za-z0-9._/-]{4,64}$/.test(key) &&
+    /\d/.test(key) &&
+    !/^\d{4}-\d{2}-\d{2}/.test(key);
+  const byOrder = orderShaped
+    ? PALETTE_RECORD_ROWS.filter(
+        (row) =>
+          row.kind === "partner_record" &&
+          row.orderNumber === key &&
+          !byId.includes(row),
+      )
+    : [];
+  return [
+    ...byId.map((row) => ({ ...row, matchedBy: "record_id" as const })),
+    ...byOrder.map((row) => ({ ...row, matchedBy: "order_number" as const })),
+  ];
+}
+
+/**
+ * The API's body rules: no other key ("property <key> should not exist"),
+ * then `q` trimmed and held to `ADMIN_V2_LOOKUP_QUERY_PATTERN`.
+ */
+function paletteQuery(body: unknown): string | MockApiResult {
+  const record =
+    typeof body === "object" && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : {};
+  const extra = Object.keys(record).find((key) => key !== "q");
+  if (extra) {
+    return fail(
+      400,
+      validationError(
+        `property ${extra} should not exist`,
+        ADMIN_V2_LOOKUP_PATH,
+      ),
+    );
+  }
+  const q = typeof record.q === "string" ? record.q.trim() : "";
+  if (!ADMIN_V2_LOOKUP_QUERY_PATTERN.test(q)) {
+    return fail(
+      400,
+      validationError(ADMIN_V2_LOOKUP_INVALID_MESSAGE, ADMIN_V2_LOOKUP_PATH),
+    );
+  }
+  return q;
+}
+
+function paletteLookupReply(q: string, empty: boolean): MockApiResult {
+  const members = empty
+    ? []
+    : MEMBER_ROWS.flatMap((row) => {
+        const matchedBy = paletteMemberMatch(row, q);
+        return matchedBy ? [paletteMember(row, matchedBy)] : [];
+      }).sort((a, b) => b.userId.localeCompare(a.userId));
+  const records = empty ? [] : paletteRecords(q);
+  const reply: AdminV2LookupResponse = {
+    members: members.slice(0, ADMIN_V2_LOOKUP_PAGE_SIZE),
+    membersMore: members.length > ADMIN_V2_LOOKUP_PAGE_SIZE,
+    records: records.slice(0, ADMIN_V2_LOOKUP_PAGE_SIZE),
+    recordsMore: records.length > ADMIN_V2_LOOKUP_PAGE_SIZE,
+    orderNumbersUnavailable: false,
+  };
+  return ok(reply);
+}
+
+/**
+ * `POST /admin/lookup`: the role check, then the drawn state, then the body,
+ * as the API runs its guards before its validation pipe.
+ */
+function tryPaletteLookup(input: MockApiInput): MockApiResult | null {
+  if (input.method.toUpperCase() !== "POST") return null;
+  if (input.path.join("/") !== ADMIN_V2_LOOKUP_PATH.slice(1)) return null;
+  const role = input.role ?? "viewer";
+  const allowed = meetsApiRoleFloor(role, "viewer", () =>
+    PALETTE_LOOKUP_PERMISSIONS.every((permission) => roleCan(role, permission)),
+  );
+  if (!allowed) return fail(403, refusedBody(FORBIDDEN_MESSAGE));
+  return respond("admin-lookup", (empty) => {
+    const q = paletteQuery(input.body);
+    return typeof q === "string" ? paletteLookupReply(q, empty) : q;
+  });
+}
+
 /* ---------- Quest live scoring (BE-14) ---------- */
 
 function liveScoringReply(
@@ -1021,6 +1293,8 @@ function routeKey(path: string[]): string | null {
 export function tryMockAdminV2SharedRequest(
   input: MockApiInput,
 ): MockApiResult | null {
+  const palette = tryPaletteLookup(input);
+  if (palette) return palette;
   if (input.method.toUpperCase() !== "GET") return null;
   const key = routeKey(input.path);
   if (!key) return null;

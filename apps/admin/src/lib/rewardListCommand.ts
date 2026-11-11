@@ -676,7 +676,10 @@ function proveAnswer(
  * - `failed` keeps it: the contract asks for the same key again.
  * - A first send (a key never sent, refused before any row was written, or
  *   answered `failed`) releases every other code: nothing is held under a
- *   key the server never kept.
+ *   key the server never kept. `own_account` (#5862 review round 1, L-3, the
+ *   admin's own member account) is one of them: the server answers it per
+ *   row, never as a refusal of the whole list, so a kept row of that member
+ *   never stops the other rewards.
  * - A retry keeps it for every code. The earlier send of the same key had no
  *   answer and may still be running on the server: a retry answered
  *   `wallet_frozen` before it, and then an unfreeze, would let that earlier

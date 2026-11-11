@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, HttpException } from '@nestjs/common';
 
 /**
  * Two-person approval of withdrawals (#3113, owner decision 2 Oct 2026):
@@ -78,4 +78,60 @@ export function assertTwoPersonApproval(input: {
   if (isSameApprovalPerson(input.approverEmail, input.requesterEmail)) {
     throw new ForbiddenException(SELF_APPROVAL_FORBIDDEN_MESSAGE);
   }
+}
+
+/**
+ * #5862 R-M1 (security hunt, 8 Nov 2026): no admin credit goes to the acting
+ * admin's own member account. Every admin-initiated credit (Create Reward,
+ * its list and the quest rank prize, "Add extra cashback", a wallet credit,
+ * the approval of an "Extra cashback" request, "Give points now") calls
+ * `assertNotOwnMemberCredit` inside its write transaction, on the member row
+ * it locked, after a spent key replays and before anything is written.
+ * Debits and take-backs are not credits and are not refused.
+ *
+ * Same comparison as the two-person rule above (`isSameApprovalPerson`):
+ * trimmed, lower-cased and NFKC-folded, `+tag` and Gmail dots ignored, so it
+ * fails toward refusing; a blank email on either side never matches. The
+ * admin email is the database-authoritative one AuthAdminGuard puts on
+ * `req.user`, carried by `requireMoneyApprovalActor`. Same limitation too: an
+ * admin whose member account uses another address is not recognised.
+ *
+ * On the client allowlist (`feature-error-codes.ts`); the admin shows the
+ * message as written. A coded 403 that depends on stored state comes after
+ * the replay, so a client may release its key on it
+ * (`gogocash-money-write`, section 3).
+ */
+const ADMIN_SELF_CREDIT_REFUSED = 'ADMIN_SELF_CREDIT_REFUSED';
+
+const ADMIN_SELF_CREDIT_REFUSED_MESSAGE =
+  'You cannot give money or points to your own member account. Ask another admin to do it. Nothing was credited.';
+
+/** Throws 403 `ADMIN_SELF_CREDIT_REFUSED` when the admin credits their own member account. */
+export function assertNotOwnMemberCredit(input: {
+  adminEmail: unknown;
+  memberEmail: unknown;
+}): void {
+  if (isSameApprovalPerson(input.adminEmail, input.memberEmail)) {
+    throw new ForbiddenException({
+      code: ADMIN_SELF_CREDIT_REFUSED,
+      message: ADMIN_SELF_CREDIT_REFUSED_MESSAGE,
+    });
+  }
+}
+
+/**
+ * #5862 review round 1, L-3: whether `error` is `assertNotOwnMemberCredit`'s
+ * refusal, so the reward list answers that row `own_account` (final for its
+ * key) instead of reading it as an unknown commit and answering `failed`.
+ */
+export function isOwnMemberCreditRefusal(error: unknown): boolean {
+  if (!(error instanceof HttpException) || error.getStatus() !== 403) {
+    return false;
+  }
+  const body = error.getResponse();
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    (body as { code?: unknown }).code === ADMIN_SELF_CREDIT_REFUSED
+  );
 }

@@ -64,6 +64,29 @@ describe('BrandPagesController', () => {
     expect(summary).toHaveBeenCalledWith({ country: 'TH' }, HQ_ACCESS);
   });
 
+  // #2890: the page's can_edit_info and can_make_main are worked out with the
+  // access the saves get, so a page read passes the signed-in admin's access.
+  it('PIN: given a page read > then it passes the signed-in market access, the one the saves get (#2890)', async () => {
+    const thTeam = {
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const get = jest.fn().mockResolvedValue({ ok: true });
+    const adminScope = {
+      resolveFromRequest: jest.fn().mockResolvedValue(thTeam),
+    };
+    const controller = new BrandPagesController(
+      { get } as never,
+      adminScope as never,
+    );
+    const req = { user: { sub: 'admin-1' } } as never;
+
+    await controller.get('b1', 'TH', req);
+
+    expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+    expect(get).toHaveBeenCalledWith('b1', 'TH', thTeam);
+  });
+
   it('keeps writes at superadmin only, the same bar as the programme page save', () => {
     for (const method of ['updateInfo', 'setMainLink']) {
       expect(Reflect.getMetadata(ROLES_KEY, proto[method])).toEqual([

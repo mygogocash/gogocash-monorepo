@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { mockOffers } from "@/app/api/mock/data";
-import { formatPercentAmount } from "@/lib/commissionFee";
+import { applyPlatformFee, formatPercentAmount } from "@/lib/commissionFee";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { memberNet } from "@/redesign/brands/programPage/fields";
 import { membersGetAfterFee } from "@/redesign/commission/commissionModel";
@@ -12,6 +12,8 @@ import { membersGetAfterFee } from "@/redesign/commission/commissionModel";
 import {
   bestPartnerRawFromCommissions,
   commissionFieldsFromPartnerRaw,
+  partnerPercentsFromCommissions,
+  partnerTopPercent,
 } from "./autoCommissionFromPartner";
 
 /** Fee Structure's configured fee, as `useSystemFeePercent()` gives it (#5538). */
@@ -40,10 +42,15 @@ const { bestRatePercentFromPartnerRates: apiBestRate } = (await import(
     source?: string,
   ) => number;
 };
-const { memberCeiling: apiMemberCeiling, classifyMemberRates } = (await import(
+const {
+  memberCeiling: apiMemberCeiling,
+  classifyMemberRates,
+  partnerPercent: apiPartnerPercent,
+} = (await import(
   /* @vite-ignore */ resolve(apiDir, "offer/member-rate-rule.ts")
 )) as {
   memberCeiling: (partner: number, feePercent: number) => number;
+  partnerPercent: (commissions: unknown, source?: unknown) => number | null;
   classifyMemberRates: (
     row: { commissions: unknown[]; source?: string },
     feePercent: number,
@@ -145,6 +152,16 @@ const SOURCED_CORPUS: ReadonlyArray<{ source: string; rows: unknown[] }> = [
   { source: "optimise", rows: [{ payout: "CPS 5%" }, { commission: "5" }] },
   { source: "involve", rows: [{ Commission: "7.25" }, { Single: "THB 50" }] },
   { source: "involve", rows: [{ CPA_SALES: "5%" }, { CPC: "100" }] },
+  // #5541: AccessTrade CPA_FIXED rewards on THB campaigns, stored as amounts
+  // (accesstrade-cpa-fixed-backfill.spec.ts).
+  {
+    source: "accesstrade",
+    rows: [{ CPA_SALES: "5%" }, { CPA_FIXED: "THB 50.00" }, { CPC: "100" }],
+  },
+  {
+    source: "accesstrade",
+    rows: [{ CPA_FIXED: "THB 120.25" }, { CPA_FIXED: "THB 80.00" }],
+  },
 ];
 
 describe("Auto mode on Get best rate's answer (#5491)", () => {
@@ -315,6 +332,62 @@ describe("Auto mode on Get best rate's answer (#5491)", () => {
       }
     },
   );
+});
+
+/*
+ * #5582: the redesign program page's own Auto limit (`autoLimitRefusal`) and
+ * the Max beside its partner link read the partner rows with
+ * `partnerTopPercent` and `partnerPercentsFromCommissions`. They read the
+ * rows with `singlePartnerPercent`, which gave tiers no limit, read
+ * [5.5, "2%"] as 2 and "Up to 12%" as 12. Each must equal the API's
+ * `partnerPercent`, null included (no percent, no limit), and the limit the
+ * page takes from it must equal the API's `percent_ceiling` at every fee.
+ */
+describe("The program page's limit reads partner rows as the API's limit does (#5582)", () => {
+  const ALL = [
+    ...ROWS_CORPUS.map((rows) => ({ source: undefined, rows })),
+    ...SOURCED_CORPUS,
+    // A partner whose top rate is 0% has a limit of 0, not none. (The
+    // classic form's Auto suggests nothing for it, so these rows stay out of
+    // the corpora above.)
+    { source: undefined, rows: [{ Commission: "0%" }] },
+    { source: undefined, rows: [{ Commission: "0%" }, { Single: "THB 50" }] },
+  ];
+
+  it.each(ALL)(
+    "$source rows $rows: the partner percent, the Max and the limit are the API's",
+    ({ source, rows }) => {
+      const partner = partnerTopPercent(rows, source);
+      const percents = partnerPercentsFromCommissions(rows, source);
+
+      expect(partner).toBe(apiPartnerPercent(rows, source));
+      expect(percents.length === 0 ? null : Math.max(...percents)).toBe(
+        partner,
+      );
+      expect(bestPartnerRawFromCommissions(rows, source)).toBe(partner ?? 0);
+      for (const fee of FEES) {
+        expect([
+          fee,
+          partner === null ? null : applyPlatformFee(partner, fee),
+        ]).toEqual([fee, apiLimit(rows, fee, source)]);
+      }
+    },
+  );
+
+  it("tiers, a number beside a percent, and words around a number read as the API reads them", () => {
+    expect(
+      partnerTopPercent([{ Commission: "2%" }, { Commission: "8%" }]),
+    ).toBe(8);
+    expect(partnerTopPercent([5.5, "2%"], "involve")).toBe(5.5);
+    expect(
+      partnerTopPercent([{ Commission: "4.2857%" }, { New: "Up to 12%" }]),
+    ).toBe(4.2857);
+    expect(partnerTopPercent([{ Commission: "0%" }])).toBe(0);
+    expect(partnerTopPercent([{ Single: "THB 50" }])).toBeNull();
+    expect(partnerPercentsFromCommissions([5.5, "2%", "THB 50"])).toEqual([
+      5.5, 2,
+    ]);
+  });
 });
 
 describe("The admin mock's Get best rate answers as the API does (#5491)", () => {

@@ -1,3 +1,9 @@
+import {
+  ADMIN_AGENT_HEADER,
+  ADMIN_V2_ACTIVITY_VIA,
+  type AdminV2ActivityVia,
+} from '@gogocash/contracts';
+
 import { requireAdminActor } from './admin-activity.actor';
 
 /**
@@ -62,6 +68,12 @@ export const ADMIN_READ_ACTIONS = [
   'missing_order.list_viewed',
   'missing_order.detail_viewed',
   'credit_score.summary_viewed',
+  // #5862 R-L7: one member's credit score (with the email and username), its
+  // changes and its score by month. The entry names the member and the
+  // number of rows shown, never a score.
+  'credit_score.detail_viewed',
+  'credit_score.audit_viewed',
+  'credit_score.history_viewed',
   // #4209 BE-10: the GoGoPass members table and one member's GoGoPass panel
   // (page 28). Each row shows a username; the summary counts are not logged.
   'gogopass.members_viewed',
@@ -103,6 +115,29 @@ export const ADMIN_READ_ACTIONS = [
   // the friends shown, the inviter whose invite was searched and the kind
   // and length typed, never the code.
   'referral.invite_code_searched',
+  // #5708 S18 slice 1: the dashboard numbers an admin agent reads through
+  // the WebMCP or Admin MCP tool get_dashboard_numbers. Counts and money
+  // totals, no member, but every new WebMCP read is logged (card S18): the
+  // entry holds the market asked for, and `via` for the in-page agent.
+  'dashboard.numbers_viewed',
+  // #5708 S18 slice 2: one withdrawal an admin agent opens through the
+  // WebMCP or Admin MCP tool get_withdrawal_detail. The entry holds the
+  // withdrawal id and the market it was held to, never the account, name,
+  // phone, email, national id, address, slip or token.
+  'withdraw.detail_viewed',
+  // #5708 S18 slice 3: one member an admin agent opens through the WebMCP
+  // or Admin MCP tool get_member_summary. The entry holds the member id and
+  // the market the read was held to, never the name, email, phone, national
+  // id, address, bank, account, wallet or token.
+  'member.summary_viewed',
+  // #5723 slice 2.4: one member's Messages tab (Super Admin): the event,
+  // channel, status and time of each message the member was sent. The entry
+  // holds the page numbers, never a row.
+  'member.messages_viewed',
+  // #5796 slice 2: the command palette's member and record lookup. The entry
+  // holds the kind and length of the search, the number of results and the
+  // members shown (a record's member included), never the search.
+  'admin_lookup.viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];
@@ -115,6 +150,8 @@ export type AppendReadInput = {
   entity_id?: string;
   summary: string;
   metadata?: Record<string, unknown>;
+  /** #5706 S17: `webmcp` when the admin's in-page browser agent made the read. */
+  via?: AdminV2ActivityVia;
 };
 
 type ReadAuditSink = {
@@ -148,6 +185,32 @@ const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
 export function isAdminReadAction(action: string): action is AdminReadAction {
   return (ADMIN_READ_ACTIONS as readonly string[]).includes(action);
+}
+
+export function isAdminReadVia(value: unknown): value is AdminV2ActivityVia {
+  return (
+    typeof value === 'string' &&
+    (ADMIN_V2_ACTIVITY_VIA as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * #5706 S17: `webmcp` when the admin's in-page WebMCP client made this read.
+ * It sends `x-admin-agent: webmcp` through the admin's same-origin proxy; only
+ * that exact value counts. Attribution only: a page could send the header
+ * too, which would only mark its own read as the agent's. The only other
+ * reader is the agent's call budget (`auth/webmcp-budget.guard.ts`, #5706
+ * L1), which can only refuse, so the header grants no role, country scope or
+ * rate-limit budget (`webmcp-read-attribution.http.spec.ts` pins that).
+ */
+function readVia(request: unknown): AdminV2ActivityVia | undefined {
+  const headers =
+    typeof request === 'object' && request !== null && 'headers' in request
+      ? (request as { headers?: unknown }).headers
+      : undefined;
+  if (!headers || typeof headers !== 'object') return undefined;
+  const value = (headers as Record<string, unknown>)[ADMIN_AGENT_HEADER];
+  return isAdminReadVia(value) ? value : undefined;
 }
 
 export function readExpireAt(now = new Date()): Date {
@@ -281,6 +344,7 @@ export async function recordAdminRead(
   },
 ): Promise<void> {
   const actor = requireAdminActor(request);
+  const via = readVia(request);
   await activity.appendRead({
     actor_id: actor.id,
     actor_label: actor.label,
@@ -294,6 +358,7 @@ export async function recordAdminRead(
       subjectField: details.subjectField,
       market: details.market,
     }),
+    ...(via ? { via } : {}),
   });
 }
 

@@ -17,6 +17,9 @@ import { WithdrawModule } from 'src/withdraw/withdraw.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { NotificationController } from './notification.controller';
 import { NotificationModule } from './notification.module';
+import { NotificationSkipCounterModule } from './notification-skip-counter.module';
+import { NotificationSkipCounterService } from './notification-skip-counter.service';
+import { NotificationSkipCount } from './schemas/notification-skip-count.schema';
 import { NotificationPreferenceService } from './notification-preference.service';
 import { NotificationService } from './notification.service';
 import { ExpoPushReceipt } from './schemas/expo-push-receipt.schema';
@@ -121,6 +124,15 @@ describe('NotificationModule wiring', () => {
     },
   );
 
+  // #5813: `NotificationService` takes the skip counter as `@Optional()`, so a
+  // missing import would not fail bootstrap: skipped sends would just never
+  // be counted. This is the assertion that says so.
+  it('imports the skip counter module, so the sends it skips are counted (#5813)', () => {
+    expect(importsOf(NotificationModule)).toContain(
+      NotificationSkipCounterModule,
+    );
+  });
+
   it('resolves its own providers with the mongoose models and mail transport stubbed', async () => {
     const model = {
       findById: jest.fn(),
@@ -147,6 +159,9 @@ describe('NotificationModule wiring', () => {
       .useValue(model)
       .overrideProvider(getModelToken(ExpoPushReceipt.name))
       .useValue(model)
+      // #5813: the skip counter's model, from NotificationSkipCounterModule.
+      .overrideProvider(getModelToken(NotificationSkipCount.name))
+      .useValue(model)
       .overrideProvider(EmailService)
       .useValue({ sendEmail: jest.fn() })
       .compile();
@@ -154,6 +169,23 @@ describe('NotificationModule wiring', () => {
     expect(moduleRef.get(NotificationService)).toBeInstanceOf(
       NotificationService,
     );
+    // #5813: the counter is `@Optional()`, so a module that failed to provide
+    // it would boot and count nothing. It must actually have arrived, and it
+    // must be the one the module exports.
+    expect(
+      (
+        moduleRef.get(NotificationService) as unknown as {
+          skipCounter?: unknown;
+        }
+      ).skipCounter,
+    ).toBeInstanceOf(NotificationSkipCounterService);
+    expect(
+      (
+        moduleRef.get(NotificationService) as unknown as {
+          skipCounter?: unknown;
+        }
+      ).skipCounter,
+    ).toBe(moduleRef.get(NotificationSkipCounterService, { strict: false }));
     expect(moduleRef.get(NotificationPreferenceService)).toBeInstanceOf(
       NotificationPreferenceService,
     );

@@ -61,6 +61,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_FILE_NAME_MAX_LENGTH,
   ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_ID_MAX_LENGTH,
+  ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE,
   ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_MAX_PICTURE_BYTES,
   ADMIN_V2_MEMBER_MERGE_MAX_PICTURES,
@@ -139,6 +140,8 @@ type Live = {
   walletFrozen: boolean;
   walletFrozenBy: string | null;
   walletFrozenAt: string | null;
+  /** #5862 X3: `users.disabled`; no story seeds one yet, so unset is false. */
+  disabled?: boolean;
   gogopass: AdminV2MemberMergeGoGoPass | null;
   mergedInto: { userId: string; name: string } | null;
   /** `users.market` on the API; not on the sheet. */
@@ -399,6 +402,7 @@ function toAccount(row: Live): AdminV2MemberMergeAccount {
     walletFrozen: row.walletFrozen,
     walletFrozenBy: row.walletFrozen ? row.walletFrozenBy : null,
     walletFrozenAt: row.walletFrozen ? row.walletFrozenAt : null,
+    disabled: row.disabled === true,
     gogopass: row.gogopass ? { ...row.gogopass } : null,
     mergedInto: row.mergedInto ? { ...row.mergedInto } : null,
     deletion: deletionOf(row.userId),
@@ -422,6 +426,7 @@ function zeroed(row: Live): AdminV2MemberMergeAccount {
     walletFrozen: false,
     walletFrozenBy: null,
     walletFrozenAt: null,
+    disabled: false,
     mergedInto: null,
     deletion: "none",
   };
@@ -471,12 +476,14 @@ function apiError(
   status: number,
   message: string | string[],
   path: string,
+  code?: AdminV2MemberMergeErrorBody["code"],
 ): MockApiResult {
   const body: AdminV2MemberMergeErrorBody = {
     statusCode: status,
     message: Array.isArray(message) ? message.join(", ") : message,
     timestamp: new Date().toISOString(),
     path,
+    ...(code ? { code } : {}),
   };
   return { status, body };
 }
@@ -744,7 +751,12 @@ function merge(input: MockApiInput, path: string): MockApiResult {
     ) {
       return ok({ ...prior.response, duplicate: true }, 201);
     }
-    return apiError(409, ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE, path);
+    return apiError(
+      409,
+      ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
+      path,
+      ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE,
+    );
   }
   const kept = accountOf(keptUserId);
   const closed = accountOf(closedUserId);

@@ -115,19 +115,36 @@ the API already serves.
 (#3106). Print each amount with its own currency, never add across currencies
 (R102), and print an amount whose currency is missing with no code, never as
 THB, unless the server itself stores a blank as THB.
-- **Why:** the kit's `formatMoney` (`redesign/format.ts`) rounds half-up and
-  defaults to `"THB"`. #5186 showed 1234.567 as `1,234.57` (the cut is
-  `1,234.56`); #5276 (High) printed a USD receipt as "3.50 THB" and summed it
+- **Why:** `formatMoney` in `apps/admin/src/redesign/format.ts` cuts to 2
+  decimals toward zero. A missing currency argument still defaults to `"THB"`.
+  `formatMoney(1234.567)` is `1,234.56 THB`, `formatMoney(49.995)` is
+  `49.99 THB`, and `formatMoney(-1.239)` is `-1.23 THB`
+  (`apps/admin/src/redesign/format.test.ts`). The same cut holds above 68
+  million: `formatMoney(74835839.85)` is `74,835,839.85 THB`. The only half-up
+  is inside `minorOfDecimal`: the 9th decimal digit, a millionth of a satang,
+  rounds half-up before the cut to whole satang, so `0.7 + 0.1` prints
+  `0.80 THB` and float noise does not drop a satang. That guard does not turn
+  `1.239` into `1.24`. #5186's earlier formatter printed 1234.567 as
+  `1,234.57`. #5276 (High) printed a USD receipt as "3.50 THB" and summed it
   with THB.
-- **Pattern:** `formatMoney(cutMoney2(amount).toFixed(2), currency)` with
-  `cutMoney2` from `@gogocash/contracts`
-  (`money()` in `redesign/referral-payouts/referralPayoutsModel.ts`, which
-  prints no code when the currency is blank). Totals: group by currency, then
-  `sumMoneyLines(lines)` per group (`poolWords` in
-  `redesign/rank-prizes/rankPrizesModel.ts`; its `prizeCurrency` reads a blank
-  as THB only because the server stores a blank prize currency as THB). No
-  `toFixed` on an uncut value, prefills included. Test 1234.567 and a mixed THB
-  and USD list.
+- **Pattern:** `formatMoney(amount, currency)` from
+  `apps/admin/src/redesign/format.ts`, always with the record's own
+  `currency` passed explicitly. Never call `formatMoney(amount)` with the
+  currency left out: the `"THB"` default is how #5276 happened. Passing it
+  explicitly is not enough on its own: `currency = "THB"` is a default
+  parameter, so `formatMoney(amount, record.currency)` with an `undefined`
+  `record.currency` still prints THB. An undefined currency must never fall
+  through to the THB default. Narrow it first (`record.currency ?? ""`, or
+  `money()`), and test the undefined case. When the currency can be blank,
+  print no code (as `money()` below does) instead of letting it fall back to
+  THB. `formatMoney(cutMoney2(amount), currency)`
+  prints the same text; `cutMoney2` is from `@gogocash/contracts`. `money()` in
+  `redesign/referral-payouts/referralPayoutsModel.ts` prints no code when the
+  currency is blank. Totals: group by currency, then `sumMoneyLines(lines)` per
+  group (`poolWords` in `redesign/rank-prizes/rankPrizesModel.ts`; its
+  `prizeCurrency` reads a blank as THB only because the server stores a blank
+  prize currency as THB). No `toFixed` on an uncut value, prefills included:
+  `toFixed` rounds. Test 1234.567 and a mixed THB and USD list.
 
 **6. Bangkok days, viewer timestamps, three zones.** The kit shows timestamps
 in the viewer's own zone by design (`redesign/format.ts`). Only days, months,
@@ -201,13 +218,15 @@ change a refusal. Keep Try again for timeouts and 5xx. Never draw a 403 as
 - **Why:** #5194 offered a non-Super Admin a Retry that cannot work; #5203 drew
   a 403 as "Could not load" plus Try again.
 - **Pattern:** the kit's `isRefusal(error)` (`redesign/ui/refusal.ts`, the
-  one 403 check; a page never keeps its own copy, and `refusal.test.ts` fails
-  on one) draws `<RefusalLine error={error} />` (`redesign/ui/RefusalLine.tsx`:
+  one 403 check; a page never keeps its own copy, not even an inline
+  `status === 403`, and never names another helper `isRefusal` or
+  `refusalWords`: `refusal.test.ts` fails on either) draws `<RefusalLine error={error} />` (`redesign/ui/RefusalLine.tsx`:
   the server's words in one grey announced line); anything else gets
   `<StateBlock variant="error">`. That variant always draws Try again, so it
   is the wrong part for a 403. When Try again can come back refused, put
   `useRefusalFocus(refused)`'s `ref` on the line and call its `retried` from
-  Try again, so focus lands on the words (pages 46 and 47, #5363).
+  Try again, so focus lands on the words (pages 46 and 47, Product access,
+  #5363).
 
 **12. Keep the PR current.** After every fix round, update the body's test
 counts, size claims, screenshots (taken on the current head) and sibling list.

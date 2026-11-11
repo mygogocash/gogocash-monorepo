@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Types } from 'mongoose';
+import { Types, type Model } from 'mongoose';
 
 import type { PartnerReversalLine } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import {
@@ -21,6 +21,11 @@ import {
   friendNetCashbackFrom,
   type FeeSingleton,
 } from 'src/point/referral-bonus-hook';
+import {
+  rawMergeLinkLoader,
+  resolveMergedUserId,
+} from 'src/user/merged-account';
+import type { User } from 'src/user/schemas/user.schema';
 
 import {
   conversionConfiguredMaxCap,
@@ -92,6 +97,12 @@ type PartnerReversalDeps = {
   offerModel: OfferMaxCapReader;
   feeRateModel: PurchaseTermsFeeReader | null;
   walletAdjustmentModel: ReversalLineStore | null;
+  /**
+   * #5862 X2: the member collection, read only to follow a merge pointer
+   * from the order's owner (`lineOwnerOf`). Absent: every line goes to the
+   * owner as stored, as before.
+   */
+  userModel?: Pick<Model<User>, 'findById'> | null;
   env?: NodeJS.Dict<string>;
   now?: () => Date;
 };
@@ -240,6 +251,75 @@ export function lineEffectOf(
 }
 
 /**
+ * The account a line is written to (`owner`), and the accounts its key is
+ * looked up on (`ids`: the owner first).
+ */
+type LineOwner = { owner: Types.ObjectId; ids: Types.ObjectId[] };
+
+/**
+ * #5862 X2: the account the order's owner ends on after merges, as
+ * conversion ingest forwards the order itself (`forwardMergedOwner`) and the
+ * referral bonus forwards its inviter. This writer takes no member lock (it
+ * runs in the partner ingest, outside any transaction), so the merge's
+ * NOT_MERGED refusal has no lock to hang on and a refusal would only drop
+ * the partner's notice; forwarding lands the line where the order's money
+ * lives. A line a racing write still put on the closed account is moved by
+ * the merge's late sweep (`ledgerMover.afterCommit`).
+ *
+ * Never merged: one read by `_id`, and the owner as stored, so every lookup
+ * and write is the one it was. Merged: the kept account, with the closed one
+ * kept in `ids`, so a line already written there (not swept yet) is found
+ * and never written twice. A merge link that cannot be followed throws
+ * (`MergedAccountUnresolvedError`): nothing of the notice is written, and
+ * its re-send or the next pull tries again, never a line on a guess.
+ */
+async function lineOwnerOf(
+  deps: PartnerReversalDeps,
+  row: Doc,
+): Promise<LineOwner | null> {
+  const stored = memberIdOf(row);
+  if (!stored) return null;
+  if (!deps.userModel) return { owner: stored, ids: [stored] };
+  const kept = await resolveMergedUserId(
+    stored,
+    rawMergeLinkLoader(deps.userModel),
+  );
+  return kept.equals(stored)
+    ? { owner: stored, ids: [stored] }
+    : { owner: kept, ids: [kept, stored] };
+}
+
+/** The line with `key` on any of the owner's accounts, or null. */
+async function findOwnedLine(
+  store: ReversalLineStore,
+  owner: LineOwner,
+  key: string,
+): Promise<Doc | null> {
+  return (await store
+    .findOne({
+      user_id: owner.ids.length === 1 ? owner.ids[0] : { $in: owner.ids },
+      idempotency_key: key,
+    })
+    .lean()) as Doc | null;
+}
+
+/** `writeLineOnce` on the owner's account, once across all of its accounts. */
+async function writeOwnedLineOnce(
+  store: ReversalLineStore,
+  owner: LineOwner,
+  key: string,
+  doc: Doc,
+): Promise<'created' | 'existed'> {
+  if (owner.ids.length > 1 && (await findOwnedLine(store, owner, key))) {
+    return 'existed';
+  }
+  return writeLineOnce(store, owner.owner, key, {
+    ...doc,
+    user_id: owner.owner,
+  });
+}
+
+/**
  * True when the stored row is the notice's own order: the same network (a
  * missing source reads as Involve) and, when the notice names a member, the
  * same member. A notice that names no member is matched on the network alone.
@@ -298,7 +378,6 @@ async function closeMarker(
 type PricedTakeBack = {
   amount: number;
   currency: 'THB' | 'USD';
-  userId: Types.ObjectId;
 };
 
 /** The order's member cashback as the withdraw gate counts it, cut to 2 decimals. */
@@ -306,8 +385,8 @@ async function takeBackAmountOf(
   deps: PartnerReversalDeps,
   row: Doc,
 ): Promise<PricedTakeBack | { skip: string }> {
-  const userId = memberIdOf(row);
-  if (!userId) return { skip: 'no_member' };
+  // #5862 X2: the line's account is `lineOwnerOf`'s; this only checks one exists.
+  if (!memberIdOf(row)) return { skip: 'no_member' };
   // The gate groups a row with no currency as USD; the ledger holds THB and USD.
   const rawCurrency = String(row.currency || 'USD')
     .trim()
@@ -348,7 +427,7 @@ async function takeBackAmountOf(
     return { skip: 'nothing_to_take_back' };
   }
   if (amount > MAX_LINE_AMOUNT) return { skip: 'amount_out_of_range' };
-  return { amount, currency, userId };
+  return { amount, currency };
 }
 
 /**
@@ -383,6 +462,7 @@ async function takeBack(
   conversion: Doc,
   context: PartnerReversalContext,
   row: Doc,
+  owner: LineOwner | null,
 ): Promise<PartnerReversalVerdict> {
   if (!isConfirmedConversion(row, resolvePaidOnlyWithdrawFrom(env))) {
     return { refuseNotice: false, outcome: 'not_confirmed' };
@@ -401,6 +481,14 @@ async function takeBack(
       refuseNotice: false,
       outcome: 'take_back_skipped',
       reason: priced.skip,
+    };
+  }
+  // Priced means the row names a member, so the owner was resolved.
+  if (!owner) {
+    return {
+      refuseNotice: false,
+      outcome: 'take_back_skipped',
+      reason: 'no_member',
     };
   }
   const episode = priorCountOf(row) + 1;
@@ -430,8 +518,7 @@ async function takeBack(
     reason_type: reasonType,
     brand,
   };
-  await writeLineOnce(store, priced.userId, key, {
-    user_id: priced.userId,
+  await writeOwnedLineOnce(store, owner, key, {
     type: 'debit',
     amount: priced.amount,
     currency: priced.currency,
@@ -463,6 +550,7 @@ async function restore(
   conversion: Doc,
   context: PartnerReversalContext,
   row: Doc,
+  owner: LineOwner | null,
 ): Promise<PartnerReversalVerdict> {
   if (!hasOpenPartnerReversal(row)) {
     return {
@@ -489,19 +577,17 @@ async function restore(
       episode,
     };
   }
-  const userId = memberIdOf(row);
   const effect =
-    userId && episode > 0
+    owner && episode > 0
       ? lineEffectOf(
-          (await store
-            .findOne({
-              user_id: userId,
-              idempotency_key: lineKey(row._id, episode, 'take_back'),
-            })
-            .lean()) as Doc | null,
+          await findOwnedLine(
+            store,
+            owner,
+            lineKey(row._id, episode, 'take_back'),
+          ),
         )
       : null;
-  if (!userId || !effect) {
+  if (!owner || !effect) {
     return {
       refuseNotice: false,
       outcome: 'restore_skipped',
@@ -524,8 +610,7 @@ async function restore(
     ),
     brand,
   };
-  await writeLineOnce(store, userId, key, {
-    user_id: userId,
+  await writeOwnedLineOnce(store, owner, key, {
     type: 'credit',
     amount,
     currency,
@@ -573,19 +658,18 @@ async function finishSplitPair(
   deps: PartnerReversalDeps,
   row: Doc,
   refusal: boolean,
+  owner: LineOwner | null,
 ): Promise<SettledRow> {
   const store = deps.walletAdjustmentModel;
-  const userId = memberIdOf(row);
-  if (!store || !userId) return { row };
+  if (!store || !owner) return { row };
   const count = priorCountOf(row);
   if (hasOpenPartnerReversal(row)) {
     if (!refusal) return { row };
-    const restoreLine = await store
-      .findOne({
-        user_id: userId,
-        idempotency_key: lineKey(row._id, count, 'restore'),
-      })
-      .lean();
+    const restoreLine = await findOwnedLine(
+      store,
+      owner,
+      lineKey(row._id, count, 'restore'),
+    );
     if (!restoreLine) return { row };
     await closeMarker(deps, row._id, count);
     const closed: Doc = { ...row };
@@ -594,12 +678,7 @@ async function finishSplitPair(
   }
   const episode = count + 1;
   const effect = lineEffectOf(
-    (await store
-      .findOne({
-        user_id: userId,
-        idempotency_key: lineKey(row._id, episode, 'take_back'),
-      })
-      .lean()) as Doc | null,
+    await findOwnedLine(store, owner, lineKey(row._id, episode, 'take_back')),
   );
   if (!effect) return { row };
   const openAt = await openMarker(deps, row._id, episode);
@@ -706,7 +785,11 @@ export async function applyPartnerReversal(
       reason: 'other_order',
     };
   }
-  const settled = await finishSplitPair(deps, found, refusal);
+  // #5862 X2: once per judged notice, before any line is read or written.
+  const owner = deps.walletAdjustmentModel
+    ? await lineOwnerOf(deps, found)
+    : null;
+  const settled = await finishSplitPair(deps, found, refusal, owner);
   if (settled.verdict) return settled.verdict;
   const row = settled.row;
   if (refusal && hasOpenPartnerReversal(row)) {
@@ -725,6 +808,6 @@ export async function applyPartnerReversal(
     };
   }
   return refusal
-    ? takeBack(deps, env, conversion, context, row)
-    : restore(deps, conversion, context, row);
+    ? takeBack(deps, env, conversion, context, row, owner)
+    : restore(deps, conversion, context, row, owner);
 }

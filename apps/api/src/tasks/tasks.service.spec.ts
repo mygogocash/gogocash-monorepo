@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
@@ -23,6 +23,7 @@ import {
 } from './legacy-reward-manifest';
 import { legacySpecialPointKey } from './legacy-reward-identity';
 import { User } from 'src/user/schemas/user.schema';
+import { MEMBER_CREDIT_STATE_PROJECTION } from 'src/admin/wallets/frozen-wallet-refusal';
 
 jest.mock('src/utils/helper', () => ({
   rateCurrencyUSD: jest.fn().mockResolvedValue({ THB: 35 }),
@@ -62,6 +63,7 @@ interface Mocks {
   };
   manifestCollection: { findOne: jest.Mock; updateOne: jest.Mock };
   offerModel: { find: jest.Mock };
+  userModel: { findById: jest.Mock };
   pointModel: jest.Mock;
   involveService: { getConversionAll: jest.Mock };
   conversionIngestService: {
@@ -155,6 +157,13 @@ async function buildService(): Promise<{
     findOneAndUpdate: jest.fn().mockResolvedValue({}),
     db: { collection: jest.fn().mockReturnValue(manifestCollection) },
   };
+  // #5602: the purchase writer reads the member's account state here. No row
+  // (null) is an account the hold does not know, so it is paid as before.
+  const userModel = {
+    findById: jest
+      .fn()
+      .mockReturnValue({ lean: jest.fn().mockResolvedValue(null) }),
+  };
   const { PointModel, constructed } = makePointModelMock();
   const involveService = { getConversionAll: jest.fn() };
   const conversionIngestService = {
@@ -199,14 +208,7 @@ async function buildService(): Promise<{
       { provide: getModelToken(Offer.name), useValue: offerModel },
       { provide: getModelToken(Quest.name), useValue: questModel },
       { provide: getModelToken(Point.name), useValue: PointModel },
-      {
-        provide: getModelToken(User.name),
-        useValue: {
-          findById: jest
-            .fn()
-            .mockReturnValue({ lean: jest.fn().mockResolvedValue(null) }),
-        },
-      },
+      { provide: getModelToken(User.name), useValue: userModel },
       {
         provide: getModelToken(FeeRate.name),
         useValue: {
@@ -251,6 +253,7 @@ async function buildService(): Promise<{
       questTaskTransactions,
       constructedPoints: constructed,
       offerModel,
+      userModel,
     },
   };
 }
@@ -750,6 +753,419 @@ describe('TasksService', () => {
         'ledger unavailable',
       );
       expect(mocks.conversionModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    /*
+     * #5602 item 2 (founder answer A, "hold", 6 Nov 2026). A purchase whose
+     * member is closed, disabled or frozen, read exactly as every admin credit
+     * reads it (#5376, #5559), is not paid now. It stays unpaid and is stamped
+     * held, so a later run pays it once the member is open again, whatever its
+     * age: the points are never lost.
+     */
+    describe('#5602: a closed, disabled or frozen member is held, not paid', () => {
+      const MEMBER = new Types.ObjectId();
+      const INVITER = new Types.ObjectId();
+      const PAYOUT_KEY =
+        'legacy:purchase:conversion:involve:publisher-th:provider%2F701';
+      const NOW = new Date('2026-11-06T00:00:00.000Z');
+      const DAY = 24 * 60 * 60 * 1000;
+
+      function readyRow(overrides: Record<string, unknown> = {}) {
+        return {
+          _id: 'conversion-row',
+          conversion_id: 701,
+          provider_conversion_id: 'provider/701',
+          source: 'involve',
+          network_account: 'publisher-th',
+          user_id: MEMBER,
+          currency: 'THB',
+          sale_amount: 250.9,
+          payout: 20,
+          datetime_conversion: new Date(NOW.getTime() - 3 * DAY),
+          legacy_point_reconciliation_status: 'ready',
+          legacy_point_reconciliation_version: 1,
+          legacy_point_payout_key: PAYOUT_KEY,
+          legacy_point_amount: 250,
+          ...overrides,
+        };
+      }
+
+      /*
+       * The member rows, by id. The account-state read sends an object
+       * projection; the referral hook reads the friend and follows the
+       * inviter with a field list in a string, answered by `friends`.
+       */
+      function accountsAre(
+        mocks: Mocks,
+        states: Record<string, Record<string, unknown>>,
+        friends: Record<string, Record<string, unknown>> = {},
+      ) {
+        mocks.userModel.findById.mockImplementation(
+          (id: unknown, projection: unknown) => ({
+            lean: jest
+              .fn()
+              .mockImplementation(async () =>
+                typeof projection === 'string'
+                  ? (friends[String(id)] ?? null)
+                  : (states[String(id)] ?? null),
+              ),
+          }),
+        );
+      }
+
+      const completionWrites = (mocks: Mocks) =>
+        mocks.conversionModel.updateOne.mock.calls.filter(
+          ([, update]) =>
+            (update as { $set?: { add_point?: unknown } }).$set?.add_point ===
+            true,
+        );
+
+      const holdWrites = (mocks: Mocks) =>
+        mocks.conversionModel.updateOne.mock.calls.filter(
+          ([, update]) => (update as { $min?: unknown }).$min !== undefined,
+        );
+
+      it.each([
+        ['frozen', 'frozen', { wallet_frozen: true }],
+        [
+          'closed (anonymized)',
+          'closed',
+          { anonymized_at: new Date('2026-10-01T00:00:00.000Z') },
+        ],
+        [
+          'closed (deletion scheduled)',
+          'closed',
+          { deletion_scheduled_for: new Date('2026-12-01T00:00:00.000Z') },
+        ],
+        ['disabled', 'disabled', { disabled: true }],
+        // The admin credits' order: anonymizing also sets `disabled`, so an
+        // anonymized account reads as closed, and closed comes first.
+        [
+          'closed, disabled and frozen',
+          'closed',
+          {
+            anonymized_at: new Date('2026-10-01T00:00:00.000Z'),
+            disabled: true,
+            wallet_frozen: true,
+          },
+        ],
+        [
+          'disabled and frozen',
+          'disabled',
+          { disabled: true, wallet_frozen: true },
+        ],
+      ])(
+        'given the member is %s > then no points, no completion and no inviter bonus; the row is stamped held as %s and counted',
+        async (_label, reason, state) => {
+          const { service, mocks } = await buildService();
+          mocks.conversionModel.find.mockReturnValue({
+            lean: jest.fn().mockResolvedValue([readyRow()]),
+          });
+          accountsAre(mocks, { [MEMBER.toHexString()]: state });
+          const warn = jest
+            .spyOn(Logger.prototype, 'warn')
+            .mockImplementation(() => undefined);
+
+          try {
+            const result = await service.awardApprovedConversionPoints(NOW);
+
+            expect(mocks.pointService.addPointsToUser).not.toHaveBeenCalled();
+            // No completion write, so no inviter bonus is owed or attempted.
+            expect(completionWrites(mocks)).toHaveLength(0);
+            expect(result).toEqual({ scanned: 1, held: 1 });
+            // Read as the admin credits read it: their projection, lean.
+            expect(mocks.userModel.findById).toHaveBeenCalledWith(
+              MEMBER.toHexString(),
+              MEMBER_CREDIT_STATE_PROJECTION,
+            );
+            // The one write is the hold stamp, fenced so a row another run
+            // paid meanwhile is never stamped.
+            expect(mocks.conversionModel.updateOne).toHaveBeenCalledTimes(1);
+            expect(mocks.conversionModel.updateOne).toHaveBeenCalledWith(
+              {
+                _id: 'conversion-row',
+                add_point: { $ne: true },
+                legacy_point_reconciliation_status: 'ready',
+                legacy_point_payout_key: PAYOUT_KEY,
+              },
+              {
+                $min: { purchase_points_held_at: expect.any(Date) },
+                $set: { purchase_points_hold_reason: reason },
+              },
+            );
+            // One structured line per held row: ids and the reason only.
+            // P-L3 (#5862): the member by the last 6 characters of the id,
+            // never the whole id (logs leave the API and outlive the account).
+            expect(warn).toHaveBeenCalledWith({
+              event: 'purchase_points_held',
+              conversion: 'conversion-row',
+              member: MEMBER.toHexString().slice(-6),
+              reason,
+            });
+            expect(JSON.stringify(warn.mock.calls)).not.toContain(
+              MEMBER.toHexString(),
+            );
+          } finally {
+            warn.mockRestore();
+          }
+        },
+      );
+
+      it('given a row already held for the same reason > then it is counted held but not logged again and not rewritten', async () => {
+        const { service, mocks } = await buildService();
+        mocks.conversionModel.find.mockReturnValue({
+          lean: jest.fn().mockResolvedValue([
+            readyRow({
+              purchase_points_held_at: new Date(NOW.getTime() - 45 * DAY),
+              purchase_points_hold_reason: 'frozen',
+            }),
+          ]),
+        });
+        accountsAre(mocks, {
+          [MEMBER.toHexString()]: { wallet_frozen: true },
+        });
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+
+        try {
+          const result = await service.awardApprovedConversionPoints(NOW);
+
+          expect(result).toEqual({ scanned: 1, held: 1 });
+          expect(mocks.pointService.addPointsToUser).not.toHaveBeenCalled();
+          expect(mocks.conversionModel.updateOne).not.toHaveBeenCalled();
+          // An erased account never opens again: its held rows must not
+          // log a line every night.
+          expect(warn).not.toHaveBeenCalledWith(
+            expect.objectContaining({ event: 'purchase_points_held' }),
+          );
+        } finally {
+          warn.mockRestore();
+        }
+      });
+
+      it('given the member is open > then the purchase is paid as before and nothing is held', async () => {
+        const { service, mocks } = await buildService();
+        mocks.conversionModel.find.mockReturnValue({
+          lean: jest.fn().mockResolvedValue([readyRow()]),
+        });
+        accountsAre(mocks, {
+          [MEMBER.toHexString()]: {
+            wallet_frozen: false,
+            disabled: false,
+            anonymized_at: null,
+            deletion_scheduled_for: null,
+          },
+        });
+
+        const result = await service.awardApprovedConversionPoints(NOW);
+
+        expect(mocks.pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+        expect(mocks.pointService.addPointsToUser).toHaveBeenCalledWith(
+          MEMBER.toHexString(),
+          250,
+          701,
+          undefined,
+          PAYOUT_KEY,
+        );
+        expect(completionWrites(mocks)).toHaveLength(1);
+        expect(holdWrites(mocks)).toHaveLength(0);
+        expect(result).toEqual({ scanned: 1, held: 0 });
+      });
+
+      it('scans a held row whatever its age, and every other row only inside the 30-day window', async () => {
+        const { service, mocks } = await buildService();
+
+        await service.awardApprovedConversionPoints(NOW);
+
+        const filter = mocks.conversionModel.find.mock.calls[0][0] as Record<
+          string,
+          unknown
+        >;
+        const from = new Date(NOW);
+        from.setDate(from.getDate() - 30);
+        expect(filter).toMatchObject({
+          add_point: { $ne: true },
+          payout: { $gt: 0 },
+          legacy_point_reconciliation_status: 'ready',
+          legacy_point_reconciliation_version: 1,
+        });
+        expect(filter.datetime_conversion).toBeUndefined();
+        expect(filter.$or).toBeUndefined();
+        expect(filter.$and).toEqual([
+          {
+            $or: [
+              { user_id: { $exists: true, $ne: null } },
+              { aff_sub1: { $regex: '^user_id:' } },
+            ],
+          },
+          {
+            $or: [
+              { datetime_conversion: { $gte: from, $lt: NOW } },
+              { purchase_points_held_at: { $exists: true } },
+            ],
+          },
+        ]);
+      });
+
+      it('given a row held 45 days ago on a purchase 60 days old > when the member is open again > then it is paid once and completed', async () => {
+        const { service, mocks } = await buildService();
+        mocks.conversionModel.find.mockReturnValue({
+          lean: jest.fn().mockResolvedValue([
+            readyRow({
+              datetime_conversion: new Date(NOW.getTime() - 60 * DAY),
+              purchase_points_held_at: new Date(NOW.getTime() - 45 * DAY),
+              purchase_points_hold_reason: 'frozen',
+            }),
+          ]),
+        });
+        accountsAre(mocks, { [MEMBER.toHexString()]: {} });
+
+        const result = await service.awardApprovedConversionPoints(NOW);
+
+        expect(mocks.pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+        expect(completionWrites(mocks)).toHaveLength(1);
+        expect(holdWrites(mocks)).toHaveLength(0);
+        expect(result).toEqual({ scanned: 1, held: 0 });
+      });
+
+      it('given a held row > when the member is unfrozen and two runs overlap > then the purchase is credited exactly once', async () => {
+        const { service, mocks } = await buildService();
+        // One stored row, read and written the way the real fences read it.
+        const row: Record<string, unknown> = readyRow();
+        mocks.conversionModel.find.mockImplementation(() => ({
+          lean: jest.fn().mockImplementation(async () => {
+            await Promise.resolve();
+            return row.add_point === true ? [] : [{ ...row }];
+          }),
+        }));
+        mocks.conversionModel.findOne.mockImplementation(() => ({
+          lean: jest.fn().mockImplementation(async () => ({ ...row })),
+        }));
+        mocks.conversionModel.updateOne.mockImplementation(
+          async (
+            filter: Record<string, unknown>,
+            update: {
+              $set?: Record<string, unknown>;
+              $min?: Record<string, unknown>;
+            },
+          ) => {
+            await Promise.resolve();
+            const fenced =
+              filter.legacy_point_reconciliation_status === 'ready' &&
+              (update.$set?.add_point === true || update.$min !== undefined);
+            if (fenced && row.legacy_point_reconciliation_status !== 'ready') {
+              return { matchedCount: 0, modifiedCount: 0 };
+            }
+            if (update.$min) {
+              row.purchase_points_held_at ??=
+                update.$min.purchase_points_held_at;
+            }
+            Object.assign(row, update.$set ?? {});
+            return { matchedCount: 1, modifiedCount: 1 };
+          },
+        );
+        // The ledger's own guard: one credit per idempotency key.
+        const ledger = new Map<string, number>();
+        mocks.pointService.addPointsToUser.mockImplementation(
+          async (
+            _userId: string,
+            amount: number,
+            _conversionId: number,
+            _action: string | undefined,
+            key: string,
+          ) => {
+            await Promise.resolve();
+            if (!ledger.has(key)) ledger.set(key, amount);
+            return {};
+          },
+        );
+        const states: Record<string, Record<string, unknown>> = {
+          [MEMBER.toHexString()]: { wallet_frozen: true },
+        };
+        accountsAre(mocks, states);
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+
+        try {
+          const first = await service.awardApprovedConversionPoints(NOW);
+          expect(ledger.size).toBe(0);
+          expect(row.add_point).toBeUndefined();
+          expect(row.purchase_points_hold_reason).toBe('frozen');
+          expect(first).toEqual({ scanned: 1, held: 1 });
+
+          // Unfrozen; the purchase is now past the 30-day window.
+          states[MEMBER.toHexString()] = { wallet_frozen: false };
+          const later = new Date(NOW.getTime() + 40 * DAY);
+          const runs = await Promise.all([
+            service.awardApprovedConversionPoints(later),
+            service.awardApprovedConversionPoints(later),
+          ]);
+
+          expect(runs.map((run) => run.held)).toEqual([0, 0]);
+          expect([...ledger.entries()]).toEqual([[PAYOUT_KEY, 250]]);
+          expect(row.add_point).toBe(true);
+          expect(row.legacy_point_reconciliation_status).toBe('completed');
+
+          // A third run finds nothing left to pay.
+          await expect(
+            service.awardApprovedConversionPoints(later),
+          ).resolves.toEqual({ scanned: 0, held: 0 });
+          expect(ledger.size).toBe(1);
+        } finally {
+          warn.mockRestore();
+        }
+      });
+
+      /*
+       * Point 2 of the brief: the admin credits (#5376, #5559) check only the
+       * member they credit; none reads an inviter's account. So no inviter
+       * rule is invented here: the hold follows the member, and an open
+       * member's purchase owes and attempts the inviter's bonus as before.
+       */
+      it('given the member is open and their inviter is closed, disabled and frozen > then the purchase is paid and the inviter bonus is owed as before', async () => {
+        const { service, mocks } = await buildService();
+        mocks.conversionModel.find.mockReturnValue({
+          lean: jest.fn().mockResolvedValue([readyRow()]),
+        });
+        accountsAre(
+          mocks,
+          {
+            [MEMBER.toHexString()]: {},
+            [INVITER.toHexString()]: {
+              anonymized_at: new Date('2026-10-01T00:00:00.000Z'),
+              disabled: true,
+              wallet_frozen: true,
+            },
+          },
+          {
+            [MEMBER.toHexString()]: {
+              _id: MEMBER,
+              referred_by: INVITER.toHexString(),
+              referral_bonus_eligible: true,
+              createdAt: new Date('2026-09-01T00:00:00.000Z'),
+            },
+            [INVITER.toHexString()]: { _id: INVITER },
+          },
+        );
+
+        const result = await service.awardApprovedConversionPoints(NOW);
+
+        expect(mocks.pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+        const [completion] = completionWrites(mocks);
+        expect(
+          (completion[1] as { $set: Record<string, unknown> }).$set,
+        ).toMatchObject({ referral_bonus_dispatch_status: 'pending' });
+        // The account-state read asks about the member only.
+        const stateReads = mocks.userModel.findById.mock.calls.filter(
+          ([, projection]) => typeof projection !== 'string',
+        );
+        expect(stateReads.map(([id]) => String(id))).toEqual([
+          MEMBER.toHexString(),
+        ]);
+        expect(result).toEqual({ scanned: 1, held: 0 });
+      });
     });
   });
 

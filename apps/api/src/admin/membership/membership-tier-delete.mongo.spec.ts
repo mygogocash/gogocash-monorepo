@@ -274,18 +274,24 @@ suite('Tier delete on a real replica set (#4367)', () => {
     }
   });
 
-  it('counts a legacy active membership that stored tier_id as a hex string', async () => {
-    const tier = await makeTier('Legacy');
-    // Written through the driver so that Mongoose does not cast the id.
-    await membershipModel.collection.insertOne({
+  it('stores a tier_id given as a hex string as an ObjectId, and counts it (#2867)', async () => {
+    const tier = await makeTier('Hex');
+    // Membership.tier_id is an ObjectId path (#2867): Mongoose casts the hex
+    // string on write, so the row holds an ObjectId and the count matches it.
+    const member = await membershipModel.create({
       user_id: new Types.ObjectId(),
       tier_id: tier.id,
       status: 'active',
       source: 'admin',
       start_date: SEEDED_AT,
       end_date: ENDED_AT,
-      tier_assignment_started_at: SEEDED_AT,
     });
+    await expect(
+      membershipModel.collection.countDocuments({
+        _id: member._id,
+        tier_id: { $type: 'objectId' },
+      }),
+    ).resolves.toBe(1);
 
     const outcome = await deleteOutcome(tier.id);
 

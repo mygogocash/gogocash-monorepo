@@ -10,14 +10,33 @@
  * a focus move behind the dialog (Cmd/Ctrl+K, a script) is pulled back inside,
  * for the top dialog only (#5309 item 1).
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { AnimatePresence } from "motion/react";
 import { useRef, useState, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { MotionReadyProbe, stubMedia, waitForMotion } from "../testing/motion";
 import DetailPanel from "./DetailPanel";
 import Dialog, { type DialogProps } from "./Dialog";
+import MotionRoot from "./MotionRoot";
+import { surfaceMotionProps } from "./motionTokens";
+
+// The real motion props, with the calls recorded: a scrim fades the same way
+// with and without reduced motion, so only its timing tells them apart, and
+// motionTokens.test.ts pins the timing each call returns (review round 3 of
+// PR #5748, L2).
+vi.mock("./motionTokens", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./motionTokens")>();
+  return { ...actual, surfaceMotionProps: vi.fn(actual.surfaceMotionProps) };
+});
 
 afterEach(() => {
   cleanup();
@@ -120,7 +139,8 @@ describe("redesign Dialog", () => {
       expect(screen.getByTestId("column").contains(dialog)).toBe(false);
       const scrim = dialog.parentElement as HTMLElement;
       expect(scrim.parentElement).toBe(document.body);
-      for (const name of ["fixed", "inset-0", "bg-ggc-ink/55"]) {
+      // #5705: the scrim token, not ink, which turns near-white in dark.
+      for (const name of ["fixed", "inset-0", "bg-ggc-scrim/55"]) {
         expect(scrim.classList.contains(name)).toBe(true);
       }
     });
@@ -219,6 +239,247 @@ describe("redesign Dialog", () => {
         </Dialog>,
       );
       expect(html).toBe("");
+    });
+  });
+
+  describe("placement sheet: the frame's section sheet (#5707)", () => {
+    const classesOf = (node: HTMLElement) => node.className.split(/\s+/);
+
+    it("given placement sheet > then a bottom sheet the window's width on a phone, clear of the home bar; from 768px a full-height side sheet at the start edge", async () => {
+      const { dialog } = await openPage({
+        placement: "sheet",
+        closeLabel: "Close",
+      });
+      const scrim = dialog.parentElement as HTMLElement;
+      expect(classesOf(scrim)).toEqual(
+        expect.arrayContaining([
+          "fixed",
+          "inset-0",
+          // #5705: the scrim token, which stays dark in dark mode.
+          "bg-ggc-scrim/55",
+          "items-end",
+          "md:items-stretch",
+          "md:justify-start",
+          // Below the mock-mode banner, never under it.
+          "pt-[var(--app-top-inset,0px)]",
+        ]),
+      );
+      // Never ink, which turns near-white in dark (#5705).
+      expect(
+        classesOf(scrim).some((name) => name.startsWith("bg-ggc-ink")),
+      ).toBe(false);
+      // No gutter around a sheet: it meets the window's edges.
+      expect(classesOf(scrim)).not.toContain("p-4");
+      expect(classesOf(dialog)).toEqual(
+        expect.arrayContaining([
+          "w-full",
+          "max-h-[85dvh]",
+          "rounded-t-ggc-2xl",
+          "pb-[env(safe-area-inset-bottom,0px)]",
+          "overflow-y-auto",
+          "md:h-full",
+          "md:max-h-none",
+          "md:w-80",
+          "md:rounded-none",
+        ]),
+      );
+      expect(classesOf(dialog)).not.toContain("max-w-[520px]");
+      expect(dialog).toHaveAttribute("aria-modal", "true");
+    });
+
+    it("given placement sheet with more pages than fit (More holds 56) > then only the body scrolls, so the title and Close stay in view on a phone (review round 2 L1)", async () => {
+      const { dialog } = await openPage({
+        placement: "sheet",
+        closeLabel: "Close",
+        body: <a href="/transactions">Transactions</a>,
+        footer: <button type="button">Done</button>,
+      });
+      const link = screen.getByRole("link", { name: "Transactions" });
+      const body = link.parentElement as HTMLElement;
+      expect(body.parentElement).toBe(dialog);
+      expect(classesOf(body)).toEqual(
+        expect.arrayContaining(["min-h-0", "overflow-y-auto"]),
+      );
+      // The head (title and Close) and the footer sit outside that scroll box.
+      const close = screen.getByRole("button", { name: "Close" });
+      const title = screen.getByRole("heading", { name: TITLE });
+      const done = screen.getByRole("button", { name: "Done" });
+      for (const part of [close, title, done]) {
+        expect(body.contains(part)).toBe(false);
+        expect(dialog.contains(part)).toBe(true);
+      }
+    });
+
+    it("given the centred dialog > then its body is not a scroll box of its own: the whole dialog scrolls as before", async () => {
+      await openPage({ body: <a href="/transactions">Transactions</a> });
+      const body = screen.getByRole("link", { name: "Transactions" })
+        .parentElement as HTMLElement;
+      expect(classesOf(body)).not.toContain("overflow-y-auto");
+      expect(classesOf(body)).not.toContain("min-h-0");
+    });
+
+    it("given placement sheet > then the close icon is a 44px touch target", async () => {
+      await openPage({ placement: "sheet", closeLabel: "Close" });
+      expect(classesOf(screen.getByRole("button", { name: "Close" }))).toEqual(
+        expect.arrayContaining(["min-h-11", "min-w-11"]),
+      );
+    });
+
+    it("given a press on a sheet's scrim > then it closes, focus back on the opener; a press inside leaves it open", async () => {
+      const onClose = vi.fn();
+      const { user, opener, dialog } = await openPage({
+        placement: "sheet",
+        onClose,
+      });
+      await user.click(tierName());
+      expect(onClose).not.toHaveBeenCalled();
+      await user.click(dialog);
+      expect(onClose).not.toHaveBeenCalled();
+
+      await user.click(dialog.parentElement as HTMLElement);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(queryDialog()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it("given a press on a sheet's scrim while busy > then nothing closes", () => {
+      const onClose = vi.fn();
+      render(
+        <Dialog title={TITLE} placement="sheet" busy onClose={onClose}>
+          <p>Saving the tier</p>
+        </Dialog>,
+      );
+      const scrim = theDialog().parentElement as HTMLElement;
+      fireEvent.mouseDown(scrim);
+      fireEvent.mouseUp(scrim);
+      fireEvent.click(scrim);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("given a press that starts inside a sheet and is let go on its scrim (a drag to select a page's name), or the other way round > then it stays open; only a press that starts and ends on the scrim closes it (review L6)", () => {
+      const onClose = vi.fn();
+      render(
+        <Dialog title={TITLE} placement="sheet" onClose={onClose}>
+          <a href="/transactions">Transactions</a>
+        </Dialog>,
+      );
+      const scrim = theDialog().parentElement as HTMLElement;
+      const link = screen.getByRole("link", { name: "Transactions" });
+      // The browser fires click on the nearest common ancestor: the scrim.
+      fireEvent.mouseDown(link);
+      fireEvent.mouseUp(scrim);
+      fireEvent.click(scrim);
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.mouseDown(scrim);
+      fireEvent.mouseUp(link);
+      fireEvent.click(scrim);
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.mouseDown(scrim);
+      fireEvent.mouseUp(scrim);
+      fireEvent.click(scrim);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("given the centred dialog (no placement) > then a press on its scrim never closes it and its look is unchanged", async () => {
+      const onClose = vi.fn();
+      const { user, dialog } = await openPage({ onClose });
+      const scrim = dialog.parentElement as HTMLElement;
+      await user.click(scrim);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(queryDialog()).not.toBeNull();
+      expect(scrim.className).toBe(
+        "bg-ggc-scrim/55 fixed inset-0 z-50 flex items-center justify-center p-4",
+      );
+      expect(classesOf(dialog)).toEqual(
+        expect.arrayContaining([
+          "rounded-ggc-2xl",
+          "max-h-full",
+          "max-w-[520px]",
+        ]),
+      );
+    });
+  });
+
+  describe("placement palette: the command palette (#5796)", () => {
+    const classesOf = (node: HTMLElement) => node.className.split(/\s+/);
+
+    it("given placement palette > then below 640px the whole window, clear of the notch, the home bar and the mock banner; from 640px a centred box 12% down, at most 560px tall", async () => {
+      const { dialog } = await openPage({
+        placement: "palette",
+        width: 640,
+        closeLabel: "Close",
+      });
+      const scrim = dialog.parentElement as HTMLElement;
+      expect(classesOf(scrim)).toEqual(
+        expect.arrayContaining([
+          "fixed",
+          "inset-0",
+          "bg-ggc-scrim/55",
+          "items-stretch",
+          "pt-[var(--app-top-inset,0px)]",
+          "sm:items-start",
+          "sm:p-4",
+          "sm:pt-[calc(var(--app-top-inset,0px)+12dvh)]",
+        ]),
+      );
+      // No gutter on a phone: it meets the window's edges.
+      expect(classesOf(scrim)).not.toContain("p-4");
+      expect(classesOf(dialog)).toEqual(
+        expect.arrayContaining([
+          "w-full",
+          "h-full",
+          "max-w-[640px]",
+          "pt-[env(safe-area-inset-top,0px)]",
+          "pb-[env(safe-area-inset-bottom,0px)]",
+          "sm:h-auto",
+          "sm:max-h-[min(560px,76dvh)]",
+          "sm:rounded-ggc-2xl",
+          "sm:pt-0",
+          "sm:pb-0",
+        ]),
+      );
+      // Square on a phone, never a rounded card floating in the window.
+      expect(classesOf(dialog)).not.toContain("rounded-ggc-2xl");
+      expect(dialog).toHaveAttribute("aria-modal", "true");
+    });
+
+    it("given placement palette > then its body fills what is left under the head, so a list inside scrolls and the head stays put", async () => {
+      const { dialog } = await openPage({
+        placement: "palette",
+        closeLabel: "Close",
+        body: <a href="/transactions">Transactions</a>,
+      });
+      const body = screen.getByRole("link", { name: "Transactions" })
+        .parentElement as HTMLElement;
+      expect(body.parentElement).toBe(dialog);
+      expect(classesOf(body)).toEqual(
+        expect.arrayContaining(["min-h-0", "flex-1"]),
+      );
+      const close = screen.getByRole("button", { name: "Close" });
+      expect(body.contains(close)).toBe(false);
+    });
+
+    it("given placement palette > then the close icon is a 44px touch target below 640px", async () => {
+      await openPage({ placement: "palette", closeLabel: "Close" });
+      expect(classesOf(screen.getByRole("button", { name: "Close" }))).toEqual(
+        expect.arrayContaining(["max-sm:min-h-11", "max-sm:min-w-11"]),
+      );
+    });
+
+    it("given a press on the palette's scrim > then it closes, focus back on the opener; a press inside leaves it open", async () => {
+      const onClose = vi.fn();
+      const { user, opener, dialog } = await openPage({
+        placement: "palette",
+        onClose,
+      });
+      await user.click(dialog);
+      expect(onClose).not.toHaveBeenCalled();
+      await user.click(dialog.parentElement as HTMLElement);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(queryDialog()).toBeNull();
+      expect(document.activeElement).toBe(opener);
     });
   });
 
@@ -1033,6 +1294,35 @@ describe("redesign Dialog", () => {
       expect(returnFocus).not.toHaveBeenCalled();
     });
 
+    it("given closeFocus naming a part > then closing puts focus there instead of the opener (the frame's sheet after a link in it is followed, #5707 review L2)", async () => {
+      const returnFocus = vi.fn(() => null);
+      const { user, opener } = await openPage({
+        closeFocus: () => searchBox(),
+        returnFocus,
+      });
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(queryDialog()).toBeNull();
+      expect(searchBox()).toHaveFocus();
+      expect(opener).not.toHaveFocus();
+      expect(returnFocus).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["names nothing", () => null],
+      [
+        "names a part that has left the page",
+        () => document.createElement("button"),
+      ],
+    ])(
+      "given closeFocus that %s > then closing puts focus back on the opener as usual",
+      async (_case, closeFocus) => {
+        const { user, opener } = await openPage({ closeFocus });
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(queryDialog()).toBeNull();
+        expect(opener).toHaveFocus();
+      },
+    );
+
     it.each([
       ["a field", false],
       ["the dialog itself, after a save turned it busy", true],
@@ -1167,5 +1457,258 @@ describe("redesign Dialog", () => {
       expect(keep).toHaveFocus();
       expect(blurred).not.toHaveBeenCalled();
     });
+  });
+});
+
+/**
+ * #5709 M2: inside the frame's MotionRoot, once motion has loaded, the scrim
+ * fades in and the dialog scales from 98% to 100% (a sheet rises), with focus
+ * already inside on the first frame. A page that wraps the dialog in
+ * AnimatePresence gets the exit too, and the leaving dialog lets go of focus,
+ * keys and presses at once, so nothing waits on the motion.
+ */
+describe("motion (#5709 M2)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /**
+   * The page with its dialog in AnimatePresence, keyed by opening as the
+   * Dialog asks, and the answer line a save leaves. With `dropOpener`, the
+   * save also takes the Edit tier button off the page.
+   */
+  function PresencePage({
+    onClose,
+    dropOpener = false,
+    ...props
+  }: Partial<Omit<DialogProps, "children" | "onClose">> & {
+    onClose?: () => void;
+    dropOpener?: boolean;
+  }) {
+    const [opening, setOpening] = useState(0);
+    const [open, setOpen] = useState(false);
+    const [answer, setAnswer] = useState("");
+    const close = () => {
+      onClose?.();
+      setOpen(false);
+    };
+    return (
+      <>
+        {dropOpener && answer ? null : (
+          <button
+            type="button"
+            onClick={() => {
+              setOpening((n) => n + 1);
+              setOpen(true);
+            }}
+          >
+            Edit tier
+          </button>
+        )}
+        <input type="search" aria-label="Search linked records" />
+        {answer ? <p role="status">{answer}</p> : null}
+        <AnimatePresence>
+          {open ? (
+            <Dialog
+              key={opening}
+              title={TITLE}
+              {...props}
+              onClose={close}
+              footer={
+                <>
+                  <button type="button" onClick={close}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      setAnswer("Saved GoGoPass Plus.");
+                    }}
+                  >
+                    Save tier
+                  </button>
+                </>
+              }
+            >
+              <label>
+                Tier name
+                <input />
+              </label>
+            </Dialog>
+          ) : null}
+        </AnimatePresence>
+      </>
+    );
+  }
+
+  /**
+   * Renders the page in a loaded MotionRoot and opens the dialog from its
+   * focused button in one go, before any frame of motion has run.
+   */
+  async function openInMotion(page: ReactNode = <Page />) {
+    render(
+      <MotionRoot>
+        <MotionReadyProbe />
+        {page}
+      </MotionRoot>,
+    );
+    await waitForMotion();
+    const opener = screen.getByRole("button", { name: "Edit tier" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = theDialog();
+    return { opener, dialog, scrim: dialog.parentElement as HTMLElement };
+  }
+
+  it("given a dialog opening > then the scrim fades in from nothing and the dialog grows from 98%, with focus on its first field from the first frame", async () => {
+    vi.mocked(surfaceMotionProps).mockClear();
+    const { dialog, scrim } = await openInMotion();
+    // The full fade for the scrim, never the reduced one.
+    expect(vi.mocked(surfaceMotionProps).mock.calls).toContainEqual([
+      "scrim",
+      false,
+    ]);
+    expect(vi.mocked(surfaceMotionProps).mock.calls).not.toContainEqual([
+      "scrim",
+      true,
+    ]);
+    expect(tierName()).toHaveFocus();
+    expect(scrim.style.opacity).toBe("0");
+    expect(dialog.style.transform).toBe("scale(0.98)");
+    await waitFor(
+      () => {
+        expect(scrim.style.opacity).toBe("1");
+        expect(dialog.style.transform).toBe("none");
+      },
+      { timeout: 5000 },
+    );
+    expect(tierName()).toHaveFocus();
+  });
+
+  it("given reduced motion > then a fade only: the scrim fades and the dialog never scales", async () => {
+    stubMedia({ reduced: true });
+    vi.mocked(surfaceMotionProps).mockClear();
+    const { dialog, scrim } = await openInMotion();
+    // The scrim takes the reduced fade (duration-micro, linear), never the
+    // full 280 ms ease-enter one (mutant R5).
+    expect(vi.mocked(surfaceMotionProps).mock.calls).toContainEqual([
+      "scrim",
+      true,
+    ]);
+    expect(vi.mocked(surfaceMotionProps).mock.calls).not.toContainEqual([
+      "scrim",
+      false,
+    ]);
+    expect(scrim.style.opacity).toBe("0");
+    expect(dialog.style.transform).toBe("");
+    await waitFor(() => expect(scrim.style.opacity).toBe("1"), {
+      timeout: 5000,
+    });
+    expect(dialog.style.transform).toBe("");
+  });
+
+  it("given a sheet on a phone > then it rises from the bottom edge", async () => {
+    stubMedia({ wide: false });
+    const { dialog } = await openInMotion(
+      <Page placement="sheet" closeLabel="Close" />,
+    );
+    expect(dialog.style.transform).toBe("translateY(100%)");
+    await waitFor(() => expect(dialog.style.transform).toBe("none"), {
+      timeout: 5000,
+    });
+  });
+
+  it("given a sheet from 768px > then it slides in from its start edge", async () => {
+    stubMedia({ wide: true });
+    const { dialog } = await openInMotion(
+      <Page placement="sheet" closeLabel="Close" />,
+    );
+    expect(dialog.style.transform).toBe("translateX(-100%)");
+  });
+
+  it("given a motion root still loading > then a dialog opened now is drawn in place, never held at a first frame", () => {
+    render(
+      <MotionRoot>
+        <Dialog title={TITLE} onClose={() => {}}>
+          <p>Body</p>
+        </Dialog>
+      </MotionRoot>,
+    );
+    const dialog = theDialog();
+    expect(dialog.getAttribute("style")).toBeNull();
+    expect(dialog.parentElement?.getAttribute("style")).toBeNull();
+  });
+
+  it("given no motion root (a page outside the frame) > then the dialog draws as before, with no motion on it", async () => {
+    const { dialog } = await openPage();
+    expect(dialog.getAttribute("style")).toBeNull();
+    expect(dialog.parentElement?.getAttribute("style")).toBeNull();
+  });
+
+  it("given a dialog in AnimatePresence closed by Cancel > then focus is back on the opener at once, the leaving dialog is inert and hidden from assistive tech, lets focus go elsewhere, ignores Escape, and is gone once it has faded", async () => {
+    const onClose = vi.fn();
+    const { opener, dialog, scrim } = await openInMotion(
+      <PresencePage onClose={onClose} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(opener).toHaveFocus();
+    expect(dialog.isConnected).toBe(true);
+    expect(scrim.hasAttribute("inert")).toBe(true);
+    expect(scrim.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // The leaving dialog no longer pulls focus back, nor hears Escape.
+    searchBox().focus();
+    expect(searchBox()).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(dialog.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+  });
+
+  it("given a save that closes the dialog and leaves an answer > then the answer is on the page while the dialog is still leaving", async () => {
+    const { dialog } = await openInMotion(<PresencePage />);
+    fireEvent.click(screen.getByRole("button", { name: "Save tier" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Saved GoGoPass Plus.",
+    );
+    expect(dialog.isConnected).toBe(true);
+    await waitFor(() => expect(dialog.isConnected).toBe(false), {
+      timeout: 5000,
+    });
+  });
+
+  it("given a save that takes its opener off the page, with no returnFocus > then focus leaves the fading dialog for the page body at once, where the page can take it, as when the dialog left at once", async () => {
+    const { dialog } = await openInMotion(<PresencePage dropOpener />);
+    const save = screen.getByRole("button", { name: "Save tier" });
+    save.focus();
+    fireEvent.click(save);
+    expect(dialog.isConnected).toBe(true);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("given a dialog opened again while the last one leaves > then the new one starts fresh with focus inside and hears Escape, and the leaving one stays inert", async () => {
+    const onClose = vi.fn();
+    const { opener, dialog: leaving } = await openInMotion(
+      <PresencePage onClose={onClose} />,
+    );
+    fireEvent.change(tierName(), { target: { value: "Plus" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(opener).toHaveFocus();
+    fireEvent.click(opener);
+    const dialog = theDialog();
+    expect(dialog).not.toBe(leaving);
+    expect(leaving.isConnected).toBe(true);
+    expect(leaving.parentElement?.hasAttribute("inert")).toBe(true);
+    expect(dialog.parentElement?.hasAttribute("inert")).toBe(false);
+    expect(tierName()).toHaveFocus();
+    expect(tierName()).toHaveValue("");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(opener).toHaveFocus();
   });
 });

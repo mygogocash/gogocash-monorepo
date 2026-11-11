@@ -3,11 +3,14 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { boardHeaderPath } from "../testing/boardIcons";
 import { isNavSubItemVisible, navItems } from "@/layout/AppSidebarContent";
 import type { Permission } from "@/lib/rbac";
 
+import { FRAME_ICON_PATHS } from "./frameIcons";
 import {
   FRAME_SECTIONS,
+  dockSections,
   frameBreadcrumbTrail,
   frameContentShell,
   frameSubPageCrumb,
@@ -406,6 +409,31 @@ describe("visibleFrameSections > Quest tasks follows its piece (#5128)", () => {
   });
 });
 
+describe("visibleFrameSections > Cash flow and Quest home follow their pieces", () => {
+  const visiblePaths = () =>
+    framePaths(visibleFrameSections(allowAll, "superadmin"));
+
+  it("given the first production mix > then neither line shows, so no blank page opens", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,auth,errors,account");
+    expect(visiblePaths()).not.toContain("/transactions/cash-flow");
+    expect(visiblePaths()).not.toContain("/quest/home");
+    expect(visiblePaths()).toContain("/transactions");
+    expect(visiblePaths()).toContain("/quest");
+  });
+
+  it("given every piece on > then Cash flow stays hidden, because its route still renders nothing", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
+    expect(visiblePaths()).not.toContain("/transactions/cash-flow");
+    expect(visiblePaths()).toContain("/quest/home");
+  });
+
+  it("given quest-home on > then the Quest home line shows", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-home");
+    expect(visiblePaths()).toContain("/quest/home");
+    expect(visiblePaths()).not.toContain("/transactions/cash-flow");
+  });
+});
+
 describe("visibleFrameSections > Rank prizes follows its piece (#4252)", () => {
   const rankPrizesLine = () =>
     visibleFrameSections(allowAll, "superadmin")
@@ -668,7 +696,7 @@ describe("frameBreadcrumbTrail", () => {
 });
 
 describe("visibleFrameSections > uses the sidebar's own gates", () => {
-  it("given every permission and every piece on > then the whole menu shows", () => {
+  it("given every permission and every piece on > then the whole menu shows except unbuilt Cash flow", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
     // Every line, with Winners (#4251) and Rank prizes (#4252) on their
     // redesigned pages.
@@ -677,7 +705,9 @@ describe("visibleFrameSections > uses the sidebar's own gates", () => {
       "/quest?panel=rewards": "/quest/rank-prizes",
     };
     expect(framePaths(visibleFrameSections(allowAll, "superadmin"))).toEqual(
-      framePaths(FRAME_SECTIONS).map((path) => redesigned[path] ?? path),
+      framePaths(FRAME_SECTIONS)
+        .filter((path) => path !== "/transactions/cash-flow")
+        .map((path) => redesigned[path] ?? path),
     );
   });
 
@@ -791,10 +821,10 @@ describe("frameSubPageCrumb > a sub-page's own crumb after its page", () => {
 });
 
 describe("frameContentShell > the page area each board draws", () => {
-  it("given the Withdraw page > then the board's 1240px area with 40px under it", () => {
-    expect(frameContentShell("/withdraw").split(/\s+/)).toEqual(
-      expect.arrayContaining(["max-w-[1240px]", "pb-10"]),
-    );
+  it("given the Withdraw page > then the board's 24px above and 40px under, with no width cap", () => {
+    const area = frameContentShell("/withdraw").split(/\s+/);
+    expect(area).toEqual(expect.arrayContaining(["pt-6", "pb-10"]));
+    expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
   });
 
   it("given a member page > then the MemberC board's full width, 20px above and 48px under", () => {
@@ -805,12 +835,103 @@ describe("frameContentShell > the page area each board draws", () => {
     expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
   });
 
-  it("given any other page > then the dashboard board's 1088px area with 48px under it", () => {
-    for (const path of ["/dashboard", "/profile", "/withdrawals-old"]) {
-      expect(frameContentShell(path).split(/\s+/)).toEqual(
-        expect.arrayContaining(["max-w-[1088px]", "pb-12"]),
+  it("given a main panel about 1440px wide or more > then an open docked side panel keeps its 440px clear of the page, 24px gap included (#5707 review round 1, L1)", () => {
+    for (const path of [
+      "/withdraw",
+      "/dashboard",
+      "/withdraw/66f1c2a9e4b07d3a1c5e8f20",
+    ]) {
+      expect(frameContentShell(path).split(/\s+/)).toContain(
+        "min-[1760px]:group-has-[[data-panel-layer]_[data-detail-panel]]/panel-layer:pr-[464px]",
       );
     }
+    // The selector inside is the one DetailPanelDock.test runs against an
+    // open, a closed and an undocked panel: "[data-panel-layer] [data-detail-panel]".
+  });
+
+  it("given any other page > then the dashboard board's 24px above and 48px under, with no width cap (the page container sets the width, #5707)", () => {
+    for (const path of ["/dashboard", "/profile", "/withdrawals-old"]) {
+      const area = frameContentShell(path).split(/\s+/);
+      expect(area).toEqual(expect.arrayContaining(["pt-6", "pb-12"]));
+      expect(area.some((name) => name.startsWith("max-w-"))).toBe(false);
+    }
+  });
+
+  it("given each area > then it publishes the room under it at the page's end: its own bottom padding plus the frame card's 8px margin and 1px border, which a DataTable keeps clear (#5707 review round 2, M1)", () => {
+    for (const path of [
+      "/withdraw",
+      "/withdraw/66f1c2a9e4b07d3a1c5e8f20",
+      "/dashboard",
+      "/conversion",
+    ]) {
+      const area = frameContentShell(path).split(/\s+/);
+      const pad = area.find((name) => /^pb-\d+$/.test(name));
+      expect(pad, path).toBeDefined();
+      const rem = Number(pad?.slice(3)) / 4;
+      expect(area, path).toContain(
+        `[--admin-content-foot:calc(${rem}rem+0.5rem+1px)]`,
+      );
+    }
+    // The 0.5rem and 1px are the frame card's own margin and border.
+    const frame = readFileSync(
+      resolve(process.cwd(), "src/redesign/frame/AdminFrame.tsx"),
+      "utf8",
+    );
+    const main = /<main[\s\S]*?className="([^"]*)"/.exec(frame)?.[1] ?? "";
+    expect(main.split(/\s+/)).toEqual(
+      expect.arrayContaining(["m-2", "border"]),
+    );
+  });
+});
+
+describe("dockSections > the phone dock's four sections and More (#5707)", () => {
+  const keys = (sections: readonly FrameNavSection[]) =>
+    sections.map((s) => s.key);
+  const only = (wanted: readonly string[]) =>
+    FRAME_SECTIONS.filter((s) => wanted.includes(s.key));
+
+  it("given the whole menu > then the classic phone dock's four (Home, Money, Members, Brands) in rail order, and every other section under More in rail order", () => {
+    const { primary, more } = dockSections(FRAME_SECTIONS);
+    expect(keys(primary)).toEqual(["home", "money", "members", "brands"]);
+    expect(keys(more)).toEqual([
+      "inbox",
+      "conversions",
+      "partners",
+      "marketing",
+      "quest",
+      "store",
+      "settings",
+    ]);
+  });
+
+  it("given an admin who cannot open Money or Members > then the next sections in rail order take their slots", () => {
+    const { primary, more } = dockSections(
+      FRAME_SECTIONS.filter((s) => s.key !== "money" && s.key !== "members"),
+    );
+    expect(keys(primary)).toEqual(["home", "inbox", "conversions", "brands"]);
+    expect(keys(more)).toEqual([
+      "partners",
+      "marketing",
+      "quest",
+      "store",
+      "settings",
+    ]);
+  });
+
+  it("given five sections > then all five sit on the dock and there is no More, which would hold one", () => {
+    const five = only(["home", "inbox", "money", "brands", "settings"]);
+    expect(dockSections(five)).toEqual({ primary: five, more: [] });
+  });
+
+  it("given six sections > then four on the dock and two under More", () => {
+    const six = only(["home", "inbox", "money", "brands", "quest", "settings"]);
+    const { primary, more } = dockSections(six);
+    expect(keys(primary)).toEqual(["home", "inbox", "money", "brands"]);
+    expect(keys(more)).toEqual(["quest", "settings"]);
+  });
+
+  it("given no sections > then an empty dock", () => {
+    expect(dockSections([])).toEqual({ primary: [], more: [] });
   });
 });
 
@@ -825,5 +946,28 @@ describe("isNavSubItemVisible (shared with the sidebar)", () => {
     const sub = { name: "X", path: "/x", permission: "fee:view" as const };
     expect(isNavSubItemVisible(sub, () => false, "superadmin")).toBe(false);
     expect(isNavSubItemVisible(sub, allowAll, null)).toBe(true);
+  });
+});
+
+describe("menu icons (#5739 I2, founder decisions of 7 Nov 2026)", () => {
+  const iconOf = (label: string) =>
+    FRAME_SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.items)).find(
+      (item) => item.label === label,
+    )?.icon;
+
+  it("given the Fee structure line > then it draws the receipt, as its page header does", () => {
+    expect(iconOf("Fee structure")).toBe("receipt");
+  });
+
+  it("given the Platform dashboard line > then it draws the board's centred-bar chart", () => {
+    expect(iconOf("Platform dashboard")).toBe("chart");
+    expect(FRAME_ICON_PATHS.chart).toBe(
+      boardHeaderPath("Dashboard.dc.html", "Platform dashboard"),
+    );
+  });
+
+  it("given the icon set > then no Cashback rate icon exists until a board draws one", () => {
+    expect(Object.keys(FRAME_ICON_PATHS)).not.toContain("percent");
+    expect(Object.keys(FRAME_ICON_PATHS)).not.toContain("badgePercent");
   });
 });

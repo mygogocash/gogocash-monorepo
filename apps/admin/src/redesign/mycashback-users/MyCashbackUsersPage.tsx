@@ -4,19 +4,26 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { useMemberListSearch } from "@/hooks/useHandedSearch";
 import { usePermissions } from "@/hooks/usePermissions";
 import { getMyCashbackUsersSummary } from "@/lib/api/adminV2SharedApi";
 import { listMyCashbackUsers } from "@/lib/api/myCashbackUsersApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { LINKED_SEARCH_NOT_KEPT } from "@/lib/linkedSearchHandoff";
 import { isHqCountrySet, meetsApiRoleFloor } from "@/lib/rbac";
 import { formatPhoneDisplay } from "@/utils/helper";
 
 import PageHeader from "../PageHeader";
 import { EMPTY_VALUE } from "../format";
 import Button, { ButtonLink } from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import FilterBar from "../ui/FilterBar";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
 import Toast, { type ToastMessage } from "../ui/Toast";
@@ -44,8 +51,21 @@ import {
 /** The react-query root for this page's reads. */
 const QUERY_ROOT = ["mycashback-users", "v2"] as const;
 const SEARCH_DEBOUNCE_MS = 300;
-const NO_ANSWER = "The server did not answer. Try again in a moment.";
 const CONTESTED_PATH = "/users/mycashback/contested";
+const LIST_PATH = "/users/mycashback";
+
+/**
+ * Below 768px an account is a card (#5707 S12): headed by its name and its
+ * MyCashback ID, with its status beside the heading, the email, the phone and
+ * the balance under it, and View as its action. The Member column (name and ID
+ * with Copy) sits under More details.
+ */
+const ACCOUNT_STACKED: DataTableStacked<McbRow> = {
+  title: (row) => `MyCashback account of ${accountName(row)}, ${row._id}`,
+  status: "status",
+  facts: ["email", "phone", "balance"],
+  action: "action",
+};
 
 /**
  * MyCashback users (redesign tab 24, #4210). Behind
@@ -71,18 +91,21 @@ export default function MyCashbackUsersPage() {
     can("withdraw:approve"),
   );
 
-  // A link from the global search: `/users/mycashback?search=<text>`, cut to
-  // what the server takes.
-  const searchFromUrl = capSearch(
-    (searchParams?.get("search") ?? "").trim(),
-  ).trim();
+  // A link from the global search, cut to what the server takes:
+  // `?search=<id>`, or a typed email, phone or name handed over in memory
+  // (`?ref=`, #5862 P-L4), which is gone after a reload (`searchLost`).
+  // Read once per address, so a search the tab later drops from memory does
+  // not clear this page's filter (#5862 review L2).
+  const handedSearch = useMemberListSearch(searchParams);
+  const searchLost = handedSearch.lost;
+  const searchFromUrl = capSearch(handedSearch.search).trim();
   const [searchInput, setSearchInput] = useState(searchFromUrl);
   const [filters, setFilters] = useState<McbFilters>({
     ...NO_FILTERS,
     search: searchFromUrl,
   });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [openedId, setOpenedId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -206,7 +229,7 @@ export default function MyCashbackUsersPage() {
       key: "balance",
       header: "Balance",
       width: "140px",
-      align: "end",
+      type: "money",
       cell: (row) => {
         const [first, ...more] = accountListBalance(row);
         return (
@@ -307,14 +330,14 @@ export default function MyCashbackUsersPage() {
             </ButtonLink>
           ) : null}
         </div>
-        {countsQ.isError ? (
-          <StateBlock
-            variant="error"
-            what="the account counts"
-            reason={getApiErrorMessage(countsQ.error, NO_ANSWER)}
-            onRetry={() => void countsQ.refetch()}
-          />
-        ) : null}
+        <ErrorLine
+          error={countsQ.isError ? countsQ.error : null}
+          op="read"
+          about="Could not load the account counts."
+          onRetry={() => void countsQ.refetch()}
+          onReload={() => void countsQ.refetch()}
+          listHref={LIST_PATH}
+        />
       </div>
     );
   }
@@ -329,27 +352,35 @@ export default function MyCashbackUsersPage() {
       />
     );
   } else if (
+    // Pending and a failed read share one line, so a wait's status region is
+    // already there. An empty list kept from the last read while the next one
+    // runs stays on the loading branch: its "nothing for X" would speak for
+    // filters the server has not answered.
     listQ.isPending ||
-    // An empty list kept from the last read while the next one runs: its
-    // "nothing for X" would speak for filters the server has not answered.
-    (listQ.isPlaceholderData && rows.length === 0)
+    (listQ.isPlaceholderData && rows.length === 0) ||
+    listQ.isError
   ) {
+    const listWaiting =
+      listQ.isPending || (listQ.isPlaceholderData && rows.length === 0);
     body = (
-      <StateBlock
-        variant="loading"
-        shape="rows"
-        count={6}
-        label="Loading MyCashback accounts"
-      />
-    );
-  } else if (listQ.isError) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="the MyCashback accounts"
-        reason={getApiErrorMessage(listQ.error, NO_ANSWER)}
-        onRetry={() => void listQ.refetch()}
-      />
+      <>
+        {listWaiting ? (
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={6}
+            label="Loading MyCashback accounts"
+          />
+        ) : null}
+        <ErrorLine
+          error={listQ.isError ? listQ.error : null}
+          op="read"
+          about="Could not load the MyCashback accounts."
+          onRetry={() => void listQ.refetch()}
+          onReload={() => void listQ.refetch()}
+          listHref={LIST_PATH}
+        />
+      </>
     );
   } else if (rows.length === 0) {
     const copy = emptyCopy(filters);
@@ -387,6 +418,7 @@ export default function MyCashbackUsersPage() {
         rows={rows}
         rowKey={(row) => row._id}
         selectedKey={opened?._id ?? null}
+        stacked={ACCOUNT_STACKED}
         pager={{
           page,
           pageSize,
@@ -446,6 +478,11 @@ export default function MyCashbackUsersPage() {
               },
             ]}
           />
+        ) : null}
+        {canFetch && searchLost && !filters.search ? (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            {LINKED_SEARCH_NOT_KEPT}
+          </p>
         ) : null}
         {body}
       </section>

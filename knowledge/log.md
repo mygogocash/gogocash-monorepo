@@ -8,6 +8,35 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-11-11**: added the browser-only WebMCP tool `admin_recent_problems`
+  (#5710 E6) to [webmcp](./admin/webmcp.md): a row in the tool-to-page map (no
+  route, floor `viewer`, pinned by `toolPageMap.doc.test.ts` and
+  `toolRoleFloors.test.ts`), a "Recent problems" section and a paragraph in the
+  call budget. The tool lists the admin's recent failed calls and console errors
+  from this tab's problem log, with Copy for AI's redaction. It calls no API
+  route and is not in the Admin MCP catalog.
+- **2026-11-11**: added [agent-contract](./admin/agent-contract.md) (the
+  accessibility tree is the agent API, #5708 S20) and a tool-to-page map in
+  [webmcp](./admin/webmcp.md), pinned to the tool catalog, the role floors, the
+  handlers' routes and the built pages by `toolPageMap.doc.test.ts`. The same
+  edit corrects two stale lines in webmcp: the tool count (every tool in the
+  map, not "14") and the routes limited to 60 a minute (the member summary was
+  missing). The design guide gained
+  [widths-and-themes](../docs/design/admin-redesign/guide/widths-and-themes.md).
+- **2026-11-09**: corrected [pdpa-consent](./compliance/pdpa-consent.md)
+  (Android also waits the settle window; the phones ask at each launch until a
+  choice is saved) and the ATT timing in
+  [rewarded-ads](./rewards/rewarded-ads.md) (first launch while rewarded ads are
+  on, and on Watch while still undetermined).
+- **2026-11-09**: the phone save-failed alert gained a "Not now" button (founder
+  decision, "Yes, ask later"): it records nothing, and the question returns on the
+  next launch. See [pdpa-consent](./compliance/pdpa-consent.md).
+- **2026-11-09**: material edit to [pdpa-consent](./compliance/pdpa-consent.md)
+  and [system-consent](./compliance/system-consent.md): the phone apps ask the
+  in-app analytics consent with the system alert (`NativeConsentAlertPrompt`),
+  after the ATT launch prompt settles on iOS. The web banner is unchanged, and
+  the storage key and lifetime rule are unchanged. ATT wording now reflects the
+  first-launch ask (R120, #5116).
 - **2026-11-01** — Added [card-claim-lock](./practice/card-claim-lock.md) and
   the label convention in [docs/agents/claim-lock.md](../docs/agents/claim-lock.md).
   Before starting a card, stop if an open PR says `Part of #n` or a `claimed:`

@@ -10,12 +10,10 @@ import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
-  ALL_TIME,
   CARD_LABELS,
-  CHANGE_WAITING,
   NOT_YET,
   WAITING,
-  bangkokStamp,
+  bangkokDateTime,
   type BrandRow,
   type CardKey,
   type ChartKey,
@@ -34,19 +32,24 @@ const PANEL =
   "rounded-ggc-2xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col gap-3 border px-6 py-5";
 
 /**
- * Four cards to a row, as drawn; two to a row in a narrow window, so a
- * money figure never runs off its card.
+ * The eight cards in two rows of four, as drawn; two to a row in a narrow
+ * window, so a money figure never runs off its card. On a wide panel the four
+ * columns widen with the page: auto-fit columns would break eight cards into
+ * 5 + 3 or 7 + 1 and make each narrower (#5707 review round 1, M1).
  */
 const CARD_GRID =
   "grid grid-cols-2 items-stretch gap-4 @min-[960px]:grid-cols-4";
 
 const CARD =
   "rounded-ggc-2xl font-ggc text-ggc-body text-ggc-ink flex min-w-0 flex-col gap-1.5 text-left";
-const CARD_PLAIN = "border-ggc-line bg-ggc-surface border px-6 py-5";
+const CARD_PLAIN =
+  "border-ggc-line bg-ggc-surface border px-6 py-5 max-md:px-3 max-md:py-3";
 // The board's picked card: a 2px accent line on the accent tint, 1px less
-// padding so it keeps its size.
+// padding so it keeps its size (11px is 12px of the compact card, less that
+// line).
+// design-ok: the compact card's 12px padding minus the picked card's extra 1px line.
 const CARD_PICKED =
-  "border-ggc-accent bg-ggc-accent-tint border-2 px-[23px] py-[19px]";
+  "border-ggc-accent bg-ggc-accent-tint border-2 px-[23px] py-[19px] max-md:px-[11px] max-md:py-[11px]";
 
 const DELTA_INK: Record<Delta["direction"], string> = {
   up: "text-ggc-accent-strong",
@@ -87,7 +90,7 @@ function TrendLine({ values }: { values: readonly number[] }) {
     )
     .join(" ");
   return (
-    <span className="block pt-1.5">
+    <span className="block pt-1.5 max-md:hidden">
       <svg
         viewBox="0 0 120 32"
         preserveAspectRatio="none"
@@ -108,29 +111,20 @@ function TrendLine({ values }: { values: readonly number[] }) {
   );
 }
 
-/**
- * A part board 1A draws whose server is not live yet, in the kit's words and
- * grey ("Waiting on the server"). The kit's `StateBlock variant="waiting"` is
- * a block, and a block cannot sit inside the card's button.
- */
-function Waiting({ text }: { text: string }) {
-  return <span className="text-ggc-caption text-ggc-ink-faint">{text}</span>;
-}
-
-const TREND_WAITING = `Trend line · ${WAITING}`;
 /** A window of one day: the server sends the series, and a day is no line. */
 const TREND_ONE_DAY = "Trend line · One day so far";
 
 /**
- * Where board 1A draws a trend line and there is none to draw: a flat grey
- * line in its place, decorative like the trend line, and the reason under
- * it, never a made-up line. A series the server does not send yet says the
- * kit's greyed "Waiting on the server"; a window of one day, where the
- * server is missing nothing, says so in the muted ink of a note.
+ * A window of one day has a series but no line to draw: a flat grey line in
+ * its place, decorative like the trend line, and the reason under it, never a
+ * made-up line. A series the server does not send yet draws nothing (#5705:
+ * no "Waiting on the server" noise until the feature exists). Below 768px no
+ * card draws a trend line (#5707), so the grey line and its words are hidden
+ * together: a phone says nothing about a line it never draws.
  */
-function TrendGap({ oneDay }: { oneDay: boolean }) {
+function TrendGap() {
   return (
-    <span className="flex flex-col gap-1 pt-1.5">
+    <span className="flex flex-col gap-1 pt-1.5 max-md:hidden">
       <svg
         viewBox="0 0 120 32"
         preserveAspectRatio="none"
@@ -149,11 +143,7 @@ function TrendGap({ oneDay }: { oneDay: boolean }) {
           vectorEffect="non-scaling-stroke"
         />
       </svg>
-      {oneDay ? (
-        <Note text={TREND_ONE_DAY} />
-      ) : (
-        <Waiting text={TREND_WAITING} />
-      )}
+      <Note text={TREND_ONE_DAY} />
     </span>
   );
 }
@@ -161,9 +151,6 @@ function TrendGap({ oneDay }: { oneDay: boolean }) {
 /** A card's figure: one big line, or one line per currency (D22). */
 function Figure({ card }: { card: ScoreCard }) {
   const [only] = card.lines;
-  const changeWaiting = card.changeWaiting ? (
-    <Waiting text={CHANGE_WAITING} />
-  ) : null;
   if (card.lines.length === 1) {
     return (
       <>
@@ -179,7 +166,6 @@ function Figure({ card }: { card: ScoreCard }) {
         </span>
         {only.delta ? <DeltaText delta={only.delta} /> : null}
         {!only.delta && card.note ? <Note text={card.note} /> : null}
-        {changeWaiting}
       </>
     );
   }
@@ -198,7 +184,6 @@ function Figure({ card }: { card: ScoreCard }) {
         </span>
       ))}
       {card.note ? <Note text={card.note} /> : null}
-      {changeWaiting}
     </>
   );
 }
@@ -285,9 +270,7 @@ function Card({
       <Figure card={card} />
       <CommissionParts parts={card.parts} />
       {card.trend ? <TrendLine values={card.trend} /> : null}
-      {!card.trend && (card.trendWaiting || card.trendOneDay) ? (
-        <TrendGap oneDay={card.trendOneDay} />
-      ) : null}
+      {!card.trend && card.trendOneDay ? <TrendGap /> : null}
     </>
   );
   const { chart } = card;
@@ -609,23 +592,15 @@ function Lines({ lines }: { lines: readonly string[] }) {
 }
 
 /**
- * The brand's change against the period before, which the server does not
- * send yet: greyed "Waiting on the server", never a 0. All has no period
- * before, so it says "All time" there, as the cards do.
- */
-function BrandChange({ hasBefore }: { hasBefore: boolean }) {
-  return hasBefore ? (
-    <span className="text-ggc-caption text-ggc-ink-faint">{WAITING}</span>
-  ) : (
-    <Note text={ALL_TIME} />
-  );
-}
-
-/**
  * Each row is its own grid, so every track is a fixed share: a content-sized
  * track would put each row's columns in a different place.
+ *
+ * Board 1A draws a Change column, but the server sends no brand change yet,
+ * so the column is left out until it does, as the cards' change lines are:
+ * no "Waiting on the server" in every row (#5705, ux-audit P3-21; #5807
+ * review round 1, F1).
  */
-const brandColumns = (hasBefore: boolean): DataTableColumn<BrandRow>[] => [
+const BRAND_COLUMNS: DataTableColumn<BrandRow>[] = [
   {
     key: "brand",
     header: "Brand",
@@ -643,15 +618,10 @@ const brandColumns = (hasBefore: boolean): DataTableColumn<BrandRow>[] => [
     key: "sales",
     header: "Sales",
     width: "minmax(0, 1fr)",
+    type: "money",
     cell: (row) => (
       <Lines lines={row.sales.map((line) => `${line.value} ${line.unit}`)} />
     ),
-  },
-  {
-    key: "change",
-    header: "Change",
-    width: "minmax(0, 0.8fr)",
-    cell: () => <BrandChange hasBefore={hasBefore} />,
   },
   {
     key: "share",
@@ -663,6 +633,7 @@ const brandColumns = (hasBefore: boolean): DataTableColumn<BrandRow>[] => [
     key: "commission",
     header: "Commission",
     width: "minmax(0, 1fr)",
+    type: "money",
     cell: (row) => <Lines lines={row.commission} />,
   },
   {
@@ -680,14 +651,11 @@ const brandColumns = (hasBefore: boolean): DataTableColumn<BrandRow>[] => [
 export function TopBrands({
   brands,
   sentence,
-  hasBefore,
   viewAllHref,
 }: {
   brands: readonly BrandRow[];
   /** Which brands are listed: the server picks them by conversions. */
   sentence: string;
-  /** The period has one before it (every period but All). */
-  hasBefore: boolean;
   viewAllHref?: string;
 }) {
   const title = "Top brands by sales";
@@ -722,11 +690,21 @@ export function TopBrands({
       {brands.length > 0 ? (
         <DataTable
           title={title}
-          columns={brandColumns(hasBefore)}
+          columns={BRAND_COLUMNS}
           rows={brands}
           rowKey={(row) => row.key}
           minWidth={760}
           density="compact"
+          stacked={{
+            title: (row) => `Brand ${row.name}`,
+            // Two offers can share a shop name ("Unknown offer").
+            tieBreak: (row) => row.tieBreak,
+            // The Brand cell is the title and a decorative logo.
+            titleColumn: "brand",
+            // Every other column is a fact, so nothing waits under More
+            // details.
+            facts: ["sales", "share", "commission", "conversions"],
+          }}
         />
       ) : (
         <StateBlock
@@ -749,7 +727,7 @@ export function Risks({
 }) {
   // A time the server does not send, or that is no date, is left out, as the
   // subtitle leaves out its Updated: never "Last checked —.".
-  const checked = bangkokStamp(lastUpdated);
+  const checked = bangkokDateTime(lastUpdated);
   return (
     <section aria-labelledby="exec-risks-title" className={PANEL}>
       <SectionHead

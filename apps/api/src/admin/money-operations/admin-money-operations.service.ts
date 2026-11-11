@@ -38,7 +38,10 @@ import {
   keepNoteVersion,
   legacyHoldKeepOf,
 } from 'src/involve/hold-keep-record';
-import { holdReleaseOf } from 'src/involve/hold-release-receipt';
+import {
+  hasHoldReleaseField,
+  holdReleaseOf,
+} from 'src/involve/hold-release-receipt';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   applyPostbackIntegrityQuarantine,
@@ -56,7 +59,6 @@ import {
   maskQuarantineRef,
   QUARANTINE_EVIDENCE_BUCKETS,
   readQuarantineEvidence,
-  resolveQuarantineUserId,
   type QuarantineEvidence,
   type QuarantineEvidenceBucket,
   type QuarantineEvidenceCollection,
@@ -96,6 +98,7 @@ import type { AdminActor } from '../activity/admin-activity.actor';
 import { AdminService } from '../admin.service';
 import { assertInvolveReconciliationEnabled } from '../involve-reconciliation-gate';
 import { isHqCountrySet, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { roleHasAccess } from '../user-admin/schemas/user-admin.schema';
 import {
   decimalText,
   sumDecimals,
@@ -109,6 +112,14 @@ import {
   type AdminMoneyPreviewKind,
 } from './schemas/admin-money-operation.schema';
 import { isMyCashbackAdjudicationEnabled } from './mycashback-adjudication-enabled';
+import {
+  heldMemberId,
+  heldShopTarget,
+  logErrorText,
+  NO_SHOP,
+  readHeldShop,
+  type HeldShop,
+} from './held-click-proof-shop';
 import {
   HELD_CONVERSION_RULES,
   heldConversionRuleFor,
@@ -140,6 +151,35 @@ const OPERATION_LOCK_STALE_MS = 30 * 60 * 1000;
  * page reads, so its lock is not taken over before that could finish.
  */
 const REFRESH_LOCK_STALE_MS = 90 * 60 * 1000;
+
+/**
+ * How long a `running` run of `operation` holds its lock before it counts as
+ * crashed: a month re-read and partner refresh (every mode) 90 minutes, the
+ * rest 30. #5862 R-L4: routes share a partner re-read's lock, so the run
+ * that holds it decides, never the route that asks to take it over.
+ */
+function lockStaleMsOf(operation: AdminMoneyOperationKind): number {
+  return operation === 'involve.refresh' || operation === 'partner.refresh'
+    ? REFRESH_LOCK_STALE_MS
+    : OPERATION_LOCK_STALE_MS;
+}
+
+/**
+ * #5862 R-L4: the "one run per target" lock of a partner re-read. The month
+ * Apply, the IDs box and partner refresh re-read the same targets, so all
+ * three build their key here: one per partner and month, and one per
+ * sorted, de-duplicated ID set, whichever route asks and in whatever order
+ * the IDs were typed. A partner refresh of a month filtered to one offer
+ * still re-reads the whole month, so the offer is not part of the key.
+ */
+export function partnerRereadLockKey(
+  partner: string,
+  target: { cohort: string } | { conversion_ids: readonly string[] },
+): string {
+  if ('cohort' in target) return `reread:${partner}:month:${target.cohort}`;
+  const ids = [...new Set(target.conversion_ids)].sort();
+  return `reread:${partner}:ids:${ids.join(',')}`;
+}
 /**
  * Pages of 100 partner rows the "Refresh from partner" preview reads (5,000
  * rows). The preview runs inside one admin request; the apply keeps the
@@ -194,6 +234,34 @@ type HeldReleaseRefusal =
   | 'refused_earlier';
 
 /**
+ * #5185 (founder decision, 7 Nov 2026): the preview could not read the click
+ * proof of a row that names a member (its shop read failed), so Release stays
+ * off until a preview reads it. Checked after the row's own refusals: a row
+ * the release path would refuse anyway keeps that answer.
+ */
+const CLICK_PROOF_UNREAD = 'click_proof_unread';
+
+/**
+ * #5185 (founder decision, 7 Nov 2026): the decide releases only what its
+ * preview offered. The Release refusal the stored preview showed, or null
+ * when it offered Release (or stored no Release part to read).
+ */
+function previewedReleaseRefusal(preview: {
+  summary?: unknown;
+}): string | null {
+  const summary =
+    preview.summary && typeof preview.summary === 'object'
+      ? (preview.summary as Record<string, unknown>)
+      : {};
+  const release =
+    summary.release && typeof summary.release === 'object'
+      ? (summary.release as Record<string, unknown>)
+      : {};
+  if (release.possible !== false) return null;
+  return typeof release.refusal === 'string' ? release.refusal : null;
+}
+
+/**
  * Why Keep cannot record a decision on a held row (#5218): the row is no
  * longer an open reviewable hold. On a kept row a Keep changes only the note
  * (founder option B, #5218 round 3); the decide refuses the same note again
@@ -234,12 +302,6 @@ function previewedKeepOf(preview: { summary?: unknown }): {
 const CLICK_PROOF_WINDOW_DAYS = 30;
 const CLICK_PROOF_WINDOW_MS = CLICK_PROOF_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
-/** #5185: the hold's links for one member and shop, and its first link. */
-type HeldShop = { linkIds: Set<string>; firstLinkAt: Date | null };
-
-/** #5185: no shop to judge (the row names no member id, or no offer). */
-const NO_SHOP: HeldShop = { linkIds: new Set(), firstLinkAt: null };
-
 /**
  * #5185: the Review panel's facts for one held row, sent only when the caller
  * asks for them (`include_review`).
@@ -248,7 +310,11 @@ type HeldReview = {
   /** The member the row names, 24 hex in lower case; null when none. */
   memberId: string | null;
   memberName: AdminV2MemberName;
-  /** Null when the row names no member. */
+  /**
+   * Null when the row names no member (`memberId` null too), or when its shop
+   * was not read (`memberId` set): its read failed, or an earlier shop read
+   * in the same call did (`HeldReviewLoad.shopFailure`).
+   */
   clickProof: {
     window_days: number;
     /** Null when the order date cannot be read, so no window can be placed. */
@@ -256,6 +322,20 @@ type HeldReview = {
     other_clicks: number | null;
     first_link_at: Date | null;
   } | null;
+};
+
+/**
+ * #5185: what one list or preview call with `include_review` shares across
+ * its rows' Review facts: the usernames from its one read (empty when that
+ * read failed, #5696 review L1), each member and shop's links read once, and
+ * the first failed shop read. After that failure no new shop is read in the
+ * call, and one line is logged for the call, not one per row (#5696 review
+ * L4).
+ */
+type HeldReviewLoad = {
+  usernames: Map<string, unknown>;
+  shops: Map<string, Promise<HeldShop>>;
+  shopFailure: { conversionId: string; error: unknown; rows: number } | null;
 };
 
 type ConfirmFields = {
@@ -485,6 +565,27 @@ function evidenceKindOf(match: ClaimMatch): 'member_claim' | 'no_claim' {
   return match.claimant_ids.length === 0 ? 'no_claim' : 'member_claim';
 }
 
+/** #5862 R-L2: on the client allowlist (`feature-error-codes.ts`). */
+const CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN = 'CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN';
+
+/**
+ * #5862 R-L2: with no member's claim behind it, an attach rests on one
+ * admin's reading of the click log alone, so it is a Super Admin's to make.
+ * Any other rank (Admin, a custom role holding conversion:manage, the
+ * Accountant) gets 403 with its own code; the claimed cases are unchanged.
+ * Checked on the fence the preview read and again on the one the apply
+ * reads, before anything is written.
+ */
+function assertNoClaimAttachAllowed(match: ClaimMatch, actor: AdminActor) {
+  if (evidenceKindOf(match) !== 'no_claim') return;
+  if (roleHasAccess(actor.role, 'superadmin')) return;
+  throw new ForbiddenException({
+    code: CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN,
+    message:
+      'No missing-order claim names this order, so only a Super Admin can attach a member to it. Nothing was attached.',
+  });
+}
+
 /** #5211: which per-row reason an Involve re-read failure gets. */
 function involveRereadFailure(error: unknown): 'not_found' | 'read_failed' {
   return error instanceof Error &&
@@ -568,27 +669,36 @@ function rawOf(row: Record<string, unknown>): Record<string, unknown> {
 /**
  * A reviewable hold that is still open: held for a reason the reviewed
  * release accepts, with no release receipt (#3108). The list's `open_hold`
- * and Keep's refusal (#5218) both read it.
+ * and Keep's refusal (#5218) both read it. #5185 review round 1 (L2): no
+ * `hold_release` at all, readable or not, the condition the Keep's write and
+ * the release's write land on (`hasHoldReleaseField`), so the screen never
+ * offers a Keep that its write would refuse.
  */
 function isOpenHeldRow(row: Record<string, unknown>): boolean {
   return (
     row.conversion_status === QUARANTINED &&
     isReleasableQuarantineReason(row.flag_reason) &&
-    holdReleaseOf(row) === null
+    !hasHoldReleaseField(row)
   );
 }
 
-/** A member id as the users collection stores it: 24 hex, lower case. */
-const MEMBER_ID = /^[0-9a-f]{24}$/;
+/**
+ * #5185 (founder decision, 7 Nov 2026): a preview without include_review
+ * still reads the row's shop, the read Release waits for, but no username:
+ * its facts are never sent or stored.
+ */
+function heldShopReadLoad(): HeldReviewLoad {
+  return { usernames: new Map(), shops: new Map(), shopFailure: null };
+}
 
 /**
- * #5185: the member a held row names, read as its click proof reads it
- * (`user_id`, else the `aff_sub1` tag), in lower case. Null when the row
- * names none, or names something that is not a member id.
+ * #5185 (founder decision, 7 Nov 2026): the row names a member, but its click
+ * proof could not be read in this call (page 17 says "Could not be read this
+ * time" on every proof line). A row that names no member has no proof to
+ * read, so it is not this.
  */
-function heldMemberId(row: Record<string, unknown>): string | null {
-  const id = (resolveQuarantineUserId(row) ?? '').trim().toLowerCase();
-  return MEMBER_ID.test(id) ? id : null;
+function isClickProofUnread(facts: HeldReview): boolean {
+  return facts.memberId !== null && facts.clickProof === null;
 }
 
 /**
@@ -616,6 +726,25 @@ function memoizedLookups(
 function orderDateOf(row: Record<string, unknown>): Date | null {
   const at = row.datetime_conversion;
   return at instanceof Date && Number.isFinite(at.getTime()) ? at : null;
+}
+
+/**
+ * #5185 (#5370 review): where the click window ends, the earlier of the
+ * stored order time and the row's first ingest (`createdAt`). An Involve
+ * postback's time has no zone and ingest read it in the API server's zone,
+ * so it can be stored hours late; the order cannot have happened after it
+ * reached us, so a tap after that never counts as before the order. Null when
+ * the order date cannot be read; a first ingest that is not a date is ignored.
+ */
+function clickWindowEndOf(row: Record<string, unknown>): Date | null {
+  const orderedAt = orderDateOf(row);
+  if (orderedAt === null) return null;
+  const ingestedAt = row.createdAt;
+  return ingestedAt instanceof Date &&
+    Number.isFinite(ingestedAt.getTime()) &&
+    ingestedAt.getTime() < orderedAt.getTime()
+    ? ingestedAt
+    : orderedAt;
 }
 
 /** A stored amount as exact decimal text, or null when it is not a plain decimal. */
@@ -807,8 +936,7 @@ export class AdminMoneyOperationsService {
     const page = rows.slice(0, HELD_LIST_LIMIT);
     const review = options.includeReview === true;
     const lookups = memoizedLookups(this.evidenceLookups(review));
-    const usernames = review ? await this.heldUsernames(page) : null;
-    const shops = new Map<string, Promise<HeldShop>>();
+    const load = review ? await this.heldReviewLoad(page) : null;
     const evidence = Object.fromEntries(
       QUARANTINE_EVIDENCE_BUCKETS.map((bucket) => [bucket, 0]),
     ) as Record<QuarantineEvidenceBucket, number>;
@@ -826,10 +954,11 @@ export class AdminMoneyOperationsService {
         this.heldRowView(
           row,
           read.bucket,
-          usernames ? await this.heldReview(row, read, usernames, shops) : null,
+          load ? await this.heldReview(row, read, load) : null,
         ),
       );
     }
+    if (load) this.logHeldShopFailure(load);
 
     return {
       rows: out,
@@ -857,17 +986,18 @@ export class AdminMoneyOperationsService {
       row,
       this.evidenceLookups(review),
     );
+    // #5185 (founder decision, 7 Nov 2026): every preview reads the click
+    // proof Release depends on (the row's shop), so no caller can release on
+    // proof the server could not read by leaving include_review out. Only
+    // include_review reads the username and sends the facts.
+    const load = review ? await this.heldReviewLoad([row]) : heldShopReadLoad();
+    const facts = await this.heldReview(row, read, load);
+    this.logHeldShopFailure(load);
     const view = this.heldRowView(
       row,
       read.bucket,
-      review
-        ? await this.heldReview(
-            row,
-            read,
-            await this.heldUsernames([row]),
-            new Map(),
-          )
-        : null,
+      review ? facts : null,
+      isClickProofUnread(facts),
     );
     const keepRefusal = this.heldKeepRefusal(row);
     const kept = isHoldKept(row);
@@ -943,8 +1073,12 @@ export class AdminMoneyOperationsService {
           // The same answer the screen showed. A row the release path would
           // refuse (a row still waiting for an FX rate among them) is never
           // sent to it from here, so this screen cannot release more than the
-          // conversion table can.
-          const refusal = this.heldReleaseRefusal(row);
+          // conversion table can. #5185 (founder decision, 7 Nov 2026): nor
+          // more than its preview offered, so a preview that could not read
+          // the click proof refuses Release as `click_proof_unread` until a
+          // new preview reads it.
+          const refusal =
+            this.heldReleaseRefusal(row) ?? previewedReleaseRefusal(preview);
           if (refusal) {
             await this.adminActivity.append({
               actor_type: 'admin',
@@ -972,6 +1106,9 @@ export class AdminMoneyOperationsService {
           };
           // The existing reviewed-release path (#1874): lifecycle transition,
           // its ten refusals, and the audit row committed with the release.
+          // #5185 (founder decision, 7 Nov 2026): it reads the click proof
+          // itself unless the caller's preview read it; this preview did
+          // (the check above), so it is not read twice.
           const result = (await this.adminService.releaseQuarantinedConversion(
             { conversion_id: conversionId, note: input.reason },
             actor,
@@ -983,6 +1120,7 @@ export class AdminMoneyOperationsService {
               before,
               after,
             },
+            { clickProofReadByPreview: true },
           )) as Record<string, unknown>;
           if (result.released === true) {
             return { status: 'completed', result, before, after };
@@ -1383,6 +1521,7 @@ export class AdminMoneyOperationsService {
         },
       };
     }
+    assertNoClaimAttachAllowed(fence.match, actor);
     return this.savePreview(
       'conversion.claim_attach',
       actor,
@@ -1470,6 +1609,7 @@ export class AdminMoneyOperationsService {
             result: { attached: false, reason: fence.refusal },
           };
         }
+        assertNoClaimAttachAllowed(fence.match, actor);
         let applied: ClaimAttachChange | undefined;
         const result =
           await this.conversionIngest.attachClaimMemberToUnattributedConversion(
@@ -1781,7 +1921,7 @@ export class AdminMoneyOperationsService {
     const params = { cohort: input.cohort };
     // #5211 M1: head office, the switch and the month are checked before
     // runApply, which ends a cut run once its lock's 90 minutes are past.
-    const lockKey = `involve:${input.cohort}`;
+    const lockKey = partnerRereadLockKey('involve', { cohort: input.cohort });
     // Partner data moves on its own, so the preview is not re-diffed here: it
     // proves the operator saw this month's effect minutes ago, and the re-read
     // re-decides every row against current data anyway.
@@ -1789,7 +1929,6 @@ export class AdminMoneyOperationsService {
       {
         operation: 'involve.refresh',
         lockKey,
-        lockStaleMs: REFRESH_LOCK_STALE_MS,
         params,
         actor,
         input,
@@ -1921,8 +2060,9 @@ export class AdminMoneyOperationsService {
     // #5211 review M1: a batch whose server stopped part-way keeps its run
     // `running`; runApply ends it once its lock's stale time is past, so the
     // same request id answers "failed earlier" instead of "still running".
-    // The same IDs in any order are the same target.
-    const lockKey = `involve-ids:${[...ids].sort().join(',')}`;
+    // The same IDs in any order are the same target, and partner refresh's
+    // ID batch of the same IDs too (#5862 R-L4).
+    const lockKey = partnerRereadLockKey('involve', { conversion_ids: ids });
     return this.runApply(
       {
         operation: 'involve.reread_ids',
@@ -2244,7 +2384,14 @@ export class AdminMoneyOperationsService {
           };
     // #5211 M1: head office, both switches and the mode are checked before
     // runApply, which ends a cut run once its lock's 90 minutes are past.
-    const lockKey = `partner-refresh:${input.partner}:${mode.kind === 'ids' ? mode.conversion_ids.join(',') : mode.cohort}`;
+    // #5862 R-L4: the month Apply's and the IDs box's lock for the same
+    // partner target, so two routes never re-read it at once.
+    const lockKey = partnerRereadLockKey(
+      input.partner,
+      mode.kind === 'ids'
+        ? { conversion_ids: mode.conversion_ids }
+        : { cohort: mode.cohort },
+    );
     // Every entry of one run names the actor, its request id and the trimmed
     // reason the run stores. #5211 M1: in every mode the start entry is
     // written before the partner is read, and the finish entry after.
@@ -2257,7 +2404,6 @@ export class AdminMoneyOperationsService {
       {
         operation: 'partner.refresh',
         lockKey,
-        lockStaleMs: REFRESH_LOCK_STALE_MS,
         params,
         actor,
         input,
@@ -2578,7 +2724,10 @@ export class AdminMoneyOperationsService {
     const raw = rawOf(row);
     const original = raw.original_conversion_status;
     // The release receipt, not `raw.released_at`: a postback can write `raw`.
-    if (holdReleaseOf(row) !== null) return 'already_released';
+    // #5185 review round 1 (L2): any `hold_release`, readable or not, as the
+    // release path refuses it and its write's guard reads it, so the screen
+    // never offers a Release that answers already_released on every press.
+    if (hasHoldReleaseField(row)) return 'already_released';
     if (row.conversion_status !== QUARANTINED) return 'not_quarantined';
     if (row.ingest_fx_pending === true) return 'fx_pending';
     if (!isReleasableQuarantineReason(row.flag_reason)) {
@@ -2726,10 +2875,24 @@ export class AdminMoneyOperationsService {
     };
   }
 
+  /** #5185: a call's Review facts start from its one username read. */
+  private async heldReviewLoad(
+    rows: Record<string, unknown>[],
+  ): Promise<HeldReviewLoad> {
+    return {
+      usernames: await this.heldUsernames(rows),
+      shops: new Map(),
+      shopFailure: null,
+    };
+  }
+
   /**
    * #5185: the usernames of the members `rows` name, keyed by member id, from
    * ONE read that asks for the username only (D3, #4348): never an email or
-   * a phone.
+   * a phone. A failed read (#5696 review L1) gives no usernames, so every
+   * row's name is null and keeps its user ID (D3's ID-alone fallback); one
+   * line is logged with the number of members and no member, and the list or
+   * preview still answers.
    */
   private async heldUsernames(
     rows: Record<string, unknown>[],
@@ -2743,11 +2906,19 @@ export class AdminMoneyOperationsService {
     ];
     const usernames = new Map<string, unknown>();
     if (ids.length === 0) return usernames;
-    const users = (await this.userModel
-      .find({ _id: { $in: ids } } as never)
-      .select('username')
-      .lean()
-      .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+    let users: Array<{ _id: unknown; username?: unknown }>;
+    try {
+      users = (await this.userModel
+        .find({ _id: { $in: ids } } as never)
+        .select('username')
+        .lean()
+        .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+    } catch (error) {
+      this.logger.warn(
+        `held_member_name_read_failed members=${ids.length} error=${logErrorText(error)}`,
+      );
+      return usernames;
+    }
     for (const user of users) {
       usernames.set(String(user._id).toLowerCase(), user.username);
     }
@@ -2759,31 +2930,38 @@ export class AdminMoneyOperationsService {
    * member is the one the click proof reads; the name is D3's. The click
    * proof counts the clicks in the 30 days up to the order (board 1B) on the
    * member's links, split by the hold's own shop rule (heldShop), never by
-   * the bucket's offer-id test. None of it is in `heldState`, so Release and
-   * Keep act on the same state as before.
+   * the bucket's offer-id test. The window ends at the earlier of the order
+   * time and the row's first ingest (`clickWindowEndOf`). A shop that could
+   * not be read empties this row's click proof (null), so one row cannot
+   * fail page 17's list or the preview Release and Keep need (#5370 review);
+   * the call logs it once (`logHeldShopFailure`). None of it is in
+   * `heldState`, so Keep acts on the same state as before; a preview whose
+   * proof was emptied this way refuses Release (`isClickProofUnread`,
+   * founder decision 7 Nov 2026). A preview without include_review runs this
+   * too, on links read without click times: only that refusal is used.
    */
   private async heldReview(
     row: Record<string, unknown>,
     read: QuarantineEvidence,
-    usernames: Map<string, unknown>,
-    shops: Map<string, Promise<HeldShop>>,
+    load: HeldReviewLoad,
   ): Promise<HeldReview> {
     const memberId = heldMemberId(row);
     const memberName = adminV2MemberName(
-      memberId === null ? undefined : usernames.get(memberId),
+      memberId === null ? undefined : load.usernames.get(memberId),
     );
     if (read.links === null) return { memberId, memberName, clickProof: null };
     const shop =
-      memberId === null ? NO_SHOP : await this.heldShop(row, memberId, shops);
-    const orderedAt = orderDateOf(row);
+      memberId === null ? NO_SHOP : await this.heldShop(row, memberId, load);
+    if (shop === null) return { memberId, memberName, clickProof: null };
+    const windowEnd = clickWindowEndOf(row);
     const counts =
-      orderedAt === null
+      windowEnd === null
         ? null
         : countQuarantineClicks(
             read.links,
             (link) => shop.linkIds.has(link.id),
-            new Date(orderedAt.getTime() - CLICK_PROOF_WINDOW_MS),
-            orderedAt,
+            new Date(windowEnd.getTime() - CLICK_PROOF_WINDOW_MS),
+            windowEnd,
           );
     return {
       memberId,
@@ -2803,52 +2981,70 @@ export class AdminMoneyOperationsService {
    * `earliestIssuedMintAt`: the network's link sources, the order's offer and
    * merchant, and an Involve card's relinked identity) for the order's
    * network (none reads as Involve, the schema's default). Read once per
-   * member and shop within one call.
+   * member and shop within one call. Null when the shop was not read: its
+   * read failed, or an earlier shop read in this call did, so no new shop is
+   * read after one failure (#5696 review L4); a shop read before it still
+   * answers. Each such row is counted on `load.shopFailure`.
    */
-  private heldShop(
+  private async heldShop(
     row: Record<string, unknown>,
     memberId: string,
-    shops: Map<string, Promise<HeldShop>>,
-  ): Promise<HeldShop> {
-    const offerId = Number(row.offer_id);
-    if (!Number.isSafeInteger(offerId) || offerId <= 0) {
-      return Promise.resolve(NO_SHOP);
+    load: HeldReviewLoad,
+  ): Promise<HeldShop | null> {
+    const target = heldShopTarget(row, memberId);
+    if (target === null) return NO_SHOP;
+    let read = load.shops.get(target.key);
+    if (!read && load.shopFailure !== null) {
+      load.shopFailure.rows += 1;
+      return null;
     }
-    const source =
-      typeof row.source === 'string' && row.source !== ''
-        ? row.source
-        : 'involve';
-    const merchantId = Number(row.merchant_id);
-    const key = `${memberId}|${offerId}|${source}|${merchantId}`;
-    const known = shops.get(key);
-    if (known) return known;
-    const read = Promise.all([
-      this.conversionIngest.issuedMintIds(
-        memberId,
-        offerId,
-        source,
-        merchantId,
-      ),
-      this.conversionIngest.earliestIssuedMintAt(
-        memberId,
-        offerId,
-        source,
-        merchantId,
-      ),
-    ]).then(([ids, firstLinkAt]) => ({ linkIds: new Set(ids), firstLinkAt }));
-    shops.set(key, read);
-    return read;
+    try {
+      if (!read) {
+        read = readHeldShop(this.conversionIngest, target);
+        load.shops.set(target.key, read);
+      }
+      return await read;
+    } catch (error) {
+      load.shopFailure ??= {
+        conversionId: String(row.conversion_id ?? ''),
+        error,
+        rows: 0,
+      };
+      load.shopFailure.rows += 1;
+      return null;
+    }
   }
 
+  /**
+   * #5185: one line per call for its failed shop read (#5696 review L4): the
+   * first row it emptied, by conversion id only (the member stays out of the
+   * log), how many rows it emptied in all, and the error.
+   */
+  private logHeldShopFailure(load: HeldReviewLoad): void {
+    const failure = load.shopFailure;
+    if (failure === null) return;
+    this.logger.warn(
+      `held_click_proof_read_failed conversion_id=${failure.conversionId} rows=${failure.rows} error=${logErrorText(failure.error)}`,
+    );
+  }
+
+  /**
+   * `clickProofUnread` (the preview only, #5185 founder decision): its read
+   * of the row's click proof failed, so Release is off as
+   * `click_proof_unread` unless the row's own refusal comes first.
+   */
   private heldRowView(
     row: Record<string, unknown>,
     evidence: QuarantineEvidenceBucket,
     review: HeldReview | null,
+    clickProofUnread = false,
   ) {
     const raw = rawOf(row);
     const original = raw.original_conversion_status;
     const openHold = isOpenHeldRow(row);
-    const refusal = this.heldReleaseRefusal(row);
+    const refusal: HeldReleaseRefusal | typeof CLICK_PROOF_UNREAD | null =
+      this.heldReleaseRefusal(row) ??
+      (clickProofUnread ? CLICK_PROOF_UNREAD : null);
     const releasable = refusal === null;
     return {
       conversion_id: row.conversion_id ?? null,
@@ -2876,7 +3072,7 @@ export class AdminMoneyOperationsService {
       source: row.source ?? null,
       evidence,
       // #5185: board 1B's click proof (include_review); null when the row
-      // names no member.
+      // names no member, or when a read of its shop failed (user_id set).
       ...(review ? { click_proof: review.clickProof } : {}),
       open_hold: openHold,
       original_conversion_status: original ?? null,
@@ -3246,17 +3442,18 @@ export class AdminMoneyOperationsService {
    * - Same `idempotency_key` again → the stored answer, never a second run.
    *   Reusing a key for a different operation/target/admin is refused.
    * - Same target while a run is in flight → 409 (unique `lock_key` while
-   *   `running`). A run that crashed frees its lock after 30 minutes (or
-   *   `lockStaleMs`), and its own request id then answers "failed earlier".
+   *   `running`). A run that crashed frees its lock after its operation's
+   *   stale time (`lockStaleMsOf`), and its own request id then answers
+   *   "failed earlier".
    * - A run that finishes after it was ended as stale stays `abandoned`
-   *   (#5211 review L2, `finishRun`).
+   *   (#5211 review L2, `finishRun`), and its request id answers that late
+   *   outcome (#5211 follow-up L1, `replay`).
+   * - Every refusal comes before a stale run is ended (#5211 follow-up L2).
    */
   private async runApply(
     spec: {
       operation: AdminMoneyOperationKind;
       lockKey: string;
-      /** A `running` lock older than this is a crashed run (default 30 min). */
-      lockStaleMs?: number;
       params: Record<string, unknown>;
       actor: AdminActor;
       input: ConfirmFields;
@@ -3278,22 +3475,13 @@ export class AdminMoneyOperationsService {
       );
     }
     const paramsKey = canonical(spec.params);
+    const staleMs = lockStaleMsOf(spec.operation);
     // The idempotency and one-run-per-target fences are unique indexes.
     // Nothing runs until they exist.
     await this.ensureIndexReady();
 
-    // #5211 review L4: a run whose server stopped part-way (a deploy or a
-    // restart past the drain) stays `running`. Once it is older than its
-    // lock's stale time it is ended here, before the request id is looked
-    // up, so its own request id answers "failed earlier" instead of "still
-    // running" for ever, and a new request id may run. Every caller checks
-    // head office and its switches before it calls runApply, and confirm and
-    // the reason are checked above, so a refused request ends nothing.
-    await this.abandonStaleRuns(
-      spec.lockKey,
-      spec.lockStaleMs ?? OPERATION_LOCK_STALE_MS,
-    );
-
+    // A used request id: `replay` refuses it for another operation, target
+    // or admin before it ends anything, and then ends only its own stale run.
     const existing = await this.operationModel
       .findOne({ idempotency_key: spec.input.idempotency_key } as never)
       .lean()
@@ -3303,10 +3491,20 @@ export class AdminMoneyOperationsService {
         existing as unknown as AdminMoneyOperation,
         spec,
         paramsKey,
+        staleMs,
       );
     }
 
     const preview = await spec.requirePreview();
+
+    // #5211 review L4: a run whose server stopped part-way (a deploy or a
+    // restart past the drain) stays `running`. Once it is older than its
+    // lock's stale time, a new request id ends it here and may run.
+    // #5211 follow-up L2: only after every refusal. Each caller checks head
+    // office and its switches, confirm and the reason are checked above, and
+    // this admin's own preview of this target just now, so a refused request
+    // ends nothing, its own run or another admin's.
+    await this.abandonStaleLock(spec.lockKey);
 
     const now = new Date();
     try {
@@ -3333,6 +3531,7 @@ export class AdminMoneyOperationsService {
           raced as unknown as AdminMoneyOperation,
           spec,
           paramsKey,
+          staleMs,
         );
       }
       throw new ConflictException({
@@ -3372,11 +3571,11 @@ export class AdminMoneyOperationsService {
    * Stores how a run ended, only while it is still `running`.
    *
    * #5211 review L2: a live but slow run can be ended as stale (its own
-   * request id, or a new one, past its lock's stale time), and that request
-   * id has then answered "failed earlier". When the run finishes after that,
-   * its record stays `abandoned`, so the id never turns into "completed" or
-   * a new error. What the run did is kept beside it in `late_outcome`, and
-   * logged.
+   * request id, or a new one, past its lock's stale time). When the run
+   * finishes after that, its record stays `abandoned`, so the lock and the
+   * record still say it was ended. What the run did is kept beside it in
+   * `late_outcome`, and logged; its request id answers that outcome from
+   * then on (#5211 follow-up L1, `replay`).
    */
   private async finishRun(
     spec: { operation: AdminMoneyOperationKind; input: ConfirmFields },
@@ -3400,19 +3599,39 @@ export class AdminMoneyOperationsService {
   }
 
   /**
-   * A `running` run on this target older than `staleMs` is a crashed run: it
-   * becomes `abandoned`, which frees its lock, and a retry of its request id
-   * then answers "failed earlier".
+   * #5862 R-L4: ends the run holding `lockKey` once it is older than its own
+   * operation's stale time, so a route with a shorter one (the IDs box) never
+   * takes over a partner refresh still inside its 90 minutes.
+   */
+  private async abandonStaleLock(lockKey: string, now: Date = new Date()) {
+    const holder = (await this.operationModel
+      .findOne({ lock_key: lockKey, status: 'running' } as never)
+      .lean()
+      .exec()) as unknown as AdminMoneyOperation | null;
+    if (!holder) return;
+    await this.abandonStaleRuns(
+      { idempotency_key: holder.idempotency_key },
+      lockStaleMsOf(holder.operation),
+      now,
+    );
+  }
+
+  /**
+   * A `running` run older than `staleMs` is a crashed run: it becomes
+   * `abandoned`, which frees its lock. `target` is one request id: the run
+   * holding a lock a new request id takes over (`abandonStaleLock`), or the
+   * id's own run (`replay`). Only a run still `running` is ended, so one
+   * that finished meanwhile keeps its outcome.
    */
   private async abandonStaleRuns(
-    lockKey: string,
+    target: { idempotency_key: string },
     staleMs: number,
     now: Date = new Date(),
   ) {
     await this.operationModel
       .updateMany(
         {
-          lock_key: lockKey,
+          ...target,
           status: 'running',
           started_at: { $lt: new Date(now.getTime() - staleMs) },
         } as never,
@@ -3427,11 +3646,22 @@ export class AdminMoneyOperationsService {
       .exec();
   }
 
-  private replay(
+  /**
+   * The answer to a request id already used.
+   *
+   * #5211 follow-up L2: refuse first, then end. A request id reused for
+   * another operation, target or admin is refused and ends nothing. Then,
+   * #5211 review L4: this id's own run, still `running` past its stale time
+   * (its server stopped part-way), is ended and read again, so the id stops
+   * saying "still running" for ever, and a run that finished in between
+   * answers its finish.
+   */
+  private async replay(
     existing: AdminMoneyOperation,
     spec: { operation: AdminMoneyOperationKind; actor: AdminActor },
     paramsKey: string,
-  ): Record<string, unknown> {
+    staleMs: number,
+  ): Promise<Record<string, unknown>> {
     if (
       existing.operation !== spec.operation ||
       existing.params_key !== paramsKey ||
@@ -3443,14 +3673,36 @@ export class AdminMoneyOperationsService {
           'This request id was already used for a different change. Nothing was written.',
       });
     }
-    if (existing.status === 'running') {
+    let run = existing;
+    if (run.status === 'running') {
+      await this.abandonStaleRuns(
+        { idempotency_key: run.idempotency_key },
+        staleMs,
+      );
+      run =
+        ((await this.operationModel
+          .findOne({ idempotency_key: run.idempotency_key } as never)
+          .lean()
+          .exec()) as unknown as AdminMoneyOperation | null) ?? run;
+    }
+    if (run.status === 'running') {
       throw new ConflictException({
         code: 'OPERATION_IN_PROGRESS',
         message:
           'This change is still running. Refresh in a moment to see the result.',
       });
     }
-    if (existing.status === 'failed' || existing.status === 'abandoned') {
+    const outcome = storedOutcome(run);
+    if (outcome === null) {
+      // The admin matches "failed earlier" (refreshModel.ts), so the words
+      // keep it beside what is true: nobody knows which happened.
+      throw new ConflictException({
+        code: 'OPERATION_FAILED_EARLIER',
+        message:
+          'This attempt stopped before it finished, so it may have failed earlier or may already have been applied. Check the record, then preview it again.',
+      });
+    }
+    if (outcome.status === 'failed') {
       throw new ConflictException({
         code: 'OPERATION_FAILED_EARLIER',
         message:
@@ -3458,10 +3710,38 @@ export class AdminMoneyOperationsService {
       });
     }
     return {
-      ...(existing.result ?? {}),
-      operation_status: existing.status,
-      idempotency_key: existing.idempotency_key,
+      ...(outcome.result ?? {}),
+      operation_status: outcome.status,
+      idempotency_key: run.idempotency_key,
       replayed: true,
     };
   }
+}
+
+/**
+ * #5211 follow-up L1: the outcome a finished run stored. A run ended as stale
+ * (`abandoned`) has none of its own: it answers the one its late finish kept
+ * in `late_outcome` (`finishRun`), or null when it never finished, since its
+ * server may have stopped before or after its write committed.
+ */
+function storedOutcome(run: AdminMoneyOperation): {
+  status: 'completed' | 'refused' | 'failed';
+  result?: Record<string, unknown>;
+} | null {
+  const stored: Record<string, unknown> | undefined =
+    run.status === 'abandoned'
+      ? run.late_outcome
+      : { status: run.status, result: run.result };
+  const status = stored?.status;
+  if (status !== 'completed' && status !== 'refused' && status !== 'failed') {
+    return null;
+  }
+  const result = stored?.result;
+  return {
+    status,
+    result:
+      result !== null && typeof result === 'object'
+        ? (result as Record<string, unknown>)
+        : undefined,
+  };
 }

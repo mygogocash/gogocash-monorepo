@@ -98,6 +98,20 @@ stores its own `auth_time` as `sessions_revoked_at`, so SEC-7 refuses older
 sessions of a recycled login, and its own login reaches it only through phone
 sign-ins.
 
+A phone sign-up itself needs `auth_time` within five minutes too
+(`PHONE_SIGN_IN_STALE` otherwise, before any write). Firebase keeps one login
+per number, so a member who once held the number can keep a session for its
+login and mint new tokens with no SMS; without this rule they could create an
+account for that number that its next holder's SMS sign-in would land in.
+Linking a phone from Profile (`POST /auth/firebase`) binds the same login and
+number to the signed-in account, so it needs `auth_time` within five minutes
+as well (400 `FRESH_PHONE_CODE_REQUIRED` otherwise, before any read, proof or
+write; the app maps it to "request a new code"). Without it, the previous
+holder could sign up with Google and link the old token, and the next
+holder's SMS sign-in would land in that account. Other providers and every
+existing account are unchanged, and anyone still refused goes to support
+(founder decision 15).
+
 ## Changing a verified email (#3664)
 
 Three steps, all with the GoGoCash session in `Authorization`:
@@ -115,6 +129,24 @@ Three steps, all with the GoGoCash session in `Authorization`:
    for the new address. It swaps `email` (and `id_password`) on the same user
    with a compare-and-set on the old address. Another account's address or
    login is a 409; every proof failure is `400 CURRENT_EMAIL_PROOF_REQUIRED`.
+
+"Signs in with a password" means `id_password` is set, `provider` is
+`password`, or (#5169) a real Firebase main login carries a `provider` that
+MiniPay, LINE, Telegram or email-code sign-in wrote (`minipay`, `line`,
+`telegram`, `email`). None of those signs in through `id_firebase`: they only
+fill a blank `provider` (MiniPay overwrote it until #5169), so the main login
+may still be a password login, which the change retires. Without a new password
+the member would have no way in, so the answer is `400
+NEW_EMAIL_PASSWORD_REQUIRED` before the proof is spent, and the app shows its
+password box for it. An account whose main login is a stand-in (`minipay:`,
+`line_`, `telegram_`, `email_`) was made by that sign-in and is not asked.
+Open: the admin contact save's last-sign-in guard
+(`withoutRetiredPasswordSignUp`) still counts that retired main login as a way
+in, so an admin email change can still leave such a member with none.
+
+The member's answer comes back before the "email changed" alert is sent (#5179):
+the change ends every other session in its own write, and this device holds the
+old token until the fresh pair reaches it.
 
 `POST /auth/link/email-password` stays add-only: it still refuses to replace a
 verified email. A member with no verified email gets `NO_CURRENT_EMAIL` and adds

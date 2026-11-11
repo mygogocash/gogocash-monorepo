@@ -4,12 +4,12 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  RefreshControl,
   StyleSheet,
   View,
   type ListRenderItemInfo,
   type ViewToken,
 } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 

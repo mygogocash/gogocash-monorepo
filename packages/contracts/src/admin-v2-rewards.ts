@@ -33,6 +33,13 @@
  *   (#4336 sets only `merged_into_user_id` on the closed one; read fail
  *   closed, as #5199 reads it). A row paying now, or scheduling, to such an
  *   account is refused the same way.
+ * Founder decision on #5376 (3 Nov 2026): every admin credit refuses a
+ * disabled account (`disabled: true`: the member cannot sign in), as it
+ * refuses a closed one. A row paying now or scheduling, and a later payout at
+ * its time, to a disabled account is `not_given` with `account_disabled`, the
+ * row form of #5325's 403 `MEMBER_ACCOUNT_DISABLED`, read from the same
+ * locked member row after the closed check (anonymizing also sets
+ * `disabled`) and before the frozen one.
  *
  * What #3504's server must store, beyond today's reward record:
  * - On a reward a later payout paid: `scheduled_id`, `pay_at` and `late`, so
@@ -117,7 +124,9 @@
  * `MEMBER_WALLET_FROZEN` (the #3504 draft called it `REWARD_WALLET_FROZEN`);
  * #3504 S0 added the same cap there as 400 `REWARD_OVER_CAP`, and refuses an
  * account that is anonymized or scheduled for deletion with 403
- * `MEMBER_ACCOUNT_CLOSED` (#5124's rule, decision (b)). A merged account
+ * `MEMBER_ACCOUNT_CLOSED` (#5124's rule, decision (b)); since #5376 it
+ * refuses a disabled account with 403 `MEMBER_ACCOUNT_DISABLED`, after the
+ * closed check and before the frozen one. A merged account
  * keeps #4336's 409 `MEMBER_ACCOUNT_MERGED` there; a list row answers it
  * `account_closed`. Since #4179 it also gives a compensation marked not for
  * an order, with its support ticket (`AdminV2RewardGrantRequest`).
@@ -911,7 +920,9 @@ export interface AdminV2RewardGiveRow {
  * only); head office (403); `adminV2RewardListProblem` (400, with `code`
  * `REWARD_OVER_CAP` for a cap problem); then, for the rows whose key is new,
  * the `pay_at` window (400, `adminV2RewardRowMessage`) and the schedule
- * switch when any of them pays later (503 `REWARD_SCHEDULE_DISABLED`).
+ * switch when any of them pays later (503 `REWARD_SCHEDULE_DISABLED`). A new
+ * row to the acting admin's own member account never stops the list: it is
+ * that row's `own_account`, and neither check reads it.
  */
 export interface AdminV2RewardGiveRequest {
   rows: AdminV2RewardGiveRow[];
@@ -937,9 +948,14 @@ export type AdminV2RewardOutcome = (typeof ADMIN_V2_REWARD_OUTCOMES)[number];
  *   of #5124's 403 `MEMBER_ACCOUNT_CLOSED`, read from the same locked member
  *   row as the frozen check. A merged account is not paid to the kept one:
  *   forwarding would need a founder decision.
+ * - `account_disabled` (#5376, founder 3 Nov 2026): the account is disabled
+ *   (`disabled: true`), so the member cannot sign in, now or for a later
+ *   payout. The row form of #5325's 403 `MEMBER_ACCOUNT_DISABLED`, read from
+ *   the same locked member row.
  * The member checks run in #5124's order: `member_not_found`, then
- * `account_closed`, then `wallet_frozen`, so a closed account with a frozen
- * wallet is `account_closed`.
+ * `account_closed`, then `account_disabled`, then `wallet_frozen`, so a
+ * closed account with a frozen wallet is `account_closed`, and an anonymized
+ * account (anonymizing also sets `disabled`) is `account_closed` too.
  * - `key_conflict`: the key already names a different reward. Either this
  *   member's key holds another kind, reason, reference, amount, currency or
  *   `pay_at` (reason and reference compared trimmed, amount in minor units,
@@ -948,6 +964,16 @@ export type AdminV2RewardOutcome = (typeof ADMIN_V2_REWARD_OUTCOMES)[number];
  *   member or by another admin). Always this row only: the server maps the
  *   writers' 409 to `key_conflict` and never answers the whole list 409,
  *   since rows before it may already be paid.
+ * - `own_account` (#5862 R-M1, review round 1 L-3): the member account is the
+ *   acting admin's own (the same email, compared as the two-person rule
+ *   compares it), now or for a later payout. No admin credit goes to the
+ *   admin's own member account; another admin can give it. Read before any
+ *   row is written and again on the member row each row's own transaction
+ *   locks, so an email changed between the two reads is this code too, never
+ *   `failed`. Final for its key, like the member checks above: nothing is
+ *   kept, and the other rows still pay. The row form of the single give's
+ *   403 `ADMIN_SELF_CREDIT_REFUSED`. Checked after the key read (a key that
+ *   already paid replays) and before the closed, disabled and frozen checks.
  * - `failed`: the row's own write definitely did not commit (its transaction
  *   aborted, for example on a lock that timed out); nothing was paid and
  *   nothing kept. Answered only for a definite abort: when a commit's result
@@ -959,7 +985,9 @@ export const ADMIN_V2_REWARD_NOT_GIVEN_CODES = [
   "wallet_frozen",
   "member_not_found",
   "account_closed",
+  "account_disabled",
   "key_conflict",
+  "own_account",
   "failed",
 ] as const;
 export type AdminV2RewardNotGivenCode =
@@ -1017,9 +1045,9 @@ export interface AdminV2RewardGiveResponse {
 /**
  * A later payout's states. `scheduled` until its time; then `paid` (in the
  * credit's transaction), `not_given` (at its time: its key already held by
- * another reward record, then a missing member, a closed account or a
- * frozen wallet, in that order on the locked member row; one `notGiven`
- * event, no money, no retry) or, after
+ * another reward record, then a missing member, a closed account, a
+ * disabled account or a frozen wallet, in that order on the locked member
+ * row; one `notGiven` event, no money, no retry) or, after
  * `ADMIN_V2_REWARD_SCHEDULE_MAX_ATTEMPTS` failed tries, `failed` (one `failed`
  * event; it never pays by itself). `cancelled` from `scheduled` only. A
  * payout that came due while the worker could not pay (the schedule switch,
@@ -1044,6 +1072,8 @@ export type AdminV2RewardScheduleStatus =
  *   anonymized, scheduled for deletion or merged away after the payout was
  *   scheduled (`adminV2RewardAccountClosed`); refused as #5124 refuses a
  *   closed account.
+ * - `account_disabled` (#5376): the account was disabled after the payout
+ *   was scheduled; refused as #5325 refuses a disabled account.
  * - `key_conflict`: another reward record already holds this payout's key
  *   for this member, for example a single give that spent the same key
  *   before the worker ran. The worker pays through the same writer and key,
@@ -1056,6 +1086,7 @@ export const ADMIN_V2_REWARD_SCHEDULE_NOT_GIVEN_CODES = [
   "wallet_frozen",
   "member_not_found",
   "account_closed",
+  "account_disabled",
   "key_conflict",
 ] as const;
 export type AdminV2RewardScheduleNotGivenCode =
@@ -1256,6 +1287,8 @@ export const ADMIN_V2_REWARD_KEY_RELEASED_ACTION = "reward.key_released";
  * accepts. Each is final for the key and was answered with nothing written:
  * - `account_closed`: anonymized or scheduled for deletion (#5124), or, on a
  *   list row, also merged (`adminV2RewardAccountClosed`);
+ * - `account_disabled`: the account is disabled (#5376): the single give's
+ *   403 `MEMBER_ACCOUNT_DISABLED`, or a list row's `account_disabled`;
  * - `account_merged`: the single give's 409 `MEMBER_ACCOUNT_MERGED` (#4336);
  * - `wallet_frozen`: the wallet is frozen (#5124);
  * - `member_not_found`: no member has that id;
@@ -1267,6 +1300,7 @@ export const ADMIN_V2_REWARD_KEY_RELEASED_ACTION = "reward.key_released";
  */
 export const ADMIN_V2_REWARD_KEY_REFUSAL_CODES = [
   "account_closed",
+  "account_disabled",
   "account_merged",
   "wallet_frozen",
   "member_not_found",

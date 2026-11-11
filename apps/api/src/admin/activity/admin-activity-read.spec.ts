@@ -1,9 +1,14 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import {
+  ADMIN_AGENT_HEADER,
+  ADMIN_V2_DASHBOARD_NUMBERS_READ_ACTION,
+  ADMIN_V2_WITHDRAWAL_DETAIL_READ_ACTION,
   ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION,
   ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
   ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
+  ADMIN_V2_MEMBER_MESSAGES_READ_ACTION,
   ADMIN_V2_SIGN_INS_READ_ACTION,
 } from '@gogocash/contracts';
 
@@ -13,8 +18,10 @@ import {
   classifyAdminSearch,
   isAdminReadAction,
   readExpireAt,
+  recordAdminRead,
   sanitizeReadMetadata,
   subjectIdsFrom,
+  type AppendReadInput,
 } from './admin-activity-read';
 
 describe('admin-activity-read', () => {
@@ -223,6 +230,10 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('member.lookup_viewed')).toBe(true);
   });
 
+  it('isAdminReadAction > registers the command palette lookup (#5796)', () => {
+    expect(isAdminReadAction('admin_lookup.viewed')).toBe(true);
+  });
+
   it('isAdminReadAction > registers the stranded MyCashback search (#4195)', () => {
     expect(isAdminReadAction('mycashback.stranded_searched')).toBe(true);
   });
@@ -328,6 +339,11 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction(ADMIN_V2_SIGN_INS_READ_ACTION)).toBe(true);
   });
 
+  it('isAdminReadAction > registers the member Messages read under the contract name (#5723)', () => {
+    expect(ADMIN_V2_MEMBER_MESSAGES_READ_ACTION).toBe('member.messages_viewed');
+    expect(isAdminReadAction(ADMIN_V2_MEMBER_MESSAGES_READ_ACTION)).toBe(true);
+  });
+
   it('isAdminReadAction > registers the invite code search under the contract name (#4971)', () => {
     expect(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_ACTION).toBe(
       'referral.invite_code_searched',
@@ -339,11 +355,128 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('referral.funnel_viewed')).toBe(false);
   });
 
+  // #5708 S18 slice 1: every new WebMCP read is logged (card S18), so the
+  // dashboard numbers an agent reads leave a trail, though they are counts.
+  it('isAdminReadAction > registers the dashboard numbers read under the contract name (#5708)', () => {
+    expect(ADMIN_V2_DASHBOARD_NUMBERS_READ_ACTION).toBe(
+      'dashboard.numbers_viewed',
+    );
+    expect(isAdminReadAction(ADMIN_V2_DASHBOARD_NUMBERS_READ_ACTION)).toBe(
+      true,
+    );
+    // The dashboard pages' own reads stay unlogged.
+    expect(isAdminReadAction('dashboard.insights_viewed')).toBe(false);
+  });
+
+  it('isAdminReadAction > registers the withdrawal detail read under the contract name (#5708)', () => {
+    expect(ADMIN_V2_WITHDRAWAL_DETAIL_READ_ACTION).toBe(
+      'withdraw.detail_viewed',
+    );
+    expect(isAdminReadAction(ADMIN_V2_WITHDRAWAL_DETAIL_READ_ACTION)).toBe(
+      true,
+    );
+  });
+
   it('readExpireAt > stamps a deadline ADMIN_READ_EVENT_RETENTION_DAYS from now', () => {
     const now = new Date('2026-08-31T00:00:00.000Z');
     const expire = readExpireAt(now);
     expect(expire.getTime() - now.getTime()).toBe(
       ADMIN_READ_EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000,
     );
+  });
+
+  describe('recordAdminRead > via (#5706 S17)', () => {
+    const signedIn = (headers: Record<string, unknown> = {}) => ({
+      user: { sub: 'admin-1', username: 'Support One' },
+      headers,
+    });
+    const read = {
+      action: 'missing_order.list_viewed',
+      entity_type: 'missing_order',
+      summary: 'Viewed missing order claims',
+    } as const;
+    const sink = () => {
+      const rows: AppendReadInput[] = [];
+      return {
+        rows,
+        appendRead: jest.fn(async (input: AppendReadInput) => {
+          rows.push(input);
+        }),
+      };
+    };
+
+    it('given the WebMCP header > then the entry says via webmcp', async () => {
+      const activity = sink();
+
+      await recordAdminRead(
+        activity,
+        signedIn({ [ADMIN_AGENT_HEADER]: 'webmcp' }),
+        read,
+      );
+
+      expect(activity.rows).toHaveLength(1);
+      expect(activity.rows[0]).toMatchObject({
+        actor_id: 'admin-1',
+        action: 'missing_order.list_viewed',
+        via: 'webmcp',
+      });
+    });
+
+    it('given a page read with no header > then the entry carries no via', async () => {
+      const activity = sink();
+
+      await recordAdminRead(activity, signedIn(), read);
+
+      expect(activity.rows).toHaveLength(1);
+      expect(activity.rows[0]).not.toHaveProperty('via');
+    });
+
+    it.each([
+      ['another agent name', 'claude'],
+      ['different case', 'WebMCP'],
+      ['padding', ' webmcp '],
+      ['a repeated header', 'webmcp, webmcp'],
+      ['a header list', ['webmcp']],
+      ['an empty value', ''],
+    ])(
+      'given %s > then the entry carries no via (only the exact value counts)',
+      async (_label, value) => {
+        const activity = sink();
+
+        await recordAdminRead(
+          activity,
+          signedIn({ [ADMIN_AGENT_HEADER]: value }),
+          read,
+        );
+
+        expect(activity.rows[0]).not.toHaveProperty('via');
+      },
+    );
+
+    it('given the header but no admin identity > then it still refuses and writes nothing', async () => {
+      const activity = sink();
+
+      await expect(
+        recordAdminRead(
+          activity,
+          { user: {}, headers: { [ADMIN_AGENT_HEADER]: 'webmcp' } },
+          read,
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(activity.appendRead).not.toHaveBeenCalled();
+    });
+
+    it('keeps the metadata allowlist: via is never a metadata key', async () => {
+      const activity = sink();
+
+      await recordAdminRead(
+        activity,
+        signedIn({ [ADMIN_AGENT_HEADER]: 'webmcp' }),
+        { ...read, search: 'ops@example.com', result: { data: [] } },
+      );
+
+      expect(activity.rows[0].metadata).not.toHaveProperty('via');
+      expect(JSON.stringify(activity.rows[0])).not.toContain('ops@example.com');
+    });
   });
 });

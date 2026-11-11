@@ -23,6 +23,7 @@ import {
   ADMIN_V2_REWARD_HISTORY_PATH,
   ADMIN_V2_REWARD_HISTORY_SOURCES,
   ADMIN_V2_REWARD_HISTORY_STATUSES,
+  ADMIN_V2_REWARD_KEY_REFUSAL_CODES,
   ADMIN_V2_REWARD_KINDS,
   ADMIN_V2_REWARD_LIST_KINDS,
   ADMIN_V2_REWARD_LIST_MAX_ROWS,
@@ -70,6 +71,8 @@ const UNKNOWN = "665f0c0ffee00000000000ff";
 const BUSY = "665f0c0ffee00000000000f1";
 /** Anonymized, as a closed account: `account_closed`. */
 const CLOSED = "665f0c0ffee00000000000c1";
+/** The member lookup's disabled member: `account_disabled` (#5376). */
+const DISABLED = "665f0c0ffee00000000000a3";
 /** The seeded payout that is still waiting (the cancel story). */
 const SCHEDULED_SEED = "665f0c0ffee0e00000000001";
 
@@ -197,7 +200,10 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
       "wallet_frozen",
       "member_not_found",
       "account_closed",
+      "account_disabled",
       "key_conflict",
+      // #5862 review round 1, L-3: a list row only; a later payout never meets it.
+      "own_account",
       "failed",
     ]);
     expect([...ADMIN_V2_REWARD_SCHEDULE_STATUSES]).toEqual([
@@ -211,7 +217,18 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
       "wallet_frozen",
       "member_not_found",
       "account_closed",
+      "account_disabled",
       "key_conflict",
+    ]);
+    // #5484, #5376: the refusals a key release accepts.
+    expect([...ADMIN_V2_REWARD_KEY_REFUSAL_CODES]).toEqual([
+      "account_closed",
+      "account_disabled",
+      "account_merged",
+      "wallet_frozen",
+      "member_not_found",
+      "over_cap",
+      "compensation",
     ]);
     expect([...ADMIN_V2_REWARD_HISTORY_STATUSES]).toEqual([
       "given",
@@ -521,6 +538,7 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
         row({ user: BUSY }),
         row({ key: "story-paid-1", amount: "1.00" }),
         row({ pay_at: inDays(2) }),
+        row({ user: DISABLED }),
       ],
     });
     expect(status).toBe(200);
@@ -538,6 +556,7 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
       ["not_given", "failed"],
       ["not_given", "key_conflict"],
       ["scheduled", undefined],
+      ["not_given", "account_disabled"],
     ]);
     for (const result of results) {
       expectShape(result, "AdminV2RewardRowResult", "row result");

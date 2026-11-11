@@ -16,10 +16,7 @@ import {
 } from "react";
 
 import { decideReferralClaim } from "@/lib/api/adminModulesApi";
-import {
-  friendlyStatusMessage,
-  getApiErrorMessage,
-} from "@/lib/getApiErrorMessage";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { ReferralClaim } from "@/types/adminModules";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
@@ -48,9 +45,10 @@ import {
   claimAge,
   decidedByWords,
   decisionBody,
+  decisionStatusWords,
   evidenceWords,
   inviterWord,
-  isRefusal,
+  isRefusedDecision,
   isWaiting,
   namedBy,
   decisionRefusalWords,
@@ -235,7 +233,7 @@ function ClaimBody({
       settle(
         answer.settled
           ? { kind: "settled", outcome: sent.approve ? "approved" : "rejected" }
-          : isRefusal(answer.status)
+          : isRefusedDecision(answer.status)
             ? {
                 kind: "words",
                 text: decisionRefusalWords(answer.status, sent.foundByHand),
@@ -251,7 +249,7 @@ function ClaimBody({
           ? { kind: "unknown" }
           : {
               kind: "words",
-              text: `Not saved. ${getApiErrorMessage(error, friendlyStatusMessage(status))}`,
+              text: `Not saved. ${getApiErrorMessage(error, decisionStatusWords(status))}`,
             },
       );
     },

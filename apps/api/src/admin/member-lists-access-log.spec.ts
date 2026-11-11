@@ -3,6 +3,7 @@ import type { Provider, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { AdminProductAccessController } from 'src/product-access/admin-product-access.controller';
 import { ProductAccessModule } from 'src/product-access/product-access.module';
 import { ProductAccessSummaryService } from 'src/product-access/product-access-summary.service';
@@ -166,6 +167,11 @@ async function readCreditScores({
   const service = { findAll: replyWith(page, fail) };
   const controller = await controllerWith(CreditScoresController, [
     { provide: CreditScoresService, useValue: service },
+    // #5862 L-a: without the scope service the list is refused; this admin is head office.
+    {
+      provide: AdminScopeService,
+      useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+    },
   ]);
   const result = await controller.findAll(
     { search: 'ann@example.com', page: '2' } as never,
@@ -178,6 +184,12 @@ async function readWallets({ page = WALLET_PAGE, fail }: ReadOptions = {}) {
   const service = { findAll: replyWith(page, fail) };
   const controller = await controllerWith(WalletsController, [
     { provide: WalletsService, useValue: service },
+    // #5862 R-L7: without the scope service the list is refused; this admin
+    // is head office.
+    {
+      provide: AdminScopeService,
+      useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+    },
   ]);
   const result = await controller.findAll(
     { search: 'ann' } as never,
@@ -225,11 +237,14 @@ async function readGrants({
 }
 
 describe('#4703 viewer member lists carry the GET /user rate limit', () => {
+  // GET /user is also a WebMCP tool, so it spends the browser agent's budget
+  // before the limit (#5706 L1); the lists below copy only the limit.
   it('GET /user is the budget the lists copy (PIN)', () => {
     const handler = handlerOf(UserController, 'findAll');
     expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
       AuthAdminGuard,
       RolesGuard,
+      WebMcpBudgetGuard,
       RateLimitGuard,
     ]);
     expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual(

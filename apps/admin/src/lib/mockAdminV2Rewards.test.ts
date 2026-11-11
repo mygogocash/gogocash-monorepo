@@ -37,6 +37,7 @@ const TWIN_A = "665f0c0ffee00000000000a4";
 const TWIN_B = "665f0c0ffee00000000000a5";
 const UNKNOWN = "665f0c0ffee00000000000ff";
 const BUSY = "665f0c0ffee00000000000f1";
+const OWN_MEMBER = "665f0c0ffee00000000000f2";
 const SEED_SCHEDULED = "665f0c0ffee0e00000000001";
 const SEED_CANCELLED = "665f0c0ffee0e00000000003";
 const SEED_NOT_GIVEN = "665f0c0ffee0e00000000004";
@@ -708,6 +709,31 @@ describe("roles, states and the history list", () => {
     }
   });
 
+  it("a row naming the mock admin's own member account is not given as own_account, now or later, and keeps nothing", () => {
+    const now = results([row({ user: OWN_MEMBER })]);
+    expect(now.results[0]).toMatchObject({
+      outcome: "not_given",
+      code: "own_account",
+      replayed: false,
+    });
+    const later = results([
+      row({
+        user: OWN_MEMBER,
+        pay_at: new Date(Date.now() + DAY).toISOString(),
+      }),
+    ]);
+    expect(later.results[0]).toMatchObject({
+      outcome: "not_given",
+      code: "own_account",
+    });
+    expect(later.counts).toEqual({ paid: 0, scheduled: 0, not_given: 1 });
+    const mixed = results([row({ user: OWN_MEMBER }), row()]);
+    expect(mixed.results.map((r: { outcome: string }) => r.outcome)).toEqual([
+      "not_given",
+      "paid",
+    ]);
+  });
+
   it("the actor header words are the single give's", () => {
     expect(ADMIN_V2_REWARD_ACTOR_MESSAGE).toBe(
       "The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
@@ -1131,6 +1157,40 @@ describe("a closed account with a frozen wallet is account_closed, as #5124 chec
     expect(findIn("not_given", SEED_CLOSED_FROZEN_LATER)).toMatchObject({
       not_given_code: "account_closed",
     });
+  });
+});
+
+/** The member lookup's disabled member (mockAdminV2Shared.ts): no username, cannot sign in. */
+const DISABLED = "665f0c0ffee00000000000a3";
+
+describe("a disabled account is never paid (#5376, founder 3 Nov 2026)", () => {
+  it("refuses a row paying now or later to the lookup's disabled member: account_disabled, nothing kept, the other rows still pay", () => {
+    const answer = results([
+      row(),
+      row({ user: DISABLED }),
+      row({ user: DISABLED, pay_at: offset(Date.now() + DAY) }),
+    ]);
+    expect(
+      answer.results.map(({ outcome, code, replayed }) => [
+        outcome,
+        code,
+        replayed,
+      ]),
+    ).toEqual([
+      ["paid", undefined, false],
+      ["not_given", "account_disabled", false],
+      ["not_given", "account_disabled", false],
+    ]);
+    expect(answer.counts).toEqual({ paid: 1, scheduled: 0, not_given: 2 });
+    expect(rowsOf("all").some((entry) => entry.user_id === DISABLED)).toBe(
+      false,
+    );
+  });
+
+  it("an anonymized account, also disabled, is still account_closed: closed is checked first", () => {
+    expect(results([row({ user: GONE })]).results[0].code).toBe(
+      "account_closed",
+    );
   });
 });
 

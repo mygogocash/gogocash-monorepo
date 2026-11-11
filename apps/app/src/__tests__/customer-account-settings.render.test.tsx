@@ -150,6 +150,7 @@ vi.mock("@mobile/auth/emailPasswordAuth", () => ({
     sendEmailPasswordReset(...args),
 }));
 
+import { ApiError } from "@mobile/api/client";
 import { CustomerAccountSettingsScreen } from "@mobile/screens/CustomerAccountSettingsScreen";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
@@ -777,6 +778,24 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     });
     expect(screen.getByText("Request data export")).toBeTruthy();
   });
+
+  // #5722 (founder decision, 7 Nov 2026): the export email may have been
+  // delivered. The failed request (503) and a request within 24 hours (429)
+  // both carry PDPA_EXPORT_EMAIL_UNCONFIRMED, and the member reads these words.
+  it.each([503, 429])(
+    "pdpa export > given a %s with PDPA_EXPORT_EMAIL_UNCONFIRMED > then the member reads that the email could not be confirmed",
+    async (status) => {
+      const words =
+        "We could not confirm your export email was sent. Check your inbox and spam folder; you can ask again in 24 hours.";
+      clientPost.mockRejectedValue(new ApiError(words, status, "PDPA_EXPORT_EMAIL_UNCONFIRMED"));
+
+      renderScreen();
+      fireEvent.click(screen.getByText("Request data export"));
+
+      expect(await screen.findByText(words)).toBeTruthy();
+      expect(screen.queryByText(toastErrorMessages.submitRequestFailed)).toBeNull();
+    },
+  );
 });
 
 describe("CustomerAccountSettingsScreen — push OS consent (#2650) source signals", () => {

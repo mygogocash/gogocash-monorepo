@@ -401,16 +401,67 @@ describe('QuestMediaWriteService', () => {
     ).resolves.toBe(saved);
     expect(media.prepareCommandOwned).not.toHaveBeenCalled();
 
-    await expect(
-      service.execute({
+    const drift = await service
+      .execute({
         requestKey: committed.request_key,
         payloadHash: 'e'.repeat(64),
         questId,
         expectedRevision: 2,
         questPatch: {},
         uploads: [upload('banner_en')],
-      }),
-    ).rejects.toBeInstanceOf(ConflictException);
+      })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(drift).toBeInstanceOf(ConflictException);
+    // The admin reads this code as its own earlier try, not someone else's change.
+    expect((drift as ConflictException).getResponse()).toMatchObject({
+      code: 'REQUEST_KEY_REUSED',
+    });
+  });
+
+  it('a replay of the same request still running past the wait > 409 with code IN_FLIGHT, so the admin keeps its request key', async () => {
+    const requestKey = 'quest-media:test-in-flight';
+    const running = {
+      request_key: requestKey,
+      payload_hash: '3'.repeat(64),
+      quest_id: new Types.ObjectId(),
+      expected_revision: 0,
+      status: 'uploading',
+      attempt_token: 'running-attempt',
+      attempts: 1,
+      planned_assets: [],
+    };
+    commandModel.findOne.mockReturnValue(query(running));
+    questModel.findOne.mockReturnValue(query(null));
+    // The wait's deadline is read first; every later read is past it.
+    jest.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(60_000);
+
+    try {
+      const refusal = await service
+        .execute({
+          requestKey,
+          payloadHash: running.payload_hash,
+          questId: running.quest_id,
+          expectedRevision: 0,
+          questPatch: {},
+          uploads: [upload('banner_en')],
+        })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      expect(refusal).toBeInstanceOf(ConflictException);
+      expect((refusal as ConflictException).getResponse()).toMatchObject({
+        code: 'IN_FLIGHT',
+        message:
+          'This quest media write is still in progress. Please retry shortly.',
+      });
+      expect(media.putCommandOwned).not.toHaveBeenCalled();
+    } finally {
+      jest.restoreAllMocks();
+    }
   });
 
   it('turns a concurrent duplicate-key payload drift into a controlled conflict before PutObject', async () => {
@@ -447,16 +498,23 @@ describe('QuestMediaWriteService', () => {
       },
     );
 
-    await expect(
-      service.execute({
+    const drift = await service
+      .execute({
         requestKey,
         payloadHash: '2'.repeat(64),
         questId: existing.quest_id,
         expectedRevision: 0,
         questPatch: {},
         uploads: [upload('banner_en')],
-      }),
-    ).rejects.toBeInstanceOf(ConflictException);
+      })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(drift).toBeInstanceOf(ConflictException);
+    expect((drift as ConflictException).getResponse()).toMatchObject({
+      code: 'REQUEST_KEY_REUSED',
+    });
     expect(media.putCommandOwned).not.toHaveBeenCalled();
   });
 

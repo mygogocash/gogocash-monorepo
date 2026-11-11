@@ -37,6 +37,7 @@ import AcceptInvitePage, {
   ACCOUNT_READY,
   INVITE_EXPIRED_OR_USED,
 } from "./AcceptInvitePage";
+import { PASSWORDS_DONT_MATCH, TYPE_PASSWORD_AGAIN } from "./passwordPair";
 
 describe("AcceptInvitePage board states", () => {
   beforeEach(() => {
@@ -50,7 +51,7 @@ describe("AcceptInvitePage board states", () => {
     apiMock.acceptInvite.mockReset();
   });
 
-  it("4A Accept invite > display name optional, passwords, Create account off until filled", async () => {
+  it("4A Accept invite > display name optional, passwords, and Create account on from the start (#5705 P2-18, review r1 L3)", async () => {
     await act(async () => {
       render(<AcceptInvitePage />);
     });
@@ -64,7 +65,78 @@ describe("AcceptInvitePage board states", () => {
     expect(screen.getByLabelText(/^confirm password$/i)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Create account" }),
-    ).toBeDisabled();
+    ).toBeEnabled();
+    expect(document.querySelector("[aria-invalid='true']")).toBeNull();
+  });
+
+  it("an empty form submitted > no request goes out, Password says it needs 8 characters and takes focus, and stays red until it has 8 (review r1 L3)", async () => {
+    const user = userEvent.setup();
+    await act(async () => {
+      render(<AcceptInvitePage />);
+    });
+    const password = screen.getByLabelText(/^password$/i);
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(apiMock.acceptInvite).not.toHaveBeenCalled();
+    expect(password).toHaveAttribute("aria-invalid", "true");
+    expect(password).toHaveAccessibleDescription("At least 8 characters.");
+    expect(document.activeElement).toBe(password);
+    expect(
+      screen.getByRole("button", { name: "Create account" }),
+    ).toBeEnabled();
+    await user.type(password, "1234567");
+    expect(password).toHaveAttribute("aria-invalid", "true");
+    await user.type(password, "8");
+    expect(password).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("an empty confirm, then a different one > confirm says what is wrong each time and takes focus, and no request goes out (review r1 L3)", async () => {
+    const user = userEvent.setup();
+    await act(async () => {
+      render(<AcceptInvitePage />);
+    });
+    const confirm = screen.getByLabelText(/^confirm password$/i);
+    await user.type(screen.getByLabelText(/^password$/i), "password1");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(confirm).toHaveAttribute("aria-invalid", "true");
+    expect(confirm).toHaveAccessibleDescription(TYPE_PASSWORD_AGAIN);
+    expect(document.activeElement).toBe(confirm);
+
+    await user.type(confirm, "password2");
+    expect(confirm).not.toHaveAttribute("aria-invalid");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(confirm).toHaveAccessibleDescription(PASSWORDS_DONT_MATCH);
+    expect(document.activeElement).toBe(confirm);
+    expect(apiMock.acceptInvite).not.toHaveBeenCalled();
+  });
+
+  it("a password manager fills both boxes without an input event > Create account still sends those values (review r1 L3)", async () => {
+    const user = userEvent.setup();
+    apiMock.acceptInvite.mockResolvedValue({});
+    await act(async () => {
+      render(<AcceptInvitePage />);
+    });
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    setter?.call(screen.getByLabelText(/^password$/i), "from-manager-1");
+    setter?.call(
+      screen.getByLabelText(/^confirm password$/i),
+      "from-manager-1",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(apiMock.acceptInvite).toHaveBeenCalledWith({
+      email: "new@gogocash.co",
+      token: "invite-token",
+      password: "from-manager-1",
+      username: undefined,
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: ACCOUNT_READY }),
+    ).toBeInTheDocument();
   });
 
   it("4B Invite expired or used > missing token or refused invite", async () => {

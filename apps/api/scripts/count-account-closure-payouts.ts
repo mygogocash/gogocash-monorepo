@@ -428,11 +428,14 @@ export function refusingStandIn(label: string): object {
 }
 
 /**
- * AccountClosurePayoutService hands its filing function to UserService at boot
- * (onModuleInit). Here nothing keeps it, so nothing can file.
+ * AccountClosurePayoutService hands its filing function, its cancel (#5862
+ * R-L6) and its daily sweep (#5862 L-6) to UserService at boot
+ * (onModuleInit). Here nothing keeps them, so nothing can file or reject.
  */
 const CLOSURE_COUNT_USER_SERVICE = Object.freeze({
   setAccountClosurePayout: (): void => undefined,
+  setAccountClosurePayoutCancel: (): void => undefined,
+  setAccountClosurePayoutSweep: (): void => undefined,
 });
 
 @Module({})

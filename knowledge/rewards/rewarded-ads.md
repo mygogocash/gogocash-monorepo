@@ -39,13 +39,15 @@ read Point rows — so ad coins cannot become withdrawable GGC.
 ## Client fork (#2310)
 
 Android / iOS / web are separate files, same as RevenueCat. Web
-`supportsRewardedAd: false` and never imports an ad SDK. Android and iOS
-load `react-native-google-mobile-ads` dynamically. iOS requests ATT on
-`configure` (Watch), not first launch; denied ATT still loads
-non-personalised ads. `load({ permitId })` puts the permit on SSV
-`customData`. Requests are non-personalised. `{ outcome: "rewarded" }` is a
-refresh hint; `playRewardedAd` only reports minted when
-`GET /ads/rewarded/status` shows a new grant.
+`supportsRewardedAd: false` and never imports an ad SDK. Android and iOS load
+`react-native-google-mobile-ads` dynamically. iOS asks ATT once at first launch
+while rewarded ads are on (R120, #5116,
+`apps/app/src/ads/trackingPromptOnLaunch.ts`), and on Watch only while the
+status is still undetermined (`askTrackingAtWatch`); denied ATT still loads
+non-personalised ads. `load({ permitId })` puts the permit on SSV `customData`.
+Requests are non-personalised. `{ outcome: "rewarded" }` is a refresh hint;
+`playRewardedAd` only reports minted when `GET /ads/rewarded/status` shows a new
+grant.
 
 ## Daily Bonus card (#2310)
 
@@ -72,14 +74,17 @@ Founder asked to wire AdMob into the iOS app. Console app already existed
 `react-native-google-mobile-ads`, ships ATT via `expo-tracking-transparency`,
 declares `NSPrivacyTracking: true`, and App Privacy tracking is **Yes**.
 
-ATT fires when the member taps Watch, not on first launch. Store JS flag
-`EXPO_PUBLIC_ENABLE_REWARDED_ADS` stays `"0"` until ads are turned on; the
-native SDK is in the 1.0.8+ binary either way. Do not OTA this JS onto 1.0.7
-iOS binaries.
+ATT fires once at first launch while rewarded ads are on, and on Watch only
+while the status is still undetermined. The store JS flag
+`EXPO_PUBLIC_ENABLE_REWARDED_ADS` is `"1"` on the `closedtest`, `beta` and
+`production` EAS profiles (and the profiles that extend them), and `"0"` on
+`development`, `preview` and `gototrack`; the native SDK is in the 1.0.8+ binary
+either way. Do not OTA this JS onto 1.0.7 iOS binaries.
 
 Privacy Notice 3.2 names Google AdMob. Legal Management published those
 bytes on production and preview on 2026-09-07
-(`PRIVACY_3_2_CONTENT_SHA256`). Store JS flag stays `"0"`.
+(`PRIVACY_3_2_CONTENT_SHA256`). The store JS flag was `"0"` then; the store
+profiles set it to `"1"` now (see above).
 
 ## Store identifiers
 
@@ -115,6 +120,6 @@ production is past the ads API. Mint stays fail-closed until then.
 
 ## Related
 
-[system-consent](../compliance/system-consent.md) — ATT is AdMob Watch only
-(not cold start, not PDPA); optional Watch one-liner copy lives in
-`systemConsentCopy` (T7).
+[system-consent](../compliance/system-consent.md) — ATT at first launch while
+rewarded ads are on, and on Watch while still undetermined (never part of PDPA);
+optional Watch one-liner copy lives in `systemConsentCopy` (T7).

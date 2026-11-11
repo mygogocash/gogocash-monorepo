@@ -6,6 +6,7 @@ import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import type { AuthV2Country } from "@mobile/screens/v2/auth/AuthCountrySheetV2";
 import { Text } from "@mobile/theme/AppText";
 import { Check } from "@mobile/theme/icons";
@@ -55,7 +56,11 @@ export function SignInCountrySheet({
               accessibilityRole="radio"
               accessibilityState={{ checked: selected }}
               key={country.code}
-              onPress={() => onSelect(country)}
+              onPress={() => {
+                // Only a real change ticks: the country already in use changes nothing.
+                if (!selected) playHaptic("segmentChange");
+                onSelect(country);
+              }}
               pressedTint={g.surface}
               style={[styles.row, index > 0 ? styles.rowRule : null]}
             >

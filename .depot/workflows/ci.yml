@@ -168,6 +168,12 @@ jobs:
               - 'scripts/ops/tiktok-shop-1525*'
               # The card-delivery skill's scripts: tests/run-all.sh runs in the delivery job.
               - '.claude/skills/gogocash-card-delivery/**'
+              # scripts/perf-budgets.test.mjs reads these (#3359): the budget
+              # file, the #3346 table its baselines are traced to, and the
+              # Brotli settings production serves.
+              - 'perf-budgets.json'
+              - 'docs/frontend/perf-baseline.md'
+              - 'apps/app/scripts/precompress-web-assets.mjs'
             workflows:
               - 'package.json'
               - '.githooks/pre-push'
@@ -186,6 +192,10 @@ jobs:
               - 'apps/app/scripts/visual-screens.sh'
               - 'apps/app/package.json'
               - 'scripts/e2e-run-tests.sh'
+              # The Perf budgets build flags are pinned to production's (#3359).
+              - 'docker-bake.hcl'
+              - 'apps/app/Dockerfile.web.depot'
+              - 'apps/app/Dockerfile.web.railway'
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.
@@ -357,7 +367,9 @@ jobs:
     name: gototrack · targeted suites
     needs: changes
     if: needs.changes.outputs.gototrack == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04-8
+    # Depot cost cut (2026-11-11): 8 -> 4 vCPU. Measured ~25s on -8 (preview tip
+    # 08fd5864, 11 Nov); mostly cached install, far inside the timeout.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -369,7 +381,9 @@ jobs:
     name: knowledge · drift guard
     needs: changes
     if: needs.changes.outputs.knowledge == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04-4
+    # Depot cost cut (2026-11-11): 2 vCPU. No monorepo install; this job is
+    # network/poll bound or a short tree scan, so more CPUs only cost more.
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -417,7 +431,9 @@ jobs:
   repo-wide:
     name: repo-wide · knip + hygiene + links
     needs: changes
-    runs-on: depot-ubuntu-24.04-8
+    # Depot cost cut (2026-11-11): 8 -> 4 vCPU. Measured ~25s on -8 (preview tip
+    # 08fd5864, 11 Nov); mostly cached install, far inside the timeout.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -432,7 +448,9 @@ jobs:
   secrets:
     name: secret scan · gitleaks (clean tree)
     needs: changes
-    runs-on: depot-ubuntu-24.04-4
+    # Depot cost cut (2026-11-11): 2 vCPU. No monorepo install; this job is
+    # network/poll bound or a short tree scan, so more CPUs only cost more.
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

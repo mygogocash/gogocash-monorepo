@@ -6,6 +6,7 @@ import DateTimePicker, {
 
 import type { BirthDateFieldProps } from "@mobile/components/BirthDateField.types";
 import { dateToDmy, parseDmyDate } from "@mobile/lib/birthdate";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { Text } from "@mobile/theme/AppText";
@@ -42,10 +43,16 @@ export function BirthDateField({
       setOpen(false);
       onBlur?.();
       if (event.type === "set" && date) {
-        onChange(dateToDmy(date));
+        const next = dateToDmy(date);
+        // A date picker is a picker (#6058): the pick ticks once when it is
+        // committed, and only when the date really changes (a dismissal and the
+        // same date again are silent). The web twin is a browser <input
+        // type="date">, where haptics are a no-op, so it stays untouched.
+        if (next !== value) playHaptic("segmentChange");
+        onChange(next);
       }
     },
-    [onBlur, onChange],
+    [onBlur, onChange, value],
   );
 
   return (

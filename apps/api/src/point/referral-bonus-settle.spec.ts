@@ -721,8 +721,11 @@ describe('settleReferralBonuses (#3484 S2a)', () => {
     expect(analytics).not.toHaveBeenCalled();
   });
 
-  it('voids a pending bonus whose friend order was taken back after Confirmed (#3107 D3-B)', async () => {
-    const { conversionModel, referralPayoutModel, deps } = arrange([
+  // #5862 R-L1: a take-back can be undone (the partner confirms the order
+  // again and the marker is cleared), so an open take-back holds the bonus
+  // instead of voiding it for good; only a real rejection voids it.
+  it('#5862: holds a pending bonus whose friend order carries an open take-back (#3107 D3-B): nothing is written and its slot stays counted', async () => {
+    const { conversionModel, referralPayoutModel, notify, deps } = arrange([
       bonusRow(),
       sourceRow(701, {
         partner_reversal_open_at: new Date('2026-10-29T03:00:00.000Z'),
@@ -735,14 +738,95 @@ describe('settleReferralBonuses (#3484 S2a)', () => {
       now: NOW,
     });
 
-    expect(result.voided).toBe(1);
+    expect(result).toMatchObject({ waiting: 1, voided: 0, promoted: 0 });
+    expect(byId(conversionModel.docs, 'bonus-701')).toEqual(
+      expect.objectContaining({ conversion_status: 'pending' }),
+    );
+    expect(byId(conversionModel.docs, 'bonus-701')).not.toHaveProperty(
+      'referral_bonus_void_reason',
+    );
+    expect(referralPayoutModel.docs[0].voided_at).toBeUndefined();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('#5862: hold, then the take-back is undone, then settle > then the bonus is paid exactly once', async () => {
+    const source = sourceRow(701, {
+      partner_reversal_open_at: new Date('2026-10-29T03:00:00.000Z'),
+      partner_reversal_count: 1,
+    });
+    const { conversionModel, referralPayoutModel, notify, deps } = arrange([
+      bonusRow(),
+      source,
+    ]);
+
+    await expect(
+      settleReferralBonuses(deps, { mode: 'apply', now: NOW }),
+    ).resolves.toMatchObject({ waiting: 1, promoted: 0, voided: 0 });
+
+    // The partner confirms the order again: the restore clears the marker
+    // (partner-reversal-line.ts closeMarker) and keeps the count.
+    delete source.partner_reversal_open_at;
+
+    await expect(
+      settleReferralBonuses(deps, { mode: 'apply', now: LATER }),
+    ).resolves.toMatchObject({ promoted: 1, voided: 0 });
+    await expect(
+      settleReferralBonuses(deps, { mode: 'apply', now: LATER }),
+    ).resolves.toMatchObject({ scanned: 0, promoted: 0 });
+
+    expect(byId(conversionModel.docs, 'bonus-701')).toEqual(
+      expect.objectContaining({
+        conversion_status: 'approved',
+        referral_bonus_settled_at: LATER,
+      }),
+    );
+    expect(referralPayoutModel.docs[0]).toMatchObject({ paid_at: LATER });
+    expect(referralPayoutModel.docs[0].voided_at).toBeUndefined();
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('#5862: hold, then the order is rejected for good, then settle > then the bonus is voided and its slot freed', async () => {
+    const source = sourceRow(701, {
+      partner_reversal_open_at: new Date('2026-10-29T03:00:00.000Z'),
+      partner_reversal_count: 1,
+    });
+    const { conversionModel, referralPayoutModel, notify, deps } = arrange([
+      bonusRow(),
+      source,
+    ]);
+
+    await expect(
+      settleReferralBonuses(deps, { mode: 'apply', now: NOW }),
+    ).resolves.toMatchObject({ waiting: 1, voided: 0 });
+
+    source.conversion_status = 'rejected';
+
+    await expect(
+      settleReferralBonuses(deps, { mode: 'apply', now: LATER }),
+    ).resolves.toMatchObject({ voided: 1, promoted: 0 });
+
     expect(byId(conversionModel.docs, 'bonus-701')).toEqual(
       expect.objectContaining({
         conversion_status: 'rejected',
-        referral_bonus_void_reason: 'source_partner_reversed',
+        referral_bonus_void_reason: 'source_rejected',
       }),
     );
-    expect(referralPayoutModel.docs[0].voided_at).toEqual(NOW);
+    expect(referralPayoutModel.docs[0].voided_at).toEqual(LATER);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('#5862: a dry run counts an open take-back as waiting, never as a void', async () => {
+    const { deps } = arrange([
+      bonusRow(),
+      sourceRow(701, {
+        partner_reversal_open_at: new Date('2026-10-29T03:00:00.000Z'),
+      }),
+    ]);
+
+    await expect(
+      settleReferralBonuses(deps, { mode: 'dry-run', now: NOW }),
+    ).resolves.toMatchObject({ waiting: 1, wouldVoid: 0, wouldPromote: 0 });
   });
 
   it('still promotes a paid friend order whose take-back was restored (#3107 D3-B)', async () => {

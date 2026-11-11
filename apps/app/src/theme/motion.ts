@@ -172,6 +172,11 @@ export const motion = {
   haptic: {
     segmentChange: "valueChanged",
     sheetOpen: "none",
+    /**
+     * The tap on a primary action. A kit primary button plays it whenever its
+     * caller names no moment (`lib/buttonHaptic`, #6058); secondary and text
+     * buttons stay silent.
+     */
     primaryPress: "press",
     /**
      * Owner approved 2026-10-24: the tap that confirms an irreversible money
@@ -208,6 +213,17 @@ export const motion = {
     dragLift: "press",
     /** Design mix (All services edit): the dragged row takes a new slot. */
     dragStep: "valueChanged",
+    /**
+     * Owner approved 2026-11-10 (#6058): a pull to refresh was let go and the
+     * re-read starts. One tick on release; the refresh landing is silent.
+     */
+    refreshStart: "valueChanged",
+    /** Owner approved 2026-11-10 (#6058): a long press opened a menu (copy, share). */
+    longPressMenu: "press",
+    /** Owner approved 2026-11-10 (#6058): a stepper or slider moved one step. */
+    stepTick: "valueChanged",
+    /** Owner approved 2026-11-10 (#6058): a stepper or slider is at its minimum or maximum. */
+    stepLimit: "attention",
   },
   scale: {
     hover: 1.01,

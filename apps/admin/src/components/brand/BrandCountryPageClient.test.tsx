@@ -709,6 +709,162 @@ describe("BrandCountryPageClient", () => {
         ).toBeInTheDocument();
       },
     );
+
+    // #2890 slice 3: the API says what this admin's markets let them save
+    // (`can_edit_info`, and `can_make_main` per programme), by the saves' own
+    // checks, so a Super Admin limited to a country or region sees no Edit
+    // or Make main link that the API would refuse with 403. The role gate
+    // stays, and an API without the fields leaves the role gate alone.
+    it("given a Super Admin whose markets do not cover every link of the brand (can_edit_info false) > then Brand info has no Edit and says to ask head office", async () => {
+      mocks.getBrandPage.mockResolvedValue({ ...SHOPEE, can_edit_info: false });
+      renderPage();
+      const card = await brandInfoCard();
+
+      expect(card.queryByRole("button", { name: "Edit" })).toBeNull();
+      expect(
+        card.getByText(
+          "This brand also has links outside your markets, so ask head office to change its brand info.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        card.queryByText("Only a Super Admin can change brand info."),
+      ).toBeNull();
+    });
+
+    it("given a programme this admin's markets cannot make the main link (can_make_main false) > then only that row loses Make main link", async () => {
+      mocks.getBrandPage.mockResolvedValue({
+        ...LAZADA,
+        programmes: [
+          { ...LAZADA.programmes[0], can_make_main: false },
+          { ...LAZADA.programmes[1], can_make_main: true },
+        ],
+      });
+      renderPage("b-lazada");
+
+      expect(
+        within(await programmeRow("Lazada - CPS")).queryByRole("button", {
+          name: /Make main link/,
+        }),
+      ).toBeNull();
+      expect(
+        within(await programmeRow("Lazada Talent (TH)")).getByRole("button", {
+          name: /Make main link/,
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /No main link for TH yet\. Pick one with “Make main link”\./,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("given no live programme this admin's markets can make the main link > then no row offers it, and the note says to ask head office", async () => {
+      mocks.getBrandPage.mockResolvedValue({
+        ...LAZADA,
+        programmes: LAZADA.programmes.map((p) => ({
+          ...p,
+          can_make_main: false,
+        })),
+      });
+      renderPage("b-lazada");
+
+      expect(
+        await screen.findByText(
+          "No main link for TH yet. Picking one would change links outside your markets, so ask head office to pick it. Until then the app keeps showing each link as its own card, like today.",
+        ),
+      ).toBeInTheDocument();
+      await programmeRow("Lazada Talent (TH)");
+      expect(
+        screen.queryAllByRole("button", { name: /Make main link/ }),
+      ).toHaveLength(0);
+    });
+
+    it("PIN: given can_edit_info and can_make_main true but the admin role > then there is still no Edit or Make main link (the role gate stays)", async () => {
+      mocks.apiRole = "admin";
+      mocks.getBrandPage.mockResolvedValue({
+        ...LAZADA,
+        can_edit_info: true,
+        programmes: LAZADA.programmes.map((p) => ({
+          ...p,
+          can_make_main: true,
+        })),
+      });
+      renderPage("b-lazada");
+      const card = await brandInfoCard();
+
+      expect(card.queryByRole("button", { name: "Edit" })).toBeNull();
+      expect(
+        card.getByText("Only a Super Admin can change brand info."),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /No main link for TH yet\. Only a Super Admin can pick one\./,
+        ),
+      ).toBeInTheDocument();
+      await programmeRow("Lazada Talent (TH)");
+      expect(
+        screen.queryAllByRole("button", { name: /Make main link/ }),
+      ).toHaveLength(0);
+    });
+
+    it("PIN: given an older API with no can_edit_info or can_make_main > then a Super Admin keeps Edit and Make main link on every live programme (the role gate alone, as before)", async () => {
+      mocks.getBrandPage.mockResolvedValue(LAZADA);
+      renderPage("b-lazada");
+      const card = await brandInfoCard();
+
+      expect(LAZADA).not.toHaveProperty("can_edit_info");
+      expect(LAZADA.programmes.some((p) => "can_make_main" in p)).toBe(false);
+      expect(card.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      for (const name of ["Lazada - CPS", "Lazada Talent (TH)"]) {
+        expect(
+          within(await programmeRow(name)).getByRole("button", {
+            name: /Make main link/,
+          }),
+        ).toBeInTheDocument();
+      }
+    });
+
+    // #6002 review M3: the API's flags ignore the role and the programme's
+    // state, so the page's notes must check both.
+    it("PIN: given can_edit_info false and the support role > then Brand info says only a Super Admin can change it, not the markets note", async () => {
+      mocks.apiRole = "support";
+      mocks.getBrandPage.mockResolvedValue({ ...SHOPEE, can_edit_info: false });
+      renderPage();
+      const card = await brandInfoCard();
+
+      expect(card.queryByRole("button", { name: "Edit" })).toBeNull();
+      expect(
+        card.getByText("Only a Super Admin can change brand info."),
+      ).toBeInTheDocument();
+      expect(card.queryByText(/outside your markets/)).toBeNull();
+    });
+
+    it("PIN: given the live programmes outside this admin's markets and an inactive one inside them > then the note still says to ask head office (only live programmes count)", async () => {
+      mocks.getBrandPage.mockResolvedValue({
+        ...LAZADA,
+        programmes: [
+          ...LAZADA.programmes.map((p) => ({ ...p, can_make_main: false })),
+          {
+            ...LAZADA.programmes[0],
+            offer_id: "o-old",
+            name: "Lazada TH (old) - CPS",
+            state: "inactive",
+            can_make_main: true,
+          },
+        ],
+      });
+      renderPage("b-lazada");
+
+      expect(
+        await screen.findByText(
+          "No main link for TH yet. Picking one would change links outside your markets, so ask head office to pick it. Until then the app keeps showing each link as its own card, like today.",
+        ),
+      ).toBeInTheDocument();
+      await programmeRow("Lazada TH (old) - CPS");
+      expect(
+        screen.queryAllByRole("button", { name: /Make main link/ }),
+      ).toHaveLength(0);
+    });
   });
 
   describe("suggested main link (#2879)", () => {

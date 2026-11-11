@@ -1,0 +1,5 @@
+# A nested DTO spread over stored values blanks whatever the body left out
+
+- Lesson: When a service merges a body over a stored value to judge or validate the result (`{ ...stored, ...dto.nested }`), merge only the values the body sent (`!== undefined`), or only the cells the write will apply (`patchedCells` in `auth-provider-availability.service.ts`), never a spread of the DTO, because swc gives every DTO and nested DTO an own `undefined` per declared field (`knowledge/platform/typescript.md`). Pin it by feeding the service the output of `new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS)` or by going through the route; a hand-built object has none of those keys, and `src/common/swc-own-property.spec.ts` pins the premise.
+- Why: In #5247 the iOS login rail judged a matrix with Apple blanked by the spread, so a PATCH naming only Apple off answered 200 and saved the Guideline 4.8 state it exists to refuse, while one naming only Google on answered 409; a partial credit-score `weights` PUT answered 400 "must be a finite number". Both services' specs passed plain objects and were green.
+- Source: #5247

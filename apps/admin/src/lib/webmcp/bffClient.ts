@@ -2,6 +2,12 @@ import {
   AdminMcpApiError,
   type AdminMcpClient,
 } from "@gogocash/admin-mcp/browser";
+import {
+  ADMIN_AGENT_HEADER,
+  type AdminV2ActivityVia,
+} from "@gogocash/contracts";
+
+const WEBMCP_VIA: AdminV2ActivityVia = "webmcp";
 
 /** `.` or `..` path segments, raw or percent-encoded. */
 const DOT_SEGMENT = /(^|\/)(?:\.|%2e){1,2}(?=\/|\?|$)/i;
@@ -18,6 +24,10 @@ const DOT_SEGMENT = /(^|\/)(?:\.|%2e){1,2}(?=\/|\?|$)/i;
  * API's MCP allowlist, so the catalog is the only gate; refusing every
  * non-GET method and any dot segment (which the browser would resolve to a
  * different route) keeps a future catalog mistake from becoming a write.
+ *
+ * Every request says it came from the browser agent (`x-admin-agent:
+ * webmcp`, #5706 S17), so the API logs its reads `via: webmcp`. The header
+ * grants nothing on the API.
  */
 export function createBffAdminMcpClient(options: {
   baseUrl: string;
@@ -38,6 +48,11 @@ export function createBffAdminMcpClient(options: {
       const headers = new Headers(init.headers);
       headers.delete("authorization");
       headers.set("accept", "application/json");
+      // #5706 S17: the API writes `via: webmcp` on the read entry, and
+      // Platform activity shows "via browser agent". It also spends the
+      // admin's agent budget on the API (`WebMcpBudgetGuard`, #5706 L1),
+      // which holds across tabs. It grants nothing.
+      headers.set(ADMIN_AGENT_HEADER, WEBMCP_VIA);
       if (init.body !== undefined) {
         headers.set("content-type", "application/json");
       }

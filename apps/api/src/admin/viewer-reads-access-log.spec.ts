@@ -3,6 +3,7 @@ import type { Provider, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { AdminEmailsController } from 'src/notification-campaign/admin-emails.controller';
 import { NotificationCampaignAdminController } from 'src/notification-campaign/notification-campaign-admin.controller';
 
@@ -17,6 +18,7 @@ import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ROLES_KEY } from './roles.decorator';
 import { RolesGuard } from './roles.guard';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
+import { AdminScopeService } from './scope/admin-scope.service';
 
 /*
  * #5041 (follow-up to #4703): the admin reads that show member contact
@@ -209,19 +211,27 @@ async function readCreditSummary({
   else summary.mockResolvedValue(answer as never);
   const controller = await controllerWith(CreditScoresController, [
     { provide: CreditScoresService, useValue: service },
+    // #5862 L-a: without the scope service the counts are refused; this admin is head office.
+    {
+      provide: AdminScopeService,
+      useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+    },
   ]);
   const result = await controller.summary(query as never, ADMIN_REQ as never);
   return { service, userModel, result };
 }
 
 describe('#5041 viewer reads carry a rate limit', () => {
-  it('GET /admin/missing-orders runs RateLimitGuard after the class guards, at the GET /user budget, and stays an admin MCP read', () => {
+  // #5706 L1: the list is a WebMCP tool, so the browser agent's budget runs
+  // first, before the shared limit.
+  it('GET /admin/missing-orders runs RateLimitGuard after the class guards and the agent budget, at the GET /user budget, and stays an admin MCP read', () => {
     const handler = handlerOf(MissingOrdersController, 'findAll');
     expect(handler).toBeDefined();
     expect(
       Reflect.getMetadata(GUARDS_METADATA, MissingOrdersController),
     ).toEqual([AuthAdminGuard, RolesGuard]);
     expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      WebMcpBudgetGuard,
       RateLimitGuard,
     ]);
     expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual(

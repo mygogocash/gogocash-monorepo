@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -17,7 +17,11 @@ import type {
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
@@ -25,6 +29,7 @@ import SummaryFrames, {
   type SummaryTotal,
   type SummaryType,
 } from "../ui/SummaryFrames";
+import { useAddressView } from "../ui/useAddressView";
 import {
   clearBatchLabel,
   clearConfirmConsequence,
@@ -37,8 +42,14 @@ import {
   stuckForWords,
   stuckFrameCounts,
   stuckShopLine,
-  type StuckFrameKey,
 } from "./stuckLinksModel";
+import {
+  parseStuckFrame,
+  stuckFrameCorrection,
+  stuckFramePatch,
+  type StuckAddressFrame,
+} from "./stuckLinkAddress";
+import PageContainer from "../ui/PageContainer";
 
 const QUERY_KEY = ["admin", "stuck-links", "redesign"] as const;
 
@@ -58,7 +69,9 @@ export default function StuckLinksPage() {
   const mayClear =
     can("adminUsers:manage") && canMutateGlobal && role === "super_admin";
 
-  const [frame, setFrame] = useState<StuckFrameKey | null>(null);
+  const address = useAddressView();
+  const frame = parseStuckFrame(address.params);
+  const { replace } = address;
   const [confirm, setConfirm] = useState<ConfirmTarget | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [result, setResult] =
@@ -77,6 +90,17 @@ export default function StuckLinksPage() {
   const counts = useMemo(() => stuckFrameCounts(rows), [rows]);
   const visible = useMemo(() => filterByStuckFrame(rows, frame), [rows, frame]);
   const batchIds = useMemo(() => clearableIds(rows), [rows]);
+
+  // A frame that is not exactly clearable or review reads as every link
+  // and leaves the address. The page does not own page, size or open.
+  useEffect(() => {
+    const patch = stuckFrameCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
+
+  function showFrame(next: StuckAddressFrame | null) {
+    replace(stuckFramePatch(next));
+  }
 
   const clearMutation = useMutation({
     mutationFn: (ids: string[]) =>
@@ -193,10 +217,10 @@ export default function StuckLinksPage() {
           totals={totals}
           types={frames}
           typeMinWidth={180}
-          pressedKey={frame === "stuck" ? null : frame}
+          pressedKey={frame}
           onToggle={(key) => {
-            const next = key as StuckFrameKey;
-            setFrame((current) => (current === next ? null : next));
+            const next = key as StuckAddressFrame;
+            showFrame(frame === next ? null : next);
           }}
         />
         {visible.length === 0 ? (
@@ -204,7 +228,7 @@ export default function StuckLinksPage() {
             variant="empty"
             title="No stuck links in this view"
             text="Clear the frame filter to see every stuck link again."
-            onClearFilters={() => setFrame(null)}
+            onClearFilters={() => showFrame(null)}
           />
         ) : (
           <DataTable
@@ -214,6 +238,7 @@ export default function StuckLinksPage() {
             rowKey={(row) => row.reservation_id}
             minWidth={880}
             density="list"
+            stacked={mayClear ? STACKED_WITH_CLEAR : STACKED}
           />
         )}
       </>
@@ -221,10 +246,10 @@ export default function StuckLinksPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader
         title="Stuck tracking links"
-        icon="link"
+        icon="clock"
         tile="warning"
         subtitle="Free members who cannot open a shop because making their tracking link got stuck, without ever giving anyone a second link."
         actions={
@@ -269,7 +294,7 @@ export default function StuckLinksPage() {
           setConfirmError(null);
         }}
       />
-    </div>
+    </PageContainer>
   );
 }
 
@@ -306,6 +331,23 @@ function ClearResultNotice({
     </Notice>
   );
 }
+
+/**
+ * Below 768px a stuck link is a card (#5707 S12): headed by its ID, with the
+ * shop and how long it has been stuck, the member and whether it can be
+ * cleared, and Clear as its action for an admin who may clear. A viewer's
+ * card has no action, as the table has no Action column for a viewer. No h2
+ * sits between the page's h1 and the list, so the cards are h2.
+ */
+const STACKED: DataTableStacked<AdminV2StuckReservationRow> = {
+  title: (row) => `Stuck link ${row.reservation_id}`,
+  facts: ["shop", "member", "clearable"],
+  headingLevel: 2,
+};
+const STACKED_WITH_CLEAR: DataTableStacked<AdminV2StuckReservationRow> = {
+  ...STACKED,
+  action: "action",
+};
 
 function buildColumns(input: {
   mayClear: boolean;

@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { playHaptic, type HapticEngine } from "@mobile/lib/hapticMoment";
+import {
+  playHaptic,
+  VALUE_CHANGED_MIN_GAP_MS,
+  type HapticEngine,
+} from "@mobile/lib/hapticMoment";
 import { motion } from "@mobile/theme/motion";
 
 /*
@@ -31,6 +35,10 @@ describe("playHaptic", () => {
     ["rewardLanded", "success"],
     ["dragLift", "press"],
     ["dragStep", "valueChanged"],
+    ["refreshStart", "valueChanged"],
+    ["longPressMenu", "press"],
+    ["stepTick", "valueChanged"],
+    ["stepLimit", "attention"],
   ] as const)("fires %s as %s, once", (moment, kind) => {
     const engine = fakeEngine();
 
@@ -65,6 +73,10 @@ describe("playHaptic", () => {
       "rewardLanded",
       "dragLift",
       "dragStep",
+      "refreshStart",
+      "longPressMenu",
+      "stepTick",
+      "stepLimit",
       "scroll",
       "navigate",
       "listPage",
@@ -97,5 +109,47 @@ describe("playHaptic", () => {
     } as unknown as HapticEngine;
 
     expect(() => playHaptic("primaryPress", engine)).not.toThrow();
+  });
+
+  it("plays one tick for a burst of value changes inside the gap", () => {
+    const engine = fakeEngine();
+    let clock = 1_000;
+    const now = () => clock;
+
+    for (let i = 0; i < 10; i += 1) {
+      playHaptic("stepTick", engine, now);
+      clock += 5;
+    }
+
+    expect(engine.moment.mock.calls).toEqual([["valueChanged"]]);
+  });
+
+  it("ticks again once the gap has passed", () => {
+    const engine = fakeEngine();
+    let clock = 1_000;
+    const now = () => clock;
+
+    playHaptic("segmentChange", engine, now);
+    clock += VALUE_CHANGED_MIN_GAP_MS;
+    playHaptic("segmentChange", engine, now);
+
+    expect(engine.moment).toHaveBeenCalledTimes(2);
+  });
+
+  it("never holds back a kind other than valueChanged", () => {
+    const engine = fakeEngine();
+    const now = () => 1_000;
+
+    playHaptic("stepTick", engine, now);
+    playHaptic("stepLimit", engine, now);
+    playHaptic("saveFailed", engine, now);
+    playHaptic("saveFailed", engine, now);
+
+    expect(engine.moment.mock.calls).toEqual([
+      ["valueChanged"],
+      ["attention"],
+      ["failure"],
+      ["failure"],
+    ]);
   });
 });

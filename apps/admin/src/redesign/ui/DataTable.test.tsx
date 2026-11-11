@@ -194,6 +194,18 @@ describe("redesign DataTable", () => {
     expect(second.className).toContain("bg-ggc-accent-tint");
     expect(first.getAttribute("aria-current")).toBeNull();
     expect(first.className).toContain("bg-transparent");
+    // Colour eases. An ordinary row hovers to subtle. A selected row keeps
+    // the tint, and neither row scales (#5709 M3).
+    for (const row of [first, second]) {
+      expect(row.className).toContain("transition-ggc duration-ggc-micro");
+      expect(row.className).toContain("group/row");
+      expect(row.className).not.toContain("scale-");
+    }
+    expect(first.className).toContain("hover:bg-ggc-subtle");
+    expect(second.className).not.toContain("hover:bg-ggc-subtle");
+    expect(within(first).getAllByRole("cell")[0].className).toContain(
+      "transition-ggc duration-ggc-micro",
+    );
   });
 
   it("given rows just given > then they keep the tint without aria-current", () => {
@@ -248,6 +260,36 @@ describe("redesign DataTable pager", () => {
       expect.arrayContaining(["border", "overflow-clip"]),
     );
     expect(classes(card)).not.toContain("overflow-x-auto");
+  });
+
+  it("given the pager inside the card > then it is the card's last row: a line above, 12px above and below, 16px at the sides, 36px steps (D1)", () => {
+    renderTable({
+      pagerPlacement: "inside",
+      pager: { page: 2, pageSize: 10, total: 32, onPageChange: vi.fn() },
+    });
+    const classes = (el: Element | null | undefined) =>
+      (el?.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+    const pager = screen.getByRole("navigation", { name: "Claims pages" });
+    // Every token on its own: a glued pair such as "py-3border-ggc-line"
+    // drops both the padding and the line colour.
+    expect(classes(pager).sort()).toEqual(
+      [
+        "border-ggc-line",
+        "border-t",
+        "text-ggc-ink-muted",
+        "flex",
+        "flex-wrap",
+        "items-center",
+        "gap-3",
+        "px-4",
+        "py-3",
+      ].sort(),
+    );
+    for (const name of ["Previous", "Next"]) {
+      const step = within(pager).getByRole("button", { name });
+      expect(classes(step)).toContain("h-9");
+      expect(classes(step)).not.toContain("min-h-11");
+    }
   });
 
   it("shows Show 10, the range, and Page 1 of 4 with the current page marked", () => {

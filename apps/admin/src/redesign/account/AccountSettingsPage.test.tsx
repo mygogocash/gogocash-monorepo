@@ -33,6 +33,7 @@ const theme = vi.hoisted(() => ({
   theme: "light" as "light" | "dark",
   hasExplicitPreference: false,
   toggleTheme: vi.fn(),
+  setTheme: vi.fn(),
 }));
 
 vi.mock("next-auth/react", () => ({
@@ -238,6 +239,28 @@ describe("2A · Account settings (page 83, #4335)", () => {
       "aria-checked",
       "false",
     );
+  });
+
+  it("a Save that is off with nothing changed > says 'No changes yet' beside it and names it as the button's description; the hint goes when the part changes (#5705 P2-18)", async () => {
+    render(<AccountSettingsPage />);
+    await waitFor(() => expect(getProfile).toHaveBeenCalled());
+
+    const hints = screen.getAllByText("No changes yet");
+    expect(hints).toHaveLength(2);
+    const save = screen.getByRole("button", { name: "Save display name" });
+    const update = screen.getByRole("button", { name: "Update password" });
+    expect(save).toHaveAccessibleDescription("No changes yet");
+    expect(update).toHaveAccessibleDescription("No changes yet");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Display name" }), {
+      target: { value: "Kunanon" },
+    });
+    expect(screen.getAllByText("No changes yet")).toHaveLength(1);
+    expect(save).not.toHaveAttribute("aria-describedby");
+    fireEvent.change(screen.getByLabelText("Current password"), {
+      target: { value: "wrong" },
+    });
+    expect(screen.queryByText("No changes yet")).toBeNull();
   });
 
   it("given a viewer > then the page loads with own-account edits only", async () => {
@@ -936,7 +959,9 @@ describe("2D · After an accepted change the password form takes no second one (
       expect(box(label)).not.toHaveAttribute("aria-describedby");
     }
     const update = screen.getByRole("button", { name: "Update password" });
-    expect(update).not.toHaveAttribute("aria-describedby");
+    // Only the "No changes yet" hint describes it, never a locked reason
+    // (#5705 P2-18).
+    expect(update).toHaveAccessibleDescription("No changes yet");
   });
 });
 

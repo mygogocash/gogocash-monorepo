@@ -44,7 +44,6 @@ import XtraImportPanel from "./XtraImportPanel";
 import {
   MARKETPLACE_FRAME_META,
   MARKETPLACE_SHOPS_QUERY_KEY,
-  PAGE_SIZE,
   asMarketplace,
   changedFields,
   countryName,
@@ -65,6 +64,8 @@ import {
   type MarketplaceFrameKey,
   type ShopLinkDraft,
 } from "./marketplaceShopsModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import PageContainer from "../ui/PageContainer";
 
 type EditorState =
   | { kind: "closed" }
@@ -94,6 +95,7 @@ export default function MarketplaceShopsPage() {
 
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [frame, setFrame] = useState<MarketplaceFrameKey | null>(null);
   const [editor, setEditor] = useState<EditorState>({ kind: "closed" });
   const [importing, setImporting] = useState(false);
@@ -102,7 +104,7 @@ export default function MarketplaceShopsPage() {
 
   const query: ShopLinksQuery = {
     page,
-    limit: PAGE_SIZE,
+    limit: pageSize,
     ...(marketplace ? { marketplace } : {}),
     ...(country ? { country } : {}),
     ...(search.trim() ? { search: search.trim() } : {}),
@@ -139,6 +141,19 @@ export default function MarketplaceShopsPage() {
     },
     [pathname, router, searchParams],
   );
+
+  // Clear filters: the search, the frame and both selects at once, in one
+  // address change (two replaces in a row would each start from the old one).
+  const clearFilters = useCallback(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("marketplace");
+    params.delete("country");
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    setSearch("");
+    setFrame(null);
+    setPage(1);
+  }, [pathname, router, searchParams]);
 
   const setCountry = useCallback(
     (value: string) => {
@@ -335,6 +350,9 @@ export default function MarketplaceShopsPage() {
       />
     );
   } else if (
+    // The last answer stays on screen while this one loads; an empty one is
+    // not this list's, so the filter row stays and waits (#5812 review r3, M1).
+    !listQ.isPlaceholderData &&
     (listQ.data?.total ?? 0) === 0 &&
     !search.trim() &&
     !marketplace &&
@@ -362,7 +380,6 @@ export default function MarketplaceShopsPage() {
     );
   } else {
     const total = listQ.data?.total ?? filtered.length;
-    const totalPages = listQ.data?.totalPages ?? 1;
     body = (
       <div className="flex flex-col gap-5">
         <SummaryFrames
@@ -414,11 +431,19 @@ export default function MarketplaceShopsPage() {
           ]}
         />
 
-        {filtered.length === 0 ? (
+        {filtered.length === 0 && listQ.isPlaceholderData ? (
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={4}
+            label="Loading marketplace shops"
+          />
+        ) : filtered.length === 0 ? (
           <StateBlock
             variant="empty"
             title="No shops match"
             text="Nothing matches these filters. Clear a frame or search to see every shop."
+            onClearFilters={clearFilters}
           />
         ) : (
           <DataTable
@@ -427,13 +452,29 @@ export default function MarketplaceShopsPage() {
             rows={filtered}
             rowKey={(row) => row.id}
             minWidth={980}
+            stacked={{
+              title: (row) => row.shop_name,
+              // One shop name on Shopee and Lazada: the marketplace and country.
+              tieBreak: (row) => marketplaceCountryLabel(row),
+              status: "status",
+              facts: ["marketplace", "programme", "rate", "xtra"],
+              action: "actions",
+              // The page's h1 is the only heading above the list.
+              headingLevel: 2,
+            }}
             pager={
-              totalPages > 1
+              // Kept after a bigger size makes one page, so a smaller one can
+              // still be picked (#5812 review L1).
+              total > Math.min(pageSize, DEFAULT_PAGE_SIZE)
                 ? {
                     page,
-                    pageSize: PAGE_SIZE,
+                    pageSize: pageSize,
                     total,
                     onPageChange: setPage,
+                    onPageSizeChange: (size: number) => {
+                      setPageSize(size);
+                      setPage(1);
+                    },
                   }
                 : undefined
             }
@@ -444,10 +485,10 @@ export default function MarketplaceShopsPage() {
   }
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1100px] flex-col gap-6">
+    <PageContainer width="wide" className="relative">
       <PageHeader
         title="Marketplace shops"
-        icon="store"
+        icon="cart"
         tile="accent"
         subtitle="Run the shops inside Shopee and Lazada: their link, cashback rate and extra-rate dates from Commissions Xtra."
         sample
@@ -509,6 +550,6 @@ export default function MarketplaceShopsPage() {
       </DetailPanelDock>
 
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }

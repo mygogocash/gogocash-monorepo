@@ -4643,6 +4643,28 @@ describe('PointService', () => {
       expect(JSON.stringify(pipeline)).toContain('quest:' + questId + ':task:');
     });
 
+    it('given a ranked member with no username > then the row carries a masked GoGo- handle, not a blank name', async () => {
+      const memberId = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+          start_date: new Date('2026-09-01T00:00:00.000Z'),
+          end_date: new Date('2026-09-12T00:00:00.000Z'),
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([
+        { _id: memberId, user_id: memberId, username: '', point: 306277 },
+      ]);
+
+      const rows = (await service.getQuestLeaderboardForQuest(
+        questId,
+      )) as Array<Record<string, unknown>>;
+
+      expect(rows[0].username).toMatch(/^GoG\.\.\.[0-9a-f]{3}$/);
+      expect(JSON.stringify(rows)).not.toContain(memberId.toHexString());
+    });
+
     it('given an id that is not a live quest > then it is not found', async () => {
       questModel.findOne.mockReturnValue(makeQuery(null));
 

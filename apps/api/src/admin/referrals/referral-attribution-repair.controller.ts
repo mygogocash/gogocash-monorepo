@@ -15,7 +15,7 @@ import { requireAdminActor } from '../activity/admin-activity.actor';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { Roles } from '../roles.decorator';
 import { RolesGuard } from '../roles.guard';
-import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { requireAdminAccess } from '../scope/require-admin-access';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import {
   ApplyAttributionRepairDto,
@@ -46,10 +46,9 @@ export class ReferralAttributionRepairController {
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
+  // #5862 R-L7: no scope service is a 403, never head office.
   private resolveAccess(req?: Request) {
-    return this.adminScope
-      ? this.adminScope.resolveFromRequest(req ?? {})
-      : Promise.resolve(HQ_ACCESS);
+    return requireAdminAccess(this.adminScope, req ?? {});
   }
 
   @Roles('viewer')

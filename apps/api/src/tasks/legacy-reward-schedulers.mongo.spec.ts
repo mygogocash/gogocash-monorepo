@@ -211,6 +211,12 @@ suite('legacy reward schedulers — real Mongo rs0 concurrency', () => {
 
   it('coalesces simultaneous rank, social, and special-point workers to one effect each', async () => {
     const now = Date.now();
+    // The three workers read different rounds. The rank and special-point
+    // workers pay a CLOSED quest whose end has passed (`status: 'close'`,
+    // `end_date <= now`). The social worker reads the ACTIVE quest, which
+    // activeQuestFilter keeps open and inside its window. No one quest is
+    // both, so the test seeds the round that just finished and the round that
+    // is live, as the database holds them on the day a month's prizes are paid.
     const questId = new Types.ObjectId();
     const questConfig = {
       _id: questId,
@@ -223,8 +229,8 @@ suite('legacy reward schedulers — real Mongo rs0 concurrency', () => {
         max_awards_per_user: null,
         max_referrals_per_user: null,
       },
-      start_date: new Date(now - 60_000),
-      end_date: new Date(now + 60_000),
+      start_date: new Date(now - 180_000),
+      end_date: new Date(now - 120_000),
       status: 'close',
       reward_status: false,
       reward_distribution_mode: 'campaign_end' as const,
@@ -240,6 +246,18 @@ suite('legacy reward schedulers — real Mongo rs0 concurrency', () => {
       legacy_payout_config_checksum: questConfigChecksum,
     });
     if (!quest) throw new Error('Failed to create concurrency quest');
+    const liveQuestConfig = {
+      ...questConfig,
+      _id: new Types.ObjectId(),
+      start_date: new Date(now - 60_000),
+      end_date: new Date(now + 60_000),
+      status: 'open',
+    };
+    const liveQuest = await questModel.create({
+      ...liveQuestConfig,
+      legacy_payout_config_checksum:
+        legacyQuestPayoutConfigChecksum(liveQuestConfig),
+    });
     const rankUser = new Types.ObjectId();
     const specialUser = new Types.ObjectId();
     const socialUser = new Types.ObjectId();
@@ -300,12 +318,19 @@ suite('legacy reward schedulers — real Mongo rs0 concurrency', () => {
     pointService.pointModel = pointModel;
     pointService.questModel = questModel;
     pointService.socialRewardModel = socialRewardModel;
+    // addPointsToUser reports `points_granted` to analytics after a first write.
+    pointService.analytics = { capture: async () => undefined };
     const specialService = Object.create(TasksService.prototype) as any;
     specialService.questModel = questModel;
     specialService.pointService = pointService;
     const rankService = Object.create(WithdrawService.prototype) as any;
     rankService.questModel = questModel;
     rankService.conversionModel = conversionModel;
+    // Object.create skips the constructor, so the members it sets are set
+    // here. A prize writes its payout record on the connection's database, and
+    // a worker that finds the prize already paid logs that at debug level.
+    rankService.connection = connection;
+    rankService.logger = { debug: () => undefined };
 
     const workers = 8;
     const rankWorkers = Array.from({ length: workers }, () =>
@@ -329,7 +354,7 @@ suite('legacy reward schedulers — real Mongo rs0 concurrency', () => {
 
     const specialKey = legacySpecialPointKey(quest._id, specialUser);
     const socialKey = legacySocialPayoutKey(
-      quest._id,
+      liveQuest._id,
       socialUser,
       'facebook',
       'like',

@@ -107,7 +107,17 @@ import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.s
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
 import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
+import {
+  UNDELIVERABLE_MARK_UNSET,
+  clearEmailUndeliverable as clearUndeliverableMark,
+} from 'src/email/email-undeliverable';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
+import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
+import { NotificationPreference } from 'src/notification/schemas/notification-preference.schema';
+import { PushDevice } from 'src/notification/schemas/push-device.schema';
+import { PushOutbox } from 'src/notification/schemas/push-outbox.schema';
+import { DataExportClaim } from 'src/pdpa/schemas/data-export-claim.schema';
+import { memberLogRef } from 'src/common/member-log-ref';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
@@ -142,7 +152,7 @@ import {
   assertInScope,
   clampRequestedMarket,
   marketCodesOf,
-  mergeMarketScope,
+  mergeMemberMarketScope,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { StoredMediaService } from 'src/media/stored-media.service';
@@ -223,13 +233,20 @@ const SELF_EDITABLE_PROFILE_FIELDS = [
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
-/** Copy only allowlisted keys from an arbitrary (untrusted) body. */
+/**
+ * Copy only allowlisted keys from an arbitrary (untrusted) body.
+ *
+ * A value test, never presence (#5247): `dto` is the transformed UpdateUserDto,
+ * and swc gives it an own `undefined` for every field its class body declares
+ * (`consent` is one of them), which a presence test reads as "sent". A key sent
+ * as `null` or `''` is a value and is kept: that is how a member clears a field.
+ */
 function pickSelfEditableFields(
   dto: Record<string, unknown>,
 ): Record<string, unknown> {
   const safe: Record<string, unknown> = {};
   for (const key of SELF_EDITABLE_PROFILE_FIELDS) {
-    if (Object.prototype.hasOwnProperty.call(dto, key)) {
+    if (dto[key] !== undefined) {
       safe[key] = dto[key];
     }
   }
@@ -282,7 +299,7 @@ function validateCanonicalSelfEditableFields(
   for (const field of Object.keys(
     CANONICAL_PROFILE_PATTERNS,
   ) as (keyof typeof CANONICAL_PROFILE_PATTERNS)[]) {
-    if (!Object.prototype.hasOwnProperty.call(safe, field)) {
+    if (safe[field] === undefined) {
       continue;
     }
     if (typeof safe[field] !== 'string') {
@@ -295,7 +312,7 @@ function validateCanonicalSelfEditableFields(
     safe[field] = value;
   }
 
-  if (Object.prototype.hasOwnProperty.call(safe, 'birthdate')) {
+  if (safe.birthdate !== undefined) {
     if (typeof safe.birthdate !== 'string') {
       throw new BadRequestException('birthdate must be a string');
     }
@@ -487,6 +504,37 @@ export class UserService {
      */
     @Optional()
     private readonly memberSignIns?: MemberSignInService,
+    /**
+     * P-L2 (#5862): the member's notification ledger rows
+     * (`notificationdeliveries`), erased with the account. Optional like the
+     * rest; UserModule registers the schema.
+     */
+    @Optional()
+    @InjectModel(NotificationDelivery.name)
+    private readonly notificationDeliveryModel?: Model<NotificationDelivery>,
+    /**
+     * #5862 review round 1, follow-up B: the member's push devices (the push
+     * tokens), notification preferences and pending push retries (rendered
+     * notice text), erased with the account. Optional like the rest;
+     * UserModule registers the schemas.
+     */
+    @Optional()
+    @InjectModel(PushDevice.name)
+    private readonly pushDeviceModel?: Model<PushDevice>,
+    @Optional()
+    @InjectModel(NotificationPreference.name)
+    private readonly notificationPreferenceModel?: Model<NotificationPreference>,
+    @Optional()
+    @InjectModel(PushOutbox.name)
+    private readonly pushOutboxModel?: Model<PushOutbox>,
+    /**
+     * #5862 review round 1, R1-L3: a data export claim a crash left (the
+     * member id and the attempt's time), erased with the account. Optional
+     * like the rest; UserModule registers the schema.
+     */
+    @Optional()
+    @InjectModel(DataExportClaim.name)
+    private readonly dataExportClaimModel?: Model<DataExportClaim>,
   ) {}
 
   /**
@@ -1373,7 +1421,8 @@ export class UserService {
     if (marketFilter) {
       query.market = marketListFilterMatch(marketFilter);
     }
-    const scopedQuery = mergeMarketScope(query, access.countrySet);
+    // Members follow the hub. A missing market stays out of a country list.
+    const scopedQuery = mergeMemberMarketScope(query, access.countrySet);
 
     const [data, total] = await Promise.all([
       this.userModel
@@ -1433,6 +1482,17 @@ export class UserService {
   }
 
   /**
+   * #5724 slice 3.2: a correct code to `address` proves it receives mail, so
+   * the undeliverable mark on that address (a hard bounce or a complaint from
+   * the Resend webhook) is cleared and member notices to it send again. Only a
+   * mark naming that address is touched; see `src/email/email-undeliverable.ts`.
+   * Returns how many accounts were cleared. Logs nothing.
+   */
+  clearEmailUndeliverable(address: string, now = new Date()): Promise<number> {
+    return clearUndeliverableMark(this.userModel, address, now);
+  }
+
+  /**
    * Atomically claims a verified email (and optional Firebase password uid)
    * for one user. Production `email_1` is UNIQUE sparse, so the database
    * arbitrates races. Never write `''` — sparse still indexes empty string
@@ -1444,6 +1504,12 @@ export class UserService {
    * `now` stamps `email_linked_at` (#3670): this path needs only the session,
    * so the email and password login it attaches wait 7 days before they can
    * prove a first phone.
+   *
+   * #5724 review round 1, M1: the address was just proven by a code, so the
+   * same write lifts any undeliverable mark and stamps
+   * `email_undeliverable_cleared_at` with `now`. The code (POST
+   * /auth/email/verify-otp) ran before the address was on this account, so
+   * the clear there could not find a mark naming it.
    */
   async claimVerifiedEmail(
     id: Types.ObjectId | string,
@@ -1467,7 +1533,9 @@ export class UserService {
             email_verified: true,
             email_linked_at: now,
             ...(passwordId ? { id_password: passwordId } : {}),
+            email_undeliverable_cleared_at: now,
           },
+          $unset: { ...UNDELIVERABLE_MARK_UNSET },
         },
         { returnDocument: 'after', runValidators: true },
       );
@@ -1503,6 +1571,16 @@ export class UserService {
    * `endSessionsAt` (#4430 item 2) ends every session of the account in the
    * same write, as {@link incrementSessionVersion} does: session_version goes
    * up by one and sessions_revoked_at is stamped. A refused change ends nothing.
+   *
+   * #5724 review round 1, M1: the new address was just proven by a code, so
+   * the same compare-and-set lifts any undeliverable mark and stamps
+   * `email_undeliverable_cleared_at` (with `endSessionsAt`, else the time of
+   * the write). The code ran while the account still held the old address,
+   * so the clear in POST /auth/email/verify-otp could not find a mark naming
+   * the new one: changing back to an address that bounced before kept its
+   * mark, and the security alert about the change itself was skipped. A mark
+   * naming another address goes too: it no longer applies once a proven
+   * address is current, and a later bounce marks again.
    */
   async replaceVerifiedEmail(
     id: Types.ObjectId | string,
@@ -1531,6 +1609,7 @@ export class UserService {
     if (retire.length > 0) {
       addToSet.retired_password_uids = { $each: retire };
     }
+    const provenAt = endSessionsAt ?? new Date();
     try {
       return await this.userModel.findOneAndUpdate(
         { _id: id, email: expectedEmail, email_verified: true },
@@ -1542,7 +1621,10 @@ export class UserService {
             ...(passwordId ? { id_password: passwordId } : {}),
             // #4430 item 2: the sign-out-everywhere stamp, in this same write.
             ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
+            // #5724 review round 1, M1: the proven address lifts any mark.
+            email_undeliverable_cleared_at: provenAt,
           },
+          $unset: { ...UNDELIVERABLE_MARK_UNSET },
           ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
           ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
         },
@@ -1657,7 +1739,7 @@ export class UserService {
       );
     } catch (error) {
       this.logger.warn(
-        `Referral phone-verified recovery outbox failed for user=${userId.toHexString()}: ${
+        `Referral phone-verified recovery outbox failed for userRef=${userId.toHexString().slice(-6)}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
@@ -1690,7 +1772,7 @@ export class UserService {
       );
     } catch (error) {
       this.logger.warn(
-        `Referral phone-verified recovery held for user=${userId.toHexString()}: claim history unreadable: ${
+        `Referral phone-verified recovery held for userRef=${userId.toHexString().slice(-6)}: claim history unreadable: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
@@ -1918,7 +2000,10 @@ export class UserService {
     // Order matters: unwrap the legacy { data: {...} } envelope FIRST, THEN
     // canonicalise country — otherwise a wrapped payload writes raw 'Thailand'
     // into the ISO-2 migrated collection.
-    if (updateUserDto && 'data' in updateUserDto && updateUserDto.data) {
+    // Value test, never presence (#5247 / #6106): `data` is declared on
+    // UpdateUserDto, so swc makes it an own property even when the body left
+    // it out. Only a truthy envelope unwraps.
+    if (updateUserDto?.data) {
       updateUserDto = updateUserDto.data;
     }
     // #2812 — a blank email / mobile / verified_phone_e164 (for example
@@ -1946,7 +2031,8 @@ export class UserService {
       string,
       unknown
     >;
-    if (body && 'data' in body && body.data) {
+    // Same value test as update() — body is the transformed UpdateUserDto.
+    if (body?.data) {
       body = body.data as Record<string, unknown>;
     }
     // Fail-closed allowlist: drop every server-controlled / unknown field
@@ -2016,6 +2102,34 @@ export class UserService {
 
   setAccountClosurePayout(handler: (userId: string) => Promise<unknown>): void {
     this.accountClosurePayout = handler;
+  }
+
+  /**
+   * #5862 R-L6: rejects the member's still-unsent closure payout when they
+   * cancel the deletion, so asking and then cancelling gives no fee-free
+   * withdrawal. Set at boot by AccountClosurePayoutService, for the same
+   * module-cycle reason as `accountClosurePayout`. Unset in tests that do not
+   * set it.
+   */
+  private accountClosurePayoutCancel?: (userId: string) => Promise<unknown>;
+
+  setAccountClosurePayoutCancel(
+    handler: (userId: string) => Promise<unknown>,
+  ): void {
+    this.accountClosurePayoutCancel = handler;
+  }
+
+  /**
+   * #5862 review round 1, L-6: takes back every still-unsent closure payout
+   * whose deletion was cancelled, for a cancel whose own reject failed. Set at
+   * boot by AccountClosurePayoutService, for the same module-cycle reason;
+   * run by the daily deletion run (`purgeDueAccountDeletions`). Unset in tests
+   * that do not set it.
+   */
+  private accountClosurePayoutSweep?: () => Promise<unknown>;
+
+  setAccountClosurePayoutSweep(handler: () => Promise<unknown>): void {
+    this.accountClosurePayoutSweep = handler;
   }
 
   /**
@@ -2096,18 +2210,45 @@ export class UserService {
   }
 
   async cancelAccountDeletion(id: string) {
-    // #4336 review round 2 (MR2-1, L-b): one write, nothing after it. A closed
-    // account whose deletion follows this one (`deletion_follows_user_id`)
-    // is not touched here: the nightly purge takes its stamp back once it
-    // sees this account is no longer being deleted, and a closed account's
-    // own deletion stays its own (founder answer 3 B).
-    await this.userModel.findOneAndUpdate(
+    // #4336 review round 2 (MR2-1, L-b): one write to the member rows. A
+    // closed account whose deletion follows this one
+    // (`deletion_follows_user_id`) is not touched here: the nightly purge
+    // takes its stamp back once it sees this account is no longer being
+    // deleted, and a closed account's own deletion stays its own (founder
+    // answer 3 B).
+    const restored = await this.userModel.findOneAndUpdate(
       // Once purged there is nothing to restore.
       { _id: new Types.ObjectId(id), anonymized_at: null },
       { deletion_requested_at: null, deletion_scheduled_for: null },
       { returnDocument: 'after' },
     );
+    // #5862 R-L6: after the deletion is cleared, reject the closure payout
+    // the request filed while it is still unsent. A closure payout files only
+    // while the deletion is pending on the locked member row, so a filing
+    // that races this cancel either sees it and files nothing, or commits
+    // first and is rejected here.
+    if (restored) await this.runAccountClosurePayoutCancel(id);
     return { cancelled: true };
+  }
+
+  /**
+   * #5862 R-L6: never fails the cancel, which is already written. The error
+   * log carries the error class and `userRef`, as the filing's does. Review
+   * round 1, L-6: a payout left filed here is taken back by the next daily
+   * deletion run (`runAccountClosurePayoutSweep`).
+   */
+  private async runAccountClosurePayoutCancel(userId: string): Promise<void> {
+    const handler = this.accountClosurePayoutCancel;
+    if (!handler) return;
+    try {
+      await handler(userId);
+    } catch (error) {
+      this.deletionLogger.error(
+        `Account closure payout cancel failed: ${
+          error instanceof Error ? error.name : 'unknown error'
+        } userRef=${String(userId).slice(-6)}`,
+      );
+    }
   }
 
   /**
@@ -2932,6 +3073,8 @@ export class UserService {
       loginsQueued: 0,
       loginsStillPending: 0,
     };
+    // #5862 review round 1, L-6: first, and never fails the erasures.
+    await this.runAccountClosurePayoutSweep();
     try {
       await this.runAccountErasures(now, tally);
     } finally {
@@ -2944,6 +3087,25 @@ export class UserService {
       );
     }
     return tally.purged;
+  }
+
+  /**
+   * #5862 review round 1, L-6: the closure payout sweep, for the daily
+   * deletion run. Never throws: the error log carries the error class only
+   * (the sweep logs each member by `userRef` itself).
+   */
+  private async runAccountClosurePayoutSweep(): Promise<void> {
+    const handler = this.accountClosurePayoutSweep;
+    if (!handler) return;
+    try {
+      await handler();
+    } catch (error) {
+      this.deletionLogger.error(
+        `Account closure payout sweep failed: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }`,
+      );
+    }
   }
 
   /** The erasure itself. Counts into `tally` as it goes, for the alert. */
@@ -3205,6 +3367,29 @@ export class UserService {
         continue;
       }
 
+      // #5862 review round 1, R1-L3: the member's data export claim
+      // (`data-export-claim`, keyed on the member id, with the attempt's
+      // time). A request gives it back when it ends, but one a crash or a
+      // redeploy left stays until the member's next request takes it over.
+      // Same retry rule as every step above. R1-L4: these steps' log lines
+      // name the member by the last 6 characters of the id.
+      try {
+        const wiped = await this.dataExportClaimModel?.deleteMany({
+          _id: user._id,
+        });
+        if ((wiped?.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged the data export claim for anonymized userRef=${memberLogRef(userIdHex)}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Data export claim purge failed for userRef=${memberLogRef(userIdHex)}, retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
       // The uploaded avatar is a public object (profile-avatars is not a
       // private folder), so blanking avatar_url below left the photo served at
       // its URL. Delete it here, before the anonymizing $set, for the same
@@ -3336,6 +3521,82 @@ export class UserService {
         continue;
       }
 
+      // P-L2 (#5862): the member's notification ledger
+      // (`notificationdeliveries`): which notices went out and when, the
+      // in-app rows' amounts and shop names (`vars`), and keys that can hold
+      // an address (`security.email_changed` is keyed on the new one). The
+      // admin Messages tab lists these rows. Deleted, not redacted, so the
+      // tab lists nothing for an erased member. Same retry rule as every step
+      // above; a second, best-effort purge follows the anonymizing write.
+      try {
+        const wiped = await this.notificationDeliveryModel?.deleteMany({
+          user_id: user._id,
+        });
+        if ((wiped?.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped?.deletedCount} notification ledger row(s) for anonymized userRef=${memberLogRef(userIdHex)}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Notification ledger purge failed for userRef=${memberLogRef(userIdHex)}, retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #5862 review round 1, follow-up B: what lets a notice still reach
+      // the member: the push devices (`pushdevices`, the push tokens), the
+      // notification preferences (`notificationpreferences`, the push, email
+      // and LINE opt-ins) and the member's push retries (`push_outbox`, which
+      // hold the rendered notice text), whatever their status. `quarantined`
+      // rows are never pruned by the consumer, and `completed` ones wait out
+      // its 7-day retention; an erased member needs none of them. Same retry
+      // rule as the ledger, and like it a second, best-effort pass follows
+      // the anonymizing write. NotificationService.dispatch also stops
+      // before every channel for an erased member.
+      const pushChannelSteps: ReadonlyArray<{
+        what: string;
+        purge: () => Promise<{ deletedCount?: number } | undefined>;
+      }> = [
+        {
+          what: 'push device',
+          purge: async () =>
+            this.pushDeviceModel?.deleteMany({ user_id: user._id }),
+        },
+        {
+          what: 'notification preference',
+          purge: async () =>
+            this.notificationPreferenceModel?.deleteMany({
+              user_id: user._id,
+            }),
+        },
+        {
+          what: 'push retry',
+          purge: async () =>
+            this.pushOutboxModel?.deleteMany({ user_id: user._id }),
+        },
+      ];
+      let pushChannelsPurged = true;
+      for (const step of pushChannelSteps) {
+        try {
+          const wiped = await step.purge();
+          if ((wiped?.deletedCount ?? 0) > 0) {
+            this.deletionLogger.log(
+              `Purged ${wiped?.deletedCount} ${step.what} row(s) for anonymized userRef=${memberLogRef(userIdHex)}`,
+            );
+          }
+        } catch (error) {
+          this.deletionLogger.error(
+            `The ${step.what} purge failed for userRef=${memberLogRef(userIdHex)}, retrying next run`,
+            error instanceof Error ? error.stack : String(error),
+          );
+          pushChannelsPurged = false;
+          break;
+        }
+      }
+      if (!pushChannelsPurged) continue;
+
       try {
         await this.userModel.updateOne(
           { _id: user._id },
@@ -3400,6 +3661,12 @@ export class UserService {
               email: '',
               // #3670: when that email was attached. It goes with the address.
               email_linked_at: '',
+              // #5724 slice 3.2: the undeliverable mark names the address by
+              // its fingerprint, so it goes with the address too.
+              email_undeliverable_at: '',
+              email_undeliverable_reason: '',
+              email_undeliverable_fingerprint: '',
+              email_undeliverable_cleared_at: '',
               mobile: '',
               membership_tier: '',
               revenuecat_app_user_id: '',
@@ -3473,6 +3740,48 @@ export class UserService {
           `Second sign-in log purge failed for anonymized user ${userIdHex}; its rows expire within 90 days`,
           error instanceof Error ? error.stack : String(error),
         );
+      }
+
+      // P-L2 (#5862): a notice that read this account before the anonymizing
+      // write can land its ledger row after the purge above. Best effort, as
+      // the second sign-in log purge: the account is already erased, so a
+      // failure is only logged.
+      try {
+        const late = await this.notificationDeliveryModel?.deleteMany({
+          user_id: user._id,
+        });
+        if ((late?.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${late?.deletedCount} late notification ledger row(s) for anonymized userRef=${memberLogRef(userIdHex)}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Second notification ledger purge failed for anonymized userRef=${memberLogRef(userIdHex)}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+
+      // #5862 review round 2, R2-L2: a device registration, a preference
+      // save or a push retry from a notice that read this account before the
+      // anonymizing write can land after the purge above. The account is now
+      // disabled, so later registrations and saves are refused: delete once
+      // more. Best effort, as the second ledger purge: each step is tried,
+      // and a failure is only logged.
+      for (const step of pushChannelSteps) {
+        try {
+          const late = await step.purge();
+          if ((late?.deletedCount ?? 0) > 0) {
+            this.deletionLogger.log(
+              `Purged ${late?.deletedCount} late ${step.what} row(s) for anonymized userRef=${memberLogRef(userIdHex)}`,
+            );
+          }
+        } catch (error) {
+          this.deletionLogger.error(
+            `The second ${step.what} purge failed for anonymized userRef=${memberLogRef(userIdHex)}`,
+            error instanceof Error ? error.stack : String(error),
+          );
+        }
       }
 
       // #4273 review round 1, M1: an admin note written while this account

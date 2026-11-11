@@ -1,3 +1,5 @@
+import { clearAllRecentRecords } from "@/redesign/frame/recentPaletteRecords";
+
 export type AdminSignOutDependencies = {
   directApi: boolean;
   revokeDirectSession(): Promise<void>;
@@ -6,6 +8,20 @@ export type AdminSignOutDependencies = {
   clearMockSession(): void;
   redirectToSignIn(): void;
 };
+
+/**
+ * Drops the mock-mode marker. A browser that blocks site data throws on
+ * `localStorage` (#5705, review round 1 L4); the server session is already
+ * revoked by then, so the throw must not stop the cookie clear or the
+ * redirect and show "sign out failed" for a sign-out that worked.
+ */
+function clearMockSessionSafely(dependencies: AdminSignOutDependencies) {
+  try {
+    dependencies.clearMockSession();
+  } catch {
+    /* site data blocked: there is no mock marker to clear */
+  }
+}
 
 /**
  * Select the logout contract that matches the login transport.
@@ -19,12 +35,14 @@ export async function performAdminSignOut(
 ): Promise<void> {
   if (dependencies.directApi) {
     await dependencies.revokeDirectSession();
-    dependencies.clearMockSession();
+    clearMockSessionSafely(dependencies);
+    clearAllRecentRecords();
     dependencies.redirectToSignIn();
     return;
   }
 
   await dependencies.revokeBffSession();
-  dependencies.clearMockSession();
+  clearMockSessionSafely(dependencies);
+  clearAllRecentRecords();
   await dependencies.nextAuthSignOut();
 }

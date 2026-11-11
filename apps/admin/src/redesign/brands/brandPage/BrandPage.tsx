@@ -14,6 +14,7 @@ import {
   formatRate,
 } from "@/components/brand/brandPageDisplay";
 import { usePermissions } from "@/hooks/usePermissions";
+import { FramePageCrumbs } from "../../frame/pageCrumbs";
 import { apiClient } from "@/lib/api";
 import {
   getBrandSwitchState,
@@ -82,6 +83,8 @@ export default function BrandPage({
   const canAddProgram = isSuperadminApiRole(apiRole);
   // #4537: the order and main-link saves are superadmin on the server.
   const canPickPrimary = isSuperadminApiRole(apiRole);
+  // #4356: so is the brand info save (PATCH /admin/brand-pages/:brand/:country).
+  const canEditInfo = isSuperadminApiRole(apiRole);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [addProgramOpen, setAddProgramOpen] = useState(false);
   const closeToast = useCallback(() => setToast(null), []);
@@ -135,7 +138,7 @@ export default function BrandPage({
     return (
       <div className="flex flex-col gap-6">
         <StateBox
-          icon="crossCircle"
+          icon="warning"
           title="This brand page could not be loaded"
           alert
           action={
@@ -356,6 +359,7 @@ export default function BrandPage({
 
   return (
     <div className="flex flex-col gap-8">
+      <FramePageCrumbs crumbs={[name]} />
       <div className="flex flex-col gap-6">
         <PageHeader
           title={name}
@@ -373,6 +377,7 @@ export default function BrandPage({
         <CountryPicker
           tabs={tabs.slice(0, 6)}
           more={tabs.slice(6)}
+          countUnit={{ one: "program", many: "programs" }}
           current={page.view}
           hrefFor={(code) => brandHref(brandId, code)}
         />
@@ -391,6 +396,7 @@ export default function BrandPage({
       <BrandInfoSection
         key={JSON.stringify(page.info)}
         page={page}
+        canEdit={canEditInfo}
         onSave={saveInfo}
       />
       <LogoCoverSection

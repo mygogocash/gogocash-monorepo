@@ -1,4 +1,5 @@
-import type { Model, Types } from 'mongoose';
+import type { Model } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   CANONICAL_APPROVED_CONVERSION_STATUS,
@@ -40,9 +41,11 @@ import type { ReferralPayout } from './schemas/referral-payout.schema';
  *
  * Two keyset-paged passes. Give-backs first: bonuses with an open marker; they
  * run whatever the switch says (`dry-run` only counts), so a debit is never
- * stranded. Then take-backs: approved bonuses with no open marker; only `apply`
- * starts one and `dry-run` counts one, and every mode except `dry-run` finishes
- * a take-back a crash left unmarked. A line is written before its marker opens
+ * stranded. Then take-backs: approved bonuses with no open marker whose friend
+ * order may take them back (#5862 R-L3, `takeBackCandidatePipeline`); only
+ * `apply` starts one and `dry-run` counts one, and every mode except `dry-run`
+ * finishes a take-back a crash left unmarked (found from its line,
+ * `finishUnmarkedTakeBacks`, before the candidates). A line is written before its marker opens
  * (a final take-back frees the slot in between) and a give-back before its
  * marker closes. Lines are keyed
  * `referral-bonus-reversal:<bonus _id>:<n>:take_back|restore`, so the next run
@@ -66,6 +69,12 @@ import type { ReferralPayout } from './schemas/referral-payout.schema';
 
 const PAGE_SIZE = 200;
 const MAX_PAGES = 50;
+/**
+ * #5862 round 3 L-2: bounds the unfinished take-back line aggregation. Its
+ * `$lookup` runs per line before `$limit`, in the worker's cron only; 20 s
+ * matches the other worker aggregations (`ops-daily-report.service.ts`).
+ */
+const UNFINISHED_LINE_READ_MAX_TIME_MS = 20_000;
 /** The `walletadjustments.amount` schema maximum. */
 const MAX_LINE_AMOUNT = 100_000_000;
 const ADMIN_ID = 'system:referral-bonus-reversal';
@@ -159,13 +168,19 @@ export type ReferralBonusClawbackNotifyHook = (input: {
   idempotencyKey: string;
 }) => Promise<unknown>;
 export type ReferralBonusClawbackDeps = {
-  conversionModel: Pick<Model<Conversion>, 'find' | 'updateOne'>;
+  conversionModel: Pick<Model<Conversion>, 'find' | 'updateOne' | 'aggregate'>;
   referralPayoutModel: Pick<Model<ReferralPayout>, 'find' | 'updateOne'>;
   walletAdjustmentModel: ReversalLineStore & {
     find: (
       filter: Doc,
       projection: Doc,
+      options?: { sort?: Doc; limit?: number },
     ) => { lean: () => PromiseLike<unknown> };
+    /** #5862 L-7: the unfinished take-back line read (`unfinishedTakeBackLinePipeline`). */
+    aggregate: (
+      pipeline: never,
+      options?: { maxTimeMS?: number },
+    ) => { exec: () => PromiseLike<unknown> };
   };
   logger?: {
     log(message: string): void;
@@ -403,29 +418,257 @@ function scanFilter(pass: Kind): Doc {
         referral_bonus_reversal_open_at: { $not: { $type: 'date' } },
       };
 }
+function pagedFilter(pass: Kind, cursor: Cursor | null): Doc {
+  const filter = scanFilter(pass);
+  return cursor === null
+    ? filter
+    : {
+        ...filter,
+        $or: [
+          { datetime_conversion: { $gt: cursor.datetime } },
+          { datetime_conversion: cursor.datetime, _id: { $gt: cursor._id } },
+        ],
+      };
+}
+
+/** The friend orders joined onto a take-back candidate; removed before the bonus is used. */
+const TAKE_BACK_SOURCES = 'take_back_sources';
+
+/**
+ * #5862 R-L3: the take-back pass reads only the paid bonuses a friend order
+ * may take back, so the page cap counts candidates, not every paid bonus (it
+ * used to stop after 10,000 paid bonuses and leave newer ones on rejected
+ * orders paid). Each bonus is joined to the orders with its friend order's
+ * network id (`conversion_id_1`, the read the settle step's order lookup
+ * also uses), and kept when one of them is not stored as approved or carries
+ * an open take-back. That keeps more than the verdict takes (another
+ * network's order under the same id, an odd status spelling): the verdict and
+ * `friendOrderFor` still decide every kept bonus, so a kept bonus that needs
+ * nothing only counts as waiting. A bonus with no friend order is not read.
+ * No new index: the join reads `conversion_id_1` and the bonus scan keeps the
+ * predicate of `uniq_referral_bonus_payout`.
+ */
+function takeBackCandidatePipeline(
+  pageSize: number,
+  cursor: Cursor | null,
+): Doc[] {
+  return [
+    { $match: pagedFilter('take_back', cursor) },
+    { $sort: { datetime_conversion: 1, _id: 1 } },
+    {
+      $lookup: {
+        from: 'conversions',
+        localField: 'referral_bonus_source_conversion_id',
+        foreignField: 'conversion_id',
+        pipeline: [
+          {
+            $project: {
+              _id: 0,
+              conversion_status: 1,
+              partner_reversal_open_at: 1,
+            },
+          },
+        ],
+        as: TAKE_BACK_SOURCES,
+      },
+    },
+    {
+      $match: {
+        [TAKE_BACK_SOURCES]: {
+          $elemMatch: {
+            $or: [
+              {
+                conversion_status: {
+                  $nin: approvedConversionStatusMongoMatch().$in,
+                },
+              },
+              { partner_reversal_open_at: { $type: 'date' } },
+            ],
+          },
+        },
+      },
+    },
+    { $limit: pageSize },
+    { $project: { [TAKE_BACK_SOURCES]: 0 } },
+  ];
+}
+
 async function readPage(
   deps: Deps,
   pass: Kind,
   pageSize: number,
   cursor: Cursor | null,
 ): Promise<Doc[]> {
-  const filter = scanFilter(pass);
-  const paged: Doc =
-    cursor === null
-      ? filter
-      : {
-          ...filter,
-          $or: [
-            { datetime_conversion: { $gt: cursor.datetime } },
-            { datetime_conversion: cursor.datetime, _id: { $gt: cursor._id } },
-          ],
-        };
+  if (pass === 'take_back') {
+    return (await deps.conversionModel
+      .aggregate(takeBackCandidatePipeline(pageSize, cursor) as never)
+      .exec()) as unknown as Doc[];
+  }
   return (await deps.conversionModel
-    .find(paged, null, {
+    .find(pagedFilter(pass, cursor), null, {
       limit: pageSize,
       sort: { datetime_conversion: 1, _id: 1 },
     })
     .lean()) as unknown as Doc[];
+}
+
+/** A take-back line's key: the bonus `_id` and the episode it took back. */
+const TAKE_BACK_LINE_KEY =
+  /^referral-bonus-reversal:([0-9a-f]{24}):([1-9][0-9]*):take_back$/;
+
+/** The bonus joined onto an unfinished take-back line; never returned. */
+const UNFINISHED_BONUS = 'unfinished_bonus';
+
+/** `countOf` in Mongo: the stored count when it is a positive whole number, else 0. */
+const STORED_COUNT = {
+  $cond: [
+    {
+      // $and stops at the first false, so $trunc only sees a number.
+      $and: [
+        { $isNumber: '$referral_bonus_reversal_count' },
+        { $gt: ['$referral_bonus_reversal_count', 0] },
+        {
+          $eq: [
+            '$referral_bonus_reversal_count',
+            { $trunc: '$referral_bonus_reversal_count' },
+          ],
+        },
+      ],
+    },
+    '$referral_bonus_reversal_count',
+    0,
+  ],
+};
+
+/**
+ * #5862 review round 1, L-7: one page of the take-back lines a crash may have
+ * left unfinished, oldest first, after `cursor`. Each line is joined to its
+ * bonus (the line's `partner_reversal.bonus_conversion_object_id`, on
+ * conversions `_id`) and kept only while that bonus is still paid and
+ * unmarked (`scanFilter('take_back')`) and its stored count is one behind the
+ * line's episode, the test `finishUnmarkedTakeBacks` then repeats from the
+ * key. A finished take-back (its marker open or final), and one given back
+ * since (its count caught up), drop out of the read before the page limit,
+ * so the page cap counts unfinished lines only. It used to read every
+ * take-back line, oldest first, and stop after 10,000, so a newer line a
+ * crash left was never reached. Both fields are written with the key, from
+ * the same bonus and episode (`clawbackLine`).
+ */
+function unfinishedTakeBackLinePipeline(
+  pageSize: number,
+  cursor: unknown,
+): Doc[] {
+  return [
+    {
+      $match: {
+        idempotency_key: { $regex: TAKE_BACK_LINE_KEY },
+        ...(cursor === null ? {} : { _id: { $gt: cursor } }),
+      },
+    },
+    { $sort: { _id: 1 } },
+    {
+      $lookup: {
+        from: 'conversions',
+        localField: 'partner_reversal.bonus_conversion_object_id',
+        foreignField: '_id',
+        let: { episode: '$partner_reversal.episode' },
+        pipeline: [
+          { $match: scanFilter('take_back') },
+          {
+            $match: {
+              $expr: { $eq: [{ $add: [STORED_COUNT, 1] }, '$$episode'] },
+            },
+          },
+          { $project: { _id: 1 } },
+        ],
+        as: UNFINISHED_BONUS,
+      },
+    },
+    { $match: { [UNFINISHED_BONUS]: { $ne: [] } } },
+    { $limit: pageSize },
+    { $project: { _id: 1, idempotency_key: 1 } },
+  ];
+}
+
+/**
+ * #5862 R-L3: a take-back line a run wrote before its marker write was lost
+ * stands whatever the order says now (see `takeBackOne`). The candidate read
+ * above no longer reads a bonus whose friend order was confirmed again since,
+ * so this step finds those lines from the line side: every take-back line, by
+ * the key prefix (`wallet_adjustment_idempotency_key`), whose bonus is paid,
+ * unmarked and one episode behind it. Each is finished by `takeBackOne`, as
+ * the take-back pass finished it before. Review round 1, L-7: the read keeps
+ * only those lines (`unfinishedTakeBackLinePipeline`), so the page cap counts
+ * unfinished lines, not every take-back line ever written. Each take-back is
+ * still finished once: its marker's compare-and-set and the line's unique key
+ * decide, as before. Returns the bonuses it handled, so the take-back pass
+ * does not count them twice in one run.
+ */
+async function finishUnmarkedTakeBacks(
+  deps: Deps,
+  run: Run,
+  report: Report,
+): Promise<Set<string>> {
+  const handled = new Set<string>();
+  let cursor: unknown = null;
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    let found: Doc[];
+    let unfinished: Doc[];
+    let orders: Map<string, Doc[]>;
+    let lines: Lines;
+    try {
+      found = (await deps.walletAdjustmentModel
+        .aggregate(
+          unfinishedTakeBackLinePipeline(run.pageSize, cursor) as never,
+          { maxTimeMS: UNFINISHED_LINE_READ_MAX_TIME_MS },
+        )
+        .exec()) as unknown as Doc[];
+      const episodes = new Map<string, Set<number>>();
+      for (const doc of found) {
+        const match = TAKE_BACK_LINE_KEY.exec(String(doc.idempotency_key));
+        if (!match) continue;
+        const seen = episodes.get(match[1]) ?? new Set<number>();
+        seen.add(Number(match[2]));
+        episodes.set(match[1], seen);
+      }
+      const bonuses =
+        episodes.size === 0
+          ? []
+          : ((await deps.conversionModel
+              .find({
+                ...scanFilter('take_back'),
+                _id: {
+                  $in: [...episodes.keys()].map((id) => new Types.ObjectId(id)),
+                },
+              })
+              .lean()) as unknown as Doc[]);
+      unfinished = bonuses.filter(
+        (bonus) =>
+          !handled.has(String(bonus._id)) &&
+          episodes.get(String(bonus._id))?.has(countOf(bonus) + 1) === true,
+      );
+      orders = await readFriendOrders(deps.conversionModel, unfinished);
+      lines = await readLines(deps, unfinished, 'take_back');
+    } catch (error) {
+      report.failed += 1;
+      deps.logger?.error(
+        `Referral bonus clawback could not read a page of take-back lines: ${referralDispatchErrorKind(error)}.`,
+      );
+      return handled;
+    }
+    report.scanned += unfinished.length;
+    for (const bonus of unfinished) {
+      handled.add(String(bonus._id));
+      await takeBackOne(deps, bonus, orders, lines, new Set(), run, report);
+    }
+    if (found.length < run.pageSize) return handled;
+    cursor = found[found.length - 1]._id;
+  }
+  report.capped = true;
+  deps.logger?.error(
+    `Referral bonus clawback stopped reading unfinished take-back lines at the page cap (${MAX_PAGES} pages of ${run.pageSize}); the lines after it were not read.`,
+  );
+  return handled;
 }
 /** The page's lines in one `$in` read on the unique {user_id, idempotency_key} index. */
 async function readLines(deps: Deps, rows: Doc[], pass: Kind): Promise<Lines> {
@@ -808,6 +1051,7 @@ async function walk(
   run: Run,
   report: Report,
   pass: Kind,
+  handled: ReadonlySet<string> = new Set(),
 ): Promise<void> {
   const handle = pass === 'restore' ? restoreOne : takeBackOne;
   let cursor: Cursor | null = null;
@@ -828,8 +1072,9 @@ async function walk(
       );
       return;
     }
-    report.scanned += rows.length;
-    for (const bonus of rows)
+    const fresh = rows.filter((bonus) => !handled.has(String(bonus._id)));
+    report.scanned += fresh.length;
+    for (const bonus of fresh)
       await handle(deps, bonus, orders, lines, voided, run, report);
     if (rows.length < run.pageSize) return;
     const last = rows[rows.length - 1];
@@ -856,6 +1101,8 @@ export async function clawBackReferralBonuses(
     pageSize: input.batchSize ?? PAGE_SIZE,
   };
   await walk(deps, run, report, 'restore');
-  await walk(deps, run, report, 'take_back');
+  // #5862 R-L3: lines a crash left unmarked first, then the candidates.
+  const finished = await finishUnmarkedTakeBacks(deps, run, report);
+  await walk(deps, run, report, 'take_back', finished);
   return report;
 }

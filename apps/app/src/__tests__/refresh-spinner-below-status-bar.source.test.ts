@@ -20,7 +20,11 @@ function filesUnder(dir: string): string[] {
   });
 }
 
-const SHARED = ["src/components/AccountPageShell.tsx", "src/screens/CustomerShopDetailScreen.tsx"].map((file) => path.join(appRoot, file));
+const SHARED = [
+  "src/components/AccountPageShell.tsx",
+  "src/screens/CustomerHomeScreen.tsx",
+  "src/screens/CustomerShopDetailScreen.tsx",
+].map((file) => path.join(appRoot, file));
 
 describe("pull to refresh · spinner below the status bar", () => {
   it("every RefreshControl on a guide page, the account shell and the shop page sits below the status bar, on top", () => {

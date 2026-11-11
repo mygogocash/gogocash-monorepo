@@ -80,6 +80,7 @@ import {
   payoutWalletProofRequired,
 } from './manual-payout-wallet';
 import { ReauthProofService } from 'src/auth/reauth-proof.service';
+import { QuestPrizeConfirmationService } from 'src/quest-provisional-score/quest-prize-confirmation.service';
 import type { ReauthProofMethod } from 'src/auth/schemas/reauth-proof.schema';
 import { isAddSignInStepUpEnabled } from 'src/auth/add-sign-in-step-up-switch';
 import {
@@ -129,9 +130,20 @@ import {
   writtenAccountNumber,
 } from './withdraw-returned';
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
-import { assertMemberIdempotencyKeyAllowed } from './account-closure-payout';
+import {
+  ACCOUNT_CLOSURE_NOT_PENDING,
+  assertMemberIdempotencyKeyAllowed,
+} from './account-closure-payout';
+import {
+  type AccountClosurePayoutCancelOutcome,
+  type AccountClosurePayoutCancelSource,
+  rejectPendingAccountClosurePayout,
+} from './account-closure-payout-cancel';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
-import { assertTwoPersonApproval } from 'src/admin/two-person-approval';
+import {
+  assertNotOwnMemberCredit,
+  assertTwoPersonApproval,
+} from 'src/admin/two-person-approval';
 import {
   assertRewardKeyOpen,
   recordRewardKeyRefusal,
@@ -207,8 +219,10 @@ import { commitWalletAdjustment } from 'src/admin/wallets/wallet-adjustment-comm
 import {
   MEMBER_CREDIT_STATE_PROJECTION,
   closedAccountCreditRefusal,
+  disabledAccountCreditRefusal,
   frozenWalletCreditRefusal,
   isAccountClosed,
+  isAccountDisabled,
   isWalletFrozen,
 } from 'src/admin/wallets/frozen-wallet-refusal';
 import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
@@ -455,11 +469,22 @@ function assertRewardCommandWinner(
     actorId: string;
   },
 ): Record<string, unknown> {
+  // #5384 (#5862 X1): a merge moves a reward conversion to the kept account
+  // and pins the account it was granted to (`merged_from_user_id`, set only
+  // when a merge moved or forwarded the row). A retry that names that
+  // account is the same grant: it replays, never the conflict that invites
+  // a second grant.
+  const sameMember =
+    existing &&
+    (String(existing.user_id ?? '') === expected.userId ||
+      (existing.merged_from_user_id !== undefined &&
+        existing.merged_from_user_id !== null &&
+        String(existing.merged_from_user_id) === expected.userId));
   const matches =
     existing &&
     existing.reward_idempotency_effect_hash === expected.effectHash &&
     existing.reward_idempotency_actor_id === expected.actorId &&
-    String(existing.user_id ?? '') === expected.userId &&
+    sameMember &&
     existing.offer_name === 'reward_conversion_quest' &&
     existing.quest_synthetic_reward === true &&
     existing.conversion_status === 'approved' &&
@@ -611,6 +636,11 @@ export class WithdrawService {
     private readonly rewardKeyRefusalModel?: Model<RewardKeyRefusal>,
     @InjectModel(RewardKeyRelease.name)
     private readonly rewardKeyReleaseModel?: Model<RewardKeyRelease>,
+    // A provisional-score quest's rank prize waits until every order behind
+    // it is approved. Optional and last so hand-built constructions compile;
+    // when it is missing, such a prize is refused (fail closed).
+    @Optional()
+    private readonly prizeConfirmation?: QuestPrizeConfirmationService,
   ) {}
 
   /**
@@ -3558,6 +3588,13 @@ export class WithdrawService {
 
     const rate = await rateCurrencyUSD(fx);
     const rateTHBtoUSD = rate['THB'];
+    // #5862: no usable THB rate fails closed with fetchRate's 503, never NaN.
+    if (!(Number.isFinite(rateTHBtoUSD) && rateTHBtoUSD > 0)) {
+      throw new HttpException(
+        { message: 'Currency conversion temporarily unavailable (USD)' },
+        503,
+      );
+    }
 
     const totalMyCashbackUSD = myCashbackData.reduce((sum, b) => {
       if (b.currency === 'USD') {
@@ -4820,7 +4857,8 @@ export class WithdrawService {
     // `=== false`, as in AuthService.spendAddSignInProof.
     if (spent.ok === false) {
       this.logger.warn(
-        `Manual payout to another wallet refused for user=${userId}: ${spent.reason}`,
+        // #5862 P-L3: the last 6 characters of the id, never the full id.
+        `Manual payout to another wallet refused for userRef=${userId.slice(-6)}: ${spent.reason}`,
       );
       throw payoutWalletProofRequired();
     }
@@ -5766,6 +5804,53 @@ export class WithdrawService {
     }
   }
 
+  /**
+   * #5862 R-L6: rejects the member's still-unsent account-closure payout when
+   * they cancel their deletion (account-closure-payout-cancel.ts), through the
+   * same release the admin reject and the payout-details expiry use. Review
+   * round 1, L-6: the daily deletion run calls it too (`daily_sweep`), for a
+   * cancel whose own reject failed.
+   */
+  rejectAccountClosurePayoutOnCancel(
+    userId: string,
+    source: AccountClosurePayoutCancelSource = 'cancel',
+  ): Promise<AccountClosurePayoutCancelOutcome> {
+    return rejectPendingAccountClosurePayout(
+      {
+        withdrawModel: this.withdrawModel,
+        userModel: this.userModel,
+        connection: this.connection,
+        adminActivity: this.adminActivity,
+        goGoPassBenefitRedemptionModel: this.gogopassBenefitRedemptionModel,
+        withdrawFeeCouponRedemptionModel: this.withdrawFeeCouponRedemptionModel,
+        withdrawFeeCouponModel: this.withdrawFeeCouponModel,
+      },
+      userId,
+      source,
+    );
+  }
+
+  /**
+   * #5862 R-L6: whether the member's deletion is still pending, read in the
+   * closure write's own transaction after it locked the member row. The lock
+   * write and a cancel's write meet on that row, so the cancel either lands
+   * first (read here as not pending) or waits for this write to commit and
+   * then rejects what it filed.
+   */
+  private async closureDeletionStillPending(
+    userId: string,
+    session: ClientSession,
+  ): Promise<boolean> {
+    // Hydrated, so a stored value that is not a date reads as absent: no
+    // deletion pending, and nothing is filed (fails closed).
+    const member = (await this.userModel.findOne(
+      { _id: new Types.ObjectId(userId) },
+      { deletion_requested_at: 1 },
+      { session },
+    )) as { deletion_requested_at?: unknown } | null;
+    return member?.deletion_requested_at instanceof Date;
+  }
+
   async createBankTransfer(
     createWithdrawDto: CreateWithdrawDto,
     id: string,
@@ -5924,6 +6009,23 @@ export class WithdrawService {
             replayed: true,
             companionAmount: 0,
           };
+        }
+
+        // #5862 R-L6: a closure payout files only while the deletion is still
+        // pending on the member row this write locked, so a cancel that lands
+        // between the plan and this write files nothing (and one that lands
+        // after it is rejected by the cancel). After the replay, so a retried
+        // closure command still answers its first row.
+        if (
+          options.accountClosure &&
+          !(await this.closureDeletionStillPending(id, session))
+        ) {
+          throw new ConflictException({
+            statusCode: 409,
+            code: ACCOUNT_CLOSURE_NOT_PENDING,
+            message:
+              'The account deletion was cancelled, so nothing was filed.',
+          });
         }
 
         // #3113: the bank sent a transfer to this account back and the member
@@ -7555,7 +7657,8 @@ export class WithdrawService {
             {
               returnDocument: 'after',
               session,
-              projection: MEMBER_CREDIT_STATE_PROJECTION,
+              // #5862 R-M1: the email too, for the own-account refusal.
+              projection: { ...MEMBER_CREDIT_STATE_PROJECTION, email: 1 },
             },
           )
           .lean()
@@ -7578,12 +7681,25 @@ export class WithdrawService {
           memberId,
           session,
         );
+        // #5862 R-M1: no reward to the granting admin's own member account,
+        // a quest rank prize included (another admin can pay it), read from
+        // the locked row after the key checks above.
+        assertNotOwnMemberCredit({
+          adminEmail: actor.email,
+          memberEmail: (member as { email?: unknown }).email,
+        });
         // #3504 S0: a closed account (#5124's rule: anonymized, or a deletion
         // scheduled) takes no reward either, read from the same locked row and
         // checked before the frozen wallet. Quest rank prizes keep today's
         // rules; a merged account was refused by the lock above.
         if (!questRank && isAccountClosed(member)) {
           throw closedAccountCreditRefusal();
+        }
+        // #5376 (founder, 3 Nov 2026): nor a disabled account (it cannot
+        // sign in), from the same locked row, after closed (anonymizing also
+        // sets `disabled`) and before frozen.
+        if (!questRank && isAccountDisabled(member)) {
+          throw disabledAccountCreditRefusal();
         }
         if (!questRank && isWalletFrozen(member)) {
           throw frozenWalletCreditRefusal();
@@ -7749,6 +7865,8 @@ export class WithdrawService {
         actor,
         idempotencyKey,
         refuseClosedAccount: true,
+        // #5376: and a disabled account, after closed and before frozen.
+        refuseDisabledAccount: true,
         beforeWrite: async (session) => {
           const racing = await this.conversionModel
             .findOne({ reward_idempotency_key: idempotencyKey })
@@ -7978,6 +8096,52 @@ export class WithdrawService {
         });
       }
       return existingByRank;
+    }
+
+    if ((quest as { provisional_scoring?: unknown }).provisional_scoring) {
+      const confirmation = this.prizeConfirmation
+        ? await this.prizeConfirmation.check(
+            quest as never,
+            rank,
+            reviewedUserId,
+          )
+        : ({ confirmed: false, reason: 'check_unavailable' } as const);
+      if (confirmation.confirmed === false) {
+        if (confirmation.reason === 'orders_not_confirmed') {
+          throw new ConflictException({
+            code: 'QUEST_PRIZE_ORDERS_NOT_CONFIRMED',
+            message:
+              'Some orders behind this rank are not yet approved by the partner, so the prize waits until they are.',
+            unconfirmed_orders: confirmation.unconfirmedOrders,
+          });
+        }
+        if (confirmation.reason === 'board_not_frozen') {
+          throw new ConflictException({
+            code: 'QUEST_PRIZE_BOARD_NOT_FROZEN',
+            message:
+              "This quest's scored board has not been frozen yet, so its ranks can still change.",
+          });
+        }
+        if (confirmation.reason === 'holder_changed') {
+          throw new ConflictException({
+            code: 'QUEST_RANK_HOLDER_CHANGED',
+            message:
+              'The board changed while this prize was being checked. Reload and review the rank again.',
+          });
+        }
+        if (confirmation.reason === 'check_unavailable') {
+          throw new ConflictException({
+            code: 'QUEST_PRIZE_CHECK_UNAVAILABLE',
+            message:
+              'The order check for quest prizes is not available on this server, so the prize is held.',
+          });
+        }
+        throw new ConflictException({
+          code: 'QUEST_PRIZE_BOARD_NOT_AUTHORITATIVE',
+          message:
+            "This quest's scored board is not being served, so its orders cannot be checked before paying. Scoring must be live with this quest on the allowlist.",
+        });
+      }
     }
 
     const rewardType = `GoGoQuest rank ${rank}`;

@@ -1,18 +1,27 @@
 import { z as z3 } from "zod/v3";
-import { INPUT_LIMITS } from "./tool-schemas.js";
+import {
+  ACTIVITY_DATE_PATTERN,
+  ACTIVITY_FILTER_LIMITS,
+  DASHBOARD_RANGES,
+  INPUT_LIMITS,
+  MARKET_CODE,
+  READ_STATUS_FILTERS,
+  activityInstant,
+} from "./tool-schemas.js";
 
 // SDK JSON Schema converter needs the same Zod 3 instance it was compiled
 // against. Handlers still parse with Zod 4.
 export const advertisedEmptySchema = z3.object({});
 
-export const advertisedPageSchema = z3.object({
-  page: z3.number().int().min(1).optional(),
-});
+/** #5706 S16: a launch market's two-letter code (`MARKET_CODE`). */
+const advertisedMarket = z3.string().length(2).regex(MARKET_CODE).optional();
 
 export const advertisedListOffersSchema = z3.object({
   search: z3.string().max(INPUT_LIMITS.search).optional(),
   page: z3.number().int().min(1).optional(),
   limit: z3.number().int().min(1).max(100).optional(),
+  status: z3.enum(READ_STATUS_FILTERS.list_offers).optional(),
+  market: advertisedMarket,
 });
 
 export const advertisedIdSchema = z3.object({
@@ -22,7 +31,28 @@ export const advertisedIdSchema = z3.object({
 export const advertisedSearchUsersSchema = z3.object({
   search: z3.string().max(INPUT_LIMITS.search).optional(),
   page: z3.number().int().min(1).optional(),
+  market: advertisedMarket,
 });
+
+export const advertisedListConversionsSchema = z3.object({
+  page: z3.number().int().min(1).optional(),
+  status: z3.enum(READ_STATUS_FILTERS.list_conversions).optional(),
+  market: advertisedMarket,
+});
+
+export const advertisedListWithdrawalsSchema = z3.object({
+  page: z3.number().int().min(1).optional(),
+  status: z3.enum(READ_STATUS_FILTERS.list_withdrawals).optional(),
+  market: advertisedMarket,
+});
+
+export const advertisedListMissingOrdersSchema = z3.object({
+  page: z3.number().int().min(1).optional(),
+  status: z3.enum(READ_STATUS_FILTERS.list_missing_orders).optional(),
+});
+
+/** `list_banners`: which market's home banner set. */
+export const advertisedMarketSchema = z3.object({ market: advertisedMarket });
 
 export const advertisedUpdateTrackingSchema = z3.object({
   id: z3.string().min(1).max(INPUT_LIMITS.id),
@@ -60,3 +90,51 @@ export const advertisedSaveTopBrandsSchema = z3.object({
   offer_ids: z3.array(z3.string().min(1).max(INPUT_LIMITS.id)).min(1).max(16),
   confirm: z3.literal(true),
 });
+
+/** #5708 S18 slice 1: `get_dashboard_numbers`, one window and one market. */
+export const advertisedDashboardNumbersSchema = z3.object({
+  range: z3.enum(DASHBOARD_RANGES).optional(),
+  market: advertisedMarket,
+});
+
+/** #5708 S18 slice 2: `get_withdrawal_detail`, one 24-character withdrawal id. */
+export const advertisedWithdrawalDetailSchema = z3.object({
+  id: z3.string().regex(/^[a-fA-F0-9]{24}$/),
+});
+
+/** #5708 S18 slice 3: `get_member_summary`, one 24-character member id. */
+export const advertisedMemberSummarySchema = z3.object({
+  id: z3.string().regex(/^[a-fA-F0-9]{24}$/),
+});
+
+const advertisedActivityDate = z3
+  .string()
+  .max(ACTIVITY_FILTER_LIMITS.date)
+  .regex(ACTIVITY_DATE_PATTERN)
+  .refine((value) => activityInstant(value) !== undefined);
+
+/** #5708 S18 slice 4: `list_activity`, the Platform activity page's filters. */
+export const advertisedListActivitySchema = z3
+  .object({
+    page: z3.number().int().min(1).optional(),
+    search: z3.string().max(ACTIVITY_FILTER_LIMITS.search).optional(),
+    action: z3.string().max(ACTIVITY_FILTER_LIMITS.text).optional(),
+    actor_id: z3.string().max(ACTIVITY_FILTER_LIMITS.text).optional(),
+    entity_id: z3.string().max(ACTIVITY_FILTER_LIMITS.text).optional(),
+    from: advertisedActivityDate.optional(),
+    to: advertisedActivityDate.optional(),
+    include_reads: z3.boolean().optional(),
+  })
+  .strict()
+  .superRefine((value, issueCtx) => {
+    if (!value.from || !value.to) return;
+    const from = activityInstant(value.from);
+    const to = activityInstant(value.to);
+    if (from !== undefined && to !== undefined && from > to) {
+      issueCtx.addIssue({
+        code: z3.ZodIssueCode.custom,
+        message: "from must be before or equal to to",
+        path: ["from"],
+      });
+    }
+  });

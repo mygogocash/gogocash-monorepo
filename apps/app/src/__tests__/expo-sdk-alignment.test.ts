@@ -140,6 +140,31 @@ describe("Expo SDK alignment > apps/app/expo-sdk-alignment.json", () => {
     ).toEqual([]);
   });
 
+  it("package.json > given every matrix package the app declares > then it declares the matrix range unless the file lists it", () => {
+    // The lockfile can sit on the matrix while package.json still admits an
+    // older build, which a later install or dedupe may pick again. Declare the
+    // range `expo install` writes; a package that cannot move yet is listed.
+    const appPackage = readJson<{
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    }>(path.join(appRoot, "package.json"));
+    const declared = {
+      ...appPackage.devDependencies,
+      ...appPackage.dependencies,
+    };
+    const offRange = Object.entries(declared)
+      .filter(
+        ([name, spec]) =>
+          name in matrix && spec !== matrix[name] && !listed.includes(name),
+      )
+      .map(([name, spec]) => `${name} ${spec} (matrix ${matrix[name]})`)
+      .sort();
+    expect(
+      offRange,
+      "declared outside the Expo SDK matrix range: declare the matrix range, or list it in expo-sdk-alignment.json with a reason",
+    ).toEqual([]);
+  });
+
   it("matrix > given every matrix package and the native core > then the app can load one copy of it", () => {
     // A second copy hides behind the first: the alignment check above reads the
     // copy the app resolves, while a dependent such as expo-router loads its own
@@ -174,6 +199,51 @@ describe("Expo SDK alignment > apps/app/expo-sdk-alignment.json", () => {
         expect(reason.trim().length).toBeGreaterThan(0);
       }
     }
+  });
+
+  it("proofs > given the device proofs that hold release builds > then they are the reviewed set, each naming the platforms it covers", () => {
+    // Deleting a proof unblocks release builds on both platforms, so it takes a
+    // reviewed change here too, made with the record on #5161. A move of native
+    // code inside a shipped runtime (react-native-screens 4.28.0 -> 4.30.1 in
+    // 1.0.13) needs its device check listed here, not only in a PR body.
+    // Both 1.0.13 proofs were recorded on #5161 on 9 Nov 2026 and deleted;
+    // a later native move inside a shipped runtime adds its own entry here.
+    const REVIEWED_PROOFS: Record<string, string[]> = {};
+    const proofs = alignment.proofsBeforeProductionBuild;
+    expect(Object.keys(proofs).sort()).toEqual(
+      Object.keys(REVIEWED_PROOFS).sort(),
+    );
+    for (const [name, platforms] of Object.entries(REVIEWED_PROOFS)) {
+      for (const platform of platforms) {
+        expect(proofs[name], `${name} must name ${platform}`).toContain(
+          platform,
+        );
+      }
+    }
+  });
+
+  it("proofs > given every open proof > then the store release checklist names it", () => {
+    // The checklist is what the founder follows before the first release build;
+    // a proof only the JSON knows about is found when the build is refused.
+    const checklist = fs.readFileSync(
+      path.join(repoRoot, "docs/store-release-checklist.md"),
+      "utf8",
+    );
+    const section =
+      /^## Native build preconditions[^\n]*\n([\s\S]*?)(?=^## )/m.exec(
+        checklist,
+      )?.[1] ?? "";
+    expect(
+      section,
+      "docs/store-release-checklist.md lost its Native build preconditions section",
+    ).not.toBe("");
+    const unnamed = Object.keys(alignment.proofsBeforeProductionBuild).filter(
+      (name) => !section.includes(`\`${name}\``),
+    );
+    expect(
+      unnamed,
+      "an open proof in expo-sdk-alignment.json has no step under Native build preconditions in docs/store-release-checklist.md",
+    ).toEqual([]);
   });
 
   it("satisfiesMatrixRange > given each range shape > then it follows npm semver", () => {

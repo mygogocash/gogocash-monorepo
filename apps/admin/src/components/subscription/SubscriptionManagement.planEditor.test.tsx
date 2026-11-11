@@ -14,6 +14,10 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/api/adminModulesApi", () => api);
+// #5287: a Super Admin whose markets include Thailand, who may change plans.
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ apiRole: "superadmin", canMutateThbList: true }),
+}));
 vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));
@@ -288,15 +292,17 @@ describe("the plan editor's fields (#5286)", () => {
 });
 
 /**
- * #5633: the API refuses a country team's plan save or delete (a plan is a
- * worldwide record), with its reason in the body. The page shows those
- * words; it neither swallows the refusal nor replaces it with a generic line.
- * Each failure is the shape the admin client rejects with: its response
- * interceptor (`lib/axios/client.ts`) rejects with `error.response` itself,
- * so `{ status, data }`, not an AxiosError.
+ * #5633, #5287: the API refuses a plan save or delete from an admin whose
+ * markets leave out Thailand (the plans are one THB list), with its reason
+ * in the body. The page shows those words; it neither swallows the refusal
+ * nor replaces it with a generic line. Each failure is the shape the admin
+ * client rejects with: its response interceptor (`lib/axios/client.ts`)
+ * rejects with `error.response` itself, so `{ status, data }`, not an
+ * AxiosError.
  */
 describe("a refused plan save or delete shows the server's reason (#5633)", () => {
-  const REASON = "Country teams cannot change worldwide subscription plans.";
+  const REASON =
+    "Only admins whose markets include Thailand can change the subscription plans.";
   const refusal = {
     status: 403,
     data: { statusCode: 403, message: REASON, error: "Forbidden" },

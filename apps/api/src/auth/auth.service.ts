@@ -30,6 +30,7 @@ import {
   isMiniPayEnabled,
 } from 'src/common/minipay-gate';
 import { isUserIdentitiesReadPrimary } from 'src/common/identity-read-flip';
+import { memberLogRef } from 'src/common/member-log-ref';
 import { lineProfileAvatarUrl } from './line-profile-avatar';
 import { validateMiniPaySiweMessage } from './minipay-siwe-message';
 import { InjectModel } from '@nestjs/mongoose';
@@ -50,6 +51,7 @@ import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
 import { currentPhoneOf } from './current-phone';
 import {
   currentPasswordLoginOf,
+  mainLoginHiddenByProvider,
   oldPasswordLoginsOf,
   passwordSignInRetired,
 } from './retired-password-login';
@@ -196,17 +198,23 @@ function sameEmail(stored: unknown, proven: unknown): boolean {
 
 /**
  * Whether email-password sign-in reaches this account today: a password login
- * linked from Profile (`id_password`), or an account registered with one
- * (`id_firebase` is then that password login).
+ * linked from Profile (`id_password`), an account registered with one
+ * (`id_firebase` is then that password login), or (#5169) a real Firebase main
+ * login whose `provider` a MiniPay, LINE, Telegram or email-code sign-in
+ * wrote, which may still be a password login.
  */
 function hasPasswordLogin(user: unknown): boolean {
-  const row = user as { id_password?: unknown; provider?: unknown } | null;
+  const row = user as {
+    id_firebase?: unknown;
+    id_password?: unknown;
+    provider?: unknown;
+  } | null;
   const linked =
     typeof row?.id_password === 'string' && row.id_password.trim() !== '';
   const registered =
     typeof row?.provider === 'string' &&
     row.provider.trim().toLowerCase() === 'password';
-  return linked || registered;
+  return linked || registered || mainLoginHiddenByProvider(row);
 }
 
 /** `sessions_revoked_at` as a Date, or undefined when unset or unreadable. */
@@ -250,9 +258,12 @@ export const PHONE_ADD_SIGN_IN_MAX_AGE_MS = 5 * 60_000;
 /**
  * #2816: whether a Firebase sign-in is recent enough to prove the signer holds
  * the phone number now. `auth_time` is in seconds and survives token refreshes.
- * A missing or unreadable `auth_time` is never fresh. Both phone sign-in paths
- * that need proof of the number (the holder of a number and a match by phone
- * number) use this one test.
+ * A missing or unreadable `auth_time` is never fresh. Every path that reaches
+ * an account through a phone number, or binds a phone login and its number to
+ * one, uses this test: the holder of a number, a match by phone number, a
+ * phone registration, and linking a phone to a signed-in account
+ * (POST /auth/firebase). Proving the current number (POST /auth/reauth/phone)
+ * and the add-sign-in proof keep their own equal 5-minute checks.
  */
 function freshFirebaseSignIn(authTime: unknown, nowMs: number): boolean {
   const authTimeMs =
@@ -1062,7 +1073,7 @@ export class AuthService {
           !freshFirebaseSignIn(data.auth_time, Date.now())
         ) {
           this.logger.warn(
-            `Phone sign-in refused for user=${userExist._id.toString()}: a phone-number match needs a fresh sign-in (#2816)`,
+            `Phone sign-in refused for userRef=${memberLogRef(userExist._id)}: a phone-number match needs a fresh sign-in (#2816)`,
           );
           throw phoneSignInStale();
         }
@@ -1097,7 +1108,7 @@ export class AuthService {
           )
         ) {
           this.logger.warn(
-            `Sign-in refused for user=${userExist._id.toString()}: another method on a phone sign-up's own login (#2816)`,
+            `Sign-in refused for userRef=${memberLogRef(userExist._id)}: another method on a phone sign-up's own login (#2816)`,
           );
           throw new UnauthorizedException(
             "Your sign-in couldn't be verified. Please sign in again.",
@@ -1134,7 +1145,7 @@ export class AuthService {
             // in the last few minutes proves the signer holds the number now.
             if (!freshFirebaseSignIn(data.auth_time, Date.now())) {
               this.logger.warn(
-                `Phone sign-in refused for user=${userExist._id.toString()}: the number's holder needs a fresh sign-in (#2816)`,
+                `Phone sign-in refused for userRef=${memberLogRef(userExist._id)}: the number's holder needs a fresh sign-in (#2816)`,
               );
               throw phoneSignInStale();
             }
@@ -1156,7 +1167,7 @@ export class AuthService {
               });
             }
             this.logger.warn(
-              `Phone sign-in moved from user=${userExist._id.toString()} to user=${holder._id.toString()}: the number is the second account's verified phone (#2816)`,
+              `Phone sign-in moved from userRef=${memberLogRef(userExist._id)} to userRef=${memberLogRef(holder._id)}: the number is the second account's verified phone (#2816)`,
             );
             // #4336 slice C: the number's holder may be an account merged
             // into another one; the sign-in then opens the kept account.
@@ -1183,7 +1194,7 @@ export class AuthService {
             };
           }
           this.logger.warn(
-            `Phone sign-in refused for user=${userExist._id.toString()}: the number is not the account's verified phone (#2816)`,
+            `Phone sign-in refused for userRef=${memberLogRef(userExist._id)}: the number is not the account's verified phone (#2816)`,
           );
           throw new UnauthorizedException({
             code: 'PHONE_LINK_REQUIRED',
@@ -1294,7 +1305,7 @@ export class AuthService {
           accountPhone !== data.phone_number;
         if (signInWouldReplacePhone) {
           this.logger.warn(
-            `Phone sign-in kept the verified phone of user=${userExist._id.toString()}: the signed-in number differs (#3665)`,
+            `Phone sign-in kept the verified phone of userRef=${memberLogRef(userExist._id)}: the signed-in number differs (#3665)`,
           );
         }
         const verifiedPhoneUser =
@@ -1448,6 +1459,22 @@ export class AuthService {
           message:
             'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
         });
+      }
+
+      // #2816 (founder decision 15): Firebase keeps one login per phone
+      // number. A member who once held this number can keep a session for its
+      // login after moving to another number and mint new ID tokens for it
+      // with no SMS; auth_time stays at that old sign-in. A new account made
+      // from such a token would hold the login as id_firebase, and the
+      // number's next holder, whose SMS sign-in Firebase returns as the same
+      // login, would land in it. So a phone registration needs a sign-in made
+      // in the last few minutes, checked before any write. The app asks for a
+      // new code; anyone still refused goes to support.
+      if (isPhoneSignIn && !freshFirebaseSignIn(data.auth_time, Date.now())) {
+        this.logger.warn(
+          'Phone registration refused: a new account needs a fresh phone sign-in (#2816)',
+        );
+        throw phoneSignInStale();
       }
 
       // Thai majority (Terms §3.1): new accounts only. Existing users above
@@ -2272,7 +2299,7 @@ export class AuthService {
     // which only narrows the union on the literal comparison.
     if (result.ok === false) {
       this.logger.warn(
-        `Phone change refused for user=${userId}: ${result.reason}`,
+        `Phone change refused for userRef=${memberLogRef(userId)}: ${result.reason}`,
       );
       throw currentPhoneProofRequired();
     }
@@ -2291,6 +2318,28 @@ export class AuthService {
    */
   async verifyPhone(token: string, id: string, reauthProof?: string) {
     const decoded = await this.verifyPhoneCodeToken(token);
+
+    // #2816 (review round 1 F1): this binds a phone login and its number to
+    // the signed-in account. Firebase keeps one login per number, and a member
+    // who once held the number can keep a session for its login and mint
+    // tokens with no SMS; auth_time stays at that old sign-in. Linked to any
+    // account they control, the number's next holder, whose SMS sign-in
+    // returns the same login, would land in that account. So a link needs a
+    // sign-in made in the last few minutes, checked before any read, proof or
+    // write. 400 FRESH_PHONE_CODE_REQUIRED, as POST /auth/reauth/phone answers
+    // a stale code. The app (phoneLink.ts, since July 2026) maps a 400 with
+    // this "phone verification" message to "request a new code", never to
+    // the expired-session answer it gives an unexplained 401.
+    if (!freshFirebaseSignIn(decoded.auth_time, Date.now())) {
+      this.logger.warn(
+        'Phone link refused: linking a number needs a fresh phone sign-in (#2816)',
+      );
+      throw new BadRequestException({
+        code: 'FRESH_PHONE_CODE_REQUIRED',
+        message:
+          'Your phone verification expired. Request a new code and try again.',
+      });
+    }
 
     try {
       const user = await this.userService.findOne({
@@ -2914,7 +2963,7 @@ export class AuthService {
     // `=== false`: see spendPhoneChangeProof.
     if (result.ok === false) {
       this.logger.warn(
-        `Add sign-in (${purpose}) refused for user=${userId}: ${result.reason}`,
+        `Add sign-in (${purpose}) refused for userRef=${memberLogRef(userId)}: ${result.reason}`,
       );
       throw addProofRequiredFor(purpose);
     }
@@ -3314,7 +3363,7 @@ export class AuthService {
     );
     if (!updated) {
       this.logger.warn(
-        `Email change refused for user=${user._id.toString()}: the email changed during the request`,
+        `Email change refused for userRef=${memberLogRef(user._id)}: the email changed during the request`,
       );
       throw currentEmailProofRequired();
     }
@@ -3430,7 +3479,7 @@ export class AuthService {
     // `=== false`: see spendPhoneChangeProof.
     if (result.ok === false) {
       this.logger.warn(
-        `Email change refused for user=${userId}: ${result.reason}`,
+        `Email change refused for userRef=${memberLogRef(userId)}: ${result.reason}`,
       );
       throw currentEmailProofRequired();
     }
@@ -3883,7 +3932,7 @@ export class AuthService {
       rows = await this.userIdentityService.listForUser(userId);
     } catch (error) {
       this.logger.warn(
-        `MiniPay unlink identity lookup failed for user=${userId.toString()}: ${error instanceof Error ? error.name : 'unknown error'}`,
+        `MiniPay unlink identity lookup failed for userRef=${memberLogRef(userId)}: ${error instanceof Error ? error.name : 'unknown error'}`,
       );
       throw new ServiceUnavailableException(
         "We couldn't unlink your MiniPay wallet right now. Please try again.",
@@ -4141,7 +4190,7 @@ export class AuthService {
           });
         } catch (error) {
           this.logger.warn(
-            `MiniPay unlink identity release failed for user=${user._id.toString()}: ${error instanceof Error ? error.name : 'unknown error'}`,
+            `MiniPay unlink identity release failed for userRef=${memberLogRef(user._id)}: ${error instanceof Error ? error.name : 'unknown error'}`,
           );
           throw new ServiceUnavailableException(
             "We couldn't unlink your MiniPay wallet right now. Please try again.",
@@ -4304,7 +4353,7 @@ export class AuthService {
     } catch (error) {
       if (!(error instanceof MergedAccountUnresolvedError)) throw error;
       this.logger.error(
-        `Sign-in refused for user=${closedId}: ${error.message} (#4336)`,
+        `Sign-in refused for userRef=${memberLogRef(closedId)}: merged account link unresolved (${error.reason}) at userRef=${memberLogRef(error.at)} (#4336)`,
       );
       throw new UnauthorizedException(MERGED_ACCOUNT_SIGN_IN_REFUSED_MESSAGE);
     }
@@ -4313,7 +4362,7 @@ export class AuthService {
     })) as UserDocument | null;
     if (!kept) {
       this.logger.error(
-        `Sign-in refused for user=${closedId}: its kept account ${String(keptLink._id)} could not be read (#4336)`,
+        `Sign-in refused for userRef=${memberLogRef(closedId)}: its kept account userRef=${memberLogRef(keptLink._id)} could not be read (#4336)`,
       );
       throw new UnauthorizedException(MERGED_ACCOUNT_SIGN_IN_REFUSED_MESSAGE);
     }
@@ -4325,7 +4374,7 @@ export class AuthService {
       : null;
     if (loginRefusal) {
       this.logger.warn(
-        `Sign-in refused for merged user=${closedId}: the login is not one of kept user=${kept._id.toString()} (${loginRefusal}, #4336)`,
+        `Sign-in refused for merged userRef=${memberLogRef(closedId)}: the login is not one of kept userRef=${memberLogRef(kept._id)} (${loginRefusal}, #4336)`,
       );
       throw mergedSignInRefused(loginRefusal);
     }
@@ -4342,7 +4391,7 @@ export class AuthService {
       throw sessionRevoked();
     }
     this.logger.log(
-      `Sign-in forwarded from merged user=${closedId} to user=${kept._id.toString()} (#4336)`,
+      `Sign-in forwarded from merged userRef=${memberLogRef(closedId)} to userRef=${memberLogRef(kept._id)} (#4336)`,
     );
     const tokens = await this.issueSessionTokens({
       userId: kept._id.toString(),
@@ -4384,7 +4433,7 @@ export class AuthService {
       // Review round 2 R2-2: the account was read a moment ago, so a missing
       // raw read is worth a line, not a silent stream of 401s.
       this.logger.warn(
-        `Merge link read found no account for user=${String(userId)}; the session is refused (#4336)`,
+        `Merge link read found no account for userRef=${memberLogRef(userId)}; the session is refused (#4336)`,
       );
       return true;
     }
@@ -4475,7 +4524,7 @@ export class AuthService {
       );
     } catch (error) {
       this.logger.error(
-        `Firebase session revocation skipped for user ${userIdHex}: account read failed`,
+        `Firebase session revocation skipped for userRef=${memberLogRef(userIdHex)}: account read failed`,
         error instanceof Error ? error.stack : String(error),
       );
       return;
@@ -4484,7 +4533,7 @@ export class AuthService {
 
     if (!hasFirebaseAdminCredential()) {
       this.logger.warn(
-        `Firebase session revocation skipped for user ${userIdHex}: no Firebase Admin credential on this process`,
+        `Firebase session revocation skipped for userRef=${memberLogRef(userIdHex)}: no Firebase Admin credential on this process`,
       );
       return;
     }
@@ -4499,7 +4548,7 @@ export class AuthService {
       const code =
         (result.reason as { code?: unknown } | null)?.code ?? 'unknown';
       this.logger.error(
-        `Firebase session revocation failed for user ${userIdHex} (login ${index + 1} of ${uids.length}, code ${String(code)})`,
+        `Firebase session revocation failed for userRef=${memberLogRef(userIdHex)} (login ${index + 1} of ${uids.length}, code ${String(code)})`,
         result.reason instanceof Error ? result.reason.stack : undefined,
       );
     });
@@ -4927,7 +4976,11 @@ export class AuthService {
       if (forwarded) return forwarded;
       const updated = (await this.userService.update(existing._id, {
         address: address.toLowerCase(),
-        provider: 'minipay',
+        // #5169: an account found through a wallet linked from Profile signs
+        // in some other way, and its `provider` says which. Fill a blank one
+        // only, as LINE and Telegram do: overwriting it hid a password main
+        // login from the email change.
+        provider: existing.provider || 'minipay',
       })) as UserDocument | null;
       if (!updated) {
         throw new UnauthorizedException('Failed to update wallet session');
@@ -4994,7 +5047,7 @@ export class AuthService {
         });
       } catch (error) {
         this.logger.warn(
-          `MiniPay SIWE identity dual-write failed for user=${user._id.toString()}: ${(error as Error)?.message ?? 'unknown'}`,
+          `MiniPay SIWE identity dual-write failed for userRef=${memberLogRef(user._id)}: ${error instanceof Error ? error.name : 'unknown error'}`,
         );
       }
     }
@@ -5197,7 +5250,7 @@ export class AuthService {
         // which works, since no account holds this LINE id.
         if (foundByEmail && (await this.isMergedAccount(userExist._id))) {
           this.logger.warn(
-            `LINE sign-in refused for merged user=${userExist._id.toString()}: found by its email (#4336)`,
+            `LINE sign-in refused for merged userRef=${memberLogRef(userExist._id)}: found by its email (#4336)`,
           );
           throw new UnauthorizedException(
             'An account already exists for this email under a different sign-in method. ' +

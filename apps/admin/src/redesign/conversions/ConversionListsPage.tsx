@@ -10,8 +10,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -28,14 +27,22 @@ import type { ConversionQuery, ResponseConversion } from "@/types/api";
 import PageHeader from "../PageHeader";
 import { EMPTY_VALUE } from "../format";
 import Button, { ButtonLink } from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import { useAddressView } from "../ui/useAddressView";
 import MemberCell from "../ui/MemberCell";
+import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
 import Toast, { type ToastMessage } from "../ui/Toast";
+import { isRefusal } from "../ui/refusal";
 import ConversionPanel, { ConversionStatus } from "./ConversionPanel";
 import { readConversionAgain, readOneConversion } from "./conversionListApi";
 import {
@@ -50,6 +57,7 @@ import {
   conversionFirstOrderId,
   conversionHoldLink,
   conversionListHref,
+  conversionPageSizeParam,
   conversionMemberId,
   conversionMemberName,
   conversionMoney,
@@ -57,9 +65,10 @@ import {
   exportFileName,
   exportQuery,
   filtersFromUrl,
+  PAGE_SIZE_KEY,
   panelCopy,
+  parseConversionPageSize,
   pressedFrame,
-  sameAddress,
   summaryQuery,
   type ConversionFilters,
   type ConversionRow,
@@ -90,21 +99,42 @@ function conversions(count: number) {
   return count === 1 ? "conversion" : "conversions";
 }
 
-/** The three status frames; `counts` null draws them without numbers. */
-function frameTypes(counts: AdminV2ConversionListCounts | null): SummaryType[] {
+/**
+ * The three status frames. A count the server did not send (an answer with no
+ * `summary`, or a frame left out of it) is drawn "—", never 0 (#5375 review);
+ * `counts` null draws all three without numbers.
+ */
+function frameTypes(
+  counts: Partial<AdminV2ConversionListCounts> | null,
+): SummaryType[] {
   return FRAMES.map((frame) => {
-    const count = counts?.[frame.key] ?? 0;
+    const count = counts?.[frame.key];
+    const known = typeof count === "number" && Number.isFinite(count);
     return {
       key: frame.key,
       label: frame.label,
       color: frame.color,
-      value: counts ? COUNT.format(count) : EMPTY_VALUE,
-      unit: conversions(count),
+      value: known ? COUNT.format(count) : EMPTY_VALUE,
+      unit: conversions(known ? count : 0),
       title: `Show only ${frame.label.toLowerCase()} conversions`,
       pressedTitle: "Show all conversions",
     };
   });
 }
+
+/**
+ * Below 768px a conversion is a card (#5707 S12): headed by its ID, with the
+ * shop, the member, the order and the commission, its status beside the
+ * heading and View as its action. When sits under More details. No h2 sits
+ * between the page's h1 and the list, so the cards are h2.
+ */
+const CONVERSION_STACKED: DataTableStacked<ConversionRow> = {
+  title: (row) => `Conversion ${row.conversion_id}`,
+  status: "status",
+  facts: ["shop", "member", "order", "commission"],
+  action: "action",
+  headingLevel: 2,
+};
 
 /**
  * Conversion lists (redesign tab 20, #4205). Behind
@@ -115,13 +145,18 @@ function frameTypes(counts: AdminV2ConversionListCounts | null): SummaryType[] {
  * 1E Could not load. Support and ops find any order a partner reported and
  * check its status, commission and member. Read only: no admin sets a status
  * by hand; "Read again from the partner" re-pulls one row. The status counts
- * (#4361) read the server; Export (#4364) waits on it on a real API until its
- * gate is switched on.
+ * (#4361) and Export (#4364, BE-23) read the server.
+ *
+ * The view lives in the address (#5707 S13): status, country, Show size,
+ * page and the open conversion, so a link reproduces it and Back steps
+ * through views. Search words stay out of it: they can be a member's User
+ * ID or a partner's order ID. A link that carries them is read, then they
+ * leave the address.
  */
 export default function ConversionListsPage() {
   const queryClient = useQueryClient();
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const address = useAddressView();
+  const params = address.params;
   const { apiRole, can, countrySet = "all", isHq } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const { countries, options: marketOptions } = useLiveMarketFilterOptions();
@@ -131,76 +166,64 @@ export default function ConversionListsPage() {
   const mayExport = canExportConversions(apiRole);
   const mayReadAgain = canReadAgainFromPartner(apiRole, can);
 
-  // Links from other pages: `?search=<user id>`, `?key=conversion_id&search=`,
-  // `?status=`, `?market=`.
-  const fromUrl = filtersFromUrl((name) => searchParams?.get(name) ?? null);
-  const tab = searchParams?.get("tab") ?? null;
-  const currentQuery = searchParams?.toString() ?? "";
-  const currentHref = currentQuery
-    ? `/conversion?${currentQuery}`
-    : "/conversion";
+  // Status, country, page and Show size are the address. Search words and
+  // Search by stay in the page: a link may carry them, and that render reads
+  // both from the link so a typed search is never asked under the link's key.
+  const fromUrl = filtersFromUrl((name) => params.get(name));
+  const tab = params.get("tab");
+  const page = address.page;
+  const pageSize = parseConversionPageSize(params);
+  const status = fromUrl.status;
+  const market = fromUrl.market;
+  const linked = params.has("search") || params.has("key");
   const [searchInput, setSearchInput] = useState(fromUrl.search);
-  const [search, setSearch] = useState(fromUrl.search);
+  const [appliedSearch, setAppliedSearch] = useState(fromUrl.search);
+  const appliedRef = useRef(fromUrl.search);
   const [key, setKey] = useState<AdminV2ConversionSearchKey>(fromUrl.key);
-  const [status, setStatus] = useState<StatusFilter>(fromUrl.status);
-  const [market, setMarket] = useState(fromUrl.market);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [opened, setOpened] = useState<ConversionRow | null>(null);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  if (linked) {
+    if (searchInput !== fromUrl.search) setSearchInput(fromUrl.search);
+    if (appliedSearch !== fromUrl.search) setAppliedSearch(fromUrl.search);
+    if (key !== fromUrl.key) setKey(fromUrl.key);
+  }
+  const search = linked ? fromUrl.search : appliedSearch;
+  const searchKey = linked ? fromUrl.key : key;
+
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    },
+    [],
+  );
+  const onSearchChange = (value: string) => {
+    setSearchInput(value);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      const next = value.trim();
+      if (next === appliedRef.current) return;
+      appliedRef.current = next;
+      setAppliedSearch(next);
+      // A new search is a new list: page 1, and the open conversion closes.
+      address.replace({ page: null, open: null });
+    }, SEARCH_DEBOUNCE_MS);
+  };
+
   // Each conversion's last re-read that worked, by conversion ID.
   const [rereads, setRereads] = useState<ReadonlyMap<number, Reread>>(
     () => new Map(),
   );
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  // The address follows the Country and Status, so that view is linkable and
-  // survives a refresh; a part the page does not offer is dropped (#1890).
-  // The search is never written (see `conversionListHref`).
-  const href = conversionListHref(tab, { search, key, status, market });
-
-  // A link to this page while it is open (the global search's
-  // `/conversion?key=conversion_id&search=N`) changes only the address: take
-  // all its filters, from page 1. The page's own writes come back as its own
-  // address, so they change nothing here.
-  const [seenQuery, setSeenQuery] = useState(currentQuery);
-  if (currentQuery !== seenQuery) {
-    setSeenQuery(currentQuery);
-    if (!sameAddress(currentHref, href)) {
-      setSearchInput(fromUrl.search);
-      setSearch(fromUrl.search);
-      setKey(fromUrl.key);
-      setStatus(fromUrl.status);
-      setMarket(fromUrl.market);
-      setPage(1);
-    }
-  }
-
-  useEffect(() => {
-    if (!sameAddress(href, currentHref)) {
-      router.replace(href, { scroll: false });
-    }
-  }, [href, currentHref, router]);
-
-  useEffect(() => {
-    const timer = setTimeout(
-      () => setSearch(searchInput.trim()),
-      SEARCH_DEBOUNCE_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [searchInput]);
-
-  // A new search starts at page 1.
-  const [searched, setSearched] = useState(search);
-  if (searched !== search) {
-    setSearched(search);
-    setPage(1);
-  }
-
-  const filters: ConversionFilters = { search, key, status, market };
+  const filters: ConversionFilters = {
+    search,
+    key: searchKey,
+    status,
+    market,
+  };
   const listParams: ConversionQuery = { page, limit: pageSize };
   if (search) {
     listParams.search = search;
-    listParams.key = key;
+    listParams.key = searchKey;
   }
   if (status) listParams.status = status;
   if (market) listParams.market = market;
@@ -210,6 +233,9 @@ export default function ConversionListsPage() {
     queryFn: () => apiClient.getConversion(listParams),
     enabled: canFetch,
     placeholderData: keepPreviousData,
+    // Partners and other pages (Held conversions, Read again) move these
+    // rows, and the frames are read on every visit: so is the list.
+    refetchOnMount: "always",
     retry: false,
   });
 
@@ -218,8 +244,23 @@ export default function ConversionListsPage() {
     queryKey: [...QUERY_ROOT, "summary", countsParams, countrySet],
     queryFn: () => getConversionListSummary(countsParams),
     enabled: countsReady && canFetch,
+    // Read on every visit, and the frames wait for that read (see `frames`),
+    // so a frame never shows the last visit's count beside a list read now
+    // (#5375 review). `staleTime: 0` reads again a search the page comes back
+    // to, which the frames would otherwise wait on for good.
+    staleTime: 0,
+    refetchOnMount: "always",
     retry: false,
   });
+
+  // A Try again that comes back refused takes the button away with it, so
+  // focus goes to the refusal's words (rules 8 and 11, #5363).
+  const countsRefused = countsQ.isError && isRefusal(countsQ.error);
+  const { ref: countsRefusalRef, retried: retriedCounts } =
+    useRefusalFocus(countsRefused);
+  const listRefused = listQ.isError && isRefusal(listQ.error);
+  const { ref: listRefusalRef, retried: retriedList } =
+    useRefusalFocus(listRefused);
 
   // One re-read at a time, whichever conversion is open: switching rows never
   // re-enables the button or loses the first one's outcome.
@@ -276,23 +317,90 @@ export default function ConversionListsPage() {
     : [];
   const total = canFetch ? (listQ.data?.pagination?.total ?? 0) : 0;
 
-  // A page past the end (a re-read moved its last row out of the filter):
-  // step back to the last page that has rows, pager and all.
-  const lastPage = Math.max(1, Math.ceil(total / pageSize));
-  if (
-    canFetch &&
-    listQ.isSuccess &&
-    !listQ.isPlaceholderData &&
-    page > lastPage
-  ) {
-    setPage(lastPage);
+  // The open conversion is `open=<id>` in the address. It opens only from a
+  // row the server sent (this list, or the row the admin picked when a
+  // re-read dropped it), so an id in a link is never fetched on its own.
+  // The picked row is forgotten only when the address names another
+  // conversion or none. A click renders once before that address lands, and
+  // on that render `openId` is still the previous value.
+  const [picked, setPicked] = useState<ConversionRow | null>(null);
+  const openId = address.openId;
+  const [shownOpenId, setShownOpenId] = useState(openId);
+  if (openId !== shownOpenId) {
+    setShownOpenId(openId);
+    if (picked !== null && String(picked.conversion_id) !== openId) {
+      setPicked(null);
+    }
   }
+  const listed = openId
+    ? (rows.find((row) => String(row.conversion_id) === openId) ?? null)
+    : null;
+  const pickedHere =
+    picked !== null &&
+    (openId === null || String(picked.conversion_id) === openId);
+  const openRow = listed ?? (pickedHere ? picked : null);
 
-  const panel = opened
+  // A page past the end (a re-read moved its last row out of the filter)
+  // steps back to the last page that has rows. The open conversion stays:
+  // the panel keeps the partner's latest copy even when that row has left
+  // the filtered list. An open id this list never had is dropped in place.
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  const settled = canFetch && listQ.isSuccess && !listQ.isPlaceholderData;
+  const stalePage = settled && page > lastPage;
+  const staleOpen = settled && openId !== null && openRow === null;
+  const staleId = staleOpen ? openId : null;
+  const { replace, dropRecord } = address;
+  useEffect(() => {
+    if (stalePage) replace({ page: lastPage });
+    else if (staleId !== null) dropRecord(staleId);
+  }, [stalePage, lastPage, staleId, replace, dropRecord]);
+
+  // A status, country or size the page does not offer reads as the default
+  // and leaves the address, as a bad page does. So does size 25, which is
+  // never written. A linked search is taken into the box, then stripped:
+  // the words never stay in the address.
+  const stripStatus = params.get("status") !== null && status === "";
+  const stripMarket = params.get("market") !== null && market === "";
+  const stripSize =
+    params.get(PAGE_SIZE_KEY) !== null && pageSize === DEFAULT_PAGE_SIZE;
+  const hasSearch = params.has("search");
+  const hasKey = params.has("key");
+  const linkedSearch = fromUrl.search;
+  useEffect(() => {
+    if (hasSearch || hasKey) {
+      // The link's words are the applied search. Set here, not during render:
+      // a ref write in render fails the react-hooks/refs gate.
+      appliedRef.current = linkedSearch;
+      if (searchTimer.current) {
+        clearTimeout(searchTimer.current);
+        searchTimer.current = null;
+      }
+    }
+    if (!stripStatus && !stripMarket && !stripSize && !hasSearch && !hasKey) {
+      return;
+    }
+    replace({
+      ...(stripStatus ? { status: null } : {}),
+      ...(stripMarket ? { market: null } : {}),
+      ...(stripSize ? { [PAGE_SIZE_KEY]: null } : {}),
+      ...(hasSearch ? { search: null } : {}),
+      ...(hasKey ? { key: null } : {}),
+    });
+  }, [
+    stripStatus,
+    stripMarket,
+    stripSize,
+    hasSearch,
+    hasKey,
+    linkedSearch,
+    replace,
+  ]);
+
+  const panel = openRow
     ? panelCopy(
-        opened,
+        openRow,
         { rows, loadedAt: listQ.dataUpdatedAt },
-        rereads.get(opened.conversion_id),
+        rereads.get(openRow.conversion_id),
       )
     : null;
   const shown = panel?.row ?? null;
@@ -303,9 +411,17 @@ export default function ConversionListsPage() {
       ? getApiErrorMessage(readAgain.error, NO_ANSWER)
       : null;
 
+  // A Country or Status change keeps Show's size, the tab and the open
+  // conversion (the panel follows the new list), and starts again at page 1.
+  // Search words are not part of that address.
+  const writeFilters = (next: { status: StatusFilter; market: string }) =>
+    replace({
+      market: next.market,
+      status: next.status,
+      page: null,
+    });
   const pickStatus = (next: StatusFilter) => {
-    setStatus(next);
-    setPage(1);
+    writeFilters({ status: next, market });
   };
   // A finished re-read's failure is cleared on a new row; a running one is
   // kept, so its result still arrives (as a toast) and the button stays off.
@@ -316,18 +432,26 @@ export default function ConversionListsPage() {
   };
   const open = (row: ConversionRow) => {
     forgetFinishedReadAgain();
-    setOpened(row);
+    setPicked(row);
+    address.openRecord(String(row.conversion_id));
   };
   const close = () => {
     forgetFinishedReadAgain();
-    setOpened(null);
+    address.closeRecord();
   };
   const clearFilters = () => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
     setSearchInput("");
-    setSearch("");
-    setStatus("");
-    setMarket("");
-    setPage(1);
+    setAppliedSearch("");
+    // The same words typed again are a new search after this.
+    appliedRef.current = "";
+    replace(
+      conversionListHref(
+        tab,
+        { search: "", key: searchKey, status: "", market: "" },
+        pageSize,
+      ),
+    );
   };
 
   const countryOptions = [
@@ -355,7 +479,9 @@ export default function ConversionListsPage() {
     {
       key: "shop",
       header: "Shop",
-      width: "minmax(0, 1.4fr)",
+      width: "minmax(120px, 1.4fr)",
+      // The conversion's name and ID: kept in view while the table scrolls.
+      pin: "start",
       cell: (row) => (
         <TextCell
           strong
@@ -384,7 +510,9 @@ export default function ConversionListsPage() {
     {
       key: "order",
       header: "Order",
-      width: "minmax(0, 1fr)",
+      // The order ID and its copy button never wrap.
+      width: "minmax(144px, 1fr)",
+      type: "money",
       cell: (row) => {
         const orderId = conversionFirstOrderId(row);
         return (
@@ -407,7 +535,8 @@ export default function ConversionListsPage() {
     {
       key: "commission",
       header: "Commission",
-      width: "120px",
+      width: "minmax(100px, 120px)",
+      type: "money",
       cell: (row) => (
         <TextCell
           strong
@@ -420,7 +549,7 @@ export default function ConversionListsPage() {
     {
       key: "status",
       header: "Status",
-      width: "minmax(0, 0.9fr)",
+      width: "minmax(96px, 0.9fr)",
       // A Held row links to the page that lists its hold: Held conversions,
       // where release lives (founder, 2 Nov 2026), or Unclaimed for an
       // untagged-link order. Both pages are head office only, so a country
@@ -444,6 +573,7 @@ export default function ConversionListsPage() {
       header: "Action",
       hideHeader: true,
       width: "72px",
+      pin: "end",
       cell: (row) => (
         <Button
           size="sm"
@@ -475,16 +605,29 @@ export default function ConversionListsPage() {
         </StateBlock>
       </div>
     );
+  } else if (countsRefused) {
+    // Trying again cannot change a refusal (rule 11).
+    frames = (
+      <RefusalLine
+        ref={countsRefusalRef}
+        error={countsQ.error}
+        about="Could not load the status counts."
+      />
+    );
   } else if (countsQ.isError) {
     frames = (
       <StateBlock
         variant="error"
         what="the status counts"
         reason={getApiErrorMessage(countsQ.error, NO_ANSWER)}
-        onRetry={() => void countsQ.refetch()}
+        onRetry={() => {
+          retriedCounts();
+          void countsQ.refetch();
+        }}
       />
     );
-  } else if (!countsQ.data) {
+  } else if (!countsQ.isSuccess || !countsQ.isFetchedAfterMount) {
+    // Until this visit's read answers, never the cached counts (#5375 review).
     frames = (
       <StateBlock
         variant="loading"
@@ -497,7 +640,8 @@ export default function ConversionListsPage() {
     frames = (
       <SummaryFrames
         totals={[]}
-        types={frameTypes(countsQ.data?.summary.counts ?? null)}
+        // An answer with no `summary` draws the frames without numbers.
+        types={frameTypes(countsQ.data?.summary?.counts ?? null)}
         typeMinWidth={180}
         pressedKey={pressedFrame(status)}
         onToggle={(next) =>
@@ -538,7 +682,12 @@ export default function ConversionListsPage() {
         text="Your admin account has no country in its scope. Ask a super admin to add one."
       />
     );
-  } else if (listQ.isPending) {
+  } else if (
+    listQ.isPending ||
+    // The last list's answer stays on screen while this one loads; its
+    // emptiness is not this list's (#5812 review r3, M1).
+    (listQ.isPlaceholderData && rows.length === 0)
+  ) {
     body = (
       <StateBlock
         variant="loading"
@@ -547,13 +696,25 @@ export default function ConversionListsPage() {
         label="Loading conversions"
       />
     );
+  } else if (listRefused) {
+    // Trying again cannot change a refusal (rule 11).
+    body = (
+      <RefusalLine
+        ref={listRefusalRef}
+        error={listQ.error}
+        about="Could not load conversions."
+      />
+    );
   } else if (listQ.isError) {
     body = (
       <StateBlock
         variant="error"
         what="conversions"
         reason={getApiErrorMessage(listQ.error, NO_ANSWER)}
-        onRetry={() => void listQ.refetch()}
+        onRetry={() => {
+          retriedList();
+          void listQ.refetch();
+        }}
       />
     );
   } else if (rows.length === 0) {
@@ -579,15 +740,18 @@ export default function ConversionListsPage() {
         rows={rows}
         rowKey={(row) => String(row.conversion_id)}
         selectedKey={shown ? String(shown.conversion_id) : null}
+        stacked={CONVERSION_STACKED}
         pager={{
           page,
           pageSize,
           total,
-          onPageChange: setPage,
-          onPageSizeChange: (size) => {
-            setPageSize(size);
-            setPage(1);
-          },
+          onPageChange: (next) => replace({ page: next, open: null }),
+          onPageSizeChange: (size) =>
+            replace({
+              [PAGE_SIZE_KEY]: conversionPageSizeParam(size),
+              page: null,
+              open: null,
+            }),
         }}
       />
     );
@@ -596,6 +760,7 @@ export default function ConversionListsPage() {
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
+        timeZoneNote="viewer"
         title="Conversion lists"
         icon="grid"
         subtitle="Find any order a partner reported and check its status, commission and member. No admin sets a status by hand."
@@ -614,16 +779,13 @@ export default function ConversionListsPage() {
               searchLabel="Search conversions"
               searchPlaceholder={searchBy.label}
               searchValue={searchInput}
-              onSearchChange={setSearchInput}
+              onSearchChange={onSearchChange}
               filters={[
                 {
                   label: "Country",
                   value: market,
                   options: countryOptions,
-                  onChange: (value) => {
-                    setMarket(value);
-                    setPage(1);
-                  },
+                  onChange: (value) => writeFilters({ status, market: value }),
                 },
                 {
                   label: "Status",
@@ -637,7 +799,8 @@ export default function ConversionListsPage() {
                   options: SEARCH_BY_OPTIONS,
                   onChange: (value) => {
                     setKey(value as AdminV2ConversionSearchKey);
-                    setPage(1);
+                    // The field is not written. Page 1, and the open row closes.
+                    replace({ page: null, open: null });
                   },
                 },
               ]}

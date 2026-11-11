@@ -5,8 +5,9 @@ import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withDelay,
 
 import { GuideSection, GuideShopNowButton } from "@mobile/design/guide/GuideControls";
 import { GuideGradientFill } from "@mobile/design/guide/GuideGradient";
+import { GuideSheet } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
-import { GUIDE_ON_BAND, GUIDE_ROUND, type GuidePalette, type GuideStop } from "@mobile/design/guide/guideTokens";
+import { GUIDE_BAND_STOPS, GUIDE_ON_BAND, GUIDE_ROUND, type GuidePalette, type GuideStop } from "@mobile/design/guide/guideTokens";
 import { useAnimatedFraction } from "@mobile/design/guide/useCountUp";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -16,12 +17,13 @@ import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { CircleUserRound, CoinVertical, Info, PlayCircle, SealCheck, Storefront, Trophy, type IconComponent } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
 import { timingConfig } from "@mobile/theme/reanimatedMotion";
+import { radii, spacing } from "@mobile/theme/tokens";
 import { useGuide } from "@mobile/design/guide/useGuide";
 
 import { groupNumber, questPrizeBands, questPrizeTopRank, questTimelineMood, questTimelinePulseMs } from "./questGuideModel";
 
 const DOT = 14;
-/** The line fills from the round's start to today once, as the tab opens. */
+/** The line fills from the round's start to today once, as the sheet opens. */
 const LINE_FILL_MS = 900;
 /** A soft Gold-light glint that runs along the filled part toward today's dot, then rests. */
 const GLINT_WIDTH = 56;
@@ -36,7 +38,7 @@ const GLINT_STOPS: readonly GuideStop[] = [
  * The round line: track, the part of the round gone by, and today's dot. It is
  * alive while the round runs (owner ask, 2026-10-18: "movement ... that time is
  * ending and continuing"): the filled part grows from the start to today as the
- * tab opens, the dot sends out a soft ring on the shell's status pulse, and a
+ * sheet opens, the dot sends out a soft ring on the shell's status pulse, and a
  * glint runs along the filled part toward it. In the last days the dot turns a
  * warmer Gold and pulses faster; once the round is over everything rests.
  * Loops run on the UI thread, pause while Quest is not on screen, and never
@@ -115,7 +117,7 @@ function QuestRoundLine({ daysLeft, endLabel, progress }: { daysLeft: number; en
   );
 }
 
-/** How tab, the band half: "1 บาท = 1 คะแนน" (owner, 2026-10-22) and the round line with today's dot. */
+/** How to earn points, the band half: "1 บาท = 1 คะแนน" (owner, 2026-10-22) and the round line with today's dot. */
 export function QuestHowBand({ daysLeft, endLabel, progress, startLabel }: { daysLeft: number; endLabel: string; progress: number; startLabel: string }) {
   const g = useGuide();
   const tc = useCopy();
@@ -200,8 +202,11 @@ function ExampleLine({ label, note, value }: { label: string; note: string; valu
   );
 }
 
-/** How tab, the sheet half (drawing "Quest how-to"). The cash line follows the quest's own prizes, and is left out when it has none. */
-export function QuestHowSheet({ prizes }: { prizes: readonly QuestPrize[] }) {
+/**
+ * How to earn points, the white half (drawing "Quest how-to"). The cash line follows the quest's own prizes, and is
+ * left out when it has none. `onLeave` runs before Shop now navigates, so the sheet holding this closes first.
+ */
+export function QuestHowSheet({ onLeave, prizes }: { onLeave?: () => void; prizes: readonly QuestPrize[] }) {
   const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
@@ -295,8 +300,55 @@ export function QuestHowSheet({ prizes }: { prizes: readonly QuestPrize[] }) {
         </View>
       </View>
       <View style={{ marginTop: 16 }}>
-        <GuideShopNowButton label={tc("Shop now")} onPress={() => router.push(HOME_TOP_BRANDS_HREF as never)} />
+        <GuideShopNowButton
+          haptic="navigate"
+          label={tc("Shop now")}
+          onPress={() => {
+            onLeave?.();
+            router.push(HOME_TOP_BRANDS_HREF as never);
+          }}
+        />
       </View>
     </>
+  );
+}
+
+/** The sheet's top edge from the top of the screen, where the other tall guide sheets stand. */
+const HOW_SHEET_TOP = 120;
+
+/**
+ * "How to earn points" in a sheet (founder decision, 8 Nov 2026, option A): the "?" beside History opens it over
+ * whichever tab is showing, and closing it leaves that tab as it was. The band half keeps its green on a card at the
+ * top (its words are drawn for the band), then the white half. A tall GuideSheet scrolls its body, as this is long.
+ */
+export function QuestHowToEarnSheet({
+  daysLeft,
+  endLabel,
+  onClose,
+  prizes,
+  progress,
+  startLabel,
+  visible,
+}: {
+  daysLeft: number;
+  endLabel: string;
+  onClose: () => void;
+  prizes: readonly QuestPrize[];
+  progress: number;
+  startLabel: string;
+  visible: boolean;
+}) {
+  const tc = useCopy();
+  return (
+    <GuideSheet fromTop={HOW_SHEET_TOP} onClose={onClose} testID="guide-quest-how-sheet" title={tc("How to earn points")} visible={visible}>
+      {/* The page's own 32 between sections, as the tab had. */}
+      <View style={{ gap: spacing.xl }} testID="guide-quest-how-body">
+        <View style={{ borderRadius: radii.md, overflow: "hidden", padding: spacing.md }} testID="guide-quest-how-band">
+          <GuideGradientFill stops={GUIDE_BAND_STOPS} />
+          <QuestHowBand daysLeft={daysLeft} endLabel={endLabel} progress={progress} startLabel={startLabel} />
+        </View>
+        <QuestHowSheet onLeave={onClose} prizes={prizes} />
+      </View>
+    </GuideSheet>
   );
 }

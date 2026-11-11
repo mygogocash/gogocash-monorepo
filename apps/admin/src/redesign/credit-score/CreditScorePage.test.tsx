@@ -6,6 +6,7 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -15,6 +16,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { kitActions } from "@/redesign/testing/errorKit";
 
 const h = vi.hoisted(() => ({
   getCreditScorePage: vi.fn(),
@@ -67,6 +69,19 @@ vi.mock("@/lib/csvExport", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/csvExport")>()),
   downloadCsv: h.downloadCsv,
 }));
+
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
+import {
+  PHONE_WIDTH,
+  stubViewportWidth,
+} from "@/redesign/testing/narrowViewport";
+import { stackedCard } from "@/redesign/testing/stackedCards";
+import { address, startAt } from "../testing/addressHistory";
+import { chooseShow, pagerNav } from "@/redesign/testing/pagerControls";
 
 import CreditScorePage from "./CreditScorePage";
 import { memberTitle } from "./MemberScorePanel";
@@ -232,8 +247,16 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function serverError(status: number, message?: string) {
-  return { status, data: message ? { statusCode: status, message } : {} };
+function serverError(
+  status: number,
+  message?: string,
+  headers?: Record<string, string>,
+) {
+  return {
+    status,
+    data: message ? { statusCode: status, message } : {},
+    headers,
+  };
 }
 
 function renderPage() {
@@ -265,6 +288,7 @@ async function openMember(
 }
 
 beforeEach(() => {
+  startAt("/credit-score");
   for (const fn of [
     h.getCreditScorePage,
     h.getScoringConfig,
@@ -366,7 +390,7 @@ describe("Credit score (#4211)", () => {
     expect(screen.getByText("Highest score first.")).toBeInTheDocument();
     expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
       page: 1,
-      limit: 20,
+      limit: 25,
     });
     expect(h.getCreditScoresSummary).toHaveBeenLastCalledWith({});
     // No member is open, so no member read goes out.
@@ -565,10 +589,14 @@ describe("Credit score (#4211)", () => {
     // Untouched weights are not sent (review L4 on #5252).
     expect(h.saveScoringConfig.mock.calls[0][0]).not.toHaveProperty("weights");
     const refusal = await within(scoring).findByRole("alert");
-    expect(refusal).toHaveTextContent("Not saved. tier names must be unique");
-    // Review L4 on #5252 (round 2): Save weights turned off while it ran, so
-    // the refusal takes focus rather than the page body.
-    expect(refusal).toHaveFocus();
+    expect(refusal).toHaveTextContent(
+      "Not done: the server did not accept what was sent.",
+    );
+    expect(refusal).toHaveTextContent("tier names must be unique");
+    expect(refusal).not.toHaveTextContent("Not saved.");
+    // The kit takes focus only when it has left an enabled control. A settled
+    // save turns Save weights back on, so focus stays off the page body.
+    expect(document.activeElement).not.toBe(document.body);
     // Still on edit mode, with what was typed.
     expect(within(scoring).getByLabelText("Bronze up to")).toHaveValue(250);
 
@@ -751,10 +779,14 @@ describe("Credit score (#4211)", () => {
       within(change).getByRole("button", { name: "Change score" }),
     );
     const refusal = await within(change).findByRole("alert");
-    expect(refusal).toHaveTextContent("Not changed. Forbidden resource");
-    // Review L4 on #5252 (round 2): Change score turned off while it ran, so
-    // the refusal takes focus rather than the page body.
-    expect(refusal).toHaveFocus();
+    expect(refusal).toHaveTextContent("Forbidden resource");
+    expect(refusal).not.toHaveTextContent("Not changed.");
+    expect(refusal).toHaveClass("text-ggc-ink-muted");
+    expect(
+      within(change).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    // The kit leaves focus on an enabled control and never parks it on body.
+    expect(document.activeElement).not.toBe(document.body);
 
     // A second try that goes through puts the refusal away.
     h.putCreditScoreOverride.mockResolvedValue({});
@@ -826,7 +858,7 @@ describe("Credit score (#4211)", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await membersTable()).toBeInTheDocument();
     expect(screen.getByLabelText("Score from")).toHaveValue(null);
-    expect(lastListQuery()).toEqual({ page: 1, limit: 20 });
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
   });
 
   it("1D: a score range that ends below its start is not read", async () => {
@@ -839,7 +871,7 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
         minScore: 800,
       }),
     );
@@ -848,12 +880,48 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
       }),
     );
     for (const [query] of h.getCreditScorePage.mock.calls) {
       expect(query).not.toHaveProperty("maxScore");
     }
+  });
+
+  it("Show on page 1 reads page 1 again at the size picked (#5707)", async () => {
+    renderPage();
+    await membersTable();
+    expect(lastListQuery()).toEqual({ page: 1, limit: 25 });
+    chooseShow(pagerNav("Members by score pages"), 10);
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 10 }),
+    );
+  });
+
+  it("Show from page 2 reads page 1 at the size picked, never a page past the end (#5812 review r3, L6)", async () => {
+    h.getCreditScorePage.mockImplementation(async () => ({
+      rows: ROWS,
+      total: 80,
+      updatedSent: false,
+    }));
+    renderPage();
+    await membersTable();
+    fireEvent.click(
+      within(pagerNav("Members by score pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 2, limit: 25 }),
+    );
+    chooseShow(pagerNav("Members by score pages"), 50);
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 50 }),
+    );
+    expect(h.getCreditScorePage).not.toHaveBeenCalledWith({
+      page: 2,
+      limit: 50,
+    });
   });
 
   it("1E Loading: grey blocks for the frames, the set-up and the list", async () => {
@@ -873,17 +941,25 @@ describe("Credit score (#4211)", () => {
     const user = userEvent.setup();
     h.getCreditScorePage.mockRejectedValue(serverError(503));
     renderPage();
-    const alert = await screen.findByRole("alert");
+    const section = screen.getByRole("region", { name: "Members by score" });
+    const alert = await within(section).findByRole("alert");
     expect(
-      within(alert).getByText("Could not load the credit scores"),
+      within(alert).getByText("Could not load the credit scores."),
     ).toBeInTheDocument();
     expect(
-      within(alert).getByText(
+      within(alert).getByText("Could not load. No answer came back."),
+    ).toBeInTheDocument();
+    expect(
+      within(alert).queryByText(
         "The server did not answer. Try again in a moment.",
       ),
-    ).toBeInTheDocument();
+    ).toBeNull();
     serveList();
-    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await user.click(
+      within(alert.parentElement!.parentElement!).getByRole("button", {
+        name: "Try again",
+      }),
+    );
     expect(await membersTable()).toBeInTheDocument();
   });
 
@@ -894,9 +970,18 @@ describe("Credit score (#4211)", () => {
     renderPage();
     const alert = await screen.findByRole("alert");
     expect(
-      within(alert).getByText("Could not load the tier counts"),
+      within(alert).getByText("Could not load the tier counts."),
+    ).toBeInTheDocument();
+    expect(
+      within(alert).getByText("It was moved or removed."),
     ).toBeInTheDocument();
     expect(within(alert).getByText("Cannot GET")).toBeInTheDocument();
+    expect(
+      within(alert.parentElement!.parentElement!).getByRole("link", {
+        name: "Back to the list",
+      }),
+    ).toHaveAttribute("href", "/credit-score");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.queryByText("9,812")).toBeNull();
     expect(await membersTable()).toBeInTheDocument();
   });
@@ -1012,7 +1097,7 @@ describe("Credit score (#4211)", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await membersTable()).toBeInTheDocument();
     await waitFor(() =>
-      expect(lastListQuery()).toEqual({ page: 1, limit: 20 }),
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25 }),
     );
     for (const [query] of h.getCreditScorePage.mock.calls.slice(before)) {
       expect(query).not.toHaveProperty("minScore");
@@ -1031,9 +1116,9 @@ describe("Credit score (#4211)", () => {
     );
     h.getCreditScorePage.mockImplementation(async (query: ListQuery) => {
       const picked = many.filter((item) => matches(item, query));
-      const start = (Number(query.page) - 1) * 20;
+      const start = (Number(query.page) - 1) * 25;
       return {
-        rows: picked.slice(start, start + 20),
+        rows: picked.slice(start, start + 25),
         total: picked.length,
         updatedSent: false,
       };
@@ -1048,14 +1133,14 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
         tier: "Gold",
       }),
     );
     for (const [query] of h.getCreditScorePage.mock.calls) {
       expect(query, "page 2 of the new filter was asked for").not.toEqual({
         page: 2,
-        limit: 20,
+        limit: 25,
         tier: "Gold",
       });
     }
@@ -1089,7 +1174,7 @@ describe("Credit score (#4211)", () => {
     await waitFor(() =>
       expect(h.getCreditScorePage).toHaveBeenLastCalledWith({
         page: 1,
-        limit: 20,
+        limit: 25,
       }),
     );
   });
@@ -1540,7 +1625,7 @@ describe("Credit score (#4211)", () => {
     h.getScoringConfig.mockRejectedValue(serverError(503));
     const user = userEvent.setup();
     renderPage();
-    await screen.findByText("Could not load how a score is worked out");
+    await screen.findByText("Could not load how a score is worked out.");
     const panel = await openMember(user, "jaruwat.t");
     const change = within(panel).getByRole("region", {
       name: "Change the score",
@@ -1678,5 +1763,780 @@ describe("D3 (#3667): a member is named by username, else the user ID", () => {
     expect(memberTitle(row({ userId: "", email: "suda.r@example.com" }))).toBe(
       "the member",
     );
+  });
+});
+
+const REF_ID = "11111111-1111-4111-8111-111111111111";
+const LIST_HREF = "/credit-score";
+
+/** The kit's buttons sit beside the alert, not inside it. */
+describe("Credit score error kit (#5710 E5)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function membersSection() {
+    return screen.findByRole("region", { name: "Members by score" });
+  }
+
+  it.each([
+    [403, "Scores are closed to you.", "Scores are closed to you."],
+    [401, "jwt expired", "Your session ended."],
+    [404, "That list is gone", "It was moved or removed."],
+    [409, "Score list changed", "Someone changed it since you opened it."],
+    [
+      422,
+      "page must be a number",
+      "Could not load. The server did not accept the request.",
+    ],
+  ] as const)(
+    "the member list draws a %s with the kit",
+    async (status, message, title) => {
+      h.getCreditScorePage.mockRejectedValue(serverError(status, message));
+      const user = userEvent.setup();
+      renderPage();
+      const section = await membersSection();
+      const alert = await within(section).findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load the credit scores.");
+      expect(alert).toHaveTextContent(title);
+      expect(document.activeElement).not.toBe(document.body);
+      if (status === 403) {
+        expect(alert).toHaveClass("text-ggc-ink-muted");
+        expect(alert).not.toHaveTextContent("jwt expired");
+        expect(
+          within(section).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+      if (status === 401) {
+        expect(alert).toHaveTextContent("Sign in again.");
+        expect(alert).not.toHaveTextContent("jwt expired");
+        expect(
+          kitActions(alert).getByRole("link", { name: /Sign in/ }),
+        ).toBeInTheDocument();
+        expect(
+          kitActions(alert).getByRole("button", { name: "Try again" }),
+        ).toBeInTheDocument();
+      }
+      if (status === 404) {
+        expect(
+          kitActions(alert).getByRole("link", { name: "Back to the list" }),
+        ).toHaveAttribute("href", LIST_HREF);
+        expect(
+          within(section).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+      if (status === 409) {
+        const calls = h.getCreditScorePage.mock.calls.length;
+        serveList();
+        await user.click(
+          kitActions(alert).getByRole("button", { name: "Reload" }),
+        );
+        await waitFor(() =>
+          expect(h.getCreditScorePage.mock.calls.length).toBeGreaterThan(calls),
+        );
+        expect(
+          within(section).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+      if (status === 422) {
+        expect(alert).toHaveTextContent("page must be a number");
+        expect(
+          within(section).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+      }
+    },
+  );
+
+  it("a 5xx on the member list shows the server's words and the Ref outside the alert", async () => {
+    h.getCreditScorePage.mockRejectedValue(
+      serverError(500, "Database is busy", { "x-request-id": REF_ID }),
+    );
+    renderPage();
+    const section = await membersSection();
+    const alert = await within(section).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("Database is busy");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(section.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    ).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("an offline member list says you are offline and is not an alert", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    h.getCreditScorePage.mockRejectedValue(new Error("offline"));
+    renderPage();
+    const section = await membersSection();
+    expect(
+      await within(section).findByText("You are offline."),
+    ).toBeInTheDocument();
+    expect(within(section).queryByRole("alert")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a 429 on the member list keeps the wait in the status region that was already there", async () => {
+    let rejectList: (error: unknown) => void = () => {};
+    h.getCreditScorePage.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectList = reject;
+      }),
+    );
+    renderPage();
+    const section = await membersSection();
+    await within(section).findByText("Loading members");
+    const status = within(section)
+      .getAllByRole("status")
+      .find((node) => node.textContent?.trim() === "");
+    expect(status).toBeTruthy();
+    const search = within(section).getByRole("searchbox", {
+      name: "Search members",
+    });
+    search.focus();
+    rejectList(serverError(429, "Slow down", { "retry-after": "3" }));
+    await waitFor(() =>
+      expect(status).toHaveTextContent("Too many requests right now."),
+    );
+    expect(status?.isConnected).toBe(true);
+    expect(search).toHaveFocus();
+    expect(
+      within(section).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a refused member list leaves the tier counts up", async () => {
+    h.getCreditScorePage.mockRejectedValue(
+      serverError(403, "Scores are closed to you."),
+    );
+    renderPage();
+    const bronze = await screen.findByRole("button", { name: /^Bronze/ });
+    expect(within(bronze).getByText("9,812")).toBeInTheDocument();
+    const section = await membersSection();
+    const alert = await within(section).findByRole("alert");
+    expect(alert).toHaveClass("text-ggc-ink-muted");
+    expect(within(section).queryByRole("table")).toBeNull();
+  });
+
+  it("a refused scoring set-up leaves the member list up", async () => {
+    h.getScoringConfig.mockRejectedValue(
+      serverError(403, "Weights are closed to you."),
+    );
+    renderPage();
+    expect(await membersTable()).toBeInTheDocument();
+    const scoring = screen.getByRole("region", {
+      name: "How a score is worked out",
+    });
+    const alert = await within(scoring).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load how a score is worked out.",
+    );
+    expect(alert).toHaveTextContent("Weights are closed to you.");
+    expect(alert).toHaveClass("text-ggc-ink-muted");
+    expect(
+      within(scoring).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a 5xx on the scoring set-up shows the Ref outside the alert", async () => {
+    h.getScoringConfig.mockRejectedValue(
+      serverError(503, "Weights store is down", { "x-request-id": REF_ID }),
+    );
+    renderPage();
+    const scoring = screen.getByRole("region", {
+      name: "How a score is worked out",
+    });
+    const alert = await within(scoring).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert).toHaveTextContent("Weights store is down");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(scoring.textContent).toContain(`Ref: ${REF_ID}`);
+  });
+
+  it("a 429 on the scoring set-up stays in the status region", async () => {
+    let rejectConfig: (error: unknown) => void = () => {};
+    h.getScoringConfig.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectConfig = reject;
+      }),
+    );
+    renderPage();
+    const scoring = screen.getByRole("region", {
+      name: "How a score is worked out",
+    });
+    await within(scoring).findByText("Loading how a score is worked out");
+    const status = within(scoring)
+      .getAllByRole("status")
+      .find((node) => node.textContent?.trim() === "");
+    const search = screen.getByRole("searchbox", { name: "Search members" });
+    search.focus();
+    rejectConfig(serverError(429, "Slow down", { "retry-after": "2" }));
+    await waitFor(() =>
+      expect(status).toHaveTextContent("Too many requests right now."),
+    );
+    expect(status?.isConnected).toBe(true);
+    expect(search).toHaveFocus();
+  });
+
+  async function editWeights(user: ReturnType<typeof userEvent.setup>) {
+    renderPage();
+    const scoring = screen.getByRole("region", {
+      name: "How a score is worked out",
+    });
+    await user.click(
+      await within(scoring).findByRole("button", { name: "Edit" }),
+    );
+    const bronze = within(scoring).getByLabelText("Bronze up to");
+    await user.clear(bronze);
+    await user.type(bronze, "250");
+    return scoring;
+  }
+
+  it("a refused save keeps the draft and offers no Try again", async () => {
+    const user = userEvent.setup();
+    const scoring = await editWeights(user);
+    h.saveScoringConfig.mockRejectedValue(
+      serverError(403, "Only head office can save weights."),
+    );
+    await user.click(
+      within(scoring).getByRole("button", { name: "Save weights" }),
+    );
+    const alert = await within(scoring).findByRole("alert");
+    expect(alert).toHaveTextContent("Only head office can save weights.");
+    expect(alert).toHaveClass("text-ggc-ink-muted");
+    expect(
+      within(scoring).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(within(scoring).getByLabelText("Bronze up to")).toHaveValue(250);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a 401 on save says the session ended and keeps the draft", async () => {
+    const user = userEvent.setup();
+    const scoring = await editWeights(user);
+    h.saveScoringConfig.mockRejectedValue(serverError(401, "jwt expired"));
+    await user.click(
+      within(scoring).getByRole("button", { name: "Save weights" }),
+    );
+    const alert = await within(scoring).findByRole("alert");
+    expect(alert).toHaveTextContent("Your session ended.");
+    expect(alert).toHaveTextContent(
+      "Sign in again. Your draft stays on this page.",
+    );
+    expect(alert).not.toHaveTextContent("jwt expired");
+    expect(
+      kitActions(alert).getByRole("link", { name: /Sign in/ }),
+    ).toBeInTheDocument();
+    expect(within(scoring).getByLabelText("Bronze up to")).toHaveValue(250);
+  });
+
+  it("a 409 on save reloads by sending the same draft again", async () => {
+    const user = userEvent.setup();
+    const scoring = await editWeights(user);
+    h.saveScoringConfig.mockRejectedValue(serverError(409, "Weights changed"));
+    await user.click(
+      within(scoring).getByRole("button", { name: "Save weights" }),
+    );
+    const alert = await within(scoring).findByRole("alert");
+    expect(alert).toHaveTextContent("Someone changed it since you opened it.");
+    await user.click(kitActions(alert).getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(h.saveScoringConfig).toHaveBeenCalledTimes(2));
+    expect(within(scoring).getByLabelText("Bronze up to")).toHaveValue(250);
+  });
+
+  it("a 422 on save focuses the weight the server named", async () => {
+    const user = userEvent.setup();
+    const scoring = await editWeights(user);
+    h.saveScoringConfig.mockRejectedValue(
+      serverError(422, "conversion_count must be a number"),
+    );
+    await user.click(
+      within(scoring).getByRole("button", { name: "Save weights" }),
+    );
+    const alert = await within(scoring).findByRole("alert");
+    expect(alert).toHaveTextContent("Not done: Transactions (%) needs a fix.");
+    expect(alert).toHaveTextContent("conversion_count must be a number");
+    expect(within(scoring).getByLabelText("Transactions (%)")).toHaveFocus();
+    expect(
+      within(scoring).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a 5xx on save says it may have been saved and shows the Ref", async () => {
+    const user = userEvent.setup();
+    const scoring = await editWeights(user);
+    h.saveScoringConfig.mockRejectedValue(
+      serverError(500, "Weights store is down", { "x-request-id": REF_ID }),
+    );
+    await user.click(
+      within(scoring).getByRole("button", { name: "Save weights" }),
+    );
+    const alert = await within(scoring).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(scoring.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(within(scoring).getByLabelText("Bronze up to")).toHaveValue(250);
+    h.getScoringConfig.mockClear();
+    await user.click(
+      kitActions(alert).getByRole("button", { name: "Check if it was saved" }),
+    );
+    await waitFor(() => expect(h.getScoringConfig).toHaveBeenCalled());
+  });
+
+  it("an offline save says you are offline and keeps the draft", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const user = userEvent.setup();
+    const scoring = await editWeights(user);
+    h.saveScoringConfig.mockRejectedValue(new Error("offline"));
+    await user.click(
+      within(scoring).getByRole("button", { name: "Save weights" }),
+    );
+    expect(
+      await within(scoring).findByText("You are offline."),
+    ).toBeInTheDocument();
+    expect(within(scoring).queryByRole("alert")).toBeNull();
+    expect(within(scoring).getByLabelText("Bronze up to")).toHaveValue(250);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a 429 on save shows the wait and does not leave focus on the body", async () => {
+    let rejectSave: (error: unknown) => void = () => {};
+    h.saveScoringConfig.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectSave = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    const scoring = await editWeights(user);
+    await user.click(
+      within(scoring).getByRole("button", { name: "Save weights" }),
+    );
+    rejectSave(serverError(429, "Slow down", { "retry-after": "4" }));
+    expect(
+      await within(scoring).findByText("Too many requests right now."),
+    ).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(
+      within(scoring).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a missing score keeps History and offers Back to the list", async () => {
+    h.getScoreDetail.mockRejectedValue(serverError(404, "No score for them"));
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openMember(user, "jaruwat.t");
+    const made = within(panel).getByRole("region", {
+      name: "What the score is made of",
+    });
+    const alert = await within(made).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not load what the score is made of.",
+    );
+    expect(alert).toHaveTextContent("It was moved or removed.");
+    expect(
+      kitActions(alert).getByRole("link", { name: "Back to the list" }),
+    ).toHaveAttribute("href", LIST_HREF);
+    expect(
+      await within(panel).findByText("690 · worked out again"),
+    ).toBeInTheDocument();
+    expect(within(made).queryByText("Transactions · 40%")).toBeNull();
+  });
+
+  it("a failed history keeps what the score is made of", async () => {
+    h.getCreditScoreAudit.mockRejectedValue(
+      serverError(500, "Audit store is down", { "x-request-id": REF_ID }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openMember(user, "jaruwat.t");
+    const history = within(panel).getByRole("region", { name: "History" });
+    const alert = await within(history).findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the history.");
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(history.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(within(history).queryByText("No changes yet.")).toBeNull();
+    expect(
+      await within(panel).findByText("Transactions · 40%"),
+    ).toBeInTheDocument();
+  });
+
+  it("a 429 while the score loads stays in that part's status region", async () => {
+    let rejectDetail: (error: unknown) => void = () => {};
+    h.getScoreDetail.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectDetail = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openMember(user, "jaruwat.t");
+    const made = within(panel).getByRole("region", {
+      name: "What the score is made of",
+    });
+    await within(made).findByText("Loading what the score is made of");
+    const status = within(made)
+      .getAllByRole("status")
+      .find((node) => node.textContent?.trim() === "");
+    const close = within(panel).getByRole("button", { name: "Close member" });
+    close.focus();
+    rejectDetail(serverError(429, "Slow down", { "retry-after": "3" }));
+    await waitFor(() =>
+      expect(status).toHaveTextContent("Too many requests right now."),
+    );
+    expect(status?.isConnected).toBe(true);
+    expect(close).toHaveFocus();
+  });
+
+  async function readyChange(user: ReturnType<typeof userEvent.setup>) {
+    renderPage();
+    const panel = await openMember(user, "jaruwat.t");
+    const change = within(panel).getByRole("region", {
+      name: "Change the score",
+    });
+    await user.type(within(change).getByLabelText("New score"), "100");
+    await user.selectOptions(
+      within(change).getByLabelText("Reason"),
+      "Goodwill",
+    );
+    return { panel, change };
+  }
+
+  it("a 401 on Change score keeps the typed score and reason", async () => {
+    const user = userEvent.setup();
+    const { change } = await readyChange(user);
+    h.putCreditScoreOverride.mockRejectedValue(serverError(401, "jwt expired"));
+    await user.click(
+      within(change).getByRole("button", { name: "Change score" }),
+    );
+    const alert = await within(change).findByRole("alert");
+    expect(alert).toHaveTextContent("Your session ended.");
+    expect(alert).toHaveTextContent(
+      "Sign in again. Your draft stays on this page.",
+    );
+    expect(within(change).getByLabelText("New score")).toHaveValue(100);
+    expect(within(change).getByLabelText("Reason")).toHaveValue("Goodwill");
+    expect(
+      kitActions(alert).getByRole("link", { name: /Sign in/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("a 409 on Change score reloads by sending the same change", async () => {
+    const user = userEvent.setup();
+    const { change } = await readyChange(user);
+    h.putCreditScoreOverride.mockRejectedValue(
+      serverError(409, "Score was changed"),
+    );
+    await user.click(
+      within(change).getByRole("button", { name: "Change score" }),
+    );
+    const alert = await within(change).findByRole("alert");
+    expect(alert).toHaveTextContent("Someone changed it since you opened it.");
+    await user.click(kitActions(alert).getByRole("button", { name: "Reload" }));
+    await waitFor(() =>
+      expect(h.putCreditScoreOverride).toHaveBeenCalledTimes(2),
+    );
+    expect(within(change).getByLabelText("New score")).toHaveValue(100);
+  });
+
+  it("a 422 on Change score focuses New score", async () => {
+    const user = userEvent.setup();
+    const { change } = await readyChange(user);
+    h.putCreditScoreOverride.mockRejectedValue(
+      serverError(422, "newScore must be an integer"),
+    );
+    await user.click(
+      within(change).getByRole("button", { name: "Change score" }),
+    );
+    const alert = await within(change).findByRole("alert");
+    expect(alert).toHaveTextContent("Not done: New score needs a fix.");
+    expect(within(change).getByLabelText("New score")).toHaveFocus();
+    expect(
+      within(change).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a 5xx on Change score shows the Ref and keeps the typed score", async () => {
+    const user = userEvent.setup();
+    const { change } = await readyChange(user);
+    h.putCreditScoreOverride.mockRejectedValue(
+      serverError(500, "Override store is down", { "x-request-id": REF_ID }),
+    );
+    await user.click(
+      within(change).getByRole("button", { name: "Change score" }),
+    );
+    const alert = await within(change).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(change.textContent).toContain(`Ref: ${REF_ID}`);
+    expect(within(change).getByLabelText("New score")).toHaveValue(100);
+  });
+
+  it("an offline Change score says you are offline and keeps the draft", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const user = userEvent.setup();
+    const { change } = await readyChange(user);
+    h.putCreditScoreOverride.mockRejectedValue(new Error("offline"));
+    await user.click(
+      within(change).getByRole("button", { name: "Change score" }),
+    );
+    expect(
+      await within(change).findByText("You are offline."),
+    ).toBeInTheDocument();
+    expect(within(change).queryByRole("alert")).toBeNull();
+    expect(within(change).getByLabelText("New score")).toHaveValue(100);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("a 429 on Change score shows the wait and does not leave focus on the body", async () => {
+    let rejectChange: (error: unknown) => void = () => {};
+    h.putCreditScoreOverride.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectChange = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    const { change } = await readyChange(user);
+    await user.click(
+      within(change).getByRole("button", { name: "Change score" }),
+    );
+    rejectChange(serverError(429, "Slow down", { "retry-after": "3" }));
+    expect(
+      await within(change).findByText("Too many requests right now."),
+    ).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe("Credit score below 768px (#5707 S12)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws one card per member with the email, score and tier, and View in its action group", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+
+    const list = await screen.findByRole("list", { name: "Members by score" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(ROWS.length);
+
+    const card = stackedCard(list, "Score of nattaya.s");
+    expect(card.fact("email").textContent).toContain("nattaya@example.com");
+    expect(card.fact("score").textContent).toContain("912");
+    expect(card.fact("tier").textContent).toContain("Platinum");
+    expect(
+      within(card.actions()).getByRole("button", { name: "View nattaya.s" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the member's panel from the card's View", async () => {
+    stubViewportWidth(PHONE_WIDTH);
+    renderPage();
+    const user = userEvent.setup();
+    const list = await screen.findByRole("list", { name: "Members by score" });
+    await user.click(
+      within(stackedCard(list, "Score of jaruwat.t").actions()).getByRole(
+        "button",
+        { name: "View jaruwat.t" },
+      ),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "jaruwat.t" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the table from 768px", async () => {
+    stubViewportWidth(768);
+    renderPage();
+    expect(await membersTable()).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Members by score" })).toBeNull();
+  });
+});
+
+describe("the credit score view in the address (#5707 S13)", () => {
+  function manyRows() {
+    h.getCreditScorePage.mockImplementation(async () => ({
+      rows: ROWS,
+      total: 80,
+      updatedSent: false,
+    }));
+  }
+
+  it("a deep link opens that tier, page, size and member", async () => {
+    startAt(`/credit-score?tier=Gold&page=2&size=50&open=${JARUWAT.userId}`);
+    h.getCreditScorePage.mockResolvedValue({
+      rows: [JARUWAT],
+      total: 60,
+      updatedSent: false,
+    });
+    renderPage();
+    expect(
+      await screen.findByRole("button", { name: /^Gold/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Show")).toHaveValue("50");
+    expect(screen.getByLabelText("Score from")).toHaveValue(null);
+    expect(
+      screen.getByRole("dialog", { name: "jaruwat.t" }),
+    ).toBeInTheDocument();
+    expect(lastListQuery()).toEqual({
+      page: 2,
+      limit: 50,
+      tier: "Gold",
+    });
+  });
+
+  it("View adds one entry, and Back closes the panel and keeps the tier", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    await user.click(await screen.findByRole("button", { name: /^Gold/ }));
+    await waitFor(() => expect(address()).toBe("/credit-score?tier=Gold"));
+    const before = window.history.length;
+    await user.click(screen.getByRole("button", { name: "View jaruwat.t" }));
+    expect(address()).toBe(`/credit-score?tier=Gold&open=${JARUWAT.userId}`);
+    expect(window.history.length).toBe(before + 1);
+    expect(
+      screen.getByRole("dialog", { name: "jaruwat.t" }),
+    ).toBeInTheDocument();
+    act(() => window.history.back());
+    expect(address()).toBe("/credit-score?tier=Gold");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a tier that still lists the member keeps the panel, and one that does not drops it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    await user.click(screen.getByRole("button", { name: "View jaruwat.t" }));
+    const before = window.history.length;
+    await user.click(await screen.findByRole("button", { name: /^Gold/ }));
+    await waitFor(() =>
+      expect(address()).toBe(`/credit-score?open=${JARUWAT.userId}&tier=Gold`),
+    );
+    expect(window.history.length).toBe(before);
+    expect(
+      screen.getByRole("dialog", { name: "jaruwat.t" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Bronze/ }));
+    await waitFor(() => expect(address()).toBe("/credit-score?tier=Bronze"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.history.length).toBe(before);
+  });
+
+  it("Next and Show rewrite this entry, Show 25 is never written, and Show 50 survives a remount", async () => {
+    manyRows();
+    renderPage();
+    await membersTable();
+    const before = window.history.length;
+    fireEvent.click(
+      within(pagerNav("Members by score pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() => expect(address()).toBe("/credit-score?page=2"));
+    expect(window.history.length).toBe(before);
+    chooseShow(pagerNav("Members by score pages"), 50);
+    await waitFor(() => expect(address()).toBe("/credit-score?size=50"));
+    chooseShow(pagerNav("Members by score pages"), 25);
+    await waitFor(() => expect(address()).toBe("/credit-score"));
+    expect(window.history.length).toBe(before);
+    chooseShow(pagerNav("Members by score pages"), 50);
+    await waitFor(() => expect(address()).toBe("/credit-score?size=50"));
+    cleanup();
+    renderPage();
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 50 }),
+    );
+    expect(address()).toBe("/credit-score?size=50");
+  });
+
+  it("a score range stays out of the address and the page goes back to 1", async () => {
+    manyRows();
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    const before = window.history.length;
+    fireEvent.click(
+      within(pagerNav("Members by score pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() => expect(address()).toBe("/credit-score?page=2"));
+    await user.type(screen.getByLabelText("Score from"), "100");
+    await user.type(screen.getByLabelText("Score to"), "400");
+    await waitFor(() => expect(address()).toBe("/credit-score"));
+    expect(address()).not.toContain("from");
+    expect(address()).not.toContain("to");
+    expect(window.history.length).toBe(before);
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({
+        page: 1,
+        limit: 25,
+        minScore: 100,
+        maxScore: 400,
+      }),
+    );
+  });
+
+  it("a name or email stays out of the address", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search members" }),
+      "nattaya@example.com",
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ search: "nattaya@example.com" }),
+    );
+    expect(address()).toBe("/credit-score");
+    expect(address()).not.toContain("nattaya");
+  });
+
+  it("strips a tier, size, bound, page and id this page would not write", async () => {
+    startAt(
+      "/credit-score?tier=nattaya%40example.com&size=15&open=not%20an%20id&page=0",
+    );
+    renderPage();
+    await waitFor(() => expect(address()).toBe("/credit-score"));
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 25 }),
+    );
+  });
+
+  it("keeps an open id until the list answers, then drops one the rows do not have", async () => {
+    const pending = deferred<{
+      rows: CreditRow[];
+      total: number;
+      updatedSent: boolean;
+    }>();
+    h.getCreditScorePage.mockReturnValue(pending.promise);
+    startAt(`/credit-score?open=${JARUWAT.userId}`);
+    renderPage();
+    expect(address()).toBe(`/credit-score?open=${JARUWAT.userId}`);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    pending.resolve({ rows: [JARUWAT], total: 1, updatedSent: false });
+    expect(
+      await screen.findByRole("dialog", { name: "jaruwat.t" }),
+    ).toBeInTheDocument();
+
+    cleanup();
+    startAt("/credit-score?open=not-a-member");
+    serveList();
+    renderPage();
+    await waitFor(() => expect(address()).toBe("/credit-score"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

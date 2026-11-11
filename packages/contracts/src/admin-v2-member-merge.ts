@@ -59,7 +59,10 @@
  * renewing (`adminV2MemberMergeGoGoPassOutcome`).
  *
  * Refused at merge time, not only on the preview (re-checked on the write):
- * either wallet frozen, either account erased or waiting to be deleted, the
+ * either account disabled (#5862 X3, the founder's #5376 rule that no admin
+ * credit reaches a disabled account; the closed account's sign-ins would
+ * also forward past its hold), either wallet frozen, either account erased
+ * or waiting to be deleted, the
  * same id twice, an account already merged, an account outside Thailand
  * (founder, 1 Nov 2026, answer 1 A on #4336), or a withdrawal in progress on
  * both accounts (answer 2 A). Each write-time block answers 409 with its
@@ -67,28 +70,52 @@
  * nothing moves.
  *
  * `mergeId` is the idempotency key (#4336 slice B1, from the #5160 round-3
- * review). The page frees an id on a refusal and keeps it after a timeout or
- * a 5xx, so the API keeps these rules:
+ * review). The page frees an id on a refusal and keeps it after a timeout, a
+ * 5xx or the replay's coded 403 (rule 4). When a send of an id that got no
+ * answer is sent again, only a 404, a 409 or the head-office-only 403 (all
+ * answered after the lookup) frees it; a refusal that can answer before the
+ * lookup keeps the id and says the first send may still go through (review
+ * L2 on #5694). So the API keeps these rules:
  * 1. The `mergeId` lookup runs before any refusal check on the two
  *    accounts as they are now (404, 409 block), so a retry of a merge that
- *    went through is always the 201 replay, never `already_merged`. The
- *    admin's markets still apply to that replay (rule 4).
+ *    went through is never `already_merged`: it is the 201 replay, or the
+ *    replay's coded 403 when either stored account is now outside the
+ *    admin's markets (rule 4). The checks that answer before the lookup (the
+ *    role, the switch, a missing scope) are not about the accounts, and can
+ *    still refuse such a retry.
  * 2. A repeat of a `mergeId` whose merge is still running answers 503 with
  *    `Retry-After`, never a 4xx, so the page keeps the id.
  * 3. A refusal leaves no record under its `mergeId`: the id is not reserved,
- *    and the same id may be sent again later.
+ *    and the same id may be sent again later. The replay's coded 403
+ *    (`ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE`) is not such a
+ *    refusal: the merge under that id went through, so the page keeps the
+ *    id. A refusal that answers before the lookup says nothing about an
+ *    earlier send of the same id whose answer was lost; a new id for that
+ *    pair is still refused (the closed account's merge pointer), so nothing
+ *    moves twice.
  * 4. A finished `mergeId` for the same kept and closed accounts answers 201
  *    with `duplicate: true` and the first result, and moves nothing again.
  *    That result names both members and holds the reason and the picture
  *    names, so before it answers, the API checks both stored accounts
- *    against the admin's markets (403 "This record is outside your assigned
- *    markets.", as a new merge gets, with nothing answered or logged) and
- *    logs the replay as a personal-data read
+ *    against the admin's markets (when either is outside them, 403 with
+ *    `ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE` and its message, with
+ *    nothing answered or logged; #4336, review L1 on #5671) and logs the
+ *    replay as a personal-data read
  *    (`ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION`, naming both members, never
  *    their data). If that read cannot be logged, the replay fails with a
  *    5xx and the page keeps the id (#4336, the #5601 privacy review).
  * 5. The same `mergeId` for another pair, or the same pair with the sides
- *    swapped, is 409 `ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE`.
+ *    swapped, is 409 `ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE` with
+ *    `ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE`.
+ * 6. Nothing in the route or the write answers 404, 409 or the head-office
+ *    only 403 (`ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE`) before the
+ *    `mergeId` lookup: the page reads those three as "the lookup found no
+ *    finished merge" and frees a resent id on them
+ *    (`mergeRefusalSettlesEarlierSend` in the admin's merge model). A check
+ *    added in front of the write (the route wiring, the picture store, the
+ *    scope) answers 400, 401, 403 with no code, 413, 501 or 503, never
+ *    those three; the route wiring adds a route-level spec that pins it
+ *    (review round 1 L3 on #5717).
  * The id is claimed atomically: the merge record is inserted first, inside
  * the write's transaction, on a unique index. One merge per account at a
  * time, in either direction: a write that touches an account another merge,
@@ -113,19 +140,24 @@
  * What a refused request answers with. The API's global filter sends
  * `{ statusCode, message, timestamp, path }`. `message` is one string; a
  * list of validation messages is joined with ", ". `path` is the request
- * path with each query value redacted. Only one refusal carries a `code`:
- * `ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE` (allowlisted on the API);
- * for every other the page shows `message`, and the filter would strip an
- * unknown code. Which rule blocked a merge that can still be drawn is
- * `blocked` on the preview, not on this envelope.
+ * path with each query value redacted. Two 403s and one 409 carry a `code`,
+ * all allowlisted on the API: `ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE`,
+ * `ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE` and
+ * `ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE`; for every other the
+ * page shows `message`, and the filter would strip an unknown code. Which
+ * rule blocked a merge that can still be drawn is `blocked` on the preview,
+ * not on this envelope.
  */
 export interface AdminV2MemberMergeErrorBody {
   statusCode: number;
   message: string;
   timestamp: string;
   path: string;
-  /** Only on the head-office-only 403 below. */
-  code?: typeof ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE;
+  /** Only on the two coded 403s and the key-reuse 409 below. */
+  code?:
+    | typeof ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE
+    | typeof ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE
+    | typeof ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE;
 }
 
 /**
@@ -141,6 +173,22 @@ export const ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE =
   "MEMBER_MERGE_MYCASHBACK_HQ_ONLY";
 export const ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE =
   "Only a head office admin can merge these accounts: the account being closed has MyCashback accounts linked to it.";
+
+/**
+ * 403 on a replay (rules 1, 3 and 4; #4336, review L1 on #5671): this
+ * `mergeId` already merged this pair, but one of the two stored accounts is
+ * now outside the admin's markets (an account's market or the admin's scope
+ * changed after the merge, typically while its answer was lost and before
+ * Try again). The merge went through and nothing moves again; only its
+ * result is withheld, and no read is logged. Unlike every other 403 here it
+ * is not "nothing moved": the page keeps the id, shows `message` as sent and
+ * offers no Try again. The API answers it only after the lookup has found a
+ * finished merge under this id for this same pair.
+ */
+export const ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE =
+  "MEMBER_MERGE_REPLAY_OUT_OF_SCOPE";
+export const ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE =
+  "This merge already went through, so nothing moved again. Its result can't be shown: one of the two accounts is now outside your assigned markets.";
 
 export const ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE =
   "You don't have permission for this action. Ask an administrator if you need access.";
@@ -161,6 +209,12 @@ export const ADMIN_V2_MEMBER_MERGE_CONFIRM_MESSAGE =
   "Tick that you checked both accounts belong to this member.";
 export const ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE =
   "This mergeId is already bound to a different merge.";
+/**
+ * The key-reuse 409's code (rule 5): the shared request-key code, so the admin
+ * error kit reads the admin's own earlier try, not someone else's change
+ * (#5710 round 2).
+ */
+export const ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE = "REQUEST_KEY_REUSED";
 export const ADMIN_V2_MEMBER_MERGE_PICTURE_TYPE_MESSAGE =
   "Pictures must be JPG or PNG.";
 /** `market_not_supported` (founder, 1 Nov 2026, answer 1 A on #4336). */
@@ -247,6 +301,15 @@ export const ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION =
 /** The page's "Can't merge: <name>'s wallet is frozen." */
 export function adminV2MemberMergeFrozenMessage(name: string): string {
   return `Can't merge: ${name}'s wallet is frozen.`;
+}
+
+/**
+ * #5862 X3: "Can't merge: <name>'s account is disabled." A disabled account
+ * cannot sign in, often because of a fraud or support hold (founder
+ * decision, 3 Nov 2026, #5376: every admin credit refuses it).
+ */
+export function adminV2MemberMergeDisabledMessage(name: string): string {
+  return `Can't merge: ${name}'s account is disabled.`;
 }
 
 /** The closed account's admin line on its user id. */
@@ -409,6 +472,11 @@ export interface AdminV2MemberMergeAccount {
   /** Who froze the wallet; null when it is not frozen. */
   walletFrozenBy: string | null;
   walletFrozenAt: string | null;
+  /**
+   * #5862 X3: the account is disabled (`users.disabled`): it cannot sign
+   * in. An erased account is also disabled; it reads `deletion: "erased"`.
+   */
+  disabled: boolean;
   gogopass: AdminV2MemberMergeGoGoPass | null;
   /** Set once this account was merged into another. */
   mergedInto: AdminV2MemberMergeClosedInto | null;
@@ -419,6 +487,8 @@ export interface AdminV2MemberMergeAccount {
  * Why Merge accounts stays off. The page shows `message` as it is.
  * Checked in this order, first hit wins: `switched_off` (only while the
  * switch is off), `erased`, `deletion_scheduled`, `already_merged`,
+ * `account_disabled` (#5862 X3: closed before disabled before frozen, as
+ * every admin credit checks them; the other account when both are),
  * `wallet_frozen` (the other account when both are frozen), `both_gogopass`,
  * `market_not_supported` (the other account when neither is in Thailand),
  * `withdrawal_in_progress` (both accounts have `pendingWithdrawals` above 0;
@@ -430,6 +500,7 @@ export const ADMIN_V2_MEMBER_MERGE_BLOCK_CODES = [
   "erased",
   "deletion_scheduled",
   "already_merged",
+  "account_disabled",
   "wallet_frozen",
   "both_gogopass",
   "market_not_supported",
@@ -455,6 +526,7 @@ export type AdminV2MemberMergeBlockFacts = Pick<
   | "name"
   | "deletion"
   | "mergedInto"
+  | "disabled"
   | "walletFrozen"
   | "gogopass"
   | "pendingWithdrawals"
@@ -517,6 +589,14 @@ export function adminV2MemberMergeBlock(
       code: "already_merged",
       message: adminV2MemberMergeAlreadyMessage(merged.mergedInto.name),
       userId: merged.userId,
+    };
+  }
+  const disabled = either.find((row) => row.disabled);
+  if (disabled) {
+    return {
+      code: "account_disabled",
+      message: adminV2MemberMergeDisabledMessage(disabled.name),
+      userId: disabled.userId,
     };
   }
   const frozen = either.find((row) => row.walletFrozen);

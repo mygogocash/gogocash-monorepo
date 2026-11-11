@@ -12,6 +12,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+
+import { address, lagAddress, startAt } from "../testing/addressHistory";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import MissingConversionsRoute from "./MissingConversionsPage";
 
 const api = vi.hoisted(() => ({
@@ -23,22 +28,30 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api/adminModulesApi", () => api);
 
-const navigation = vi.hoisted(() => ({ search: "" }));
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(navigation.search),
-}));
+// The page keeps its view in the address (#5707 S13): history writes and
+// Back re-render it, as Next's router does in the app.
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 // The mock admin's viewer is analyst@gogocash.co (role viewer: views only).
 // `can` answers from the real static role matrix, so a test per role pins
 // the one permission the page gates on (`brands:manage`), not any `:manage`.
 type TestRole = "admin" | "viewer" | "editor" | "accountant";
-const perms = vi.hoisted(() => ({ role: "admin" as TestRole }));
+const perms = vi.hoisted(() => ({
+  role: "admin" as TestRole,
+  countrySet: "all" as "all" | string[],
+}));
 const SESSION_USER: Record<TestRole, { name: string; email: string }> = {
   admin: { name: "admin.ad", email: "admin@gogocash.co" },
   viewer: { name: "analyst", email: "analyst@gogocash.co" },
   editor: { name: "editor.ed", email: "editor@gogocash.co" },
   accountant: { name: "accounts.ac", email: "accounts@gogocash.co" },
 };
-vi.mock("next-auth/react", () => ({
+// The real module stays under `useSession`: every error line draws "Report
+// this problem", which reads the session from its `SessionContext` (#5790).
+vi.mock("next-auth/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-auth/react")>()),
   useSession: () => ({
     data: { user: { ...SESSION_USER[perms.role], role: perms.role } },
   }),
@@ -47,7 +60,7 @@ vi.mock("@/hooks/usePermissions", async () => {
   const { can } = await import("@/lib/rbac/permissions");
   return {
     usePermissions: () => ({
-      countrySet: "all",
+      countrySet: perms.countrySet,
       can: (permission: Parameters<typeof can>[1]) =>
         can(perms.role, permission),
       isHq: true,
@@ -298,9 +311,10 @@ function totalValue(label: string): string | null | undefined {
 }
 
 beforeEach(() => {
-  navigation.search = "";
+  startAt("/missing-orders");
   evidence.enabled = true;
   perms.role = "admin";
+  perms.countrySet = "all";
   api.getMissingOrderStats.mockResolvedValue(STATS);
   api.getMissingOrders.mockResolvedValue(page([NEW, NONE, SENT, REJECTED], 41));
   api.getMissingOrderDetail.mockResolvedValue(NEW);
@@ -314,11 +328,53 @@ afterEach(() => {
 });
 
 describe("Missing conversions (redesign Page 5): list states", () => {
-  it("given the list is loading > then a loading line, no table", () => {
+  it("given the list is loading > then skeleton rows and a dash in the count badge, no table (#5710 UX 17)", () => {
     api.getMissingOrders.mockReturnValue(new Promise(() => {}));
-    renderPage();
-    expect(screen.getByText("Loading claims…")).toBeTruthy();
+    const { container } = renderPage();
+    expect(screen.getByText("Loading claims")).toBeTruthy();
+    expect(container.querySelectorAll('[data-block="row"]').length).toBe(5);
+    expect(screen.queryByText("Loading claims…")).toBeNull();
+    expect(
+      within(
+        screen.getByRole("heading", { name: "Claims" }).parentElement!,
+      ).getByText("—"),
+    ).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("given a re-read fails while the old page is held > then the count badge shows a dash, not the old count", async () => {
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MissingConversionsRoute />
+      </QueryClientProvider>,
+    );
+    const heading = await screen.findByRole("heading", { name: "Claims" });
+    expect(
+      await within(heading.parentElement!).findByText("4 of 41"),
+    ).toBeTruthy();
+    api.getMissingOrders.mockRejectedValue(axiosError(503, "Down"));
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await screen.findByText("Could not load claims");
+    expect(within(heading.parentElement!).getByText("—")).toBeTruthy();
+    expect(within(heading.parentElement!).queryByText("4 of 41")).toBeNull();
+  });
+
+  it("given a new range is loading while the old page is held > then the count badge shows a dash, not the old range's count (#5710 review L5)", async () => {
+    renderPage();
+    const heading = await screen.findByRole("heading", { name: "Claims" });
+    expect(
+      await within(heading.parentElement!).findByText("4 of 41"),
+    ).toBeTruthy();
+    api.getMissingOrders.mockImplementation(() => new Promise(() => {}));
+    fireEvent.click(screen.getByRole("radio", { name: "30D" }));
+    await waitFor(() =>
+      expect(lastListCall()?.from).toMatch(/^\d{4}-\d{2}-\d{2}$/),
+    );
+    expect(await within(heading.parentElement!).findByText("—")).toBeTruthy();
+    expect(within(heading.parentElement!).queryByText("4 of 41")).toBeNull();
   });
 
   it("given the list fails > then the API's reason and a retry that reads again", async () => {
@@ -326,10 +382,52 @@ describe("Missing conversions (redesign Page 5): list states", () => {
       axiosError(500, "Claims store is down"),
     );
     renderPage();
-    const alert = await screen.findByText(/Could not load claims\./);
-    expect(alert.textContent).toContain("Claims store is down");
+    expect(await screen.findByText("Could not load claims")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Claims store is down",
+    );
+    // One error block for the area, and the count says it does not know.
+    expect(screen.getAllByRole("alert").length).toBe(1);
+    expect(
+      within(
+        screen.getByRole("heading", { name: "Claims" }).parentElement!,
+      ).getByText("—"),
+    ).toBeTruthy();
     api.getMissingOrders.mockResolvedValue(page([NEW]));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+  });
+
+  it("given an admin with no country in scope > then no read, and the page says why the list is empty, never that no claims exist (#5812 review r3, L1 sibling)", () => {
+    perms.countrySet = [];
+    renderPage();
+    expect(api.getMissingOrders).not.toHaveBeenCalled();
+    expect(screen.getByText("No country to show")).toBeTruthy();
+    expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
+    expect(screen.queryByText("Loading claims")).toBeNull();
+  });
+
+  it("given it opened on a search with no match > then Clear filters says it is loading while the unfiltered read is out, never 'No missing conversion claims yet.' (#5812 review r3, M1)", async () => {
+    startAt("/missing-orders?search=nobody");
+    let answer: (value: ReturnType<typeof page>) => void = () => {};
+    api.getMissingOrders.mockImplementation((query: { search?: string }) =>
+      query.search
+        ? Promise.resolve(page([]))
+        : new Promise((resolve) => {
+            answer = resolve;
+          }),
+    );
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    await waitFor(() => expect(lastListCall()?.search).toBeUndefined());
+    expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
+    expect(screen.queryByText("No claims match these filters.")).toBeNull();
+    expect(screen.getByText("Loading claims")).toBeTruthy();
+    expect(document.querySelectorAll('[data-block="row"]').length).toBe(5);
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => answer(page([NEW])));
     expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
   });
 
@@ -409,7 +507,7 @@ describe("Missing conversions: the claims list", () => {
     ).toBeTruthy();
 
     expect(screen.getByText("4 of 41")).toBeTruthy();
-    expect(screen.getByText("Showing 1 to 10 of 41 results")).toBeTruthy();
+    expect(screen.getByText("Showing 1 to 25 of 41 results")).toBeTruthy();
     // No assignment anywhere (owner, 15 Oct 2026).
     expect(screen.queryByText(/Assign/)).toBeNull();
     expect(screen.queryByRole("columnheader", { name: "Assigned" })).toBeNull();
@@ -738,6 +836,133 @@ describe("Missing conversions: the claims list", () => {
     ).toBeTruthy();
     expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
   });
+
+  // One filter at a time: each one makes the list filtered, so the no-match
+  // line and Clear filters show, never "no claims yet" (#5812 review r2, M1).
+  it.each([
+    [
+      "only a Status picked",
+      () =>
+        fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+          target: { value: "rejected" },
+        }),
+    ],
+    [
+      "only a Filed range picked",
+      () => fireEvent.click(screen.getByRole("radio", { name: "30D" })),
+    ],
+  ])(
+    "given %s and no claims for it > then the no-match line and Clear filters",
+    async (_label, pick) => {
+      renderPage();
+      await screen.findByRole("table", { name: "Claims" });
+      api.getMissingOrders.mockResolvedValue(page([]));
+      pick();
+      expect(
+        await screen.findByText("No claims match these filters."),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText("No missing conversion claims yet."),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("given every filter set and no match > then Clear filters puts the search, Status, Partner and Filed range back, and the read after it carries none of them (#5812 review r2, M1)", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    api.getMissingOrders.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search claims" }), {
+      target: { value: "nothing" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "submitted" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "impact" },
+    });
+    fireEvent.click(screen.getByRole("radio", { name: "30D" }));
+    await waitFor(() =>
+      expect(lastListCall()).toMatchObject({
+        search: "nothing",
+        stage: "submitted",
+        partner: "impact",
+        from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      }),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    api.getMissingOrders.mockResolvedValue(
+      page([NEW, NONE, SENT, REJECTED], 41),
+    );
+    const readsBefore = api.getMissingOrders.mock.calls.length;
+    fireEvent.click(clear);
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search claims",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Partner" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(
+      screen.getByRole("radio", { name: "All" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    expect(api.getMissingOrders.mock.calls.length).toBeGreaterThan(readsBefore);
+    for (const [query] of api.getMissingOrders.mock.calls.slice(readsBefore)) {
+      expect(query).toEqual({ page: 1, limit: 25 });
+    }
+  });
+
+  it("given filters that match nothing > then Clear filters empties the search and the Partner and lists again", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    api.getMissingOrders.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search claims" }), {
+      target: { value: "nothing" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "impact" },
+    });
+    await waitFor(() =>
+      expect(api.getMissingOrders.mock.calls.at(-1)?.[0]).toMatchObject({
+        search: "nothing",
+      }),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    api.getMissingOrders.mockResolvedValue(
+      page([NEW, NONE, SENT, REJECTED], 41),
+    );
+    const readsBefore = api.getMissingOrders.mock.calls.length;
+    fireEvent.click(clear);
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search claims",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Partner" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    // No read after the click carries the old search, not even for a typing
+    // pause (#5812 review M3).
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    for (const [query] of api.getMissingOrders.mock.calls.slice(readsBefore)) {
+      expect((query as { search?: string }).search).toBeUndefined();
+    }
+  });
 });
 
 describe("Missing conversions: the claim panel", () => {
@@ -981,7 +1206,7 @@ describe("Missing conversions: the claim panel", () => {
   });
 
   it("given ?claim=<id> from the linked search > then that claim opens", async () => {
-    navigation.search = `claim=${SENT_ID}`;
+    startAt(`/missing-orders?claim=${SENT_ID}`);
     api.getMissingOrderDetail.mockResolvedValue(SENT);
     renderPage();
     expect(
@@ -1292,9 +1517,10 @@ describe("Missing conversions: permissions and keyboard", () => {
       ),
     );
     renderPage();
-    expect(
-      (await screen.findByText(/Could not load claims\./)).textContent,
-    ).toContain("You don't have permission for this action.");
+    expect(await screen.findByText("Could not load claims")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "You don't have permission for this action.",
+    );
   });
 
   it("given Esc in the claim panel > then it closes and focus returns to the row's button", async () => {
@@ -1355,6 +1581,374 @@ describe("Missing conversions: a claimant with no username (D3, #3667)", () => {
     );
     expect(
       within(panel).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
+  });
+});
+
+describe("Missing conversions: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each claim is a card headed by its brand and order, with its status beside the heading, filed, member, order and sale amount as its facts, and Review in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Claims" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Claims")).toEqual([
+      "Shopee TH order 1234567890120001",
+      "Agoda order AGD-90031275",
+      "Lazada TH order LZ-5502987110",
+      "Lazada TH order LZ-5502011873",
+    ]);
+    const first = cardParts(
+      cardNamed(container, "Claims", "Shopee TH order 1234567890120001"),
+    );
+    // Under the list's h2 title.
+    expect(first.level).toBe(3);
+    expect(first.status?.textContent).toMatch(/\S/);
+    expect(first.facts).toEqual([
+      "Filed",
+      "Member",
+      "Brand and order",
+      "Sale amount",
+    ]);
+    expect(first.fact("Sale amount").textContent).toContain("1,290");
+    expect(first.more).toEqual([]);
+    expect(
+      first.action("Review claim for order 1234567890120001"),
+    ).toBeTruthy();
+  });
+
+  it("at 390px > two claims for one brand and order (a claim filed again after a rejection) get headings no other card has", async () => {
+    stubPhoneWidth(390);
+    api.getMissingOrders.mockResolvedValue(
+      page([
+        NEW,
+        claim({
+          id: REJECTED_ID,
+          status: "rejected",
+          rejectionReason: "Not match with advertiser report",
+        }),
+      ]),
+    );
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Claims" });
+    expect(cardHeadings(container, "Claims")).toEqual([
+      `Shopee TH order 1234567890120001, claim ${NEW_ID}`,
+      `Shopee TH order 1234567890120001, claim ${REJECTED_ID}`,
+    ]);
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Claims" })).toBeNull();
+  });
+});
+
+const OFF_PAGE_ID = "66f1c2a9e4b07d3a1c5e8f99";
+
+function showSelect(): HTMLSelectElement {
+  return screen.getByLabelText("Show") as HTMLSelectElement;
+}
+
+/**
+ * The list view lives in the address (#5707 S13), the same rules as Withdraw:
+ * filters, page and Show rewrite the current entry, and opening a claim adds
+ * one entry so Back closes it. Search words stay out of the address.
+ */
+describe("Missing conversions: the view in the address (#5707 S13)", () => {
+  it("a deep link reproduces the stage, partner, filed range, page and Show size", async () => {
+    startAt(
+      "/missing-orders?stage=rejected&partner=impact&filed=30d&page=2&size=50",
+    );
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    expect(
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+        .value,
+    ).toBe("rejected");
+    expect(
+      (screen.getByRole("combobox", { name: "Partner" }) as HTMLSelectElement)
+        .value,
+    ).toBe("impact");
+    expect(
+      screen.getByRole("radio", { name: "30D" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(showSelect().value).toBe("50");
+    expect(lastListCall()).toMatchObject({
+      page: 2,
+      limit: 50,
+      stage: "rejected",
+      partner: "impact",
+      from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    });
+    expect(address()).toBe(
+      "/missing-orders?stage=rejected&partner=impact&filed=30d&page=2&size=50",
+    );
+  });
+
+  it("?claim=<id> opens that claim and rewrites the address to open=, in place", async () => {
+    startAt(`/missing-orders?stage=submitted&claim=${SENT_ID}`);
+    api.getMissingOrderDetail.mockResolvedValue(SENT);
+    const before = window.history.length;
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: /Lazada TH/ }),
+    ).toBeTruthy();
+    expect(api.getMissingOrderDetail).toHaveBeenCalledWith(SENT_ID);
+    expect(address()).toBe(`/missing-orders?stage=submitted&open=${SENT_ID}`);
+    expect(window.history.length).toBe(before);
+  });
+
+  it("?open= for a claim that is not on this page stays open and loads that claim", async () => {
+    startAt(`/missing-orders?open=${OFF_PAGE_ID}`);
+    api.getMissingOrderDetail.mockResolvedValue(
+      claim({ id: OFF_PAGE_ID, merchantName: "Off Page Shop" }),
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: /Off Page Shop/ }),
+    ).toBeTruthy();
+    expect(api.getMissingOrderDetail).toHaveBeenCalledWith(OFF_PAGE_ID);
+    expect(address()).toBe(`/missing-orders?open=${OFF_PAGE_ID}`);
+  });
+
+  it("when claim and open are both set, open wins and claim leaves", async () => {
+    startAt(`/missing-orders?claim=${NEW_ID}&open=${SENT_ID}`);
+    api.getMissingOrderDetail.mockResolvedValue(SENT);
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: /Lazada TH/ }),
+    ).toBeTruthy();
+    expect(api.getMissingOrderDetail).toHaveBeenCalledWith(SENT_ID);
+    expect(api.getMissingOrderDetail).not.toHaveBeenCalledWith(NEW_ID);
+    expect(address()).toBe(`/missing-orders?open=${SENT_ID}`);
+  });
+
+  it("invalid stage, partner, filed range, size, page, open and claim fall back and leave the address", async () => {
+    startAt(
+      "/missing-orders?stage=done&partner=cash&filed=1y&size=7&page=0&open=../../admin&claim=../../admin",
+    );
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Partner" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(
+      screen.getByRole("radio", { name: "All" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(showSelect().value).toBe("25");
+    await waitFor(() => expect(address()).toBe("/missing-orders"));
+    expect(lastListCall()).toMatchObject({ page: 1, limit: 25 });
+    expect(lastListCall()?.stage).toBeUndefined();
+    expect(lastListCall()?.partner).toBeUndefined();
+    expect(lastListCall()?.from).toBeUndefined();
+  });
+
+  it("status, partner, filed range and Next rewrite the address in place", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    const before = window.history.length;
+    fireEvent.click(screen.getByRole("button", { name: /^To send/ }));
+    expect(address()).toBe("/missing-orders?stage=to_send");
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "involve" },
+    });
+    expect(address()).toBe("/missing-orders?stage=to_send&partner=involve");
+    fireEvent.click(screen.getByRole("radio", { name: "90D" }));
+    expect(address()).toBe(
+      "/missing-orders?stage=to_send&partner=involve&filed=90d",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(address()).toBe(
+      "/missing-orders?stage=to_send&partner=involve&filed=90d&page=2",
+    );
+    expect(window.history.length).toBe(before);
+    await waitFor(() =>
+      expect(lastListCall()).toMatchObject({
+        stage: "to_send",
+        partner: "involve",
+        page: 2,
+        limit: 25,
+      }),
+    );
+  });
+
+  it("Review adds one history entry, and Back closes the claim and keeps the filter and Show size", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "rejected" },
+    });
+    fireEvent.change(showSelect(), { target: { value: "50" } });
+    expect(address()).toBe("/missing-orders?stage=rejected&size=50");
+    const before = window.history.length;
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Review claim for order 1234567890120001",
+      }),
+    );
+    expect(address()).toBe(
+      `/missing-orders?stage=rejected&size=50&open=${NEW_ID}`,
+    );
+    expect(window.history.length).toBe(before + 1);
+    expect(
+      await screen.findByRole("dialog", { name: /Shopee TH/ }),
+    ).toBeTruthy();
+
+    act(() => window.history.back());
+    expect(address()).toBe("/missing-orders?stage=rejected&size=50");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(showSelect().value).toBe("50");
+    expect(
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+        .value,
+    ).toBe("rejected");
+  });
+
+  it("Close on a deep link rewrites the address in place and does not step Back", async () => {
+    startAt("/missing-orders?stage=paid");
+    window.history.pushState(
+      null,
+      "",
+      `/missing-orders?stage=rejected&open=${SENT_ID}`,
+    );
+    api.getMissingOrderDetail.mockResolvedValue(SENT);
+    renderPage();
+    const panel = await screen.findByRole("dialog", { name: /Lazada TH/ });
+    const before = window.history.length;
+    fireEvent.click(within(panel).getByRole("button", { name: "Close claim" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(address()).toBe("/missing-orders?stage=rejected");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("typing does not write the words or add a history entry; a new search resets the page and closes the claim", async () => {
+    startAt(`/missing-orders?page=2&open=${NEW_ID}`);
+    api.getMissingOrderDetail.mockResolvedValue(NEW);
+    renderPage();
+    await screen.findByRole("dialog", { name: /Shopee TH/ });
+    const before = window.history.length;
+    const box = screen.getByRole("searchbox", { name: "Search claims" });
+    fireEvent.change(box, { target: { value: "L" } });
+    fireEvent.change(box, { target: { value: "LZ" } });
+    fireEvent.change(box, { target: { value: "LZ-55" } });
+    expect(window.history.length).toBe(before);
+    expect(address()).not.toContain("LZ");
+    await waitFor(() =>
+      expect(lastListCall()).toMatchObject({ search: "LZ-55", page: 1 }),
+    );
+    expect(address()).toBe("/missing-orders");
+    expect(address()).not.toContain("LZ-55");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.history.length).toBe(before);
+  });
+
+  it("a search box change that trims to the same words keeps the page and the inbound search", async () => {
+    startAt("/missing-orders?search=LZ-55&page=2");
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search claims" }), {
+      target: { value: " LZ-55 " },
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(address()).toBe("/missing-orders?search=LZ-55&page=2");
+    expect(lastListCall()).toMatchObject({ search: "LZ-55", page: 2 });
+  });
+
+  it("Show 50 on page 1 writes only size, 25 writes nothing, and 50 stays through a filter, Review and Back", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    const before = window.history.length;
+    fireEvent.change(showSelect(), { target: { value: "50" } });
+    expect(address()).toBe("/missing-orders?size=50");
+    expect(window.history.length).toBe(before);
+    fireEvent.change(showSelect(), { target: { value: "25" } });
+    expect(address()).toBe("/missing-orders");
+
+    fireEvent.change(showSelect(), { target: { value: "50" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "manual" },
+    });
+    expect(address()).toBe("/missing-orders?partner=manual&size=50");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Review claim for order 1234567890120001",
+      }),
+    );
+    expect(address()).toBe(
+      `/missing-orders?partner=manual&size=50&open=${NEW_ID}`,
+    );
+    act(() => window.history.back());
+    expect(address()).toBe("/missing-orders?partner=manual&size=50");
+    expect(showSelect().value).toBe("50");
+  });
+
+  it("Clear filters keeps the Show size and drops the inbound search words", async () => {
+    startAt("/missing-orders?search=nobody&stage=submitted&size=10");
+    api.getMissingOrders.mockResolvedValue(page([]));
+    renderPage();
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    api.getMissingOrders.mockResolvedValue(
+      page([NEW, NONE, SENT, REJECTED], 41),
+    );
+    fireEvent.click(clear);
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search claims",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    expect(address()).toBe("/missing-orders?size=10");
+    await waitFor(() => expect(lastListCall()).toEqual({ page: 1, limit: 10 }));
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    expect(showSelect().value).toBe("10");
+  });
+
+  it("a page past the end falls back once its empty answer is in, and not while that read is still out", async () => {
+    startAt("/missing-orders?page=2");
+    let answer: (value: ReturnType<typeof page>) => void = () => {};
+    api.getMissingOrders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    renderPage();
+    expect(screen.getByText("Loading claims")).toBeTruthy();
+    expect(address()).toBe("/missing-orders?page=2");
+
+    await act(async () => answer(page([], 0)));
+    await waitFor(() => expect(address()).toBe("/missing-orders"));
+    expect(lastListCall()).toMatchObject({ page: 1, limit: 25 });
+  });
+
+  it("with the address a render behind the click, Review still opens that claim", async () => {
+    lagAddress();
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Review claim for order 1234567890120001",
+      }),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(address()).toBe(`/missing-orders?open=${NEW_ID}`);
+    expect(
+      await screen.findByRole("dialog", { name: /Shopee TH/ }),
     ).toBeTruthy();
   });
 });

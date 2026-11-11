@@ -176,7 +176,7 @@ export class UserIdentityService {
         });
       } catch (error) {
         this.logger.warn(
-          `Partner re-attribution failed for user=${String(input.user_id)} provider=${input.provider}: ${
+          `Partner re-attribution failed for userRef=${String(input.user_id).slice(-6)} provider=${input.provider}: ${
             error instanceof Error ? error.message : String(error)
           }`,
         );
@@ -306,7 +306,7 @@ export class UserIdentityService {
           // Don't block dual-writing the other columns; leave reconciliation
           // to the backfill audit.
           this.logger.warn(
-            `Skipping dual-write for user=${String(userId)} provider=${mapping.provider}: identity is already active on another account`,
+            `Skipping dual-write for userRef=${String(userId).slice(-6)} provider=${mapping.provider}: identity is already active on another account`,
           );
           continue;
         }

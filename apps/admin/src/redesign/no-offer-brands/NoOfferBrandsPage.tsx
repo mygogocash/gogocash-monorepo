@@ -39,8 +39,8 @@ import {
   type NoOfferFilter,
   type NoOfferListRow,
 } from "./noOfferModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
-const PAGE_SIZE = 10;
 const QUERY_KEY = ["brands", "no-offer"] as const;
 
 export type NoOfferBrandsPageProps = {
@@ -59,17 +59,18 @@ export default function NoOfferBrandsPage({
   const [filter, setFilter] = useState<NoOfferFilter>("No program yet");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [linkBrandId, setLinkBrandId] = useState<string | null>(
     initialLinkBrandId ?? null,
   );
   const [linkedNotice, setLinkedNotice] = useState<string | null>(null);
 
   const listQ = useQuery({
-    queryKey: [...QUERY_KEY, { filter, search, page, limit: PAGE_SIZE }],
+    queryKey: [...QUERY_KEY, { filter, search, page, limit: pageSize }],
     queryFn: () =>
       listNoOfferBrands({
         page,
-        limit: PAGE_SIZE,
+        limit: pageSize,
         search,
         filter,
       }),
@@ -150,7 +151,12 @@ export default function NoOfferBrandsPage({
   }
 
   let body;
-  if (listQ.isPending && !listQ.data) {
+  if (
+    (listQ.isPending && !listQ.data) ||
+    // The last list's answer stays on screen while this one loads; its
+    // emptiness is not this list's (#5812 review r3, M1).
+    (listQ.isPlaceholderData && total === 0)
+  ) {
     body = (
       <StateBlock
         variant="loading"
@@ -205,11 +211,22 @@ export default function NoOfferBrandsPage({
         rowKey={(row) => row.id}
         density="list"
         selectedKey={linkBrandId}
+        stacked={{
+          title: (row) => row.name,
+          facts: ["shop", "brand"],
+          action: "actions",
+          // The page's h1 is the only heading above the list.
+          headingLevel: 2,
+        }}
         pager={{
           page,
-          pageSize: PAGE_SIZE,
+          pageSize: pageSize,
           total,
           onPageChange: setPage,
+          onPageSizeChange: (size: number) => {
+            setPageSize(size);
+            setPage(1);
+          },
         }}
       />
     );
@@ -219,7 +236,7 @@ export default function NoOfferBrandsPage({
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
       <PageHeader
         title="No-offer brands"
-        icon="link"
+        icon="warning"
         tile="accent"
         subtitle={
           listQ.isPending && !listQ.data

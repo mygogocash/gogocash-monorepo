@@ -569,6 +569,8 @@ export function CustomerMyCashbackSignInScreen() {
                           accessibilityRole="radio"
                           accessibilityState={{ checked: selected }}
                           onPress={() => {
+                            // Only a real change ticks: the channel already on changes nothing.
+                            if (!selected) playHaptic("segmentChange");
                             setLinkChannel(option.value);
                             setInputFocused(false);
                           }}

@@ -142,6 +142,13 @@ import {
   LineLoginSessionMissingError,
 } from "@mobile/auth/lineLogin";
 import {
+  peekPendingAgeAttestation,
+  peekPendingPrivacyAcceptance,
+  resetPendingAgeAttestationForTests,
+  setPendingAgeAttestation,
+  setPendingPrivacyAcceptance,
+} from "@mobile/auth/pendingAgeAttestation";
+import {
   peekPendingLineAuthError,
   resetPendingLineAuthErrorForTests,
 } from "@mobile/auth/pendingLineAuthError";
@@ -161,6 +168,7 @@ describe("CustomerLineAuthCallbackScreen", () => {
     vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
     vi.stubEnv("EXPO_PUBLIC_LIFF_ID", "2008237916-KY5oR5mW");
     resetPendingLineAuthErrorForTests();
+    resetPendingAgeAttestationForTests();
     routerState.params = {};
     routerState.replace.mockReset();
     lineAuth.resume.mockReset();
@@ -194,6 +202,7 @@ describe("CustomerLineAuthCallbackScreen", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     resetPendingLineAuthErrorForTests();
+    resetPendingAgeAttestationForTests();
   });
 
   it("returned browser load > automatically resumes, exchanges, persists, and redirects without a second tap", async () => {
@@ -368,6 +377,166 @@ describe("CustomerLineAuthCallbackScreen", () => {
     expect(lineAuth.resume).toHaveBeenCalledTimes(2);
     expect(lineAuth.exchange).toHaveBeenCalledTimes(2);
     expect(persistMobileSession).toHaveBeenCalledOnce();
+  });
+
+  // #6093 (follow-up to #5166): the sign-in screen parks the member's two ticks
+  // in pending flags so they cross the redirect to LINE (#1009). This page is
+  // where that trip ends, so it must leave neither flag behind whatever the
+  // exchange answers, or the next person to open sign-in in this tab finds both
+  // boxes already ticked. A "Try again" still has to send the age attestation,
+  // so it cannot read it back from storage after the first try has dropped it.
+  describe("pending consent flags (#6093)", () => {
+    type PendingConsent = { age: boolean; privacy: boolean };
+    const HELD: PendingConsent = { age: true, privacy: true };
+    const DROPPED: PendingConsent = { age: false, privacy: false };
+    const pendingConsent = (): PendingConsent => ({
+      age: peekPendingAgeAttestation(),
+      privacy: peekPendingPrivacyAcceptance(),
+    });
+    const attestedWithTerms = () =>
+      expect.objectContaining({
+        ageAttested: true,
+        termsEvidence: expect.objectContaining({
+          terms_content_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+          terms_version: expect.stringMatching(/^\d+\.\d+/),
+        }),
+      });
+
+    beforeEach(() => {
+      // What the sign-in screen leaves behind when it hands the page to LINE.
+      setPendingAgeAttestation(true);
+      setPendingPrivacyAcceptance(true);
+    });
+
+    it("a sign-in that succeeds > the exchange carries the attestation, then neither flag is left", async () => {
+      const seen: PendingConsent[] = [];
+      lineAuth.exchange.mockImplementation(async () => {
+        seen.push(pendingConsent());
+        return {
+          access_token: "backend-token",
+          is_new_user: true,
+          provider: "line",
+        };
+      });
+      routerState.params = { callbackUrl: "/wallet" };
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(routerState.replace).toHaveBeenCalledWith("/wallet");
+      });
+      expect(lineAuth.exchange).toHaveBeenCalledWith(attestedWithTerms());
+      // Held while the exchange was answering, or the drop below proves nothing.
+      expect(seen).toEqual([HELD]);
+      await waitFor(() => {
+        expect(pendingConsent()).toEqual(DROPPED);
+      });
+    });
+
+    it.each([
+      ["provider-unavailable", "LINE sign-in is unavailable"],
+      ["account-link-failed", "Could not finish LINE sign-in"],
+      ["unknown", "Could not sign in with LINE"],
+      ["account-disabled", "Account unavailable"],
+      ["session-expired", "LINE sign-in expired"],
+    ] as const)(
+      "an exchange that answers %s > the failure is shown and neither flag is left",
+      async (kind, title) => {
+        const seen: PendingConsent[] = [];
+        lineAuth.exchange.mockImplementation(async () => {
+          seen.push(pendingConsent());
+          throw new LineAuthExchangeError(kind, 500);
+        });
+
+        render(createElement(CustomerLineAuthCallbackScreen));
+
+        await waitFor(() => {
+          expect(screen.getByText(title)).toBeTruthy();
+        });
+        expect(seen).toEqual([HELD]);
+        await waitFor(() => {
+          expect(pendingConsent()).toEqual(DROPPED);
+        });
+        expect(routerState.replace).not.toHaveBeenCalled();
+        expect(persistMobileSession).not.toHaveBeenCalled();
+      },
+    );
+
+    it("a LINE session that is gone > the page says it expired, the exchange never runs and neither flag is left", async () => {
+      lineAuth.resume.mockRejectedValue(new LineLoginSessionMissingError());
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(screen.getByText("LINE sign-in expired")).toBeTruthy();
+      });
+      expect(lineAuth.exchange).not.toHaveBeenCalled();
+      await waitFor(() => {
+        expect(pendingConsent()).toEqual(DROPPED);
+      });
+    });
+
+    it("the member leaves while the exchange is answering > both flags are still dropped when it ends", async () => {
+      let refuse!: (error: Error) => void;
+      lineAuth.exchange.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = reject;
+          }),
+      );
+
+      const { unmount } = render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(lineAuth.exchange).toHaveBeenCalledOnce();
+      });
+      // Still in flight: the flags have to survive a reload until it ends.
+      expect(pendingConsent()).toEqual(HELD);
+      unmount();
+      refuse(new LineAuthExchangeError("provider-unavailable", 503));
+
+      await waitFor(() => {
+        expect(pendingConsent()).toEqual(DROPPED);
+      });
+    });
+
+    it("a retry after a failure > still sends ageAttested for a new member, though the first try already dropped the flags", async () => {
+      const seen: PendingConsent[] = [];
+      lineAuth.exchange
+        .mockImplementationOnce(async () => {
+          seen.push(pendingConsent());
+          throw new LineAuthExchangeError("provider-unavailable", 503);
+        })
+        .mockImplementationOnce(async () => {
+          seen.push(pendingConsent());
+          return {
+            access_token: "backend-token",
+            is_new_user: true,
+            provider: "line",
+          };
+        });
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(screen.getByText("LINE sign-in is unavailable")).toBeTruthy();
+      });
+      // The button has just appeared: let it settle before the tap (#2219).
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      await waitFor(() => {
+        expect(routerState.replace).toHaveBeenCalledWith("/profile");
+      });
+      expect(lineAuth.exchange).toHaveBeenCalledTimes(2);
+      for (const [request] of lineAuth.exchange.mock.calls) {
+        expect(request).toEqual(attestedWithTerms());
+      }
+      // The flags were already gone when the retry went out, so the attestation
+      // it sent came from the screen and not from storage.
+      expect(seen).toEqual([HELD, DROPPED]);
+      expect(pendingConsent()).toEqual(DROPPED);
+    });
   });
 
   describe("intent=link (Profile-initiated linking)", () => {

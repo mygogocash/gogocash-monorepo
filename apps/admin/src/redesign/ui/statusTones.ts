@@ -15,6 +15,11 @@ export const STATUS_TONE_CLASSES = {
   neutral: "bg-ggc-subtle text-ggc-ink-muted",
   positive: "bg-ggc-accent-soft text-ggc-accent-strong",
   warning: "bg-ggc-warning-soft text-ggc-warning",
+  /**
+   * Could not check: a state the page could not read. The warning pair, so it
+   * is never mistaken for the green "all clear" (#5705, P1-2).
+   */
+  unknown: "bg-ggc-warning-soft text-ggc-warning",
   /** Needs review: the warning pair with a 1px `notice-line` border (Page 1). */
   review: "border border-ggc-notice-line bg-ggc-warning-soft text-ggc-warning",
   danger: "bg-ggc-danger-soft text-ggc-danger-strong",
@@ -108,8 +113,10 @@ export const STATUS_TONES = {
 
   // #4350 kit words (campaigns, inbox, banners, GoGoPass). Tones follow the
   // settled pairs above: info for waiting/scheduled, warning for needs-a-look,
-  // danger for stop/fail, positive for live/done, neutral otherwise.
-  Showing: "neutral",
+  // danger for stop/fail, positive for live/done, neutral otherwise. Showing,
+  // Not final, Payment failed and the two Waiting words follow the boards
+  // instead (founder, 10 Nov 2026, #4350 option A).
+  Showing: "positive",
   "Starts later": "info",
   Ended: "neutral",
   "Needs a picture": "warning",
@@ -117,13 +124,14 @@ export const STATUS_TONES = {
   Draft: "neutral",
   Archived: "neutral",
   Running: "positive",
-  "Not final": "warning",
+  "Not final": "neutral",
+  Incomplete: "warning",
   Locked: "danger",
   "Prizes sent": "positive",
   "Free trial": "info",
-  "Payment failed": "danger",
-  "Waiting for approval": "warning",
-  "Waiting for payment": "info",
+  "Payment failed": "warning",
+  "Waiting for approval": "info",
+  "Waiting for payment": "warning",
   Waiting: "info",
   Following: "info",
   Muted: "neutral",
@@ -138,7 +146,7 @@ export type StatusName = keyof typeof STATUS_TONES;
  * becomes "Approver"; never leave the raw rank on screen.
  */
 export const ADMIN_ROLE_WORDS = {
-  superadmin: "Super admin",
+  superadmin: "Super Admin",
   admin: "Admin",
   approver: "Approver",
   support: "Support",

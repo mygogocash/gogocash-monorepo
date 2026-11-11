@@ -287,15 +287,12 @@ describe("CashbackSection > no Auto save sends a member rate above the limit (#5
     });
   });
 
-  // With no one partner percent there is no limit to hold a rate to. Then
-  // only a rate with a partner rate behind it is kept in Auto: none of a
-  // draft that opened on Manual (each was typed as a member rate), and each
-  // of one that opened on Auto (an Auto save stored it from a partner rate).
-  // #5525: a draft that opened on Manual starts Auto from the partner rate
-  // Get best rate reads, the top of 2% and 8%. Under All product types that
-  // box is what the save sends: 8 after the fee, with a partner rate behind
-  // it. A product type typed in Manual is still refused.
-  describe("a partner with no single rate: no limit", () => {
+  // #5582: tiers have the API's limit, the top rate after the fee: 8% gives
+  // 5.6. Every stored rate here is under it, so every save goes through,
+  // typed in Manual or not. #5520 read tiers as no limit and refused the
+  // Manual ones, which the API takes. A draft that opened on Manual starts
+  // Auto from the top rate (#5525), so under All product types it sends 5.6.
+  describe("a partner with tiers, 2% and 8%: the limit is 5.6 (#5582)", () => {
     const TABLE = cases([
       { stored: "no product types, GoGoCash rate 3", rate: 3, lines: [] },
       { stored: "Hotels at 3", rate: 3, lines: [hotels("3")] },
@@ -314,24 +311,54 @@ describe("CashbackSection > no Auto save sends a member rate above the limit (#5
           { Commission: "8%" },
         ]);
 
+        expect(error).toBeNull();
+        expect(body).toBeDefined();
+        if (savedMode(c) === "manual") {
+          expect(memberRates(body as FormData)).toEqual(storedRates(c));
+          return;
+        }
+        if (c.opened === "manual" && savedRates(c) === "all") {
+          expect(memberRates(body as FormData)[0]).toBe(5.6);
+        }
+        for (const rate of memberRates(body as FormData)) {
+          expect(rate).toBeLessThanOrEqual(5.6);
+        }
+      },
+    );
+  });
+
+  // Where no partner percent can be read (here a fixed THB amount) there is
+  // no limit to hold a rate to, as on the API. Then only a rate with a
+  // partner rate behind it is kept in Auto: none of a draft that opened on
+  // Manual (each was typed as a member rate), and each of one that opened on
+  // Auto (an Auto save stored it from a partner rate). This is #5520's rule,
+  // kept on #5582. Under All product types the Auto box starts empty, so the
+  // save asks for the partner rate.
+  describe("a partner with no percent, a fixed THB amount: no limit (#5582)", () => {
+    const TABLE = cases([
+      { stored: "no product types, GoGoCash rate 3", rate: 3, lines: [] },
+      { stored: "Hotels at 3", rate: 3, lines: [hotels("3")] },
+      {
+        stored: "a cash product type, GoGoCash rate 3",
+        rate: 3,
+        lines: [VOUCHER],
+      },
+    ]);
+
+    it.each(TABLE.map((c) => [title(c), c] as const))(
+      "%s",
+      async (_title, c) => {
+        const { body, error } = await run(c, [{ Single: "THB 50" }]);
+
         if (savedMode(c) === "manual") {
           expect(error).toBeNull();
           expect(body && memberRates(body)).toEqual(storedRates(c));
           return;
         }
-        if (
-          c.opened === "manual" &&
-          savedRates(c) === "all" &&
-          c.lines.every((row) => row.pay_in === "cash")
-        ) {
-          expect(error).toBeNull();
-          expect(body && memberRates(body)).toEqual([5.6]);
-          return;
-        }
         if (c.opened === "manual") {
           expect(body).toBeUndefined();
           expect(error).toMatch(
-            /^(Type the partner rate\. Auto takes the fee off it\.|In Auto, members get the partner's rate after the fee, and the partner has no single rate\. )/,
+            /^(Type the partner rate\. Auto takes the fee off it\.|In Auto, members get the partner's rate after the fee, and no partner rate is a plain percent\. )/,
           );
           return;
         }

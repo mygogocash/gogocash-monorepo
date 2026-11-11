@@ -46,6 +46,31 @@ Involve receipt rows may omit `source`; Xtra click receipts use
 
 Already-quarantined attribution rows keep their primary reason.
 
+## No click record, but the partner names a live member (#3095)
+
+Owner rule (20 Oct and 4 Nov 2026): **GGC gets paid = member gets paid**. Our own
+click record is nice to have, not a reason to hold the member's money. Behind
+`PULL_ACCEPTS_NO_CLICK_ORDERS_ENABLED=1` (off by default, see
+[kill-switches](../delivery/kill-switches.md)), the **Involve daily pull**
+(`upsertFromAuthoritativePull`) does not hold an order for a missing click
+record (`unmatched_attribution`) when its report names a live member and the
+partner has not turned the order down. The pull stores the partner's status,
+marks `raw.attribution_receipt_source` as `authoritative_pull_no_click` and
+writes a receipt (`hold_release`, `by: authoritative_pull`, `reason:
+unmatched_attribution`). The receipt is the decision: every later write counts
+it, so switching the rule off cannot hold the order again or swallow the
+partner's later rejection (the #4085 defect). A held order of that kind the pull
+reads again is lifted the same way.
+
+Still held, whatever the switch says: a postback alone (it never reads the
+switch: SEC-9, D35, D36), an order with no member tag, a member who is not live
+(missing, disabled, anonymized, scheduled for deletion, asked to be deleted or
+merged), an order a person Kept on the Held screen (a Keep stands), a partner
+rejection, every other network, and every other hold reason.
+The integrity, compensated-order, flagged-programme and cap-currency guards
+still run on an accepted order. The rule lives in
+`apps/api/src/involve/no-click-acceptance.ts`.
+
 ## Postback trust (SEC-9, postbacks only)
 
 A postback is authenticated by one shared token per network, so its dates and

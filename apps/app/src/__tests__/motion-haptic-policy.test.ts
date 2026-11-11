@@ -43,6 +43,13 @@ describe("motion.haptic policy", () => {
     expect(motion.haptic.refused).toBe("attention");
   });
 
+  it("ticks on a refresh, a stepper step, and presses on a long-press menu; warns at a stepper limit (owner, 2026-11-10)", () => {
+    expect(motion.haptic.refreshStart).toBe("valueChanged");
+    expect(motion.haptic.stepTick).toBe("valueChanged");
+    expect(motion.haptic.longPressMenu).toBe("press");
+    expect(motion.haptic.stepLimit).toBe("attention");
+  });
+
   // Sheets opening or closing are silent in the language, like navigation; so
   // is signing out (owner, 2026-10-24): leaving is not good news.
   it.each(["scroll", "navigate", "listPage", "sheetOpen", "signedOut"] as const)(

@@ -1,5 +1,14 @@
 import { createHash } from 'crypto';
 import * as bcrypt from 'bcrypt';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import {
+  emailServiceWithFakeResend,
+  settleOnFakeClock,
+  tokenInEmail,
+} from 'src/email/testing/fake-resend';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminController } from './admin.controller';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
@@ -35,6 +44,8 @@ function makeService(over: {
   connection?: Partial<Record<string, jest.Mock>>;
   adminAppUrl?: string | null;
   loginLockout?: { clearAccount: jest.Mock };
+  // The live regions a region scope is checked against (#5650).
+  adminScope?: { listRegions: jest.Mock };
 }) {
   const sendEmail = over.sendEmail ?? jest.fn().mockResolvedValue(undefined);
   const append = over.append ?? jest.fn().mockResolvedValue(undefined);
@@ -94,6 +105,7 @@ function makeService(over: {
       get: () => 'https://logo.test/gogocash-logo.png',
     } as never),
     over.loginLockout as never,
+    over.adminScope as never,
   );
   return {
     service,
@@ -224,6 +236,11 @@ describe('AdminInviteService', () => {
       const mail = sendEmail.mock.calls[0][0];
       expect(mail.to).toBe('new@gogocash.co');
       expect(`${mail.html} ${mail.text}`).toContain('/accept-invite?token=');
+      // #5724 slice 3.1: every send is tagged.
+      expect(mail.tags).toEqual({
+        event: 'admin.invite',
+        category: 'admin_account',
+      });
       expect(`${mail.html} ${mail.text}`).toContain('email=new%40gogocash.co');
 
       const [promoteFilter, promoteUpdate] = findOneAndUpdate.mock.calls[1];
@@ -335,6 +352,113 @@ describe('AdminInviteService', () => {
       });
     });
 
+    // #5650: `admin_regions` slugs are stored lower case and an invite names a
+    // region that exists. An id typed 'SEA' used to be stored on the invite as
+    // typed, and the admin who accepted it resolved to no countries.
+    describe('region ids (#5650)', () => {
+      const regions = [
+        { slug: 'mekong', label: 'Mekong', countryCodes: ['VN', 'LA'] },
+        {
+          slug: 'sea',
+          label: 'Southeast Asia',
+          countryCodes: ['TH', 'VN', 'PH', 'LA'],
+        },
+      ];
+      const withRegions = () => {
+        const listRegions = jest.fn().mockResolvedValue(regions);
+        return { listRegions, ...makeService({ adminScope: { listRegions } }) };
+      };
+      const created = (tokenModel: unknown) =>
+        (tokenModel as { create: jest.Mock }).create;
+
+      it('stores a region id in lower case, as the region slug is stored', async () => {
+        const { service, tokenModel, sendEmail } = withRegions();
+
+        await service.invite('lead@gogocash.co', 'admin', actor, {
+          kind: 'region',
+          regionIds: ['SEA', ' Mekong '],
+        });
+
+        expect(created(tokenModel)).toHaveBeenCalledWith(
+          expect.objectContaining({
+            scope: { kind: 'region', regionIds: ['sea', 'mekong'] },
+          }),
+        );
+        expect(sendEmail).toHaveBeenCalledTimes(1);
+      });
+
+      it('refuses a region that does not exist with 400, and stores and sends nothing', async () => {
+        const { service, tokenModel, inviteStateModel, sendEmail } =
+          withRegions();
+
+        const result = service.invite('lead@gogocash.co', 'admin', actor, {
+          kind: 'region',
+          regionIds: ['sea', 'EU'],
+        });
+
+        await expect(result).rejects.toBeInstanceOf(BadRequestException);
+        await expect(result).rejects.toThrow(/Unknown region: eu\./);
+        expect(created(tokenModel)).not.toHaveBeenCalled();
+        expect(
+          (inviteStateModel as unknown as { findOneAndUpdate: jest.Mock })
+            .findOneAndUpdate,
+        ).not.toHaveBeenCalled();
+        expect(sendEmail).not.toHaveBeenCalled();
+      });
+
+      it('refuses every region id when there is no scope service to list the regions: fail closed, nothing stored or sent', async () => {
+        const { service, tokenModel, sendEmail } = makeService({});
+
+        await expect(
+          service.invite('lead@gogocash.co', 'admin', actor, {
+            kind: 'region',
+            regionIds: ['sea'],
+          }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(created(tokenModel)).not.toHaveBeenCalled();
+        expect(sendEmail).not.toHaveBeenCalled();
+      });
+
+      it('does not let a failed region read through: the error surfaces and nothing is stored or sent', async () => {
+        const listRegions = jest
+          .fn()
+          .mockRejectedValue(new Error('read failed'));
+        const { service, tokenModel, sendEmail } = makeService({
+          adminScope: { listRegions },
+        });
+
+        await expect(
+          service.invite('lead@gogocash.co', 'admin', actor, {
+            kind: 'region',
+            regionIds: ['sea'],
+          }),
+        ).rejects.toThrow('read failed');
+        expect(created(tokenModel)).not.toHaveBeenCalled();
+        expect(sendEmail).not.toHaveBeenCalled();
+      });
+
+      it('still takes a country scope and an invite with no scope, which name no region', async () => {
+        const { service, tokenModel } = withRegions();
+
+        await service.invite('vn@gogocash.co', 'admin', actor, {
+          kind: 'country',
+          countryCodes: ['vn'],
+        });
+        await service.invite('hq@gogocash.co', 'admin', actor);
+
+        expect(created(tokenModel)).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({
+            scope: { kind: 'country', countryCodes: ['VN'] },
+          }),
+        );
+        expect(created(tokenModel)).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({ scope: { kind: 'hq' } }),
+        );
+      });
+    });
+
     it('when two resends overlap > only the lease owner sends and the loser gets actionable 409', async () => {
       const duplicateKey = Object.assign(new Error('duplicate key'), {
         code: 11000,
@@ -399,6 +523,15 @@ describe('AdminInviteService', () => {
         }),
       );
       expect((error as { getStatus: () => number }).getStatus()).toBe(409);
+      // #5710 round 2: coded, so the admin error kit reads "still running"
+      // with these words, never "Someone changed it since you opened it".
+      expect(
+        (error as { getResponse: () => unknown }).getResponse(),
+      ).toMatchObject({
+        code: 'IN_FLIGHT',
+        message:
+          'An invitation is already being sent for this email. Please wait a moment and try again.',
+      });
       expect(
         (tokenModel as unknown as { create: jest.Mock }).create,
       ).toHaveBeenCalledTimes(1);
@@ -437,6 +570,108 @@ describe('AdminInviteService', () => {
       ).toHaveBeenCalledWith(
         { email: 'new@gogocash.co', leaseOwner },
         { $set: { leaseOwner: null, leaseExpiresAt: null } },
+      );
+    });
+
+    /**
+     * #5722 slice 1.3b (#5747 review L3): Resend took the invitation email,
+     * but its answer did not come back inside the send's time limit. The new
+     * admin most likely has the email, so its link must work: the token is
+     * kept and made the one that counts, as when the send is confirmed.
+     */
+    describe('through the real EmailService and a fake Resend', () => {
+      const viaFakeResend = (
+        behaviour: Parameters<typeof emailServiceWithFakeResend>[0],
+      ) => {
+        const { emailService, requests } =
+          emailServiceWithFakeResend(behaviour);
+        const sendEmail = jest.fn(
+          (opts: Parameters<typeof emailService.sendEmail>[0]) =>
+            emailService.sendEmail(opts),
+        );
+        return { sendEmail, requests };
+      };
+
+      it('given Resend accepts the email and then times out > then the emailed link is kept and made authoritative, the invite is recorded, and the answer says to check the inbox', async () => {
+        const { sendEmail, requests } = viaFakeResend('accepts-then-times-out');
+        const { service, tokenModel, inviteStateModel, append } = makeService({
+          sendEmail,
+        });
+
+        const outcome = await settleOnFakeClock(() =>
+          service.invite('new@gogocash.co', 'editor', actor),
+        );
+
+        const tokens = tokenModel as unknown as {
+          create: jest.Mock;
+          deleteOne: jest.Mock;
+          deleteMany: jest.Mock;
+        };
+        expect(requests.length).toBeGreaterThan(0);
+        expect(tokens.deleteOne).not.toHaveBeenCalled();
+        const created = tokens.create.mock.calls[0][0] as {
+          tokenHash: string;
+        };
+        expect(sha256(tokenInEmail(requests[0]))).toBe(created.tokenHash);
+        const findOneAndUpdate = (
+          inviteStateModel as unknown as { findOneAndUpdate: jest.Mock }
+        ).findOneAndUpdate;
+        expect(findOneAndUpdate).toHaveBeenCalledTimes(2);
+        expect(findOneAndUpdate.mock.calls[1][1]).toEqual({
+          $set: {
+            activeTokenHash: created.tokenHash,
+            leaseOwner: null,
+            leaseExpiresAt: null,
+          },
+        });
+        expect(tokens.deleteMany).toHaveBeenCalledWith({
+          purpose: 'invite',
+          email: 'new@gogocash.co',
+          tokenHash: 'previous-active-hash',
+        });
+        expect(append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'admin_user.invited',
+            metadata: expect.objectContaining({ delivery: 'unconfirmed' }),
+          }),
+        );
+        expect(outcome.error).toBeInstanceOf(ServiceUnavailableException);
+        expect((outcome.error as Error).message).toBe(
+          'We could not confirm that the invitation email was sent. Ask them to check their inbox and spam folder: if it arrived, the link works for 7 days. If it has not arrived, send the invitation again shortly.',
+        );
+      });
+
+      it.each([
+        ['a 400 refusal', { statusCode: 400, name: 'validation_error' }],
+        ['a used-up quota', { statusCode: 429, name: 'daily_quota_exceeded' }],
+        ['a missing key', { statusCode: 401, name: 'missing_api_key' }],
+      ])(
+        'given %s (the email was certainly not sent) > then only the candidate token is deleted, the earlier invite stays, and the answer is the usual 503',
+        async (_label, refuses) => {
+          const { sendEmail } = viaFakeResend({ refuses });
+          const { service, tokenModel, inviteStateModel, append } = makeService(
+            { sendEmail },
+          );
+
+          const outcome = await settleOnFakeClock(() =>
+            service.invite('new@gogocash.co', 'editor', actor),
+          );
+
+          const tokens = tokenModel as unknown as {
+            deleteOne: jest.Mock;
+            deleteMany: jest.Mock;
+          };
+          expect(tokens.deleteOne).toHaveBeenCalledWith({ _id: 't1' });
+          expect(tokens.deleteMany).not.toHaveBeenCalled();
+          expect(
+            (inviteStateModel as unknown as { findOneAndUpdate: jest.Mock })
+              .findOneAndUpdate,
+          ).toHaveBeenCalledTimes(1);
+          expect(append).not.toHaveBeenCalled();
+          expect((outcome.error as Error).message).toBe(
+            'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.',
+          );
+        },
       );
     });
 
@@ -874,6 +1109,10 @@ describe('AdminInviteService', () => {
       const mail = sendEmail.mock.calls[0][0];
       expect(mail.to).toBe('me@gogocash.co');
       expect(`${mail.html} ${mail.text}`).toContain('/reset-password?token=');
+      expect(mail.tags).toEqual({
+        event: 'admin.password_reset',
+        category: 'admin_account',
+      });
       expect(
         (tokenModel as unknown as { create: jest.Mock }).create,
       ).toHaveBeenCalledWith(
@@ -906,6 +1145,48 @@ describe('AdminInviteService', () => {
       await expect(service.forgotPassword('me@gogocash.co')).resolves.toEqual({
         message: 'If that email is registered, a reset link has been sent.',
       });
+    });
+
+    /**
+     * #5722 slice 1.3b (#5747 review L3), pinned: the reset link the email
+     * probably carried keeps working after a send that timed out, and the
+     * answer stays the same for known and unknown mailboxes.
+     */
+    it('given Resend accepts the email and then times out > then the emailed reset link is kept and the answer is the generic one', async () => {
+      const { emailService, requests } = emailServiceWithFakeResend(
+        'accepts-then-times-out',
+      );
+      const { service, tokenModel } = makeService({
+        userAdmin: {
+          findOne: mockQuery({ _id: 'a1', email: 'me@gogocash.co' }),
+        },
+        sendEmail: jest.fn(
+          (opts: Parameters<typeof emailService.sendEmail>[0]) =>
+            emailService.sendEmail(opts),
+        ),
+      });
+
+      const outcome = await settleOnFakeClock(() =>
+        service.forgotPassword('me@gogocash.co'),
+      );
+
+      expect(outcome.value).toEqual({
+        message: 'If that email is registered, a reset link has been sent.',
+      });
+      const tokens = tokenModel as unknown as {
+        create: jest.Mock;
+        deleteOne: jest.Mock;
+        deleteMany: jest.Mock;
+      };
+      expect(sha256(tokenInEmail(requests[0]))).toBe(
+        (tokens.create.mock.calls[0][0] as { tokenHash: string }).tokenHash,
+      );
+      // The only delete is the one before the new token, never after the send.
+      expect(tokens.deleteMany).toHaveBeenCalledTimes(1);
+      expect(tokens.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+        tokens.create.mock.invocationCallOrder[0],
+      );
+      expect(tokens.deleteOne).not.toHaveBeenCalled();
     });
   });
 

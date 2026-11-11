@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -12,6 +13,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedCards";
 import type { BannerData } from "@/types/banner";
 
 const fetchMock = vi.hoisted(() => ({
@@ -103,6 +108,58 @@ describe("PageBannersPage board states", () => {
     fetchMock.fetcher.mockReset();
     fetchMock.post.mockReset();
     navMock.push.mockReset();
+  });
+
+  it("loading > skeleton rows with a status label, not a bare line (#5710 UX 17)", async () => {
+    fetchMock.fetcher.mockImplementation(() => new Promise(() => {}));
+    let view!: ReturnType<typeof renderPage>;
+    await act(async () => {
+      view = renderPage();
+    });
+    expect(screen.getByText("Loading page banners")).toBeInTheDocument();
+    expect(view.container.querySelectorAll('[data-block="row"]').length).toBe(
+      5,
+    );
+    expect(screen.queryByText("Loading page banners…")).toBeNull();
+  });
+
+  it("failed > one error block in place of the table, not an alert above an empty one (#5710 UX 17)", async () => {
+    fetchMock.fetcher.mockRejectedValue({
+      status: 503,
+      data: { message: "Banners are down." },
+      headers: {},
+    });
+    await act(async () => {
+      renderPage();
+    });
+    expect(
+      await screen.findByText("Could not load page banners"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("alert").length).toBe(1);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("failed, then Try again > reads the failed targets again and draws the table once they answer (#5710 review L1)", async () => {
+    fetchMock.fetcher.mockRejectedValue({
+      status: 503,
+      data: { message: "Banners are down." },
+      headers: {},
+    });
+    await act(async () => {
+      renderPage();
+    });
+    await screen.findByText("Could not load page banners");
+    const reads = fetchMock.fetcher.mock.calls.length;
+    fetchMock.fetcher.mockImplementation(async (path: string) => {
+      if (String(path).includes("all-brands")) return filledBanner();
+      return emptyBanner();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(fetchMock.fetcher.mock.calls.length).toBeGreaterThan(reads);
+    expect(screen.queryByText("Could not load page banners")).toBeNull();
   });
 
   it("1A Page banners > lists the three pages' slides with Edit", async () => {
@@ -215,5 +272,71 @@ describe("PageBannersPage board states", () => {
     expect(
       screen.getByRole("dialog", { name: /All Brands · Slide No\. 1/i }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("PageBannersPage on a phone, below 768px (#5707)", () => {
+  beforeEach(() => {
+    perms.manage = true;
+    perms.global = true;
+    navMock.search = new URLSearchParams();
+    fetchMock.fetcher.mockImplementation(async (path: string) => {
+      if (String(path).includes("all-brands")) return filledBanner();
+      return emptyBanner();
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    fetchMock.fetcher.mockReset();
+    navMock.push.mockReset();
+  });
+
+  it("each slide is a card with its status and an Edit that opens the panel", async () => {
+    stubViewport(390);
+    const user = userEvent.setup();
+    await act(async () => {
+      renderPage();
+    });
+    const list = await screen.findByRole("list", { name: "Page banners" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items.length).toBeGreaterThan(2);
+    const first = items[0];
+    // Only the page's h1 is above the list, so each card is an h2 (#5707
+    // review round 1, L3).
+    expect(
+      within(first).getByRole("heading", { level: 2, name: /^All Brands, / }),
+    ).toBeInTheDocument();
+    expect(within(first).getByText("Showing").closest("details")).toBeNull();
+    // Every fact on the card's face, the picture included (L1).
+    expectOnCardFace(first, {
+      status: "Showing",
+      page: "All Brands",
+      picture: true,
+      opens: "https://gogocash.co/brand",
+    });
+    expect(
+      first.querySelector('[data-column-key="picture"] img'),
+    ).not.toBeNull();
+    const edit = within(first).getByRole("button", { name: "Edit" });
+    expect(edit.closest("details")).toBeNull();
+    await user.click(edit);
+    expect(
+      await screen.findByRole("dialog", { name: /All Brands · Slide No\. 1/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("a viewer's cards carry no Edit", async () => {
+    stubViewport(390);
+    perms.manage = false;
+    await act(async () => {
+      renderPage();
+    });
+    const list = await screen.findByRole("list", { name: "Page banners" });
+    expect(
+      within(list).queryAllByRole("button", { name: "Edit" }),
+    ).toHaveLength(0);
   });
 });

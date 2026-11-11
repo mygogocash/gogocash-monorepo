@@ -15,6 +15,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from "@gogocash/contracts";
 
@@ -76,9 +81,14 @@ import {
   FIXTURE_SAVE_REFUSED,
   FIXTURE_SUMMARY,
 } from "./feeCouponFixtures";
-import { emptyFeeCouponForm } from "./feeCouponsModel";
+import { emptyFeeCouponForm, isFeeCouponEnded } from "./feeCouponsModel";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -640,7 +650,9 @@ describe("FeeCouponsPage: an empty list (#5158 review L3)", () => {
       for (const other of WORDS.filter((each) => each !== words)) {
         expect(screen.queryByText(other)).toBeNull();
       }
-      expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Clear filters" }),
+      ).toBeNull();
     },
   );
 });
@@ -652,7 +664,7 @@ describe("FeeCouponsPage: a search that finds nothing", () => {
     ["an Admin", "admin", "approver", 1],
     ["a Viewer", "viewer", "viewer", 0],
   ])(
-    "%s reads that nothing matches, not that none exist, and Clear search lists them again",
+    "%s reads that nothing matches, not that none exist, and Clear filters lists them again",
     async (_label, role, apiRole, adds) => {
       signIn(role, apiRole);
       // The server searches code and name; "zzz" matches neither.
@@ -685,7 +697,7 @@ describe("FeeCouponsPage: a search that finds nothing", () => {
         screen.queryAllByRole("button", { name: "Add a fee coupon" }),
       ).toHaveLength(adds);
 
-      await user.click(screen.getByRole("button", { name: "Clear search" }));
+      await user.click(screen.getByRole("button", { name: "Clear filters" }));
       await screen.findByText("Twenty percent");
       expect(box).toHaveValue("");
       expect(screen.queryByText("No fee coupon matches")).toBeNull();
@@ -693,6 +705,66 @@ describe("FeeCouponsPage: a search that finds nothing", () => {
       expect(document.activeElement).toBe(box);
     },
   );
+});
+
+describe("FeeCouponsPage: Clear filters lets go of the frame too (#5812 review r2, M1)", () => {
+  it("a search that finds nothing under a pressed frame > Clear filters empties the search, lets go of the frame and lists every coupon", async () => {
+    api.listFeeCoupons.mockImplementation(
+      async ({ search }: { search?: string }) => {
+        const rows = search ? [] : ALL_ROWS;
+        return { data: rows, total: rows.length, page: 1, limit: 100 };
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Twenty percent");
+    const ended = screen.getByRole("button", { name: /^Ended/ });
+    await user.click(ended);
+    expect(ended.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByText("Twenty percent")).toBeNull();
+    expect(screen.getByText("Ten baht off")).toBeTruthy();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Find a coupon" }),
+      "zzz",
+    );
+    await screen.findByText("No fee coupon matches");
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByText("Twenty percent");
+    expect(
+      screen
+        .getByRole("button", { name: /^Ended/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(screen.getByText("Half fee")).toBeTruthy();
+    expect(screen.getByText("Ten baht off")).toBeTruthy();
+  });
+});
+
+describe("FeeCouponsPage: a frame that matches nothing (#5812 review r3, L4)", () => {
+  it("says nothing matches with Clear filters, never a header-only table, and Clear filters lets go of the frame", async () => {
+    const notEnded = ALL_ROWS.filter((row) => !isFeeCouponEnded(row));
+    expect(notEnded.length).toBeGreaterThan(0);
+    listRows(notEnded);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Fee coupons" });
+    const ended = screen.getByRole("button", { name: /^Ended/ });
+    await user.click(ended);
+    expect(ended.getAttribute("aria-pressed")).toBe("true");
+    expect(await screen.findByText("No fee coupon matches")).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Fee coupons" })).toBeNull();
+    expect(screen.queryByText("No fee coupons yet")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(
+      await screen.findByRole("table", { name: "Fee coupons" }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: /^Ended/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(document.activeElement).not.toBe(document.body);
+  });
 });
 
 describe("FeeCouponsPage: what Add sends (#5158)", () => {
@@ -989,5 +1061,82 @@ describe("FeeCouponsPage: an Admin switches off any coupon (#5216)", () => {
     expect(within(row).getByRole("button", { name: "Edit" })).toBeTruthy();
     expect(within(row).getByRole("button", { name: "Switch on" })).toBeTruthy();
     expect(within(row).queryByText("Super Admin only")).toBeNull();
+  });
+});
+
+describe("FeeCouponsPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each fee coupon as an h2 card with what it takes off, usage, window, status and its actions", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Fee coupons" });
+    const cards = expectCards("Fee coupons", /./, 2);
+    const text = cards.map((card) => card.textContent ?? "");
+    expect(text.some((t) => t.includes("12 free withdrawals"))).toBe(true);
+    expect(text.some((t) => t.includes("Made by the system"))).toBe(true);
+    // THB waived is a card fact too, and fills in when the summary lands.
+    await waitFor(() => {
+      expect(
+        cards.some((card) =>
+          /THB waived\s*\d[\d,]*\.\d\d THB/.test(card.textContent ?? ""),
+        ),
+      ).toBe(true);
+    });
+    // The same row actions as the table, on the coupon an approver may switch.
+    const half = cards.find((card) =>
+      within(card).queryByRole("heading", { name: "Half fee" }),
+    ) as HTMLElement;
+    expectCardParts(half, {
+      status: "Live",
+      facts: ["Takes off", "Used", "THB waived", "Window"],
+      folded: ["Coupon", "Per member"],
+      action: "Switch off",
+    });
+  });
+
+  it("given two coupons made by the system > then each card adds its code, so their Switch off groups differ", async () => {
+    const system = FIXTURE_FEE_COUPONS.find((row) => row.name === "")!;
+    api.listFeeCoupons.mockResolvedValue({
+      data: [system, { ...system, _id: "wfc-system-2", code: "SYS002" }],
+      total: 2,
+      page: 1,
+      limit: 100,
+    });
+    renderPage();
+    await screen.findByRole("list", { name: "Fee coupons" });
+    const cards = expectCards("Fee coupons", "Made by the system, SYS001", 2);
+    expect(within(cards[1]).getByRole("heading").textContent).toBe(
+      "Made by the system, SYS002",
+    );
+    expectCardParts(cards[1], { action: "Switch off" });
+  });
+});
+
+describe("FeeCouponsPage: Show on page 1 (#5707)", () => {
+  it("draws the rows the chosen size says, without pressing Next first", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({
+      ...FIXTURE_FEE_COUPONS[0],
+      _id: `wfc${String(i).padStart(4, "0")}`,
+      code: `FEE${String(i).padStart(2, "0")}`,
+      name: `Fee coupon ${String(i).padStart(2, "0")}`,
+    }));
+    api.listFeeCoupons.mockResolvedValue({
+      data: many,
+      total: many.length,
+      page: 1,
+      limit: 100,
+    });
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Fee coupons" });
+    await within(table).findByText("Fee coupon 00");
+    const bodyRows = () => within(table).getAllByRole("row").length - 1;
+    const nav = pagerNav();
+    expect(bodyRows()).toBe(25);
+    chooseShow(nav, 10);
+    expect(pagerRange(nav)).toBe("Showing 1 to 10 of 60 results");
+    expect(bodyRows()).toBe(10);
+    chooseShow(nav, 50);
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 60 results");
+    expect(bodyRows()).toBe(50);
   });
 });

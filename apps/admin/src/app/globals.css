@@ -259,6 +259,9 @@
   --color-ggc-chart-violet: #7c5cc4;
   /* tokens.json gives focus as `{accent}`, an alias rather than a value. */
   --color-ggc-focus: var(--color-ggc-accent);
+  /* The dim behind a dialog and the phone drawer (#5705). Light is ink's value,
+     so the light dim is unchanged; dark is black (below), where ink is light. */
+  --color-ggc-scrim: #1f2421;
 
   /* D1 (#4348 / #4350): every box and button is 36px; icon tiles keep size. */
   --spacing-ggc-control-height: 36px;
@@ -288,6 +291,26 @@
     --ggc-shadow-selected,
     0 1px 2px rgba(31, 36, 33, 0.12)
   );
+  --shadow-ggc-pin-start: var(
+    --ggc-shadow-pin-start,
+    8px 0 8px -6px rgba(31, 36, 33, 0.18)
+  );
+  --shadow-ggc-pin-end: var(
+    --ggc-shadow-pin-end,
+    -8px 0 8px -6px rgba(31, 36, 33, 0.18)
+  );
+
+  /* Motion (#5709 M1): tokens.json's `motion` group. Spelled --duration-ggc-*
+     and --easing-ggc-* on purpose: Tailwind turns --transition-duration-* and
+     --ease-* into utilities of its own, which would sit beside the kit's
+     utilities below without their reduced-motion rule and could outrank it. */
+  --duration-ggc-micro: 120ms;
+  --duration-ggc-small: 200ms;
+  --duration-ggc-medium: 280ms;
+  --duration-ggc-page: 360ms;
+  --easing-ggc-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --easing-ggc-exit: cubic-bezier(0.3, 0, 1, 1);
+  --easing-ggc-spring: cubic-bezier(0.34, 1.3, 0.64, 1);
 }
 
 /* Inline, so `font-ggc` reads --font-ggc-face on the element (next/font sets
@@ -296,6 +319,12 @@
 @theme inline {
   --font-ggc:
     var(--font-ggc-face), system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* A focused field scrolls clear of a sticky save bar (#5705 P1-6, WCAG 2.4.11).
+   redesign/ui/stickyBar.ts sets the variable while a bar shows. */
+html {
+  scroll-padding-bottom: var(--admin-bar-clearance, 0px);
 }
 
 /* The ggc dark values (D2, #4348; #4358): tokens.json's `dark` value for every
@@ -347,9 +376,98 @@
     --color-ggc-chart-gold: #d4a514;
     --color-ggc-chart-violet: #9b80e0;
     --color-ggc-focus: var(--color-ggc-accent);
+    --color-ggc-scrim: #000000;
     --ggc-shadow-panel: -12px 0 32px rgba(0, 0, 0, 0.45);
     --ggc-shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.6);
     --ggc-shadow-selected: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --ggc-shadow-pin-start: 8px 0 8px -6px rgba(0, 0, 0, 0.7);
+    --ggc-shadow-pin-end: -8px 0 8px -6px rgba(0, 0, 0, 0.7);
+  }
+}
+
+/* The kit's motion utilities (#5709 M1), one per motion token, plus
+   `transition-ggc`, the property list for anything that moves. Each carries
+   its own reduced-motion rule for `prefers-reduced-motion: reduce`: every
+   duration becomes the micro one, every curve linear, and `transition-ggc`
+   stops transitioning movement, which then jumps to its end while opacity and
+   colour still fade. Only `transition-ggc` stops movement: Tailwind's
+   `transition`, `transition-all` and `transition-transform` keep transform in
+   their list, so an element on them still slides (for 120 ms on a linear
+   curve with a kit duration and curve) unless it also has
+   `motion-reduce:transition-none`.
+   Pages under src/redesign/ take their motion from here only; the redesign
+   guards (scripts/redesign-guards.mjs, `raw-motion`) refuse a raw `duration-*`
+   or `ease-*`. The Motion guide card shows each one:
+   docs/design/admin-redesign/guide/components/Motion/. Pinned by
+   src/app/ggcMotion.css.test.ts. */
+@utility duration-ggc-micro {
+  @apply duration-(--duration-ggc-micro);
+  @media (prefers-reduced-motion: reduce) {
+    @apply duration-(--duration-ggc-micro);
+  }
+}
+
+@utility duration-ggc-small {
+  @apply duration-(--duration-ggc-small);
+  @media (prefers-reduced-motion: reduce) {
+    @apply duration-(--duration-ggc-micro);
+  }
+}
+
+@utility duration-ggc-medium {
+  @apply duration-(--duration-ggc-medium);
+  @media (prefers-reduced-motion: reduce) {
+    @apply duration-(--duration-ggc-micro);
+  }
+}
+
+@utility duration-ggc-page {
+  @apply duration-(--duration-ggc-page);
+  @media (prefers-reduced-motion: reduce) {
+    @apply duration-(--duration-ggc-micro);
+  }
+}
+
+@utility ease-ggc-enter {
+  @apply ease-(--easing-ggc-enter);
+  @media (prefers-reduced-motion: reduce) {
+    @apply ease-linear;
+  }
+}
+
+@utility ease-ggc-exit {
+  @apply ease-(--easing-ggc-exit);
+  @media (prefers-reduced-motion: reduce) {
+    @apply ease-linear;
+  }
+}
+
+@utility ease-ggc-spring {
+  @apply ease-(--easing-ggc-spring);
+  @media (prefers-reduced-motion: reduce) {
+    @apply ease-linear;
+  }
+}
+
+/* Transform and opacity, plus colour for a press or a hover; never layout,
+   and never a shadow or a filter, which repaint on every frame. outline-color
+   stays off the list, so a focus ring is there on the first frame (#5709 M3).
+   display, content-visibility and overlay are discrete: listed so a dialog
+   can leave the top layer with `transition-discrete`, and they never animate
+   alone. */
+@utility transition-ggc {
+  transition-property:
+    transform, translate, scale, rotate, opacity, color, background-color,
+    border-color, text-decoration-color, fill, stroke, display,
+    content-visibility, overlay;
+  transition-timing-function: var(--tw-ease, var(--easing-ggc-enter));
+  transition-duration: var(--tw-duration, var(--duration-ggc-small));
+  @media (prefers-reduced-motion: reduce) {
+    transition-property:
+      opacity, color, background-color, border-color, text-decoration-color,
+      fill, stroke, display, content-visibility, overlay;
+    transition-timing-function: linear;
+    transition-duration: var(--duration-ggc-micro);
   }
 }
 
@@ -1066,3 +1184,99 @@ dialog.admin-native-dialog::backdrop {
     background-color: rgb(0 0 0 / 0);
   }
 }
+
+/* list-motion:start — #5709 M4 list and loading motion (redesign/ui/listMotion.tsx) */
+@keyframes ggc-shimmer-sweep {
+  from {
+    transform: translate3d(-120%, 0, 0);
+  }
+  to {
+    transform: translate3d(320%, 0, 0);
+  }
+}
+.ggc-shimmer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.ggc-shimmer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 45%;
+  left: 0;
+  /* design-ok: a 45% white sheen over any surface. No token is this highlight. */
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(255 255 255 / 0.45),
+    transparent
+  );
+  transform: translate3d(-120%, 0, 0);
+  animation: ggc-shimmer-sweep calc(var(--duration-ggc-page) * 4) linear
+    infinite;
+}
+@keyframes ggc-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes ggc-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ggc-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.ggc-slide-in {
+  animation: ggc-slide-in var(--duration-ggc-small) var(--easing-ggc-enter) both;
+}
+.ggc-content-in {
+  animation: ggc-fade-in var(--duration-ggc-small) var(--easing-ggc-enter) both;
+}
+.ggc-fade-out {
+  animation: ggc-fade-out var(--duration-ggc-small) var(--easing-ggc-exit) both;
+}
+.ggc-fade-out.ggc-shimmer::before,
+.ggc-fade-out .ggc-shimmer::before {
+  animation: none;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ggc-shimmer::before {
+    animation: none;
+    opacity: 0;
+  }
+  .ggc-slide-in {
+    animation-name: ggc-fade-in;
+    animation-duration: var(--duration-ggc-micro);
+    animation-timing-function: linear;
+  }
+  .ggc-content-in {
+    animation-duration: var(--duration-ggc-micro);
+    animation-timing-function: linear;
+  }
+  .ggc-fade-out {
+    animation-name: ggc-fade-out;
+    animation-duration: var(--duration-ggc-micro);
+    animation-timing-function: linear;
+  }
+}
+/* list-motion:end */

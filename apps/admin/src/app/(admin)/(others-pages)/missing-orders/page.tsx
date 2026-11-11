@@ -11,7 +11,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Missing Conversions | GoGoCash Admin",
+  title: "Missing conversions | GoGoCash Admin",
 };
 
 export default async function MissingOrdersPage(props: DefaultAppPageProps) {
@@ -21,8 +21,8 @@ export default async function MissingOrdersPage(props: DefaultAppPageProps) {
   return (
     <div className="min-w-0">
       <PageBreadcrumb
-        pageTitle="Missing Conversions"
-        items={[{ label: "Home", href: "/" }, { label: "Missing Conversions" }]}
+        pageTitle="Missing conversions"
+        items={[{ label: "Home", href: "/" }, { label: "Missing conversions" }]}
       />
       <div className="mt-6 space-y-6">
         <OffersManagementTabs />

@@ -68,19 +68,19 @@ export function serverWords(error: unknown): string {
  * 5xx (it can come after the write), an edge page, a timeout or no answer at
  * all (the page checklist's rule 9).
  */
-export function isRefusal(error: unknown): boolean {
+export function isWriteRefused(error: unknown): boolean {
   const { status, code } = readNotificationCampaignError(error);
   return code !== null || (status !== null && status >= 400 && status < 500);
 }
 
 /**
- * What the panel says for a refusal (`isRefusal`): the server's words, except
+ * What the panel says for a refusal (`isWriteRefused`): the server's words, except
  * an older API's 400 for the send's version, which says in plain words that
  * this send did not start (#5265). Approve has carried its version since
  * 18 Oct 2026 (c1c92403c), so every API in service takes it there, and a
  * cancel sends no body: their words stay as they came.
  */
-export function refusalWords(
+export function writeRefusalWords(
   kind: "approve" | "send" | "cancel",
   error: unknown,
 ): string {
@@ -139,6 +139,22 @@ export function bangkokParts(
 export function bangkokLine(iso: string | null | undefined): string {
   const parts = bangkokParts(iso);
   return parts ? `${parts.date} · ${parts.time}` : EMPTY_VALUE;
+}
+
+/**
+ * A campaign's card heading below 768px (#5707): its name and when it was
+ * made, in Bangkok, so two campaigns with one name read apart. A legacy row
+ * with no creation time is told apart by its ID. It also names the card's
+ * action group and More details.
+ */
+export function campaignCardTitle(
+  campaign: Pick<NotificationCampaign, "id" | "name" | "created_at">,
+): string {
+  const name = campaign.name.trim() || "with no name";
+  const created = bangkokParts(campaign.created_at);
+  return created
+    ? `Campaign ${name}, created ${created.date} · ${created.time}`
+    : `Campaign ${name}, ID ${campaign.id}`;
 }
 
 function sameBangkokMonth(
@@ -807,9 +823,6 @@ export function scheduleDialog(
 }
 
 /* ---------- 1E Member emails (slice 2) ---------- */
-
-/** The API's default page of deliverable member emails (admin-emails.service.ts). */
-export const MEMBER_EMAILS_PAGE_SIZE = 50;
 
 /** Board 1E is Super Admin only on this page; the API still serves every role until #4232. */
 export function canSeeMemberEmails(apiRole: string | undefined): boolean {

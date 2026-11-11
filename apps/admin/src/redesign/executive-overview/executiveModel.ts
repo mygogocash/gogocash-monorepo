@@ -28,6 +28,7 @@ import {
   type KpiLine,
 } from "../dashboard/dashboardModel";
 import { EMPTY_VALUE, formatMoney } from "../format";
+import { periodDaysWords, type PeriodDays } from "../ui/RangeToggle";
 import type { StatusTone } from "../ui/statusTones";
 
 type Answer = AdminV2DashboardInsightsAnswer;
@@ -39,7 +40,7 @@ type Money = Pick<AdminV2DashboardCurrencyMoney, "currency" | "gmv" | "payout">;
 
 /**
  * The period control: the board's windows plus All (Ready check, 1 Nov
- * 2026). A free custom range waits for the period picker of #4350.
+ * 2026), then the kit's Custom range (#4350), see `ExecChoice`.
  */
 export const EXEC_PERIODS = [
   "7D",
@@ -50,6 +51,17 @@ export const EXEC_PERIODS = [
   "Last month",
 ] as const;
 export type ExecPeriod = (typeof EXEC_PERIODS)[number];
+
+/**
+ * What the page reads: a window from the toggle, or a custom range, the
+ * Bangkok days (`YYYY-MM-DD`, both included) applied in the kit's Custom
+ * range, which has already checked them (`checkCustomRange`, #4350).
+ */
+export type ExecChoice = ExecPeriod | PeriodDays;
+
+function isCustom(period: ExecChoice): period is PeriodDays {
+  return typeof period !== "string";
+}
 
 const PRESET_RANGE = {
   "7D": "7d",
@@ -94,7 +106,8 @@ const BANGKOK_TIME = new Intl.DateTimeFormat("en-GB", {
  * "01/11/2026 · 21:00": when the numbers were made, on Bangkok's clock, the
  * clock the window's days are named on, so a viewer elsewhere never reads
  * a window that seems to end after its numbers were made. The kit's
- * `dd/mm/yyyy · hh:mm`; unreadable input is the kit's "—".
+ * `dd/mm/yyyy · hh:mm`, with no "(Bangkok time)" after it: the page header's
+ * zone note names the clock once. Unreadable input is the kit's "—".
  */
 export function bangkokDateTime(value: string | null | undefined): string {
   const at = Date.parse(value ?? "");
@@ -106,16 +119,6 @@ export function bangkokDateTime(value: string | null | undefined): string {
     ]),
   );
   return `${parts.day}/${parts.month}/${parts.year} · ${parts.hour}:${parts.minute}`;
-}
-
-/**
- * "01/11/2026 · 21:00 (Bangkok time)": `bangkokDateTime` with its clock
- * named, since page 7 prints its Updated time on the viewer's own clock.
- * Unreadable input is only the kit's "—", never "— (Bangkok time)".
- */
-export function bangkokStamp(value: string | null | undefined): string {
-  const text = bangkokDateTime(value);
-  return text === EMPTY_VALUE ? text : `${text} (Bangkok time)`;
 }
 
 /** "2026-10" as a count of months, to step through months. */
@@ -140,12 +143,14 @@ function lastDateOf(index: number): number {
  * (`custom:<from>:<to>`), which the API reads as Bangkok days with both days
  * included, and compares with the same number of days before. Today is
  * Bangkok's today: at 01:00 on 1 November in Bangkok, This month is November
- * even where the viewer's clock still says 31 October.
+ * even where the viewer's clock still says 31 October. A custom range is
+ * sent as the days it was applied with, which are Bangkok days already.
  */
 export function periodRange(
-  period: ExecPeriod,
+  period: ExecChoice,
   now: Date,
 ): AdminV2DashboardRange {
+  if (isCustom(period)) return `custom:${period.from}:${period.to}`;
   if (period === "This month" || period === "Last month") {
     const today = bangkokDay(now);
     const month = monthIndex(today);
@@ -161,9 +166,11 @@ export function periodRange(
  * #4366). The share is one more database read that prices every counted
  * order, bounded at 3 seconds on the server; on All it runs out of that bound
  * and the read waits the whole 3 s for nothing, so All does not ask, and its
- * commission parts wait on the server.
+ * commission parts wait on the server. A custom range asks: a range long
+ * enough to run out of the bound is answered without the share, and its
+ * parts say Not available yet (`commissionParts`).
  */
-export function asksForShare(period: ExecPeriod): boolean {
+export function asksForShare(period: ExecChoice): boolean {
   return period !== "All";
 }
 
@@ -192,14 +199,22 @@ const PERIOD_WORDS: Record<ExecPeriod, string> = {
   "Last month": "last month",
 };
 
+/**
+ * "the last 30 days", or a custom range's days as the kit's Custom range
+ * button names them ("15/09/2026 to 31/10/2026").
+ */
+function periodWords(period: ExecChoice): string {
+  return isCustom(period) ? periodDaysWords(period) : PERIOD_WORDS[period];
+}
+
 /** Board 1C, before the server has named the dates. */
-export function loadingSentence(period: ExecPeriod): string {
-  return `Loading the numbers for ${PERIOD_WORDS[period]}.`;
+export function loadingSentence(period: ExecChoice): string {
+  return `Loading the numbers for ${periodWords(period)}.`;
 }
 
 /** "The last 30 days.": the period while there are no numbers to date it. */
-export function periodSentence(period: ExecPeriod): string {
-  const words = PERIOD_WORDS[period];
+export function periodSentence(period: ExecChoice): string {
+  const words = periodWords(period);
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 }
 
@@ -269,19 +284,20 @@ const LIKE_FOR_LIKE: ReadonlySet<ExecPeriod> = new Set(["7D", "30D", "90D"]);
 
 /**
  * "16/09 to 15/10/2026, against the same dates one period earlier. Pick a
- * number to chart it." This month and Last month are whole days, against as
- * many days before.
+ * number to chart it." This month, Last month and a custom range are whole
+ * days, against as many days before.
  */
 export function scorecardSentence(
-  period: ExecPeriod,
+  period: ExecChoice,
   answer: Pick<Answer, "period" | "kpis">,
 ): string {
   if (period === "All") return `All time, to ${day(answer.period.to)}. ${PICK}`;
   const days = daysIn(answer.period);
   if (!answer.kpis.prior || !days) return `${span(answer.period)}. ${PICK}`;
-  const before = LIKE_FOR_LIKE.has(period)
-    ? "the same dates one period earlier"
-    : `the ${days === 1 ? "day" : `${days} days`} before`;
+  const before =
+    !isCustom(period) && LIKE_FOR_LIKE.has(period)
+      ? "the same dates one period earlier"
+      : `the ${days === 1 ? "day" : `${days} days`} before`;
   return `${span(answer.period)}, against ${before}. ${PICK}`;
 }
 
@@ -295,12 +311,10 @@ export const NOT_YET = "Not available yet";
  * section 6), as against a figure the server left out of an answer (1E).
  */
 export const WAITING = "Waiting on the server";
-/** Where board 1A draws a change the server sends nothing for yet. */
-export const CHANGE_WAITING = `Change · ${WAITING}`;
 const NO_SALES = "No sales";
 const RIGHT_NOW = "Right now";
 /** Said where a change would be on All, which has no period before. */
-export const ALL_TIME = "All time";
+const ALL_TIME = "All time";
 
 export type CardKey =
   | "sales"
@@ -380,24 +394,10 @@ export type ScoreCard = {
   note: string | null;
   /** The commission's parts (#4366); empty on every other card. */
   parts: readonly CommissionPart[];
-  /**
-   * Board 1A draws a change against the period before, and the server sends
-   * nothing to work it out from yet: drawn greyed "Waiting on the server",
-   * never left out (guideline section 6).
-   */
-  changeWaiting: boolean;
   /** What picking the card charts; null when it has no series. */
   chart: ChartKey | null;
   /** The trend line's values, oldest first; null when there is no line. */
   trend: number[] | null;
-  /**
-   * The card has a figure and no trend line because the server sends no
-   * series for it yet (no daily member count, no history of the approval
-   * rate, the catalogue or the fees, or the series is THB only and the
-   * figure is not). The line is drawn greyed "Waiting on the server", never
-   * left out.
-   */
-  trendWaiting: boolean;
   /**
    * The card has a figure and the server sends its series, but the window is
    * one day (This month on the 1st): one day is a point, not a line. The
@@ -409,7 +409,7 @@ export type ScoreCard = {
 
 /**
  * dashboardModel reads its range only to know that All has no period
- * before; a calendar month compares like any other window.
+ * before; a calendar month or a custom range compares like any other window.
  */
 const FRAME_RANGE: Record<ExecPeriod, DashboardRangeLabel> = {
   "7D": "7D",
@@ -419,6 +419,10 @@ const FRAME_RANGE: Record<ExecPeriod, DashboardRangeLabel> = {
   "This month": "30D",
   "Last month": "30D",
 };
+
+function frameRange(period: ExecChoice): DashboardRangeLabel {
+  return isCustom(period) ? "30D" : FRAME_RANGE[period];
+}
 
 function isNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -543,10 +547,8 @@ function notYetCard(key: CardKey): ScoreCard {
     lines: [],
     note: null,
     parts: [],
-    changeWaiting: false,
     chart: null,
     trend: null,
-    trendWaiting: false,
     trendOneDay: false,
   };
 }
@@ -566,19 +568,11 @@ function oneLine(
 }
 
 /**
- * A card with no history on the server: its change waits on the server when
- * the period has one before it to compare with. (Its trend line waits too,
- * as every card's does that has a figure and no line: `buildCards`.)
- */
-function waitingOn(card: ScoreCard, change: boolean): ScoreCard {
-  return { ...card, changeWaiting: change };
-}
-
-/**
  * The server sends the rate for the period, but none for the period before
- * and none by day: board 1A's "Up 2.1 points" and trend line wait on it.
+ * and none by day: board 1A's "Up 2.1 points" and trend line are left out
+ * until it does (#5705, ux-audit P3-21).
  */
-function approvedCard(answer: Answer, period: ExecPeriod): ScoreCard {
+function approvedCard(answer: Answer): ScoreCard {
   const health = answer.conversionHealth;
   const rate = health?.approvedRatePct;
   if (!health || (rate !== null && !isNumber(rate))) {
@@ -586,15 +580,9 @@ function approvedCard(answer: Answer, period: ExecPeriod): ScoreCard {
   }
   if (rate === null) {
     // No conversion to rate: nothing to compare either.
-    return waitingOn(
-      oneLine("approved", EMPTY_VALUE, "", null, "No conversions to rate"),
-      false,
-    );
+    return oneLine("approved", EMPTY_VALUE, "", null, "No conversions to rate");
   }
-  return waitingOn(
-    oneLine("approved", `${PCT.format(rate)}%`, "", null, null),
-    period !== "All",
-  );
+  return oneLine("approved", `${PCT.format(rate)}%`, "", null, null);
 }
 
 /**
@@ -604,7 +592,7 @@ function approvedCard(answer: Answer, period: ExecPeriod): ScoreCard {
  * instants: a rolling window ends when its numbers are made, and a clock a
  * few milliseconds on must not turn it into a closed one.
  */
-function closedBefore(answer: Answer, period: ExecPeriod): boolean {
+function closedBefore(answer: Answer, period: ExecChoice): boolean {
   if (period === "Last month") return true;
   const to = Date.parse(answer.period.to);
   const made = Date.parse(answer.lastUpdated ?? "");
@@ -612,29 +600,23 @@ function closedBefore(answer: Answer, period: ExecPeriod): boolean {
   return bangkokDay(new Date(to)) < bangkokDay(new Date(made));
 }
 
-/** The server sends no member count by day: the trend line waits on it. */
-function membersCard(answer: Answer, period: ExecPeriod): ScoreCard {
+/** The server sends no member count by day: the card draws no trend line. */
+function membersCard(answer: Answer, period: ExecChoice): ScoreCard {
   const members = answer.kpis.current.gogocashUsers;
   if (!isNumber(members)) return notYetCard("members");
   // Said as Right now, like Live brands: a count today under "01/10 to
   // 31/10" would read as October's, and the server has no count at the
   // window's end to work out the month's change from.
   if (closedBefore(answer, period)) {
-    return waitingOn(
-      oneLine("members", formatCount(members), "", null, RIGHT_NOW),
-      period !== "All",
-    );
+    return oneLine("members", formatCount(members), "", null, RIGHT_NOW);
   }
   const prior = period === "All" ? null : answer.kpis.prior;
-  return waitingOn(
-    oneLine(
-      "members",
-      formatCount(members),
-      "",
-      deltaLabel(members, prior?.gogocashUsers),
-      null,
-    ),
-    false,
+  return oneLine(
+    "members",
+    formatCount(members),
+    "",
+    deltaLabel(members, prior?.gogocashUsers),
+    null,
   );
 }
 
@@ -666,7 +648,7 @@ function isPriced(line: PeriodLine): boolean {
  *   alone while the piece is on.
  * - A period with no sales has nothing to split, and says so.
  */
-function commissionParts(answer: Answer, period: ExecPeriod): CommissionPart[] {
+function commissionParts(answer: Answer, period: ExecChoice): CommissionPart[] {
   const lines = answer.currencyBreakdown ?? [];
   let note: string | null = null;
   if (!asksForShare(period)) note = WAITING;
@@ -691,8 +673,8 @@ function commissionParts(answer: Answer, period: ExecPeriod): CommissionPart[] {
   }));
 }
 
-export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
-  const range = FRAME_RANGE[period];
+export function buildCards(answer: Answer, period: ExecChoice): ScoreCard[] {
+  const range = frameRange(period);
   const money = dashboardMoney({
     range,
     market: "",
@@ -722,8 +704,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
   // The daily money series counts THB only (the API's
   // financiallyEligibleAmount). Under a figure with money in another
   // currency it would draw THB's line as the card's (an MYR card over a line
-  // of zeros), so that line waits on the server (D22), on a day as on a
-  // month.
+  // of zeros), so that card draws no line (D22), on a day as on a month.
   const moneyTrend = (field: "gmv" | "payout", name: SeriesName) =>
     (answer.currencyBreakdown ?? []).some(
       (line) => currencyKey(line.currency) !== "THB" && line[field] !== 0,
@@ -734,8 +715,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
   const catalog = answer.catalogHealth;
   const fees = answer.withdrawQueue?.feesCollected;
   // The catalogue and the fees have no history on the server yet, so board
-  // 1A's change and trend line on them wait on it. All has no period before.
-  const hasBefore = period !== "All";
+  // 1A's change and trend line on them are left out until it has (#5705).
 
   const cards: ScoreCard[] = [
     {
@@ -760,7 +740,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
       chart: "conversions",
       ...trend(seriesDays(daily, "Conversions")),
     },
-    approvedCard(answer, period),
+    approvedCard(answer),
     membersCard(answer, period),
     {
       ...notYetCard("newMembers"),
@@ -770,36 +750,26 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
     },
     // The catalogue as it is now: the period does not narrow it.
     catalog && isNumber(catalog.liveOffers) && isNumber(catalog.totalOffers)
-      ? waitingOn(
-          oneLine(
-            "liveBrands",
-            formatCount(catalog.liveOffers),
-            `of ${formatCount(catalog.totalOffers)}`,
-            null,
-            RIGHT_NOW,
-          ),
-          hasBefore,
+      ? oneLine(
+          "liveBrands",
+          formatCount(catalog.liveOffers),
+          `of ${formatCount(catalog.totalOffers)}`,
+          null,
+          RIGHT_NOW,
         )
       : notYetCard("liveBrands"),
     // Fees on every approved THB withdrawal: the API does not narrow them
     // to the period.
     isNumber(fees)
-      ? waitingOn(
-          oneLine("fees", moneyNumber(fees), "THB", null, ALL_TIME),
-          hasBefore,
-        )
+      ? oneLine("fees", moneyNumber(fees), "THB", null, ALL_TIME)
       : notYetCard("fees"),
   ];
   // Board 1A draws a trend line under every figure. Where the server sends
   // no series for it (none yet, or THB only under money in another
-  // currency), the line is drawn greyed, waiting on the server: never left
-  // out. A window of one day has its series and no line to draw, and says
-  // so. A card with no figure is Not available yet (1E) as a whole.
-  return cards.map((card) =>
-    card.lines.length > 0 && !card.trend && !card.trendOneDay
-      ? { ...card, trendWaiting: true }
-      : card,
-  );
+  // currency), the card draws no line and says nothing waits (#5705,
+  // ux-audit P3-21). A window of one day has its series and no line to
+  // draw, and says so. A card with no figure is Not available yet (1E).
+  return cards;
 }
 
 /* ------------------------------------------------------------------ */
@@ -830,12 +800,20 @@ export type ChartView = {
   summary: string;
 };
 
-/** Windows of a month or less are drawn by day; longer ones by month. */
+/**
+ * 7D, This month and Last month are drawn by day; 30D, 90D and All by month
+ * (board 1A).
+ */
 const BY_DAY: ReadonlySet<ExecPeriod> = new Set([
   "7D",
   "This month",
   "Last month",
 ]);
+/**
+ * The longest custom range drawn by day: a month, as long as This month
+ * and Last month can be. A longer one is drawn by month.
+ */
+const CUSTOM_DAYS_BY_DAY = 31;
 const MAX_DAYS = 62;
 const MAX_VALUES_SHOWN = 12;
 
@@ -950,27 +928,61 @@ function hasOtherMoney(answer: Answer): boolean {
   );
 }
 
-/** 30D, 90D and All chart the last six months from their own read. */
-export function chartsByMonth(period: ExecPeriod): boolean {
+/** A custom range's Bangkok days, both counted: 1 for a range of one day. */
+function customLength(days: PeriodDays): number {
+  const dayNumber = (key: string) => {
+    const [year, month, date] = key.split("-").map(Number);
+    return Date.UTC(year, month - 1, date) / MS_DAY;
+  };
+  return dayNumber(days.to) - dayNumber(days.from) + 1;
+}
+
+/** 30D, 90D and All chart by month, as does a custom range over a month. */
+export function chartsByMonth(period: ExecChoice): boolean {
+  if (isCustom(period)) return customLength(period) > CUSTOM_DAYS_BY_DAY;
   return !BY_DAY.has(period);
 }
 
+/**
+ * Whether the chart comes from the month chart's own read (`monthsRange`):
+ * 30D, 90D and All chart the six months to today from it. A custom range is
+ * charted from its own read, by day or by month, because the six months to
+ * today need not be its months.
+ */
+export function readsSixMonths(period: ExecChoice): boolean {
+  return !isCustom(period) && chartsByMonth(period);
+}
+
 /** "Conversions by month": the chart's title, also drawn while it loads. */
-export function chartTitle(period: ExecPeriod, key: ChartKey): string {
+export function chartTitle(period: ExecChoice, key: ChartKey): string {
   return `${CARD_LABELS[key]} by ${chartsByMonth(period) ? "month" : "day"}`;
+}
+
+/** How many Bangkok months a window touches; null when its dates cannot be read. */
+function monthsIn(period: PeriodDates): number | null {
+  const from = Date.parse(period.from);
+  const to = Date.parse(period.to);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return null;
+  return (
+    monthIndex(bangkokDay(new Date(to))) -
+    monthIndex(bangkokDay(new Date(from))) +
+    1
+  );
 }
 
 /**
  * The picked number's chart. By day, `answer` is the page's own read; by
- * month, it is the month chart's read (`monthsRange`), so every period draws
- * the same six months (board 1A).
+ * month, it is the month chart's read (`monthsRange`), so every window draws
+ * the same six months (board 1A). A custom range's chart, by day or by
+ * month, is its own read (`readsSixMonths`).
  */
 export function buildChart(
   answer: Answer,
-  period: ExecPeriod,
+  period: ExecChoice,
   key: ChartKey,
 ): ChartView {
   const byDay = !chartsByMonth(period);
+  const custom = isCustom(period);
   const title = chartTitle(period, key);
   const isMoney = key === "sales" || key === "commission";
 
@@ -998,9 +1010,10 @@ export function buildChart(
     ? fillDays(answer.period, points)
     : fillMonths(answer.period, points);
 
-  const partial = byDay
-    ? null
-    : partialMonth(answer.period.to, answer.lastUpdated);
+  // A custom range's sentence names its days, so each of its months goes by
+  // its name: never "so far" on a month the range cut, or has not reached.
+  const partial =
+    byDay || custom ? null : partialMonth(answer.period.to, answer.lastUpdated);
   const max = Math.max(0, ...entries.map(([, value]) => value));
   const bars: ChartBar[] = entries.map(([bucket, value]) => {
     const label = byDay
@@ -1016,10 +1029,14 @@ export function buildChart(
   });
 
   const to = day(answer.period.to);
-  // Board 1A: "Last 6 months. October runs to 15/10/2026."
-  let sentence = byDay
-    ? `${fullSpan(answer.period)}.`
-    : `Last ${bars.length} months.`;
+  // Board 1A: "Last 6 months. October runs to 15/10/2026." A custom range
+  // names its own days, and says when it holds more months than are drawn.
+  let sentence = `Last ${bars.length} months.`;
+  if (byDay || custom) sentence = `${fullSpan(answer.period)}.`;
+  const touched = custom && !byDay ? monthsIn(answer.period) : null;
+  if (touched !== null && touched > bars.length) {
+    sentence += ` The chart shows its last ${bars.length} months.`;
+  }
   const lastBar = bars[bars.length - 1];
   if (partial && lastBar?.key === partial) {
     sentence += ` ${MONTH_LONG.format(monthDate(partial))} runs to ${to}.`;
@@ -1204,6 +1221,11 @@ export type BrandRow = {
   /** "30,580.00 THB", one per currency. */
   commission: string[];
   conversions: string;
+  /**
+   * Words that tell two brands with one name apart on the stacked cards
+   * (#5707 S12): the partner and the offer, never shown otherwise.
+   */
+  tieBreak: string;
 };
 
 /** The board draws five brands; "View all" opens the rest. */
@@ -1268,6 +1290,7 @@ export function buildBrands(answer: Answer): BrandRow[] {
           formatMoney(line.payout, currencyUnit(line.currency)),
         ),
         conversions: formatCount(offer.conversions),
+        tieBreak: `${offer.networkId} offer ${offer.offerId}`,
       };
     });
 }
@@ -1371,9 +1394,10 @@ export function buildRisks(
  * "executive-overview-16-09-2026-to-15-10-2026.csv" (board 1G), or
  * "executive-overview-01-11-2026.csv" for a window of one day. All starts
  * at the server's 01/01/1970, which is no date anyone picked, so it is named
- * "all-time", as the page says "All time".
+ * "all-time", as the page says "All time". A custom range is named by the
+ * days the server read, like any other window.
  */
-export function exportFileName(range: ExecPeriod, period: PeriodDates): string {
+export function exportFileName(range: ExecChoice, period: PeriodDates): string {
   const dashed = (value: string) => day(value).replace(/\//g, "-");
   const to = dashed(period.to);
   const from = range === "All" ? "all-time" : dashed(period.from);
@@ -1383,7 +1407,7 @@ export function exportFileName(range: ExecPeriod, period: PeriodDates): string {
 }
 
 /** The report's Period line: the dates, or "All time, to 02/11/2026". */
-function periodLine(range: ExecPeriod, period: PeriodDates): string {
+function periodLine(range: ExecChoice, period: PeriodDates): string {
   return range === "All" ? `All time, to ${day(period.to)}` : fullSpan(period);
 }
 
@@ -1405,12 +1429,13 @@ function plain(value: string): string {
 /**
  * The page's report (board 1G): the scorecard, By partner and Top brands,
  * as shown: one line per currency, a figure the server does not send as
- * "Not available yet", never 0, and a part or a change the server has no
- * figure for yet as "Waiting on the server". The chart's bars and the risks
- * are not in it.
+ * "Not available yet", never 0, and a commission part the server has no
+ * figure for yet as "Waiting on the server". A change the server cannot
+ * give is left out, as the page leaves it out (#5807 review round 1, L5).
+ * The chart's bars and the risks are not in it.
  */
 export function buildExportCsv(input: {
-  range: ExecPeriod;
+  range: ExecChoice;
   period: { from: string; to: string };
   cards: readonly ScoreCard[];
   partners: PartnerList;
@@ -1444,9 +1469,7 @@ export function buildExportCsv(input: {
         card.label,
         line.value === EMPTY_VALUE ? "" : plain(line.value),
         line.unit,
-        [said, card.changeWaiting ? CHANGE_WAITING : null]
-          .filter(Boolean)
-          .join("; "),
+        said ?? "",
       );
     }
     for (const part of card.parts) {

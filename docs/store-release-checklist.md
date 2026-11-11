@@ -181,21 +181,34 @@ environment, which is every profile except `development`, `preview` and
 fails when any package outside the reviewed held set is off the matrix. Before
 the first 1.0.13 release build:
 
-- Align the packages under `pendingBeforeProductionBuild` (they clear
-  min-release-age on 4 and 7 Nov 2026). `react-native-screens` moves with
-  `expo-router`, which depends on `^4.30.1`. Run the app suite, which fails on a
-  second copy of any matrix package, and delete the entries in the same change.
-- On a preview build of that aligned tree, run the
-  `android-expo-modules-v2-runtime` smoke, and delete the entry. Record these
-  on #5161:
-  - the result;
-  - the commit SHA;
-  - the resolved `expo-modules-core` and `expo-modules-v2-react` versions;
-  - the EAS build ID, or the Depot run URL for a `--local` build.
-
-  The build log's `[expo-sdk-alignment]` lines also prove the hooks ran.
+- Done on 7 Nov 2026 (#5161): the 14 packages that were under
+  `pendingBeforeProductionBuild` are on the Expo SDK 58.0.22 matrix, with
+  `react-native-screens` 4.30.1 moved together with `expo-router` 58.0.29, and
+  the list is empty. A later SDK bump that leaves packages below the matrix
+  lists them there again; the app suite fails on an unlisted one, and on a
+  second copy of any matrix package.
+- Recorded on 9 Nov 2026 (#5161), and both entries deleted:
+  - `android-expo-modules-v2-runtime`: passed on EAS preview build
+    `400adafe` (1.0.13, versionCode 135, minified release) from `e8efed536`.
+  - `react-native-screens-4.30.1-device` on Android: passed on the same build.
+  - `react-native-screens-4.30.1-device` on iOS: a local Release-configuration
+    simulator build of `e8efed536` passed. A simulator is not the device build
+    this check asks for, so the check is repeated on a physical iPhone with
+    TestFlight build 51 (EAS `afb42867`, from `d8215fd7c`) before App Store
+    submission. Status: pending.
+  - Resolved: react-native-screens 4.30.1, and expo-modules-core 58.0.29 with
+    expo-modules-v2-react 0.2.7.
+  - Record:
+    [#5161 comment](https://github.com/mygogocash/gogocash-monorepo/issues/5161#issuecomment-6739791060).
+    The first 1.0.13 store builds come from `release/1.0.13` at `d8215fd7c`.
 - Build the first 1.0.13 release binaries from that proven commit, or from a
   descendant whose lockfile diff touches no native package.
+- Before the first staging OTA (`scripts/ota-update-staging.sh`) from a tree
+  with the 7 Nov alignment, run `eas build:list --runtime-version 1.0.13
+  --platform all` and retire from testers any 1.0.13 binary built from a commit
+  before the alignment: the preview profile uses the `staging` channel, and its
+  JS would run on the older native code. On 7 Nov 2026 that list was empty
+  (the newest build of any profile was 1.0.12).
 - On the first 1.0.13 iOS build, check the status-bar style on a device: React
   Native 0.88.1 moved status-bar ownership to the root view controller.
 

@@ -80,6 +80,8 @@ export function SupportContextPickerSheetV2({
                   accessibilityLabel={[title, caption, tc(status.label)].filter(Boolean).join(", ")}
                   accessibilityRole="button"
                   contentStyle={[styles.row, { borderBottomColor: surfaces.borderSubtle }]}
+                  // A pick from a list (#6058): nothing is pre-selected, so every tap is a choice.
+                  haptic="segmentChange"
                   key={option.id}
                   onPress={() => type && onPick(type, option)}
                   pressScale={motion.scale.subtlePress}

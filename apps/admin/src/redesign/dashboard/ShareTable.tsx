@@ -8,12 +8,15 @@ import { NOT_AVAILABLE, type LogoTone, type ShareRow } from "./dashboardModel";
 
 // Fill, ink and the board's own light line per tone (Dashboard.dc.html LOGO).
 // Four of the lines have no token yet, so they are the board's hex values.
+// Those pastels glare on a dark tile, so dark mixes the tone's ink into its
+// fill instead: at least 3:1, and still quieter than the letters (#5705).
 const TONE: Record<LogoTone, string> = {
   warm: "border-ggc-notice-line bg-ggc-warning-soft text-ggc-warning",
-  blue: "border-[#C9D8F5] bg-ggc-info-soft text-ggc-info",
-  violet: "border-[#DDD3F3] bg-ggc-violet-soft text-ggc-violet",
-  plus: "border-[#F5C7DC] bg-ggc-plus-soft text-ggc-plus",
-  gold: "border-[#EDDFA6] bg-ggc-gold-soft text-ggc-gold",
+  blue: "border-[#C9D8F5] dark:border-[color-mix(in_srgb,var(--color-ggc-info)_60%,var(--color-ggc-info-soft))] bg-ggc-info-soft text-ggc-info",
+  violet:
+    "border-[#DDD3F3] dark:border-[color-mix(in_srgb,var(--color-ggc-violet)_60%,var(--color-ggc-violet-soft))] bg-ggc-violet-soft text-ggc-violet",
+  plus: "border-[#F5C7DC] dark:border-[color-mix(in_srgb,var(--color-ggc-plus)_60%,var(--color-ggc-plus-soft))] bg-ggc-plus-soft text-ggc-plus",
+  gold: "border-[#EDDFA6] dark:border-[color-mix(in_srgb,var(--color-ggc-gold)_60%,var(--color-ggc-gold-soft))] bg-ggc-gold-soft text-ggc-gold",
   plain: "border-ggc-line bg-ggc-subtle text-ggc-ink-muted",
 };
 
@@ -113,6 +116,7 @@ export default function ShareTable({
       key: "payout",
       header: "Total payout",
       width: "minmax(116px, max-content)",
+      type: "money",
       // One line per currency (D22): amounts in different currencies are
       // never added together.
       cell: (row) =>
@@ -155,6 +159,15 @@ export default function ShareTable({
           rowKey={(row) => row.key}
           minWidth={380}
           density="compact"
+          stacked={{
+            title: (row) => `${first} ${row.name}`,
+            // Two offers can share a shop name ("Unknown offer"); the offer
+            // or the partner tells them apart.
+            tieBreak: (row) => row.tieBreak ?? row.key,
+            // The name cell is the title and a decorative logo.
+            titleColumn: "name",
+            facts: ["conversions", "share", "payout"],
+          }}
           fill
         />
       ) : (

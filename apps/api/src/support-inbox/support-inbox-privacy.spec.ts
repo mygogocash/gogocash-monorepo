@@ -299,6 +299,8 @@ describe('SupportInboxService side-menu counts (#4361)', () => {
         items: {},
         asOf: '2026-10-30T05:00:00.000Z',
       },
+      // Fail-closed: this file leaves SUPPORT_CHAT_ENABLED unset.
+      in_app_enabled: false,
     });
   });
 
@@ -410,6 +412,85 @@ describe('SupportInboxService side-menu counts (#4361)', () => {
       pipelineFor({ channel: 'line_oa', status: open }),
       pipelineFor({ channel: 'messenger', status: open }),
     ]);
+  });
+
+  /**
+   * #4273 slice 1: the same summary also says whether in-app chat is on.
+   * Only the literal `SUPPORT_CHAT_ENABLED=1` is on. The switch is
+   * process-global, so an empty country assignment still reports it and
+   * still reads nothing.
+   */
+  describe('in-app switch (#4273 slice 1)', () => {
+    const ENV = 'SUPPORT_CHAT_ENABLED';
+    const prior = process.env[ENV];
+
+    afterEach(() => {
+      if (prior === undefined) delete process.env[ENV];
+      else process.env[ENV] = prior;
+    });
+
+    function setSwitch(value: string | undefined): void {
+      if (value === undefined) delete process.env[ENV];
+      else process.env[ENV] = value;
+    }
+
+    const HQ_COUNTS = {
+      all: 7,
+      waiting: 5,
+      in_app: 3,
+      line_oa: 2,
+      messenger: 2,
+    };
+    const ZERO_COUNTS = {
+      all: 0,
+      waiting: 0,
+      in_app: 0,
+      line_oa: 0,
+      messenger: 0,
+    };
+
+    it.each<[string, string | undefined, boolean]>([
+      ['unset', undefined, false],
+      ['0', '0', false],
+      ['true', 'true', false],
+      ['a padded 1', ' 1 ', false],
+      ['1', '1', true],
+    ])(
+      'summarizeThreads reports SUPPORT_CHAT_ENABLED %s as %s and keeps the list counts',
+      async (_label, value, enabled) => {
+        setSwitch(value);
+        const fake = seedCountWorld();
+        const read = await fake.inbox.summarizeThreads({}, HQ_ACCESS, NOW);
+        expect(read.in_app_enabled).toBe(enabled);
+        expect(read.summary.counts).toEqual(HQ_COUNTS);
+        expect(Object.keys(read.summary).sort()).toEqual([
+          'asOf',
+          'counts',
+          'items',
+          'totals',
+        ]);
+      },
+    );
+
+    it.each<[string, string | undefined, boolean]>([
+      ['off', undefined, false],
+      ['on', '1', true],
+    ])(
+      'an empty country assignment still reports the switch %s and reads nothing',
+      async (_label, value, enabled) => {
+        setSwitch(value);
+        const fake = seedCountWorld();
+        const aggregate = jest.spyOn(fake.models.threadModel, 'aggregate');
+        const read = await fake.inbox.summarizeThreads(
+          {},
+          EMPTY_ASSIGNMENT,
+          NOW,
+        );
+        expect(read.in_app_enabled).toBe(enabled);
+        expect(read.summary.counts).toEqual(ZERO_COUNTS);
+        expect(aggregate).not.toHaveBeenCalled();
+      },
+    );
   });
 });
 
@@ -1764,12 +1845,39 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
             items: {},
             asOf: T(30).toISOString(),
           },
+          in_app_enabled: false,
         });
         // Newest account first, as the ids sort.
         expect(read.matchedMemberIds).toEqual(
           [String(w.ploy._id), String(w.minh._id)].sort().reverse(),
         );
       });
+
+      it.each<[string, string | undefined, boolean]>([
+        ['off', '0', false],
+        ['on', '1', true],
+      ])(
+        'a searched summary reports the in-app switch %s on the same response',
+        async (_label, value, enabled) => {
+          const env = 'SUPPORT_CHAT_ENABLED';
+          const prior = process.env[env];
+          if (value === undefined) delete process.env[env];
+          else process.env[env] = value;
+          try {
+            const world = seedSearchWorld();
+            const searched = await world.fake.inbox.summarizeThreadSearch(
+              { search: 'cashback' },
+              HQ_ACCESS,
+              T(30),
+            );
+            expect(searched.response.in_app_enabled).toBe(enabled);
+            expect(searched.response.summary.counts.all).toBe(2);
+          } finally {
+            if (prior === undefined) delete process.env[env];
+            else process.env[env] = prior;
+          }
+        },
+      );
 
       it('answers the same counts as the list rows each item opens', async () => {
         const w = seedSearchWorld();

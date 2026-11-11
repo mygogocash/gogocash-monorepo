@@ -17,19 +17,28 @@
  *   press replays the same request. A first send releases it on the classic
  *   sure refusals and a merged account; a retry releases it only on a 400 or
  *   a 422, and keeps it on every other refusal (`rewardKeyReleased`, #5410).
+ *   503 COMPENSATION_NOT_FOR_ORDER_OFF is the exception: the route wrote
+ *   nothing, so the key is released and the admin is told this compensation
+ *   is switched off (#4179).
  * - Done shows only after the server's answer proves the reward.
  * - A reward waiting for an answer is read from the stored command on every
  *   render and on every `storage` event, so its card follows other tabs. A
  *   send of a waiting reward this tab showed is refused inside the lock
  *   unless that very command is still pending (#5377 item 5, the classic
- *   form's guard from #5383). A compensation the classic form left waiting
- *   is replayed with its stored key, and this page never stages a new one
- *   (#5377 item 1).
+ *   form's guard from #5383). An order compensation the classic form left
+ *   waiting is replayed with its stored key, and this page never stages a
+ *   new one (#5377 item 1). A compensation marked not for an order is staged
+ *   here (#4179).
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import type { AdminV2MemberLookupHit } from "@gogocash/contracts";
+import {
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE,
+  ADMIN_V2_COMPENSATION_TICKET_MAX_LENGTH,
+  adminV2CompensationTicketProblem,
+  type AdminV2MemberLookupHit,
+} from "@gogocash/contracts";
 
 import apiClient from "@/lib/api";
 import { getRewardHistory } from "@/lib/api/adminModulesApi";
@@ -38,6 +47,7 @@ import {
   acknowledgeDurableRewardGrantCommand,
   confirmDurableRewardGrantCommand,
   discardPendingDurableRewardGrantCommand,
+  isCompensationNotForOrderOff,
   readDurableRewardGrantCommand,
   REWARD_GRANT_COMMAND_STORAGE_KEY,
   rewardKeyReleased,
@@ -308,6 +318,7 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
   const [memberText, setMemberText] = useState("");
   const [check, setCheck] = useState<MemberCheck | null>(null);
   const [kind, setKind] = useState<RewardKindChoice>("");
+  const [notForOrder, setNotForOrder] = useState(false);
   const [reference, setReference] = useState("");
   const [currency, setCurrency] = useState<RewardCurrency>("THB");
   const [amount, setAmount] = useState("");
@@ -397,7 +408,18 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
             review.memberId,
         )
       : null;
-  const problem = draftProblem({ kind, reference, currency, amount, reason });
+  const markedCompensation = kind === "compensation" && notForOrder;
+  const ticketProblem = markedCompensation
+    ? (adminV2CompensationTicketProblem(reference)?.message ?? null)
+    : null;
+  const problem = draftProblem({
+    kind,
+    reference,
+    currency,
+    amount,
+    reason,
+    notForOrder: markedCompensation,
+  });
   const canReview =
     member !== null && problem === null && review === null && !busy;
   const amountWords = amount.trim() ? amountProblem(amount, currency) : null;
@@ -426,14 +448,19 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
 
   function onReview() {
     if (!member || problem !== null || review !== null || busy) return;
-    if (kind !== "giveaway" && kind !== "prize") return;
+    if (kind !== "giveaway" && kind !== "prize" && !markedCompensation) return;
     const id = reviews + 1;
     setReviews(id);
     setReview({
       id,
       memberId,
       memberName: member.name.displayName,
-      kind,
+      kind: markedCompensation
+        ? "compensation"
+        : kind === "prize"
+          ? "prize"
+          : "giveaway",
+      ...(markedCompensation ? { notForOrder: true } : {}),
       reference: referenceText,
       currency,
       amount: amount.trim(),
@@ -449,6 +476,7 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
   function onClearForm() {
     setMemberText("");
     setKind("");
+    setNotForOrder(false);
     setReference("");
     setCurrency("THB");
     setAmount("");
@@ -484,9 +512,10 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
    * refused. Said once: the reward is forgotten and its card closes, and
    * giving it again after checking is the admin's call.
    *
-   * A compensation only ever reaches a send through Retry, which remembers
+   * An order compensation only reaches a send through Retry, which remembers
    * it first, so this page replays one with its own key or refuses it, and
-   * never stages a new one (#5377 item 1).
+   * never stages a new one (#5377 item 1). A compensation marked not for an
+   * order is staged here like a giveaway (#4179).
    */
   function answeredElsewhere(sent: RewardReview): boolean {
     const intent = rewardIntent(sent);
@@ -587,11 +616,14 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
         ),
       );
     } catch (error) {
+      const switchedOff = isCompensationNotForOrderOff(error);
       const words = answered
-        ? sent.kind === "compensation"
+        ? sent.kind === "compensation" && !sent.notForOrder
           ? ANSWERED_ELSEWHERE_COMPENSATION
           : ANSWERED_ELSEWHERE
-        : getApiErrorMessage(error, "Could not give the reward.");
+        : switchedOff
+          ? ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE
+          : getApiErrorMessage(error, "Could not give the reward.");
       if (released || answered) {
         // The server refused before writing, or nothing was sent because
         // another tab answered this reward: the question closes, the words stay.
@@ -753,22 +785,45 @@ export default function GiveReward({ ownerId, adminName, onGiven }: Props) {
             label="Type"
             value={kind}
             options={REWARD_KIND_OPTIONS}
-            onChange={(event) =>
-              setKind(event.target.value as RewardKindChoice)
-            }
+            onChange={(event) => {
+              const next = event.target.value as RewardKindChoice;
+              setKind(next);
+              if (next !== "compensation") setNotForOrder(false);
+            }}
           />
           <FormField
             className="min-w-[220px] flex-[2_1_280px]"
-            label="Reference"
-            optional
+            label={markedCompensation ? "Ticket reference" : "Reference"}
+            optional={!markedCompensation}
             autoComplete="off"
-            placeholder="Campaign, quest or ticket"
-            maxLength={REFERENCE_MAX}
+            placeholder={
+              markedCompensation ? "CS-2041" : "Campaign, quest or ticket"
+            }
+            maxLength={
+              markedCompensation
+                ? ADMIN_V2_COMPENSATION_TICKET_MAX_LENGTH
+                : REFERENCE_MAX
+            }
             value={reference}
+            state={ticketProblem ? "invalid" : "default"}
+            help={ticketProblem ?? undefined}
+            live={ticketProblem !== null}
             onChange={(event) => setReference(event.target.value)}
           />
         </div>
         {kind === "compensation" ? (
+          <label className="font-ggc text-ggc-body text-ggc-ink flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="accent-ggc-accent mt-px size-4.5 shrink-0"
+              checked={notForOrder}
+              disabled={busy}
+              onChange={(event) => setNotForOrder(event.target.checked)}
+            />
+            <span>Not for an order</span>
+          </label>
+        ) : null}
+        {kind === "compensation" && !notForOrder ? (
           <Notice tone="rule">{COMPENSATION_RULE}</Notice>
         ) : null}
         <div className="flex flex-wrap gap-3">

@@ -39,6 +39,7 @@ import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
@@ -228,6 +229,12 @@ describe('WithdrawController unsupported mutation routes (HTTP)', () => {
           useValue: { appendRead: jest.fn().mockResolvedValue(undefined) },
         },
         { provide: AdminMemberErasureService, useValue: erasure },
+        // #5862 R-L7: no scope service is a 403 now; the unit wires one that
+        // answers head office, as these tests expect.
+        {
+          provide: AdminScopeService,
+          useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+        },
       ],
     })
       .overrideGuard(FirebaseAuthGuard)
@@ -320,6 +327,12 @@ describe('WithdrawController', () => {
           useValue: adminActivity,
         },
         { provide: AdminMemberErasureService, useValue: erasure },
+        // #5862 R-L7: no scope service is a 403 now; the unit wires one that
+        // answers head office, as these tests expect.
+        {
+          provide: AdminScopeService,
+          useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+        },
       ],
     })
       // Guards carry real Mongoose/JWT dependencies; we test controller
@@ -1365,6 +1378,8 @@ describe('WithdrawController', () => {
           id: 'admin-1',
           label: 'operator@gogocash.co',
           role: 'superadmin',
+          // #5862 R-M1: the admin email, for the own-account refusal.
+          email: 'operator@gogocash.co',
         },
         HQ_ACCESS,
       );
@@ -1433,6 +1448,8 @@ describe('WithdrawController', () => {
           id: 'admin-1',
           label: 'operator@gogocash.co',
           role: 'superadmin',
+          // #5862 R-M1: the admin email, for the own-account refusal.
+          email: 'operator@gogocash.co',
         },
         HQ_ACCESS,
       );

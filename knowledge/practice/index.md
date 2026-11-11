@@ -33,8 +33,9 @@ working-style rules in the same bucket as domain truth.
 - [discovery](./discovery.md) — continuous discovery before building
 - [alternative-mining](./alternative-mining.md) — pitch the better path
 - [session-startup](./session-startup.md) — the opening move
-- [agent-lessons](./agent-lessons.md) — shared LESSONS.md learning loop
+- [agent-lessons](./agent-lessons.md) — shared one-file-per-lesson learning loop
 - [context-headroom](./context-headroom.md) — pillars 6 & 7 (headroom + multi-agent)
+- [model-routing](./model-routing.md) — which AI tool and model does which work, and the delegation rules
 - [working-with-the-founder](./working-with-the-founder.md) — feedback, scoped diffs, Aside browser, env preference, maximize Depot + PostHog grant
 - [issue-tracker](./issue-tracker.md) — GitHub is the only live tracker; Linear is a frozen archive
 - [card-claim-lock](./card-claim-lock.md) — before starting a card, stop if an open PR says `Part of #n` or a `claimed:` label exists; otherwise add `claimed:<agent/session>` and remove it when the PR merges or is abandoned

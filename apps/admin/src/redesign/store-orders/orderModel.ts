@@ -13,6 +13,7 @@ import type {
 
 import { EMPTY_VALUE, formatDateTimeLine, formatMoney } from "../format";
 import type { StatusTone } from "../ui/statusTones";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /** List filter values drawn on board 1A. */
 export const ORDER_STATUS_FILTERS = [
@@ -35,7 +36,7 @@ export type OrderListStatusWord =
 const LIST_STATUS_TONE: Record<OrderListStatusWord, StatusTone> = {
   "To pack": "warning",
   Packing: "warning",
-  "Waiting for payment": "info",
+  "Waiting for payment": "warning",
   Sent: "positive",
   "Cancelled or refunded": "neutral",
 };
@@ -265,14 +266,19 @@ export function itemSizeLabel(
   return sku;
 }
 
-const PAGE_SIZE = 50;
-
-export function pageSlice<T>(rows: readonly T[], page: number): T[] {
-  const start = Math.max(0, (page - 1) * PAGE_SIZE);
-  return rows.slice(start, start + PAGE_SIZE);
+export function pageSlice<T>(
+  rows: readonly T[],
+  page: number,
+  pageSize: number = DEFAULT_PAGE_SIZE,
+): T[] {
+  const start = Math.max(0, (page - 1) * pageSize);
+  return rows.slice(start, start + pageSize);
 }
 
-export function pageCount(total: number): number {
+export function pageCount(
+  total: number,
+  pageSize: number = DEFAULT_PAGE_SIZE,
+): number {
   if (total <= 0) return 1;
-  return Math.ceil(total / PAGE_SIZE);
+  return Math.ceil(total / pageSize);
 }

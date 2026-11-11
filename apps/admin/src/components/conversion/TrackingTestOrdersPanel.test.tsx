@@ -10,7 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { opsSearchHref } from "@/lib/globalDashboardSearch";
+import { opsSearchIdHref } from "@/lib/globalDashboardSearch";
 
 const api = vi.hoisted(() => ({
   listTrackingTestOrders: vi.fn(),
@@ -141,7 +141,7 @@ describe("TrackingTestOrdersPanel (#3133 B4)", () => {
     expect(within(resultCellOf("Shopee TH")).getByText("Waiting")).toBeTruthy();
     expect(within(resultCellOf("Lazada TH")).getByText("Tracked")).toBeTruthy();
     const link = within(table).getByRole("link", { name: "763322654" });
-    expect(link.getAttribute("href")).toBe(opsSearchHref("763322654"));
+    expect(link.getAttribute("href")).toBe(opsSearchIdHref("763322654"));
   });
 
   it("records a test order through the API and reloads the list", async () => {

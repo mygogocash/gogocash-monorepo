@@ -1,3 +1,4 @@
+import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 import type { ReferralClaim } from "@/types/adminModules";
 
@@ -130,6 +131,28 @@ export function inviterWord(
   return memberWords(claim.inviterName, claim.inviterId);
 }
 
+/**
+ * A claim's card heading below 768px (#5707): the inviter and the friend, so
+ * two claims by one inviter read apart. It also names the card's action
+ * group and More details. With no account found, the detail the inviter gave
+ * names the friend.
+ */
+export function claimCardTitle(
+  claim: Pick<
+    ReferralClaim,
+    "inviterName" | "inviterId" | "claimantName" | "claimantId" | "masked"
+  >,
+): string {
+  const from = `Claim from ${inviterWord(claim)}`;
+  if (claim.claimantId.trim() !== "") {
+    return `${from} for ${memberWords(claim.claimantName, claim.claimantId)}`;
+  }
+  const detail = claim.masked.trim();
+  return detail
+    ? `${from} for ${detail}, no account found`
+    : `${from}, no account found`;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Decision 2 on #4236: a waiting claim's age turns amber after 3 days. */
@@ -229,7 +252,7 @@ export function decisionRefusalWords(
  * nothing. Any other reply, a 200 the page cannot read included, is no clear
  * answer, so the decision may have been saved (#5226).
  */
-export function isRefusal(status: string): boolean {
+export function isRefusedDecision(status: string): boolean {
   return status === "already_referred" || REFUSALS.has(status);
 }
 
@@ -251,6 +274,29 @@ export function answerStatus(error: unknown): number | null {
   ) as { status?: unknown } | null | undefined;
   if (typeof reply?.status !== "number") return null;
   return reply.status >= 400 && reply.status < 500 ? reply.status : null;
+}
+
+/**
+ * The words for a decision's 4xx that came with none of its own (a bare 409
+ * from a proxy, say): its status's own words, never the generic line (#5710
+ * round 2). A 4xx saved nothing.
+ */
+export function decisionStatusWords(status: number): string {
+  switch (status) {
+    case 401:
+      return friendlyStatusMessage(401);
+    case 403:
+      return friendlyStatusMessage(403);
+    case 404:
+      return friendlyStatusMessage(404);
+    case 408:
+    case 429:
+      return friendlyStatusMessage(429);
+    case 409:
+      return "The claim changed since you opened it. Read it again, then decide.";
+    default:
+      return "The server did not accept this decision. Nothing was changed.";
+  }
 }
 
 const MEMBER_ID = /^[0-9a-f]{24}$/i;

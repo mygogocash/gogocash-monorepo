@@ -87,7 +87,7 @@ export function MissingSentGuide({ onShop, onViewStatus, receipt }: MissingSentG
         </View>
       </KeyboardAwareScreen>
       <MissingBottomBar>
-        <GuideButton label={tc("View claim status")} onPress={onViewStatus} testID="missing-guide-view-status" />
+        <GuideButton haptic="navigate" label={tc("View claim status")} onPress={onViewStatus} testID="missing-guide-view-status" />
         <MissingTextButton label={tc("Continue Shopping")} onPress={onShop} />
       </MissingBottomBar>
     </View>

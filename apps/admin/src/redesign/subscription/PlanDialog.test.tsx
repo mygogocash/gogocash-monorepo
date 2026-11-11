@@ -13,23 +13,32 @@ import PlanDialog, { type PlanDialogProps } from "./PlanDialog";
 import { planDraftFrom } from "./subscriptionModel";
 import { PLAN_MONTHLY } from "./subscriptionFixtures";
 
+import { httpFailure, kitActions } from "@/redesign/testing/errorKit";
+
 afterEach(() => {
   cleanup();
 });
 
-function renderDialog(over: Partial<PlanDialogProps> = {}) {
-  const props: PlanDialogProps = {
+function dialogProps(over: Partial<PlanDialogProps> = {}): PlanDialogProps {
+  return {
     title: "Edit plan: Monthly plan",
     draft: planDraftFrom(PLAN_MONTHLY),
     onDraftChange: vi.fn(),
     problems: {},
     changed: true,
     busy: false,
-    error: null,
+    failure: null,
+    onRetry: vi.fn(),
+    onReload: vi.fn(),
+    onCheck: vi.fn(),
     onSave: vi.fn(),
     onClose: vi.fn(),
     ...over,
   };
+}
+
+function renderDialog(over: Partial<PlanDialogProps> = {}) {
+  const props = dialogProps(over);
   render(
     <>
       <button type="button">Behind the pop-up</button>
@@ -198,5 +207,71 @@ describe("PlanDialog: while saving (review r3 L5)", () => {
         false,
       );
     }
+  });
+});
+
+const REF_ID = "11111111-1111-4111-8111-111111111111";
+
+describe("PlanDialog: a failed save draws the error kit (#5710 E5)", () => {
+  it("a refusal shows the server's words and the Ref, and offers no Try again", () => {
+    renderDialog({
+      failure: httpFailure(403, "Plans are closed to you.", {
+        "x-request-id": REF_ID,
+      }),
+    });
+    const dialog = screen.getByRole("dialog");
+    const alert = within(dialog).getByRole("alert");
+    expect(alert.textContent).toContain("Could not save this plan.");
+    expect(alert.textContent).toContain("Plans are closed to you.");
+    expect(within(dialog).getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
+  it("a server error on a save says it may have been saved, and offers Check and Try again", async () => {
+    const user = userEvent.setup();
+    const props = renderDialog({
+      failure: httpFailure(500, "Counting timed out", {
+        "x-request-id": REF_ID,
+      }),
+    });
+    const alert = within(screen.getByRole("dialog")).getByRole("alert");
+    expect(alert.textContent).toContain(
+      "The server had a problem. It may have been saved.",
+    );
+    expect(alert.textContent).toContain("Counting timed out");
+    expect(screen.getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+    await user.click(
+      kitActions(alert).getByRole("button", { name: "Check if it was saved" }),
+    );
+    expect(props.onCheck).toHaveBeenCalledTimes(1);
+    await user.click(
+      kitActions(alert).getByRole("button", { name: "Try again" }),
+    );
+    expect(props.onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("a validation answer that names the price puts focus in Price", () => {
+    // The answer comes after the pop-up opened, as a save's answer does.
+    const props = dialogProps();
+    const { rerender } = render(<PlanDialog {...props} />);
+    rerender(
+      <PlanDialog
+        {...props}
+        failure={httpFailure(422, "price must not be less than 0")}
+      />,
+    );
+    const alert = within(screen.getByRole("dialog")).getByRole("alert");
+    expect(alert.textContent).toContain("Not done: Price needs a fix.");
+    expect(alert.textContent).toContain("price must not be less than 0");
+    expect(screen.getByLabelText(/^Price/)).toHaveFocus();
+  });
+
+  it("with no failure yet the kit line is already in the pop-up and draws no alert", () => {
+    renderDialog({ failure: null });
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(within(dialog).getAllByRole("status").length).toBeGreaterThan(0);
   });
 });

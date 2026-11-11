@@ -55,13 +55,17 @@ import {
 } from './dto/auth.dto';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
-import { OtpService } from './otp.service';
+import { EMAIL_OTP_TTL_MINUTES, OtpService } from './otp.service';
 import { RateLimitGuard } from './rate-limit.guard';
 import { RateLimit } from './rate-limit.decorator';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { EmailService } from '../email/email.service';
+import {
+  emailMayHaveBeenDelivered,
+  emailUnconfirmedError,
+} from '../email/email-delivery-error';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
 import { NotificationService } from 'src/notification/notification.service';
@@ -249,7 +253,9 @@ export class AuthController {
         occurrenceId: `${userId}:${authMethod}:${now.slice(0, 10)}`,
         vars: {
           detail: `Signed in with ${String(result.user?.provider ?? '').trim() || authMethod}`,
-          occurredAt: `${now.slice(0, 10)} ${now.slice(11, 16)} UTC`,
+          // An ISO instant: the copy shows it per locale on the Bangkok clock
+          // (#5722). The occurrence key above stays on the UTC day.
+          occurredAt: now,
         },
       });
     } catch {
@@ -854,14 +860,19 @@ export class AuthController {
       reauthProof: body.reauth_proof,
       firebaseIdToken: body.idToken,
     });
-    await this.notifyEmailChanged(id);
+    // #5179: the change ended every other session in its own write, so this
+    // device holds a token the guard refuses until the answer reaches it. The
+    // alert starts here but is not awaited: a slow mailer or LINE push must not
+    // widen the window in which this device's next request is refused.
+    void this.notifyEmailChanged(id);
     return result;
   }
 
   /**
    * #3664 — tell the member their verified email changed (`alwaysSend`
    * security event: email to the new address, and LINE when linked). Keyed per
-   * change, without the address. Never throws: the change has already landed.
+   * change, without the address. Never throws, so the caller may leave it
+   * running after the answer (#5179): the change has already landed.
    */
   private async notifyEmailChanged(userId: string): Promise<void> {
     const now = new Date().toISOString();
@@ -870,7 +881,8 @@ export class AuthController {
         userId,
         event: 'security.email_changed',
         occurrenceId: `email-change:${userId}:${now}`,
-        vars: { occurredAt: `${now.slice(0, 10)} ${now.slice(11, 16)} UTC` },
+        // An ISO instant, shown per locale on the Bangkok clock (#5722).
+        vars: { occurredAt: now },
       });
     } catch {
       // Swallowed by design: see the note above.
@@ -1144,7 +1156,22 @@ export class AuthController {
   async requestOtp(@Body(otpBodyValidation) body: RequestOtpDto) {
     // Generate and send OTP via email
     const otp = await this.otpService.createOtp(body.email);
-    await this.emailService.sendOtp(body.email, otp);
+    try {
+      await this.emailService.sendOtp(body.email, otp, EMAIL_OTP_TTL_MINUTES);
+    } catch (error) {
+      // #5722 slice 1.3b: the code stays either way (nothing here deletes
+      // it). When the email may have been delivered, the member is told to
+      // look in the inbox first: asking again replaces the code they hold.
+      if (emailMayHaveBeenDelivered(error)) {
+        throw emailUnconfirmedError({
+          carried: 'code',
+          check: 'Check your inbox',
+          validFor: `${EMAIL_OTP_TTL_MINUTES} minutes`,
+          retry: 'try again',
+        });
+      }
+      throw error;
+    }
 
     // SECURITY: Don't leak whether email exists in database
     return {
@@ -1169,6 +1196,20 @@ export class AuthController {
       // #2217 — expiry is already a 400 from OtpService. Saying "expired"
       // here made a typo read the same as a spent code.
       throw new UnauthorizedException('Invalid OTP code');
+    }
+
+    // #5724 slice 3.2: a correct code to this address proves it receives mail,
+    // so an undeliverable mark on it (a hard bounce or a complaint) is cleared
+    // and member notices to it send again. Best effort: a failed clear never
+    // fails the verification, and the log names the error, never the address.
+    try {
+      await this.users?.clearEmailUndeliverable(body.email);
+    } catch (error) {
+      this.logger.warn(
+        `Undeliverable mark not cleared after a verified code: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }`,
+      );
     }
 
     // STEP 2: Generate temporary token (5 minutes) for registration

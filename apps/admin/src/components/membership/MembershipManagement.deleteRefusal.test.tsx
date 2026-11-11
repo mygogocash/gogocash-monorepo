@@ -38,7 +38,7 @@ const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("@/lib/api/adminModulesApi", () => api);
 // A head-office Super Admin: only one may add, edit or delete a tier (#5547).
 vi.mock("@/hooks/usePermissions", () => ({
-  usePermissions: () => ({ apiRole: "superadmin", canMutateGlobal: true }),
+  usePermissions: () => ({ apiRole: "superadmin", canMutateThbList: true }),
 }));
 vi.mock("react-hot-toast", () => ({ default: toasts }));
 

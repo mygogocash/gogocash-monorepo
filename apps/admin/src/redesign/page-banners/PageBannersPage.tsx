@@ -31,6 +31,7 @@ import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import type { StatusTone } from "../ui/statusTones";
 import PageBannerEditor from "./PageBannerEditor";
@@ -166,19 +167,22 @@ export default function PageBannersPage() {
 
       {saved ? <Notice tone="confirmation">{saved}</Notice> : null}
 
-      {loadError ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-          Could not load page banners. Please try again.
-        </p>
-      ) : null}
-
-      {loading ? (
-        <p
-          role="status"
-          className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5"
-        >
-          Loading page banners…
-        </p>
+      {loadError || loading ? (
+        // One block for loading and failed, so the error line stays on the
+        // page across both (#5710 review L2).
+        <StateBlock
+          variant="read"
+          what="page banners"
+          shape="rows"
+          count={5}
+          label="Loading page banners"
+          error={loadError ?? null}
+          onRetry={() => {
+            targetQueries.forEach((query) => {
+              if (query.isError) void query.refetch();
+            });
+          }}
+        />
       ) : (
         <DataTable
           title="Page banners"
@@ -187,6 +191,14 @@ export default function PageBannersPage() {
           rowKey={(row) => row.key}
           selectedKey={editing ? `${editing.targetId}:${editing.slot}` : null}
           minWidth={900}
+          stacked={{
+            title: (row) => `${row.pageLabel}, ${row.slotLabel}`,
+            // Only the page's h1 is above this list.
+            headingLevel: 2,
+            status: "status",
+            facts: ["page", "picture", "opens"],
+            action: "action",
+          }}
           density="list"
         />
       )}

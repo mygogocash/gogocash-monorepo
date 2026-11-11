@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useState } from "react";
 import toast from "react-hot-toast";
 
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-
+import { FrameIcon } from "../frame/frameIcons";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import ErrorLine from "../ui/ErrorLine";
+import { focusLabeled } from "../ui/focusLabeled";
 import StatusPill from "../ui/StatusPill";
 
 import type { BenefitCardModel } from "./memberBenefits";
@@ -22,12 +23,13 @@ const ACTION_WORDS: Record<Action, string> = {
 };
 const EVERY_ACTION: readonly Action[] = ["pause", "resume", "extend", "cancel"];
 
-// design-ok: #A3195B, #2457C5 and #5B3FA8 are the board's 2px plan frames
-// (plus, info and violet inks); no border token carries them.
+// The board's 2px plan frames are the plus, info and violet inks (#A3195B,
+// #2457C5 and #5B3FA8, the tokens' light values), so the tokens draw them:
+// light is the same, and dark gets its own ink instead of 2.3:1 (#5705).
 const FRAME: Record<BenefitCardModel["frame"], string> = {
-  plus: "border-2 border-[#A3195B]",
-  info: "border-2 border-[#2457C5]",
-  violet: "border-2 border-[#5B3FA8]",
+  plus: "border-2 border-ggc-plus",
+  info: "border-2 border-ggc-info",
+  violet: "border-2 border-ggc-violet",
   line: "border border-ggc-line",
 };
 
@@ -78,6 +80,7 @@ export default function MemberBenefitCard({
   noun,
   actions = EVERY_ACTION,
   cancelReason = false,
+  listHref,
 }: {
   card: BenefitCardModel;
   actionId: string | null;
@@ -95,11 +98,12 @@ export default function MemberBenefitCard({
   actions?: readonly Action[];
   /** Cancel asks for a required reason and sends it (the membership DTO's rule). */
   cancelReason?: boolean;
+  /** Where a missing record sends the admin back. */
+  listHref?: string;
 }) {
   const queryClient = useQueryClient();
   const [moving, setMoving] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
   const plan = noun.toLowerCase();
   const mutation = useMutation({
     mutationFn: ({
@@ -124,20 +128,26 @@ export default function MemberBenefitCard({
       toast.success(`${noun} updated`);
       void queryClient.invalidateQueries({ queryKey: refreshKey });
     },
-    onError: (error, { action }) => {
-      const words = getApiErrorMessage(error, `Couldn't update the ${plan}.`);
-      // A refused cancel stays in its question, where the admin is looking.
-      if (action === "cancel") setRefusal(words);
-      else toast.error(words);
-    },
   });
+  // The cancel question draws its own failure; every other action draws its
+  // failure under the card. Each failed request rejects with a new object, so
+  // the kit reads and announces each failure as a new line.
+  const failedAction = mutation.variables?.action;
+  const cancelError =
+    asking && failedAction === "cancel" ? mutation.error : null;
+  const cardError =
+    failedAction && failedAction !== "cancel" ? mutation.error : null;
+  const replay = () => {
+    if (mutation.isPending || !mutation.variables) return;
+    mutation.mutate(mutation.variables);
+  };
 
   const pick = (action: string) => {
     if (!actionId || !actions.includes(action as Action)) return;
     if (action === "extend") {
       setMoving(card.nextBilling.slice(0, 10));
     } else if (action === "cancel") {
-      setRefusal(null);
+      mutation.reset();
       setAsking(true);
     } else if (action === "pause" || action === "resume") {
       mutation.mutate({ action });
@@ -207,9 +217,10 @@ export default function MemberBenefitCard({
       <div className="border-ggc-line flex flex-wrap items-center gap-2 border-t pt-3">
         <Link
           href={card.admin.href}
-          className={`text-ggc-body text-ggc-accent font-medium underline ${FOCUS}`}
+          className={`text-ggc-body text-ggc-accent inline-flex items-center gap-1 font-medium underline ${FOCUS}`}
         >
           {card.admin.label}
+          <FrameIcon name="chevronRight" size={14} />
         </Link>
         <span className="flex-auto" />
         {actionId ? (
@@ -231,6 +242,14 @@ export default function MemberBenefitCard({
           </label>
         ) : null}
       </div>
+      <ErrorLine
+        error={cardError}
+        op="write"
+        about={`Could not update this ${plan}.`}
+        onRetry={replay}
+        onReload={replay}
+        listHref={listHref}
+      />
       <ConfirmDialog
         open={asking}
         title={`Cancel this ${plan}?`}
@@ -239,9 +258,19 @@ export default function MemberBenefitCard({
         tone="danger"
         reason={cancelReason ? { required: true } : undefined}
         busy={mutation.isPending}
-        error={refusal}
+        failure={
+          <ErrorLine
+            error={cancelError}
+            op="write"
+            about={`Could not cancel this ${plan}.`}
+            onRetry={replay}
+            onReload={replay}
+            listHref={listHref}
+            fields={cancelReason ? { reason: "Reason" } : undefined}
+            onFixField={cancelReason ? () => focusLabeled("Reason") : undefined}
+          />
+        }
         onConfirm={(reason) => {
-          setRefusal(null);
           // Closed once the answer is in, when Actions is on again, so focus
           // can go back to it.
           mutation.mutate(

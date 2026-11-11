@@ -23,6 +23,7 @@ import {
   type ProductDraft,
   type ProductSavePayload,
 } from "./productModel";
+import PageContainer from "../ui/PageContainer";
 
 export type StoreProductEditorProps = {
   draft: ProductDraft;
@@ -102,10 +103,10 @@ export default function StoreProductEditor({
   const alert = localError || saveError;
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[880px] flex-col gap-6 pb-28">
+    <PageContainer width="reading" className="relative pb-28">
       <PageHeader
         title={title}
-        icon="store"
+        icon="box"
         tile="accent"
         subtitle="Shop, name, price, sizes and whether members can buy it."
         actions={
@@ -353,6 +354,6 @@ export default function StoreProductEditor({
         onCancel={onCancelArchive}
         onConfirm={onConfirmArchive}
       />
-    </div>
+    </PageContainer>
   );
 }

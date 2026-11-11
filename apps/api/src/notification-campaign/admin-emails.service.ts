@@ -1,8 +1,10 @@
 import type {
   AdminEmailCatalogResponse,
+  AdminEmailCatalogWords,
   AdminEmailMemberListResponse,
   AdminOpsRoutingResponse,
   NotificationCampaignEmailRow,
+  UserLocale,
 } from '@gogocash/contracts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -16,9 +18,11 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { CountriesService } from 'src/countries/countries.service';
+import { SYSTEM_EMAILS } from 'src/email/system-email.catalog';
 import { renderNotificationCopy } from 'src/notification/notification-copy.catalog';
 import {
   NOTIFICATION_EVENT_CATALOG,
+  NOTIFICATION_EVENT_SENT_BY_CODE,
   type NotificationEventKey,
   type NotificationEventVars,
 } from 'src/notification/notification-event.catalog';
@@ -39,9 +43,10 @@ const MAX_LIMIT = 100;
 /**
  * Fixed sample vars for BE-21 catalog words (#4262). Matches the admin mock's
  * 1,290.00 THB sample so page 79 practice data and the live catalog agree.
- * Never member data.
+ * Never member data. #5723 (slice 2.2): the message preview renders from the
+ * same values, so the words and the preview of one message agree.
  */
-const CATALOG_SAMPLE_VARS: NotificationEventVars = {
+export const CATALOG_SAMPLE_VARS: NotificationEventVars = {
   amount: '1,290.00',
   currency: 'THB',
   merchant: 'Shopee',
@@ -50,6 +55,8 @@ const CATALOG_SAMPLE_VARS: NotificationEventVars = {
   points: '120',
   questName: 'Weekly streak',
   reason: 'account name mismatch',
+  // An ISO instant, the shape live sends carry since #5722, so the words show
+  // the time as members read it: 07:00 on 25 July, Bangkok clock.
   occurredAt: '2026-07-25T00:00:00.000Z',
   detail: 'iPhone · Bangkok',
   dueAt: '2026-08-06T16:59:59.999Z',
@@ -153,34 +160,39 @@ export class AdminEmailsService {
     };
   }
 
+  /**
+   * #5723 (slice 2.1): every email the API sends, once. The 17 member events
+   * say whether code sends them (`sent_by_code`) and carry English, Thai and
+   * Vietnamese sample words; `system_emails` lists the rest; ops alerts are
+   * a count, since Alert routing lists them. Built fresh on each call.
+   */
   catalog(): AdminEmailCatalogResponse {
     return {
       events: Object.values(NOTIFICATION_EVENT_CATALOG).map((event) => {
         const key = event.key as NotificationEventKey;
-        const en = renderNotificationCopy(key, CATALOG_SAMPLE_VARS, 'en');
-        const th = renderNotificationCopy(key, CATALOG_SAMPLE_VARS, 'th');
         return {
           key: event.key,
           label: event.label,
           category: event.category,
           channels: [...event.channels],
           always_send: event.alwaysSend,
+          sent_by_code: NOTIFICATION_EVENT_SENT_BY_CODE[key],
           words: {
-            en: {
-              locale: en.locale,
-              subject: en.subject,
-              lines: [...en.lines],
-              push: { title: en.push.title, body: en.push.body },
-            },
-            th: {
-              locale: th.locale,
-              subject: th.subject,
-              lines: [...th.lines],
-              push: { title: th.push.title, body: th.push.body },
-            },
+            en: catalogWords(key, 'en'),
+            th: catalogWords(key, 'th'),
+            vi: catalogWords(key, 'vi'),
           },
         };
       }),
+      system_emails: SYSTEM_EMAILS.map((email) => ({
+        key: email.key,
+        label: email.label,
+        audience: email.audience,
+        when: email.when,
+        languages: [...email.languages],
+        sent_by_code: email.sentFrom.length > 0,
+      })),
+      ops_alert_count: OPS_ALERT_EVENT_KEYS.length,
     };
   }
 
@@ -224,6 +236,20 @@ export class AdminEmailsService {
       admin_emails: adminEmails,
     };
   }
+}
+
+/** One language's sample words for an event, from the member copy catalog. */
+function catalogWords(
+  key: NotificationEventKey,
+  locale: UserLocale,
+): AdminEmailCatalogWords {
+  const rendered = renderNotificationCopy(key, CATALOG_SAMPLE_VARS, locale);
+  return {
+    locale: rendered.locale,
+    subject: rendered.subject,
+    lines: [...rendered.lines],
+    push: { title: rendered.push.title, body: rendered.push.body },
+  };
 }
 
 function toEmailRow(row: MemberRow): NotificationCampaignEmailRow {

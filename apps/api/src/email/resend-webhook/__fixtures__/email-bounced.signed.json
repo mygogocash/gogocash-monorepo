@@ -1,0 +1,9 @@
+{
+  "_note": "Signed with the unit-test secret only (resend-webhook.test-support.ts). The signature was computed independently with Python hmac/sha256 over `${svix-id}.${svix-timestamp}.${body}`, the Standard Webhooks scheme Resend uses. Not a real secret, address or message.",
+  "headers": {
+    "svix-id": "msg_fixture5724bounced0001",
+    "svix-timestamp": "1794013323",
+    "svix-signature": "v1,jiIaq1fop1KDxpdlpHOYeHmXx5AX/x3E4sqj8WY9g+I="
+  },
+  "body": "{\n  \"type\": \"email.bounced\",\n  \"created_at\": \"2026-11-07T01:02:00.000Z\",\n  \"data\": {\n    \"created_at\": \"2026-11-07T01:01:30.000Z\",\n    \"email_id\": \"4ef9a417-02e9-4d39-ad75-9611e0fcc33c\",\n    \"message_id\": \"<4ef9a417-02e9-4d39-ad75-9611e0fcc33c@ap-northeast-1.amazonses.com>\",\n    \"from\": \"GoGoCash <noreply@gogocash.co>\",\n    \"to\": [\"bounced.member@example.com\"],\n    \"subject\": \"We paid out your 25.00 USDT withdrawal\",\n    \"tags\": { \"event\": \"withdrawal-paid\", \"category\": \"money\" },\n    \"bounce\": {\n      \"message\": \"The recipient bounced.member@example.com does not exist.\",\n      \"subType\": \"General\",\n      \"type\": \"Permanent\",\n      \"diagnosticCode\": [\"smtp; 550 5.1.1 <bounced.member@example.com>: Recipient address rejected\"]\n    }\n  }\n}\n"
+}

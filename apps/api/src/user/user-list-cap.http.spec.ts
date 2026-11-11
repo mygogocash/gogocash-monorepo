@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
@@ -78,6 +80,12 @@ describe('GET /user row cap over HTTP (#4703)', () => {
         { provide: GoGoPassAccountLifecycleService, useValue: {} },
         { provide: MyCashbackClaimService, useValue: {} },
         { provide: AdminActivityService, useValue: { appendRead } },
+        // #5862 R-L7: no scope service is a 403 now; this admin is head
+        // office.
+        {
+          provide: AdminScopeService,
+          useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+        },
       ],
     })
       .overrideGuard(AuthAdminGuard)

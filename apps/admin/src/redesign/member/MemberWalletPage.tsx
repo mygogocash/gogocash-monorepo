@@ -1,14 +1,19 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import toast from "react-hot-toast";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { putMissingOrderSubmit } from "@/lib/api/adminModulesApi";
 import type { McbWalletState } from "@/lib/cashbackTotals";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import Button, { ButtonLink } from "../ui/Button";
+import { countWords } from "../ui/CountBadge";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import ErrorLine from "../ui/ErrorLine";
 import StatusPill from "../ui/StatusPill";
 
 import MemberConversions from "./MemberConversions";
@@ -32,17 +37,34 @@ import {
   memberDetailQuery,
   walletDetailQuery,
 } from "./memberQueries";
+import PageContainer from "../ui/PageContainer";
 
-function ClaimAction({ line, userId }: { line: ClaimLine; userId: string }) {
+/** One claim's Submit, shared by its table row and its card (#5707). */
+const submitKey = (claimId: string) => ["admin", "mo", "submit", claimId];
+
+function ClaimAction({
+  line,
+  userId,
+  listHref,
+}: {
+  line: ClaimLine;
+  userId: string;
+  listHref: string;
+}) {
   const queryClient = useQueryClient();
+  // The row and the card are two trees, so crossing 768px remounts this
+  // button. The send is read from the query client by key, not from this
+  // mount, so the new button stays off and a second PUT cannot go out.
+  const sending = useIsMutating({ mutationKey: submitKey(line.id) }) > 0;
   const submit = useMutation({
+    mutationKey: submitKey(line.id),
     mutationFn: () => putMissingOrderSubmit(line.id),
+    // Returned, so the send stays running until the re-read lands and the
+    // claim reads Submitted: no gap in which Submit is on again.
     onSuccess: () =>
-      void queryClient.invalidateQueries({
+      queryClient.invalidateQueries({
         queryKey: ["admin", "mo", "member", userId],
       }),
-    // The API's own words: a 409 names the conversion that already tracks it.
-    onError: (error) => toast.error(getApiErrorMessage(error)),
   });
   if (line.action === "open") {
     return (
@@ -51,19 +73,31 @@ function ClaimAction({ line, userId }: { line: ClaimLine; userId: string }) {
       </ButtonLink>
     );
   }
+  // The API's own words: a 409 names the conversion that already tracks it.
+  const replay = () => {
+    if (!sending) submit.mutate();
+  };
   return (
-    <Button
-      variant="primary"
-      size="sm"
-      disabled={submit.isPending}
-      onClick={() => submit.mutate()}
-    >
-      Submit to partner
-    </Button>
+    <>
+      <Button variant="primary" size="sm" disabled={sending} onClick={replay}>
+        Submit to partner
+      </Button>
+      <ErrorLine
+        error={submit.error}
+        op="write"
+        about="Could not submit this claim."
+        onRetry={replay}
+        onReload={replay}
+        listHref={listHref}
+      />
+    </>
   );
 }
 
-function claimColumns(userId: string): readonly DataTableColumn<ClaimLine>[] {
+function claimColumns(
+  userId: string,
+  listHref: string,
+): readonly DataTableColumn<ClaimLine>[] {
   return [
     {
       key: "claimed",
@@ -87,6 +121,7 @@ function claimColumns(userId: string): readonly DataTableColumn<ClaimLine>[] {
       key: "amount",
       header: "Order amount",
       width: "130px",
+      type: "money",
       cell: (row) => <TextCell>{row.amount}</TextCell>,
     },
     {
@@ -116,7 +151,9 @@ function claimColumns(userId: string): readonly DataTableColumn<ClaimLine>[] {
       key: "action",
       header: "Action",
       width: "150px",
-      cell: (row) => <ClaimAction line={row} userId={userId} />,
+      cell: (row) => (
+        <ClaimAction line={row} userId={userId} listHref={listHref} />
+      ),
     },
   ];
 }
@@ -157,14 +194,14 @@ export default function MemberWalletPage({
   );
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Wallet and conversions"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-6">
+      <div className="flex flex-col gap-6">
         <DrillBlock title="Wallet" big>
           <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-3">
             <MemberStat
@@ -208,15 +245,28 @@ export default function MemberWalletPage({
         </DrillBlock>
         <DrillBlock
           title="Missing conversion claims"
-          chip={`${claims.length} open`}
+          chip={countWords({
+            value: claims.length,
+            unit: "open",
+            loading: openQ.isPending,
+            failed: openQ.isError,
+          })}
           desc="Open claims only. Approved and rejected claims move to All conversions. The member is paid only after the partner pays GoGoCash; to make up for something, give compensation instead."
         >
-          {openQ.isLoading ? (
-            <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
-          ) : openQ.isError ? (
-            <p className="text-ggc-body text-ggc-danger m-0">
-              Could not load this member&apos;s claims.
-            </p>
+          {openQ.isPending || openQ.isError ? (
+            <>
+              {openQ.isPending ? (
+                <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
+              ) : null}
+              <ErrorLine
+                error={openQ.isError ? openQ.error : null}
+                op="read"
+                about="Could not load this member's claims."
+                onRetry={() => void openQ.refetch()}
+                onReload={() => void openQ.refetch()}
+                listHref={links.hub}
+              />
+            </>
           ) : claims.length === 0 ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0">
               No open claims.
@@ -224,10 +274,16 @@ export default function MemberWalletPage({
           ) : (
             <DataTable
               title="Missing conversion claims"
-              columns={claimColumns(userId)}
+              columns={claimColumns(userId, links.hub)}
               rows={claims}
               rowKey={(row) => row.id}
               minWidth={960}
+              stacked={{
+                title: (row) => `Claim ${row.merchant} ${row.order}`,
+                status: "status",
+                facts: ["claimed", "order", "amount", "by"],
+                action: "action",
+              }}
             />
           )}
         </DrillBlock>
@@ -238,8 +294,9 @@ export default function MemberWalletPage({
           userId={userId}
           status={status}
           log={logQ.data?.data ?? []}
+          listHref={links.hub}
         />
       </div>
-    </div>
+    </PageContainer>
   );
 }

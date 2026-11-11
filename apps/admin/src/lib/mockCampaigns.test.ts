@@ -9,7 +9,10 @@ import {
   resetMockCampaigns,
   tryMockCampaignsRequest,
 } from "@/lib/mockCampaigns";
-import { isRefusal, serverWords } from "@/redesign/campaigns/campaignsModel";
+import {
+  isWriteRefused,
+  serverWords,
+} from "@/redesign/campaigns/campaignsModel";
 
 type Campaign = {
   id: string;
@@ -250,7 +253,7 @@ describe("mockCampaigns (#4239)", () => {
     expect((off?.body as Envelope | undefined)?.message).toBe(
       apiSendWords("CAMPAIGN_SENDING_DISABLED", 503),
     );
-    expect(isRefusal({ status: off?.status, data: off?.body })).toBe(true);
+    expect(isWriteRefused({ status: off?.status, data: off?.body })).toBe(true);
     mockState("board");
     // D5 (#4232): an email-only campaign needs a second admin too.
     const unapproved = send("cmp-0006-ffffffff", 1420);
@@ -434,10 +437,65 @@ describe("mockCampaigns (#4239)", () => {
     );
     // What the shared client rejects with, as the campaign panel reads it.
     const rejected = { status: sent?.status, data: sent?.body };
-    expect(isRefusal(rejected)).toBe(true);
+    expect(isWriteRefused(rejected)).toBe(true);
     expect(serverWords(rejected)).toBe(
       (sent?.body as Envelope | undefined)?.message,
     );
+  });
+
+  it("send refuses a promotional campaign while Promotional is locked, with the API's code and words, after the In-app gate and before the approval (#5265)", () => {
+    mockState("board");
+    const service = readFileSync(
+      resolve(
+        REPO_ROOT,
+        "apps/api/src/notification-campaign/notification-campaign.service.ts",
+      ),
+      "utf8",
+    );
+    const locked = [
+      ...service.matchAll(
+        /code: 'PROMO_UPDATES_LOCKED',\n\s+message:\n\s+'([^']+)',/g,
+      ),
+    ];
+    expect(locked).toHaveLength(1);
+    const create = (channels: string[]) =>
+      (
+        tryMockCampaignsRequest(
+          request("POST", LIST, "editor", {
+            name: "Payday deals",
+            copy: { en: { title: "Payday", body: "Deals" } },
+            audience: {},
+            channels,
+            category: "promotional",
+            expires_at: "2030-01-08T03:00:00.000Z",
+            scheduled_at: null,
+          }),
+        )?.body as CampaignBody | undefined
+      )?.campaign.id ?? "";
+    const send = (id: string) =>
+      tryMockCampaignsRequest(
+        request("POST", [...LIST, id, "send"], "editor", {
+          expected_recipient_count: 1420,
+        }),
+      );
+    // The list says Promotional is locked, so the send says so too.
+    expect(listOf("board")?.promo_updates_enabled).toBe(false);
+    // Push only: the lock answers before the missing approval.
+    const pushOnly = send(create(["push"]));
+    expect(pushOnly?.status).toBe(409);
+    expect((pushOnly?.body as Envelope | undefined)?.code).toBe(
+      "PROMO_UPDATES_LOCKED",
+    );
+    expect((pushOnly?.body as Envelope | undefined)?.message).toBe(
+      locked[0]![1],
+    );
+    expect(
+      isWriteRefused({ status: pushOnly?.status, data: pushOnly?.body }),
+    ).toBe(true);
+    // With In-app, the switched-off In-app answers first, as the API does.
+    expect(
+      (send(create(["push", "inbox"]))?.body as Envelope | undefined)?.code,
+    ).toBe("CAMPAIGN_INBOX_DISABLED");
   });
 
   it("a save never sends; a dated save needs the count; an edit clears an approval", () => {

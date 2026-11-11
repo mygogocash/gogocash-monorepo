@@ -24,14 +24,23 @@ import {
 import { reportReferralLinkOpen } from "@mobile/auth/referralLinkOpen";
 import { getMobileEnv } from "@mobile/config/env";
 import { hydrateHapticsPreference } from "@mobile/lib/hapticsPreference";
+import { hydrateHideAmounts } from "@mobile/wallet/hideAmounts";
 import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerDesktopRouteChrome } from "@mobile/components/CustomerDesktopRouteChrome";
+import { RootErrorBoundary } from "@mobile/navigation/RootErrorBoundary";
 import { AppProviders } from "@mobile/providers/AppProviders";
 import { startImageDownloadDeterrent } from "@mobile/security/imageDownloadDeterrent";
 import { ThemedStatusBar, useThemeColors } from "@mobile/theme/ThemeProvider";
 import { WebMcpRoot } from "@mobile/webmcp/WebMcpRoot";
 import { HomeWidgetBridge } from "@mobile/widgets/HomeWidgetBridge";
+
+// Web only (#5673). On web, expo-router wraps this layout in its `Try` with this
+// boundary: a stale tab that asks for a renamed chunk reloads once, and every
+// other render crash is reported to Sentry behind a translated fallback. On
+// iOS and Android it is `undefined`, so expo-router adds no `Try` and a render
+// crash stays fatal and reported as a native crash, the same as before.
+export const ErrorBoundary = RootErrorBoundary;
 
 // Alias hosts share this service but not provider registration/localStorage
 // with the app host. Canonicalize before auth UI or SDK initialization.
@@ -46,6 +55,11 @@ redirectLineAuthReturnToCallbackRoute();
 // so every haptic can check it synchronously. Never throws; until the read
 // lands, the default (on) holds.
 void hydrateHapticsPreference();
+
+// The money card's eye (Wallet, Profile, Home): a member who hid their amounts
+// must not see them while the stored choice loads, so it is read at launch too.
+// Never throws; until the read lands, the default (shown) holds.
+void hydrateHideAmounts();
 
 // Telegram Mini App launches carry signed initData in the URL fragment. Trade it
 // for a GoGoCash session so opening the app from the bot lands signed in instead

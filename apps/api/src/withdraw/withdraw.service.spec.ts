@@ -68,6 +68,7 @@ import { GoGoPassIndexReadinessService } from 'src/customer-billing/gogopass-ind
 import { resolveMarketAvailability } from '@gogocash/contracts';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import { ReauthProofService } from 'src/auth/reauth-proof.service';
+import { QuestPrizeConfirmationService } from 'src/quest-provisional-score/quest-prize-confirmation.service';
 import {
   RewardKeyRefusal,
   RewardKeyRelease,
@@ -203,6 +204,7 @@ interface Mocks {
   legacyManifestCollection: { findOne: jest.Mock; updateOne: jest.Mock };
   reauthProofModel: ReturnType<typeof makeReauthProofModel>;
   reauthProofs: ReauthProofService;
+  prizeConfirmation: { check: jest.Mock };
 }
 
 async function buildService(): Promise<Mocks> {
@@ -341,6 +343,9 @@ async function buildService(): Promise<Mocks> {
   const rewardKeys = fakeRewardKeyStore();
   const reauthProofModel = makeReauthProofModel();
   const reauthProofs = new ReauthProofService(reauthProofModel as never);
+  const prizeConfirmation = {
+    check: jest.fn().mockResolvedValue({ confirmed: true }),
+  };
 
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
@@ -409,6 +414,7 @@ async function buildService(): Promise<Mocks> {
         useValue: marketAvailability,
       },
       { provide: ReauthProofService, useValue: reauthProofs },
+      { provide: QuestPrizeConfirmationService, useValue: prizeConfirmation },
     ],
   }).compile();
 
@@ -439,6 +445,7 @@ async function buildService(): Promise<Mocks> {
     legacyManifestCollection,
     reauthProofModel,
     reauthProofs,
+    prizeConfirmation,
   };
 }
 
@@ -1706,6 +1713,67 @@ describe('WithdrawService', () => {
       },
     );
 
+    // #5862 R-M1: Create Reward refuses the acting admin's own member
+    // account, read from the member row its transaction locks, after the
+    // replay and before the conversion is written.
+    it('#5862: given the member row carries the admin email > 403 ADMIN_SELF_CREDIT_REFUSED, and no conversion and no activity row is written', async () => {
+      mocks.userModel.findById.mockResolvedValue({ _id: rewardUserId });
+      mocks.conversionModel.findOne.mockReturnValue(queryResult(null));
+      mocks.userModel.findOneAndUpdate.mockReturnValue({
+        lean: () => ({
+          exec: async () => ({
+            _id: rewardUserId,
+            email: 'Admin-Reward-Operator@gogocash.co',
+          }),
+        }),
+      });
+
+      await expect(
+        mocks.service.createConversionReward(body, commandKey, {
+          ...actor,
+          email: 'admin-reward-operator@gogocash.co',
+        }),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'ADMIN_SELF_CREDIT_REFUSED' },
+      });
+      expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
+      expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        { $inc: { withdraw_lock_seq: 1 } },
+        expect.objectContaining({
+          projection: expect.objectContaining({ email: 1 }),
+        }),
+      );
+    });
+
+    it('#5862: given another member > the reward is granted as before', async () => {
+      mocks.userModel.findById.mockResolvedValue({ _id: rewardUserId });
+      mocks.conversionModel.findOne.mockReturnValue(queryResult(null));
+      mocks.userModel.findOneAndUpdate.mockReturnValue({
+        lean: () => ({
+          exec: async () => ({
+            _id: rewardUserId,
+            email: 'member@example.com',
+          }),
+        }),
+      });
+      mocks.conversionModel.create.mockImplementation(
+        async ([value]: [Record<string, unknown>]) => [
+          { _id: new Types.ObjectId(), ...value },
+        ],
+      );
+
+      await mocks.service.createConversionReward(body, commandKey, {
+        ...actor,
+        email: 'admin-reward-operator@gogocash.co',
+      });
+
+      expect(mocks.conversionModel.create).toHaveBeenCalledTimes(1);
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+    });
+
     it('requires a stable Idempotency-Key before resolving a user', async () => {
       await expect(
         mocks.service.createConversionReward(body, undefined, actor),
@@ -2104,6 +2172,151 @@ describe('WithdrawService', () => {
       expect(mocks.conversionModel.create).not.toHaveBeenCalled();
     });
 
+    describe('on a provisional-score quest, the prize waits for confirmed orders', () => {
+      const provisionalQuest = {
+        ...closedQuest,
+        provisional_scoring: {
+          policy: 'tracked_pending_v1',
+          state: 'frozen',
+          projection_version: 1,
+          arrival_grace_end_at: new Date('2026-09-05T17:00:00.000Z'),
+        },
+      };
+
+      beforeEach(() => {
+        mocks.questModel.findById.mockReturnValue(
+          queryResult(provisionalQuest),
+        );
+        mocks.conversionModel.create.mockImplementation(
+          async ([value]: [Record<string, unknown>]) => [
+            { _id: new Types.ObjectId(), ...value },
+          ],
+        );
+        mocks.questModel.findOneAndUpdate.mockReturnValue(
+          queryResult({ ...provisionalQuest, reward_status: true }),
+        );
+      });
+
+      it('given an order behind the rank is still pending > then 409 QUEST_PRIZE_ORDERS_NOT_CONFIRMED and nothing is minted', async () => {
+        mocks.prizeConfirmation.check.mockResolvedValue({
+          confirmed: false,
+          reason: 'orders_not_confirmed',
+          unconfirmedOrders: 3,
+        });
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: {
+            code: 'QUEST_PRIZE_ORDERS_NOT_CONFIRMED',
+            unconfirmed_orders: 3,
+          },
+        });
+        expect(mocks.prizeConfirmation.check).toHaveBeenCalledWith(
+          expect.objectContaining({ _id: questId }),
+          1,
+          body.user,
+        );
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      });
+
+      it('given the board moved between the holder read and the order check > then 409 QUEST_RANK_HOLDER_CHANGED and nothing is minted', async () => {
+        mocks.prizeConfirmation.check.mockResolvedValue({
+          confirmed: false,
+          reason: 'holder_changed',
+        });
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'QUEST_RANK_HOLDER_CHANGED' },
+        });
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      });
+
+      it('given the board is not served from the projection > then 409 QUEST_PRIZE_BOARD_NOT_AUTHORITATIVE and nothing is minted', async () => {
+        mocks.prizeConfirmation.check.mockResolvedValue({
+          confirmed: false,
+          reason: 'projection_not_served',
+        });
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'QUEST_PRIZE_BOARD_NOT_AUTHORITATIVE' },
+        });
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      });
+
+      it('given the board is served but not yet frozen > then 409 QUEST_PRIZE_BOARD_NOT_FROZEN and nothing is minted', async () => {
+        mocks.prizeConfirmation.check.mockResolvedValue({
+          confirmed: false,
+          reason: 'board_not_frozen',
+        });
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'QUEST_PRIZE_BOARD_NOT_FROZEN' },
+        });
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      });
+
+      it('given every order is confirmed > then the prize is paid as before', async () => {
+        mocks.prizeConfirmation.check.mockResolvedValue({ confirmed: true });
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).resolves.toEqual(
+          expect.objectContaining({ conversion_status: 'approved' }),
+        );
+        expect(mocks.conversionModel.create).toHaveBeenCalled();
+      });
+
+      it('given the rank was already paid > then the existing prize replays without a new check', async () => {
+        const existing = {
+          _id: new Types.ObjectId(),
+          user_id: winnerId,
+          payout: 1200,
+          currency: 'THB',
+          adv_sub3: questId,
+          adv_sub5: '1',
+          offer_name: 'reward_conversion_quest',
+        };
+        mocks.conversionModel.findOne.mockReturnValue(queryResult(existing));
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).resolves.toBe(existing);
+        expect(mocks.prizeConfirmation.check).not.toHaveBeenCalled();
+      });
+
+      it('given the confirmation service is not wired > then it fails closed and nothing is minted', async () => {
+        (
+          mocks.service as unknown as { prizeConfirmation?: unknown }
+        ).prizeConfirmation = undefined;
+        await expect(
+          mocks.service.distributeQuestRank(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'QUEST_PRIZE_CHECK_UNAVAILABLE' },
+        });
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      });
+    });
+
+    it('given a quest without provisional scoring > then the confirmation check is not consulted', async () => {
+      mocks.conversionModel.create.mockImplementation(
+        async ([value]: [Record<string, unknown>]) => [
+          { _id: new Types.ObjectId(), ...value },
+        ],
+      );
+      mocks.questModel.findOneAndUpdate.mockReturnValue(
+        queryResult({ ...closedQuest, reward_status: true }),
+      );
+      await mocks.service.distributeQuestRank(body, commandKey, actor);
+      expect(mocks.prizeConfirmation.check).not.toHaveBeenCalled();
+      expect(mocks.conversionModel.create).toHaveBeenCalled();
+    });
+
     it('credits an approved fee-exempt quest conversion into the winner wallet', async () => {
       const created = { _id: new Types.ObjectId() };
       mocks.conversionModel.create.mockImplementation(
@@ -2135,6 +2348,31 @@ describe('WithdrawService', () => {
         }),
       );
       expect(mocks.conversionModel.create).toHaveBeenCalled();
+    });
+
+    // #5862 R-M1: the admin who picks the winner may not pay a rank prize to
+    // their own member account; another admin can pay it.
+    it('#5862: refuses a rank prize to the paying admin own member account: 403 ADMIN_SELF_CREDIT_REFUSED, nothing written', async () => {
+      mocks.userModel.findOneAndUpdate.mockReturnValue({
+        lean: () => ({
+          exec: async () => ({
+            _id: winnerId,
+            email: 'quest-admin@gogocash.co',
+          }),
+        }),
+      });
+
+      await expect(
+        mocks.service.distributeQuestRank(body, commandKey, {
+          ...actor,
+          email: 'quest-admin@gogocash.co',
+        }),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'ADMIN_SELF_CREDIT_REFUSED' },
+      });
+      expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
     });
 
     // #5124: Create Reward now refuses a frozen wallet, but quest rank prizes
@@ -3058,6 +3296,35 @@ describe('WithdrawService', () => {
       expect(proofStatuses()).toEqual(['issued']);
     });
 
+    // #5862 P-L3: the refusal's log line names the member by the last 6
+    // characters of the id (`userRef`), never the full ObjectId, since the
+    // log export forwards it.
+    it('#5862: createManualWithdrawRequest > given a refused proof > then the warning carries userRef and never the full member id', async () => {
+      stepUpOn();
+      arrangeManual(miniPayMember());
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const proof = await issueProof({
+          now: new Date(Date.now() - 11 * 60_000),
+        });
+        await expect(
+          requestManual(OTHER_WALLET, 'wallet-log-ref', proof),
+        ).rejects.toMatchObject(
+          refusedWith(400, 'PAYOUT_WALLET_PROOF_REQUIRED'),
+        );
+        const lines = warn.mock.calls.map((call) => String(call[0]));
+        const refusal = lines.find((line) =>
+          line.startsWith('Manual payout to another wallet refused'),
+        );
+        expect(refusal).toContain(`userRef=${VALID_USER_ID.slice(-6)}`);
+        expect(lines.join('\n')).not.toContain(VALID_USER_ID);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     it.each([
       ['another purpose', { purpose: 'social_link' }],
       ['another member', { userId: new Types.ObjectId().toString() }],
@@ -3370,7 +3637,7 @@ describe('WithdrawService', () => {
       resetFxRatesCacheForTests();
       jest.spyOn(global, 'fetch' as never).mockResolvedValue({
         ok: true,
-        json: async () => ({ rates: { THB: 36.5, USD: 1 } }),
+        json: async () => ({ rates: { THB: 36.5, USD: 0.0274 } }),
       } as never);
     });
 
@@ -3468,7 +3735,7 @@ describe('WithdrawService', () => {
       resetFxRatesCacheForTests();
       jest.spyOn(global, 'fetch' as never).mockResolvedValue({
         ok: true,
-        json: async () => ({ rates: { THB: 36.5, USD: 1 } }),
+        json: async () => ({ rates: { THB: 36.5, USD: 0.0274 } }),
       } as never);
     });
 
@@ -5087,10 +5354,12 @@ describe('WithdrawService', () => {
 
     function arrangeBankTransfer() {
       const userId = new Types.ObjectId(VALID_USER_ID);
+      // A deletion is pending, as the closure payout requires (#5862 R-L6).
       mocks.userModel.findOne.mockResolvedValue({
         _id: userId,
         username: 'alice',
         email: 'alice@example.com',
+        deletion_requested_at: new Date('2026-10-30T03:00:00Z'),
       });
       mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
       mocks.feeRateModel.findOne.mockReturnValue({
@@ -5162,6 +5431,58 @@ describe('WithdrawService', () => {
         }),
       );
       expect(result.reused).toBe(false);
+    });
+
+    // #5862 R-L6: a cancel that lands between the closure plan and the write
+    // clears the deletion on the member row the write locks, so the write
+    // files nothing; a normal request ignores the deletion state.
+    it.each([
+      ['cleared', { deletion_requested_at: null }],
+      ['never set', {}],
+    ])(
+      '#5862: createBankTransfer > given the account-closure option and a deletion %s on the locked member row > then 409 ACCOUNT_CLOSURE_NOT_PENDING and nothing is filed',
+      async (_label, fields) => {
+        arrangeBankTransfer();
+        // The member as the closure write reads it after its lock.
+        mocks.userModel.findOne.mockResolvedValue({
+          _id: new Types.ObjectId(VALID_USER_ID),
+          username: 'alice',
+          email: 'alice@example.com',
+          ...fields,
+        });
+
+        await expect(
+          mocks.service.createBankTransfer(
+            closureDto as never,
+            VALID_USER_ID,
+            'account-closure:v1',
+            { accountClosure: true },
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'ACCOUNT_CLOSURE_NOT_PENDING' },
+        });
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+        expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+      },
+    );
+
+    it('#5862: createBankTransfer > given no closure option and no deletion pending > then a normal request files as before', async () => {
+      arrangeBankTransfer();
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        username: 'alice',
+        email: 'alice@example.com',
+        deletion_requested_at: null,
+      });
+
+      await mocks.service.createBankTransfer(
+        closureDto as never,
+        VALID_USER_ID,
+        'idem-normal-no-deletion',
+      );
+
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
     });
 
     it('createBankTransfer > given the account-closure option and a coupon code > then the coupon is not looked up or spent', async () => {

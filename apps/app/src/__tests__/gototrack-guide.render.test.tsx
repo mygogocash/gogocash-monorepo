@@ -8,6 +8,9 @@ import { AppState } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const chrome = vi.hoisted(() => ({ gototrack: "live" as "live" | "hidden" }));
+// Only the engine is faked, so the real kit button, policy table and handlers run.
+const moment = vi.hoisted(() => vi.fn(async (_kind: string) => {}));
+vi.mock("@mobile/lib/haptics", () => ({ haptics: { moment } }));
 
 // The market's app chrome (Country OS): only the GoGoTrack switch matters here.
 vi.mock("@mobile/navigation/appChrome", async (importOriginal) => {
@@ -399,6 +402,50 @@ describe("GoGoTrack page · store build (catalog)", () => {
 
     expect(screen.getByText(COPY.soonTitle)).toBeTruthy();
     expect(screen.queryByRole("button", { name: COPY.turnOn })).toBeNull();
+  });
+});
+
+/*
+ * Haptics (#6058 task 6): Turn on, Open Android settings and Try again are kit
+ * primary buttons, so each tap plays the kit's one press. The page used to add
+ * a `primaryPress` of its own to each, which made two haptics for one tap; it
+ * plays none now. Turn off and the reminder switch still play their own.
+ */
+describe("GoGoTrack page · haptics", () => {
+  beforeEach(() => moment.mockClear());
+
+  it("Turn on > one press for the tap, and nothing more from the page", async () => {
+    renderPage({ api: fakeApi({ enabled: false }), detector: fakeDetector({ notifications: true, usageAccess: true }) });
+
+    fireEvent.click(await screen.findByRole("button", { name: COPY.turnOn }));
+    await screen.findByTestId("gototrack-guide-on");
+
+    expect(moment.mock.calls).toEqual([["press"]]);
+  });
+
+  it("Open Android settings > one press for the tap", async () => {
+    const detector = fakeDetector({ notifications: true, usageAccess: false });
+    renderPage({ api: fakeApi({ enabled: false }), detector });
+    fireEvent.click(await screen.findByRole("button", { name: COPY.turnOn }));
+    await screen.findByText(COPY.allowTitle);
+    moment.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: COPY.allowButton }));
+    await waitFor(() => expect(detector.openUsageAccessSettings).toHaveBeenCalledOnce());
+
+    expect(moment.mock.calls).toEqual([["press"]]);
+  });
+
+  it("Try again > one press for the tap", async () => {
+    const api = fakeApi({ enabled: true });
+    api.getSettings.mockRejectedValueOnce(new ApiError("Forbidden", 403));
+    renderPage({ api, detector: fakeDetector({ notifications: true, usageAccess: true }) });
+    await screen.findByText(COPY.loadFailed);
+
+    fireEvent.click(screen.getByRole("button", { name: COPY.retry }));
+    await screen.findByTestId("gototrack-guide-on");
+
+    expect(moment.mock.calls).toEqual([["press"]]);
   });
 });
 

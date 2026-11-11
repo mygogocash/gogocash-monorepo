@@ -1,0 +1,5 @@
+# A docs pin builds each figure from the code and plants its faults in a copy of the real doc
+
+- Lesson: To pin a doc to the code, make the test read the doc's own section or table, build every figure it compares from the code (`WIDTH_HARNESS_VIEWPORTS`, `ADMIN_WEB_READ_TOOLS`, the role-floor table, the breakpoints in `globals.css`) and never type the number into the test, and then prove each check bites by planting one fault at a time in a copy of the real doc: a dropped row, a changed floor, a renamed heading, the same table under another heading. Also check that every file a doc names in code font exists and every `npm run` script it names is a script, which catches a bare file name that resolves nowhere (`tokens.json`).
+- Why: The card said the width harness runs at four widths while the code runs six, so a doc written from the card would have shipped the wrong figure. A table built from the code inside the test confirms itself and catches nothing; a faulted copy of the real doc is what fails when the real doc drifts. Six mutants on the real docs and one on a source class (`min-h-12`) each failed exactly one test.
+- Source: #5708 (S20)

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import toast from "react-hot-toast";
 
 import { usePermissions } from "@/hooks/usePermissions";
@@ -12,11 +12,12 @@ import {
   undoAttributionRepair,
   type AttributionRepairPreview,
 } from "@/lib/api/referralRepairApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import { countWords } from "../ui/CountBadge";
+import ErrorLine from "../ui/ErrorLine";
 import StatusPill from "../ui/StatusPill";
 
 import {
@@ -90,7 +91,12 @@ function historyColumns(
       width: "90px",
       cell: (row) =>
         canWrite && row.canUndo ? (
-          <Button variant="secondary" size="sm" onClick={() => onUndo(row)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-repair-undo={row.id}
+            onClick={() => onUndo(row)}
+          >
             Undo
           </Button>
         ) : null,
@@ -138,7 +144,14 @@ function PreviewResult({ preview }: { preview: AttributionRepairPreview }) {
  * the only role the API accepts for them; every role can preview and read
  * the history.
  */
-export default function MemberRepairInviter({ userId }: { userId: string }) {
+export default function MemberRepairInviter({
+  userId,
+  listHref,
+}: {
+  userId: string;
+  /** Where "Back to the list" goes when a repair read or write is not found. */
+  listHref?: string;
+}) {
   const queryClient = useQueryClient();
   // #2608 D17: apply and undo are @Roles('superadmin') on the API, so only a
   // Super Admin is offered them. Every role can still preview and read history.
@@ -155,6 +168,18 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
   } | null>(null);
   const [undoing, setUndoing] = useState<RepairLine | null>(null);
   const [undoReason, setUndoReason] = useState("");
+  // The reason form opens under the whole list, a screen away from a card's
+  // Undo on a phone (#5707 S12): focus goes to its field, back to that Undo
+  // on Cancel, and to the history's heading once the undo lands and the
+  // Undo is gone.
+  const inviterRef = useRef<HTMLInputElement>(null);
+  const reasonRef = useRef<HTMLInputElement>(null);
+  const undoReasonRef = useRef<HTMLInputElement>(null);
+  const historyHeadingRef = useRef<HTMLHeadingElement>(null);
+  const undoingId = undoing?.id ?? null;
+  useEffect(() => {
+    if (undoingId !== null) undoReasonRef.current?.focus();
+  }, [undoingId]);
 
   const historyQ = useQuery({
     queryKey: ["admin", "ref", "repairs", userId],
@@ -162,14 +187,12 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
   });
   const preview = useMutation({
     mutationFn: (value: string) => previewAttributionRepair(userId, value),
-    onError: (error) => toast.error(getApiErrorMessage(error)),
     onSuccess: (result, value) =>
       setPreviewed({ inviter: value, preview: result }),
   });
   const apply = useMutation({
     mutationFn: (body: { inviter: string; reason: string }) =>
       applyAttributionRepair(userId, body),
-    onError: (error) => toast.error(getApiErrorMessage(error)),
     onSuccess: (result) => {
       toast.success(
         result.status === "already_applied"
@@ -186,7 +209,6 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
   const undo = useMutation({
     mutationFn: (input: { repairId: string; reason: string }) =>
       undoAttributionRepair(input.repairId, input.reason),
-    onError: (error) => toast.error(getApiErrorMessage(error)),
     onSuccess: (result) => {
       toast.success(
         result.status === "already_undone"
@@ -195,6 +217,7 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
       );
       setUndoing(null);
       setUndoReason("");
+      historyHeadingRef.current?.focus();
       void queryClient.invalidateQueries({ queryKey: ["admin", "ref"] });
     },
   });
@@ -230,6 +253,7 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
               Inviter ID or code
             </label>
             <input
+              ref={inviterRef}
               id={inviterId}
               type="text"
               value={inviter}
@@ -248,6 +272,18 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
             </Button>
           </span>
         </form>
+        <ErrorLine
+          error={preview.error}
+          op="write"
+          about="Could not preview this repair."
+          fields={{ inviter: "Inviter ID or code" }}
+          onFixField={(field) => {
+            if (field === "inviter") inviterRef.current?.focus();
+          }}
+          onRetry={typed ? () => preview.mutate(typed) : undefined}
+          onReload={typed ? () => preview.mutate(typed) : undefined}
+          listHref={listHref}
+        />
         {current ? <PreviewResult preview={current} /> : null}
         {canWrite ? (
           <form
@@ -263,6 +299,7 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
                 Reason (required)
               </label>
               <input
+                ref={reasonRef}
                 id={reasonId}
                 type="text"
                 placeholder="Support ticket and what was checked"
@@ -287,18 +324,54 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
             {SUPERADMIN_ONLY}
           </p>
         )}
+        <ErrorLine
+          error={canWrite ? apply.error : null}
+          op="write"
+          about="Could not apply this repair."
+          fields={{ reason: "Reason" }}
+          onFixField={(field) => {
+            if (field === "reason") reasonRef.current?.focus();
+          }}
+          onRetry={
+            canApply
+              ? () => apply.mutate({ inviter: typed, reason: reason.trim() })
+              : undefined
+          }
+          onReload={
+            canApply
+              ? () => apply.mutate({ inviter: typed, reason: reason.trim() })
+              : undefined
+          }
+          listHref={listHref}
+        />
       </DrillBlock>
       <DrillBlock
         title="Repair history"
-        chip={`${history.length} ${history.length === 1 ? "repair" : "repairs"}`}
+        titleRef={historyHeadingRef}
+        chip={countWords({
+          value: history.length,
+          unit: history.length === 1 ? "repair" : "repairs",
+          loading: historyQ.isPending,
+          failed: historyQ.isError,
+        })}
       >
-        {historyQ.isError ? (
-          <p className="text-ggc-body text-ggc-danger m-0" role="alert">
-            {getApiErrorMessage(historyQ.error)}
-          </p>
+        {historyQ.isPending || historyQ.isError ? (
+          <>
+            {historyQ.isPending ? (
+              <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
+            ) : null}
+            <ErrorLine
+              error={historyQ.isError ? historyQ.error : null}
+              op="read"
+              about="Could not load the repair history."
+              onRetry={() => void historyQ.refetch()}
+              onReload={() => void historyQ.refetch()}
+              listHref={listHref}
+            />
+          </>
         ) : history.length === 0 ? (
           <p className="text-ggc-body text-ggc-ink-muted m-0">
-            {historyQ.isPending ? "Loading…" : "No repairs for this member."}
+            No repairs for this member.
           </p>
         ) : (
           <DataTable
@@ -310,6 +383,17 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
             rows={history}
             rowKey={(row) => row.id}
             minWidth={780}
+            stacked={{
+              // The change and when: two repairs in one minute still read
+              // apart (#5707 S12).
+              title: (row) =>
+                [`Repair ${row.change},`, row.date, row.time]
+                  .filter(Boolean)
+                  .join(" "),
+              status: "status",
+              facts: ["date", "change", "reason", "by"],
+              action: "action",
+            }}
           />
         )}
         {undoing ? (
@@ -330,6 +414,7 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
                 Undo reason (required)
               </label>
               <input
+                ref={undoReasonRef}
                 id={undoReasonId}
                 type="text"
                 placeholder={`Why the repair of ${undoing.date} (${undoing.change}) is taken back`}
@@ -343,7 +428,16 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
                 type="button"
                 variant="secondary"
                 size="md"
-                onClick={() => setUndoing(null)}
+                onClick={() => {
+                  // Back to the Undo that opened the form, in the table or
+                  // on the card, whichever is drawn now.
+                  const opener = document.querySelector<HTMLElement>(
+                    `[data-repair-undo="${CSS.escape(undoing.id)}"]`,
+                  );
+                  setUndoing(null);
+                  if (opener) opener.focus();
+                  else historyHeadingRef.current?.focus();
+                }}
               >
                 Cancel
               </Button>
@@ -358,6 +452,34 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
             </span>
           </form>
         ) : null}
+        <ErrorLine
+          error={undo.error}
+          op="write"
+          about="Could not undo this repair."
+          fields={{ reason: "Undo reason" }}
+          onFixField={(field) => {
+            if (field === "reason") undoReasonRef.current?.focus();
+          }}
+          onRetry={
+            undoing && canUndo
+              ? () =>
+                  undo.mutate({
+                    repairId: undoing.id,
+                    reason: undoReason.trim(),
+                  })
+              : undefined
+          }
+          onReload={
+            undoing && canUndo
+              ? () =>
+                  undo.mutate({
+                    repairId: undoing.id,
+                    reason: undoReason.trim(),
+                  })
+              : undefined
+          }
+          listHref={listHref}
+        />
       </DrillBlock>
     </>
   );

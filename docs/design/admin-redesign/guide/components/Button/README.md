@@ -42,7 +42,7 @@ Buttons name the result of an action in five looks: primary, secondary, danger, 
 - Default: the looks and sizes above.
 - Disabled: primary only. Set the `disabled` attribute and the `not-allowed` cursor, and keep the `ink-disabled` fill.
 - Focus: a 2px `focus` outline with a 2px offset on every button. This comes from the shared focus rule.
-- The approved drafts show no hover or pressed look, so this card adds none.
+- Hover and press follow the Motion card (#5709): the fill eases, and a press scales to 98% without moving the layout. This card does not add a second colour.
 
 ## Do / Don't
 

@@ -59,7 +59,6 @@ export const GIVEN_REWARDS_STATUS_OPTIONS: readonly {
   { value: "all", label: "All statuses" },
 ] as const;
 
-export const GIVEN_REWARDS_PAGE_SIZE = 20;
 const GIVEN_REWARDS_SEARCH_MAX = 100;
 
 /** The line for every status but `scheduled`: the server's newest first. */
@@ -91,6 +90,8 @@ const SCHEDULE_NOT_GIVEN_WORDS: Readonly<
   member_not_found: "Not paid at its time: no member has this member ID.",
   account_closed:
     "Not paid at its time: the account was closed (anonymized, being deleted, or merged into another account).",
+  account_disabled:
+    "Not paid at its time: the account was disabled, so the member could not sign in.",
   key_conflict: "Not paid at its time: its key already named another reward.",
 };
 

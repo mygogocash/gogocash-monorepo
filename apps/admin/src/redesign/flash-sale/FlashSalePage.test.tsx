@@ -108,6 +108,10 @@ vi.mock("next/link", () => ({
 import FlashSalePage from "./FlashSalePage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import {
+  expectOnCardFace,
+  stubViewport,
+} from "@/redesign/testing/stackedCards";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -157,6 +161,33 @@ describe("FlashSalePage: drawn states", () => {
     ).toBeTruthy();
   });
 
+  it("1A a frame with no sale > Clear filters lets go of the frame and lists every sale again (#5812 review M3)", async () => {
+    // Lunch flash is the only live sale: without it the Live now frame is empty.
+    const notLive = FIXTURE_LIST_1A.filter((sale) => sale.id !== "fs-live");
+    api.fetchAdminFlashSales.mockResolvedValue(notLive);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Weekend flash");
+    expect(screen.getAllByRole("button", { name: /^Edit / })).toHaveLength(
+      notLive.length,
+    );
+    await user.click(screen.getByRole("button", { name: /^Live now/ }));
+    expect(
+      screen.getByRole("button", { name: /^Live now/, pressed: true }),
+    ).toBeTruthy();
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(screen.getByText("No flash sales match")).toBeTruthy();
+    await user.click(clear);
+    expect(
+      screen.getByRole("button", { name: /^Live now/, pressed: false }),
+    ).toBeTruthy();
+    expect(screen.queryByText("No flash sales match")).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Edit / })).toHaveLength(
+      notLive.length,
+    );
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it("1B New flash sale", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -172,6 +203,11 @@ describe("FlashSalePage: drawn states", () => {
       within(panel).getAllByText(/real value and a real countdown/i).length,
     ).toBeGreaterThan(0);
     expect(within(panel).getByRole("button", { name: "Save" })).toBeTruthy();
+    // A name on a div with no role is never read out (axe
+    // aria-prohibited-attr, #5728 review L2): the preview is a named group.
+    expect(
+      within(panel).getByRole("group", { name: "Member strip preview" }),
+    ).toHaveTextContent(/real value and a real countdown/i);
   });
 
   it("1C Edit while live", async () => {
@@ -251,5 +287,56 @@ describe("FlashSalePage: permissions", () => {
     expect(
       screen.queryByRole("button", { name: "Edit Lunch flash" }),
     ).toBeNull();
+  });
+});
+
+describe("FlashSalePage: on a phone, below 768px (#5707)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("each sale is a card with its status, times, item count and Edit, and no table", async () => {
+    stubViewport(390);
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Flash sales" });
+    expect(screen.queryByRole("table")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    expect(items.length).toBeGreaterThan(3);
+    // The page has only its h1 above the list, so each card is an h2 (#5707
+    // review round 1, L3), and the heading adds the start, so two sales with
+    // one title read apart (L4).
+    const lunch = items.find((item) =>
+      within(item).queryByRole("heading", {
+        level: 2,
+        name: "Flash sale Lunch flash, starts 28/10/2026 · 10:00",
+      }),
+    ) as HTMLElement;
+    expect(lunch).toBeTruthy();
+    expect(within(lunch).getByText("Live").closest("details")).toBeNull();
+    expect(within(lunch).getAllByText("28/10/2026 · 10:00")).not.toHaveLength(
+      0,
+    );
+    expect(within(lunch).getByText(/items?$/)).toBeInTheDocument();
+    // Every fact on the card's face, never under More details (L1).
+    expectOnCardFace(lunch, {
+      status: "Live",
+      starts: "28/10/2026 · 10:00",
+      ends: "28/10/2026 · 22:00",
+      coupons: /\d+ items?$/,
+    });
+    expect(
+      within(lunch)
+        .getByRole("button", { name: "Edit Lunch flash" })
+        .closest("details"),
+    ).toBeNull();
+  });
+
+  it("a viewer's cards carry no Edit", async () => {
+    stubViewport(390);
+    perms.role = "viewer";
+    perms.denied.add("banner:manage");
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Flash sales" });
+    expect(
+      within(list).queryAllByRole("button", { name: /^Edit / }),
+    ).toHaveLength(0);
   });
 });

@@ -12,6 +12,7 @@ import {
 
 import Button from "./Button";
 import FormField from "./FormField";
+import { TOGGLE } from "./interactiveMotion";
 
 /** Filed claims (Page 5). */
 export const FILED_RANGES = ["7D", "30D", "90D", "All"] as const;
@@ -256,10 +257,10 @@ export default function RangeToggle<T extends string>({
             // control-ok: our guide's segmented control, 30px options in a
             // 2px track with a 1px border, 36px overall (22 Oct 2026). A
             // wrapped row adds 32px; an option never breaks its words.
-            className={`rounded-ggc-sm font-ggc text-ggc-body h-[30px] min-w-11 border-0 px-2.5 whitespace-nowrap ${
+            className={`rounded-ggc-sm font-ggc text-ggc-body h-[30px] min-w-11 border-0 px-2.5 whitespace-nowrap ${TOGGLE} ${
               selected
                 ? "bg-ggc-surface text-ggc-ink shadow-ggc-selected font-bold"
-                : "text-ggc-ink-muted bg-transparent font-medium"
+                : "text-ggc-ink-muted hover:text-ggc-ink bg-transparent font-medium"
             } ${FOCUS}`}
           >
             {option}
@@ -375,6 +376,8 @@ function CustomRangeBox({
         aria-expanded={open}
         aria-controls={open ? boxId : undefined}
         aria-label={days ? `Custom range, ${days}` : undefined}
+        // Escape on the open button closes the boxes, inside a Dialog too (`ownsEscape.ts`).
+        data-owns-escape={open ? "" : undefined}
         onClick={() => (open ? close() : openBox())}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || !open) return;
@@ -389,6 +392,7 @@ function CustomRangeBox({
           id={boxId}
           role="group"
           aria-label="Custom range"
+          data-owns-escape=""
           onKeyDown={onBoxKeyDown}
           className="flex basis-full flex-wrap items-end gap-3"
         >

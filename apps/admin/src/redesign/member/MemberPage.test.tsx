@@ -12,6 +12,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import { contrastRatio, drawnColour } from "@/redesign/testing/themeColours";
 
 import { PageCrumbsProvider, PagePlaceProvider } from "../frame/pageCrumbs";
 
@@ -113,7 +114,9 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
-vi.mock("next-auth/react", () => ({
+// ErrorLine draws "Report this problem", which reads SessionContext (#5790).
+vi.mock("next-auth/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-auth/react")>()),
   useSession: () => ({ data: null, status: "authenticated" }),
 }));
 
@@ -250,7 +253,9 @@ function cardOf(title: string): HTMLElement {
 describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
   it("header > the back arrow, Sample data on the mock API, Edit member and a More actions button that does nothing yet", () => {
     renderHub(ready, true);
-    const back = screen.getByRole("link", { name: "Withdraw requests" });
+    const back = screen.getByRole("link", {
+      name: "Back to GoGoCash users",
+    });
     expect(back.querySelector("path")?.getAttribute("d")).toBe(
       "M19 12H5M11 6l-6 6 6 6",
     );
@@ -268,7 +273,7 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
     expect(screen.getByText("Not recorded")).toBeTruthy();
   });
 
-  it("cards > the board's grid of 400px columns, 18px by 20px inside, lists 340px tall", () => {
+  it("cards > the board's grid of 400px columns, 18px by 20px inside, lists at least 340px tall", () => {
     renderHub();
     const profile = cardOf("Profile details");
     expect(classesOf(profile.parentElement)).toContain(
@@ -282,8 +287,56 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
       "Activity",
       "Login and tracking history",
     ]) {
-      expect(classesOf(cardOf(title))).toContain("h-[340px]");
+      // #5707: a floor, never a fixed height with overflow cut off, so a
+      // longer row pushes the card down instead of printing over the next.
+      // No cap and no scroll either (#5797 review r1, L1): a max-h with
+      // overflow-y-auto caps the card again. Variants (md:, max-md:) count.
+      const classes = classesOf(cardOf(title));
+      expect(classes).toContain("min-h-[340px]");
+      const capped = classes.filter((token) =>
+        /^(h-|max-h-|overflow-)/.test(token.split(":").pop() ?? ""),
+      );
+      expect(capped).toEqual([]);
     }
+  });
+
+  it("withdrawals > every row keeps its height (shrink-0), so 'asked 1,500.00 THB' cannot print over the next amount (#5707 P1-7)", () => {
+    renderHub({
+      ...ready,
+      withdrawals: [
+        pending,
+        { ...pending, id: "w2", status: "approved" },
+        { ...pending, id: "w3", status: "rejected" },
+        { ...pending, id: "w4" },
+        { ...pending, id: "w5" },
+      ],
+    });
+    const rows = cardOf("Withdrawals").querySelectorAll("dl > div");
+    expect(rows.length).toBe(5);
+    for (const row of rows) expect(classesOf(row)).toContain("shrink-0");
+  });
+
+  it("every hub card > a dl holds only groups of dt and dd, and a copy button sits inside a dd (#5707 P3-25, axe)", () => {
+    renderHub({ ...ready, withdrawals: [pending] });
+    const lists = document.querySelectorAll("dl");
+    expect(lists.length).toBeGreaterThan(2);
+    let buttons = 0;
+    for (const dl of lists) {
+      for (const child of dl.children) {
+        if (child.tagName === "DIV") {
+          for (const inner of child.children) {
+            expect(["DT", "DD"]).toContain(inner.tagName);
+          }
+        } else {
+          expect(["DT", "DD"]).toContain(child.tagName);
+        }
+      }
+      for (const control of dl.querySelectorAll("button, a")) {
+        buttons += 1;
+        expect(control.closest("dd")).not.toBeNull();
+      }
+    }
+    expect(buttons).toBeGreaterThan(0);
   });
 
   it("needs attention > the notice line, a tile per row and a filled Review", () => {
@@ -302,16 +355,211 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
     );
   });
 
-  it("rows > each card's label column from the board, a copy button in its own 28px column", () => {
+  it("rows > each card's label column from the board, a copy button at the end of the value cell (#5707)", () => {
     renderHub();
     const email = within(cardOf("Profile details"))
       .getByText("Email")
       .closest("div") as HTMLElement;
-    expect(email.style.gridTemplateColumns).toBe("110px minmax(0, 1fr) 28px");
+    expect(email.style.gridTemplateColumns).toBe("110px minmax(0, 1fr)");
+    expect(
+      within(email.querySelector("dd") as HTMLElement).getByRole("button", {
+        name: /^Copy/,
+      }),
+    ).toBeTruthy();
     const earned = within(cardOf("Wallet and conversions"))
       .getByText("Cashback earned")
       .closest("div") as HTMLElement;
     expect(earned.style.gridTemplateColumns).toBe("150px minmax(0, 1fr)");
+  });
+
+  it("rows > a one-line row centres its value cell, so the value sits level with its label beside the 28px copy button; a row with a sub line starts at the top (#5797 review r1, M1)", () => {
+    renderHub({
+      ...ready,
+      withdrawals: [pending],
+      wallet: {
+        state: "frozen",
+        reason: "Chargeback check",
+        reasonError: false,
+      },
+    });
+    const ddOf = (card: string, label: string) =>
+      within(cardOf(card)).getByText(label).closest("div")?.querySelector("dd");
+    // One-line rows, with a copy button and with the spacer, in both cards
+    // that copy: the row grid centres dt, so the dd centres its value too.
+    for (const [card, label] of [
+      ["Profile details", "Email"],
+      ["Profile details", "User ID"],
+      ["Profile details", "MyCashback"],
+      ["Referrals", "Friends joined"],
+      ["Referrals", "Invite link"],
+    ] as const) {
+      const classes = classesOf(ddOf(card, label));
+      expect(classes, `${card} / ${label}`).toContain("items-center");
+      expect(classes, `${card} / ${label}`).not.toContain("items-start");
+    }
+    // Rows with a sub line (a withdrawal, a frozen wallet) start at the top,
+    // as their row does (items-start py-[5px]).
+    const withdrawal = cardOf("Withdrawals").querySelector("dl > div > dd");
+    const frozen = ddOf("Wallet and conversions", "Wallet");
+    for (const dd of [withdrawal, frozen]) {
+      expect(classesOf(dd)).toContain("items-start");
+      expect(classesOf(dd)).not.toContain("items-center");
+    }
+  });
+
+  it("rows > in a card that copies, a row with no copy ends its value cell with a 28px aria-hidden spacer; a card with no copy draws none (#5797 review r1, L1)", () => {
+    renderHub({ ...ready, withdrawals: [pending] });
+    const linked = within(cardOf("Profile details"))
+      .getByText("MyCashback")
+      .closest("div")
+      ?.querySelector("dd");
+    const spacer = linked?.lastElementChild;
+    expect(spacer?.tagName).toBe("SPAN");
+    expect(spacer?.getAttribute("aria-hidden")).toBe("true");
+    expect(spacer?.textContent).toBe("");
+    expect(classesOf(spacer)).toEqual(
+      expect.arrayContaining(["w-7", "h-7", "shrink-0"]),
+    );
+    const friends = within(cardOf("Referrals"))
+      .getByText("Friends joined")
+      .closest("div")
+      ?.querySelector("dd")?.lastElementChild;
+    expect(friends?.getAttribute("aria-hidden")).toBe("true");
+    expect(classesOf(friends)).toContain("w-7");
+    // Withdrawals and Login copy nothing, so their values keep the full width.
+    for (const title of ["Withdrawals", "Login and tracking history"]) {
+      const cells = cardOf(title).querySelectorAll("dl > div > dd");
+      expect(cells.length, title).toBeGreaterThan(0);
+      for (const dd of cells) {
+        const hidden = Array.from(dd.children).filter(
+          (child) => child.getAttribute("aria-hidden") === "true",
+        );
+        expect(hidden, title).toEqual([]);
+      }
+    }
+  });
+
+  it("rows > the value span takes the free width (flex-1) and Copy comes right after it, 28px like the spacer, in a flex row with a 12px gap (#5797 review r2, L1)", () => {
+    renderHub({ ...ready, withdrawals: [pending] });
+    const ddOf = (card: string, label: string) =>
+      within(cardOf(card))
+        .getByText(label)
+        .closest("div")
+        ?.querySelector("dd") as HTMLElement;
+    const rowLayout = (dd: HTMLElement, where: string) => {
+      const classes = classesOf(dd);
+      expect(classes, where).toEqual(expect.arrayContaining(["flex", "gap-3"]));
+      expect(classes, where).not.toContain("flex-col");
+      const value = dd.firstElementChild;
+      expect(value?.tagName, where).toBe("SPAN");
+      expect(classesOf(value), where).toContain("flex-1");
+      return value as HTMLElement;
+    };
+    // Copy rows in both cards that copy: the value, then Copy, then Copy's
+    // status line, and nothing else.
+    for (const [card, label] of [
+      ["Profile details", "Email"],
+      ["Profile details", "User ID"],
+      ["Referrals", "Invite link"],
+    ] as const) {
+      const where = `${card} / ${label}`;
+      const dd = ddOf(card, label);
+      const value = rowLayout(dd, where);
+      const copy = value.nextElementSibling;
+      expect(copy?.tagName, where).toBe("BUTTON");
+      expect(copy?.getAttribute("aria-label"), where).toMatch(/^Copy/);
+      expect(classesOf(copy), where).toEqual(
+        expect.arrayContaining(["h-7", "w-7"]),
+      );
+      expect(copy?.nextElementSibling?.getAttribute("role"), where).toBe(
+        "status",
+      );
+      expect(dd.children.length, where).toBe(3);
+    }
+    // A row with no copy in a card that copies: the value, then the spacer,
+    // the same 28px as Copy.
+    for (const [card, label] of [
+      ["Profile details", "MyCashback"],
+      ["Referrals", "Friends joined"],
+    ] as const) {
+      const where = `${card} / ${label}`;
+      const dd = ddOf(card, label);
+      const value = rowLayout(dd, where);
+      const spacer = value.nextElementSibling;
+      expect(spacer?.getAttribute("aria-hidden"), where).toBe("true");
+      expect(classesOf(spacer), where).toEqual(
+        expect.arrayContaining(["h-7", "w-7"]),
+      );
+      expect(dd.children.length, where).toBe(2);
+    }
+  });
+
+  it("rows > every value, aside and sub line wraps anywhere, so a 39-character IPv6 sign-in address or a long buyer ID stays inside its card (#5797 review r2, M1)", () => {
+    const v6 = "2405:9800:b520:1a2b:3c4d:5e6f:7a8b:9c0d";
+    const v6Unverified = "2001:fb1:12a:3456:789a:bcde:f012:3456";
+    expect(v6).toHaveLength(39);
+    const signIn = {
+      at: new Date(2026, 9, 28, 12, 5).toISOString(),
+      action: "sign_in" as const,
+      authMethod: "line" as const,
+      platform: null,
+      appVersion: null,
+    };
+    const buyer = "MCB-BUYER-0001234567890123456789";
+    renderHub({
+      ...ready,
+      user: { ...ready.user, hasLinkedMyCashback: true, buyerId: buyer },
+      withdrawals: [pending],
+      signIns: {
+        state: "ready",
+        rows: [
+          { ...signIn, ip: v6, ipTrusted: true },
+          { ...signIn, ip: v6Unverified, ipTrusted: false },
+        ],
+      },
+    });
+    const login = cardOf("Login and tracking history");
+    for (const ip of [v6, v6Unverified]) {
+      expect(classesOf(within(login).getByText(ip)), ip).toContain(
+        "[overflow-wrap:anywhere]",
+      );
+    }
+    expect(
+      classesOf(within(cardOf("Profile details")).getByText(buyer)),
+    ).toContain("[overflow-wrap:anywhere]");
+    // Every text leaf in a row's value cell wraps, in every card: the value,
+    // the aside and the sub line (pills and Copy's status line aside).
+    const leaves = Array.from(
+      document.querySelectorAll("dl > div > dd span"),
+    ).filter(
+      (span) =>
+        span.children.length === 0 &&
+        (span.textContent ?? "").trim() !== "" &&
+        span.getAttribute("role") !== "status" &&
+        !classesOf(span).includes("rounded-ggc-pill"),
+    );
+    expect(leaves.length).toBeGreaterThan(10);
+    for (const span of leaves) {
+      expect(classesOf(span), span.textContent ?? "").toContain(
+        "[overflow-wrap:anywhere]",
+      );
+    }
+  });
+
+  it("rows > Copy is as wide as the copy button, 28px from 768px and 44px below, and a row with no copy ends its dd with a spacer of the same width, so values line up (#5789 review r1, L1)", () => {
+    renderHub();
+    const card = cardOf("Profile details");
+    const copy = within(card).getByRole("button", { name: "Copy email" });
+    expect(classesOf(copy)).toEqual(
+      expect.arrayContaining(["h-7", "w-7", "max-md:min-w-11"]),
+    );
+    // #5797: the spacer is the dd's last child; the row's last child is the dd.
+    const linked = within(card).getByText("MyCashback").closest("div");
+    const spacer = linked?.querySelector("dd")?.lastElementChild;
+    expect(spacer?.getAttribute("aria-hidden")).toBe("true");
+    expect(classesOf(spacer)).toEqual(
+      expect.arrayContaining(["w-7", "max-md:w-11"]),
+    );
   });
 
   it("activity > a dated timeline with a dot per event and the line between them", () => {
@@ -327,6 +575,64 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
         .getByRole("link", { name: "View all Activity" })
         .getAttribute("href"),
     ).toContain("section=activity");
+  });
+
+  it("activity > an event's title and its detail line wrap anywhere, so a long offer name or reason stays inside the card (#5797 review r2, M1)", () => {
+    const detail =
+      "https://shopee.co.th/product/1234567890/9876543210?ref=gogocash";
+    renderHub({
+      ...ready,
+      activity: {
+        state: "ready",
+        events: [
+          ...(ready.activity?.state === "ready" ? ready.activity.events : []),
+          {
+            id: "e3",
+            type: "cashback_approved",
+            title: "Cashback approved",
+            amount: 12,
+            currency: "THB",
+            status: "approved",
+            related_type: "conversion",
+            related_id: "c3",
+            detail,
+            occurred_at: new Date(2026, 9, 8, 12, 0).toISOString(),
+          },
+        ],
+      },
+    });
+    const card = cardOf("Activity");
+    const items = within(card).getAllByRole("listitem");
+    expect(items.length).toBe(3);
+    for (const item of items) {
+      const text = item.lastElementChild as HTMLElement;
+      const [title, sub] = Array.from(text.children);
+      expect(classesOf(title), item.textContent ?? "").toContain(
+        "[overflow-wrap:anywhere]",
+      );
+      expect(classesOf(sub), item.textContent ?? "").toContain(
+        "[overflow-wrap:anywhere]",
+      );
+    }
+    expect(within(card).getByText(detail)).toBeTruthy();
+  });
+
+  it("header > the name and the username and email line wrap anywhere, so a long email stays inside the header at 320 (#5797 review r2, M1 sibling)", () => {
+    renderHub({
+      ...ready,
+      user: {
+        username: "somchai.jaidee.official.account",
+        email: "somchai.jaidee.official.account.2026@example-company.co.th",
+      },
+    });
+    const name = screen.getByRole("heading", { level: 1 });
+    expect(name.textContent).toBe("somchai.jaidee.official.account");
+    expect(classesOf(name)).toContain("[overflow-wrap:anywhere]");
+    const subtitle = screen.getByText(
+      "somchai.jaidee.official.account · somchai.jaidee.official.account.2026@example-company.co.th",
+    );
+    expect(subtitle.tagName).toBe("P");
+    expect(classesOf(subtitle)).toContain("[overflow-wrap:anywhere]");
   });
 
   it("login and tracking > the brands the member opened, the partner on the right", () => {
@@ -356,6 +662,44 @@ describe("MemberHub as the MemberC board draws it (owner, 25 Oct 2026)", () => {
     expect(classesOf(cardOf("Delete personal data"))).toContain(
       "border-[#F3C2AE]",
     );
+  });
+});
+
+describe("MemberHub in dark mode (#5705)", () => {
+  /** The icon tile at the head of a card. */
+  const tileOf = (title: string) =>
+    cardOf(title).querySelector("span[aria-hidden='true']") as Element;
+
+  it.each([
+    ["Referrals", "#eaf0fb"],
+    ["Delete personal data", "#fdede6"],
+  ])(
+    "given the %s tile > then its icon reads at least 4.5:1 on its fill in dark, and light keeps the board's fill %s",
+    (title, lightFill) => {
+      renderHub();
+      const tile = tileOf(title);
+      expect(drawnColour(tile, "bg", "light")).toBe(lightFill);
+      expect(
+        contrastRatio(
+          drawnColour(tile, "text", "dark"),
+          drawnColour(tile, "bg", "dark"),
+        ),
+      ).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it("given the Delete personal data card > then light keeps #F3C2AE; in dark the danger line is at least 3:1 on the card yet quieter than the danger ink it frames", () => {
+    renderHub();
+    const card = cardOf("Delete personal data");
+    expect(drawnColour(card, "border", "light")).toBe("#f3c2ae");
+    const fill = drawnColour(card, "bg", "dark");
+    const line = contrastRatio(drawnColour(card, "border", "dark"), fill);
+    const word = contrastRatio(
+      drawnColour(tileOf("Delete personal data"), "text", "dark"),
+      fill,
+    );
+    expect(line).toBeGreaterThanOrEqual(3);
+    expect(line).toBeLessThan(word);
   });
 });
 
@@ -402,6 +746,32 @@ function renderRoute({ merge }: { merge?: boolean } = {}) {
   );
   return publish;
 }
+
+describe("MemberRoute > the hub's back link names the list it returns to (#5705 review round 1, M1)", () => {
+  it.each([
+    // The panels (Credit score, Conversions, Customer inbox, Transactions,
+    // Subscriptions, Referral payouts), Membership and the search.
+    ["", false, "Back to GoGoCash users", "/users"],
+    ["", true, "Back to MyCashback users", "/users/mycashback"],
+    ["from=withdraw", false, "Back to Withdraw requests", "/withdraw"],
+    ["from=users", false, "Back to GoGoCash users", "/users"],
+    ["from=mycashback", true, "Back to MyCashback users", "/users/mycashback"],
+  ] as const)(
+    'given the query "%s" and MyCashback-only %j > then %s',
+    (search, myCashbackOnly, name, href) => {
+      h.record = { phase: "ready", source: { ...ready, myCashbackOnly } };
+      h.search = search;
+      renderRoute();
+      expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(
+        href,
+      );
+      expect(
+        screen.queryByRole("link", { name: "Back to Withdraw requests" }) !==
+          null,
+      ).toBe(search === "from=withdraw");
+    },
+  );
+});
 
 describe("MemberRoute > where a member lives (owner, 25 Oct 2026)", () => {
   it("given a member opened from Withdraw requests > then the menu and breadcrumb still place them under GoGoCash users", () => {
@@ -582,15 +952,17 @@ describe("MemberRoute > a member the server refuses (#5363)", () => {
     };
     renderRoute();
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toBe(OUT_OF_SCOPE);
+    expect(alert.textContent).toContain(OUT_OF_SCOPE);
+    expect(alert.textContent?.startsWith("Could not load this member.")).toBe(
+      true,
+    );
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    // One grey line, as page 46 draws a refusal, never the danger colour of
-    // Could not load.
+    // One grey line, as page 46 draws a refusal, never the danger colour.
     expect(alert.classList.contains("text-ggc-ink-muted")).toBe(true);
     expect(alert.classList.contains("text-ggc-danger")).toBe(false);
   });
 
-  it("given a 403 with no words of its own > then the plain no-permission line, never Could not load this member", () => {
+  it("given a 403 with no words of its own > then the plain no-permission line, with no Try again", () => {
     h.record = {
       phase: "error",
       message: "Could not load this member.",
@@ -598,14 +970,17 @@ describe("MemberRoute > a member the server refuses (#5363)", () => {
       retry: vi.fn(),
     };
     renderRoute();
-    expect(screen.getByRole("alert").textContent).toBe(
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(
       "You don't have permission to do that. Ask an administrator if you need access.",
     );
-    expect(screen.queryByText("Could not load this member.")).toBeNull();
+    expect(alert.textContent?.startsWith("Could not load this member.")).toBe(
+      true,
+    );
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
-  it("given a 500 > then its words and Try again, which reads again", () => {
+  it("given a 500 the server wrote > then the kit's read line and Try again, which reads again", () => {
     const retry = vi.fn();
     h.record = {
       phase: "error",
@@ -617,7 +992,11 @@ describe("MemberRoute > a member the server refuses (#5363)", () => {
       retry,
     };
     renderRoute();
-    expect(screen.getByText("Internal server error")).toBeTruthy();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(
+      "Could not load. The server had a problem.",
+    );
+    expect(screen.queryByText("Internal server error")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledTimes(1);
   });
@@ -656,9 +1035,13 @@ describe("MemberRoute > a member the server refuses (#5363)", () => {
     h.record = failed(403, OUT_OF_SCOPE);
     redraw();
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toBe(OUT_OF_SCOPE);
+    expect(alert.textContent).toContain(OUT_OF_SCOPE);
+    expect(alert.textContent?.startsWith("Could not load this member.")).toBe(
+      true,
+    );
     expect(alert).toHaveAttribute("tabindex", "-1");
     expect(document.activeElement).toBe(alert);
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it("given a 500, then Try again answers 403 after the admin moved on > then focus stays where they put it", () => {
@@ -669,8 +1052,164 @@ describe("MemberRoute > a member the server refuses (#5363)", () => {
     search.focus();
     h.record = failed(403, OUT_OF_SCOPE);
     redraw();
-    expect(screen.getByRole("alert").textContent).toBe(OUT_OF_SCOPE);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(OUT_OF_SCOPE);
+    expect(alert.textContent?.startsWith("Could not load this member.")).toBe(
+      true,
+    );
     expect(document.activeElement).toBe(search);
+  });
+
+  const REF_ID = "11111111-1111-4111-8111-111111111111";
+
+  it("given a described 5xx > then the Ref sits outside the alert", () => {
+    h.record = {
+      phase: "error",
+      message: "Counting timed out",
+      error: {
+        status: 503,
+        data: { statusCode: 503, message: "Counting timed out" },
+        headers: { "x-request-id": REF_ID },
+      },
+      retry: vi.fn(),
+    };
+    renderRoute();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(
+      "Could not load. The server had a problem.",
+    );
+    expect(alert.textContent).toContain("Counting timed out");
+    expect(alert.textContent).not.toContain(REF_ID);
+    expect(screen.getByText(`Ref: ${REF_ID}`)).toBeTruthy();
+  });
+
+  it("given a 404 > then it was moved or removed, with Back to the list and no Try again", () => {
+    h.record = failed(404, "User user-1 not found");
+    renderRoute();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("It was moved or removed.");
+    expect(alert.textContent).toContain("User user-1 not found");
+    expect(
+      screen
+        .getByRole("link", { name: "Back to the list" })
+        .getAttribute("href"),
+    ).toBe("/users");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("given a 409 > then Reload and no Try again", () => {
+    const retry = vi.fn();
+    h.record = { ...failed(409, "The member changed."), retry };
+    renderRoute();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Someone changed it since you opened it.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("given a 422 > then the validation read, with the server's words and no Try again", () => {
+    h.record = failed(422, "userId must be a mongo id");
+    renderRoute();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(
+      "Could not load. The server did not accept the request.",
+    );
+    expect(alert.textContent).toContain("userId must be a mongo id");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("given a 401 > then the session ended, with Sign in", () => {
+    h.record = failed(401, "jwt expired");
+    renderRoute();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Your session ended.");
+    expect(alert.textContent).toContain("Sign in again.");
+    expect(screen.getByRole("link", { name: /Sign in/ })).toBeTruthy();
+    expect(alert.textContent).not.toContain("jwt expired");
+  });
+
+  it("given a 504 with an empty body > then a read with no answer", () => {
+    h.record = {
+      phase: "error",
+      message: "Request failed",
+      error: { status: 504, data: "" },
+      retry: vi.fn(),
+    };
+    renderRoute();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Could not load. No answer came back.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("given no answer at all > then a read with no answer", () => {
+    h.record = {
+      phase: "error",
+      message: "Network Error",
+      error: new Error("Network Error"),
+      retry: vi.fn(),
+    };
+    renderRoute();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Could not load. No answer came back.",
+    );
+    expect(screen.queryByText("Network Error")).toBeNull();
+  });
+
+  it("given the member is still loading, then a 429 > then the wait stays in the status region that was already there", () => {
+    h.record = { phase: "loading" };
+    const redraw = renderRouteAgain();
+    const search = screen.getByRole("searchbox", { name: "Search the admin" });
+    search.focus();
+    const before = screen.getAllByRole("status");
+    h.record = {
+      phase: "error",
+      message: "",
+      error: { status: 429, data: { statusCode: 429, message: "" } },
+      retry: vi.fn(),
+    };
+    redraw();
+    expect(
+      before.some((node) =>
+        node.textContent?.includes("Too many requests right now."),
+      ),
+    ).toBe(true);
+    expect(before.every((node) => node.isConnected)).toBe(true);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("given the member is still loading, then the network drops > then offline stays in the status region", () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    h.record = { phase: "loading" };
+    const redraw = renderRouteAgain();
+    screen.getByRole("searchbox", { name: "Search the admin" }).focus();
+    const before = screen.getAllByRole("status");
+    h.record = {
+      phase: "error",
+      message: "Network Error",
+      error: new Error("Network Error"),
+      retry: vi.fn(),
+    };
+    redraw();
+    expect(
+      before.some((node) => node.textContent?.includes("You are offline.")),
+    ).toBe(true);
+    expect(before.every((node) => node.isConnected)).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("given no id > then the plain sentence, not an HTTP line", () => {
+    h.record = {
+      phase: "error",
+      message: "This member could not be opened.",
+      error: null,
+      retry: vi.fn(),
+    };
+    renderRoute();
+    expect(screen.getByText("This member could not be opened.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 
@@ -870,6 +1409,93 @@ describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
     expect(
       document.querySelector('table[aria-label="Compare the two accounts"]'),
     ).toBeNull();
+  });
+});
+
+/**
+ * #5723 slice 2.4: the Messages tab is Super Admin only, as the API's
+ * `@Roles('superadmin')` read is (#4232 decision 2). The hub offers its card
+ * to a Super Admin alone and reads nothing for it; anyone else who opens
+ * `?section=messages` gets Access denied, as the merge page does.
+ */
+describe("MemberRoute > Messages (#5723 slice 2.4)", () => {
+  const messagesCard = () =>
+    screen.queryByRole("heading", { level: 2, name: "Messages" });
+
+  it.each(["superadmin", "super_admin"])(
+    "given the %s role on the hub > then a Messages card links to the section, after Login and tracking history",
+    (role) => {
+      h.apiRole = role;
+      h.record = { phase: "ready", source: ready };
+      renderRoute();
+      const card = messagesCard()?.closest("section") as HTMLElement;
+      expect(card).toBeTruthy();
+      expect(
+        within(card)
+          .getByRole("link", { name: "View all Messages" })
+          .getAttribute("href"),
+      ).toBe("/withdraw/user-1?section=messages");
+      const titles = screen
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent);
+      expect(titles.indexOf("Messages")).toBe(
+        titles.indexOf("Login and tracking history") + 1,
+      );
+    },
+  );
+
+  it.each(["approver", "admin", "support", "viewer", "accountant"])(
+    "given the %s role on the hub > then no Messages card",
+    (role) => {
+      h.apiRole = role;
+      h.record = { phase: "ready", source: ready };
+      renderRoute();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Somchai Jaidee" }),
+      ).toBeTruthy();
+      expect(messagesCard()).toBeNull();
+    },
+  );
+
+  it.each(["approver", "admin", "support", "viewer", "accountant"])(
+    "given the %s role on section=messages > then Access denied names the member page (/403?from=)",
+    (role) => {
+      h.apiRole = role;
+      h.record = { phase: "ready", source: ready };
+      h.search = "section=messages";
+      renderRoute();
+      expect(h.replace).toHaveBeenCalledWith("/403?from=%2Fwithdraw%2Fuser-1");
+      expect(
+        screen.queryByRole("heading", { level: 1, name: "Messages" }),
+      ).toBeNull();
+    },
+  );
+
+  it("given the session still loading on section=messages > then it waits and sends nobody to Access denied", () => {
+    h.apiRole = undefined;
+    h.ready = false;
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=messages";
+    renderRoute();
+    expect(h.replace).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "Messages" }),
+    ).toBeNull();
+  });
+
+  it("given a Super Admin on section=messages > then the Messages page, and the breadcrumb ends Messages", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=messages";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Messages" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Somchai Jaidee" }).getAttribute("href"),
+    ).toBe("/withdraw/user-1");
+    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee", "Messages"]);
+    expect(h.replace).not.toHaveBeenCalled();
   });
 });
 

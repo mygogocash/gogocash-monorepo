@@ -13,6 +13,7 @@ import Button from "../ui/Button";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
 import AppearanceToggle from "./AppearanceToggle";
+import PageContainer from "../ui/PageContainer";
 
 /**
  * Where a password change sends the admin: the marker page 81 reads
@@ -33,6 +34,11 @@ const PASSWORD_LOCKED =
 
 /** The alert after an unconfirmed sign-out, which also says why the boxes lock. */
 const SIGN_OUT_ALERT_ID = "account-password-sign-out";
+
+/** Beside a Save that is off because nothing changed (#5705 P2-18). */
+const NO_CHANGES_YET = "No changes yet";
+const NAME_HINT_ID = "account-name-no-changes";
+const PASSWORD_HINT_ID = "account-password-no-changes";
 
 /** For a sign-out failure that brings no words of the admin client's own. */
 const SIGN_OUT_UNFINISHED =
@@ -157,6 +163,8 @@ export default function AccountSettingsPage() {
     newPassword.length > 0 ||
     confirmPassword.length > 0;
 
+  const passwordHint = !passwordDirty && !passwordSaving && !passwordChanged;
+
   async function handleNameSave(event: FormEvent) {
     event.preventDefault();
     if (nameInFlight.current) return;
@@ -269,7 +277,7 @@ export default function AccountSettingsPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="reading">
       <PageHeader
         title="Account settings"
         icon="sliders"
@@ -315,14 +323,23 @@ export default function AccountSettingsPage() {
             state={nameError ? "invalid" : "default"}
             help={nameError ?? undefined}
           />
-          <div>
+          <div className="flex flex-wrap items-center gap-3">
             <Button
               type="submit"
               disabled={!nameDirty || nameSaving}
               aria-label="Save display name"
+              aria-describedby={nameDirty ? undefined : NAME_HINT_ID}
             >
               {nameSaving ? "Saving…" : "Save display name"}
             </Button>
+            {nameDirty ? null : (
+              <span
+                id={NAME_HINT_ID}
+                className="text-ggc-caption text-ggc-ink-muted"
+              >
+                {NO_CHANGES_YET}
+              </span>
+            )}
           </div>
         </form>
       </section>
@@ -393,15 +410,27 @@ export default function AccountSettingsPage() {
             state={passwordError ? "invalid" : "default"}
             help={passwordError ?? undefined}
           />
-          <div>
+          <div className="flex flex-wrap items-center gap-3">
             <Button
               type="submit"
               disabled={!passwordDirty || passwordSaving || passwordChanged}
               aria-label="Update password"
-              aria-describedby={lockedReason}
+              aria-describedby={
+                [lockedReason, passwordHint ? PASSWORD_HINT_ID : undefined]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
             >
               {passwordSaving ? "Updating…" : "Update password"}
             </Button>
+            {passwordHint ? (
+              <span
+                id={PASSWORD_HINT_ID}
+                className="text-ggc-caption text-ggc-ink-muted"
+              >
+                {NO_CHANGES_YET}
+              </span>
+            ) : null}
           </div>
         </form>
         {signOutError ? (
@@ -444,6 +473,6 @@ export default function AccountSettingsPage() {
         </div>
         <AppearanceToggle />
       </section>
-    </div>
+    </PageContainer>
   );
 }

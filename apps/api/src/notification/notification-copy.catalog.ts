@@ -29,6 +29,8 @@ import {
   type UserLocale,
 } from '@gogocash/contracts';
 
+import { BANGKOK_UTC_OFFSET_MS } from 'src/utils/bangkok-day';
+
 import type {
   NotificationEventKey,
   NotificationEventVars,
@@ -128,29 +130,158 @@ function aroundMoney(
  * The payout-details deadline as a day, in the reader's language (#3473).
  *
  * The format is the app's member date format (`formatDayIn` in
- * `apps/app/src/i18n/dateLocale.ts`): day, short month, year, with the same
- * locale per language. Read on the Bangkok calendar, because a deadline is a
- * Bangkok day and this server runs in UTC. Undefined when the instant is missing
- * or unreadable, and the copy then says "within 15 days" instead of a date.
+ * `apps/app/src/i18n/dateLocale.ts`): day, short month, year, written out in
+ * `bangkokDayIn` below rather than read from the runtime's ICU data (#5722).
+ * Read on the Bangkok calendar, because a deadline is a Bangkok day and this
+ * server runs in UTC. Undefined when the instant is missing or unreadable, and
+ * the copy then says "within 15 days" instead of a date.
  */
 function dueDayIn(
   vars: NotificationEventVars,
-  locale: string,
+  locale: UserLocale,
 ): string | undefined {
   const raw = vars.dueAt?.trim();
   if (!raw) return undefined;
-  const at = new Date(raw);
-  if (Number.isNaN(at.getTime())) return undefined;
-  return at.toLocaleDateString(locale, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'Asia/Bangkok',
-  });
+  const clock = readBangkokClock(new Date(raw));
+  return clock ? bangkokDayIn(clock, locale) : undefined;
 }
-const enDueDay = (vars: NotificationEventVars) => dueDayIn(vars, 'en-GB');
-const thDueDay = (vars: NotificationEventVars) => dueDayIn(vars, 'th-TH');
-const viDueDay = (vars: NotificationEventVars) => dueDayIn(vars, 'vi-VN');
+const enDueDay = (vars: NotificationEventVars) => dueDayIn(vars, 'en');
+const thDueDay = (vars: NotificationEventVars) => dueDayIn(vars, 'th');
+const viDueDay = (vars: NotificationEventVars) => dueDayIn(vars, 'vi');
+
+/**
+ * When a security event happened, in the reader's language (#5722).
+ *
+ * Senders pass one ISO-8601 instant, like `dueAt`, and each locale formats it:
+ * the member day format above, the 24-hour time and Bangkok's zone ("GMT+7"),
+ * read on the Bangkok clock. Thai and Vietnamese members live on that clock,
+ * so a 23:30 UTC sign-in reads as 06:30 the next morning, the time they saw on
+ * their phone.
+ *
+ * Rows written before #5722 carry "2026-11-07 03:12 UTC", which parses to the
+ * same instant, so the Activity feed re-renders them on the Bangkok clock too.
+ * A value that is not a time is printed as sent, never as "Invalid Date"; an
+ * absent one is empty, and the copy drops the line.
+ */
+function occurredAtIn(vars: NotificationEventVars, locale: UserLocale): string {
+  const raw = vars.occurredAt?.trim();
+  if (!raw) return '';
+  const clock = readBangkokClock(new Date(raw));
+  return clock ? bangkokMomentIn(clock, locale) : raw;
+}
+const enOccurredAt = (vars: NotificationEventVars) => occurredAtIn(vars, 'en');
+const thOccurredAt = (vars: NotificationEventVars) => occurredAtIn(vars, 'th');
+const viOccurredAt = (vars: NotificationEventVars) => occurredAtIn(vars, 'vi');
+
+/**
+ * An instant read on the Bangkok clock. Thailand has no DST, so Bangkok is
+ * UTC+7 all year, and the reading needs no time-zone data.
+ */
+interface BangkokClockReading {
+  readonly day: number;
+  /** 0 for January. */
+  readonly monthIndex: number;
+  /** Gregorian (CE). */
+  readonly year: number;
+  /** 24-hour "HH:mm". */
+  readonly time: string;
+}
+
+/** Undefined for an unreadable instant, so the copy never prints "NaN". */
+function readBangkokClock(at: Date): BangkokClockReading | undefined {
+  const bangkok = new Date(at.getTime() + BANGKOK_UTC_OFFSET_MS);
+  if (Number.isNaN(bangkok.getTime())) return undefined;
+  const twoDigits = (value: number) => String(value).padStart(2, '0');
+  return {
+    day: bangkok.getUTCDate(),
+    monthIndex: bangkok.getUTCMonth(),
+    year: bangkok.getUTCFullYear(),
+    time: `${twoDigits(bangkok.getUTCHours())}:${twoDigits(bangkok.getUTCMinutes())}`,
+  };
+}
+
+/**
+ * The member date format, written out here rather than read from the
+ * runtime's ICU data with `toLocaleString` (#5722 review round 1). ICU output
+ * changes between Node releases: Node 26.5.1 (CI and the API image) prints the
+ * Thai time as "06:30 GMT+7" and Node 26.13 as "06:30 น. GMT+7", so member copy
+ * followed whichever Node the server ran. The day format is what the app's
+ * `formatDayIn` (`apps/app/src/i18n/dateLocale.ts`) shows: en-GB "7 Nov 2026"
+ * (CLDR spells September "Sept"), th-TH "7 พ.ย. 2569" (Buddhist year) and
+ * vi-VN "7 thg 11, 2026".
+ */
+const SHORT_MONTHS: Readonly<Record<'en' | 'th', readonly string[]>> = {
+  en: [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sept',
+    'Oct',
+    'Nov',
+    'Dec',
+  ],
+  th: [
+    'ม.ค.',
+    'ก.พ.',
+    'มี.ค.',
+    'เม.ย.',
+    'พ.ค.',
+    'มิ.ย.',
+    'ก.ค.',
+    'ส.ค.',
+    'ก.ย.',
+    'ต.ค.',
+    'พ.ย.',
+    'ธ.ค.',
+  ],
+};
+
+/** The Buddhist Era year Thai dates use is the Gregorian year plus 543. */
+const BUDDHIST_ERA_OFFSET = 543;
+
+/** Bangkok's zone as members see it next to a time. */
+const BANGKOK_ZONE_LABEL = 'GMT+7';
+
+function bangkokDayIn(clock: BangkokClockReading, locale: UserLocale): string {
+  const { day, monthIndex, year } = clock;
+  switch (locale) {
+    case 'th':
+      return `${day} ${SHORT_MONTHS.th[monthIndex]} ${year + BUDDHIST_ERA_OFFSET}`;
+    case 'vi':
+      return `${day} thg ${monthIndex + 1}, ${year}`;
+    default:
+      return `${day} ${SHORT_MONTHS.en[monthIndex]} ${year}`;
+  }
+}
+
+/**
+ * The day, the time and the zone, in each language's order: "7 Nov 2026,
+ * 06:30 GMT+7", "7 พ.ย. 2569 06:30 น. GMT+7" and "06:30 GMT+7 7 thg 11, 2026".
+ */
+function bangkokMomentIn(
+  clock: BangkokClockReading,
+  locale: UserLocale,
+): string {
+  const day = bangkokDayIn(clock, locale);
+  switch (locale) {
+    case 'th':
+      return `${day} ${clock.time} น. ${BANGKOK_ZONE_LABEL}`;
+    case 'vi':
+      return `${clock.time} ${BANGKOK_ZONE_LABEL} ${day}`;
+    default:
+      return `${day}, ${clock.time} ${BANGKOK_ZONE_LABEL}`;
+  }
+}
+
+/** "When: …" in the reader's words, or nothing when the sender gave no time. */
+function whenLine(label: string, at: string): string {
+  return at ? `${label}: ${at}` : '';
+}
 
 /* -------------------------------------------------------------------------- */
 /* English — the floor                                                         */
@@ -361,7 +492,7 @@ const en: NotificationLocaleCopy = {
     subject: () => 'Your GoGoCash account email was changed',
     lines: (vars) => [
       'This address is now the verified email on your GoGoCash account.',
-      vars.occurredAt?.trim() ? `When: ${vars.occurredAt.trim()}` : '',
+      whenLine('When', enOccurredAt(vars)),
       'If you did not make this change, contact support immediately — someone else may have access to your account.',
     ],
   },
@@ -370,7 +501,7 @@ const en: NotificationLocaleCopy = {
     lines: (vars) => [
       'Your account was signed in to.',
       vars.detail?.trim() ? `Details: ${vars.detail.trim()}` : '',
-      vars.occurredAt?.trim() ? `When: ${vars.occurredAt.trim()}` : '',
+      whenLine('When', enOccurredAt(vars)),
       'If this was not you, change your sign-in method and contact support.',
     ],
   },
@@ -558,7 +689,7 @@ const th: Partial<NotificationLocaleCopy> = {
     subject: () => 'อีเมลของบัญชี GoGoCash ของคุณถูกเปลี่ยนแปลง',
     lines: (vars) => [
       'อีเมลนี้เป็นอีเมลที่ยืนยันแล้วของบัญชี GoGoCash ของคุณ',
-      vars.occurredAt?.trim() ? `เมื่อ: ${vars.occurredAt.trim()}` : '',
+      whenLine('เมื่อ', thOccurredAt(vars)),
       'หากคุณไม่ได้ทำการเปลี่ยนแปลงนี้ กรุณาติดต่อฝ่ายช่วยเหลือทันที อาจมีผู้อื่นเข้าถึงบัญชีของคุณ',
     ],
   },
@@ -567,7 +698,7 @@ const th: Partial<NotificationLocaleCopy> = {
     lines: (vars) => [
       'มีการเข้าสู่ระบบบัญชีของคุณ',
       vars.detail?.trim() ? `รายละเอียด: ${vars.detail.trim()}` : '',
-      vars.occurredAt?.trim() ? `เมื่อ: ${vars.occurredAt.trim()}` : '',
+      whenLine('เมื่อ', thOccurredAt(vars)),
       'หากไม่ใช่คุณ กรุณาเปลี่ยนวิธีเข้าสู่ระบบและติดต่อฝ่ายช่วยเหลือ',
     ],
   },
@@ -757,7 +888,7 @@ const vi: Partial<NotificationLocaleCopy> = {
     subject: () => 'Email tài khoản GoGoCash của bạn đã được thay đổi',
     lines: (vars) => [
       'Địa chỉ này hiện là email đã xác minh của tài khoản GoGoCash của bạn.',
-      vars.occurredAt?.trim() ? `Thời điểm: ${vars.occurredAt.trim()}` : '',
+      whenLine('Thời điểm', viOccurredAt(vars)),
       'Nếu bạn không thực hiện thay đổi này, hãy liên hệ bộ phận hỗ trợ ngay — có thể người khác đang truy cập tài khoản của bạn.',
     ],
   },
@@ -766,7 +897,7 @@ const vi: Partial<NotificationLocaleCopy> = {
     lines: (vars) => [
       'Tài khoản của bạn vừa được đăng nhập.',
       vars.detail?.trim() ? `Chi tiết: ${vars.detail.trim()}` : '',
-      vars.occurredAt?.trim() ? `Thời điểm: ${vars.occurredAt.trim()}` : '',
+      whenLine('Thời điểm', viOccurredAt(vars)),
       'Nếu đây không phải bạn, hãy đổi phương thức đăng nhập và liên hệ bộ phận hỗ trợ.',
     ],
   },

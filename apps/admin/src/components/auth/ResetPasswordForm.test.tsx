@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -33,7 +33,9 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { AuthShell } from "./ForgotPasswordForm";
+// The classic forms draw the redesigned auth shell (#5807 review round 1, F2).
+import AuthShell from "@/redesign/auth/AuthShell";
+
 import ResetPasswordForm from "./ResetPasswordForm";
 
 /** The classic page's broken-link words (ResetPasswordForm.tsx). */
@@ -82,13 +84,13 @@ describe("ResetPasswordForm link email check (#5109)", () => {
     expect(
       screen.getByText("Set a new password for admin@gogocash.co."),
     ).toBeInTheDocument();
-    // The classic password fields carry no label association.
+    // The password fields are the redesign's, each named by its label.
     const passwords = document.querySelectorAll<HTMLInputElement>(
       'input[type="password"]',
     );
     expect(passwords).toHaveLength(2);
-    await user.type(passwords[0], "password1");
-    await user.type(passwords[1], "password1");
+    await user.type(screen.getByLabelText("New password"), "password1");
+    await user.type(screen.getByLabelText("Confirm password"), "password1");
     await user.click(screen.getByRole("button", { name: "Update password" }));
     expect(
       await screen.findByRole("heading", { name: "Password updated" }),
@@ -128,5 +130,24 @@ describe("ResetPasswordForm link email check (#5109)", () => {
     );
     expect(screen.getByText(MARKUP_SUBTITLE)).toBeInTheDocument();
     expect(document.querySelector("img[src='x']")).toBeNull();
+  });
+
+  // Forgot password, reset password and accept invite sit outside the frame,
+  // whose <main> every other page shares; with the `auth` piece off (every
+  // lane today) this shell is their only content landmark (#5728 review, L3).
+  it("AuthShell > is the page's one main landmark, holding the title and the form", () => {
+    render(
+      <AuthShell title="Reset password" subtitle="Choose a new password.">
+        <form aria-label="Reset password form" />
+      </AuthShell>,
+    );
+    const [main, ...more] = screen.getAllByRole("main");
+    expect(more).toEqual([]);
+    expect(
+      within(main).getByRole("heading", { level: 1, name: "Reset password" }),
+    ).toBeInTheDocument();
+    expect(
+      within(main).getByRole("form", { name: "Reset password form" }),
+    ).toBeInTheDocument();
   });
 });

@@ -15,10 +15,10 @@ describe("alertRoutingModel", () => {
   });
 
   it("names roles in sentence case, including accountant", () => {
-    expect(roleWord("superadmin")).toBe("Super admin");
+    expect(roleWord("superadmin")).toBe("Super Admin");
     expect(roleWord("accountant")).toBe("Accountant");
     expect(formatCopiedRoles(["superadmin", "approver", "accountant"])).toBe(
-      "Super admin, Approver, Accountant",
+      "Super Admin, Approver, Accountant",
     );
     expect(formatCopiedRoles([])).toBe("Team mailbox only");
   });

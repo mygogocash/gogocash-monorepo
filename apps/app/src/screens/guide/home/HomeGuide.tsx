@@ -1,8 +1,9 @@
 import { useRouter } from "expo-router";
 import { forwardRef, useMemo, useState } from "react";
-import { Image, ScrollView, View, useWindowDimensions } from "react-native";
+import { Image, View, useWindowDimensions } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { SideScrollRow } from "@mobile/components/SideScrollRow";
 import { motion } from "@mobile/theme/motion";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
@@ -31,10 +32,11 @@ import { InviteePhonePrompt } from "@mobile/referral/InviteePhonePrompt";
 import { HomeV2DailyRewardsCard } from "@mobile/screens/home/HomeV2DailyRewardsCard";
 import { selectHomePromotions } from "@mobile/screens/home/HomeV2PromotionsGrid";
 import { useServiceNavigation } from "@mobile/screens/home/HomeServiceLauncher";
-import { ADD_FAVORITE_HREF, HOME_FAVORITE_SHOPS_MAX, resolveFavoriteShopChips } from "@mobile/screens/home/homeFavoriteShopsModel";
+import { ADD_FAVORITE_HREF, favoriteShopsOverflow, HOME_FAVORITE_SHOPS_FIT, resolveFavoriteShopChips } from "@mobile/screens/home/homeFavoriteShopsModel";
 import { useBangkokDayClock } from "@mobile/screens/v2/deals/useBangkokDayClock";
 import { ChevronRight, CircleUserRound, Gift, Info, Plus, Wallet, type IconComponent } from "@mobile/theme/icons";
 import { useGuide, useGuideIsDark } from "@mobile/design/guide/useGuide";
+import { AMOUNT_HIDDEN_COPY, maskAmountText, useAmountsHidden } from "@mobile/wallet/hideAmounts";
 
 import { guideMoneyText, useGuideWalletMetrics } from "../guideWalletMetrics";
 import { GuideFlashSaleBar } from "./GuideFlashSaleBar";
@@ -44,6 +46,8 @@ import { HOME_GUIDE_COUPON_TINTS, HOME_GUIDE_COUPON_TINTS_DARK, homeGuideSampleC
 const BRAND_PAGE_HREF = "/brand";
 /** Preview build only: the drawing's four favourites, taken from the real top shops. */
 const SAMPLE_FAVORITES = ["Shopee", "Lotus's", "Klook Travel", "Trip.com"] as const;
+/** 64 wide tiles 16 apart: the Profile row's 80 pitch, so on a 375 to 390 phone the fifth logo peeks past the edge. */
+const FAVORITE_SCROLL_GAP = 16;
 
 /** 8 tiles, 4 a row (GuideServiceTile): "สูงสุด x%" on Shop and Travel. */
 function ServiceGrid({ rates }: { rates: GuideServiceRates }) {
@@ -69,13 +73,27 @@ function ServiceGrid({ rates }: { rates: GuideServiceRates }) {
   );
 }
 
-/** 150 wide card: a quiet label, a bold value, a 32 Tint tile with the icon. */
-function QuickCard({ icon: Icon, label, onPress, testID, value }: { icon: IconComponent; label: string; onPress: () => void; testID?: string; value: string }) {
+/** 150 wide card: a quiet label, a bold value, a 32 Tint tile with the icon. `spoken` replaces the value for screen readers. */
+function QuickCard({
+  icon: Icon,
+  label,
+  onPress,
+  spoken,
+  testID,
+  value,
+}: {
+  icon: IconComponent;
+  label: string;
+  onPress: () => void;
+  spoken?: string;
+  testID?: string;
+  value: string;
+}) {
   const g = useGuide();
   return (
     <MotionPressable
       hoverLift={false}
-      accessibilityLabel={`${label} ${value}`}
+      accessibilityLabel={`${label} ${spoken ?? value}`}
       accessibilityRole="button"
       onPress={onPress}
       pressedTint={g.surface}
@@ -115,20 +133,24 @@ function QuickCards({ onCheckIn }: { onCheckIn: (() => void) | null }) {
   const router = useRouter();
   const metrics = useGuideWalletMetrics();
   const withdrawable = metrics?.find((metric) => metric.metricId === "gogocashWithdrawable");
+  const withdrawableText = withdrawable ? `${withdrawable.amount} ${withdrawable.currency}` : guideMoneyText(undefined);
+  // The money card's eye (Wallet, Profile) hides this balance too: "***** THB", spoken as "Amount hidden".
+  const withdrawableShown = useAmountsHidden() ? maskAmountText(withdrawableText) : withdrawableText;
   // #3101 — the invite card promises a bonus only while the admin switch is on.
   const bonus = referralCashBonusPercent(useReferralProgramme()) !== null;
   return (
-    <ScrollView contentContainerStyle={{ gap: 12, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
+    <SideScrollRow gap={12}>
       <QuickCard
         icon={Wallet}
         label={tc("Withdrawable")}
         onPress={() => router.push("/wallet")}
+        spoken={withdrawableShown === withdrawableText ? undefined : tc(AMOUNT_HIDDEN_COPY)}
         testID="guide-home-withdrawable"
-        value={withdrawable ? `${withdrawable.amount} ${withdrawable.currency}` : guideMoneyText(undefined)}
+        value={withdrawableShown}
       />
       {onCheckIn ? <QuickCard icon={Gift} label={tc("Check in today")} onPress={onCheckIn} testID="guide-home-checkin" value={tc("Get points")} /> : null}
       <QuickCard icon={CircleUserRound} label={tc("Invite friends")} onPress={() => router.push("/referral")} value={bonus ? tc("Get a bonus") : tc("Share now")} />
-    </ScrollView>
+    </SideScrollRow>
   );
 }
 
@@ -159,7 +181,11 @@ function HowItWorksStrip() {
   );
 }
 
-/** "ร้านโปรดของฉัน": four 56 logo circles and a dashed add button. */
+/**
+ * "แบรนด์โปรดของฉัน": every saved brand as a 56 logo circle, then a dashed add button.
+ * Four and Add fill the width as drawn; with more, the row swipes sideways
+ * (founder report 2026-11-08: it showed four at most and could not swipe).
+ */
 function FavoriteShops({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
   const g = useGuide();
   const tc = useCopy();
@@ -174,30 +200,41 @@ function FavoriteShops({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
         logoUri: brand.logoUri,
         name: brand.brand,
       }))
-    : saved.slice(0, HOME_FAVORITE_SHOPS_MAX);
-  const full = chips.length >= HOME_FAVORITE_SHOPS_MAX;
-  return (
-    <GuideSection action={{ label: tc("See all"), onPress: () => router.push("/favorite") }} title={tc("My favorite shops")}>
-      <View style={{ flexDirection: "row", gap: full ? 0 : 10, justifyContent: full ? "space-between" : "flex-start" }}>
-        {chips.map((chip) => (
-          <MotionPressable hoverLift={false} accessibilityLabel={chip.name} accessibilityRole="link" key={chip.id} onPress={() => router.push(chip.href as never)} style={{ alignItems: "center", gap: 8, width: 64 }}>
-            <Image accessibilityIgnoresInvertColors source={{ uri: chip.logoUri }} style={{ backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 56, width: 56 }} />
-            <GText numberOfLines={1} size={12}>
-              {chip.name}
-            </GText>
-          </MotionPressable>
-        ))}
-        <MotionPressable hoverLift={false} accessibilityLabel={tc("Add")} accessibilityRole="button" onPress={() => router.push(ADD_FAVORITE_HREF as never)} style={{ alignItems: "center", gap: 8, width: 64 }}>
-          <View
-            style={{ alignItems: "center", borderColor: g.lineStrong, borderRadius: GUIDE_ROUND, borderStyle: "dashed", borderWidth: 1, height: 56, justifyContent: "center", width: 56 }}
-          >
-            <Plus color={g.ink3} size={20} />
-          </View>
-          <GText color={g.ink3} size={12}>
-            {tc("Add")}
+    : saved;
+  const tiles = (
+    <>
+      {chips.map((chip) => (
+        <MotionPressable hoverLift={false} accessibilityLabel={chip.name} accessibilityRole="link" key={chip.id} onPress={() => router.push(chip.href as never)} style={{ alignItems: "center", gap: 8, width: 64 }}>
+          <Image accessibilityIgnoresInvertColors source={{ uri: chip.logoUri }} style={{ backgroundColor: g.surface, borderRadius: GUIDE_ROUND, height: 56, width: 56 }} />
+          <GText numberOfLines={1} size={12}>
+            {chip.name}
           </GText>
         </MotionPressable>
-      </View>
+      ))}
+      <MotionPressable hoverLift={false} accessibilityLabel={tc("Add")} accessibilityRole="button" onPress={() => router.push(ADD_FAVORITE_HREF as never)} style={{ alignItems: "center", gap: 8, width: 64 }}>
+        <View
+          style={{ alignItems: "center", borderColor: g.lineStrong, borderRadius: GUIDE_ROUND, borderStyle: "dashed", borderWidth: 1, height: 56, justifyContent: "center", width: 56 }}
+        >
+          <Plus color={g.ink3} size={20} />
+        </View>
+        <GText color={g.ink3} size={12}>
+          {tc("Add")}
+        </GText>
+      </MotionPressable>
+    </>
+  );
+  const full = chips.length === HOME_FAVORITE_SHOPS_FIT;
+  return (
+    <GuideSection action={{ label: tc("See all"), onPress: () => router.push("/favorite") }} title={tc("My favorite brands")}>
+      {favoriteShopsOverflow(chips.length) ? (
+        <SideScrollRow gap={FAVORITE_SCROLL_GAP} testID="guide-home-favorite-shops">
+          {tiles}
+        </SideScrollRow>
+      ) : (
+        <View style={{ flexDirection: "row", gap: full ? 0 : 10, justifyContent: full ? "space-between" : "flex-start" }} testID="guide-home-favorite-shops">
+          {tiles}
+        </View>
+      )}
     </GuideSection>
   );
 }
@@ -218,7 +255,7 @@ function Deals({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
   };
   return (
     <GuideSection action={{ label: tc("See all"), onPress: () => router.push("/coupons") }} title={tc("Deals and coupons")}>
-      <ScrollView contentContainerStyle={{ gap: 12, paddingRight: 16 }} horizontal showsHorizontalScrollIndicator={false} style={{ marginRight: -16 }}>
+      <SideScrollRow gap={12}>
         {coupons.map((coupon, index) => (
           <GuideCouponCard
             coupon={coupon}
@@ -228,7 +265,7 @@ function Deals({ topBrands }: { topBrands: readonly TopBrandCard[] }) {
             tint={tints[index % tints.length]}
           />
         ))}
-      </ScrollView>
+      </SideScrollRow>
     </GuideSection>
   );
 }

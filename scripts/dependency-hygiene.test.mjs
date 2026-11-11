@@ -42,6 +42,9 @@
 //                                     GHSA-wjr9-j795-jxcr / GHSA-333x-w4r6-6crp)
 //   #177 ip-address <= 10.7.3         (GHSA-rxp7-6hxx-x8q5)
 //   #190 @hono/node-server < 2.1.3    (GHSA-rmxm-3fg6-px4f)
+//   #196 minimatch >= 7.0.0, < 11.0.1 (GHSA-g3hv-75wg-m249 / CVE-2026-118764,
+//                                     globParts amplification), and glob
+//                                     10.0.0 to 14.0.2, which loads or inlines it
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -203,7 +206,7 @@ test("npm policy > dependency install scripts are explicitly reviewed", () => {
     "@firebase/util": false,
     "@scarf/scarf": false,
     "@sentry/cli@2.58.6 || 3.8.0": true,
-    "@swc/core@1.16.18": true,
+    "@swc/core@1.16.21": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
     "fsevents@2.3.2 || 2.3.3": true,
@@ -254,8 +257,8 @@ test("manifest > csv-parse > override pins the patched floor", () => {
   );
   assert.equal(
     manifest.devDependencies?.["csv-parse"],
-    "7.0.2",
-    "root csv-parse pin must stay on the GHSA-8cw4-87c7-c6xx patched release",
+    "7.0.3",
+    "root csv-parse pin must stay on a release that includes the GHSA-8cw4-87c7-c6xx patch (7.0.2 or newer)",
   );
 });
 
@@ -595,6 +598,242 @@ test("manifest > brace-expansion > never force one incompatible major globally",
   }
 });
 
+// Dependabot #196 (GHSA-g3hv-75wg-m249 / CVE-2026-118764): from 7.0.0 up to
+// 11.0.1, a crafted pattern makes minimatch clone globParts entries in a loop
+// and then compare every pair, at optimizationLevel 2, which every glob walk
+// and every glob ignore list uses. 11.x is the only patched line, and it is a
+// breaking major: Minimatch#set holds Matcher objects in place of RegExps, and
+// makeRe(), Minimatch#regexp, AST, debug(), matchOne(), slashSplit() and
+// levelTwoFileOptimize() are gone.
+//
+// glob needs its own move. glob 10 requires the installed minimatch and
+// branches on `instanceof RegExp` over Minimatch#set (processor.js), so with
+// minimatch 11 forced under it every walk returns [] without an error. glob 13
+// and glob 14.0.0 to 14.0.2 inline an unpatched minimatch in their main entry
+// (dist/*/index.min.js), so the installed copy never reaches them: forcing
+// minimatch 11 under glob 13 clears the lockfile and leaves the vulnerable code
+// running. glob 14.0.3 is the first glob whose inlined minimatch has the 11.0.1
+// fix.
+//
+// So the fix is two range-keyed overrides: consumers of minimatch 7-10 move to
+// 11, and consumers of glob 10-13 move to glob 14.0.3 or later. The minimatch
+// 3, 5 and 6 copies (exceljs, rimraf 2, readdir-glob 1, firebase-tools,
+// superstatic) are outside the advisory and keep their own APIs, and glob 7
+// stays with them.
+
+// Node's lookup over lockfile paths: the package's own node_modules, then each
+// ancestor's, then the root.
+function resolveLockDependency(fromPath, dependency) {
+  let base = fromPath;
+  for (;;) {
+    const candidate = base
+      ? `${base}/node_modules/${dependency}`
+      : `node_modules/${dependency}`;
+    const meta = lock.packages?.[candidate];
+    if (meta) return { path: candidate, version: meta.version };
+    if (!base) return null;
+    const at = base.lastIndexOf("/node_modules/");
+    base = at === -1 ? "" : base.slice(0, at);
+  }
+}
+
+// Only the caret shape that every minimatch and glob consumer declares today.
+// Any other shape fails loudly, so the audit below is re-read, not passed.
+function caretRangeAdmits(version, range) {
+  const match = /^\^([1-9]\d*)\.(\d+)\.(\d+)$/.exec(range);
+  assert.ok(
+    match,
+    `unsupported range ${JSON.stringify(range)}: widen caretRangeAdmits deliberately`,
+  );
+  return (
+    parseVersion(version)[0] === Number(match[1]) &&
+    compareVersions(version, match.slice(1).join(".")) >= 0
+  );
+}
+
+test("caretRangeAdmits > given each supported shape > then it follows npm semver", () => {
+  assert.equal(caretRangeAdmits("11.0.3", "^11.0.2"), true);
+  assert.equal(caretRangeAdmits("11.0.3", "^11.0.5"), false);
+  assert.equal(caretRangeAdmits("11.0.3", "^10.2.2"), false);
+  assert.equal(caretRangeAdmits("10.2.6", "^10.2.2"), true);
+  assert.equal(caretRangeAdmits("3.1.5", "^3.1.1"), true);
+  for (const unsupported of ["~10.2.2", ">=10 <12", "10.2.6", "^0.2.7", "*"]) {
+    assert.throws(
+      () => caretRangeAdmits("10.2.6", unsupported),
+      /unsupported range/,
+    );
+  }
+});
+
+test("lockfile > minimatch > no copy in the vulnerable >= 7.0.0 < 11.0.1 range (Dependabot #196)", () => {
+  const vulnerable = lockEntriesFor("minimatch").filter(
+    ({ version }) =>
+      compareVersions(version, "7.0.0") >= 0 &&
+      compareVersions(version, "11.0.1") < 0,
+  );
+  assert.deepEqual(
+    vulnerable,
+    [],
+    "minimatch 7.0.0 to 11.0.0 lets a crafted pattern grow globParts and burn CPU (GHSA-g3hv-75wg-m249). Keep the minimatch@>=7 <11.0.1 and glob@>=10 <14 overrides and regenerate package-lock.json (Dependabot #196)",
+  );
+});
+
+// The lockfile cannot see inside a bundle, so the glob version is the proxy.
+test("lockfile > glob > no copy in >= 10.0.0 < 14.0.3, which runs an unpatched minimatch (Dependabot #196)", () => {
+  const vulnerable = lockEntriesFor("glob").filter(
+    ({ version }) =>
+      compareVersions(version, "10.0.0") >= 0 &&
+      compareVersions(version, "14.0.3") < 0,
+  );
+  assert.deepEqual(
+    vulnerable,
+    [],
+    "glob 10 loads minimatch 9 and glob 13 to 14.0.2 inline an unpatched minimatch in index.min.js, so a clean minimatch entry in the lockfile does not cover them. Keep the glob@>=10 <14 override on 14.0.3 or later (Dependabot #196)",
+  );
+});
+
+// The silent failure this fix must never ship: an override that puts
+// minimatch 11 under glob 10, where every glob walk then finds nothing.
+test("lockfile > glob > every copy resolves a minimatch that its own manifest admits (Dependabot #196)", () => {
+  const mismatched = lockEntriesFor("glob").flatMap(({ path, version }) => {
+    const declared = lock.packages[path]?.dependencies?.minimatch;
+    if (declared === undefined) return [];
+    const resolved = resolveLockDependency(path, "minimatch");
+    if (resolved && caretRangeAdmits(resolved.version, declared)) return [];
+    return [
+      {
+        glob: `${path}@${version}`,
+        declared,
+        resolved: resolved?.version ?? "(none)",
+      },
+    ];
+  });
+  assert.deepEqual(
+    mismatched,
+    [],
+    "a glob copy resolves a minimatch outside the range it declares. glob 10 reads Minimatch#set as RegExps, so under minimatch 11 it matches nothing and returns []. Move that glob to 14 with the glob@>=10 <14 override instead of forcing minimatch under it (Dependabot #196)",
+  );
+});
+
+test("manifest > minimatch and glob > range-keyed overrides on the patched lines (Dependabot #196)", () => {
+  for (const name of ["minimatch", "glob"]) {
+    assert.equal(
+      Object.hasOwn(manifest.overrides ?? {}, name),
+      false,
+      `a bare ${name} override forces one major onto every copy, so the minimatch 3, 5 and 6 and glob 7 consumers would load an API they were not written for; key the override by the range it replaces`,
+    );
+  }
+  const minimatchPin = manifest.overrides?.["minimatch@>=7 <11.0.1"];
+  assert.ok(
+    typeof minimatchPin === "string" &&
+      compareVersions(minimatchPin, "11.0.1") >= 0 &&
+      compareVersions(minimatchPin, "12.0.0") < 0,
+    `the minimatch@>=7 <11.0.1 override must pin 11.0.1 or later inside 11.x, got ${JSON.stringify(minimatchPin)} (GHSA-g3hv-75wg-m249)`,
+  );
+  const globPin = manifest.overrides?.["glob@>=10 <14"];
+  assert.ok(
+    typeof globPin === "string" &&
+      compareVersions(globPin, "14.0.3") >= 0 &&
+      compareVersions(globPin, "15.0.0") < 0,
+    `the glob@>=10 <14 override must pin 14.0.3 or later inside 14.x, got ${JSON.stringify(globPin)}: 14.0.3 is the first glob whose inlined minimatch has the 11.0.1 fix, and it also has the GHSA-3g3m-2fjr-6pw4 fix (an aborted walk kept reading directories)`,
+  );
+});
+
+// Every consumer that an override moves off its own declared minimatch or glob
+// range, and why it still works there. Audited against the installed sources
+// for Dependabot #196: none calls makeRe(), Minimatch#regexp, AST, debug(),
+// matchOne(), slashSplit() or levelTwoFileOptimize(), or reads Minimatch#set.
+// Each glob caller uses glob(), globSync()/sync() or globStream(); glob 10, 13
+// and 14 export the same names, and relative ignore patterns match the same
+// paths on POSIX. A new name here needs the same audit, not just an entry.
+const MINIMATCH_GLOB_FORCED_AUDITED = {
+  minimatch: {
+    "readdir-glob":
+      "new Minimatch(pattern, { dot, noglobstar, matchBase, nocase }) and match(). Only archiver 8's directory() and glob() reach it; the PDPA export appends buffers.",
+    "@expo/fingerprint":
+      "new Minimatch(path, { dot: true }), pattern, negate and match() for the ignore paths (build/utils/Path.js).",
+    eslint:
+      "new Minimatch(pattern, { dot: true }), pattern and match(path, partial) for the file patterns (lib/eslint/eslint-helpers.js).",
+    "@eslint/config-array":
+      "new Minimatch(pattern, { dot: true, flipNegate }) and match() for config files and ignores.",
+    "@typescript-eslint/typescript-estree":
+      "minimatch(path, pattern, { dot: true }) for allowDefaultProject, which no config here sets.",
+    repomix:
+      "minimatch(), braceExpand(), new Minimatch() and match(). Root dev tool.",
+    "test-exclude":
+      "minimatch(path, pattern, { dot: true }) in shouldInstrument().",
+    "@swc/cli":
+      "minimatch(filename, pattern) for --only and --ignore, which the api build does not pass.",
+  },
+  glob: {
+    "@expo/cli":
+      "glob(), sync() and globStream() with cwd, absolute, dot, nodir, follow, matchBase, maxDepth, signal and relative ignores. An aborted walk now stops instead of reading on.",
+    "@expo/config":
+      "sync('ios/**/*.xcodeproj' and 'android/**/*.gradle', { cwd, absolute }).",
+    "@expo/config-plugins":
+      "globSync() with cwd, absolute and relative ignores for the ios and android project files.",
+    "@expo/fingerprint":
+      "glob('**/.gitignore', { cwd, ignore: ['node_modules'], follow: false }).",
+    "@expo/metro-config":
+      "globSync('<workspace glob>/package.json', { cwd, absolute, ignore }) for the watch folders.",
+    "expo-updates":
+      "glob('**/.gitignore', { cwd, ignore: ['node_modules'], follow: false }).",
+    "@sentry/bundler-plugins":
+      "glob() in globFiles for the bundler plugins. @sentry/react-native loads only the babel-plugin entry, which does not import it.",
+    "@jest/reporters":
+      "glob.sync(group, { windowsPathsNoEscape }) for coverageThreshold glob keys.",
+    "jest-config":
+      "glob.sync(project, { windowsPathsNoEscape }) for projects entries.",
+    "jest-runtime":
+      "glob.sync(`${module}.*`, { windowsPathsNoEscape }) to list siblings in a module-not-found error.",
+    rimraf:
+      "rimraf 5 passes its glob option to glob() and globSync(). google-gax 5 and gaxios 7 declare rimraf but never require it.",
+    "test-exclude":
+      "glob() and glob.sync() with cwd, nodir, dot, posix and the relative excludes as ignore.",
+    "firebase-tools":
+      "glob() and sync() with cwd, dot, follow, nodir, posix, absolute, maxDepth and relative ignores. Dev only, for apps/admin deploy:firebase.",
+    "archiver-utils":
+      "file.js requires glob for file.expand(), which archiver 7, zip-stream 6 and compress-commons 6 never call.",
+    exegesis:
+      "glob.sync(pattern, { cwd }) in loadControllersSync(), which never runs: firebase-tools passes its controllers as objects.",
+  },
+};
+
+test("lockfile > minimatch and glob > every consumer moved off its declared range was audited (Dependabot #196)", () => {
+  const unaudited = [];
+  for (const [path, meta] of Object.entries(lock.packages ?? {})) {
+    if (meta?.link) continue;
+    const at = path.lastIndexOf("node_modules/");
+    const consumer =
+      at === -1
+        ? (meta?.name ?? (path || "(root)"))
+        : path.slice(at + "node_modules/".length);
+    const sections = ["dependencies", "optionalDependencies"];
+    if (at === -1) sections.push("devDependencies");
+    for (const dependency of Object.keys(MINIMATCH_GLOB_FORCED_AUDITED)) {
+      for (const section of sections) {
+        const declared = meta?.[section]?.[dependency];
+        if (declared === undefined) continue;
+        const resolved = resolveLockDependency(path, dependency);
+        if (!resolved || caretRangeAdmits(resolved.version, declared)) continue;
+        if (Object.hasOwn(MINIMATCH_GLOB_FORCED_AUDITED[dependency], consumer))
+          continue;
+        unaudited.push({
+          consumer: path || "(root)",
+          dependency,
+          declared,
+          resolved: resolved.version,
+        });
+      }
+    }
+  }
+  assert.deepEqual(
+    unaudited,
+    [],
+    "an override moved this package off the minimatch or glob range it declares, and nobody has read its source against minimatch 11 and glob 14. Check it for makeRe(), Minimatch#regexp, AST, debug(), matchOne(), slashSplit(), levelTwoFileOptimize(), reads of Minimatch#set, glob internals, a glob `root` option with absolute ignores, or the glob debug option, then record it in MINIMATCH_GLOB_FORCED_AUDITED with the reason (Dependabot #196)",
+  );
+});
+
 test("lockfile > uuid > every copy is >= 11.1.1", () => {
   const stale = lockEntriesFor("uuid").filter(
     ({ version }) => compareVersions(version, "11.1.1") < 0,
@@ -881,9 +1120,9 @@ const OVERRIDE_EXPLAINED = [
   {
     requiredBy: "apps/admin/node_modules/next",
     dependency: "postcss",
-    wants: "8.5.19",
+    wants: "8.5.23",
     reason:
-      "next pins postcss to exactly 8.5.19, which is inside CVE-2026-69153. The root override forces ^8.5.24 so it dedupes onto the patched copy already in the tree. Deleting the override silently reopens the CVE (the 8.5.10 floor above stays green).",
+      "next 16.4.2 pins postcss to exactly 8.5.23, below the patched override floor. The root override forces ^8.5.24 so admin dedupes onto the patched copies already in the tree. Deleting the override lets that exact pin return, and the 8.5.10 floor above would still stay green.",
   },
   {
     requiredBy: "node_modules/next",
@@ -895,9 +1134,9 @@ const OVERRIDE_EXPLAINED = [
   {
     requiredBy: "node_modules/@nestjs/swagger",
     dependency: "js-yaml",
-    wants: "5.4.2",
+    wants: "5.5.0",
     reason:
-      "@nestjs/swagger 12.0.2 pins js-yaml to exactly 5.4.2. The root override keeps the 5.x line on ^5.2.2 so a regeneration cannot drop below the Dependabot #68 floor (5.2.1 flow-collection exponential parse). Deleting the override lets swagger's exact pin drive the tree.",
+      "@nestjs/swagger 12.1.0 pins js-yaml to exactly 5.5.0. The root override keeps the 5.x line on ^5.4.3 so a regeneration cannot drop below the Dependabot #68 floor (5.2.1 flow-collection exponential parse) or the 5.4.1 GHSA floor. Deleting the override lets swagger's exact pin drive the tree.",
   },
   {
     requiredBy: "node_modules/@nestjs/platform-express",

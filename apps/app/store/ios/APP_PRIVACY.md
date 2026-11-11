@@ -137,9 +137,10 @@ store profiles (closed test, beta, production and the profiles extending
 them) and `"0"` on internal ones. The native SDK is in the binary either way,
 so the tracking answer above does not change with the flag.
 
-The PDPA consent sheet must not say "cookie" (Guideline 5.1.2(i), 2026-08-13)
-and must not claim the iOS app does not track. iOS copy names neither AdMob nor
-ATT; Android copy is unchanged.
+The PDPA consent prompt (the in-app notice, or the system alert in builds that
+include #5954) must not say "cookie" (Guideline 5.1.2(i), 2026-08-13) and must
+not claim the iOS app does not track. iOS copy names neither AdMob nor ATT;
+Android copy is unchanged.
 
 ### 2026-08-13 — Guideline 5.1.2(i) rejection (historical)
 

@@ -19,6 +19,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
   ADMIN_V2_MEMBER_MERGE_RETRY_AFTER_SECONDS,
   ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
@@ -41,6 +42,7 @@ import type { AdminActor } from '../activity/admin-activity.actor';
 import { buildReadMetadata } from '../activity/admin-activity-read';
 import type { AdminActivityService } from '../activity/admin-activity.service';
 import type { Membership } from '../membership/schemas/membership.schema';
+import { isAccountDisabled } from '../wallets/frozen-wallet-refusal';
 import {
   assertInScope,
   marketCodesOf,
@@ -93,9 +95,10 @@ import type { MemberMerge } from './schemas/member-merge.schema';
  * 3. The `mergeId` lookup, before any refusal on the accounts' state: a
  *    finished merge of the same kept and closed accounts replays 201
  *    `duplicate: true`, once both stored accounts are inside the admin's
- *    markets (else 403) and the replay is logged as a personal-data read
- *    (#5601 follow-up 22); another pair or side is 409; a committed
- *    `running` record is 503.
+ *    markets (else 403 `MEMBER_MERGE_REPLAY_OUT_OF_SCOPE`: the merge went
+ *    through, so the page keeps the id; review L1 on #5671) and the replay
+ *    is logged as a personal-data read (#5601 follow-up 22); another pair or
+ *    side is 409; a committed `running` record is 503.
  * 4. One transaction:
  *    a. claim: insert the record first, on the unique `merge_id` index. A
  *       second request with the same id while this runs gets a WriteConflict
@@ -154,6 +157,31 @@ function assertMyCashbackMoveAllowed(
   });
 }
 
+/** The API's literal of `ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE`. */
+const REPLAY_OUT_OF_SCOPE_CODE = 'MEMBER_MERGE_REPLAY_OUT_OF_SCOPE';
+
+/**
+ * #4336, review L1 on #5671: a replay of a finished `mergeId` whose stored
+ * accounts are not both inside the admin's markets any more. The merge went
+ * through, so this 403 carries a code: the page keeps the id instead of
+ * reading it as "nothing moved". Only the replay answers it; a new merge
+ * outside the markets keeps the plain out-of-scope 403.
+ */
+function assertReplayInScope(
+  row: { market?: unknown } | undefined,
+  access: AdminGeoAccess,
+): void {
+  try {
+    assertInScope(marketCodesOf(row ?? {}), access.countrySet);
+  } catch (error) {
+    if (!(error instanceof ForbiddenException)) throw error;
+    throw new ForbiddenException({
+      code: REPLAY_OUT_OF_SCOPE_CODE,
+      message: ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
+    });
+  }
+}
+
 /** A 503 the route answers with `Retry-After`; the same request may pass later. */
 export class MemberMergeRetryLaterException extends ServiceUnavailableException {
   readonly retryAfterSeconds = ADMIN_V2_MEMBER_MERGE_RETRY_AFTER_SECONDS;
@@ -210,6 +238,8 @@ const LOCKED_USER_PROJECTION = {
   username: 1,
   market: 1,
   wallet_frozen: 1,
+  // #5862 X3: read from the locked row, as the frozen flag is.
+  disabled: 1,
   anonymized_at: 1,
   deletion_requested_at: 1,
   deletion_scheduled_for: 1,
@@ -400,7 +430,12 @@ async function lookUp(
     keptId.equals(record.kept_user_id) &&
     closedId.equals(record.closed_user_id);
   if (!samePair) {
-    throw new ConflictException(ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE);
+    // Coded (FEATURE_ERROR_CODES) so the admin error kit reads the admin's
+    // own earlier try, not someone else's change (#5710 round 2).
+    throw new ConflictException({
+      code: 'REQUEST_KEY_REUSED',
+      message: ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
+    });
   }
   if (record.status !== 'done' || !record.result) {
     throw new MemberMergeRetryLaterException(
@@ -417,10 +452,11 @@ async function lookUp(
  * lookup before every refusal on the accounts' state, so a paid-for merge
  * always replays; but only to an admin whose markets hold both stored
  * accounts as they are stored now (a row with no market, or no row, is
- * outside a country admin, as on a new merge), and each replay is logged as
- * a personal-data read naming both members before it is answered. A refusal
- * here logs nothing and the after-commit pass does not run; if the read
- * cannot be logged, the replay fails (a 5xx: the page keeps the id). A
+ * outside a country or region admin, as on a new merge), and each replay is
+ * logged as a personal-data read naming both members before it is answered.
+ * A refusal here is the coded 403 (`assertReplayInScope`), logs nothing, and
+ * the after-commit pass does not run; if the read cannot be logged, the
+ * replay fails (a 5xx: the page keeps the id). A
  * still-running id never reaches this: it stays a 503 (rule 2).
  */
 async function releaseReplay(
@@ -436,7 +472,7 @@ async function releaseReplay(
     .exec()) as unknown as { _id: unknown; market?: unknown }[];
   for (const id of [keptId, closedId]) {
     const row = rows.find((one) => String(one._id) === id.toHexString());
-    assertInScope(marketCodesOf(row ?? {}), input.access.countrySet);
+    assertReplayInScope(row, input.access);
   }
   await deps.adminActivity.appendRead({
     actor_id: input.actor.id,
@@ -702,6 +738,8 @@ async function recheckBlocks(
       name: memberMergeName(user),
       deletion: memberMergeDeletion(user),
       mergedInto,
+      // #5862 X3: the credit refusals' own predicate (#5325, #5376).
+      disabled: isAccountDisabled(user),
       walletFrozen: user.wallet_frozen === true,
       gogopass: memberMergeGoGoPassOf(memberships, now, env),
       pendingWithdrawals: withdraws.filter((row) =>

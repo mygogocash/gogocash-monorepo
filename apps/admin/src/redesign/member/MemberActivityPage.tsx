@@ -11,14 +11,24 @@ import {
   activityQuery,
   type ActivityFilter,
 } from "./memberActivity";
-import { DrillHeader, LoadError } from "./MemberDrill";
+import ErrorLine from "../ui/ErrorLine";
+import StateBlock from "../ui/StateBlock";
+import { DrillHeader } from "./MemberDrill";
 import MemberFilters from "./MemberFilters";
 import type { MemberLinks } from "./memberLinks";
 import { activityTimeline, type MemberChip } from "./memberModel";
 import MemberTimeline from "./MemberTimeline";
-import { useDebounced } from "./useDebounced";
+import { useDebouncedState } from "./useDebounced";
+import PageContainer from "../ui/PageContainer";
 
 const TYPE_OPTIONS = ACTIVITY_TYPES.map((group) => group.label);
+
+/** The filter the page opens with: every kind, the last 30 days, no search. */
+const START_FILTER: ActivityFilter = {
+  type: "",
+  period: "Last 30 days",
+  search: "",
+};
 
 const Note = ({ children }: { children: string }) => (
   <p className="text-ggc-body text-ggc-ink-muted m-0">{children}</p>
@@ -39,12 +49,8 @@ export default function MemberActivityPage({
   chip: MemberChip;
   links: MemberLinks;
 }) {
-  const [filter, setFilter] = useState<ActivityFilter>({
-    type: "",
-    period: "Last 30 days",
-    search: "",
-  });
-  const search = useDebounced(filter.search);
+  const [filter, setFilter] = useState<ActivityFilter>(START_FILTER);
+  const [search, settleSearch] = useDebouncedState(filter.search);
   const query = activityQuery({ ...filter, search }, new Date());
   const activityQ = useQuery({
     queryKey: ["admin", "member-activity", userId, query],
@@ -53,21 +59,56 @@ export default function MemberActivityPage({
   const set = (key: keyof ActivityFilter) => (value: string) =>
     setFilter((was) => ({ ...was, [key]: value }));
 
+  // Clear filters is offered only when it changes something (#5812 review M4).
+  const filtered =
+    filter.type !== START_FILTER.type ||
+    filter.period !== START_FILTER.period ||
+    filter.search !== START_FILTER.search;
+
   const events = activityQ.data?.data ?? [];
   const total = activityQ.data?.meta.total ?? 0;
   let body;
-  if (activityQ.isPending) {
-    body = <Note>Loading…</Note>;
-  } else if (activityQ.isError) {
+  if (activityQ.isPending || activityQ.isError) {
+    // One place for loading and failed, so the kit line stays mounted and a
+    // wait's status region is already on the page (#5710).
     body = (
-      <LoadError
-        message="Could not load the activity."
-        error={activityQ.error}
-        onRetry={() => void activityQ.refetch()}
-      />
+      <>
+        {activityQ.isPending ? (
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={5}
+            label="Loading activity"
+          />
+        ) : null}
+        <ErrorLine
+          error={activityQ.isError ? activityQ.error : null}
+          op="read"
+          about="Could not load the activity."
+          onRetry={() => void activityQ.refetch()}
+          onReload={() => void activityQ.refetch()}
+          listHref={links.hub}
+        />
+      </>
     );
   } else if (events.length === 0) {
-    body = <Note>No activity matches these filters.</Note>;
+    body = filtered ? (
+      <StateBlock
+        variant="empty"
+        title="No activity matches these filters."
+        onClearFilters={() => {
+          setFilter(START_FILTER);
+          // No read goes out with the old search a typing pause later.
+          settleSearch(START_FILTER.search);
+        }}
+      />
+    ) : (
+      <StateBlock
+        variant="empty"
+        title="No activity in the last 30 days."
+        text="Pick a longer period under Date to see older activity."
+      />
+    );
   } else {
     body = (
       <>
@@ -80,14 +121,14 @@ export default function MemberActivityPage({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="wide" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
         title="Activity"
         chip={chip}
       />
-      <div className="flex max-w-[1040px] flex-col gap-2.5">
+      <div className="flex flex-col gap-2.5">
         <MemberFilters
           searchLabel="Search activity"
           placeholder="What happened…"
@@ -112,6 +153,6 @@ export default function MemberActivityPage({
         />
         {body}
       </div>
-    </div>
+    </PageContainer>
   );
 }

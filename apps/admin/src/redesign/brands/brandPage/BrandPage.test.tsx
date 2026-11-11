@@ -11,6 +11,11 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { BrandPageView, BrandProgramme } from "@/types/brandPages";
@@ -73,7 +78,10 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+import { FRAME_ICON_PATHS } from "../../frame/frameIcons";
+import { PageCrumbsProvider } from "../../frame/pageCrumbs";
 import BrandPage from "./BrandPage";
+import { expectTableFit } from "@/redesign/testing/tableFit";
 
 const program = (over: Partial<BrandProgramme>): BrandProgramme => ({
   offer_id: "66f1c2a9e4b07d3a1c5e8f20",
@@ -282,6 +290,10 @@ describe("redesign brand page", () => {
     expect(
       within(alert).getByText("This brand page could not be loaded"),
     ).toBeInTheDocument();
+    // Could not load draws the warning triangle (#5739 I2).
+    expect(alert.querySelector("svg path")?.getAttribute("d")).toBe(
+      FRAME_ICON_PATHS.warning,
+    );
     expect(
       within(alert).getByText(
         "The brand may have no program in Malaysia, or the link is wrong. Brand not found",
@@ -290,6 +302,25 @@ describe("redesign brand page", () => {
     expect(
       within(alert).getByRole("link", { name: "Back to brands" }),
     ).toHaveAttribute("href", "/brands");
+  });
+
+  it("adds the brand's name to the breadcrumb and the tab title (#5705 P2-13, P1-8)", async () => {
+    const crumbs = vi.fn();
+    const client = makeTestQueryClient();
+    render(
+      createElement(
+        PageCrumbsProvider,
+        { value: crumbs },
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(BrandPage, { brandId: "brand-1", country: "TH" }),
+        ),
+      ),
+    );
+    await screen.findByRole("heading", { name: "Shopee TH", level: 1 });
+    expect(crumbs).toHaveBeenLastCalledWith(["Shopee TH"]);
+    expect(document.title).toBe("Shopee TH | GoGoCash Admin");
   });
 
   it("heads the page with the brand, its tabs and frames", async () => {
@@ -303,10 +334,11 @@ describe("redesign brand page", () => {
 
     const nav = screen.getByRole("navigation", { name: "Country" });
     const tabs = within(nav).getAllByRole("link");
+    // The chip's unit is for screen readers: "Thailand, 6 programs".
     expect(tabs.map((t) => t.textContent)).toEqual([
-      "All countries7",
-      "Thailand6",
-      "Singapore1",
+      "All countries, 7 programs",
+      "Thailand, 6 programs",
+      "Singapore, 1 program",
     ]);
     expect(tabs[1]).toHaveAttribute("aria-current", "page");
     expect(tabs[2]).toHaveAttribute("href", "/brands/brand/brand-1/SG");
@@ -545,6 +577,66 @@ describe("redesign brand page", () => {
     );
     expect(within(table).getAllByRole("row")).toHaveLength(2);
     expect(within(table).getAllByText("Shopee TH NEW")[0]).toBeInTheDocument();
+  });
+
+  it("no program matches > Clear filters puts the search, Status and Partner back and lists all six again (#5812 review M3)", async () => {
+    renderPage();
+    await programsTable();
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "inactive" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "AccessTrade" },
+    });
+    const search = screen.getByRole("searchbox", { name: "Search programs" });
+    fireEvent.change(search, { target: { value: "no such offer" } });
+    expect(
+      screen.getByText("No programs match these filters"),
+    ).toBeInTheDocument();
+    const clear = screen.getByRole("button", { name: "Clear filters" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Partner" })).toHaveValue("");
+    const table = await programsTable();
+    expect(within(table).getAllByRole("row")).toHaveLength(7);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  // One filter at a time: each one makes the list filtered, so the words say
+  // so and Clear filters is offered (#5812 review r2, M1). Partner alone
+  // always finds a program: its choices are the partners on this page.
+  it("only a Status no program has > No programs match these filters, with Clear filters (#5812 review r2, M1)", async () => {
+    mocks.getBrandPage.mockResolvedValue(
+      view({ programmes: [MALL, KOL, APP, CPS, COUPONS] }),
+    );
+    renderPage();
+    await programsTable();
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "paused" },
+    });
+    expect(
+      screen.getByText("No programs match these filters"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Clear filters" }),
+    ).toBeInTheDocument();
+  });
+
+  it("only a search that matches nothing > No programs match these filters, with Clear filters (#5812 review r2, M1)", async () => {
+    renderPage();
+    await programsTable();
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search programs" }),
+      { target: { value: "no such offer" } },
+    );
+    expect(
+      screen.getByText("No programs match these filters"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Clear filters" }),
+    ).toBeInTheDocument();
   });
 
   it("asks for a Primary where a country has none", async () => {
@@ -894,5 +986,111 @@ describe("redesign brand page", () => {
         /A Primary picked on this tab is used in every country it works in\./,
       ),
     ).toBeInTheDocument();
+  });
+});
+
+// #4356 (hand-off from #2890 slice 2): `PATCH /admin/brand-pages/:brandId/
+// :country` is `@Roles('superadmin')` on the API, so every other role got a
+// 403 from Brand info Edit. As on the classic page, only a Super Admin is
+// offered Edit, and everyone else reads who can change it. The other roles
+// keep `brands:manage` here: the catalog permission does not open this save.
+describe("who may change Brand info (#4356)", () => {
+  const brandInfo = async () => {
+    const heading = await screen.findByRole("heading", { name: "Brand info" });
+    return within(heading.closest("section") as HTMLElement);
+  };
+
+  it.each([
+    ["approver"],
+    ["support"],
+    ["viewer"],
+    ["admin"],
+    ["ops_lead"],
+    [undefined],
+  ])(
+    "given the %s role > then Brand info has no Edit and says only a Super Admin can change it",
+    async (role) => {
+      mocks.apiRole = role as unknown as string;
+      renderPage();
+      const card = await brandInfo();
+      expect(card.queryByRole("button", { name: "Edit" })).toBeNull();
+      expect(
+        card.getByText("Only a Super Admin can change brand info."),
+      ).toBeInTheDocument();
+      expect(card.queryByRole("textbox", { name: "Name" })).toBeNull();
+      expect(card.getByText("Shopee")).toBeInTheDocument();
+      expect(mocks.updateBrandPageInfo).not.toHaveBeenCalled();
+    },
+  );
+
+  it("given a Super Admin whose role changes while the form is open > then the form closes, with nothing to save", async () => {
+    const client = makeTestQueryClient();
+    const tree = () =>
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(BrandPage, { brandId: "brand-1", country: "TH" }),
+      );
+    const { rerender } = render(tree());
+    const card = await brandInfo();
+    await act(async () => {});
+    fireEvent.click(card.getByRole("button", { name: "Edit" }));
+    expect(card.getByRole("textbox", { name: "Name" })).toBeInTheDocument();
+
+    mocks.apiRole = "approver";
+    rerender(tree());
+    expect(card.queryByRole("textbox", { name: "Name" })).toBeNull();
+    expect(card.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(
+      card.getByText("Only a Super Admin can change brand info."),
+    ).toBeInTheDocument();
+  });
+
+  it.each([["superadmin"], ["super_admin"]])(
+    "given the %s role > then Brand info offers Edit, with no note",
+    async (role) => {
+      mocks.apiRole = role;
+      renderPage();
+      const card = await brandInfo();
+      expect(card.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      expect(
+        card.queryByText("Only a Super Admin can change brand info."),
+      ).toBeNull();
+    },
+  );
+});
+
+describe("redesign brand page programs below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each program as a card named for its program and partner, with its status, rate, approval and Open link", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Programs" });
+    const cards = expectCards("Programs", "Shopee TH - CPS, Involve Asia");
+    expect(cards.length).toBeGreaterThan(1);
+    expect(screen.queryByRole("table", { name: "Programs" })).toBeNull();
+    expectCardParts(cards[0], {
+      status: "Live",
+      facts: ["Customers see", "Approval", "Country"],
+      folded: ["Program"],
+      action: "Open Shopee TH - CPS",
+    });
+    for (const card of cards) {
+      expect(
+        within(card).getByRole("link", { name: /^Open / }),
+      ).toBeInTheDocument();
+    }
+  });
+});
+
+describe("the table fits its frame (#5707 UX review, P1-1 and P2-9)", () => {
+  it("pins Program and its actions, hides Approval below 1440px, and at 1280 it fits with no forced 1000px", async () => {
+    renderPage();
+    expectTableFit(await programsTable(), {
+      pinStart: "Program",
+      pinEnd: "Actions",
+      low: ["Approval"],
+      fitsAt1280: true,
+    });
   });
 });

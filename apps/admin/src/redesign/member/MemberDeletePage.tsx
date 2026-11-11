@@ -2,13 +2,15 @@
 
 import { useId, useState } from "react";
 
+import PageContainer from "../ui/PageContainer";
 import { DrillHeader, FORM_CONTROL } from "./MemberDrill";
 import type { MemberLinks } from "./memberLinks";
 import type { MemberChip } from "./memberModel";
 
-// design-ok: #F3C2AE and #FFFBF9 are the board's danger line and fill.
+// design-ok: #F3C2AE and #FFFBF9 are the board's danger line and fill; dark
+// mixes the danger ink into the dark fill for the line (#5705).
 const CARD =
-  "rounded-ggc-xl flex max-w-[1040px] flex-col gap-3 border border-[#F3C2AE] bg-[#FFFBF9] dark:bg-ggc-danger-soft px-5 py-[18px]";
+  "rounded-ggc-xl flex flex-col gap-3 border border-[#F3C2AE] dark:border-[color-mix(in_srgb,var(--color-ggc-danger)_60%,var(--color-ggc-danger-soft))] bg-[#FFFBF9] dark:bg-ggc-danger-soft px-5 py-[18px]";
 // control-ok: the board's 36px delete button, bold, in its resting grey.
 const DELETE =
   "rounded-ggc-md bg-ggc-line text-ggc-ink-faint font-ggc text-ggc-body h-9 self-start border-0 px-4 font-bold";
@@ -32,7 +34,7 @@ export default function MemberDeletePage({
   const confirmId = useId();
   const [typed, setTyped] = useState("");
   return (
-    <div className="flex flex-col gap-5">
+    <PageContainer width="reading" gap="tight">
       <DrillHeader
         backHref={links.hub}
         backLabel={heading}
@@ -82,6 +84,6 @@ export default function MemberDeletePage({
           </>
         )}
       </section>
-    </div>
+    </PageContainer>
   );
 }

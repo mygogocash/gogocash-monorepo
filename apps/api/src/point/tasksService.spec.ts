@@ -44,6 +44,7 @@ describe('Point TasksService legacy purchase writer', () => {
     updateOne: jest.Mock;
     updateMany: jest.Mock;
   };
+  let userModel: { findById: jest.Mock };
 
   const conversion = {
     _id: 'mongo-conversion-id',
@@ -88,7 +89,7 @@ describe('Point TasksService legacy purchase writer', () => {
     const feeRateModel = {
       findOne: jest.fn().mockReturnValue({ lean: jest.fn() }),
     };
-    const userModel = {
+    userModel = {
       findById: jest.fn().mockReturnValue({ lean: jest.fn() }),
     };
     const referralPayoutModel = { updateOne: jest.fn() };
@@ -437,6 +438,145 @@ describe('Point TasksService legacy purchase writer', () => {
     expect(logged).toHaveBeenCalledWith(
       'Purchase payout award: paid=2 points=250 skipped=legacy_point_exists=1 failed=0',
     );
+  });
+
+  /*
+   * #5602 item 2 (founder answer A, "hold", 6 Nov 2026): the nightly pass is
+   * the scheduled payer, so it holds a closed, disabled or frozen member's
+   * purchase through the same shared writer, and both of its scan shapes keep
+   * a held purchase in reach after its window.
+   */
+  describe('#5602: a closed, disabled or frozen member is held, not paid', () => {
+    const MEMBER = '507f1f77bcf86cd799439011';
+    const HELD = { purchase_points_held_at: { $exists: true } };
+
+    it('given the member wallet is frozen > then no points and no completion; the row is stamped held, counted as member_on_hold, named in one structured line, and the pass does not fail', async () => {
+      delete process.env.PURCHASE_PAYOUT_REPAIR;
+      const logged = silenceLogger('log');
+      const warned = silenceLogger('warn');
+      conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([conversion]),
+      });
+      userModel.findById.mockImplementation(
+        (id: unknown, projection: unknown) => ({
+          lean: jest
+            .fn()
+            .mockResolvedValue(
+              typeof projection !== 'string' && String(id) === MEMBER
+                ? { wallet_frozen: true }
+                : null,
+            ),
+        }),
+      );
+
+      await expect(service.handleCron()).resolves.toBeUndefined();
+
+      expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+      const completions = conversionModel.updateOne.mock.calls.filter(
+        ([, update]: any[]) => update?.$set?.add_point === true,
+      );
+      expect(completions).toHaveLength(0);
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(
+        {
+          _id: 'mongo-conversion-id',
+          add_point: { $ne: true },
+          legacy_point_reconciliation_status: 'ready',
+          legacy_point_payout_key:
+            'legacy:purchase:conversion:involve:default:701',
+        },
+        {
+          $min: { purchase_points_held_at: expect.any(Date) },
+          $set: { purchase_points_hold_reason: 'frozen' },
+        },
+      );
+      // #5862 P-L3: the member is named by the last 6 characters of the id
+      // (`userRef`), never the full id, since the log export forwards it.
+      expect(warned).toHaveBeenCalledWith({
+        event: 'purchase_points_held',
+        conversion: 'mongo-conversion-id',
+        userRef: MEMBER.slice(-6),
+        reason: 'frozen',
+      });
+      expect(JSON.stringify(warned.mock.calls)).not.toContain(MEMBER);
+      expect(logged).toHaveBeenCalledWith(
+        'Purchase payout award: paid=0 points=0 skipped=member_on_hold=1 failed=0',
+      );
+    });
+
+    it('given a row already held for the same reason > then it is counted as member_on_hold but not logged again and not rewritten', async () => {
+      delete process.env.PURCHASE_PAYOUT_REPAIR;
+      const logged = silenceLogger('log');
+      const warned = silenceLogger('warn');
+      conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([
+          {
+            ...conversion,
+            purchase_points_held_at: new Date('2026-09-01T00:00:00.000Z'),
+            purchase_points_hold_reason: 'frozen',
+          },
+        ]),
+      });
+      userModel.findById.mockImplementation(
+        (id: unknown, projection: unknown) => ({
+          lean: jest
+            .fn()
+            .mockResolvedValue(
+              typeof projection !== 'string' && String(id) === MEMBER
+                ? { wallet_frozen: true }
+                : null,
+            ),
+        }),
+      );
+
+      await expect(service.handleCron()).resolves.toBeUndefined();
+
+      expect(pointService.addPointsToUser).not.toHaveBeenCalled();
+      const holdWrites = conversionModel.updateOne.mock.calls.filter(
+        ([, update]: any[]) => update?.$min?.purchase_points_held_at,
+      );
+      expect(holdWrites).toHaveLength(0);
+      // An erased account never opens again: its held rows must not log a
+      // line every night; the summary still counts them.
+      expect(warned).not.toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'purchase_points_held' }),
+      );
+      expect(logged).toHaveBeenCalledWith(
+        'Purchase payout award: paid=0 points=0 skipped=member_on_hold=1 failed=0',
+      );
+    });
+
+    it('given the repair is unset > then the shopping-date window or a held stamp lets a purchase in', async () => {
+      delete process.env.PURCHASE_PAYOUT_REPAIR;
+
+      await service.handleCron();
+
+      const award = conversionModel.find.mock.calls[0][0] as Record<
+        string,
+        any
+      >;
+      const window = award.$and[0].$or as Record<string, any>[];
+      expect(window).toHaveLength(2);
+      expect(window[0].datetime_conversion.$gte).toBeInstanceOf(Date);
+      expect(window[1]).toEqual(HELD);
+    });
+
+    it('given report mode > then the approval-date window or a held stamp lets a purchase in', async () => {
+      process.env.PURCHASE_PAYOUT_REPAIR = 'dry';
+      try {
+        await service.handleCron();
+      } finally {
+        delete process.env.PURCHASE_PAYOUT_REPAIR;
+      }
+
+      const award = conversionModel.find.mock.calls.find(
+        ([filter]: any[]) =>
+          filter?.legacy_point_reconciliation_status === 'ready',
+      )?.[0] as Record<string, any>;
+      const window = award.$and[1].$or as Record<string, any>[];
+      expect(window).toHaveLength(2);
+      expect(JSON.stringify(window[0])).toContain('lifecycle_occurred_at');
+      expect(window[1]).toEqual(HELD);
+    });
   });
 
   describe('the referral bonus settle step (#3484 S2a)', () => {
@@ -1528,17 +1668,25 @@ describe('Point TasksService purchase payout repair', () => {
     else process.env.CRON_ENABLED = originalCron;
   });
 
-  it('given the repair is unset > then the scan is the one it always was', async () => {
+  it('given the repair is unset > then the scan is the one it always was, plus a purchase held for its member (#5602)', async () => {
     delete process.env.PURCHASE_PAYOUT_REPAIR;
     await service.handleCron();
 
     // The award scan plus the unsettled-bonus sweep. No repair pass ran.
     expect(conversionModel.find).toHaveBeenCalledTimes(2);
     const filter = conversionModel.find.mock.calls[0][0] as Record<string, any>;
-    // The original shape, not merely the original results.
+    // The original shape: a top-level $or for identity and the plain
+    // shopping-date window. #5602 adds one thing only: the window is OR-ed
+    // with the held stamp, which only the writer's hold ever sets.
     expect(Array.isArray(filter.$or)).toBe(true);
-    expect(filter.datetime_conversion.$gte).toBeInstanceOf(Date);
-    expect(filter.$and).toBeUndefined();
+    expect(filter.$or).toHaveLength(2);
+    expect(filter.datetime_conversion).toBeUndefined();
+    expect(filter.$and).toHaveLength(1);
+    const [window, held] = filter.$and[0].$or as Record<string, any>[];
+    expect(Object.keys(window)).toEqual(['datetime_conversion']);
+    expect(window.datetime_conversion.$gte).toBeInstanceOf(Date);
+    expect(window.datetime_conversion.$lt).toBeInstanceOf(Date);
+    expect(held).toEqual({ purchase_points_held_at: { $exists: true } });
     expect(JSON.stringify(filter)).not.toContain('lifecycle_occurred_at');
   });
 
@@ -2258,6 +2406,11 @@ describe('the referral bonus clawback step (#4812)', () => {
                 : [],
           ),
         ),
+      // #5862 R-L3: the take-back pass reads its candidates through an
+      // aggregation; the paid bonus of the rejected order is one.
+      aggregate: jest.fn().mockReturnValue({
+        exec: jest.fn().mockResolvedValue([paidBonus]),
+      }),
       findOne: jest.fn().mockReturnValue(leanOf(null)),
       updateOne: jest
         .fn()
@@ -2272,6 +2425,11 @@ describe('the referral bonus clawback step (#4812)', () => {
     };
     adjustments = {
       find: jest.fn().mockReturnValue(leanOf([])),
+      // #5862 L-7: the unfinished take-back line read is an aggregation;
+      // no line a crash left.
+      aggregate: jest.fn().mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      }),
       findOne: jest.fn().mockReturnValue(leanOf(null)),
       create: jest.fn().mockResolvedValue({}),
     };
@@ -2317,12 +2475,14 @@ describe('the referral bonus clawback step (#4812)', () => {
       ...REFERRAL_REWARD_DEFAULTS,
       referral_bonus_paused: paused,
     });
-  /** The step's page reads: both filters carry the marker field. */
-  const clawbackReads = () =>
-    conversionModel.find.mock.calls.filter(
+  /** The step's page reads: the give-back filter carries the marker field, and the take-back candidates are an aggregation (#5862 R-L3). */
+  const clawbackReads = () => [
+    ...conversionModel.find.mock.calls.filter(
       ([filter]: any[]) =>
         filter && 'referral_bonus_reversal_open_at' in filter,
-    );
+    ),
+    ...conversionModel.aggregate.mock.calls,
+  ];
   const clawbackLines = (spy: jest.SpyInstance) =>
     spy.mock.calls
       .map(([message]) => String(message))

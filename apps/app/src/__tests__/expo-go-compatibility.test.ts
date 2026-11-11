@@ -69,18 +69,23 @@ describe("mobile Expo SDK target", () => {
     // 2026-10-18: Expo 58.0.7's matrix (RN 0.88.0-rc.4). @sentry/react-native
     // 7.11's iOS pod did not compile on RN 0.88 (React/RCTTextView.h); 8.28
     // builds and runs on the iOS simulator with the pod included.
-    // 2026-11-01 (#5161): on Expo 58.0.22 and RN 0.88.1 these RN pins stay on
-    // the 58.0.7 matrix, below the 58.0.22 one (reanimated 4.7.1,
-    // safe-area-context 5.10.1, screens 4.30.1, svg 15.16.0).
-    // expo-sdk-alignment.json holds reanimated, safe-area-context and svg, and
-    // lists screens as pending: expo-router 58.0.29 depends on screens ^4.30.1,
-    // so screens moves with it, before the first 1.0.13 release binary.
+    // 2026-11-01 (#5161): on Expo 58.0.22 and RN 0.88.1, reanimated 4.7.0,
+    // safe-area-context 5.9.1 and svg 15.15.5 stay on the 58.0.7 matrix, below
+    // the 58.0.22 one (reanimated 4.7.1, safe-area-context 5.10.1, svg
+    // 15.16.0), and expo-sdk-alignment.json holds them.
+    // 2026-11-07 (#5161): screens 4.28.0 -> 4.30.1, the 58.0.22 matrix, with
+    // expo-router 58.0.29 (which depends on ^4.30.1), inside 1.0.13 and before
+    // any 1.0.13 release binary. The root devDependency below moves with this
+    // pin. Its device check on iOS and Android was the
+    // react-native-screens-4.30.1-device proof in expo-sdk-alignment.json; it
+    // is recorded on #5161 and its entry deleted. The next screens move adds
+    // its own proof entry.
     expect(packageJson.dependencies["@sentry/react-native"]).toBe("~8.28.0");
     expect(packageJson.dependencies["@shopify/flash-list"]).toBe("2.3.2");
     expect(packageJson.dependencies["react-native-safe-area-context"]).toBe(
       "~5.9.1",
     );
-    expect(packageJson.dependencies["react-native-screens"]).toBe("~4.28.0");
+    expect(packageJson.dependencies["react-native-screens"]).toBe("~4.30.1");
     expect(packageJson.dependencies["react-native-svg"]).toBe("15.15.5");
     expect(packageJson.dependencies["react-native-reanimated"]).toBe("4.7.0");
     expect(packageJson.dependencies["react-native-worklets"]).toBe("0.13.0");
@@ -122,6 +127,18 @@ describe("mobile Expo SDK target", () => {
     ).toBe("0.13.0");
     expect(
       lockfile.packages?.["apps/app/node_modules/react-native-worklets"],
+    ).toBeUndefined();
+    // The root pins screens so npm workspaces hoist exactly one native copy:
+    // expo-router asks for ^4.30.1 and would otherwise hoist its own pick next
+    // to the app's, and autolinking links only one of them.
+    expect(rootPackageJson.devDependencies?.["react-native-screens"]).toBe(
+      "4.30.1",
+    );
+    expect(
+      lockfile.packages?.["node_modules/react-native-screens"]?.version,
+    ).toBe("4.30.1");
+    expect(
+      lockfile.packages?.["apps/app/node_modules/react-native-screens"],
     ).toBeUndefined();
   });
 

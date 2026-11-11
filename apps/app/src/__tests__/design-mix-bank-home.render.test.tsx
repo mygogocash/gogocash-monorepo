@@ -124,7 +124,7 @@ describe("legacy Home in the local design mix: bank-style night drawing (owner, 
     setViewportWidth(390);
     renderLegacyHome();
     const row = screen.getByTestId("home-favorite-shops");
-    expect(row.textContent).toContain("My favorite shops");
+    expect(row.textContent).toContain("My favorite brands");
     expect(row.textContent).toContain("No favorite brands yet");
   });
 

@@ -1,0 +1,5 @@
+# Never clone an error to make the kit announce it again; reject with a fresh object in the test
+
+- Lesson: Hand `ErrorLine` the error as it came (`mutation.error`, the caught value). The kit reads a new error object as a new line and announces it again, and every real failed request rejects with a new object. Do not copy the error (`Object.assign(Object.create(proto), error)`), and do not add an attempt counter to a `useMemo` to force a new object. A test that sends the same failing request twice rejects with a fresh object each call (`mockImplementation(() => Promise.reject(httpFailure(...)))`, `redesign/testing/errorKit.ts`).
+- Why: The first E5 draft copied the error in 10 files, with attempt counters, so that a mock rejecting one shared object twice would announce twice. `Object.assign` skips an `Error`'s non-enumerable `message`, so for an `apiClient` failure the copy dropped the server's words; only 2 of the 12 copies patched `message` back. Nothing in production needed the copy.
+- Source: #5710 (E5, Members section, 11 Nov 2026)

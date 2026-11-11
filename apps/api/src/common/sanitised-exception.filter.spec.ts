@@ -15,6 +15,8 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE,
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE,
   DAILY_CHECKIN_ERROR_CODES,
   NOTIFICATION_CAMPAIGN_ERROR_CODES,
   SUPPORT_CHAT_ERROR_CODES,
@@ -25,6 +27,7 @@ import { AUTH_FLOW_ERROR_CODES } from '../auth/auth-flow-error-codes';
 import { FEATURE_ERROR_CODES } from './feature-error-codes';
 import { selfVoidedWithdrawConflict } from '../withdraw/withdraw-dual-payout';
 import { offerDeleteBlockedBody } from '../offer/offer-delete-guard';
+import { compensationNotForOrderOffRefusal } from '../admin/rewards/compensation-order';
 import {
   assertCashbackAllowedAnswered,
   CASHBACK_ALLOWED_ALREADY_ANSWERED,
@@ -155,12 +158,18 @@ const PINNED_FEATURE_ERROR_CODES = [
   'IDEMPOTENCY_KEY_ALREADY_SETTLED',
   'BANK_LINK_UNAVAILABLE',
   'IN_FLIGHT',
+  'REQUEST_KEY_REUSED',
+  'REQUEST_ALREADY_SAVED',
+  'OPERATION_IN_PROGRESS',
+  'OPERATION_FAILED_EARLIER',
   'POLICY_CATEGORY_REVISION_CONFLICT',
   'QUEST_REFERRAL_CAP_REQUIRED',
   'QUEST_REFERRAL_TASK_DUPLICATE',
   'QUEST_TASK_CONFIG_FROZEN',
   'QUEST_CONFIG_REVISION_CONFLICT',
   'ADMIN_ACTOR_PRECONDITION_FAILED',
+  'ADMIN_ROLE_CHANGED',
+  'ADMIN_SCOPE_CHANGED',
   'CATALOG_PRODUCT_CHANGED',
   'WITHDRAW_MCB_ROW_VOIDED',
   'PAYOUT_WALLET_NOT_SIGN_IN_WALLET',
@@ -169,8 +178,10 @@ const PINNED_FEATURE_ERROR_CODES = [
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',
   'MEMBER_ACCOUNT_DISABLED',
+  'ADMIN_SELF_CREDIT_REFUSED',
   'MEMBER_ACCOUNT_MERGED',
   'MEMBER_MERGE_MYCASHBACK_HQ_ONLY',
+  'MEMBER_MERGE_REPLAY_OUT_OF_SCOPE',
   'MEMBER_RATE_ABOVE_PARTNER',
   'UPSIZE_MAX_CAP_CURRENCY_REQUIRED',
   'PARTNER_CURRENCY_NOT_HELD',
@@ -187,6 +198,9 @@ const PINNED_FEATURE_ERROR_CODES = [
   'REWARD_KEY_RELEASED',
   'REWARD_KEY_HELD_FOR_ANOTHER_MEMBER',
   'GLOBAL_SETTING_COUNTRY_SCOPED',
+  'EMAIL_COUNTS_COUNTRY_SCOPED',
+  'EMAIL_COUNTS_INDEX_NOT_READY',
+  'INVITE_CODE_JOURNEYS_INDEX_NOT_READY',
   'USER_NOT_FOUND',
   'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
   'BRAND_JOIN_DIFFERENT_BRANDS',
@@ -199,10 +213,23 @@ const PINNED_FEATURE_ERROR_CODES = [
   'BRAND_JOIN_BRAND_SWITCHED_OFF',
   'BRAND_JOIN_CHANGED',
   'BRAND_JOIN_REQUEST_REUSED',
+  'BRAND_JOIN_REPLAY_OUT_OF_SCOPE',
   'BRAND_JOIN_NOT_FOUND',
   'BRAND_JOIN_UNDO_CHANGED',
   'GROUPING_UNDO_SPLITS_CAMPAIGN',
   'CASHBACK_REQUEST_OWNER_CONFLICT',
+  'EMAIL_TEMPLATE_NOT_FOUND',
+  'EMAIL_PREVIEW_LOCALE_INVALID',
+  'EMAIL_PREVIEW_FORMAT_INVALID',
+  'PDPA_EXPORT_EMAIL_UNCONFIRMED',
+  'CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN',
+  'COMPENSATION_NOT_FOR_ORDER_OFF',
+  'PROBLEM_REPORT_TOO_LARGE',
+  'PROBLEM_REPORT_NOT_REDACTED',
+  'PROBLEM_REPORT_NOT_CONFIGURED',
+  'PROBLEM_REPORT_DAILY_LIMIT',
+  'PROBLEM_REPORT_SEND_FAILED',
+  'PROBLEM_REPORT_SEND_UNCONFIRMED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
@@ -1313,6 +1340,28 @@ describe('SanitisedExceptionFilter', () => {
       });
     },
   );
+
+  // #4179: Give a reward releases its request key only on this exact code,
+  // so the filter must pass it through and drop everything else.
+  it('given the compensation not-for-order 503 > then the admin gets the code and the words only', () => {
+    const refusal = compensationNotForOrderOffRefusal();
+    const { status, body } = invoke(
+      new ServiceUnavailableException({
+        ...(refusal.getResponse() as object),
+        reference: 'CS-2041',
+        user_id: 'must-not-leak',
+      }),
+      '/withdraw/create-reward',
+    );
+    expect(status).toBe(503);
+    expect(body).toEqual({
+      statusCode: 503,
+      code: ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE,
+      message: ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE,
+      timestamp: expect.any(String),
+      path: '/withdraw/create-reward',
+    });
+  });
 
   it('given a Play Integrity refusal > then no verdict internals leak alongside the code', () => {
     const { body } = invoke(

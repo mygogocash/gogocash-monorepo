@@ -11,9 +11,10 @@ file — **read the concept before acting on its subject**, and read
 Canonical source: [knowledge/index.md](knowledge/index.md).
 
 **Lessons loop:** before meaningful work, skim
-[docs/agents/LESSONS.md](docs/agents/LESSONS.md) for the area you will touch.
-When you learn something reusable, add a dated entry in the **same PR** (or
-write `none` in the PR template). See
+[docs/agents/lessons/](docs/agents/lessons/README.md) for the area you will touch.
+When you learn something reusable, add one new file
+`docs/agents/lessons/<area>/<YYYY-MM-DD>-<slug>.md` in the **same PR** (or
+write `none` in the PR template). `docs/agents/LESSONS.md` is a read-only archive. See
 [agent-lessons](knowledge/practice/agent-lessons.md).
 
 ## Hard rules
@@ -56,6 +57,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## admin
 
 - **Admin MCP** — Cloudflare-hosted operator MCP — Access OAuth, Railway session exchange, no money-path tools by default. `knowledge/admin/admin-mcp.md`
+- **Admin agent contract** — The accessibility tree is the agent API. The four page rules every admin redesign page keeps, the axe rules behind them, and the two sweeps that hold every page to them. `knowledge/admin/agent-contract.md`
 - **App menu** — Per-country features and how they show on the mobile bar and desktop header. `knowledge/admin/app-menu.md`
 - **Fee Structure** — Admin FeeRate knobs — system cashback fee percent, withdraw mins/fees, and global Max cap fallback. `knowledge/admin/fee-structure.md`
 - **Admin form conventions** — 24-hour time, real API error messages, no generic failure toasts. `knowledge/admin/form-conventions.md`
@@ -90,9 +92,9 @@ Money-path concepts. Getting these wrong costs real money.
 - **Fail-open feature flags (postmortem class)** — EXPO_PUBLIC_* flags treat unset as enabled — the repeating leak class. `knowledge/compliance/fail-open-feature-flags.md`
 - **GoGoTrack detection data** — Only enabled-merchant packages are uploaded, unmatched rows keep no observation fields, and detection events expire after 90 days. `knowledge/compliance/gototrack-detection-data.md`
 - **My Rating Score** — First-party loyalty rating — not credit — and how consent and disclosure work. `knowledge/compliance/my-rating-score.md`
-- **PDPA consent banner** — Dismissal is per-install, stored client-side, and must not reappear on session expiry. `knowledge/compliance/pdpa-consent.md`
+- **PDPA consent** — Dismissal is per-install, stored client-side, and must not reappear on session expiry. The web shows an in-app banner; the phone apps show a system alert after the ATT launch prompt. `knowledge/compliance/pdpa-consent.md`
 - **Phase 1 channels** — LINE OA + Facebook + X + Discord + Telegram + Product Hunt. LINE OA HITL is CS-only. Promo OUT until Krit writes the LINE PDPA pack. `knowledge/compliance/phase-1-channels.md`
-- **Mobile system consent (OS permissions)** — Phase 0 Option A lock — JIT primer + Open Settings for push and Spend media; ATT on Watch only; PDPA stays a separate in-app layer; Usage Access store-stripped on Play. `knowledge/compliance/system-consent.md`
+- **Mobile system consent (OS permissions)** — Phase 0 Option A lock — JIT primer + Open Settings for push and Spend media; ATT at first launch on iOS (rewarded ads) and on Watch; PDPA stays a separate layer (web banner, phone system alert); Usage Access store-stripped on Play. `knowledge/compliance/system-consent.md`
 
 ## content
 
@@ -161,13 +163,13 @@ Money-path concepts. Getting these wrong costs real money.
 - **GA4 web telemetry** — Consent-gated GA4 gtag wiring on customer web — measurement id, Consent Mode, Admin Tasks posture, and the initial page_view race. `knowledge/platform/ga4-telemetry.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **PostHog telemetry** — Analytics-only PostHog rules — consent enforce, distinct preview project, replay/tracing/logs gates, startup-grant maximize. `knowledge/platform/posthog-telemetry.md`
-- **TypeScript 7** — This repo runs TypeScript 7. Tools built on typescript-estree crash against it. `knowledge/platform/typescript.md`
+- **TypeScript 7** — This repo runs TypeScript 7. Tools built on typescript-estree crash against it, and swc makes every declared DTO field an own property. `knowledge/platform/typescript.md`
 - **npm workspaces** — Hoisting is inconsistent. Install at root; resolve failures by changing cwd. `knowledge/platform/workspaces.md`
 
 ## practice
 
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
-- **Agent lessons loop** — Every agent reads docs/agents/LESSONS.md before work and adds a reusable lesson in the same PR. `knowledge/practice/agent-lessons.md`
+- **Agent lessons loop** — Every agent reads docs/agents/lessons/<area>/ before work and adds a reusable lesson file in the same PR. `knowledge/practice/agent-lessons.md`
 - **Alternative solution mining** — Don't just say yes. Pitch the better path with tradeoffs, then recommend. `knowledge/practice/alternative-mining.md`
 - **Card claim lock** — Before starting a card, stop if an open PR says Part of #n or a claimed: label exists; otherwise add claimed:<agent/session> and remove it when the PR merges or is abandoned. `knowledge/practice/card-claim-lock.md`
 - **AI CTO Co-Founder Operating System** — Always-loaded operating mandate for Claude Code — decision-first communication, safety gates, secure secret handling, and production engineering standards. `knowledge/practice/claude-mandate.md`
@@ -178,6 +180,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Latency budget** — Pillar 2 — sub-100ms backend, Core Web Vitals / TTFB, 120Hz motion. `knowledge/practice/latency-budget.md`
 - **The lock-in loop** — The five-step CTO workflow, from discovery to founder handoff. `knowledge/practice/lock-in-loop.md`
 - **Loop reconciliation** — How the CTO mandate squares with the TDD workrules, R-tiers, and commit policy. `knowledge/practice/loop-reconciliation.md`
+- **Model routing across AI tools** — Which AI tool and model does which work — Claude Code leads, Antigravity does bulk work, Cursor Auto is the fallback, Fable is a rare advisor. `knowledge/practice/model-routing.md`
 - **Role and voice** — Technical Co-Founder and CTO of GoGoCash. Owns the whole stack. Talks direct. `knowledge/practice/role.md`
 - **Scale baseline** — Pillar 3 — decoupled domains, real telemetry, stateless where we actually can be. `knowledge/practice/scale-baseline.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`

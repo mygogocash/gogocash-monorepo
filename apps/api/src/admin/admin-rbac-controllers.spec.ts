@@ -34,6 +34,7 @@ import { RejectionReasonsAdminController } from './rejection-reasons/rejection-r
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { MemberActivityController } from './member-activity/member-activity.controller';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { AdminLookupController } from './lookup/admin-lookup.controller';
 import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
@@ -94,6 +95,8 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     MemberActivityController,
     // #4363: the member lookup the v2 pages share.
     MemberLookupController,
+    // #5796: the command palette's member and record lookup.
+    AdminLookupController,
     // #4209: the GoGoPass pilot members, their waivers and bonus points.
     AdminGoGoPassController,
     UntaggedOrdersAdminController,
@@ -360,16 +363,19 @@ describe('Admin money/sensitive controllers enforce roles', () => {
   // #3132: the universal search returns rows from four screens, so a custom
   // role needs every one of their read permissions; built-in ranks pass on
   // the `viewer` floor.
+  // #5862 P-L4: the POST (search in the body) carries the GET's tier.
   it('universal search is viewer plus every linked screen’s read permission', () => {
-    expect(rolesOnMethod(UniversalSearchController, 'search')).toEqual([
-      'viewer',
-    ]);
-    expect(permissionsOnMethod(UniversalSearchController, 'search')).toEqual([
-      'conversion:view',
-      'users:view',
-      'withdraw:view',
-      'brands:view',
-    ]);
+    for (const method of ['search', 'searchByBody']) {
+      expect(rolesOnMethod(UniversalSearchController, method)).toEqual([
+        'viewer',
+      ]);
+      expect(permissionsOnMethod(UniversalSearchController, method)).toEqual([
+        'conversion:view',
+        'users:view',
+        'withdraw:view',
+        'brands:view',
+      ]);
+    }
     expect(classGuards(UniversalSearchController)).toContain(AuthAdminGuard);
   });
 
@@ -386,6 +392,20 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(rolesOnMethod(MemberLookupController, 'lookup')).toEqual(['viewer']);
     expect(permissionsOnMethod(MemberLookupController, 'lookup')).toEqual([]);
     expect(classGuards(MemberLookupController)).toContain(AuthAdminGuard);
+  });
+
+  // #5796: the palette lookup returns members, partner records, payouts and
+  // claims, so a custom role needs every linked screen's read permission, as
+  // the universal search does; built-in ranks pass on the `viewer` floor.
+  it('palette lookup is viewer plus every linked screen’s read permission', () => {
+    expect(rolesOnMethod(AdminLookupController, 'lookup')).toEqual(['viewer']);
+    expect(permissionsOnMethod(AdminLookupController, 'lookup')).toEqual([
+      'conversion:view',
+      'users:view',
+      'withdraw:view',
+      'brands:view',
+    ]);
+    expect(classGuards(AdminLookupController)).toContain(AuthAdminGuard);
   });
 
   // #4209: the GoGoPass admin reads are member reads at the viewer floor,

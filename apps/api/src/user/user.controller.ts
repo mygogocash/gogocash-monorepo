@@ -19,6 +19,7 @@ import {
 } from '@nestjs/common';
 import { UserService } from './user.service';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { MyCashbackClaimService } from './mycashback-claim.service';
 import { isReferralLinkShape } from './referral-link-open';
@@ -41,7 +42,7 @@ import { Types } from 'mongoose';
 import { AdminMcpRead } from 'src/admin/admin-mcp-write';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
-import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { requireAdminAccess } from 'src/admin/scope/require-admin-access';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { recordAdminRead } from 'src/admin/activity/admin-activity-read';
 import { RolesGuard } from 'src/admin/roles.guard';
@@ -576,7 +577,7 @@ export class UserController {
     stream.pipe(res);
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, WebMcpBudgetGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 60 })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -595,9 +596,8 @@ export class UserController {
     @Query('market') market?: string,
     @Req() req?: Request,
   ) {
-    const access = this.adminScope
-      ? await this.adminScope.resolveFromRequest(req ?? {})
-      : HQ_ACCESS;
+    // #5862 R-L7: no scope service is a 403, never head office.
+    const access = await requireAdminAccess(this.adminScope, req ?? {});
     const result = await this.userService.findAll(
       page,
       limit,
@@ -671,9 +671,8 @@ export class UserController {
   @Roles('viewer')
   @Get('balance/me/mycashback/admin/:id')
   async balanceMyCashbackAdmin(@Param('id') id: string, @Req() req: Request) {
-    const access = this.adminScope
-      ? await this.adminScope.resolveFromRequest(req)
-      : HQ_ACCESS;
+    // #5862 R-L7: no scope service is a 403, never head office.
+    const access = await requireAdminAccess(this.adminScope, req);
     const result = await this.userService.getBalanceMyCashback(id, access);
     await recordAdminRead(this.adminActivity, req, {
       action: 'user.balance_viewed',

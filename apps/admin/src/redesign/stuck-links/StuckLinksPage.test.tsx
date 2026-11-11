@@ -7,6 +7,7 @@ import React from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -53,6 +54,14 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
+import { address, startAt } from "../testing/addressHistory";
+import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import StuckLinksPage from "./StuckLinksPage";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -67,6 +76,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  startAt("/stuck-reservations");
   perms.role = "super_admin";
   perms.canMutateGlobal = true;
   perms.denied.clear();
@@ -242,5 +252,145 @@ describe("StuckLinksPage: permissions", () => {
     expect(
       await within(dialog).findByText(/permission to do that/i),
     ).toBeTruthy();
+  });
+});
+
+describe("StuckLinksPage: stacked cards below 768px (#5707 S12)", () => {
+  afterEach(unstubPhoneWidth);
+
+  it("at 390px > each stuck link is a card headed by its ID, longest stuck first, with shop, member and whether it can be cleared as its facts, and Clear in its action group, and no table", async () => {
+    stubPhoneWidth(390);
+    const { container } = renderPage();
+    await screen.findByRole("list", { name: "Stuck tracking links" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(cardHeadings(container, "Stuck tracking links")).toEqual([
+      "Stuck link rsv_longest",
+      "Stuck link rsv_review",
+      "Stuck link rsv_clearable_short",
+      "Stuck link rsv_partner_answered",
+    ]);
+    const card = cardParts(
+      cardNamed(container, "Stuck tracking links", "Stuck link rsv_longest"),
+    );
+    // No h2 sits between the page's h1 and the list, so the cards are h2.
+    expect(card.level).toBe(2);
+    expect(card.status).toBeNull();
+    expect(card.facts).toEqual(["Shop", "Member", "Can it be cleared"]);
+    expect(card.fact("Shop").textContent).toContain("Stuck for 152 hours");
+    expect(card.more).toEqual([]);
+    expect(card.action("Clear")).toBeEnabled();
+    const blocked = cardParts(
+      cardNamed(container, "Stuck tracking links", "Stuck link rsv_review"),
+    );
+    expect(blocked.action("Clear")).toBeDisabled();
+  });
+
+  it("at 390px > a viewer's cards carry no Clear button and no action group", async () => {
+    stubPhoneWidth(390);
+    perms.role = "viewer";
+    perms.denied.add("brands:manage");
+    const { container } = renderPage();
+    const list = await screen.findByRole("list", {
+      name: "Stuck tracking links",
+    });
+    expect(within(list).queryByRole("button", { name: "Clear" })).toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
+    const card = cardParts(
+      cardNamed(container, "Stuck tracking links", "Stuck link rsv_longest"),
+    );
+    expect(card.facts).toEqual(["Shop", "Member", "Can it be cleared"]);
+    expect(card.actions).toBeNull();
+  });
+
+  it("at 1280px > the table, not cards", async () => {
+    stubPhoneWidth(1280);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Stuck tracking links" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("list", { name: "Stuck tracking links" }),
+    ).toBeNull();
+  });
+});
+
+function frameButton(name: RegExp) {
+  return screen.getByRole("button", { name });
+}
+
+/**
+ * The frame filter lives in the address (#5707 S13). Pressing a frame
+ * rewrites this history entry. There is no pager and no open record: Clear
+ * confirms in place and does not write a reservation id.
+ */
+describe("Stuck links: the frame in the address (#5707 S13)", () => {
+  it("a deep link to review shows only links that need a closer look", async () => {
+    startAt("/stuck-reservations?frame=review");
+    renderPage();
+    expect(await screen.findByText("Offer 4883 · merchant 90122")).toBeTruthy();
+    expect(screen.getByText("Offer 3200 · merchant 77001")).toBeTruthy();
+    expect(screen.queryByText("Offer 5005 · merchant 103851")).toBeNull();
+    expect(screen.queryByText("Offer 4101 · merchant 55001")).toBeNull();
+    expect(
+      frameButton(/^Need a closer look/).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(address()).toBe("/stuck-reservations?frame=review");
+  });
+
+  it("pressing a frame rewrites the current entry, and pressing it again clears it", async () => {
+    renderPage();
+    await screen.findByText("Offer 5005 · merchant 103851");
+    const before = window.history.length;
+    fireEvent.click(frameButton(/^Can be cleared/));
+    expect(address()).toBe("/stuck-reservations?frame=clearable");
+    expect(screen.queryByText("Offer 4883 · merchant 90122")).toBeNull();
+    expect(screen.getByText("Offer 5005 · merchant 103851")).toBeTruthy();
+    fireEvent.click(frameButton(/^Can be cleared/));
+    expect(address()).toBe("/stuck-reservations");
+    expect(screen.getByText("Offer 4883 · merchant 90122")).toBeTruthy();
+    expect(window.history.length).toBe(before);
+  });
+
+  it("an unknown frame, and the stuck key, read as every link and leave the address", async () => {
+    startAt("/stuck-reservations?frame=stuck");
+    renderPage();
+    expect(
+      await screen.findByText("Offer 5005 · merchant 103851"),
+    ).toBeTruthy();
+    expect(screen.getByText("Offer 4883 · merchant 90122")).toBeTruthy();
+    await waitFor(() => expect(address()).toBe("/stuck-reservations"));
+
+    cleanup();
+    startAt("/stuck-reservations?frame=nope");
+    renderPage();
+    expect(await screen.findByText("Offer 4101 · merchant 55001")).toBeTruthy();
+    await waitFor(() => expect(address()).toBe("/stuck-reservations"));
+  });
+
+  it("Clear filters on an empty frame rewrites this entry back to every link", async () => {
+    api.getStuckReservationRows.mockResolvedValue({
+      rows: FIXTURE_STUCK_ROWS.filter((row) => !row.clearable),
+    });
+    startAt("/stuck-reservations?frame=clearable");
+    renderPage();
+    expect(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Offer 4883 · merchant 90122")).toBeNull();
+    const before = window.history.length;
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(address()).toBe("/stuck-reservations");
+    expect(screen.getByText("Offer 4883 · merchant 90122")).toBeTruthy();
+    expect(window.history.length).toBe(before);
+  });
+
+  it("confirming a clear does not write the reservation into the address", async () => {
+    renderPage();
+    await screen.findByText("Offer 5005 · merchant 103851");
+    const before = window.history.length;
+    fireEvent.click(screen.getAllByRole("button", { name: "Clear" })[0]!);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(address()).toBe("/stuck-reservations");
+    expect(window.history.length).toBe(before);
   });
 });

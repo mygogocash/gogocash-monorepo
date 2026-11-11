@@ -87,11 +87,11 @@ Approved on 23 October 2026 (#3513). The owner's 22 October changes replace the 
 
 ## Kit words for the v2 pages (#4350)
 
-Added with #4350 for the v2 pages (campaigns, banners, pop-ups, quests, GoGoPass, sponsors, store and inbox). D4 (#4348, "as recommended", 31 Oct 2026) keeps the #3961 picks for the #3507 questions above. Each word below has exactly one pair in `apps/admin/src/redesign/ui/statusTones.ts`, and `StatusPill status="…"` draws it. The last column compares the pair with the canvas boards (read 6 Nov 2026). Where a board draws another pair, the row says so: that is an open question on #4350, and the kit keeps its pair until the owner picks.
+Added with #4350 for the v2 pages (campaigns, banners, pop-ups, quests, GoGoPass, sponsors, store and inbox). D4 (#4348, "as recommended", 31 Oct 2026) keeps the #3961 picks for the #3507 questions above. Each word below has exactly one pair in `apps/admin/src/redesign/ui/statusTones.ts`, and `StatusPill status="…"` draws it. The last column compares the pair with the canvas boards (read 6 Nov 2026). Where the boards drew another pair, the founder picked the boards (10 Nov 2026, #4350 option A), so the kit now matches them.
 
 | Pill | Colours (kit) | Meaning | On the boards |
 |---|---|---|---|
-| Showing | `ink-muted` on `subtle` | Members see the banner, pop-up or floating widget now. | Home banner, Page banners, Pop-ups and Floating widget draw `accent-strong` on `accent-soft`. Open question. |
+| Showing | `accent-strong` on `accent-soft` | Members see the banner, pop-up or floating widget now. | The same (Home banner, Page banners, Pop-ups, Floating widget). |
 | Starts later | `info` on `info-soft` | Set to start at a later date and time. | The same (Coupons, Home banner, Page banners, Pop-ups, Pop-up status, Quest home, Quest list, Legal, Floating widget). |
 | Ended | `ink-muted` on `subtle` | Past its end date. | The same (Coupons, GoGoPass, Quest list). |
 | Needs a picture | `warning` on `warning-soft` | Switched on, but members can't see it until it has its picture. | The same (Pop-ups, Pop-up status). |
@@ -100,16 +100,25 @@ Added with #4350 for the v2 pages (campaigns, banners, pop-ups, quests, GoGoPass
 | Draft | `ink-muted` on `subtle` | Saved, not live yet. | The same (Campaigns, Legal, Partner apps, Store banners, Store products, Store shops). |
 | Archived | `ink-muted` on `subtle` | Taken off the store, kept for the record. | The same (Store banners). |
 | Running | `accent-strong` on `accent-soft` | A quest that is open, or a market or programme that runs. | The same (Quest home, Quest list). |
-| Not final | `warning` on `warning-soft` | A quest's ranking while the quest still runs. | Winners draws `ink-muted` on `subtle`; Quest list writes it as plain `ink-muted` text. Open question. |
+| Not final | `ink-muted` on `subtle` | A quest's ranking while the quest still runs. | The same (Winners); Quest list writes it as plain `ink-muted` text. |
+| Incomplete | `warning` on `warning-soft` | A floating widget whose dates are missing or out of order. | Floating widget (its own word since 10 Nov 2026; it used to borrow Not final). |
 | Locked | `danger-strong` on `danger-soft` | A quest's ranking while its results settle, with "until dd/mm/yyyy · hh:mm" under it. | Not drawn as a pill on Quest list or Winners. |
 | Prizes sent | `accent-strong` on `accent-soft` | The quest's prizes were paid. | Quest list writes it as plain `ink-muted` text. |
 | Free trial | `info` on `info-soft` | A subscriber still in the plan's free trial. | The same (Subscription). |
-| Payment failed | `danger-strong` on `danger-soft` | A member's payment or renewal did not go through. | Subscription draws `warning` on `warning-soft`; Store orders writes it as plain `danger-strong` text. Open question. |
-| Waiting for approval | `warning` on `warning-soft` | A sponsor campaign waits for an admin to approve it. | Sponsors draws `info` on `info-soft`. Open question. |
-| Waiting for payment | `info` on `info-soft` | A sponsor campaign or store order waits for its payment. | Sponsors and Store orders draw `warning` on `warning-soft`. Open question. |
+| Payment failed | `warning` on `warning-soft` | A member's payment or renewal did not go through. | The same (Subscription); Store orders writes it as plain `danger-strong` text. |
+| Waiting for approval | `info` on `info-soft` | A sponsor campaign waits for an admin to approve it. | The same (Sponsors). |
+| Waiting for payment | `warning` on `warning-soft` | A sponsor campaign or store order waits for its payment. | The same (Sponsors, Store orders). |
 | Waiting | `info` on `info-soft` | An invite claim waits for a decision. | Not drawn as a pill: the boards use "Waiting" as a folder or section title. |
 | Following | `info` on `info-soft` | An admin follows the inbox chat. | Inbox draws an outlined pill in the chat header (`ink` text, 1px `line` border, flag icon, no fill) and an icon in the chat list. No pair matches it. |
 | Muted | `ink-muted` on `subtle` | The chat's alerts are muted. | Inbox shows an icon in the chat list, not a pill. |
 | Blocked | `danger-strong` on `danger-soft` | The member is blocked from writing in the in-app chat. | Not drawn as a pill on the Inbox boards. |
 
 People on a pill are labelled by role word, then their name ("Admin · krit.s", `personRoleLabel`), never by the raw API rank (D4).
+
+## Could not check (#5705)
+
+A state the page could not read is not a state of any record, so it has no registered word. It is the `unknown` tone in `statusTones.ts`, drawn with `StatusPill tone="unknown" label="…"`.
+
+| Pill | Colours (kit) | Meaning | Where |
+|---|---|---|---|
+| Could not check N of M | `warning` on `warning-soft` (the `unknown` tone) | N of the M sources the admin may read did not answer, or answered without the figure the page needs. It is the warning pair, so it never reads as the green all clear. | Platform dashboard, Needs you today heading (UX audit 7 Nov 2026, item 2). M counts only the sources the admin may read; a source the server refused (a 403) is left out of both numbers and shows the server's words instead. |

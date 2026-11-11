@@ -12,6 +12,7 @@ import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
 import { ROLES_KEY } from '../roles.decorator';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { WalletFreezeDto } from './dto/wallet.dto';
@@ -521,9 +522,11 @@ describe('WalletsController freeze routes (#3479)', () => {
       freeze: jest.fn().mockResolvedValue({}),
       unfreeze: jest.fn().mockResolvedValue({}),
     };
+    // #5862 R-L7: no scope service is a 403 now; this admin is head office.
     const controller = new WalletsController(
       walletsService as never,
       { appendRead: jest.fn() } as never,
+      { resolveFromRequest: jest.fn(async () => HQ_ACCESS) } as never,
     );
     const req = { user: { sub: 'admin-7', username: 'ops', role: 'approver' } };
 

@@ -19,7 +19,7 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/api/adminModulesApi", () => api);
 // A head-office Super Admin: only one may add, edit or delete a tier (#5547).
 vi.mock("@/hooks/usePermissions", () => ({
-  usePermissions: () => ({ apiRole: "superadmin", canMutateGlobal: true }),
+  usePermissions: () => ({ apiRole: "superadmin", canMutateThbList: true }),
 }));
 
 import MembershipManagement from "./MembershipManagement";

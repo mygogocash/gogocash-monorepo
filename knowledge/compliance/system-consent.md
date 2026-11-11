@@ -1,9 +1,9 @@
 ---
 type: Policy
 title: Mobile system consent (OS permissions)
-description: Phase 0 Option A lock — JIT primer + Open Settings for push and Spend media; ATT on Watch only; PDPA stays a separate in-app layer; Usage Access store-stripped on Play.
+description: Phase 0 Option A lock — JIT primer + Open Settings for push and Spend media; ATT at first launch on iOS (rewarded ads) and on Watch; PDPA stays a separate layer (web banner, phone system alert); Usage Access store-stripped on Play.
 tags: [audience:internal, compliance, mobile]
-timestamp: 2026-09-12T00:00:00Z
+timestamp: 2026-11-09T00:00:00Z
 ---
 
 # Mobile system consent (OS permissions)
@@ -23,8 +23,9 @@ change belongs here.
 2. Show a short **primer** (why) before the system dialog when denial is costly.
 3. After deny / “don’t ask again,” offer **Open Settings** via shared
    `openAppSettings` (`apps/app/src/lib/openAppSettings.ts`).
-4. Keep **PDPA banner** and **OS permissions** as separate layers — never mix
-   copy or prompts. Native must **never** say “cookies” (App Review 5.1.2(i)).
+4. Keep **PDPA consent** (the web banner, or the phone system alert) and **OS
+   permissions** as separate layers — never mix copy or prompts. Native must
+   **never** say “cookies” (App Review 5.1.2(i)).
 
 ## Permission matrix (shipping)
 
@@ -35,11 +36,11 @@ change belongs here.
 | **Photos, Android 12 and below** (`READ_EXTERNAL_STORAGE` / `WRITE_EXTERNAL_STORAGE`, `maxSdkVersion` 32, merged from `expo-image-picker` and `expo-file-system`) | GoGoSpend slip pick from the library on API 32 and below. API 33+ uses the system photo picker and asks for nothing | **Yes** — same `SpendMediaPermissionPrimer` | **Yes** — `openAppSettings()` |
 | **Camera in a WebView** (`react-native-webview`, Learn Center viewer) | Only if a loaded page asks for camera access. The viewer shows our guide pages, which never do, so no member should see this prompt | No | No |
 | **Files** (`expo-document-picker`) | Spend CSV/XLS/slip file | — | N/A (system file UI); still usable when media denied |
-| **ATT** (iOS, `expo-tracking-transparency`) | Rewarded-ad **Watch** / configure — **not** first launch | Watch is the gate; optional Watch one-liner copy exists in `systemConsentCopy` (T7) — not a cold-start primer | **No** (denied ATT still loads non-personalised ads) |
+| **ATT** (iOS, `expo-tracking-transparency`) | **Once at first launch**, after the first screen, when rewarded ads are on (`src/ads/trackingPromptOnLaunch.ts`, #5116). The Watch-time ask stays as the fallback | No cold-start primer; optional Watch one-liner copy exists in `systemConsentCopy` (T7) | **No** (denied ATT still loads non-personalised ads) |
 | **AD_ID** (Android) | Install / Play | N/A | N/A |
 | **Face ID / biometrics** (`expo-secure-store` Face ID string; no LocalAuthentication) | Account Settings biometric unlock (flagged) | Settings section | **No** |
 | **Usage Access** (`PACKAGE_USAGE_STATS`, Android GoGoTrack) | Opens system Usage Access list | **Yes** — `/gototrack/permissions`, hub banner, education | **Yes** — native Usage Access settings |
-| **PDPA banner** | First install (in-app) | Is the primer | N/A — **not an OS dialog** |
+| **PDPA consent** | First install. Web: in-app banner. Phones: system alert on first launch, after the ATT launch prompt on iOS. If the save fails, the alert offers "Try again" or "Not now" (founder decision, 9 Nov 2026; [pdpa-consent](./pdpa-consent.md)) | No separate primer; the alert states the choice | N/A: **not an OS permission**. The phone alert is an app alert, shown only once the OS prompts have settled |
 
 Copy source of truth for push + Spend primers / denied recovery:
 `apps/app/src/consent/systemConsentCopy.ts` (EN keys + TH/VI overlays via `tc()`).
@@ -67,21 +68,23 @@ Do not add these without a new Gate 1 + privacy-notice update.
 
 | Layer | What it is | Where |
 | --- | --- | --- |
-| **PDPA banner** | First-party in-app consent (analytics/marketing grants); per-install dismiss | [pdpa-consent](./pdpa-consent.md), `src/pdpa/*` |
+| **PDPA consent** | First-party consent (analytics/marketing grants); per-install dismiss. Web: in-app banner. Phones: app system alert | [pdpa-consent](./pdpa-consent.md), `src/pdpa/*` |
 | **OS permissions** | System dialogs for Notifications, Camera, Photos, Tracking, Usage Access | This concept; push / Spend / GoGoTrack / ATT paths |
 
 History: cookie wording on native looked like tracking → App Review asked for
 ATT under Guideline **5.1.2(i)** (2026-08-13). Native PDPA copy was fixed to
-ban “cookies”; real ATT stays separate and tied to AdMob Watch only. See
+ban “cookies”; real ATT stays separate and tied to AdMob rewarded ads. See
 [app-store-review](../delivery/app-store-review.md) and
 [rewarded-ads](../rewards/rewarded-ads.md).
 
-## ATT = AdMob Watch only
+## ATT = AdMob rewarded ads only
 
-iOS requests ATT on rewarded-ad **configure / Watch**, not cold start.
-`EXPO_PUBLIC_ENABLE_REWARDED_ADS` can stay `"0"` while the native SDK ships.
-Denied ATT still loads non-personalised ads. Do not put ATT on first launch or
-inside the PDPA banner.
+iOS asks ATT once at first launch, after the first screen, when rewarded ads are
+on (#5116, 1 Nov 2026). The Watch-time ask stays as the fallback.
+`EXPO_PUBLIC_ENABLE_REWARDED_ADS` can stay `"0"` while the native SDK ships, and
+that also keeps the launch ask off. Denied ATT still loads non-personalised ads.
+ATT is never inside the PDPA banner or the PDPA alert. The PDPA alert waits until
+the launch ask has stopped, so the two prompts never overlap.
 
 ## GoGoTrack Usage Access — store vs internal
 
@@ -119,7 +122,7 @@ iOS: GoGoTrack surface hidden; no Usage Access analogue. Details:
 
 ## Related
 
-- [pdpa-consent](./pdpa-consent.md) — in-app PDPA, not OS
+- [pdpa-consent](./pdpa-consent.md): PDPA consent, not an OS permission
 - [rewarded-ads](../rewards/rewarded-ads.md) — ATT on Watch
 - [platform-support](../gototrack/platform-support.md) — Usage Access Android-only
 - [device-acceptance](../gototrack/device-acceptance.md) — cannot grant Usage Access remotely
@@ -133,6 +136,9 @@ costly → OS dialog → denied recovery with Open Settings. GoGoTrack Usage Acc
 remains the gold reference. Options B (onboarding cluster) and C (settings-only
 soft asks) are **rejected**.
 
+R120 (1 Nov 2026, #5116) later moved the iOS ATT ask to first launch. The
+permission matrix above reflects that.
+
 ### Founder questions → locked defaults
 
 | # | Question | Lock |
@@ -140,13 +146,13 @@ soft asks) are **rejected**.
 | 1 | Push: Settings-toggle-only forever, or also one cashback-relevant moment (still not cold start)? | **Settings-toggle-only.** Ask from Account Settings with primer + Open Settings (#2650). Not cold start. |
 | 2 | GoGoSpend camera/photos required for MVP markets, or document-picker enough when media denied? | **Document-picker is enough** when media is denied. Camera/photos stay an enhanced slip path with primer + Open Settings (#2651); CSV/XLS/file pick stays available. |
 | 3 | Store Play strips Usage Access — “supported builds” copy vs hide entry? | **Show supported-builds copy**; hide Settings deep-link (`supported_builds` checklist status). Hub uses store-safe GoGoLink posture. Shipped #2652 / GoGoTrack strip UX. |
-| 4 | Any market where ATT must stay dark even after rewarded-ads flag on? | **No extra per-market ATT dark.** ATT follows Watch / `EXPO_PUBLIC_ENABLE_REWARDED_ADS` only — never cold start, never inside PDPA. |
+| 4 | Any market where ATT must stay dark even after rewarded-ads flag on? | **No extra per-market ATT dark.** ATT follows Watch / `EXPO_PUBLIC_ENABLE_REWARDED_ADS` only — never cold start, never inside PDPA. *Superseded in part on 1 Nov 2026 (#5116): iOS now asks ATT once at first launch when rewarded ads are on (see "ATT = AdMob rewarded ads only" above); it is still never inside PDPA.* |
 | 5 | One shared `PermissionPrimer` component vs per-feature sheets? | **Shared pattern + shared copy/helper**, per-feature sheets OK (`PushPermissionPrimer`, `SpendMediaPermissionPrimer`, `systemConsentCopy`, `openAppSettings`). Do not force one mega component. |
 
 ### Primer tone + binary gate (also locked)
 
 - Primer copy: short **why**, EN + TH (+ VI) via `tc()`; **no** “cookies” on
-  native; PDPA banner stays a separate layer.
+  native; PDPA consent stays a separate layer.
 - Any **new** Info.plist / Play declaration / Usage Access / FGS string →
   **store binary (not OTA)**. See [ota-vs-native](../delivery/ota-vs-native.md).
 

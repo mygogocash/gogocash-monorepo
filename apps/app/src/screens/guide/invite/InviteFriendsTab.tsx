@@ -9,6 +9,7 @@ import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import {
   formatReferralEarned,
   referralInviteProgress,
@@ -24,7 +25,7 @@ import { INVITE_FRIEND_CHIPS, inviteFriendRows, type InviteFriendChip } from "./
 function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): void }) {
   const g = useGuide();
   return (
-    <MotionPressable hoverLift={false} accessibilityRole="button" aria-pressed={on} onPress={onPress} style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, height: 44 }}>
+    <MotionPressable hoverLift={false} accessibilityRole="button" aria-pressed={on} onPress={() => { if (!on) playHaptic("segmentChange"); onPress(); }} style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, height: 44 }}>
       <View
         style={{
           alignItems: "center",

@@ -90,6 +90,8 @@ import { isCheckWithdrawResponse, isWalletResourceBlocking } from "@mobile/api/w
 import { selectAwaitingPayoutCorrections } from "@mobile/withdraw/payoutDetailCorrection";
 import { PayoutDetailCorrectionPanel } from "@mobile/components/PayoutDetailCorrectionPanel";
 import { AmountStillOwedNotice } from "@mobile/components/AmountStillOwedNotice";
+import { useAmountsHidden } from "@mobile/wallet/hideAmounts";
+import { HideAmountsEye, MaskedAmountPair, MaskedAmountText } from "@mobile/wallet/MaskedAmount";
 import { PaidOnlyWithdrawNotice } from "@mobile/components/PaidOnlyWithdrawNotice";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import {
@@ -141,6 +143,7 @@ const walletTransactionTabIds = [
 
 export function CustomerWalletScreen() {
   const tc = useCopy();
+  const amountsHidden = useAmountsHidden();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const accountDataSource = getMobileEnv().accountDataSource;
@@ -378,6 +381,7 @@ export function CustomerWalletScreen() {
         rows={selectAwaitingPayoutCorrections(txResource.data)}
       />
       <AmountStillOwedNotice
+        amountHidden={amountsHidden}
         owedTHB={stillOwedTHB}
         testID="wallet-amount-still-owed"
       />
@@ -469,38 +473,74 @@ function WalletTxIdentifierSlots({
 
   if (identifiers.length === 0) return null;
 
+  const copySlot = (value: string) => {
+    void copyToClipboard(value).then((copied) => {
+      if (!copied) return;
+      toast.show(tc("Copied to clipboard"));
+      playHaptic("valueCopied");
+    });
+  };
+
+  const handleLongPress = (value: string) => {
+    playHaptic("longPressMenu");
+    copySlot(value);
+  };
+
+  const handleAccessibilityAction = (
+    value: string,
+    event: { nativeEvent: { actionName: string } },
+  ) => {
+    if (event.nativeEvent.actionName === "copy") {
+      copySlot(value);
+    }
+  };
+
   return (
     <View style={styles.txIdRow}>
-      {identifiers.map((slot, index) => (
-        <View key={`${slot.title}:${slot.value}`} style={styles.txIdSlot}>
-          {index > 0 ? <Text style={styles.txIdSep}>|</Text> : null}
-          <Text numberOfLines={1} style={styles.txInfo}>
-            {`${tc(slot.title)} : ${slot.value}`}
-          </Text>
-          <MotionPressable
-            accessibilityLabel={`${tc("Copied to clipboard")} ${tc(slot.title)}`}
-            accessibilityRole="button"
-            hitSlop={TAP_TARGET_HIT_SLOP}
-            onPress={() => {
-              void copyToClipboard(slot.value).then((copied) => {
-                if (!copied) return;
-                toast.show(tc("Copied to clipboard"));
-                playHaptic("valueCopied");
-              });
-            }}
-            pressScale={0.96}
-            // #1749 — the glyph stays 14pt, the CONTROL does not: it painted a
-            // 14x14 box, well under half the 24pt SC 2.5.8 area.
-            style={[minimumTapTargetStyle, styles.txIdCopyButton]}
-          >
-            <CopyIcon
-              color={colors.muted}
-              size={14}
-              strokeWidth={typography.iconStrokeWidth}
-            />
-          </MotionPressable>
-        </View>
-      ))}
+      {identifiers.map((slot, index) => {
+        const copyAction = [
+          {
+            name: "copy",
+            label: `${tc("Copy")} ${tc(slot.title)}`,
+          },
+        ] as const;
+
+        return (
+          <View key={`${slot.title}:${slot.value}`} style={styles.txIdSlot}>
+            {index > 0 ? <Text style={styles.txIdSep}>|</Text> : null}
+            <MotionPressable
+              accessibilityActions={copyAction}
+              accessibilityLabel={`${tc(slot.title)} : ${slot.value}`}
+              onAccessibilityAction={(e) => handleAccessibilityAction(slot.value, e)}
+              onLongPress={() => handleLongPress(slot.value)}
+              style={styles.txInfoPressable}
+            >
+              <Text numberOfLines={1} style={styles.txInfo}>
+                {`${tc(slot.title)} : ${slot.value}`}
+              </Text>
+            </MotionPressable>
+            <MotionPressable
+              accessibilityActions={copyAction}
+              accessibilityLabel={`${tc("Copied to clipboard")} ${tc(slot.title)}`}
+              accessibilityRole="button"
+              hitSlop={TAP_TARGET_HIT_SLOP}
+              onAccessibilityAction={(e) => handleAccessibilityAction(slot.value, e)}
+              onLongPress={() => handleLongPress(slot.value)}
+              onPress={() => copySlot(slot.value)}
+              pressScale={0.96}
+              // #1749 — the glyph stays 14pt, the CONTROL does not: it painted a
+              // 14x14 box, well under half the 24pt SC 2.5.8 area.
+              style={[minimumTapTargetStyle, styles.txIdCopyButton]}
+            >
+              <CopyIcon
+                color={colors.muted}
+                size={14}
+                strokeWidth={typography.iconStrokeWidth}
+              />
+            </MotionPressable>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -765,14 +805,13 @@ export function WalletTransactions({
                   <WalletTxIdentifierSlots identifiers={row.identifiers} />
                 </View>
                 <View style={styles.txRight}>
-                  <Text
+                  <MaskedAmountText
                     style={[
                       styles.txAmount,
                       row.kind === "withdraw" || row.amount.trim().startsWith("-") ? styles.txAmountWithdraw : styles.txAmountEarn,
                     ]}
-                  >
-                    {`${row.amount} ${row.currency}`}
-                  </Text>
+                    text={`${row.amount} ${row.currency}`}
+                  />
                   <StatusPill
                     label={tc(row.statusLabel)}
                     tone={WALLET_STATUS_TONE[row.status]}
@@ -842,6 +881,7 @@ function WalletCashbackSummary({
   const styles = useThemedStyles(createWalletScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const amountsHidden = useAmountsHidden();
   const [helpOpen, setHelpOpen] = useState(false);
   const [metricRowWidth, setMetricRowWidth] = useState<number | null>(null);
   const myCashbackLinked = useMyCashbackAccountLinked();
@@ -896,10 +936,15 @@ function WalletCashbackSummary({
       // Available: 3,180.24"). Sighted users see the live metrics below; a
       // screen-reader user was read the fixture instead. Live builds get a label
       // that names the card and leaves the amounts to the card's real contents.
-      accessibilityLabel={resolveWalletSummaryAccessibilityLabel(
-        getMobileEnv().accountDataSource,
-        webWalletAccessibleSummary
-      )}
+      // Hidden amounts drop the label so the masked figures can say "Amount hidden".
+      {...(amountsHidden
+        ? {}
+        : {
+            accessibilityLabel: resolveWalletSummaryAccessibilityLabel(
+              getMobileEnv().accountDataSource,
+              webWalletAccessibleSummary,
+            ),
+          })}
       style={styles.cashbackSummaryCard}
       testID="wallet-dashboard"
     >
@@ -908,6 +953,7 @@ function WalletCashbackSummary({
           <Text style={styles.cashbackTitle}>{tc(webWalletCashbackSummary.title)}</Text>
           <Text style={styles.cashbackSubtitle}>{tc(webWalletCashbackSummary.subtitle)}</Text>
         </View>
+        {compact ? null : <HideAmountsEye />}
         <MotionPressable
           accessibilityLabel={tc("Explain total, withdrawable, and withdrawn cashback")}
           accessibilityRole="button"
@@ -1052,15 +1098,16 @@ function WalletPhoneMetricCell({
           {tc(metric.label)}
         </Text>
       </View>
-      <Text
-        style={[
+      <MaskedAmountPair
+        amount={metric.amount}
+        amountStyle={[
           styles.phoneMetricValue,
           isZero ? styles.phoneMetricValueZero : null,
         ]}
-      >
-        {metric.amount}
-        <Text style={styles.phoneMetricCurrency}> {metric.currency}</Text>
-      </Text>
+        currency={metric.currency}
+        currencyStyle={styles.phoneMetricCurrency}
+        nestedCurrency
+      />
       {/* Only the lifetime total carries its hint here. It stopped being
           purchase cashback alone the day quest prizes and referral bonuses
           started paying into the wallet, and the label alone no longer accounts
@@ -1156,27 +1203,23 @@ function WalletMetricCard({
               : styles.metricAmountRow
         }
       >
-        <Text
+        <MaskedAmountPair
           adjustsFontSizeToFit
-          numberOfLines={1}
-          style={[
+          amount={metric.amount}
+          amountStyle={[
             styles.metricAmount,
             compact ? styles.metricAmountCompact : null,
             featured ? styles.metricAmountFeatured : null,
             featuredCompact ? styles.metricAmountFeaturedCompact : null,
           ]}
-        >
-          {metric.amount}
-        </Text>
-        <Text
-          style={[
+          currency={metric.currency}
+          currencyStyle={[
             styles.metricCurrency,
             compact ? styles.metricCurrencyCompact : null,
             featured ? styles.metricCurrencyFeatured : null,
           ]}
-        >
-          {metric.currency}
-        </Text>
+          numberOfLines={1}
+        />
       </View>
     </>
   );
@@ -1673,6 +1716,10 @@ function createWalletScreenStyles(colors: ThemeColors) {
     flexDirection: "row",
     flexShrink: 1,
     gap: 4,
+    minWidth: 0,
+  },
+  txInfoPressable: {
+    flexShrink: 1,
     minWidth: 0,
   },
   txIdCopyButton: {

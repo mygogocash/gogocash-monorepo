@@ -13,6 +13,10 @@ import { Model, Types } from 'mongoose';
 import { verifyFirebaseIdToken } from 'src/auth/firebase-admin.provider';
 import { EmailService } from 'src/email/email.service';
 import {
+  emailMayHaveBeenDelivered,
+  emailUnconfirmedError,
+} from 'src/email/email-delivery-error';
+import {
   ClaimCandidate,
   ClaimChannel,
   decideClaimableAccounts,
@@ -30,7 +34,9 @@ import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
 import { MYCASHBACK_LINKING_CLOSED_MESSAGE } from './mycashback-linking-closed.guard';
 
-const OTP_TTL_MS = 10 * 60_000;
+/** The claim code's lifetime; the code email states the same minutes (#5722). */
+const OTP_TTL_MINUTES = 10;
+const OTP_TTL_MS = OTP_TTL_MINUTES * 60_000;
 const MAX_ATTEMPTS = 5;
 const CONSUMED_OTP_HASH = 'consumed';
 
@@ -237,10 +243,28 @@ export class MyCashbackClaimService {
       .exec();
 
     try {
-      await this.emailService.sendOtp(normalized, otp);
+      await this.emailService.sendOtp(normalized, otp, OTP_TTL_MINUTES);
     } catch (error) {
+      // #5722 slice 1.3b: a send that may have been delivered keeps its code
+      // for its whole lifetime, since the member most likely holds it. Only a
+      // send that was certainly not delivered gives the code up.
+      if (emailMayHaveBeenDelivered(error)) {
+        throw emailUnconfirmedError({
+          carried: 'code',
+          check: 'Check your inbox',
+          validFor: `${OTP_TTL_MINUTES} minutes`,
+          retry: 'try again',
+        });
+      }
+      // #5722 (#5765 review L3): only the code this request wrote. A double
+      // submit's newer code, in the member's inbox, stays valid.
       await this.otpModel
-        .deleteOne({ userId: id, channel: 'email', target: normalized })
+        .deleteOne({
+          userId: id,
+          channel: 'email',
+          target: normalized,
+          otpHash,
+        })
         .exec();
       throw error;
     }

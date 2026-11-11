@@ -31,11 +31,10 @@ import type { FilterBarOption } from "../ui/FilterBar";
 import type { FormFieldOption } from "../ui/FormField";
 import type { StatusName, StatusTone } from "../ui/statusTones";
 import type { SummaryTotal } from "../ui/SummaryFrames";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 /** Shared with the classic page, so a save on either refreshes both. */
 export const SUBSCRIPTION_QUERY_ROOT = ["admin", "subscription"] as const;
-
-export const SUBSCRIPTION_PAGE_SIZE = 10;
 
 /**
  * The Active frame's free-trial line. Decided 1 Nov 2026 (owner question 5
@@ -269,6 +268,8 @@ export type SubscriptionsFilters = {
   search: string;
   status: StatusFilter;
   planId: string;
+  /** Rows per page; the kit default when left out. */
+  pageSize?: number;
 };
 
 /** The `getSubscriptions` call: only the filters that are set. */
@@ -277,10 +278,11 @@ export function subscriptionsQuery({
   search,
   status,
   planId,
+  pageSize = DEFAULT_PAGE_SIZE,
 }: SubscriptionsFilters) {
   return {
     page,
-    limit: SUBSCRIPTION_PAGE_SIZE,
+    limit: pageSize,
     ...(search ? { search } : {}),
     ...(status ? { status } : {}),
     ...(planId ? { planId } : {}),

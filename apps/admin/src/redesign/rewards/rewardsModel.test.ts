@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES } from "@gogocash/contracts";
+
 import {
   normalizeRewardGrantIntent,
   rewardKeyReleased,
@@ -127,6 +129,29 @@ describe("rewardsModel (#4373)", () => {
     );
   });
 
+  it("checks a not-for-an-order ticket the way the server does, and leaves an order compensation blocked", () => {
+    const marked = {
+      kind: "compensation" as const,
+      notForOrder: true,
+      reference: "CS-2041",
+      currency: "THB" as const,
+      amount: "30",
+      reason: "Payout was three days late",
+    };
+    const invalid =
+      ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES.COMPENSATION_TICKET_INVALID;
+    expect(draftProblem({ ...marked, reference: "12" })).toBe(invalid);
+    expect(draftProblem({ ...marked, reference: `1${"a".repeat(100)}` })).toBe(
+      invalid,
+    );
+    expect(draftProblem({ ...marked, reference: "CS-\n2041" })).toBe(invalid);
+    expect(draftProblem({ ...marked, reference: "no-digit" })).toBe(invalid);
+    expect(draftProblem(marked)).toBeNull();
+    expect(draftProblem({ ...marked, notForOrder: false })).toBe(
+      "Compensation must name its order. Give it from the member's page with Add extra cashback, type Compensation. A compensation with no order comes here once the server allows it.",
+    );
+  });
+
   it("sends Type, Reference and Reason with the reward, the reason naming it", () => {
     expect(rewardPayload(REVIEW)).toEqual({
       reward_type: REASON,
@@ -151,6 +176,29 @@ describe("rewardsModel (#4373)", () => {
     expect(payoutLine({ ...REVIEW, kind: "prize", reference: "" })).toBe(
       "Prize",
     );
+    const marked: RewardReview = {
+      ...REVIEW,
+      kind: "compensation",
+      reference: "CS-2041",
+      reason: "Payout was three days late",
+      notForOrder: true,
+    };
+    expect(rewardPayload(marked)).toEqual({
+      reward_type: "Payout was three days late",
+      reward_amount: 30,
+      reward_currency: "THB",
+      user: MEMBER_A,
+      reward_kind: "compensation",
+      reason: "Payout was three days late",
+      reference: "CS-2041",
+      not_for_order: true,
+    });
+    expect(rewardPayload(marked)).not.toHaveProperty("order_partner");
+    expect(rewardPayload(marked)).not.toHaveProperty("order_shop_offer_id");
+    expect(rewardPayload(marked)).not.toHaveProperty("order_number");
+    expect(
+      rewardPayload({ ...REVIEW, kind: "compensation" }),
+    ).not.toHaveProperty("not_for_order");
   });
 
   it("finds an earlier reward with the whole reference, case and spaces ignored, and words the warning", () => {
@@ -244,6 +292,20 @@ describe("rewardsModel (#4373)", () => {
     ).toBe(false);
     expect(retry({ status: 409, code: "MEMBER_ACCOUNT_MERGED" })).toBe(false);
     expect(retry({ status: 0 })).toBe(false);
+    const switchedOff = {
+      status: 503,
+      code: "COMPENSATION_NOT_FOR_ORDER_OFF",
+    };
+    expect(first(switchedOff)).toBe(true);
+    expect(retry(switchedOff)).toBe(true);
+    expect(first({ status: 503, code: "SOMETHING_ELSE" })).toBe(false);
+    expect(retry({ status: 503, code: "COMPENSATION_NOT_FOR_ORDER_OFF" })).toBe(
+      true,
+    );
+    expect(first({ status: 0, code: "COMPENSATION_NOT_FOR_ORDER_OFF" })).toBe(
+      false,
+    );
+    expect(isRefusal(switchedOff)).toBe(false);
     expect(isRefusal({ status: 403 })).toBe(true);
     expect(isRefusal({ status: 500 })).toBe(false);
     expect(isRefusal(null)).toBe(false);
@@ -323,6 +385,26 @@ describe("rewardsModel (#4373)", () => {
     expect(compensation && pendingPayoutLine(compensation)).toBe(
       "Compensation · Ticket 4855",
     );
+    expect(compensation?.review).not.toHaveProperty("notForOrder");
+    const markedIntent = normalizeRewardGrantIntent({
+      reward_type: "Payout was three days late",
+      reward_amount: 50,
+      reward_currency: "THB",
+      user: MEMBER_A,
+      reward_kind: "compensation",
+      reason: "Payout was three days late",
+      reference: "CS-2041",
+      not_for_order: true,
+    });
+    const markedPending = pendingRewardOf(markedIntent);
+    expect(markedPending?.review).toMatchObject({
+      kind: "compensation",
+      reference: "CS-2041",
+      notForOrder: true,
+    });
+    expect(
+      markedPending?.review && rewardIntent({ id: 4, ...markedPending.review }),
+    ).toBe(markedIntent);
     const untyped = pendingRewardOf(
       normalizeRewardGrantIntent({
         reward_type: "Manual quest grant",

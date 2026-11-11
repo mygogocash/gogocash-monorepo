@@ -22,6 +22,7 @@ import Link from "next/link";
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -39,7 +40,8 @@ import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import { DrillBlock, DrillHeader } from "../member/MemberDrill";
 import { memberLinks, type MemberLinks } from "../member/memberLinks";
 import type { MemberChip } from "../member/memberModel";
-import Button, { ButtonLink, IconButton } from "../ui/Button";
+import { ButtonLink, IconButton } from "../ui/Button";
+import ErrorLine from "../ui/ErrorLine";
 import FormField from "../ui/FormField";
 import ImageUpload from "../ui/ImageUpload";
 import MemberCell from "../ui/MemberCell";
@@ -55,6 +57,7 @@ import TickConfirm from "../ui/TickConfirm";
 import {
   forgetSessionMergeId,
   isSameMember,
+  markMergeAnswered,
   markMergeSent,
   memberMergeEndpointsReady,
   mergeAfter,
@@ -65,6 +68,8 @@ import {
   mergeFactLabels,
   mergePair,
   mergeReasonCheck,
+  mergeRefusalSettlesEarlierSend,
+  mergeReplayWithheld,
   pictureTypeOf,
   sessionMergeId,
   toMergeRequest,
@@ -160,6 +165,10 @@ export default function MemberMergePage({
   const [text, setText] = useState("");
   const [found, setFound] = useState<AdminV2MemberLookupHit | null>(null);
   const [done, setDone] = useState<MergeResult | null>(null);
+  // The replay's coded 403 (review L1 on #5694): the server's sentence. The
+  // merge went through but its result is withheld, so the page is drawn as
+  // after a 201, with no figures.
+  const [withheld, setWithheld] = useState<string | null>(null);
   const queryClient = useQueryClient();
   // A preview is good for this visit only. The app's client keeps a read for
   // 30 minutes and never refetches on mount, so without this a return to the
@@ -178,6 +187,20 @@ export default function MemberMergePage({
       merged.result.closedUserId,
     ]);
   }
+  /**
+   * The replay's coded 403 (review L1 on #5694): as after a 201, every
+   * cached read about either member is out of date, and the compare sheet,
+   * the After box and Merge accounts give way to what the server said.
+   */
+  function onWithheld(message: string, body: AdminV2MemberMergeRequest) {
+    setWithheld(message);
+    forgetMembers(queryClient, [
+      userId,
+      ...(found ? [found.userId] : []),
+      body.keptUserId,
+      body.closedUserId,
+    ]);
+  }
 
   // The write lives here, not in the sheet, so nothing that draws the sheet
   // again can drop a write in flight or its Try again.
@@ -194,7 +217,7 @@ export default function MemberMergePage({
     // App-wide: a write still out from an earlier visit to this page (the
     // admin left mid-write and came back) locks this one too.
     mutationKey: MERGE_WRITE_KEY,
-    mutationFn: ({ body }: WriteInput) => mergeMemberAccounts(body),
+    mutationFn: ({ body }: SentInput) => mergeMemberAccounts(body),
     // A failed write is never sent again on its own: Try again is the
     // admin's call, and it sends the same body with the same mergeId.
     retry: false,
@@ -202,13 +225,29 @@ export default function MemberMergePage({
       forgetSessionMergeId(body.keptUserId, body.closedUserId);
       onMerged({ result, closedName });
     },
-    onError: (error, { body }) => {
+    onError: (error, { body, resend }) => {
       const status = statusOf(error);
       // Nothing is known yet: keep the id, so a repeat is idempotent.
       if (retryable(status)) return;
+      // The replay's coded 403 (review L1 on #5671): this id already merged
+      // the pair; only its result is withheld. Not "nothing moved": the id
+      // stays, so a send of this pair and side replays it, and the pair is
+      // answered, so it no longer holds the other side back. The page is
+      // drawn as after a 201 (review L1 on #5694).
+      if (mergeReplayWithheld(error)) {
+        markMergeAnswered(body.keptUserId, body.closedUserId);
+        onWithheld(getApiErrorMessage(error), body);
+        return;
+      }
+      setRefusals((count) => count + 1);
+      // A send of an id whose earlier send got no answer, refused by a check
+      // that can answer before the mergeId lookup (the switch, the role, the
+      // body): that says nothing about the earlier send, which may have
+      // merged. The id and its "sent with no answer" mark stay, and the page
+      // says so (review L2 on #5694).
+      if (resend && !mergeRefusalSettlesEarlierSend(error)) return;
       // A refusal is definite (nothing moved): the next press gets a new id.
       forgetSessionMergeId(body.keptUserId, body.closedUserId);
-      setRefusals((count) => count + 1);
       // The server re-checks at merge time. A 409 means it found a block
       // this page did not show (a wallet frozen meanwhile): read the pair
       // again so it shows as 10C.
@@ -249,8 +288,12 @@ export default function MemberMergePage({
     // second merge beside it (review F1 on #5160).
     if (otherSideUnanswered(keptUserId, closedUserId) !== null) return false;
     inFlight.current = true;
+    // This pair and side already went out and got no answer (a Try again,
+    // or a press after one): what the refusal of this send means depends on
+    // it (review L2 on #5694).
+    const resend = unansweredMergeKept(keptUserId, closedUserId) === keptUserId;
     markMergeSent(keptUserId, closedUserId);
-    write.mutate(input);
+    write.mutate({ ...input, resend });
     return true;
   }
 
@@ -298,6 +341,8 @@ export default function MemberMergePage({
       />
       {done ? (
         <MergedSheet merged={done} from={from} />
+      ) : withheld !== null ? (
+        <WithheldSheet message={withheld} />
       ) : (
         <>
           <DrillBlock title="Find the other account">
@@ -367,6 +412,43 @@ function retryable(status: number | undefined): boolean {
 }
 
 /**
+ * The refusal the write line shows. A copy, so the unanswered note can sit
+ * in the same alert as the server's words without changing the error the
+ * write still holds (review L2 on #5694).
+ */
+function refusalForLine(error: unknown, note: string): unknown {
+  if (typeof error !== "object" || error === null || !("data" in error)) {
+    return error;
+  }
+  const data = (error as { data?: unknown }).data;
+  if (typeof data !== "object" || data === null) return error;
+  // A record read, not a cast to `{ message }`: the words are copied into
+  // the kit's own error, and the page never draws them itself.
+  const record = data as Record<string, unknown>;
+  const message = record.message;
+  const words = typeof message === "string" ? message : "";
+  return {
+    ...(error as Record<string, unknown>),
+    data: {
+      ...(data as Record<string, unknown>),
+      message: words === "" ? note : `${words} ${note}`,
+    },
+  };
+}
+
+/** The write line's error for one failure. The sheet memoizes the result. */
+function writeErrorForLine(next: {
+  error: unknown;
+  note: string | null;
+  blocked: boolean;
+  failed: boolean;
+}): unknown {
+  if (next.blocked || next.error == null) return null;
+  if (next.note === null) return next.error;
+  return refusalForLine(next.error, next.note);
+}
+
+/**
  * The kept account of a merge of these two that went out with no answer yet,
  * when it is not `keptUserId` (review F1 on #5160). After a network error or
  * a timeout the server may still be doing it; this side would go out with its
@@ -387,6 +469,12 @@ function unansweredText(keptName: string): string {
 
 /** What the write sends: the body, and the closed account's name for 10D. */
 type WriteInput = { body: AdminV2MemberMergeRequest; closedName: string };
+
+/**
+ * As it went out: `resend` when this pair and side had already gone out and
+ * got no answer, so a refusal of it may say nothing about that earlier send.
+ */
+type SentInput = WriteInput & { resend: boolean };
 
 /** The page's write, as the sheet sees it (MemberMergePage owns it). */
 type Writer = {
@@ -413,7 +501,7 @@ type Writer = {
 type Stop =
   | { kind: "changed" }
   | { kind: "no-id" }
-  | { kind: "read-failed"; reason: string }
+  | { kind: "read-failed"; error: unknown }
   /** The other kept side has no answer yet; `name` is the one it keeps. */
   | { kind: "other-side"; name: string };
 
@@ -472,58 +560,69 @@ function PreviewSheet({
   });
 
   const preview = query.data;
+  const sentKept =
+    preview === undefined
+      ? null
+      : unansweredMergeKept(preview.member.userId, preview.other.userId);
+  const unansweredName =
+    preview === undefined || sentKept === null
+      ? null
+      : sentKept === preview.member.userId
+        ? preview.member.name
+        : preview.other.name;
+  const writeNote =
+    stop === null &&
+    writer.error != null &&
+    !writer.failed &&
+    unansweredName !== null
+      ? unansweredText(unansweredName)
+      : null;
+  const writeBlocked = stop !== null;
+  // Same object while this failure stays, so a keystroke does not make the
+  // kit announce the line again.
+  const writeShown = useMemo(
+    () =>
+      writeErrorForLine({
+        error: writer.error,
+        failed: writer.failed,
+        blocked: writeBlocked,
+        note: writeNote,
+      }),
+    [writer.error, writer.failed, writeBlocked, writeNote],
+  );
   // Only a sheet with nothing to show is replaced by loading or an error. A
   // failed background read (a 409 re-read, any invalidation) never hides
-  // "Merging…" or the write's Try again.
-  if (preview === undefined && !(query.isError && !query.isFetching)) {
-    return (
-      <DrillBlock title={SHEET_TITLE}>
-        <StateBlock
-          variant="loading"
-          shape="rows"
-          count={6}
-          label="Loading the two accounts"
-        />
-      </DrillBlock>
-    );
-  }
+  // "Merging…" or the write's Try again. The line stays mounted across both,
+  // and a rate limit does not send the read again on its own.
   if (preview === undefined) {
-    const status = statusOf(query.error);
-    const reasonText = getApiErrorMessage(query.error);
+    const failed = query.isError && !query.isFetching;
     return (
       <DrillBlock title={SHEET_TITLE}>
-        {retryable(status) ? (
+        {failed ? null : (
           <StateBlock
-            variant="error"
-            what="the two accounts"
-            reason={reasonText}
-            onRetry={() => void query.refetch()}
+            variant="loading"
+            shape="rows"
+            count={6}
+            label="Loading the two accounts"
           />
-        ) : (
-          // A refusal (403, 404, 400) is the server's sentence as sent.
-          <p role="alert" className={RED_BOX}>
-            {reasonText}
-          </p>
         )}
+        <ErrorLine
+          op="read"
+          about="Could not load the two accounts."
+          error={failed ? query.error : null}
+          onRetry={() => {
+            void query.refetch();
+          }}
+          onReload={() => {
+            void query.refetch();
+          }}
+        />
       </DrillBlock>
     );
   }
   const block = mergeBlockView(preview);
   const { kept, closed } = mergePair(preview, keep);
   const locked = writer.busy;
-  // A merge of these two that went out with no answer yet, from this visit or
-  // an earlier one (review F1 on #5160): named, so the admin knows it may
-  // still go through and which side sends it again.
-  const sentKept = unansweredMergeKept(
-    preview.member.userId,
-    preview.other.userId,
-  );
-  const unansweredName =
-    sentKept === null
-      ? null
-      : sentKept === preview.member.userId
-        ? preview.member.name
-        : preview.other.name;
 
   /** Ends a press before the write: says why, and clears the tick. */
   function stopPress(why: Stop | null) {
@@ -563,10 +662,7 @@ function PreviewSheet({
     }
     if (!fresh.isSuccess) {
       writer.end();
-      stopPress({
-        kind: "read-failed",
-        reason: getApiErrorMessage(fresh.error),
-      });
+      stopPress({ kind: "read-failed", error: fresh.error });
       return;
     }
     // A block shows as 10C: no write.
@@ -634,54 +730,54 @@ function PreviewSheet({
             newPictureKey={newPictureKey}
             locked={locked}
             message={
-              stop?.kind === "changed" ? (
-                // Announced: the tick just cleared under the admin's focus.
-                <div role="alert">
-                  <Notice tone="rule">
-                    The two accounts changed since you opened them. Check them
-                    again, then tick the box.
-                  </Notice>
-                </div>
-              ) : stop?.kind === "no-id" ? (
-                <p role="alert" className={RED_BOX}>
-                  {NO_ID_MESSAGE}
-                </p>
-              ) : stop?.kind === "read-failed" ? (
-                <p role="alert" className={RED_BOX}>
-                  {`Could not check the two accounts again, so nothing was sent. ${stop.reason}`}
-                </p>
-              ) : stop?.kind === "other-side" ? (
-                <p role="alert" className={RED_BOX}>
-                  {`Nothing was sent. ${unansweredText(stop.name)}`}
-                </p>
-              ) : writer.error === null ? (
-                // Not while a write is out: "Merging…" says it is on its way.
-                unansweredName === null || writer.busy ? null : (
-                  <Notice tone="rule">{unansweredText(unansweredName)}</Notice>
-                )
-              ) : writer.failed ? (
-                <div
-                  role="alert"
-                  className={`${RED_BOX} flex flex-col items-start gap-2`}
-                >
-                  <p className="m-0">{getApiErrorMessage(writer.error)}</p>
-                  <p className="text-ggc-caption m-0">
-                    Try again sends the same merge, so nothing moves twice.
+              <>
+                {stop?.kind === "changed" ? (
+                  // Announced: the tick just cleared under the admin's focus.
+                  <div role="alert">
+                    <Notice tone="rule">
+                      The two accounts changed since you opened them. Check them
+                      again, then tick the box.
+                    </Notice>
+                  </div>
+                ) : null}
+                {stop?.kind === "no-id" ? (
+                  <p role="alert" className={RED_BOX}>
+                    {NO_ID_MESSAGE}
                   </p>
-                  <Button
-                    variant="secondary"
-                    disabled={writer.sending}
-                    onClick={writer.tryAgain}
-                  >
-                    Try again
-                  </Button>
-                </div>
-              ) : (
-                // A refusal (400, 403, 404, 409, 413) in the server's words.
-                <p role="alert" className={RED_BOX}>
-                  {getApiErrorMessage(writer.error)}
-                </p>
-              )
+                ) : null}
+                {stop?.kind === "other-side" ? (
+                  <p role="alert" className={RED_BOX}>
+                    {`Nothing was sent. ${unansweredText(stop.name)}`}
+                  </p>
+                ) : null}
+                {stop === null &&
+                writer.error === null &&
+                unansweredName !== null &&
+                !writer.busy ? (
+                  // Not while a write is out: "Merging…" says it is on its way.
+                  <Notice tone="rule">{unansweredText(unansweredName)}</Notice>
+                ) : null}
+                <ErrorLine
+                  op="read"
+                  about="Could not check the two accounts again, so nothing was sent."
+                  error={stop?.kind === "read-failed" ? stop.error : null}
+                  onRetry={() => {
+                    void query.refetch();
+                  }}
+                />
+                <ErrorLine
+                  op="write"
+                  about="Could not merge the accounts."
+                  error={writeShown}
+                  // A rate limit keeps the id and the lock, and does not send
+                  // the merge again when the wait ends.
+                  onRetry={
+                    statusOf(writer.error) === 429
+                      ? undefined
+                      : () => writer.tryAgain()
+                  }
+                />
+              </>
             }
             tick={
               <TickConfirm
@@ -1059,25 +1155,16 @@ function ConfirmBlock({
 }
 
 /**
- * Board 10D: the merge is done. What moved, from the write's answer, a way
- * back to the kept account (even when the admin started on the one that
- * closed) and to Platform activity, where the merge is recorded. Focus moves
- * to the heading: the button the admin pressed is gone.
+ * Board 10D's green box: "Accounts merged" and what follows it. Focus moves
+ * to the heading on arrival: the button the admin pressed (Merge accounts,
+ * or Try again) is gone.
  */
-function MergedSheet({
-  merged,
-  from,
-}: {
-  merged: MergeResult;
-  from: string | null;
-}) {
+function DoneBox({ children }: { children: ReactNode }) {
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     headingRef.current?.focus();
   }, []);
-  const { result, closedName } = merged;
-  const view = mergeDoneView(result, closedName);
   return (
     <section aria-labelledby={headingId} className={GREEN_BOX}>
       <h2
@@ -1088,6 +1175,27 @@ function MergedSheet({
       >
         Accounts merged
       </h2>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Board 10D: the merge is done. What moved, from the write's answer, a way
+ * back to the kept account (even when the admin started on the one that
+ * closed) and to Platform activity, where the merge is recorded.
+ */
+function MergedSheet({
+  merged,
+  from,
+}: {
+  merged: MergeResult;
+  from: string | null;
+}) {
+  const { result, closedName } = merged;
+  const view = mergeDoneView(result, closedName);
+  return (
+    <DoneBox>
       <p className="text-ggc-body text-ggc-ink m-0">{view.intro}</p>
       {view.again ? (
         <p className="text-ggc-body text-ggc-ink m-0 font-bold">{view.again}</p>
@@ -1104,7 +1212,21 @@ function MergedSheet({
           Open Platform activity
         </ButtonLink>
       </div>
-    </section>
+    </DoneBox>
+  );
+}
+
+/**
+ * The replay's coded 403 (review L1 on #5694): the merge went through, but
+ * one of the two accounts is now outside the admin's markets, so the server
+ * withheld its result. Drawn as after a 201 (10D) with no figures: the
+ * server's sentence as sent, and nothing that could start the merge again.
+ */
+function WithheldSheet({ message }: { message: string }) {
+  return (
+    <DoneBox>
+      <p className="text-ggc-body text-ggc-ink m-0">{message}</p>
+    </DoneBox>
   );
 }
 

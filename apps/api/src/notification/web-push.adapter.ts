@@ -12,6 +12,10 @@ import type {
   PushTarget,
   PushTransportAdapter,
 } from './push-transport';
+import {
+  WEB_PUSH_ENDPOINT_NOT_ALLOWED,
+  isAllowedWebPushEndpoint,
+} from './web-push-endpoint';
 
 /** The one `web-push` call this adapter makes, so a spec can substitute it. */
 export type WebPushSender = (args: {
@@ -145,6 +149,20 @@ export class WebPushAdapter implements PushTransportAdapter {
         transport: this.transport,
         outcome: 'prune',
         reason: 'subscription_incomplete',
+      };
+    }
+
+    if (!isAllowedWebPushEndpoint(subscription.endpoint)) {
+      // #5862 W-5: never post to a host that is not a browser push service
+      // (a row stored before registration checked it). Kept, not pruned, so
+      // a host added to the list later reaches it; never retried. Not logged
+      // here (#5862 L5): the dispatcher marks the row and logs once, so the
+      // row is not tried, or logged, on every later send.
+      return {
+        deviceId: target.deviceId,
+        transport: this.transport,
+        outcome: 'permanent',
+        reason: WEB_PUSH_ENDPOINT_NOT_ALLOWED,
       };
     }
 

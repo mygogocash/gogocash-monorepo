@@ -18,6 +18,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { typography } from "@mobile/theme/tokens";
+import { MaskedAmountText } from "@mobile/wallet/MaskedAmount";
 
 const AVATAR_SIZE = 34;
 
@@ -88,9 +89,7 @@ export function CustomerProfileBar({ open, session }: { open?: boolean; session:
           </Text>
           <GoGoPassMark marginLeft={5} size={13} tier={tier} />
         </View>
-        <Text numberOfLines={1} style={styles.balance}>
-          {amount} {currency}
-        </Text>
+        <MaskedAmountText numberOfLines={1} style={styles.balance} text={`${amount} ${currency}`} />
       </View>
 
       <ProfileChevron open={open} />

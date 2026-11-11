@@ -1672,6 +1672,8 @@
   "guideWalletTransactions": "Transactions",
   "guideWalletTxId": "Transaction ID",
   "guideWalletWithdrawable": "Withdrawable cashback",
+  "guideWalletHideBalance": "Hide balance",
+  "guideWalletShowBalance": "Show balance",
   "guideWalletWithdrawalFees": "Withdrawal fees",
   "guideWalletWithdrawalsInProgress": "Withdrawals in progress",
   "guideWalletBalanceAdjustments": "Balance adjustments",
@@ -1688,6 +1690,8 @@
   "guideProfileGroupRewards": "Cashback and rewards",
   "guideProfileGroupShopping": "Shopping help",
   "guideProfileId": "ID {id}",
+  "guideProfileIdHide": "Hide ID",
+  "guideProfileIdShow": "Show ID",
   "guideProfileInfoAddressTitle": "Registered address",
   "guideProfileInfoBirthLabel": "Birthday",
   "guideProfileInfoChangePhoto": "Change profile photo",
@@ -2092,7 +2096,7 @@
   "guideHomePopularShops": "Popular shops",
   "guideHomeWithdrawable": "Withdrawable",
   "homeMixCoverBanner": "Cover banner",
-  "homeMixFavoriteShops": "My favorite shops",
+  "homeMixFavoriteShops": "My favorite brands",
   "homeMixFavoritesTile": "Favorite shops",
   "homeMixShowBanner": "Show banner",
   "homeMixSwitchToDay": "Switch to day mode",
@@ -2371,5 +2375,6 @@
   "shopLinksOpenShop": "Shop at {shop}",
   "authSocialLoginHeldGoogle": "This Google account is already used by a GoGoCash account. Sign in with your original method, then link Google from Profile.",
   "authSocialLoginHeldFacebook": "This Facebook account is already used by a GoGoCash account. Sign in with your original method, then link Facebook from Profile.",
-  "authSocialLoginHeldOther": "This sign-in is already used by a GoGoCash account. Sign in with your original method."
+  "authSocialLoginHeldOther": "This sign-in is already used by a GoGoCash account. Sign in with your original method.",
+  "mobilePdpaExportEmailUnconfirmed": "We could not confirm your export email was sent. Check your inbox and spam folder; you can ask again in 24 hours."
 }

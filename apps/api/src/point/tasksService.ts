@@ -12,6 +12,7 @@ import { rateCurrencyUSD } from 'src/utils/helper';
 import {
   awardReconciledPurchaseConversion,
   legacyPurchaseReadyFilter,
+  purchaseWindowOrHeld,
 } from 'src/tasks/legacy-purchase-writer';
 import {
   PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
@@ -299,27 +300,38 @@ export class TasksService {
       { aff_sub1: { $regex: '^user_id:' } },
     ];
     /*
-     * `off` reproduces the original filter OBJECT, not merely the original
-     * results: a top-level $or for identity and a plain shopping-date window.
-     * The repaired shape needs $and, because its window carries its own $or and
-     * a second top-level one would silently replace the identity clause.
+     * `off` reproduces the original filter: a top-level $or for identity and a
+     * plain shopping-date window. The repaired shape needs $and, because its
+     * window carries its own $or and a second top-level one would silently
+     * replace the identity clause.
+     *
+     * #5602: in both, the window is OR-ed with the hold stamp, so a purchase
+     * the writer held for its member is still found after its window and paid
+     * once the member is open again. Only the hold sets that stamp, so every
+     * other purchase is scanned exactly as before.
      */
     const scope =
       repairMode === 'off'
         ? {
             $or: identity,
-            datetime_conversion: {
-              $gte: new Date(new Date().setDate(new Date().getDate() - 10)),
-              $lt: now,
-            },
+            $and: [
+              purchaseWindowOrHeld({
+                datetime_conversion: {
+                  $gte: new Date(new Date().setDate(new Date().getDate() - 10)),
+                  $lt: now,
+                },
+              }),
+            ],
           }
         : {
             $and: [
               { $or: identity },
-              purchaseAwardWindow({
-                now,
-                windowDays: PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
-              }),
+              purchaseWindowOrHeld(
+                purchaseAwardWindow({
+                  now,
+                  windowDays: PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
+                }),
+              ),
             ],
           };
 
@@ -378,6 +390,7 @@ export class TasksService {
         const result = await awardReconciledPurchaseConversion(conversion, {
           conversionModel: this.conversionModel as never,
           pointService: this.pointService,
+          userModel: this.userModel as never,
           thbPerUsd: rate['THB'],
           referralBonus,
           // Pins the rate this purchase was earned at, so a later edit on the
@@ -390,9 +403,24 @@ export class TasksService {
         if ('skipped' in result) {
           tally.skipped[result.skipped] =
             (tally.skipped[result.skipped] ?? 0) + 1;
-          this.logger.warn(
-            `Purchase payout skipped conversion ${String((conversion as { _id?: unknown })._id)}: ${result.skipped}`,
-          );
+          if (result.skipped === 'member_on_hold') {
+            // #5602: one line when a purchase's hold starts or changes, ids
+            // and the reason only. The summary line counts every held row.
+            // #5862 P-L3: the member by `userRef`, the last 6 characters of
+            // the id, never the full id (the log export forwards it).
+            if (result.hold_recorded) {
+              this.logger.warn({
+                event: 'purchase_points_held',
+                conversion: String((conversion as { _id?: unknown })._id),
+                userRef: String(result.member_id).slice(-6),
+                reason: result.hold_reason,
+              });
+            }
+          } else {
+            this.logger.warn(
+              `Purchase payout skipped conversion ${String((conversion as { _id?: unknown })._id)}: ${result.skipped}`,
+            );
+          }
         } else {
           tally.paid += 1;
           tally.points += result.amount;

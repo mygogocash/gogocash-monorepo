@@ -10,7 +10,11 @@ import {
   ConflictException,
   Logger,
   UnauthorizedException,
+  ValidationPipe,
 } from '@nestjs/common';
+import { IsOptional, IsString } from 'class-validator';
+import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import { UpdateUserDto } from './dto/update-user.dto';
 import { USER_LIST_PROJECTION, UserService } from './user.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { User } from './schemas/user.schema';
@@ -203,6 +207,14 @@ describe('UserService', () => {
     });
   });
 
+  // #5724 review round 1, M1: every write that stores a code-proven address
+  // lifts any undeliverable mark in the same document operation.
+  const LIFTS_UNDELIVERABLE_MARK = {
+    email_undeliverable_at: '',
+    email_undeliverable_reason: '',
+    email_undeliverable_fingerprint: '',
+  };
+
   describe('claimVerifiedEmail', () => {
     const id = new Types.ObjectId();
     const email = 'member@gogocash.co';
@@ -221,7 +233,9 @@ describe('UserService', () => {
             email,
             email_verified: true,
             email_linked_at: expect.any(Date),
+            email_undeliverable_cleared_at: expect.any(Date),
           },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
         },
         { returnDocument: 'after', runValidators: true },
       );
@@ -245,7 +259,9 @@ describe('UserService', () => {
             email_verified: true,
             email_linked_at: at,
             id_password: 'password-uid',
+            email_undeliverable_cleared_at: at,
           },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
         },
         { returnDocument: 'after', runValidators: true },
       );
@@ -271,10 +287,37 @@ describe('UserService', () => {
             email_verified: true,
             id_password: 'password-uid',
             email_linked_at: expect.any(Date),
+            email_undeliverable_cleared_at: expect.any(Date),
           },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
         },
         { returnDocument: 'after', runValidators: true },
       );
+    });
+
+    // #5724 review round 1, M1: the code to the address (POST
+    // /auth/email/verify-otp) runs before the address is on the account, so
+    // that clear cannot find it. The write that stores the proven address
+    // lifts the mark itself, in the same document operation.
+    it('claimVerifiedEmail > given a code-proven address > then the same write lifts any undeliverable mark and stamps the clear time', async () => {
+      const at = new Date('2026-11-07T16:00:00.000Z');
+      findByIdAndUpdate.mockResolvedValue({ _id: id, email });
+
+      await service.claimVerifiedEmail(id, email, undefined, at);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledTimes(1);
+      const [, update] = findByIdAndUpdate.mock.calls[0];
+      expect(update.$set).toMatchObject({
+        email,
+        email_verified: true,
+        email_undeliverable_cleared_at: at,
+      });
+      expect(update.$unset).toEqual({
+        email_undeliverable_at: '',
+        email_undeliverable_reason: '',
+        email_undeliverable_fingerprint: '',
+      });
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('claimVerifiedEmail > given a blank email > then refuses before the unique index', async () => {
@@ -329,7 +372,13 @@ describe('UserService', () => {
       expect(findOneAndUpdate).toHaveBeenCalledWith(
         { _id: id, email: current, email_verified: true },
         {
-          $set: { email: next, email_verified: true, id_password: 'pw-new' },
+          $set: {
+            email: next,
+            email_verified: true,
+            id_password: 'pw-new',
+            email_undeliverable_cleared_at: expect.any(Date),
+          },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
         },
         { returnDocument: 'after', runValidators: true },
       );
@@ -341,7 +390,14 @@ describe('UserService', () => {
 
       expect(findOneAndUpdate).toHaveBeenCalledWith(
         { _id: id, email: current, email_verified: true },
-        { $set: { email: next, email_verified: true } },
+        {
+          $set: {
+            email: next,
+            email_verified: true,
+            email_undeliverable_cleared_at: expect.any(Date),
+          },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
+        },
         { returnDocument: 'after', runValidators: true },
       );
     });
@@ -362,7 +418,13 @@ describe('UserService', () => {
       expect(findOneAndUpdate).toHaveBeenCalledWith(
         { _id: id, email: current, email_verified: true },
         {
-          $set: { email: next, email_verified: true, id_password: 'pw-new' },
+          $set: {
+            email: next,
+            email_verified: true,
+            id_password: 'pw-new',
+            email_undeliverable_cleared_at: expect.any(Date),
+          },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
           $addToSet: {
             firebase_uids_pending_delete: { $each: ['pw-old'] },
             retired_password_uids: { $each: ['pw-main'] },
@@ -381,7 +443,13 @@ describe('UserService', () => {
       expect(findOneAndUpdate).toHaveBeenCalledWith(
         { _id: id, email: current, email_verified: true },
         {
-          $set: { email: next, email_verified: true, id_password: 'pw-new' },
+          $set: {
+            email: next,
+            email_verified: true,
+            id_password: 'pw-new',
+            email_undeliverable_cleared_at: expect.any(Date),
+          },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
           $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
         },
         { returnDocument: 'after', runValidators: true },
@@ -396,9 +464,60 @@ describe('UserService', () => {
 
       expect(findOneAndUpdate).toHaveBeenCalledWith(
         { _id: id, email: current, email_verified: true },
-        { $set: { email: next, email_verified: true } },
+        {
+          $set: {
+            email: next,
+            email_verified: true,
+            email_undeliverable_cleared_at: expect.any(Date),
+          },
+          $unset: LIFTS_UNDELIVERABLE_MARK,
+        },
         { returnDocument: 'after', runValidators: true },
       );
+    });
+
+    // #5724 review round 1, M1: changing back to an address that bounced
+    // before. The code to it runs while the account still holds the other
+    // address, so the clear in verify-otp finds nothing; this compare-and-set
+    // lifts the mark in the same write that stores the proven address.
+    it('replaceVerifiedEmail > given a code-proven new address > then the same compare-and-set lifts any undeliverable mark, stamped with the change time', async () => {
+      const endedAt = new Date('2026-11-07T16:00:00.000Z');
+
+      await service.replaceVerifiedEmail(
+        id,
+        current,
+        next,
+        undefined,
+        undefined,
+        endedAt,
+      );
+
+      expect(findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter, update] = findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual({ _id: id, email: current, email_verified: true });
+      expect(update.$set).toMatchObject({
+        email: next,
+        email_undeliverable_cleared_at: endedAt,
+      });
+      expect(update.$unset).toEqual({
+        email_undeliverable_at: '',
+        email_undeliverable_reason: '',
+        email_undeliverable_fingerprint: '',
+      });
+      expect(findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('replaceVerifiedEmail > given no session end time > then the clear is stamped with the time of the write', async () => {
+      const before = Date.now();
+
+      await service.replaceVerifiedEmail(id, current, next);
+
+      const [, update] = findOneAndUpdate.mock.calls[0];
+      const clearedAt = update.$set.email_undeliverable_cleared_at as Date;
+      expect(clearedAt).toBeInstanceOf(Date);
+      expect(clearedAt.getTime()).toBeGreaterThanOrEqual(before);
+      expect(clearedAt.getTime()).toBeLessThanOrEqual(Date.now());
+      expect(update.$unset).toHaveProperty('email_undeliverable_fingerprint');
     });
 
     it('replaceVerifiedEmail > given the address moved on meanwhile > then returns null', async () => {
@@ -1354,6 +1473,79 @@ describe('UserService', () => {
       });
     });
 
+    // #5247: the specs above hand updateProfile a plain object. The controller
+    // hands it a transformed UpdateUserDto, and swc gives that instance an own
+    // `undefined` for every field its class body declares (consent, data,
+    // id_card, passport). A presence test reads each of them as "sent".
+    describe('given the body as the real ValidationPipe hands it over (#5247)', () => {
+      const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);
+      const asDto = <T extends UpdateUserDto>(
+        body: Record<string, unknown>,
+        metatype: new () => T,
+      ) =>
+        pipe.transform(body, {
+          type: 'body',
+          metatype,
+          data: '',
+        }) as Promise<T>;
+      const persistedUpdate = () =>
+        findByIdAndUpdate.mock.calls[0][1] as Record<string, unknown>;
+
+      it('updateProfile > given a body that sends only username > then the update names username alone', async () => {
+        await service.updateProfile(
+          id,
+          await asDto({ username: 'alice' }, UpdateUserDto),
+        );
+
+        expect(Object.keys(persistedUpdate())).toEqual(['username']);
+      });
+
+      it('updateProfile > given a body that sends consent > then consent is saved with it', async () => {
+        const consent = { marketing: true };
+
+        await service.updateProfile(
+          id,
+          await asDto({ username: 'alice', consent }, UpdateUserDto),
+        );
+
+        expect(persistedUpdate()).toEqual({ username: 'alice', consent });
+      });
+
+      it.each([
+        ['an empty string', ''],
+        ['null', null],
+      ])(
+        'updateProfile > given legal_address sent as %s > then it is still saved, because that is how a member clears it',
+        async (_label, cleared) => {
+          await service.updateProfile(
+            id,
+            await asDto({ legal_address: cleared }, UpdateUserDto),
+          );
+
+          expect(persistedUpdate()).toEqual({ legal_address: cleared });
+        },
+      );
+
+      // The trap the presence test sets: validateCanonicalSelfEditableFields
+      // 400s a zip that is not a string. Declare zip in the DTO class body
+      // instead of inheriting it, and every save that leaves zip out would
+      // answer "zip must be a string".
+      it('updateProfile > given a DTO that declares zip itself > when the body leaves zip out > then the save goes ahead', async () => {
+        class UpdateUserWithOwnZipDto extends UpdateUserDto {
+          @IsOptional()
+          @IsString()
+          zip?: string;
+        }
+
+        await service.updateProfile(
+          id,
+          await asDto({ username: 'alice' }, UpdateUserWithOwnZipDto),
+        );
+
+        expect(Object.keys(persistedUpdate())).toEqual(['username']);
+      });
+    });
+
     it.each([
       ['zip', '50-000'],
       ['birthdate', '02-05-1990'],
@@ -1952,25 +2144,34 @@ describe('UserService', () => {
       });
 
       /**
-       * `null` is load-bearing, not noise. Accounts created before #1883 carry
-       * no `market` key, and `$in` does not match an absent field — so without
-       * it a TH-scoped admin cannot see, count or search any customer who
-       * registered before 2026-08-16, and the search returns nothing rather
-       * than erroring. Same fold `marketListFilterMatch` performs for the
-       * market dropdown; see `marketScopeFilter`.
+       * A member with no market is not Thailand. The member hub refuses that
+       * row (`marketCodesOf` is empty). The users list uses the same rule, so
+       * a TH country admin does not receive a row the hub answers 403.
+       * `marketScopeFilter` still folds null for conversions and withdrawals.
        */
-      it('findAll > given a TH token and no market > then it scopes to TH', async () => {
+      it('findAll > given a TH token and no market param > then a member with no market is excluded', async () => {
         await service.findAll(1, 10, undefined, undefined, TH_ACCESS);
 
-        expect(find).toHaveBeenCalledWith({ market: { $in: ['TH', null] } });
+        expect(find).toHaveBeenCalledWith({ market: { $in: ['TH'] } });
       });
 
-      it('findAll > given a TH token > then legacy accounts with no market still match', async () => {
+      it('findAll > given a TH token and a search > then the market clause does not include null', async () => {
         await service.findAll(1, 10, 'prajuab', undefined, TH_ACCESS);
 
         const calls = find.mock.calls;
         const [filter] = calls[calls.length - 1] as [Record<string, unknown>];
-        expect((filter.market as { $in: unknown[] }).$in).toContain(null);
+        expect(filter.market).toEqual({ $in: ['TH'] });
+      });
+
+      it('findAll > given a TH token and market=TH > then the dropdown null fold is narrowed away', async () => {
+        await service.findAll(1, 10, undefined, 'TH', TH_ACCESS);
+
+        expect(find).toHaveBeenCalledWith({
+          $and: [
+            { market: { $in: ['TH', null] } },
+            { market: { $in: ['TH'] } },
+          ],
+        });
       });
 
       // An assignment that resolved to no countries (for example a region

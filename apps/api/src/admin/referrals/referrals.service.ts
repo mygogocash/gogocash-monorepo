@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -40,6 +41,12 @@ import { dashboardRange } from '../dashboard/dashboard-range';
 import { bangkokDayKey } from 'src/ads/rewarded-ads-day';
 import { ReferralFunnelDay } from 'src/user/schemas/referral-funnel-day.schema';
 import { ReferralVisit } from 'src/user/schemas/referral-visit.schema';
+import {
+  INVITE_CODE_JOURNEY_VISIT_SORT,
+  REFERRAL_VISIT_CODE_CONVERTED_AT_INDEX,
+  inviteCodeJourneyVisitFilter,
+  referralVisitConvertedIndexReady,
+} from 'src/user/referral-visit-converted-index.migration';
 import {
   bonusDebtRowFrom,
   bonusOwedSatang,
@@ -135,6 +142,10 @@ const REFERRAL_CURRENCY = 'THB';
 
 /** A whole user id as typed into the search box (#4067). */
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
+/** What the invite code search says until its index is built (#5359). */
+const INVITE_CODE_JOURNEYS_INDEX_NOT_READY_MESSAGE =
+  'Invite code search is not set up yet: the converted-visit index has not been built. Ask an engineer to run npm run migrate:referral-visit-converted-index.';
 
 /**
  * The Conversions filter as asked (#4067), or null for every friend.
@@ -487,6 +498,13 @@ function takenBackByCurrencyOf(
 @Injectable()
 export class ReferralsService {
   private readonly logger = new Logger(ReferralsService.name);
+
+  /**
+   * True only after the converted-visit index has been seen, and then it
+   * stays: the migration never drops one. A refusal is not cached, so
+   * building the index takes effect without a restart.
+   */
+  private inviteCodeJourneysIndexReady = false;
 
   /*
    * Three dependencies left with the dead endpoints (#2604): the `ReferralConfig`
@@ -1432,6 +1450,9 @@ export class ReferralsService {
    * A code nobody joined through answers no journeys; the answer never says
    * whether the code exists. The inviter, when a member holds the code, goes
    * back beside the answer for the access log, never inside it.
+   *
+   * It reads through the converted-at index and answers 503 until that is
+   * built (#5359, `migrate:referral-visit-converted-index`), never a scan.
    */
   async getInviteCodeJourneys(
     query: { code?: string },
@@ -1456,19 +1477,24 @@ export class ReferralsService {
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
     if (!this.referralVisitModel) return nobody(null);
 
+    // The funnel's code/last-seen index walks every visit for the code, joined
+    // or not, and sorts them in memory (#5359). Until the converted-at index
+    // exists, refuse instead of scanning.
+    await this.assertInviteCodeJourneysIndex(this.referralVisitModel);
     const invite = await this.inviteCodeLinkValues(code);
     // A sign-in converts a row only once the account exists, so a row whose
     // account was made inside the window converted inside it too: the
     // `converted_at` bound never drops a friend the window keeps. The read
     // is bounded; one row past the bound only proves a longer history.
+    // It is hinted to the converted-at index by name, which ranges on
+    // `converted_at` and returns rows in the sort's own order, so the limit
+    // stops the scan at the bound. A hint to an index that is gone fails the
+    // read; it never falls back to a scan.
     const read = (await this.referralVisitModel
-      .find({
-        referral_code: { $in: invite.values },
-        converted_user_id: { $ne: null },
-        converted_at: { $gte: since },
-      })
+      .find(inviteCodeJourneyVisitFilter(invite.values, since))
       .select(INVITE_CODE_JOURNEY_FIELDS)
-      .sort({ converted_at: -1, _id: -1 })
+      .sort(INVITE_CODE_JOURNEY_VISIT_SORT)
+      .hint(REFERRAL_VISIT_CODE_CONVERTED_AT_INDEX)
       .limit(ADMIN_V2_INVITE_CODE_JOURNEYS_READ_MAX + 1)
       .lean()
       .exec()) as unknown as InviteCodeJourneyVisit[];
@@ -1511,6 +1537,20 @@ export class ReferralsService {
       }),
       inviterId: invite.inviterId,
     };
+  }
+
+  private async assertInviteCodeJourneysIndex(
+    visits: Model<ReferralVisit>,
+  ): Promise<void> {
+    if (this.inviteCodeJourneysIndexReady) return;
+    const ready = await referralVisitConvertedIndexReady(visits.collection);
+    if (!ready) {
+      throw new ServiceUnavailableException({
+        code: 'INVITE_CODE_JOURNEYS_INDEX_NOT_READY',
+        message: INVITE_CODE_JOURNEYS_INDEX_NOT_READY_MESSAGE,
+      });
+    }
+    this.inviteCodeJourneysIndexReady = true;
   }
 
   /**

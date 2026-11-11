@@ -1,4 +1,5 @@
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { RefreshControl } from "@mobile/components/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -72,7 +73,7 @@ export function MethodListGuide(props: MethodListGuideProps) {
         ) : null}
       </ScrollView>
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 12 }]}>
-        <GuideButton icon={Plus} label={tc(webWithdrawMethodPage.addLabel)} onPress={props.onAdd} testID="method-list-add" />
+        <GuideButton haptic="navigate" icon={Plus} label={tc(webWithdrawMethodPage.addLabel)} onPress={props.onAdd} testID="method-list-add" />
       </View>
     </View>
   );

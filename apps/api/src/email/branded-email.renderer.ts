@@ -17,6 +17,7 @@ import {
   type NotificationEmailLocale,
 } from './templates/notification-email';
 import { OpsAlertEmail } from './templates/ops-alert-email';
+import { ProblemReportEmail } from './templates/problem-report-email';
 import {
   OtpEmail,
   LoginOtpEmail,
@@ -116,10 +117,25 @@ export class BrandedEmailRenderer {
     );
   }
 
-  /** Email-verification OTP (English). */
-  renderOtp(otp: string): Promise<string> {
+  /**
+   * The "Problem report" an admin sends to the Super Admin address (#5710 E7,
+   * graphite admin variant). The report is text, escaped on render.
+   */
+  renderProblemReport(opts: {
+    report: string;
+    route: string;
+    errorCode: string | null;
+    requestId: string | null;
+  }): Promise<string> {
     return renderEmailHtml(
-      createElement(OtpEmail, { logoUrl: this.logoUrl, otp }),
+      createElement(ProblemReportEmail, { logoUrl: this.logoUrl, ...opts }),
+    );
+  }
+
+  /** Email-verification OTP (English), stating the caller's code lifetime. */
+  renderOtp(otp: string, validForMinutes: number): Promise<string> {
+    return renderEmailHtml(
+      createElement(OtpEmail, { logoUrl: this.logoUrl, otp, validForMinutes }),
     );
   }
 
@@ -130,13 +146,18 @@ export class BrandedEmailRenderer {
     );
   }
 
-  /** Admin MyCashback balance-link OTP (English). */
-  renderMyCashbackLinkOtp(otp: string, userHint: string): Promise<string> {
+  /** Admin MyCashback balance-link OTP (English), stating the code lifetime. */
+  renderMyCashbackLinkOtp(
+    otp: string,
+    userHint: string,
+    validForMinutes: number,
+  ): Promise<string> {
     return renderEmailHtml(
       createElement(MyCashbackLinkOtpEmail, {
         logoUrl: this.logoUrl,
         otp,
         userHint,
+        validForMinutes,
       }),
     );
   }

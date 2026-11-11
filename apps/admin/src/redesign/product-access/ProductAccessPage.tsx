@@ -4,10 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 import PageHeader from "../PageHeader";
+import ErrorLine from "../ui/ErrorLine";
 import Notice from "../ui/Notice";
 import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
@@ -16,11 +16,12 @@ import ProductAccessSection from "./ProductAccessSection";
 import { PRODUCTS, apiBrakeFor, productCountries } from "./productAccessModel";
 import { accessRead, countriesRead } from "./productAccessReads";
 import { useQuestionGate } from "./questionGate";
+import PageContainer from "../ui/PageContainer";
 
 const SUBTITLE =
   "Who can use GoGoSpend and GoGoCompare. A country must be switched on in Markets, and the member must be allowed here. An empty list means nobody.";
 
-const LOAD_FALLBACK = "The server did not answer. Try again in a moment.";
+const LIST_HREF = "/product-access";
 
 /**
  * Product access (redesign tab 29, #4215). Behind
@@ -69,33 +70,24 @@ export default function ProductAccessPage() {
   const [shown, setShown] = useState(false);
   if (landed && !shown) setShown(true);
 
-  const failure = accessQuery.error ?? chromeQuery.error;
-  // A refusal reads the same on a second try, so it gets no Try again.
-  const refused = [accessQuery.error, chromeQuery.error].find(isRefusal);
+  // A 403 wins over the other read: the kit draws only that refusal, with
+  // no Try again, even when the other read is a 5xx (#5363, review r3 L3).
+  const failure =
+    [accessQuery.error, chromeQuery.error].find(isRefusal) ??
+    accessQuery.error ??
+    chromeQuery.error ??
+    null;
   function readFailedAgain() {
     if (accessQuery.isError) void accessQuery.refetch();
     if (chromeQuery.isError) void chromeQuery.refetch();
   }
-  function failureBlock(what: string) {
-    if (refused) {
-      return (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-          {`Could not load ${what}. ${getApiErrorMessage(
-            refused,
-            "The server refused it.",
-          )}`}
-        </p>
-      );
-    }
-    return (
-      <StateBlock
-        variant="error"
-        what={what}
-        reason={getApiErrorMessage(failure, LOAD_FALLBACK)}
-        onRetry={readFailedAgain}
-      />
-    );
-  }
+  // The line stays mounted from the first paint, so a wait's words arrive
+  // in a status that was already there. The loading shape shares that branch.
+  const initialFailed =
+    ready &&
+    failure != null &&
+    accessQuery.isFetchedAfterMount &&
+    chromeQuery.isFetchedAfterMount;
 
   const access = accessQuery.data;
   const chrome = chromeQuery.data?.chrome;
@@ -103,7 +95,14 @@ export default function ProductAccessPage() {
   if (ready && (shown || landed) && access && chrome) {
     body = (
       <>
-        {failure ? failureBlock("product access again") : null}
+        <ErrorLine
+          error={failure}
+          op="read"
+          about="Could not load product access again."
+          onRetry={readFailedAgain}
+          onReload={readFailedAgain}
+          listHref={LIST_HREF}
+        />
         {!canEdit ? (
           <Notice tone="rule">
             Read only. Changing who can use GoGoSpend and GoGoCompare needs a
@@ -135,29 +134,34 @@ export default function ProductAccessPage() {
         ))}
       </>
     );
-  } else if (
-    ready &&
-    failure &&
-    accessQuery.isFetchedAfterMount &&
-    chromeQuery.isFetchedAfterMount
-  ) {
-    body = failureBlock("product access");
   } else {
     body = (
-      <StateBlock
-        variant="loading"
-        shape="rows"
-        count={4}
-        label="Loading product access"
-      />
+      <>
+        {initialFailed ? null : (
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={4}
+            label="Loading product access"
+          />
+        )}
+        <ErrorLine
+          error={initialFailed ? failure : null}
+          op="read"
+          about="Could not load product access."
+          onRetry={readFailedAgain}
+          onReload={readFailedAgain}
+          listHref={LIST_HREF}
+        />
+      </>
     );
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+    <PageContainer width="wide">
       <PageHeader title="Product access" icon="lock" subtitle={SUBTITLE} />
       {body}
       <Toast message={toast} onClose={() => setToast(null)} />
-    </div>
+    </PageContainer>
   );
 }

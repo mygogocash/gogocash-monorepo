@@ -16,7 +16,7 @@ import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
-import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { requireAdminAccess } from '../scope/require-admin-access';
 import { RewardsService } from './rewards.service';
 
 /** Query of `GET /admin/rewards`. The service validates every value. */
@@ -113,9 +113,8 @@ export class RewardsController {
   @Roles('viewer')
   @Get('summary')
   async summary(@Req() req?: Request) {
-    const access = this.adminScope
-      ? await this.adminScope.resolveFromRequest(req ?? {})
-      : HQ_ACCESS;
+    // #5862 R-L7: no scope service is a 403, never head office.
+    const access = await requireAdminAccess(this.adminScope, req ?? {});
     return this.rewardsService.summary(access);
   }
 
@@ -125,9 +124,8 @@ export class RewardsController {
     @Query() query: RewardHistoryQueryDto,
     @Req() req?: Request,
   ) {
-    const access = this.adminScope
-      ? await this.adminScope.resolveFromRequest(req ?? {})
-      : HQ_ACCESS;
+    // #5862 R-L7: no scope service is a 403, never head office.
+    const access = await requireAdminAccess(this.adminScope, req ?? {});
     return this.rewardsService.listHistory(query ?? {}, access);
   }
 
@@ -139,9 +137,8 @@ export class RewardsController {
   @Roles('viewer')
   @Get('givers')
   async listGivers(@Req() req?: Request) {
-    const access = this.adminScope
-      ? await this.adminScope.resolveFromRequest(req ?? {})
-      : HQ_ACCESS;
+    // #5862 R-L7: no scope service is a 403, never head office.
+    const access = await requireAdminAccess(this.adminScope, req ?? {});
     return this.rewardsService.listGivers(access);
   }
 }

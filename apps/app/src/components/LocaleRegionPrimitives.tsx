@@ -1,6 +1,7 @@
 import { StyleSheet } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { playHaptic } from "@mobile/lib/hapticMoment";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { Text } from "@mobile/theme/AppText";
 import { motion } from "@mobile/theme/motion";
@@ -38,7 +39,13 @@ export function LocaleOption({
     <MotionPressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      onPress={onPress}
+      onPress={() => {
+        // Language and region pickers on every surface (mobile sheet, globe
+        // popover, Settings) share this row. Only a real change ticks:
+        // choosing the one already on changes nothing.
+        if (!selected) playHaptic("segmentChange");
+        onPress();
+      }}
       pressScale={motion.scale.subtlePress}
       style={[styles.option, selected ? styles.optionSelected : null]}
     >

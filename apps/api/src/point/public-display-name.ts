@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * A member's display name as the public quest leaderboard may show it: the
  * first and last few characters around "...". The leaderboard routes are
@@ -21,4 +23,26 @@ export function maskPublicDisplayName(name: unknown): string {
     return `${trimmed.slice(0, 3)}...${trimmed.slice(-3)}`;
   }
   return `${trimmed.slice(0, 6)}...${trimmed.slice(-6)}`;
+}
+
+/**
+ * The leaderboard name for one member: their masked username, or, when they
+ * never set one, a masked `GoGo-xxxx` handle so the row does not render as a
+ * blank name with a "?" avatar. The handle hashes the member id, so it is
+ * stable across polls and reveals nothing of the id; only the masked form
+ * leaves the server.
+ */
+export function publicLeaderboardName(
+  username: unknown,
+  memberId: unknown,
+): string {
+  const masked = maskPublicDisplayName(username);
+  if (masked) return masked;
+  const id = memberId == null ? '' : String(memberId).trim();
+  if (!id) return '';
+  const tag = createHash('sha256')
+    .update(`quest-leaderboard-name:${id}`)
+    .digest('hex')
+    .slice(0, 4);
+  return maskPublicDisplayName(`GoGo-${tag}`);
 }

@@ -9,17 +9,31 @@ import type {
   HeldConversionRow,
   HeldReason,
 } from "@/lib/api/moneyOperationsApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
 import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
+import { useAddressView } from "../ui/useAddressView";
+import {
+  heldFilterPatch,
+  heldListHref,
+  heldPageSizeParam,
+  heldViewCorrection,
+  PAGE_SIZE_KEY,
+  parseHeldPageSize,
+  parseHeldReason,
+  parseHeldRecordId,
+} from "./heldAddress";
 import HeldPanel from "./HeldPanel";
 import {
   CLASSIC_HELD_LIST_KEY,
@@ -57,17 +71,30 @@ const SUBTITLE =
  * then preview and decide. Page 17 asks both for the Review panel's facts
  * (#5185, `include_review`) and keeps its list under its own key; every
  * decision re-reads that list and the classic panel's. Head office only.
+ *
+ * The view lives in the address (#5707 S13): the reason frame, the Show
+ * size, the page and the open conversion. A link reproduces it and Back
+ * steps through views. Search words stay out. The open record is the partner
+ * conversion id. The panel needs the list row, so an id that is not on the
+ * current page is dropped and never fetched on its own.
  */
 export default function HeldConversionsPage() {
+  const address = useAddressView();
+  const reason = parseHeldReason(address.params);
+  const pageSize = parseHeldPageSize(address.params);
+  const page = address.page;
+  const recordId = parseHeldRecordId(address.openId);
+  const { replace, dropRecord, openRecord, closeRecord } = address;
+
   const { isHq, apiRole, can } = usePermissions();
   const canDecide = canDecideHeld(isHq, apiRole, can);
   const queryClient = useQueryClient();
   const query = useHeldConversions(isHq);
-  const [reason, setReason] = useState<HeldReason | null>(null);
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [search, setSearch] = useState(
+    () => address.params.get("search") ?? "",
+  );
+  /** The words last applied. An inbound `?search=` stays until these change. */
+  const appliedSearch = useRef((address.params.get("search") ?? "").trim());
   /** The last decision's outcome, kept on the page so it outlives the panel (#5218). */
   const [outcome, setOutcome] = useState<{
     id: string;
@@ -103,11 +130,50 @@ export default function HeldConversionsPage() {
     () => filterHeld(sorted, { reason, search }),
     [sorted, reason, search],
   );
-  const pages = Math.max(1, Math.ceil(visible.length / pageSize));
-  const current = Math.min(page, pages);
-  const pageRows = visible.slice((current - 1) * pageSize, current * pageSize);
-  const selected =
-    sorted.find((row) => String(row.conversion_id) === selectedId) ?? null;
+  // The address page is not clamped. A page past the end yields no rows, and
+  // the effect below sends the admin back to page 1.
+  const pageRows = visible.slice((page - 1) * pageSize, page * pageSize);
+  // The picked row belongs to the panel it opened. Forget it only when the
+  // address names another conversion or none: the click renders once before
+  // its address lands, and a re-read can drop the row out of this page.
+  const [picked, setPicked] = useState<HeldConversionRow | null>(null);
+  const [shownOpenId, setShownOpenId] = useState(recordId);
+  if (recordId !== shownOpenId) {
+    setShownOpenId(recordId);
+    if (picked !== null && String(picked.conversion_id) !== recordId) {
+      setPicked(null);
+    }
+  }
+  // The panel opens from a row on this page. While the click's address has
+  // not landed, `recordId` is still the previous one, so the picked row
+  // stands in for that one render. Once the address names an id, a row the
+  // settled list no longer has closes the panel: the preview needs the row.
+  const fromPage = recordId
+    ? (pageRows.find((row) => String(row.conversion_id) === recordId) ?? null)
+    : null;
+  const openRow =
+    fromPage ?? (recordId === null && picked !== null ? picked : null);
+  const settled =
+    isHq &&
+    query.isSuccess === true &&
+    query.isPlaceholderData !== true &&
+    list != null;
+  const stalePage = settled && page > 1 && pageRows.length === 0;
+  const staleId =
+    settled && recordId !== null && openRow === null ? recordId : null;
+  useEffect(() => {
+    if (stalePage) replace({ page: null, open: null });
+    else if (staleId !== null) dropRecord(staleId);
+  }, [stalePage, staleId, replace, dropRecord]);
+
+  const correctionKey = JSON.stringify(heldViewCorrection(address.params));
+  useEffect(() => {
+    const patch = JSON.parse(correctionKey) as Record<
+      string,
+      string | number | null
+    >;
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [correctionKey, replace]);
   // A problem shows in the panel that sent it while that panel shows the row;
   // otherwise here, so a re-read that drops the row keeps the server's words.
   const shown =
@@ -115,8 +181,8 @@ export default function HeldConversionsPage() {
     !(
       outcome.tone === "problem" &&
       outcome.inPanel &&
-      selected !== null &&
-      String(selected.conversion_id) === outcome.id
+      openRow !== null &&
+      String(openRow.conversion_id) === outcome.id
     )
       ? outcome
       : null;
@@ -125,8 +191,8 @@ export default function HeldConversionsPage() {
     (line) =>
       !(
         line.inPanel &&
-        selected !== null &&
-        String(selected.conversion_id) === line.id
+        openRow !== null &&
+        String(openRow.conversion_id) === line.id
       ),
   );
 
@@ -167,10 +233,33 @@ export default function HeldConversionsPage() {
     );
   }
 
+  function onSearchChange(value: string) {
+    setSearch(value);
+    const next = value.trim();
+    if (next === appliedSearch.current) return;
+    appliedSearch.current = next;
+    replace({ search: null, page: null, open: null });
+  }
+
   function clearFilters() {
+    appliedSearch.current = "";
     setSearch("");
-    setReason(null);
-    setPage(1);
+    replace(heldListHref(null, pageSize));
+  }
+
+  function openHeld(id: string) {
+    const row =
+      pageRows.find((candidate) => String(candidate.conversion_id) === id) ??
+      null;
+    setOutcome(null);
+    leavePanels(id);
+    setPicked(row);
+    openRecord(id);
+  }
+
+  function closeHeld() {
+    leavePanels(null);
+    closeRecord();
   }
 
   const header = (
@@ -195,22 +284,18 @@ export default function HeldConversionsPage() {
   }
 
   let body;
-  if (query.isError) {
+  if (query.isError || query.isPending || !list) {
+    // One block for loading and failed, so the error line stays on the page
+    // across both (#5710 review L2).
     body = (
       <StateBlock
-        variant="error"
+        variant="read"
         what="held conversions"
-        reason={getApiErrorMessage(query.error, "the server did not answer.")}
-        onRetry={() => void query.refetch()}
-      />
-    );
-  } else if (query.isPending || !list) {
-    body = (
-      <StateBlock
-        variant="loading"
         shape="rows"
         count={5}
         label="Loading held conversions"
+        error={query.isError ? query.error : null}
+        onRetry={() => void query.refetch()}
       />
     );
   } else if (list.rows.length === 0) {
@@ -231,8 +316,7 @@ export default function HeldConversionsPage() {
           onToggle={(key) => {
             if (!isHeldReason(key)) return;
             const next: HeldReason = key;
-            setReason((now) => (now === next ? null : next));
-            setPage(1);
+            replace(heldFilterPatch(reason === next ? null : next, pageSize));
           }}
         />
         <section
@@ -257,10 +341,7 @@ export default function HeldConversionsPage() {
             searchLabel="Search held conversions"
             searchPlaceholder="Conversion ID or shop"
             searchValue={search}
-            onSearchChange={(value) => {
-              setSearch(value);
-              setPage(1);
-            }}
+            onSearchChange={onSearchChange}
           />
           {visible.length === 0 ? (
             <StateBlock
@@ -272,24 +353,22 @@ export default function HeldConversionsPage() {
           ) : (
             <DataTable
               title="Held conversions"
-              columns={heldColumns((id) => {
-                setOutcome(null);
-                leavePanels(id);
-                setSelectedId(id);
-              }, canDecide)}
+              columns={heldColumns(openHeld, canDecide)}
               rows={pageRows}
               rowKey={(row) => String(row.conversion_id)}
-              selectedKey={selectedId}
-              minWidth={960}
+              selectedKey={recordId}
+              stacked={HELD_STACKED}
               pager={{
-                page: current,
+                page,
                 pageSize,
                 total: visible.length,
-                onPageChange: setPage,
-                onPageSizeChange: (size) => {
-                  setPageSize(size);
-                  setPage(1);
-                },
+                onPageChange: (next) => replace({ page: next, open: null }),
+                onPageSizeChange: (size) =>
+                  replace({
+                    [PAGE_SIZE_KEY]: heldPageSizeParam(size),
+                    page: null,
+                    open: null,
+                  }),
               }}
             />
           )}
@@ -324,16 +403,18 @@ export default function HeldConversionsPage() {
       {body}
       <DetailPanelDock>
         <HeldPanel
-          row={selected}
+          row={openRow}
           canDecide={canDecide}
-          onClose={() => {
-            leavePanels(null);
-            setSelectedId(null);
-          }}
+          onClose={closeHeld}
           onDecided={(id, message) => {
             settle(id);
             setOutcome({ id, tone: "done", words: message, inPanel: false });
-            setSelectedId((now) => (now === id ? null : now));
+            // Read the address now. A late answer still calls the callback
+            // from the row that sent it, and must not close the row open since.
+            const named = parseHeldRecordId(
+              new URLSearchParams(window.location.search).get("open"),
+            );
+            if (named === id) closeRecord();
           }}
           onProblem={(id, words, inPanel) => {
             settle(id);
@@ -373,6 +454,17 @@ export default function HeldConversionsPage() {
   );
 }
 
+/**
+ * Below 768px a hold is a card (#5707 S12): headed by its conversion ID, with
+ * the shop, the reason, the payout and what a release would do, and Review or
+ * View as its action. The ID column itself sits under More details.
+ */
+const HELD_STACKED: DataTableStacked<HeldConversionRow> = {
+  title: (row) => `Held conversion ${row.conversion_id}`,
+  facts: ["shop", "why", "payout", "release"],
+  action: "action",
+};
+
 function heldColumns(
   open: (id: string) => void,
   canDecide: boolean,
@@ -382,6 +474,7 @@ function heldColumns(
       key: "conversion",
       header: "Conversion ID",
       width: "200px",
+      pin: "start",
       cell: (row) => {
         const id = String(row.conversion_id);
         return (
@@ -396,7 +489,7 @@ function heldColumns(
     {
       key: "shop",
       header: "Shop",
-      width: "minmax(0, 1fr)",
+      width: "minmax(120px, 1fr)",
       cell: (row) => (
         <TextCell strong sub={row.market ?? undefined}>
           {shopName(row)}
@@ -406,7 +499,7 @@ function heldColumns(
     {
       key: "why",
       header: "Why held",
-      width: "minmax(0, 1.4fr)",
+      width: "minmax(140px, 1.4fr)",
       cell: (row) => (
         <TextCell
           sub={`Click proof: ${evidenceWords(row.evidence)}`}
@@ -420,12 +513,13 @@ function heldColumns(
       key: "payout",
       header: "Payout",
       width: "130px",
+      type: "money",
       cell: (row) => <TextCell strong>{payoutText(row)}</TextCell>,
     },
     {
       key: "release",
       header: "If released",
-      width: "minmax(0, 1.2fr)",
+      width: "minmax(120px, 1.2fr)",
       cell: (row) => {
         const line = releaseLine(row);
         return <TextCell sub={line.sub}>{line.text}</TextCell>;
@@ -437,6 +531,7 @@ function heldColumns(
       hideHeader: true,
       width: "96px",
       align: "end",
+      pin: "end",
       cell: (row) => {
         const id = String(row.conversion_id);
         // Review an open hold this admin may decide; View the rest.

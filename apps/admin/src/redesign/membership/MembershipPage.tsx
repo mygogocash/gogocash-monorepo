@@ -30,6 +30,7 @@ import { useDebouncedState } from "../member/useDebounced";
 import PageHeader from "../PageHeader";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import FilterBar from "../ui/FilterBar";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
@@ -47,7 +48,6 @@ import {
 } from "./membershipApi";
 import {
   LEFT_THIS_MONTH,
-  MEMBERSHIP_PAGE_SIZE,
   MEMBER_STATUS_OPTIONS,
   checkTierDraft,
   emptyTierDraft,
@@ -69,16 +69,12 @@ import {
 } from "./membershipModel";
 import TierDialog from "./TierDialog";
 import TiersTable from "./TiersTable";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const SUBTITLE =
   "Paid membership tiers, what each one gives, and who is on them.";
 const NO_ANSWER = "The server did not answer. Try again in a moment.";
-/**
- * #5535: a tier save with no clear answer (a 5xx, an edge page, no answer) may
- * have saved, so the pop-up says so and the tiers are read again.
- */
-const SAVE_UNCONFIRMED =
-  "We could not confirm the save, so it may have been saved. The list is read again: check the tier before you save it again.";
+const LIST_HREF = "/membership";
 
 /** Every read on this page sits under the classic page's root key. */
 const ROOT = ["admin", "membership"] as const;
@@ -90,14 +86,12 @@ type TierEdit = {
   tier: TierRow | null;
   draft: TierDraft;
   errors: Partial<Record<TierDraftField, string>>;
-  serverError: string | null;
 };
 
 type Blocked = {
   tier: TierRow;
   reason: string;
   kind: DeleteBlockedKind;
-  error: string | null;
 };
 
 /**
@@ -111,8 +105,8 @@ type Blocked = {
  * see no change control, and the server's refusal shows its own words.
  * Tiers have no country: one THB list serves every market, and turning one
  * Off closes it everywhere. So Add, Edit, Delete and Turn tier off also need
- * an admin who may change worldwide records (`canMutateGlobal`, as on
- * Category and Fee structure); the API's tier writes check the role only.
+ * an admin whose markets include Thailand (`canMutateThbList`, #5287: head
+ * office, a region with TH, a Thailand team), as the API's tier writes do.
  * Move to tier and Cancel stay with every Super Admin: the server scopes the
  * members list to the admin's countries.
  * A drawn part the server does not send (Left and Paid this month before
@@ -123,9 +117,9 @@ type Blocked = {
  * and the summary follow the admin's scope.
  */
 export default function MembershipPage() {
-  const { apiRole, isHq, canMutateGlobal } = usePermissions();
+  const { apiRole, isHq, canMutateThbList } = usePermissions();
   const canChange = isSuperadminApiRole(apiRole);
-  const canChangeTiers = canChange && canMutateGlobal;
+  const canChangeTiers = canChange && canMutateThbList;
   const qc = useQueryClient();
 
   // Every country's counts: read only for an admin who sees every country.
@@ -149,6 +143,7 @@ export default function MembershipPage() {
   const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const [status, setStatus] = useState<MemberStatusFilter>("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   // Any new search or status starts at page 1 (render-time adjust, no effect).
   const filterKey = `${status}|${search}`;
   const [pagedFor, setPagedFor] = useState(filterKey);
@@ -157,7 +152,7 @@ export default function MembershipPage() {
     setPage(1);
   }
 
-  const listQuery = membersQuery({ search, status, page });
+  const listQuery = membersQuery({ search, status, page, pageSize });
   const membersQ = useQuery({
     queryKey: [...ROOT, "v2", "members", listQuery],
     queryFn: () => getMembershipUsers(listQuery),
@@ -172,8 +167,9 @@ export default function MembershipPage() {
 
   const [openMember, setOpenMember] = useState<UserMembership | null>(null);
   const [tierEdit, setTierEdit] = useState<TierEdit | null>(null);
+  const pendingEdit = useRef<TierEdit | null>(null);
   const [deleting, setDeleting] = useState<TierRow | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteProblem, setDeleteProblem] = useState<unknown>(null);
   const [blocked, setBlocked] = useState<Blocked | null>(null);
   const [done, setDone] = useState<{
     text: string;
@@ -219,24 +215,28 @@ export default function MembershipPage() {
       });
     },
     onError: (error) => {
-      // #5535: only a 4xx is the server's answer, and its words show as they
-      // came: the refusal to turn Off the tier RevenueCat maps, a 403, a body
-      // the API refuses. Anything else may have saved.
+      // #5535: only a 4xx is a finished answer. Anything else may have saved,
+      // so the tiers are read again while the kit says so in the pop-up.
       const status = errorStatus(error);
       const refused = status !== undefined && status >= 400 && status < 500;
-      setTierEdit((edit) =>
-        edit
-          ? {
-              ...edit,
-              serverError: refused
-                ? getApiErrorMessage(error, NO_ANSWER)
-                : SAVE_UNCONFIRMED,
-            }
-          : edit,
-      );
       if (!refused) readAgain();
     },
   });
+
+  function sendSave(edit: TierEdit) {
+    pendingEdit.current = edit;
+    saveTier.mutate(edit);
+  }
+
+  function replaySave() {
+    const edit = pendingEdit.current;
+    if (!edit || saveTier.isPending) return;
+    saveTier.mutate(edit);
+  }
+
+  function reloadTiers() {
+    void qc.invalidateQueries({ queryKey: TIERS_KEY });
+  }
 
   const removeTier = useMutation({
     mutationFn: (tier: TierRow) => deleteTier(tier.id),
@@ -246,24 +246,29 @@ export default function MembershipPage() {
       readAgain();
     },
     onError: (error, tier) => {
-      const words = getApiErrorMessage(error, NO_ANSWER);
       if (errorStatus(error) === 409) {
         setDeleting(null);
+        setDeleteProblem(null);
+        turnOff.reset();
         setBlocked({
           tier,
-          reason: words,
+          reason: getApiErrorMessage(error, NO_ANSWER),
           // #4367 OD1: RevenueCat maps this tier, so members are not the reason.
           kind:
             errorCode(error) === ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE
               ? "revenuecat"
               : "members",
-          error: null,
         });
         return;
       }
-      setDeleteError(words);
+      setDeleteProblem(error);
     },
   });
+
+  function replayDelete() {
+    if (!deleting || removeTier.isPending) return;
+    removeTier.mutate(deleting);
+  }
 
   const turnOff = useMutation({
     mutationFn: (tier: TierRow) => updateTier(tier.id, { is_active: false }),
@@ -272,13 +277,12 @@ export default function MembershipPage() {
       say(`You turned ${tier.name} off.`, { focus: true });
       readAgain();
     },
-    onError: (error) =>
-      setBlocked((current) =>
-        current
-          ? { ...current, error: getApiErrorMessage(error, NO_ANSWER) }
-          : current,
-      ),
   });
+
+  function replayTurnOff() {
+    if (!blocked || turnOff.isPending) return;
+    turnOff.mutate(blocked.tier);
+  }
 
   function onSaveTier() {
     if (!tierEdit) return;
@@ -286,7 +290,8 @@ export default function MembershipPage() {
       create: tierEdit.tier === null,
     });
     if (!check.ok) {
-      setTierEdit({ ...tierEdit, errors: check.errors, serverError: null });
+      saveTier.reset();
+      setTierEdit({ ...tierEdit, errors: check.errors });
       return;
     }
     if (
@@ -299,9 +304,9 @@ export default function MembershipPage() {
       say(tierUnchangedWords(tierEdit.tier.name), { focus: true });
       return;
     }
-    const edit = { ...tierEdit, errors: {}, serverError: null };
+    const edit = { ...tierEdit, errors: {} };
     setTierEdit(edit);
-    saveTier.mutate(edit);
+    sendSave(edit);
   }
 
   function onMemberChanged(change: MemberChange) {
@@ -326,28 +331,36 @@ export default function MembershipPage() {
 
   const tiers = tiersQ.data ?? [];
 
+  function retryPage() {
+    // A refetch ignores `enabled`: never read every country's counts
+    // for a scoped admin.
+    if (isHq) void statsQ.refetch();
+    void tiersQ.refetch();
+    void membersQ.refetch();
+    void summaryQ.refetch();
+  }
+
+  const pageFailed = (isHq && statsQ.isError) || tiersQ.isError;
+  const pageWaiting =
+    !pageFailed && ((isHq && statsQ.isPending) || tiersQ.isPending);
+
   let body: ReactNode;
-  if ((isHq && statsQ.isError) || tiersQ.isError) {
+  if (pageFailed || pageWaiting) {
     body = (
-      <StateBlock
-        variant="error"
-        what="the membership tiers and members"
-        reason={getApiErrorMessage(
-          tiersQ.isError ? tiersQ.error : statsQ.error,
-          NO_ANSWER,
-        )}
-        onRetry={() => {
-          // A refetch ignores `enabled`: never read every country's counts
-          // for a scoped admin.
-          if (isHq) void statsQ.refetch();
-          void tiersQ.refetch();
-          void membersQ.refetch();
-          void summaryQ.refetch();
-        }}
-      />
+      <>
+        {pageWaiting ? <PageLoading /> : null}
+        <ErrorLine
+          error={
+            pageFailed ? (tiersQ.isError ? tiersQ.error : statsQ.error) : null
+          }
+          op="read"
+          about="Could not load the membership tiers and members."
+          onRetry={retryPage}
+          onReload={retryPage}
+          listHref={LIST_HREF}
+        />
+      </>
     );
-  } else if ((isHq && statsQ.isPending) || tiersQ.isPending) {
-    body = <PageLoading />;
   } else {
     const filtered = search !== "" || status !== "";
     body = (
@@ -359,25 +372,26 @@ export default function MembershipPage() {
         <TiersTable
           tiers={tiers}
           canChange={canChangeTiers}
-          countryTeam={canChange && !canMutateGlobal}
-          onAdd={() =>
+          outsideThailand={canChange && !canMutateThbList}
+          onAdd={() => {
+            saveTier.reset();
             setTierEdit({
               tier: null,
               draft: emptyTierDraft(),
               errors: {},
-              serverError: null,
-            })
-          }
-          onEdit={(tier) =>
+            });
+          }}
+          onEdit={(tier) => {
+            saveTier.reset();
             setTierEdit({
               tier,
               draft: tierDraftFrom(tier),
               errors: {},
-              serverError: null,
-            })
-          }
+            });
+          }}
           onDelete={(tier) => {
-            setDeleteError(null);
+            setDeleteProblem(null);
+            removeTier.reset();
             setDeleting(tier);
           }}
         />
@@ -400,15 +414,22 @@ export default function MembershipPage() {
             aria-busy={membersQ.isFetching}
             className="flex min-w-0 flex-col"
           >
-            {membersQ.isPending ? (
-              <RowsLoading />
-            ) : membersQ.isError ? (
-              <StateBlock
-                variant="error"
-                what="members"
-                reason={getApiErrorMessage(membersQ.error, NO_ANSWER)}
-                onRetry={() => void membersQ.refetch()}
-              />
+            {membersQ.isPending ||
+            membersQ.isError ||
+            // The last list's answer stays on screen while this one loads;
+            // its emptiness is not this list's (#5812 review r3, M1).
+            (membersQ.isPlaceholderData && membersQ.data.total === 0) ? (
+              <>
+                {membersQ.isError ? null : <RowsLoading />}
+                <ErrorLine
+                  error={membersQ.isError ? membersQ.error : null}
+                  op="read"
+                  about="Could not load members."
+                  onRetry={() => void membersQ.refetch()}
+                  onReload={() => void membersQ.refetch()}
+                  listHref={LIST_HREF}
+                />
+              </>
             ) : membersQ.data.total === 0 ? (
               filtered ? (
                 <StateBlock
@@ -435,9 +456,13 @@ export default function MembershipPage() {
                 onView={setOpenMember}
                 pager={{
                   page,
-                  pageSize: MEMBERSHIP_PAGE_SIZE,
+                  pageSize: pageSize,
                   total: membersQ.data.total,
                   onPageChange: setPage,
+                  onPageSizeChange: (size: number) => {
+                    setPageSize(size);
+                    setPage(1);
+                  },
                 }}
               />
             )}
@@ -481,10 +506,16 @@ export default function MembershipPage() {
           draft={tierEdit.draft}
           onDraftChange={(draft) => setTierEdit({ ...tierEdit, draft })}
           errors={tierEdit.errors}
-          serverError={tierEdit.serverError}
+          failure={saveTier.error}
           busy={saveTier.isPending}
+          onRetry={replaySave}
+          onReload={reloadTiers}
+          onCheck={reloadTiers}
           onSave={onSaveTier}
-          onClose={() => setTierEdit(null)}
+          onClose={() => {
+            saveTier.reset();
+            setTierEdit(null);
+          }}
         />
       ) : null}
       <ConfirmDialog
@@ -494,10 +525,19 @@ export default function MembershipPage() {
         confirmLabel="Delete tier"
         tone="danger"
         busy={removeTier.isPending}
-        error={deleteError}
+        failure={
+          <ErrorLine
+            error={deleteProblem}
+            op="write"
+            about="Could not delete this tier."
+            onRetry={replayDelete}
+            onReload={reloadTiers}
+            onCheck={reloadTiers}
+            listHref={LIST_HREF}
+          />
+        }
         onConfirm={() => {
           if (!deleting) return;
-          setDeleteError(null);
           removeTier.mutate(deleting);
         }}
         onCancel={() => setDeleting(null)}
@@ -509,9 +549,20 @@ export default function MembershipPage() {
           kind={blocked.kind}
           canTurnOff={canChangeTiers && blocked.tier.isOn}
           busy={turnOff.isPending}
-          error={blocked.error}
+          failure={
+            <ErrorLine
+              error={turnOff.error}
+              op="write"
+              about="Could not turn this tier off."
+              onRetry={replayTurnOff}
+              onReload={reloadTiers}
+              onCheck={() => {
+                void qc.invalidateQueries({ queryKey: ROOT });
+              }}
+              listHref={LIST_HREF}
+            />
+          }
           onTurnOff={() => {
-            setBlocked({ ...blocked, error: null });
             turnOff.mutate(blocked.tier);
           }}
           onClose={() => setBlocked(null)}
@@ -619,29 +670,31 @@ function Frames({
         : total,
     );
     month = <SummaryFrames totals={totals} />;
-  } else if (summaryQ.isPending) {
-    month = (
-      <StateBlock
-        variant="loading"
-        shape="frames"
-        count={2}
-        label="Loading this month's counts"
-      />
-    );
-  } else if (errorStatus(summaryQ.error) === 404) {
-    month = (
-      <StateBlock variant="waiting">
-        <SummaryFrames totals={monthFrames(null)} />
-      </StateBlock>
-    );
   } else {
+    const monthMissing = errorStatus(summaryQ.error) === 404;
     month = (
-      <StateBlock
-        variant="error"
-        what="this month's counts"
-        reason={getApiErrorMessage(summaryQ.error, NO_ANSWER)}
-        onRetry={() => void summaryQ.refetch()}
-      />
+      <>
+        {summaryQ.isPending ? (
+          <StateBlock
+            variant="loading"
+            shape="frames"
+            count={2}
+            label="Loading this month's counts"
+          />
+        ) : monthMissing ? (
+          <StateBlock variant="waiting">
+            <SummaryFrames totals={monthFrames(null)} />
+          </StateBlock>
+        ) : null}
+        <ErrorLine
+          error={summaryQ.isError && !monthMissing ? summaryQ.error : null}
+          op="read"
+          about="Could not load this month's counts."
+          onRetry={() => void summaryQ.refetch()}
+          onReload={() => void summaryQ.refetch()}
+          listHref={LIST_HREF}
+        />
+      </>
     );
   }
   return (

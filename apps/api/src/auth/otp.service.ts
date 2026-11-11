@@ -8,8 +8,12 @@ import {
   EmailOtpVerificationDocument,
 } from './schemas/email-otp.schema';
 
-/** Lifetime of an EmailOtpVerification code. */
-const EMAIL_OTP_TTL_MS = 5 * 60_000;
+/**
+ * Lifetime of an EmailOtpVerification code, in minutes. The code email states
+ * this same number (#5722), so the copy cannot drift from the stored expiry.
+ */
+export const EMAIL_OTP_TTL_MINUTES = 5;
+const EMAIL_OTP_TTL_MS = EMAIL_OTP_TTL_MINUTES * 60_000;
 
 /**
  * How long before another code may be sent to the same address.
@@ -125,13 +129,12 @@ export class OtpService {
 
       return saved;
     } catch (error) {
-      console.error(
-        `[OtpService] ❌ Failed to upsert OTP for ${data.email}:`,
-        error,
-      );
-      throw new Error(
-        `Database upsert failed: ${(error as Error)?.message || 'Unknown error'}`,
-      );
+      // The error's name only (#5722 slice 1.3): the address must not reach a
+      // log line, and a duplicate-key error repeats it in its own message,
+      // which the rethrown error would carry on to the request's error log.
+      const name = error instanceof Error ? error.name : 'Unknown error';
+      console.error(`[OtpService] Failed to upsert an OTP: ${name}`);
+      throw new Error(`Database upsert failed: ${name}`);
     }
   }
 

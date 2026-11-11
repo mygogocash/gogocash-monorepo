@@ -9,11 +9,24 @@ import {
   classifySearchQuery,
   redactActivityPage,
   redactConversionPage,
+  redactDashboardNumbers,
   redactMissingOrderPage,
+  redactMemberSummary,
+  redactWithdrawalDetail,
   redactUserRow,
   redactWithdrawPage,
 } from "./redact.ts";
-import { INPUT_LIMITS } from "./tool-schemas.ts";
+import {
+  ACTIVITY_DATE_PATTERN,
+  ACTIVITY_FILTER_LIMITS,
+  DASHBOARD_DEFAULT_RANGE,
+  DASHBOARD_RANGES,
+  INPUT_LIMITS,
+  MARKET_CODE,
+  READ_PAGE_SIZES,
+  READ_STATUS_FILTERS,
+  activityInstant,
+} from "./tool-schemas.ts";
 
 export type JsonToolResult = {
   content: Array<{ type: "text"; text: string }>;
@@ -37,6 +50,48 @@ const confirmSchema = z.object({
   confirm: z.literal(true),
 });
 
+const pageInput = z.coerce.number().int().min(1).optional();
+
+/**
+ * #5706 S16: a launch market's two letters, sent upper-cased. Anything else is
+ * refused before the API is called; the API would read it as no filter and
+ * return every market's rows.
+ */
+const marketInput = z
+  .string()
+  .regex(MARKET_CODE)
+  .transform((code) => code.toUpperCase())
+  .optional();
+
+function statusInput(name: keyof typeof READ_STATUS_FILTERS) {
+  return z.enum(READ_STATUS_FILTERS[name]).optional();
+}
+
+/**
+ * The query of one list page: the page, the page size the tool's description
+ * names (#5706 S16), and each filter that was asked for.
+ */
+function listQuery(
+  page: number | undefined,
+  limit: number,
+  filters: Record<string, string | undefined> = {},
+): string {
+  const params = new URLSearchParams();
+  params.set("page", String(page ?? 1));
+  params.set("limit", String(limit));
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) params.set(key, value);
+  }
+  return params.toString();
+}
+
+/** A finite number from an API page, or undefined. */
+function count(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
 export type AdminMcpToolContext = {
   client: AdminMcpClient;
   writesEnabled: boolean;
@@ -56,6 +111,12 @@ const READ_TOOLS = [
   "list_markets",
   "get_fee_rate",
   "list_activity",
+  // #5708 S18 slice 1 (founder decision Q7, 7 Nov 2026): reads only.
+  "get_dashboard_numbers",
+  // #5708 S18 slice 2: one withdrawal, redacted.
+  "get_withdrawal_detail",
+  // #5708 S18 slice 3: one member, redacted.
+  "get_member_summary",
 ] as const;
 
 type ToolHandler = (
@@ -70,20 +131,21 @@ const handlers: Record<string, ToolHandler> = {
     jsonResult(await ctx.client.request("/admin/profile")),
 
   list_offers: async (ctx, input) => {
-    const { search, page, limit } = z
+    const { search, page, limit, status, market } = z
       .object({
         search: z.string().max(INPUT_LIMITS.search).optional(),
-        page: z.coerce.number().int().min(1).optional(),
+        page: pageInput,
         limit: z.coerce.number().int().min(1).max(100).optional(),
+        status: statusInput("list_offers"),
+        market: marketInput,
       })
       .parse(input ?? {});
-    const params = new URLSearchParams();
-    params.set("page", String(page ?? 1));
-    params.set("limit", String(limit ?? 20));
-    if (search?.trim()) params.set("search", search.trim());
-    return jsonResult(
-      await ctx.client.request(`/offer/admin?${params.toString()}`),
-    );
+    const query = listQuery(page, limit ?? READ_PAGE_SIZES.list_offers, {
+      search: search?.trim(),
+      status,
+      market,
+    });
+    return jsonResult(await ctx.client.request(`/offer/admin?${query}`));
   },
 
   get_offer: async (ctx, input) => {
@@ -96,59 +158,86 @@ const handlers: Record<string, ToolHandler> = {
   },
 
   search_users: async (ctx, input) => {
-    const { search, page } = z
+    const { search, page, market } = z
       .object({
         search: z.string().max(INPUT_LIMITS.search).optional(),
-        page: z.coerce.number().int().min(1).optional(),
+        page: pageInput,
+        market: marketInput,
       })
       .parse(input ?? {});
-    const params = new URLSearchParams();
-    params.set("page", String(page ?? 1));
-    if (search?.trim()) params.set("search", search.trim());
+    const query = listQuery(page, READ_PAGE_SIZES.search_users, {
+      search: search?.trim(),
+      market,
+    });
     const body = await ctx.client.request<{
       data?: Array<Record<string, unknown>>;
       total?: number;
-    }>(`/user?${params.toString()}`);
+      pagination?: Record<string, unknown>;
+    }>(`/user?${query}`);
     const rows = Array.isArray(body.data) ? body.data : [];
+    const paging = body.pagination ?? {};
     return jsonResult({
       query_kind: classifySearchQuery(search),
       query_len: search?.trim().length ?? 0,
-      total: body.total ?? rows.length,
+      // #5706 S16: the server's count of matches, not this page's rows.
+      total: count(paging.total) ?? count(body.total) ?? rows.length,
+      page: count(paging.page),
+      totalPages: count(paging.totalPages),
       data: rows.map((row) => redactUserRow(row)),
     });
   },
 
   list_conversions: async (ctx, input) => {
-    const { page } = z
-      .object({ page: z.coerce.number().int().min(1).optional() })
+    const { page, status, market } = z
+      .object({
+        page: pageInput,
+        status: statusInput("list_conversions"),
+        market: marketInput,
+      })
       .parse(input ?? {});
-    const params = new URLSearchParams();
-    params.set("page", String(page ?? 1));
-    const body = await ctx.client.request(
-      `/admin/conversion-all?${params.toString()}`,
-    );
+    const query = listQuery(page, READ_PAGE_SIZES.list_conversions, {
+      status,
+      market,
+    });
+    const body = await ctx.client.request(`/admin/conversion-all?${query}`);
     return jsonResult(redactConversionPage(body));
   },
 
   list_withdrawals: async (ctx, input) => {
-    const { page } = z
-      .object({ page: z.coerce.number().int().min(1).optional() })
+    const { page, status, market } = z
+      .object({
+        page: pageInput,
+        status: statusInput("list_withdrawals"),
+        market: marketInput,
+      })
       .parse(input ?? {});
-    const params = new URLSearchParams();
-    params.set("page", String(page ?? 1));
-    const body = await ctx.client.request(
-      `/admin/withdraw-all?${params.toString()}`,
-    );
+    const query = listQuery(page, READ_PAGE_SIZES.list_withdrawals, {
+      status,
+      market,
+    });
+    const body = await ctx.client.request(`/admin/withdraw-all?${query}`);
     return jsonResult(redactWithdrawPage(body));
   },
 
-  list_missing_orders: async (ctx) =>
-    jsonResult(
-      redactMissingOrderPage(await ctx.client.request("/admin/missing-orders")),
-    ),
+  list_missing_orders: async (ctx, input) => {
+    const { page, status } = z
+      .object({
+        page: pageInput,
+        status: statusInput("list_missing_orders"),
+      })
+      .parse(input ?? {});
+    const query = listQuery(page, READ_PAGE_SIZES.list_missing_orders, {
+      status,
+    });
+    const body = await ctx.client.request(`/admin/missing-orders?${query}`);
+    return jsonResult(redactMissingOrderPage(body));
+  },
 
-  list_banners: async (ctx) =>
-    jsonResult(await ctx.client.request("/admin/banner-home")),
+  list_banners: async (ctx, input) => {
+    const { market } = z.object({ market: marketInput }).parse(input ?? {});
+    const query = market ? `?${new URLSearchParams({ market })}` : "";
+    return jsonResult(await ctx.client.request(`/admin/banner-home${query}`));
+  },
 
   list_quests: async (ctx) =>
     jsonResult(await ctx.client.request("/point/admin-get-quest")),
@@ -159,17 +248,97 @@ const handlers: Record<string, ToolHandler> = {
   get_fee_rate: async (ctx) =>
     jsonResult(await ctx.client.request("/admin/get-fee-rate")),
 
+  // #5708 S18 slice 4: the Platform activity page's filters. Unknown keys,
+  // over-long text, a bad date and an inverted range fail before the API.
   list_activity: async (ctx, input) => {
-    const { page } = z
-      .object({ page: z.coerce.number().int().min(1).optional() })
+    const activityDate = z
+      .string()
+      .max(ACTIVITY_FILTER_LIMITS.date)
+      .regex(ACTIVITY_DATE_PATTERN)
+      .refine((value) => activityInstant(value) !== undefined);
+    const parsed = z
+      .object({
+        page: pageInput,
+        search: z.string().max(ACTIVITY_FILTER_LIMITS.search).optional(),
+        action: z.string().max(ACTIVITY_FILTER_LIMITS.text).optional(),
+        actor_id: z.string().max(ACTIVITY_FILTER_LIMITS.text).optional(),
+        entity_id: z.string().max(ACTIVITY_FILTER_LIMITS.text).optional(),
+        from: activityDate.optional(),
+        to: activityDate.optional(),
+        include_reads: z.boolean().optional(),
+      })
+      .strict()
+      .superRefine((value, issueCtx) => {
+        if (!value.from || !value.to) return;
+        const from = activityInstant(value.from);
+        const to = activityInstant(value.to);
+        if (from !== undefined && to !== undefined && from > to) {
+          issueCtx.addIssue({
+            code: "custom",
+            message: "from must be before or equal to to",
+            path: ["from"],
+          });
+        }
+      })
       .parse(input ?? {});
-    const params = new URLSearchParams();
-    params.set("page", String(page ?? 1));
+    const text = (value: string | undefined) => {
+      const trimmed = value?.trim();
+      return trimmed ? trimmed : undefined;
+    };
+    const query = listQuery(parsed.page, READ_PAGE_SIZES.list_activity, {
+      search: text(parsed.search),
+      action: text(parsed.action),
+      actor_id: text(parsed.actor_id),
+      entity_id: text(parsed.entity_id),
+      from: parsed.from,
+      to: parsed.to,
+      include_reads: parsed.include_reads ? "true" : undefined,
+    });
     return jsonResult(
-      redactActivityPage(
-        await ctx.client.request(`/admin/activity?${params.toString()}`),
-      ),
+      redactActivityPage(await ctx.client.request(`/admin/activity?${query}`)),
     );
+  },
+
+  // #5708 S18 slice 1: the dashboard numbers for one window and market.
+  get_dashboard_numbers: async (ctx, input) => {
+    const { range, market } = z
+      .object({
+        range: z.enum(DASHBOARD_RANGES).optional(),
+        market: marketInput,
+      })
+      .parse(input ?? {});
+    const params = new URLSearchParams({
+      range: range ?? DASHBOARD_DEFAULT_RANGE,
+    });
+    if (market) params.set("market", market);
+    const body = await ctx.client.request(`/admin/dashboard/numbers?${params}`);
+    return jsonResult(redactDashboardNumbers(body));
+  },
+
+  // #5708 S18 slice 2: one parent withdrawal, redacted before it is returned.
+  get_withdrawal_detail: async (ctx, input) => {
+    const { id } = z
+      .object({
+        id: z.string().regex(/^[a-fA-F0-9]{24}$/),
+      })
+      .parse(input);
+    const body = await ctx.client.request(
+      `/admin/withdrawals/${encodeURIComponent(id)}`,
+    );
+    return jsonResult(redactWithdrawalDetail(body));
+  },
+
+  // #5708 S18 slice 3: one member, redacted before it is returned.
+  get_member_summary: async (ctx, input) => {
+    const { id } = z
+      .object({
+        id: z.string().regex(/^[a-fA-F0-9]{24}$/),
+      })
+      .parse(input);
+    const body = await ctx.client.request(
+      `/admin/members/${encodeURIComponent(id)}/summary`,
+    );
+    return jsonResult(redactMemberSummary(body));
   },
 
   update_offer_tracking: async (ctx, input) => {

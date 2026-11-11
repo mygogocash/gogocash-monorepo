@@ -6,6 +6,11 @@ import {
   ADMIN_V2_ACTIVITY_PATH,
   ADMIN_V2_FEATURE_KEYS,
   ADMIN_V2_FEATURE_STATUS_PATH,
+  ADMIN_V2_LOOKUP_INVALID_MESSAGE,
+  ADMIN_V2_LOOKUP_MEMBER_MATCHES,
+  ADMIN_V2_LOOKUP_PATH,
+  ADMIN_V2_LOOKUP_RECORD_KINDS,
+  ADMIN_V2_LOOKUP_RECORD_MATCHES,
   ADMIN_V2_MEMBER_LOOKUP_PATH,
   ADMIN_V2_PRODUCT_ACCESS_PRODUCTS,
   ADMIN_V2_SUMMARY_PATHS,
@@ -165,9 +170,19 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
       expect(r.status).toBe(200);
       expectShape(
         r.body,
-        fields(CONTRACT, "AdminV2SummaryResponse"),
+        fields(
+          CONTRACT,
+          route === "customerInbox"
+            ? "AdminV2CustomerInboxSummaryResponse"
+            : "AdminV2SummaryResponse",
+        ),
         `${route} body`,
       );
+      if (route === "customerInbox") {
+        expect((r.body as { in_app_enabled?: unknown }).in_app_enabled).toBe(
+          true,
+        );
+      }
       const summary = (r.body as { summary: Obj }).summary;
       expectShape(summary, fields(CONTRACT, summaryName), `${route} summary`);
       expect(Object.keys(summary).sort()).toEqual([
@@ -443,6 +458,107 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
       fields(CONTRACT, "AdminV2MemberName"),
       "member.name",
     );
+  });
+
+  describe("palette lookup, POST /admin/lookup (#5796)", () => {
+    const lookup = (body: unknown, role = "super_admin") =>
+      handleMockApiRequest({
+        method: "POST",
+        path: ADMIN_V2_LOOKUP_PATH.split("/").filter(Boolean),
+        searchParams: new URLSearchParams(),
+        body,
+        role,
+      });
+
+    it("parses the lookup's fields from the contract", () => {
+      expect(fields(CONTRACT, "AdminV2LookupResponse").required).toEqual([
+        "members",
+        "membersMore",
+        "orderNumbersUnavailable",
+        "records",
+        "recordsMore",
+      ]);
+      expect(fields(CONTRACT, "AdminV2LookupMember").required).toContain(
+        "maskedPhone",
+      );
+      expect(fields(CONTRACT, "AdminV2LookupRecord").required).toContain(
+        "orderNumber",
+      );
+    });
+
+    it("members and records answer the contract, the name as a MemberName, every enum in its list", async () => {
+      const found = [
+        await lookup({ q: "somchai" }),
+        await lookup({ q: "noname" }),
+        await lookup({ q: "LZD-555" }),
+        await lookup({ q: "665f0c0ffee00000000000d1" }),
+        await lookup({ q: "665f0c0ffee00000000000e1" }),
+      ];
+      const members: Obj[] = [];
+      const records: Obj[] = [];
+      for (const r of found) {
+        expect(r.status).toBe(200);
+        expectShape(
+          r.body,
+          fields(CONTRACT, "AdminV2LookupResponse"),
+          "lookup body",
+        );
+        const body = r.body as { members: Obj[]; records: Obj[] };
+        members.push(...body.members);
+        records.push(...body.records);
+      }
+      expect(members.length).toBeGreaterThanOrEqual(2);
+      expect(new Set(records.map((record) => record.kind))).toEqual(
+        new Set(ADMIN_V2_LOOKUP_RECORD_KINDS),
+      );
+      for (const member of members) {
+        expectShape(member, fields(CONTRACT, "AdminV2LookupMember"), "member");
+        expectShape(
+          member.name,
+          fields(CONTRACT, "AdminV2MemberName"),
+          "member.name",
+        );
+        expect(ADMIN_V2_LOOKUP_MEMBER_MATCHES).toContain(member.matchedBy);
+      }
+      for (const record of records) {
+        expectShape(record, fields(CONTRACT, "AdminV2LookupRecord"), "record");
+        expect(ADMIN_V2_LOOKUP_RECORD_KINDS).toContain(record.kind);
+        expect(ADMIN_V2_LOOKUP_RECORD_MATCHES).toContain(record.matchedBy);
+      }
+    });
+
+    it("refuses as the API does: the 400 envelope, the 403 body and the drawn 500", async () => {
+      for (const body of [{ q: "ab" }, { q: "somchai", limit: 5 }]) {
+        const r = await lookup(body);
+        expect(r.status).toBe(400);
+        expectShape(
+          r.body,
+          fields(CONTRACT, "AdminV2SharedErrorBody"),
+          "400 body",
+        );
+        expect((r.body as Obj).error).toBeUndefined();
+      }
+      expect((await lookup({ q: "ab" })).body).toMatchObject({
+        message: ADMIN_V2_LOOKUP_INVALID_MESSAGE,
+        path: ADMIN_V2_LOOKUP_PATH,
+      });
+      vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "admin-lookup:refused");
+      const refused = await lookup({ q: "somchai" });
+      expect(refused.status).toBe(403);
+      expectShape(
+        refused.body,
+        fields(CONTRACT, "AdminV2SharedErrorBody"),
+        "403 body",
+      );
+      vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "admin-lookup:error");
+      const failed = await lookup({ q: "somchai" });
+      expect(failed.status).toBe(500);
+      expect((failed.body as Obj).message).toBe("Internal server error");
+    });
+
+    it("a viewer reaches the lookup through the whole mock, past the write gate", async () => {
+      expect((await lookup({ q: "somchai" }, "viewer")).status).toBe(200);
+    });
   });
 
   it("quest live scoring answers the contract", async () => {

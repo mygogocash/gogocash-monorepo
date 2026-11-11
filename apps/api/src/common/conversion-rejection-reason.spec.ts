@@ -38,6 +38,24 @@ describe('conversion rejection reason types (#3131)', () => {
     );
   });
 
+  it('keys notes on the first line only before newline, dropping product lines (#5455)', () => {
+    expect(
+      partnerNoteKey('Not match with advertiser report\r\nEnsure Gold 850g'),
+    ).toBe('not match with advertiser report');
+    expect(partnerNoteKey('Order cancelled\r\n')).toBe('order cancelled');
+    expect(partnerNoteKey('Not attributed to IA\r\nCHOKCHAI MILK')).toBe(
+      'not attributed to ia',
+    );
+    expect(
+      partnerNoteKey(
+        'Tracked in the system - CVS ID: 697492517\r\nEnsure Gold...',
+      ),
+    ).toBe('tracked in the system - cvs id: 697492517');
+    expect(partnerNoteKey('Order cancelled\nProduct line')).toBe(
+      'order cancelled',
+    );
+  });
+
   describe('classifyRejectionReason', () => {
     it('types the known Involve note as shop_cant_find, whatever its casing', () => {
       for (const note of [
@@ -66,6 +84,90 @@ describe('conversion rejection reason types (#3131)', () => {
       expect(classifyRejectionReason({ note, status: 'rejected' })).toEqual(
         expect.objectContaining({ type, unmapped: false }),
       );
+    });
+
+    it.each([
+      [
+        'Not match with advertiser report\r\nEnsure Gold 850g',
+        'shop_cant_find',
+        'not match with advertiser report',
+      ],
+      ['Order cancelled\r\n', 'cancelled_or_returned', 'order cancelled'],
+      [
+        'Not attributed to IA\r\nCHOKCHAI MILK',
+        'another_link',
+        'not attributed to ia',
+      ],
+      [
+        'not attributed to ia chochchai milk',
+        'another_link',
+        'not attributed to ia chochchai milk',
+      ],
+      [
+        'Tracked in the system - CVS ID: 697492517\r\nEnsure Gold...',
+        'repeat',
+        'tracked in the system - cvs id: 697492517',
+      ],
+      [
+        'tracked in the system meyarn',
+        'repeat',
+        'tracked in the system meyarn',
+      ],
+      [
+        'buyer refunds/order risks/antispam/penalty appeal failed',
+        'cancelled_or_returned',
+        'buyer refunds/order risks/antispam/penalty appeal failed',
+      ],
+      [
+        'did not meet the criteria',
+        'item_no_earn',
+        'did not meet the criteria',
+      ],
+    ] as const)(
+      'sorts Involve note "%s" into %s (#5455)',
+      (note, type, noteKey) => {
+        expect(classifyRejectionReason({ note, status: 'rejected' })).toEqual({
+          type,
+          unmapped: false,
+          noteKey,
+        });
+      },
+    );
+
+    it('keeps fraud notes as unmapped other pending founder decision (#5455)', () => {
+      expect(
+        classifyRejectionReason({
+          note: 'Tagged as fraud\r\n',
+          status: 'rejected',
+        }),
+      ).toEqual({
+        type: 'other',
+        unmapped: true,
+        noteKey: 'tagged as fraud',
+      });
+      expect(
+        classifyRejectionReason({
+          note: 'Due to fraudulent activity detected\r\n',
+          status: 'rejected',
+        }),
+      ).toEqual({
+        type: 'other',
+        unmapped: true,
+        noteKey: 'due to fraudulent activity detected',
+      });
+    });
+
+    it('keeps product-only Involve notes as unmapped other (#5455)', () => {
+      expect(
+        classifyRejectionReason({
+          note: "Lotus's Milk",
+          status: 'rejected',
+        }),
+      ).toEqual({
+        type: 'other',
+        unmapped: true,
+        noteKey: "lotus's milk",
+      });
     });
 
     it('puts a note the rules cannot sort on the team list as other', () => {

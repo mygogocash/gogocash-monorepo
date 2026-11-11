@@ -23,6 +23,7 @@ import {
   type AdminV2RewardGiveCounts,
   type AdminV2RewardGiveResponse,
   type AdminV2RewardGiveRow,
+  type AdminV2RewardNotGivenCode,
   type AdminV2RewardScheduleNotGivenCode,
   type AdminV2RewardRowResult,
 } from '@gogocash/contracts';
@@ -39,6 +40,12 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import {
+  approvalEmailKey,
+  assertNotOwnMemberCredit,
+  isOwnMemberCreditRefusal,
+  isSameApprovalPerson,
+} from '../two-person-approval';
+import {
   AdminActivityService,
   type AppendActivityInput,
 } from '../activity/admin-activity.service';
@@ -48,10 +55,13 @@ import {
 } from '../scope/admin-geo-scope';
 import {
   MEMBER_ACCOUNT_CLOSED,
+  MEMBER_ACCOUNT_DISABLED,
   MEMBER_WALLET_FROZEN,
   closedAccountCreditRefusal,
+  disabledAccountCreditRefusal,
   frozenWalletCreditRefusal,
   isAccountClosed,
+  isAccountDisabled,
   isWalletFrozen,
 } from '../wallets/frozen-wallet-refusal';
 import { WalletAdjustment } from '../wallets/schemas/wallet-adjustment.schema';
@@ -93,6 +103,8 @@ type RowPlan =
       recordId: string;
     }
   | { kind: 'conflict'; key: string; user: string; payAtMs: number | null }
+  /** #5862 review round 1, L-3: a new row to the acting admin's own member account. */
+  | { kind: 'own_account'; key: string; user: string; payAtMs: number | null }
   | {
       kind: 'replayed_scheduled';
       key: string;
@@ -130,6 +142,9 @@ export function notGivenCodeOf(
       ? (body as { code?: unknown }).code
       : undefined;
   if (code === MEMBER_ACCOUNT_CLOSED) return 'account_closed';
+  // #5376: without this the writer's disabled refusal would read as an
+  // unknown commit and answer `failed`, which asks for the same key again.
+  if (code === MEMBER_ACCOUNT_DISABLED) return 'account_disabled';
   if (code === MEMBER_WALLET_FROZEN) return 'wallet_frozen';
   if (code === KEY_HELD_BY_CONVERSION) return 'key_conflict';
   // #5484: a key a money approver released names that release, and a key
@@ -147,6 +162,17 @@ export function notGivenCodeOf(
     }
   }
   return null;
+}
+
+/**
+ * A list row's not-given code for a writer refusal: `notGivenCodeOf`, plus
+ * the admin's own member account (#5862 review round 1, L-3), which a later
+ * payout at its time never meets (it pays with no admin email). Null when
+ * the error is not a refusal.
+ */
+function rowNotGivenCodeOf(error: unknown): AdminV2RewardNotGivenCode | null {
+  if (isOwnMemberCreditRefusal(error)) return 'own_account';
+  return notGivenCodeOf(error);
 }
 
 function grantedActivity(
@@ -268,6 +294,10 @@ export class RewardListService {
     for (const row of rows as AdminV2RewardGiveRow[]) {
       plans.push(await this.planRow(row));
     }
+    // #5862 R-M1, review round 1 L-3: a new row to the acting admin's own
+    // member account is that row's own_account, final for its key; the other
+    // rows go on. A replayed row still answers as before.
+    await this.markOwnMemberRows(plans, actor);
     const nowMs = now.getTime();
     for (const [index, plan] of plans.entries()) {
       // The window only for a new key: a list sent again answers as before.
@@ -312,9 +342,10 @@ export class RewardListService {
 
   /**
    * #5484: after a row's own transaction ended, records a row refused for a
-   * reason that is final for its key (closed, frozen, missing member) so a
-   * money approver can later release the key. Never a key_conflict or a
-   * failed row, and never throws: the row's answer is unchanged.
+   * reason that is final for its key (closed, disabled, frozen, missing
+   * member) so a money approver can later release the key. Never a
+   * key_conflict or a failed row, and never throws: the row's answer is
+   * unchanged.
    */
   private async recordRefusedRow(
     result: AdminV2RewardRowResult,
@@ -324,6 +355,7 @@ export class RewardListService {
     if (
       result.outcome !== 'not_given' ||
       (code !== 'account_closed' &&
+        code !== 'account_disabled' &&
         code !== 'wallet_frozen' &&
         code !== 'member_not_found')
     ) {
@@ -338,6 +370,53 @@ export class RewardListService {
       actor,
       source: 'list',
     });
+  }
+
+  /**
+   * #5862 R-M1: a new row that names the acting admin's own member account
+   * (the same email, as `assertNotOwnMemberCredit` compares it) becomes an
+   * `own_account` plan, answered `not_given` with nothing written. Review
+   * round 1, L-3: never a refusal of the whole list, since a browser that
+   * kept the row's key (a retry with no answer, which it may not drop) would
+   * send it again on every Give and have every list refused. Each row's own
+   * transaction checks its locked member row again (`commitWalletAdjustment`,
+   * `keepPayout`), and that refusal is `own_account` too
+   * (`rowNotGivenCodeOf`). An admin with no usable email reads nothing here:
+   * a blank never matches.
+   */
+  private async markOwnMemberRows(
+    plans: RowPlan[],
+    actor: AdminActor,
+  ): Promise<void> {
+    if (approvalEmailKey(actor.email) === '') return;
+    const ids = [
+      ...new Set(
+        plans.filter((plan) => plan.kind === 'new').map((plan) => plan.user),
+      ),
+    ];
+    if (ids.length === 0) return;
+    const members = (await this.userModel
+      .find(
+        { _id: { $in: ids.map((id) => new Types.ObjectId(id)) } },
+        { _id: 1, email: 1 },
+      )
+      .lean()
+      .exec()) as Array<{ _id?: unknown; email?: unknown }>;
+    const own = new Set(
+      members
+        .filter((member) => isSameApprovalPerson(actor.email, member.email))
+        .map((member) => String(member._id).toLowerCase()),
+    );
+    if (own.size === 0) return;
+    for (const [index, plan] of plans.entries()) {
+      if (plan.kind !== 'new' || !own.has(plan.user)) continue;
+      plans[index] = {
+        kind: 'own_account',
+        key: plan.key,
+        user: plan.user,
+        payAtMs: plan.payAtMs,
+      };
+    }
   }
 
   /** Reads what the key already names; writes nothing. */
@@ -453,6 +532,15 @@ export class RewardListService {
         replayed: false,
       };
     }
+    if (plan.kind === 'own_account') {
+      return {
+        key: plan.key,
+        user: plan.user,
+        outcome: 'not_given',
+        code: 'own_account',
+        replayed: false,
+      };
+    }
     // #3504 S2: later than now is a later payout; up to now pays now.
     if (plan.payAtMs !== null && plan.payAtMs > nowMs) {
       return this.scheduleRow(plan, actor, plan.payAtMs);
@@ -483,6 +571,8 @@ export class RewardListService {
           idempotencyKey: plan.key,
           adjustmentId: recordId,
           refuseClosedAccount: true,
+          // #5376: a disabled account is the row's account_disabled.
+          refuseDisabledAccount: true,
           beforeWrite: async (session) => {
             // S2a review INFO-1: a later payout another list kept under this
             // key for another effect since the plan read is key_conflict, as
@@ -531,7 +621,7 @@ export class RewardListService {
         replayed: !created,
       };
     } catch (error) {
-      const code = notGivenCodeOf(error);
+      const code = rowNotGivenCodeOf(error);
       if (code !== null) {
         return { ...base, outcome: 'not_given', code, replayed: false };
       }
@@ -573,9 +663,9 @@ export class RewardListService {
    * #3504 S2: keeps a later payout in its own transaction, as the reward
    * record writer orders its checks: the member lock, the key read again
    * under it, then #5124's member checks on the locked row (closed, then
-   * frozen), then the payout and its `reward.scheduled` row. No reward
-   * record, no balance change: ScheduledRewardPayoutService pays it at its
-   * time.
+   * disabled (#5376), then frozen), then the payout and its
+   * `reward.scheduled` row. No reward record, no balance change:
+   * ScheduledRewardPayoutService pays it at its time.
    */
   private async scheduleRow(
     plan: NewRowPlan,
@@ -601,7 +691,7 @@ export class RewardListService {
         );
       });
     } catch (error) {
-      const code = notGivenCodeOf(error);
+      const code = rowNotGivenCodeOf(error);
       if (code !== null) {
         return { ...base, outcome: 'not_given', code, replayed: false };
       }
@@ -726,8 +816,15 @@ export class RewardListService {
       memberId,
       session,
     );
-    // #5124's order on the locked row: closed, then frozen.
+    // #5862 R-M1: never kept for the acting admin's own member account.
+    assertNotOwnMemberCredit({
+      adminEmail: actor.email,
+      memberEmail: (member as { email?: unknown }).email,
+    });
+    // #5124's order on the locked row: closed, then disabled (#5376:
+    // anonymizing also sets `disabled`), then frozen.
     if (isAccountClosed(member)) throw closedAccountCreditRefusal();
+    if (isAccountDisabled(member)) throw disabledAccountCreditRefusal();
     if (isWalletFrozen(member)) throw frozenWalletCreditRefusal();
     const { effect } = plan;
     await this.scheduledRewardModel.create(

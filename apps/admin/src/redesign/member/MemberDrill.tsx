@@ -2,6 +2,7 @@
 
 import type { ReactNode, Ref } from "react";
 
+import { useDocumentTitle } from "../frame/documentTitle";
 import Button from "../ui/Button";
 import { isRefusal } from "../ui/refusal";
 import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
@@ -43,6 +44,7 @@ export function DrillHeader({
   /** The delete page draws its title in the danger colour. */
   danger?: boolean;
 }) {
+  useDocumentTitle(title);
   return (
     <>
       <BackLink href={backHref} label={backLabel} />

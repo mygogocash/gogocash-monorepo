@@ -1585,6 +1585,8 @@
   "guideWalletTransactions": "Giao dịch",
   "guideWalletTxId": "Mã giao dịch",
   "guideWalletWithdrawable": "Tiền hoàn có thể rút",
+  "guideWalletHideBalance": "Ẩn số dư",
+  "guideWalletShowBalance": "Hiện số dư",
   "guideWalletWithdrawalFees": "Phí rút tiền",
   "guideWalletWithdrawalsInProgress": "Đang xử lý rút tiền",
   "guideWalletBalanceAdjustments": "Điều chỉnh số dư",
@@ -1603,6 +1605,8 @@
   "guideProfileGroupRewards": "Hoàn tiền và phần thưởng",
   "guideProfileGroupShopping": "Mua sắm",
   "guideProfileId": "ID {id}",
+  "guideProfileIdHide": "Ẩn ID",
+  "guideProfileIdShow": "Hiện ID",
   "guideProfileInfoAddressTitle": "Địa chỉ đăng ký",
   "guideProfileInfoBirthLabel": "Ngày sinh",
   "guideProfileInfoChangePhoto": "Đổi ảnh đại diện",
@@ -2018,7 +2022,7 @@
   "guideHomePopularShops": "Cửa hàng phổ biến",
   "guideHomeWithdrawable": "Có thể rút",
   "homeMixCoverBanner": "Che banner",
-  "homeMixFavoriteShops": "Cửa hàng yêu thích của tôi",
+  "homeMixFavoriteShops": "Thương hiệu yêu thích của tôi",
   "homeMixFavoritesTile": "Cửa hàng yêu thích",
   "homeMixShowBanner": "Hiện banner",
   "homeMixSwitchToDay": "Chuyển sang chế độ sáng",
@@ -2298,5 +2302,6 @@
   "shopLinksOpenShop": "Mua sắm tại {shop}",
   "authSocialLoginHeldGoogle": "Tài khoản Google này đã được dùng cho một tài khoản GoGoCash. Hãy đăng nhập bằng phương thức ban đầu, sau đó liên kết Google từ Hồ sơ.",
   "authSocialLoginHeldFacebook": "Tài khoản Facebook này đã được dùng cho một tài khoản GoGoCash. Hãy đăng nhập bằng phương thức ban đầu, sau đó liên kết Facebook từ Hồ sơ.",
-  "authSocialLoginHeldOther": "Cách đăng nhập này đã được dùng cho một tài khoản GoGoCash. Hãy đăng nhập bằng phương thức ban đầu."
+  "authSocialLoginHeldOther": "Cách đăng nhập này đã được dùng cho một tài khoản GoGoCash. Hãy đăng nhập bằng phương thức ban đầu.",
+  "mobilePdpaExportEmailUnconfirmed": "Chúng tôi không thể xác nhận email xuất dữ liệu của bạn đã được gửi. Hãy kiểm tra hộp thư đến và thư mục spam; bạn có thể yêu cầu lại sau 24 giờ."
 }

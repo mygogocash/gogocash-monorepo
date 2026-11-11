@@ -14,12 +14,12 @@ import {
   type ProductAccessGrantRow,
   type ProductAccessProduct,
 } from "@/lib/api";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
+import ErrorLine from "../ui/ErrorLine";
 import IdCopy from "../ui/IdCopy";
 import MemberLookupField from "../ui/MemberLookupField";
 import StateBlock from "../ui/StateBlock";
@@ -45,6 +45,7 @@ type Props = {
 };
 
 const FROZEN_NOTE = "A frozen wallet does not stop product access.";
+const LIST_HREF = "/product-access";
 
 /**
  * True when focus is still in `box` or was lost (on the page body, or on a
@@ -78,13 +79,13 @@ export default function ProductAccessList({
   const seat = useGateSeat(gate, name);
   const [text, setText] = useState("");
   const [member, setMember] = useState<AdminV2MemberLookupHit | null>(null);
-  const [addError, setAddError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ProductAccessGrantRow | null>(null);
-  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const boxRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const addBoxRef = useRef<HTMLDivElement>(null);
+  const pendingAdd = useRef<AdminV2MemberLookupHit | null>(null);
+  const pendingRemove = useRef<ProductAccessGrantRow | null>(null);
 
   const listQuery = useQuery({
     queryKey: grantsKey(product),
@@ -126,30 +127,37 @@ export default function ProductAccessList({
     ]);
   }
 
+  function reloadList() {
+    void listQuery.refetch();
+  }
+
   const addMutation = useMutation({
     mutationFn: (hit: AdminV2MemberLookupHit) =>
       apiClient.addProductAccessGrant(product, hit.userId),
     onSuccess: async (_reply, hit) => {
       setText("");
       setMember(null);
-      setAddError(null);
+      pendingAdd.current = null;
       onDone({
         title: `Added to ${name}`,
         text: hit.name.displayName ?? hit.userId,
       });
       await readAgain();
     },
-    onError: (error) => {
-      setAddError(getApiErrorMessage(error, "The member could not be added."));
-    },
   });
+
+  function retryAdd() {
+    const hit = pendingAdd.current;
+    if (!hit || addMutation.isPending) return;
+    addMutation.mutate(hit);
+  }
 
   const removeMutation = useMutation({
     mutationFn: (grant: ProductAccessGrantRow) =>
       apiClient.removeProductAccessGrant(product, grant.user_id),
     onSuccess: async (_reply, grant) => {
       setRemoving(null);
-      setRemoveError(null);
+      pendingRemove.current = null;
       seat.release();
       onDone({
         title: `Removed from ${name}`,
@@ -157,12 +165,13 @@ export default function ProductAccessList({
       });
       await readAgain();
     },
-    onError: (error) => {
-      setRemoveError(
-        getApiErrorMessage(error, "The member could not be removed."),
-      );
-    },
   });
+
+  function retryRemove() {
+    const grant = pendingRemove.current;
+    if (!grant || removeMutation.isPending) return;
+    removeMutation.mutate(grant);
+  }
 
   // A write is done once the list has been read again. Then focus moves to a
   // part that stays: the removed row's button is gone, and the Add button is
@@ -229,7 +238,8 @@ export default function ProductAccessList({
             // One question at a time on the page (review r4 L1); the status
             // line above the list says which one comes first (review r5 L3).
             if (!seat.claim()) return;
-            setRemoveError(null);
+            removeMutation.reset();
+            pendingRemove.current = null;
             setRemoving(grant);
           }}
         >
@@ -239,9 +249,12 @@ export default function ProductAccessList({
     });
   }
 
-  let list;
-  if (listQuery.isPending || !listLanded) {
-    list = (
+  const listLoading =
+    !listQuery.isError && (listQuery.isPending || !listLanded);
+  const listReady = listLanded && listQuery.isSuccess;
+  let rows;
+  if (listLoading) {
+    rows = (
       <StateBlock
         variant="loading"
         shape="rows"
@@ -249,33 +262,36 @@ export default function ProductAccessList({
         label={`Loading the ${name} list`}
       />
     );
-  } else if (listQuery.isError) {
-    list = (
-      <StateBlock
-        variant="error"
-        what={`the ${name} list`}
-        reason={getApiErrorMessage(listQuery.error)}
-        onRetry={() => void listQuery.refetch()}
-      />
-    );
-  } else if (grants.length === 0) {
-    list = (
+  } else if (listReady && grants.length === 0) {
+    rows = (
       <StateBlock
         variant="empty"
         title="Nobody is on the list yet"
         text={`An empty list means nobody can use ${name}.`}
       />
     );
-  } else {
-    list = (
+  } else if (listReady) {
+    rows = (
       <DataTable
         title={`${name} list`}
         columns={columns}
         rows={grants}
         rowKey={(grant) => grant.user_id}
         minWidth={canEdit ? 520 : 420}
+        stacked={{
+          title: (grant) => `Member ${grantLabel(grant) ?? grant.user_id}`,
+          // Two accounts can share an email or a phone; the ID is their own.
+          tieBreak: (grant) => `ID ${grant.user_id}`,
+          // Under the list's h3 ("Members on the list").
+          headingLevel: 4,
+          facts: ["member", "added"],
+          // The column is only there for an admin who may edit the list.
+          action: canEdit ? "remove" : undefined,
+        }}
       />
     );
+  } else {
+    rows = null;
   }
 
   const removingLabel = removing ? grantLabel(removing) : null;
@@ -302,7 +318,7 @@ export default function ProductAccessList({
                 value={text}
                 onValueChange={(next) => {
                   setText(next);
-                  setAddError(null);
+                  if (addMutation.isError) addMutation.reset();
                 }}
                 onMemberChange={setMember}
                 frozenNote={FROZEN_NOTE}
@@ -320,7 +336,9 @@ export default function ProductAccessList({
                 addMutation.isPending
               }
               onClick={() => {
-                if (member && !alreadyListed) addMutation.mutate(member);
+                if (!member || alreadyListed) return;
+                pendingAdd.current = member;
+                addMutation.mutate(member);
               }}
             >
               Add
@@ -331,11 +349,15 @@ export default function ProductAccessList({
               {`Already on the ${name} list.`}
             </p>
           ) : null}
-          {addError ? (
-            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-              {addError}
-            </p>
-          ) : null}
+          <ErrorLine
+            error={addMutation.error}
+            op="write"
+            about="Could not add this member."
+            onRetry={retryAdd}
+            onReload={reloadList}
+            onCheck={reloadList}
+            listHref={LIST_HREF}
+          />
         </div>
       ) : null}
 
@@ -356,7 +378,15 @@ export default function ProductAccessList({
         </p>
       ) : null}
 
-      {list}
+      {rows}
+      <ErrorLine
+        error={listQuery.isError ? listQuery.error : null}
+        op="read"
+        about={`Could not load the ${name} list.`}
+        onRetry={reloadList}
+        onReload={reloadList}
+        listHref={LIST_HREF}
+      />
 
       <ConfirmDialog
         open={removing !== null}
@@ -367,13 +397,26 @@ export default function ProductAccessList({
         confirmLabel="Remove"
         tone="danger"
         busy={removeMutation.isPending}
-        error={removeError}
+        failure={
+          <ErrorLine
+            error={removeMutation.error}
+            op="write"
+            about="Could not remove this member."
+            onRetry={retryRemove}
+            onReload={reloadList}
+            onCheck={reloadList}
+            listHref={LIST_HREF}
+          />
+        }
         onConfirm={() => {
-          if (removing && canEdit) removeMutation.mutate(removing);
+          if (!removing || !canEdit || removeMutation.isPending) return;
+          pendingRemove.current = removing;
+          removeMutation.mutate(removing);
         }}
         onCancel={() => {
           setRemoving(null);
-          setRemoveError(null);
+          pendingRemove.current = null;
+          removeMutation.reset();
           seat.release();
         }}
       />

@@ -2,6 +2,10 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken, MongooseModule } from '@nestjs/mongoose';
 
 import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
+import { NotificationSkipCount } from 'src/notification/schemas/notification-skip-count.schema';
+import { OpsAlertDelivery } from 'src/ops-alert/schemas/ops-alert-delivery.schema';
+import { AdminEmailCountsController } from './admin-email-counts.controller';
+import { AdminEmailCountsService } from './admin-email-counts.service';
 import { NotificationCampaignModule } from './notification-campaign.module';
 
 /**
@@ -30,5 +34,40 @@ describe('NotificationCampaignModule wiring', () => {
       .map((provider) => (provider as { provide?: unknown }).provide);
 
     expect(modelTokens).toContain(getModelToken(NotificationDelivery.name));
+  });
+
+  // #5723 slice 2.3: the email counts read both delivery ledgers, so the ops
+  // ledger's model must be registered here too, or bootstrap fails.
+  it('wires the email counts: the ops ledger model, the controller and the service', () => {
+    const imports =
+      (Reflect.getMetadata(
+        MODULE_METADATA.IMPORTS,
+        NotificationCampaignModule,
+      ) as unknown[]) ?? [];
+    const modelTokens = imports
+      .filter(
+        (entry): entry is { module: unknown; providers?: unknown[] } =>
+          !!entry &&
+          typeof entry === 'object' &&
+          (entry as { module?: unknown }).module === MongooseModule,
+      )
+      .flatMap((dynamic) => dynamic.providers ?? [])
+      .map((provider) => (provider as { provide?: unknown }).provide);
+    expect(modelTokens).toContain(getModelToken(OpsAlertDelivery.name));
+    // #5813: the same counts read the skip counter, so its model is registered
+    // here too, or bootstrap fails.
+    expect(modelTokens).toContain(getModelToken(NotificationSkipCount.name));
+    expect(
+      Reflect.getMetadata(
+        MODULE_METADATA.CONTROLLERS,
+        NotificationCampaignModule,
+      ),
+    ).toContain(AdminEmailCountsController);
+    expect(
+      Reflect.getMetadata(
+        MODULE_METADATA.PROVIDERS,
+        NotificationCampaignModule,
+      ),
+    ).toContain(AdminEmailCountsService);
   });
 });

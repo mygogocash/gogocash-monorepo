@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Logger,
   NotFoundException,
   NotImplementedException,
@@ -16,6 +17,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_BOTH_PASS_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_DELETION_SCHEDULED_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE,
   ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_CODE,
   ADMIN_V2_MEMBER_MERGE_MYCASHBACK_HQ_ONLY_MESSAGE,
@@ -23,6 +25,8 @@ import {
   ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
+  ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
   ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE,
@@ -30,6 +34,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
   ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE,
   adminV2MemberMergeAlreadyMessage,
+  adminV2MemberMergeDisabledMessage,
   adminV2MemberMergeFrozenMessage,
   type AdminV2MemberMergeResponse,
 } from '@gogocash/contracts';
@@ -201,6 +206,30 @@ async function settle<T>(promise: Promise<T>): Promise<T | Error> {
   } catch (error) {
     return error as Error;
   }
+}
+
+/**
+ * The replay's coded 403 (#4336, review L1 on #5671): the merge under this id
+ * went through, only its result is withheld, so the page keeps the id.
+ */
+const REPLAY_WITHHELD = {
+  code: ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_CODE,
+  message: ADMIN_V2_MEMBER_MERGE_REPLAY_OUT_OF_SCOPE_MESSAGE,
+};
+
+/** Every other 403 here: the plain out-of-scope refusal, with no code. */
+function expectPlainOutOfScope(failure: unknown): void {
+  expect(failure).toBeInstanceOf(ForbiddenException);
+  expect((failure as ForbiddenException).getResponse()).toEqual(
+    new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE).getResponse(),
+  );
+}
+
+function expectReplayWithheld(failure: unknown): void {
+  expect(failure).toBeInstanceOf(ForbiddenException);
+  expect((failure as ForbiddenException).getResponse()).toEqual(
+    REPLAY_WITHHELD,
+  );
 }
 
 const SAVED_SWITCH = process.env.MEMBER_MERGE_ENABLED;
@@ -425,9 +454,18 @@ describe('member merge write frame (#4336 slice B1)', () => {
     ])('rule 5: the same id for %s is 409', async (_label, pair) => {
       await runMemberMerge(s.deps, input());
       const before = state(s);
-      await expect(runMemberMerge(s.deps, input(pair))).rejects.toThrow(
-        new ConflictException(ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE),
+      const refusal = await runMemberMerge(s.deps, input(pair)).then(
+        () => null,
+        (error: unknown) => error,
       );
+      expect(refusal).toBeInstanceOf(ConflictException);
+      // #5710 round 2: coded, so the admin error kit reads the admin's own
+      // earlier try, never "Someone changed it since you opened it".
+      expect((refusal as ConflictException).getResponse()).toMatchObject({
+        code: ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE,
+        message: ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE,
+      });
+      expect(ADMIN_V2_MEMBER_MERGE_KEY_REUSE_CODE).toBe('REQUEST_KEY_REUSED');
       expect(state(s)).toEqual(before);
     });
 
@@ -502,6 +540,81 @@ describe('member merge write frame (#4336 slice B1)', () => {
   });
 
   /**
+   * Rule 1 and the replay's coded 403 (#4336, review L3 on #5694): only the
+   * replay of a finished id answers `MEMBER_MERGE_REPLAY_OUT_OF_SCOPE`. A
+   * refusal that answers before the lookup says nothing about an earlier
+   * send, so it carries no code even on a retry of a finished id, and the
+   * page keeps that id's "sent with no answer" mark. `toThrow(new X(msg))`
+   * compares only the message, so each answer is compared whole.
+   */
+  describe('every refusal before the mergeId lookup carries no code (review L3 on #5694)', () => {
+    function withoutScope(): MemberMergeWriteInput {
+      const { access: _left, ...rest } = input();
+      return rest as MemberMergeWriteInput;
+    }
+
+    const cases: [
+      string,
+      () => void,
+      () => Promise<AdminV2MemberMergeResponse>,
+      HttpException,
+    ][] = [
+      [
+        'the switch off',
+        () => {
+          process.env.MEMBER_MERGE_ENABLED = '0';
+        },
+        () => runMemberMerge(s.deps, input()),
+        new ForbiddenException(ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE),
+      ],
+      [
+        'a mover missing',
+        () => undefined,
+        () => runMemberMerge({ ...s.deps, movers: undefined }, input()),
+        new NotImplementedException(ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE),
+      ],
+      [
+        'no admin scope',
+        () => undefined,
+        () => runMemberMerge(s.deps, withoutScope()),
+        new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE),
+      ],
+      [
+        'a kept id that is not one',
+        () => undefined,
+        () => runMemberMerge(s.deps, input({ keptUserId: 'nope' })),
+        new BadRequestException(ADMIN_V2_MEMBER_MERGE_BAD_ID_MESSAGE),
+      ],
+      [
+        'the same account twice',
+        () => undefined,
+        () =>
+          runMemberMerge(s.deps, input({ closedUserId: ALICE.toUpperCase() })),
+        new BadRequestException(ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE),
+      ],
+    ];
+
+    it.each(cases)(
+      'a retry of a finished id refused for %s: the plain answer, no code, nothing read or written',
+      async (_label, arrange, retry, plain) => {
+        await runMemberMerge(s.deps, input());
+        const before = state(s);
+        const opsBefore = s.ops.length;
+        const readsBefore = s.reads.length;
+        arrange();
+        const failure = await settle(retry());
+        expect(failure).toBeInstanceOf(plain.constructor);
+        const answer = (failure as HttpException).getResponse();
+        expect(answer).toEqual(plain.getResponse());
+        expect(answer).not.toHaveProperty('code');
+        expect(s.ops.length).toBe(opsBefore);
+        expect(s.reads.length).toBe(readsBefore);
+        expect(state(s)).toEqual(before);
+      },
+    );
+  });
+
+  /**
    * #5601 follow-ups 21 and 35 (privacy review, "before the switch" 1): the
    * write takes the admin's scope with no default. A caller that leaves it
    * out, or passes one whose two halves disagree, is refused with the
@@ -565,8 +678,9 @@ describe('member merge write frame (#4336 slice B1)', () => {
       await runMemberMerge(s.deps, input());
       const before = state(s);
       const opsBefore = s.ops.length;
-      await expect(runMemberMerge(s.deps, withoutScope())).rejects.toThrow(
-        new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE),
+      // Refused before the lookup, so it carries no replay code (rule 1).
+      expectPlainOutOfScope(
+        await settle(runMemberMerge(s.deps, withoutScope())),
       );
       expect(s.ops.length).toBe(opsBefore);
       expect(state(s)).toEqual(before);
@@ -655,17 +769,19 @@ describe('member merge write frame (#4336 slice B1)', () => {
       }
     });
 
-    it("403 to an admin outside both accounts' markets: no answer, no read, no after-commit pass", async () => {
+    it("coded 403 to an admin outside both accounts' markets: no answer, no read, no after-commit pass", async () => {
       const runs: string[] = [];
       const movers = counted(runs);
       await runMemberMerge({ ...s.deps, movers }, input(pair));
       const before = state(s);
-      await expect(
-        runMemberMerge(
-          { ...s.deps, movers },
-          input({ ...pair, access: vietnam }),
+      expectReplayWithheld(
+        await settle(
+          runMemberMerge(
+            { ...s.deps, movers },
+            input({ ...pair, access: vietnam }),
+          ),
         ),
-      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+      );
       expect(s.reads).toEqual([]);
       expect(state(s)).toEqual(before);
       expect(runs).toEqual(['merge-1']);
@@ -675,14 +791,16 @@ describe('member merge write frame (#4336 slice B1)', () => {
       ['kept', IDS.alice],
       ['closed', IDS.nok],
     ])(
-      '403 when only the %s account is now outside the admin markets',
+      'coded 403 when only the %s account is now outside the admin markets',
       async (_label, id) => {
         await runMemberMerge(s.deps, input(pair));
         s.users.commitUpdate({ _id: id }, { market: 'VN' });
         const before = state(s);
-        await expect(
-          runMemberMerge(s.deps, input({ ...pair, access: thailand })),
-        ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+        expectReplayWithheld(
+          await settle(
+            runMemberMerge(s.deps, input({ ...pair, access: thailand })),
+          ),
+        );
         expect(s.reads).toEqual([]);
         expect(state(s)).toEqual(before);
       },
@@ -691,9 +809,9 @@ describe('member merge write frame (#4336 slice B1)', () => {
     it('an account stored with no market is outside a country admin, as on a new merge', async () => {
       // Ben is a pre-#1890 account with no market.
       await runMemberMerge(s.deps, input());
-      await expect(
-        runMemberMerge(s.deps, input({ access: thailand })),
-      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+      expectReplayWithheld(
+        await settle(runMemberMerge(s.deps, input({ access: thailand }))),
+      );
       expect(s.reads).toEqual([]);
     });
 
@@ -711,9 +829,11 @@ describe('member merge write frame (#4336 slice B1)', () => {
         keptUserId: gone.toHexString(),
         closedUserId: NOK,
       };
-      await expect(
-        runMemberMerge(s.deps, input({ ...gonePair, access: thailand })),
-      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+      expectReplayWithheld(
+        await settle(
+          runMemberMerge(s.deps, input({ ...gonePair, access: thailand })),
+        ),
+      );
       expect(s.reads).toEqual([]);
       expect(await runMemberMerge(s.deps, input(gonePair))).toEqual({
         mergeId: 'merge-gone',
@@ -790,9 +910,13 @@ describe('member merge write frame (#4336 slice B1)', () => {
           });
         });
       commitBetween(s);
-      await expect(
-        runMemberMerge(s.deps, input({ ...pair, access: vietnam })),
-      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+      // The merge under this id went through (another request's commit), so
+      // this is the replay's coded 403, not "nothing moved".
+      expectReplayWithheld(
+        await settle(
+          runMemberMerge(s.deps, input({ ...pair, access: vietnam })),
+        ),
+      );
       expect(s.reads).toEqual([]);
       expect(user(s, IDS.nok).merged_into_user_id).toBeUndefined();
 
@@ -807,6 +931,75 @@ describe('member merge write frame (#4336 slice B1)', () => {
           entity_id: ALICE,
         }),
       ]);
+    });
+
+    /**
+     * #4336, review L2 on #5671: a region admin's replay is checked like a
+     * country admin's (mutant A4 skipped it for `kind: 'region'` and passed
+     * every test). Alice and Nok are stored in Thailand.
+     */
+    describe('a region-scoped Super Admin', () => {
+      const region = (countrySet: string[]): AdminGeoAccess => ({
+        scope: { kind: 'region', regionIds: ['sea'] },
+        countrySet,
+      });
+
+      it('whose markets hold both accounts gets the replay, with one read row', async () => {
+        const runs: string[] = [];
+        const movers = counted(runs);
+        const first = await runMemberMerge({ ...s.deps, movers }, input(pair));
+        const again = await runMemberMerge(
+          { ...s.deps, movers },
+          input({ ...pair, access: region(['TH', 'VN']) }),
+        );
+        expect(again).toEqual({ ...first, duplicate: true });
+        expect(s.reads).toEqual([
+          expect.objectContaining({
+            action: ADMIN_V2_MEMBER_MERGE_RESULT_READ_ACTION,
+            entity_id: ALICE,
+            metadata: expect.objectContaining({ subject_ids: [ALICE, NOK] }),
+          }),
+        ]);
+        expect(runs).toEqual(['merge-1', 'merge-1']);
+      });
+
+      it.each([
+        ['a region whose markets leave Thailand out', ['VN', 'MY']],
+        ['a region that resolves to no market (#5645)', []],
+      ])(
+        '%s gets the coded 403: no answer, no read, no after-commit pass',
+        async (_label, countrySet) => {
+          const runs: string[] = [];
+          const movers = counted(runs);
+          await runMemberMerge({ ...s.deps, movers }, input(pair));
+          const before = state(s);
+          expectReplayWithheld(
+            await settle(
+              runMemberMerge(
+                { ...s.deps, movers },
+                input({ ...pair, access: region(countrySet) }),
+              ),
+            ),
+          );
+          expect(s.reads).toEqual([]);
+          expect(state(s)).toEqual(before);
+          expect(runs).toEqual(['merge-1']);
+        },
+      );
+
+      it('whose markets hold only the kept account gets the coded 403', async () => {
+        await runMemberMerge(s.deps, input(pair));
+        s.users.commitUpdate({ _id: IDS.nok }, { market: 'PH' });
+        expectReplayWithheld(
+          await settle(
+            runMemberMerge(
+              s.deps,
+              input({ ...pair, access: region(['TH', 'VN']) }),
+            ),
+          ),
+        );
+        expect(s.reads).toEqual([]);
+      });
     });
   });
 
@@ -1005,6 +1198,22 @@ describe('member merge write frame (#4336 slice B1)', () => {
         adminV2MemberMergeAlreadyMessage(
           ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
         ),
+      ],
+      // #5862 X3 (founder decision #5376): a disabled account on either
+      // side, read from the locked row, before the frozen wallet.
+      [
+        'the kept account disabled',
+        (st) => st.users.commitUpdate({ _id: IDS.alice }, { disabled: true }),
+        adminV2MemberMergeDisabledMessage('Alice Smith'),
+      ],
+      [
+        'the closed account disabled, and its wallet frozen too (disabled first)',
+        (st) =>
+          st.users.commitUpdate(
+            { _id: IDS.ben },
+            { disabled: true, wallet_frozen: true },
+          ),
+        adminV2MemberMergeDisabledMessage('Ben Lee'),
       ],
       [
         'wallet frozen',
@@ -1500,9 +1709,10 @@ describe('member merge write frame (#4336 slice B1)', () => {
         countrySet: ['VN'],
       };
       const before = state(s);
-      await expect(
-        runMemberMerge(s.deps, input({ access: vietnam })),
-      ).rejects.toThrow(ForbiddenException);
+      // A new merge, not a replay: the plain 403, never the replay's code.
+      expectPlainOutOfScope(
+        await settle(runMemberMerge(s.deps, input({ access: vietnam }))),
+      );
       expect(state(s)).toEqual(before);
     });
 
@@ -1514,16 +1724,18 @@ describe('member merge write frame (#4336 slice B1)', () => {
         countrySet: ['VN'],
       };
       const before = state(s);
-      await expect(
-        runMemberMerge(
-          s.deps,
-          input({
-            keptUserId: IDS.linh.toHexString(),
-            closedUserId: ALICE,
-            access: vietnam,
-          }),
+      expectPlainOutOfScope(
+        await settle(
+          runMemberMerge(
+            s.deps,
+            input({
+              keptUserId: IDS.linh.toHexString(),
+              closedUserId: ALICE,
+              access: vietnam,
+            }),
+          ),
         ),
-      ).rejects.toThrow(ForbiddenException);
+      );
       expect(state(s)).toEqual(before);
     });
 

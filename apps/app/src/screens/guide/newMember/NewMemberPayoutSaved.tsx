@@ -39,6 +39,7 @@ export function NewMemberPayoutSaved({
         {tc("Use it when you withdraw your cashback")}
       </GText>
       <GuideButton
+        haptic="navigate"
         label={tc("Go to Home")}
         onPress={onHome}
         testID="new-member-go-home"

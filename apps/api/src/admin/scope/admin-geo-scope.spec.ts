@@ -12,6 +12,7 @@ import {
   assertBrandMutable,
   assertBrandReadable,
   assertCanMutateGlobal,
+  assertCanMutateThbList,
   assertInScope,
   assertMintingIsHq,
   assertOfferReadable,
@@ -25,6 +26,7 @@ import {
   countrySetInClause,
   marketScopeFilter,
   mergeMarketScope,
+  mergeMemberMarketScope,
   isEmptyCountryAssignment,
   marketCodesOf,
   defaultCountryLabelForAccess,
@@ -36,6 +38,7 @@ import {
   requireInviteAdminGeoScope,
   resolveAccessFromUser,
   resolveCountrySet,
+  THB_LIST_MARKET,
   type AdminGeoAccess,
 } from './admin-geo-scope';
 
@@ -71,6 +74,116 @@ describe('admin geo scope helpers', () => {
           countryCodes: ['th', 'Vietnam'],
         }),
       ).toEqual({ kind: 'country', countryCodes: ['TH', 'VN'] });
+    });
+
+    // #5650: `admin_regions` slugs are stored lower case. A region id typed
+    // 'SEA' named no region, so the admin resolved to no countries.
+    describe('region ids (#5650)', () => {
+      const MEKONG = {
+        slug: 'mekong',
+        label: 'Mekong',
+        countryCodes: ['VN', 'LA'],
+      };
+      const regions = [SEA_ADMIN_REGION, MEKONG];
+
+      it('lower-cases and trims each id, as the region slugs are stored, and drops a repeat', () => {
+        expect(
+          requireInviteAdminGeoScope(
+            { kind: 'region', regionIds: ['SEA', ' sea ', 'Mekong'] },
+            regions,
+          ),
+        ).toEqual({ kind: 'region', regionIds: ['sea', 'mekong'] });
+      });
+
+      it('gives an id typed in upper case the countries of its region', () => {
+        const scope = requireInviteAdminGeoScope(
+          { kind: 'region', regionIds: ['SEA'] },
+          regions,
+        );
+
+        expect(resolveCountrySet(scope, regions)).toEqual([
+          'TH',
+          'VN',
+          'PH',
+          'LA',
+        ]);
+      });
+
+      it('refuses a region that does not exist with 400 and names it in lower case', () => {
+        expect(() =>
+          requireInviteAdminGeoScope(
+            { kind: 'region', regionIds: ['sea', 'EU'] },
+            regions,
+          ),
+        ).toThrow(BadRequestException);
+        expect(() =>
+          requireInviteAdminGeoScope(
+            { kind: 'region', regionIds: ['sea', 'EU'] },
+            regions,
+          ),
+        ).toThrow(/Unknown region: eu\./);
+      });
+
+      it('does not echo more than a few ids, or long ones, back to the caller', () => {
+        const message = (() => {
+          try {
+            requireInviteAdminGeoScope(
+              {
+                kind: 'region',
+                regionIds: [
+                  'x'.repeat(200),
+                  ...Array.from({ length: 20 }, (_, index) => `gone${index}`),
+                ],
+              },
+              regions,
+            );
+          } catch (error) {
+            return (error as Error).message;
+          }
+          return '';
+        })();
+
+        expect(message).toContain('x'.repeat(40));
+        expect(message).not.toContain('x'.repeat(41));
+        expect(message).toContain('gone3');
+        expect(message).not.toContain('gone4');
+      });
+
+      it('refuses a region scope with no id', () => {
+        expect(() =>
+          requireInviteAdminGeoScope(
+            { kind: 'region', regionIds: [] },
+            regions,
+          ),
+        ).toThrow('A region scope requires at least one region');
+      });
+
+      // The caller loads `listRegions()`. One that does not (or an explicit
+      // `undefined`, which a required parameter cannot stop here because
+      // apps/api compiles without strictNullChecks) must refuse, never pass.
+      it.each([[undefined], [[]]])(
+        'refuses every region id when the regions were not loaded (%j)',
+        (none) => {
+          expect(() =>
+            requireInviteAdminGeoScope(
+              { kind: 'region', regionIds: ['sea'] },
+              none as never,
+            ),
+          ).toThrow(BadRequestException);
+        },
+      );
+
+      it('needs no regions for head office or a country scope', () => {
+        expect(requireInviteAdminGeoScope({ kind: 'hq' })).toEqual({
+          kind: 'hq',
+        });
+        expect(
+          requireInviteAdminGeoScope({
+            kind: 'country',
+            countryCodes: ['th'],
+          }),
+        ).toEqual({ kind: 'country', countryCodes: ['TH'] });
+      });
     });
   });
 
@@ -566,6 +679,50 @@ describe('admin geo scope helpers', () => {
     });
   });
 
+  describe('mergeMemberMarketScope', () => {
+    it('does not add a filter for HQ', () => {
+      expect(mergeMemberMarketScope({ status: 'active' }, 'all')).toEqual({
+        status: 'active',
+      });
+    });
+
+    /**
+     * The member hub refuses a row with no market (`marketCodesOf` is
+     * empty). A country admin's member list uses the same rule, so the
+     * home-market null fold in `marketScopeFilter` does not apply here.
+     */
+    it('does not fold a missing market into the home market', () => {
+      expect(mergeMemberMarketScope({ anonymized_at: null }, ['TH'])).toEqual({
+        anonymized_at: null,
+        market: { $in: ['TH'] },
+      });
+      expect(mergeMemberMarketScope({}, ['TH', 'VN'])).toEqual({
+        market: { $in: ['TH', 'VN'] },
+      });
+    });
+
+    it('matches nothing for an empty assignment', () => {
+      expect(mergeMemberMarketScope({ status: 'active' }, [])).toEqual({
+        status: 'active',
+        market: { $in: [] },
+      });
+    });
+
+    it('leaves a scope without the home market as an exact list', () => {
+      expect(mergeMemberMarketScope({}, ['VN'])).toEqual({
+        market: { $in: ['VN'] },
+      });
+    });
+
+    it('narrows a dropdown null fold so a missing market stays out', () => {
+      expect(
+        mergeMemberMarketScope({ market: { $in: ['TH', null] } }, ['TH']),
+      ).toEqual({
+        $and: [{ market: { $in: ['TH', null] } }, { market: { $in: ['TH'] } }],
+      });
+    });
+  });
+
   describe('adminRosterScopeFilter', () => {
     it('does not add a filter for HQ', () => {
       expect(adminRosterScopeFilter('all')).toEqual({ kind: 'unrestricted' });
@@ -954,6 +1111,92 @@ describe('admin geo scope helpers', () => {
       expect(offerIsReadable(['VN'], thTeam.countrySet)).toBe(false);
       expect(offerIsReadable(['TH'], mekong.countrySet)).toBe(false);
       expect(offerIsReadable(['VN'], mekong.countrySet)).toBe(true);
+    });
+  });
+
+  /*
+   * #5287 (founder, 6 Nov 2026): the membership tiers and the subscription
+   * plans store no market. Each is one THB list, so it is Thailand's: an
+   * admin whose markets include Thailand changes it, a country team with TH
+   * included. That is the withdraw fee coupons' Thailand check (#4361),
+   * without the coupons' country-team refusal.
+   */
+  describe('assertCanMutateThbList (#5287)', () => {
+    const WORDS = 'Only admins whose markets include Thailand can change it.';
+    const MEKONG = {
+      slug: 'mekong',
+      label: 'Mekong',
+      countryCodes: ['VN', 'LA'],
+    };
+    const RETIRED = { slug: 'retired', label: 'Retired', countryCodes: [] };
+    const regions = [SEA_ADMIN_REGION, MEKONG, RETIRED];
+    const as = (scope: unknown) => resolveAccessFromUser({ scope }, regions);
+    const allowed = [
+      ['head office', HQ_ACCESS],
+      ['a region that includes TH', as({ kind: 'region', regionIds: ['sea'] })],
+      ['a Thailand team', as({ kind: 'country', countryCodes: ['TH'] })],
+      [
+        'a team for Thailand and Vietnam',
+        as({ kind: 'country', countryCodes: ['VN', 'TH'] }),
+      ],
+    ] as const;
+    const refused = [
+      ['a Vietnam team', as({ kind: 'country', countryCodes: ['VN'] })],
+      ['a region without TH', as({ kind: 'region', regionIds: ['mekong'] })],
+    ] as const;
+    const holdNoMarket = [
+      ['an empty region', as({ kind: 'region', regionIds: ['retired'] })],
+      ['an unknown region slug', as({ kind: 'region', regionIds: ['gone'] })],
+      ['a country team with no country', as({ kind: 'country' })],
+    ] as const;
+
+    it('names Thailand as the market of the THB lists', () => {
+      expect(THB_LIST_MARKET).toBe('TH');
+    });
+
+    it.each(allowed)('lets %s change it', (_who, access) => {
+      expect(() => assertCanMutateThbList(access, WORDS)).not.toThrow();
+    });
+
+    it.each(refused)(
+      'refuses %s with the words the caller names',
+      (_who, access) => {
+        expect(() => assertCanMutateThbList(access, WORDS)).toThrow(
+          new ForbiddenException(WORDS),
+        );
+      },
+    );
+
+    it.each(holdNoMarket)(
+      'refuses %s with the out-of-scope 403, as a worldwide write is (#5645)',
+      (_who, access) => {
+        expect(access.countrySet).toEqual([]);
+        expect(() => assertCanMutateThbList(access, WORDS)).toThrow(
+          new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE),
+        );
+      },
+    );
+
+    it("takes exactly the admins the fee coupons' Thailand check takes, a country team included", () => {
+      for (const [who, access] of [...allowed, ...refused, ...holdNoMarket]) {
+        let coupons = true;
+        try {
+          assertInScope(['TH'], access.countrySet);
+        } catch {
+          coupons = false;
+        }
+        let lists = true;
+        try {
+          assertCanMutateThbList(access, WORDS);
+        } catch {
+          lists = false;
+        }
+        expect({ who, lists }).toEqual({ who, lists: coupons });
+      }
+      // The coupons also refuse every country team; these lists do not.
+      const thTeam = allowed[2][1];
+      expect(() => assertCanMutateGlobal(thTeam)).toThrow(ForbiddenException);
+      expect(() => assertCanMutateThbList(thTeam, WORDS)).not.toThrow();
     });
   });
 });

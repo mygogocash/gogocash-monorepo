@@ -8,6 +8,10 @@ import {
   type UniversalSearchPayout,
   type UniversalSearchResult,
 } from "@/lib/api/universalSearchApi";
+import {
+  linkedSearchHref,
+  memberListSearchHref,
+} from "@/lib/linkedSearchHandoff";
 
 export type GlobalSearchMyCashbackHit = {
   _id: string;
@@ -135,7 +139,7 @@ export function resolveGlobalSearchHref(
     return `/users?highlight=${encodeURIComponent(results.users[0]._id)}`;
   }
   if (results.mycashbackUsers[0]) {
-    return `/users/mycashback?search=${encodeURIComponent(search)}`;
+    return myCashbackSearchHref(search);
   }
   if (results.offers[0]?._id) {
     return `/brands/${encodeURIComponent(results.offers[0]._id)}`;
@@ -143,12 +147,35 @@ export function resolveGlobalSearchHref(
   if (results.withdraws[0]?._id) {
     return `/withdraw/${encodeURIComponent(results.withdraws[0]._id)}`;
   }
-  return `/users?search=${encodeURIComponent(search)}`;
+  return usersSearchHref(search);
 }
 
-/** #3132 — the linked results page for one query. */
+/**
+ * #5862 P-L4: the Members list for what was typed. An exact member ID stays
+ * as `?search=<id>`; an email, phone number or name is handed over in memory
+ * (`?ref=`), as Find linked records does.
+ */
+export function usersSearchHref(query: string): string {
+  return memberListSearchHref("/users", query);
+}
+
+/** #5862 P-L4: the MyCashback list for what was typed, by the same rule. */
+export function myCashbackSearchHref(query: string): string {
+  return memberListSearchHref("/users/mycashback", query);
+}
+
+/**
+ * #3132 — the linked results page for a typed query. An exact ID stays in the
+ * address; anything else (an email, a phone number, a name) is handed to the
+ * page in memory, so it never sits in the address bar (#5796 L4).
+ */
 export function opsSearchHref(query: string): string {
-  return `/ops-search?q=${encodeURIComponent(query.trim())}`;
+  return linkedSearchHref(query);
+}
+
+/** The linked results page for a record ID the caller already holds. */
+export function opsSearchIdHref(id: string): string {
+  return `/ops-search?q=${encodeURIComponent(id.trim())}`;
 }
 
 /** The Conversions list, filtered to this one partner record. */

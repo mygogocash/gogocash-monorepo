@@ -360,6 +360,24 @@ describe('UserService referral join points (#2819)', () => {
       expect(queuedEventIds()).toEqual([PHONE_EVENT]);
     });
 
+    // #5862 P-L3: a failed queue write names the friend by userRef only.
+    it('given the rescue row cannot be queued > then the sign-in still answers and the friend is logged by userRef, never the full id', async () => {
+      outboxUpdateOne.mockImplementation(() =>
+        Promise.reject(new Error('mongo down')),
+      );
+
+      await expect(verifiedFriend()).resolves.toEqual(
+        expect.objectContaining({ _id: FRIEND }),
+      );
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `recovery outbox failed for userRef=${FRIEND_HEX.slice(-6)}`,
+        ),
+      );
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(FRIEND_HEX);
+    });
+
     it('given the friend signed up through the link (no claim at all) > then the rescue row is still queued', async () => {
       await verifiedFriend();
 
@@ -371,7 +389,7 @@ describe('UserService referral join points (#2819)', () => {
      * sign-in, so skipping on an unreadable claim history only delays it;
      * paying on it could pay the one case D1 excludes.
      */
-    it('given the claim history cannot be read > then nothing is queued and the friend id is logged', async () => {
+    it('given the claim history cannot be read > then nothing is queued and the friend is logged by userRef, never the full id', async () => {
       claimModel.find.mockImplementation(() => {
         throw new Error('mongo down');
       });
@@ -381,7 +399,12 @@ describe('UserService referral join points (#2819)', () => {
       );
 
       expect(outboxUpdateOne).not.toHaveBeenCalled();
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining(FRIEND_HEX));
+      // #5862 P-L3: the last 6 characters of the id (`userRef`), as the
+      // withdrawal ops alerts carry it; the full id never reaches the log.
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(`userRef=${FRIEND_HEX.slice(-6)}`),
+      );
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(FRIEND_HEX);
     });
   });
 });

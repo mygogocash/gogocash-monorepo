@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import toast from "react-hot-toast";
 
 import {
@@ -9,14 +9,15 @@ import {
   putWalletUnfreeze,
   type WalletFreezeLogRow,
 } from "@/lib/api/adminModulesApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
   WALLET_FREEZE_REASON_MAX,
   isValidWalletFreezeReason,
 } from "@/lib/walletAdjustment";
 
+import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import ErrorLine from "../ui/ErrorLine";
 import StatusPill from "../ui/StatusPill";
 
 import {
@@ -70,14 +71,18 @@ export default function MemberFreeze({
   userId,
   status,
   log,
+  listHref,
 }: {
   userId: string;
   /** The wallet read's status: "active" or "frozen"; undefined while loading. */
   status: string | undefined;
   log: readonly WalletFreezeLogRow[];
+  /** Hub the 404 "Back to the list" link returns to. */
+  listHref?: string;
 }) {
   const queryClient = useQueryClient();
   const reasonId = useId();
+  const reasonRef = useRef<HTMLInputElement>(null);
   const [reason, setReason] = useState("");
   const state = freezeState(status, log);
   const change = useMutation({
@@ -91,9 +96,11 @@ export default function MemberFreeze({
       setReason("");
       void queryClient.invalidateQueries({ queryKey: ["admin", "wallet"] });
     },
-    onError: (error) =>
-      toast.error(getApiErrorMessage(error, "Couldn't change the freeze.")),
   });
+  const replay =
+    status !== undefined && isValidWalletFreezeReason(reason)
+      ? () => change.mutate()
+      : undefined;
   const lines = freezeLogLines(log);
 
   return (
@@ -113,8 +120,9 @@ export default function MemberFreeze({
           ].map((row) => (
             <div
               key={row.label}
-              className="grid min-h-9 items-center gap-3"
-              style={{ gridTemplateColumns: "170px minmax(0, 1fr) 28px" }}
+              // The label stacks over the value below 400px, as
+              // KeyValueList does (#5707).
+              className="grid min-h-9 grid-cols-1 items-center gap-x-3 gap-y-0.5 min-[400px]:grid-cols-[170px_minmax(0,1fr)_28px]"
             >
               <span className="text-ggc-body text-ggc-ink-muted">
                 {row.label}
@@ -134,6 +142,18 @@ export default function MemberFreeze({
             </div>
           ))}
         </div>
+        <ErrorLine
+          error={change.error}
+          op="write"
+          about="Could not change this freeze."
+          fields={{ reason: "Reason (required)" }}
+          onFixField={(field) => {
+            if (field === "reason") reasonRef.current?.focus();
+          }}
+          onRetry={replay}
+          onReload={replay}
+          listHref={listHref}
+        />
       </DrillBlock>
       <form
         className={FORM_BOX}
@@ -148,6 +168,7 @@ export default function MemberFreeze({
           </label>
           <input
             id={reasonId}
+            ref={reasonRef}
             type="text"
             maxLength={WALLET_FREEZE_REASON_MAX}
             placeholder={
@@ -188,6 +209,21 @@ export default function MemberFreeze({
             rows={lines}
             rowKey={(row) => row.id}
             minWidth={720}
+            stacked={{
+              // What happened, when and who: a freeze and an unfreeze in one
+              // minute still read apart (#5707 S12).
+              title: (row) =>
+                [
+                  row.action.label,
+                  row.date,
+                  row.time,
+                  row.by.startsWith(EMPTY_VALUE) ? "" : `by ${row.by}`,
+                ]
+                  .filter(Boolean)
+                  .join(" "),
+              status: "action",
+              facts: ["date", "reason", "by"],
+            }}
           />
         )}
       </DrillBlock>

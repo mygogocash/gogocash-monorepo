@@ -1,0 +1,5 @@
+# A `provider` that a sign-in outside `id_firebase` wrote says nothing about the main login
+
+- Lesson: Before a rule reads the stored `provider` to decide what a login is, list every writer of the field and which of them sign in through `id_firebase`: only a non-phone sign-in found through it rewrites the value, while MiniPay, LINE, Telegram and email-code sign-ins fill a blank one (MiniPay overwrote it), so beside a real Firebase uid it proves nothing; use `mainLoginHiddenByProvider` (`auth/retired-password-login.ts`) for that case, make the member path and the admin guard read the same helper, and prove each reader with a mutant that drops it.
+- Why: In #5169 a password sign-up that signed in with MiniPay through a linked wallet read `provider: 'minipay'`, so its email change retired the main login's password (#4430 item 1) without asking for a new one and left the member with no way in, while the admin guard disagreed with that retire rule for the same row.
+- Source: #5169 (#5179 for the controller and app pins)

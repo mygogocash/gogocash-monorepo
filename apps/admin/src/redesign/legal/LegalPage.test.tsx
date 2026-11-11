@@ -13,6 +13,11 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  expectCardParts,
+  expectCards,
+  usePhoneWindow,
+} from "@/redesign/testing/stackedCards";
 import type { AdminV2LegalDocumentsResponse } from "@gogocash/contracts";
 
 const api = vi.hoisted(() => ({
@@ -181,6 +186,25 @@ afterEach(() => {
 });
 
 describe("LegalPage boards", () => {
+  it("keeps the 1000px least width it had, until the page gets its own fit pass (#5707 review round 1, L2)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Legal documents" });
+    expect(table.style.minWidth).toBe("1000px");
+  });
+
+  it("names every column, the Open column for screen readers only (#5705 review round 1, L3, a sibling of Untagged orders' column)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Legal documents" });
+    for (const cell of within(table).getAllByRole("columnheader")) {
+      expect(cell.textContent?.trim()).not.toBe("");
+    }
+    expect(
+      within(table)
+        .getByRole("columnheader", { name: "Open" })
+        .querySelector(".sr-only"),
+    ).toBeTruthy();
+  });
+
   it("1A Legal > list with country All countries, status words, Add greyed", async () => {
     renderPage();
     expect(await screen.findByRole("heading", { name: "Legal" })).toBeTruthy();
@@ -348,5 +372,35 @@ describe("LegalPage boards", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/Legal store is offline/);
     expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
+  });
+});
+
+describe("LegalPage below 768px (#5707 S12)", () => {
+  usePhoneWindow();
+
+  it("draws each document as an h2 card with its status, version, start, country and Open button", async () => {
+    renderPage();
+    await screen.findByRole("list", { name: "Legal documents" });
+    const cards = expectCards("Legal documents", /./, 2);
+    const terms = cards.find((card) =>
+      within(card).queryByRole("heading", { name: "Terms of Service" }),
+    );
+    expect(terms).toBeTruthy();
+    expectCardParts(terms as HTMLElement, {
+      status: "Draft",
+      facts: ["Where members see it", "Version", "Start", "Country"],
+      folded: ["Document"],
+      action: "Open",
+    });
+    expect(
+      within(terms as HTMLElement).getByText("All countries"),
+    ).toBeTruthy();
+    const privacy = cards.find((card) =>
+      within(card).queryByRole("heading", { name: "Privacy Notice" }),
+    );
+    expectCardParts(privacy as HTMLElement, {
+      status: "Starts later",
+      action: "Open",
+    });
   });
 });

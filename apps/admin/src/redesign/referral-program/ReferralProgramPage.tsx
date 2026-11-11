@@ -367,6 +367,7 @@ export default function ReferralProgramPage() {
       ) : null}
       <ProgrammeCards
         programme={programme}
+        readAt={programmeQ.dataUpdatedAt}
         pending={programmeQ.isPending}
         fetching={reading}
         error={programmeQ.isError ? programmeQ.error : null}

@@ -18,8 +18,14 @@ import { STRANDED_SEARCH_NOT_APPLIED_MESSAGE } from "@/lib/api/adminV2MoneyHomeA
 
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
-import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  TextCell,
+  type DataTableColumn,
+  type DataTableStacked,
+} from "../ui/DataTable";
+import { distinctTitles } from "../ui/distinctTitles";
 import FilterBar from "../ui/FilterBar";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import { isRefusal } from "../ui/refusal";
@@ -90,13 +96,14 @@ export default function ContestedPage() {
   const mayLink = mayLinkContested(isHq, apiRole, can);
   const query = useStrandedAccounts();
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [draft, setDraft] = useState("");
   const searchArea = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState<StrandedSearch | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [resultsPage, setResultsPage] = useState(1);
-  const [resultsPageSize, setResultsPageSize] = useState(10);
+  const [resultsPageSize, setResultsPageSize] =
+    useState<number>(DEFAULT_PAGE_SIZE);
   const [opened, setOpened] = useState<AdminV2StrandedAccount | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const results = useStrandedSearch(search);
@@ -419,6 +426,7 @@ function AccountsSection({
         rowKey={(row) => row.account_id}
         selectedKey={openedId}
         minWidth={880}
+        stacked={accountStacked(pageRows, mayLink)}
         pager={{
           page: current,
           pageSize,
@@ -429,6 +437,30 @@ function AccountsSection({
       />
     </section>
   );
+}
+
+/**
+ * Below 768px an account is a card (#5707 S12): headed by its account (the
+ * buyer ID, or the account ID when it has none, as the table and See who
+ * claims it name it), with the phone, the email and the balance under it, and
+ * See who claims it as its action for an admin who may link. The account with
+ * its Copy button sits under More details. Two accounts with one buyer ID add
+ * the account ID, so two cards never share a heading. An admin who may not
+ * link has no Action column, so the card names no action.
+ */
+function accountStacked(
+  rows: readonly AdminV2StrandedAccount[],
+  mayLink: boolean,
+): DataTableStacked<AdminV2StrandedAccount> {
+  return {
+    title: distinctTitles(
+      rows,
+      (row) => `MyCashback account ${accountLabel(row)}`,
+      (row) => `ID ${row.account_id}`,
+    ),
+    facts: ["phone", "email", "balance"],
+    ...(mayLink ? { action: "action" } : {}),
+  };
 }
 
 function accountColumns(
@@ -464,6 +496,7 @@ function accountColumns(
       key: "balance",
       header: "Balance",
       width: "150px",
+      type: "money",
       cell: (row) => <TextCell strong>{thbText(row.balance_thb)}</TextCell>,
     },
   ];
