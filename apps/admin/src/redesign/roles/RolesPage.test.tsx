@@ -66,6 +66,11 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
+
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import {
   PHONE_WIDTH,
@@ -76,6 +81,7 @@ import { ROLES_QUERY_KEY } from "@/hooks/useRoles";
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { PERMISSION_CATALOG } from "@/lib/rbac";
 
+import { address, startAt } from "../testing/addressHistory";
 import RolesPage from "./RolesPage";
 
 const B = BUILT_IN_ADMIN_ROLE_PERMISSIONS;
@@ -207,6 +213,7 @@ function tickNames(panel: HTMLElement): string[] {
 }
 
 beforeEach(() => {
+  startAt("/roles");
   api.getRoleList.mockReset().mockResolvedValue({ data: ROLES });
   api.createCustomRole.mockReset().mockResolvedValue({
     ...NIGHT_SHIFT,
@@ -1825,5 +1832,53 @@ describe("RolesPage below 768px (#5707 S12)", () => {
     renderPage();
     expect(await screen.findByRole("table", { name: "Roles" })).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Roles" })).toBeNull();
+  });
+});
+
+describe("Roles keeps its view in the address (#5707)", () => {
+  it("a copied link opens that role", async () => {
+    startAt("/roles?open=night_shift");
+    renderPage();
+    expect(
+      await screen.findByRole("dialog", { name: "Night shift" }),
+    ).toBeTruthy();
+    expect(address()).toBe("/roles?open=night_shift");
+  });
+
+  it("opening a role adds one entry, and Back closes the panel", async () => {
+    renderPage();
+    const before = window.history.length;
+    await openRole("Night shift");
+    expect(address()).toBe("/roles?open=night_shift");
+    expect(window.history.length).toBe(before + 1);
+    act(() => window.history.back());
+    expect(address()).toBe("/roles");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps a well-formed id until the list answers, then drops one the list does not have", async () => {
+    let answer: (value: { data: AdminV2Role[] }) => void = () => {};
+    api.getRoleList.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    startAt("/roles?open=missing_role");
+    renderPage();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(address()).toBe("/roles?open=missing_role");
+    await act(async () => {
+      answer({ data: ROLES });
+    });
+    await waitFor(() => expect(address()).toBe("/roles"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("strips an open value that is not a role id and leaves the other keys", async () => {
+    startAt("/roles?open=ada%40example.com&kept=1");
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Roles" });
+    await waitFor(() => expect(address()).toBe("/roles?kept=1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
