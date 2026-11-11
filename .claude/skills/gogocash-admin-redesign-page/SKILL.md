@@ -130,9 +130,14 @@ THB, unless the server itself stores a blank as THB.
 - **Pattern:** `formatMoney(amount, currency)` from
   `apps/admin/src/redesign/format.ts`, always with the record's own
   `currency` passed explicitly. Never call `formatMoney(amount)` with the
-  currency left out: the `"THB"` default is how #5276 happened. When the
-  currency can be blank, print no code (as `money()` below does) instead of
-  letting it fall back to THB. `formatMoney(cutMoney2(amount), currency)`
+  currency left out: the `"THB"` default is how #5276 happened. Passing it
+  explicitly is not enough on its own: `currency = "THB"` is a default
+  parameter, so `formatMoney(amount, record.currency)` with an `undefined`
+  `record.currency` still prints THB. An undefined currency must never fall
+  through to the THB default. Narrow it first (`record.currency ?? ""`, or
+  `money()`), and test the undefined case. When the currency can be blank,
+  print no code (as `money()` below does) instead of letting it fall back to
+  THB. `formatMoney(cutMoney2(amount), currency)`
   prints the same text; `cutMoney2` is from `@gogocash/contracts`. `money()` in
   `redesign/referral-payouts/referralPayoutsModel.ts` prints no code when the
   currency is blank. Totals: group by currency, then `sumMoneyLines(lines)` per

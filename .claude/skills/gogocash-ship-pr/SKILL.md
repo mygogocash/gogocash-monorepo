@@ -86,7 +86,17 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   at most 3 times after the first attempt (4 attempts in all), waiting 2
   minutes between attempts. Then stop. After a timeout, first run the
   **Confirm it landed** check below: a push whose command timed out may still
-  have reached the remote, and that is done, not a retry. A
+  have reached the remote, and that is done, not a retry. If the check fails,
+  the backgrounded push and its hook may still be running, so a failed check
+  alone does not mean the push failed. Before any retry, look for an
+  in-flight push or hook on this checkout:
+  `pgrep -fl 'git push|\.githooks/pre-push'`, then
+  `lsof -a -d cwd -p <pid> -Fn` to see which checkout each one is in. If one
+  is running here, wait for it to exit and run **Confirm it landed** again,
+  or kill it and its hook's children (`pkill -P <hook pid>`, then the hook
+  and the push) before retrying. Never start a second push on a checkout
+  whose earlier push is still running: two hooks on one checkout compete for
+  it and can fail each other. A
   subagent hands the branch, the SHA, the failing step and the failing test
   names to the main session; the main session reports the same to the founder.
   A test that also fails when run alone is a bug to fix, not a retry. An
