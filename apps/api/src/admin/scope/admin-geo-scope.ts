@@ -771,7 +771,7 @@ function memberMarketScopeFilter(
   return { market: { $in: [...countrySet] } };
 }
 
-/** Users list, member lookup, and the owner check behind a payout or claim. */
+/** Users list, member lookup, and the owner check behind a claim. */
 export function mergeMemberMarketScope<T extends Record<string, unknown>>(
   filter: T,
   countrySet: AdminCountrySet,

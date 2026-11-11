@@ -142,14 +142,15 @@ const NOTHING: AdminV2LookupResponse = {
  *   `orderNumbersUnavailable`.
  * - 24 hex characters: the payout and the claim with that ID (`_id`).
  *
- * Country scope: partner records carry a market and are read through
- * `mergeMarketScope` (a missing market reads as the home market). Members
- * do not. The member hub refuses a member with no market, so member search
- * uses `mergeMemberMarketScope` and never folds null. A payout is scoped by
- * its owner's current market, not the market stored on the payout. A claim
- * carries none, so a country admin sees it only when that member is in
- * their markets under the same member rule. An assignment with no country
- * reads nothing.
+ * Country scope: partner records and payouts carry a market and are read
+ * through `mergeMarketScope` (a missing market reads as the home market).
+ * A payout's market is the one stored on the withdraw
+ * (`withdraw.schema.ts`: copied from the member at request time, and left
+ * there if the account later moves). Members do not use that fold. The
+ * member hub refuses a member with no market, so member search uses
+ * `mergeMemberMarketScope` and never folds null. A claim carries none, so
+ * a country admin sees it only when that member is in their markets under
+ * the same member rule. An assignment with no country reads nothing.
  */
 @Injectable()
 export class AdminLookupService {
@@ -240,7 +241,7 @@ export class AdminLookupService {
     const id = new Types.ObjectId(q);
     const [payouts, claims] = await Promise.all([
       this.withdrawModel
-        .find(mongoFilter({ _id: id }))
+        .find(mergeMarketScope(mongoFilter({ _id: id }), access.countrySet))
         .select(PAYOUT_PROJECTION)
         .limit(1)
         .maxTimeMS(READ_MAX_TIME_MS)
@@ -254,31 +255,8 @@ export class AdminLookupService {
         .lean()
         .exec() as unknown as Promise<Row[]>,
     ]);
-    const [scopedPayouts, scopedClaims] = await Promise.all([
-      this.payoutsInScope(payouts, access),
-      this.claimsInScope(claims, access),
-    ]);
-    return [...scopedPayouts, ...scopedClaims];
-  }
-
-  /**
-   * A payout's stored market is the market at request time. Authorization
-   * follows the owner's current market, the same rule as the member hub.
-   * Head office still sees a payout whose owner is gone or has no market.
-   * The row keeps the stored market as its label.
-   */
-  private async payoutsInScope(
-    payouts: Row[],
-    access: AdminGeoAccess,
-  ): Promise<FoundRecord[]> {
-    if (payouts.length === 0) return [];
-    const owners = await this.ownersInMemberScope(ownerIdsOf(payouts), access);
-    const hq = isHqCountrySet(access.countrySet);
-    return payouts.flatMap((row) => {
-      const ownerId = hexId(row.user_id);
-      if (!hq && !(ownerId && owners.has(ownerId))) return [];
-      return [toPayout(row)];
-    });
+    const scopedClaims = await this.claimsInScope(claims, access);
+    return [...payouts.map((row) => toPayout(row)), ...scopedClaims];
   }
 
   /**
@@ -301,7 +279,7 @@ export class AdminLookupService {
     });
   }
 
-  /** Owners a country admin may open. Head office loads them with no market clause. */
+  /** Claim owners a country admin may open. Head office loads them with no market clause. */
   private async ownersInMemberScope(
     ownerIds: string[],
     access: AdminGeoAccess,
