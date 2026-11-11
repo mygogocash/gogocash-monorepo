@@ -5,6 +5,7 @@ import type {
   AdminV2StrandedAccountsResponse,
 } from "@gogocash/contracts";
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -31,6 +32,13 @@ import Notice from "../ui/Notice";
 import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
+import { useAddressView } from "../ui/useAddressView";
+import {
+  contestedPagePatch,
+  contestedSizePatch,
+  contestedViewCorrection,
+  parseContestedPageSize,
+} from "./contestedAddress";
 import WhoOwnsItDialog from "./WhoOwnsItDialog";
 import {
   accountLabel,
@@ -89,14 +97,20 @@ let searchPresses = 0;
  * withdrawal approval gets "See who claims it" and Link. The search (#4195
  * BE-29) is a personal-data read the API logs: it is sent only when Search is
  * pressed, never through the address bar, and a server that ignores it never
- * has its whole list shown as results.
+ * has its whole list shown as results. The list's page, Show size and open
+ * account are in the address (#5707 S13). The search results pager stays on
+ * the page, because those words are not in the address.
  */
 export default function ContestedPage() {
   const { isHq, apiRole, can } = usePermissions();
   const mayLink = mayLinkContested(isHq, apiRole, can);
   const query = useStrandedAccounts();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  // Page, Show and the open account are in the address. A search stays here.
+  const address = useAddressView();
+  const { replace, openRecord, closeRecord, dropRecord } = address;
+  const pageSize = parseContestedPageSize(address.params);
+  const page = address.page;
+  const openId = address.openId;
   const [draft, setDraft] = useState("");
   const searchArea = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState<StrandedSearch | null>(null);
@@ -104,7 +118,6 @@ export default function ContestedPage() {
   const [resultsPage, setResultsPage] = useState(1);
   const [resultsPageSize, setResultsPageSize] =
     useState<number>(DEFAULT_PAGE_SIZE);
-  const [opened, setOpened] = useState<AdminV2StrandedAccount | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const results = useStrandedSearch(search);
 
@@ -114,12 +127,54 @@ export default function ContestedPage() {
     () => largestBalanceFirst(results.data?.rows ?? []),
     [results.data],
   );
+  // The picked row belongs to the pop-up it opened. Forget it only when the
+  // address names another account or none: the click renders once before its
+  // address lands.
+  const [picked, setPicked] = useState<AdminV2StrandedAccount | null>(null);
+  const [shownOpenId, setShownOpenId] = useState(openId);
+  if (openId !== shownOpenId) {
+    setShownOpenId(openId);
+    if (picked !== null && picked.account_id !== openId) setPicked(null);
+  }
+  // The pop-up needs the list row. While the click's address has not landed,
+  // `openId` is still the previous one, so the picked row stands in for that
+  // one render. A search hit counts too: the loaded list can be truncated.
+  const fromList =
+    openId === null
+      ? null
+      : (sorted.find((row) => row.account_id === openId) ??
+        found.find((row) => row.account_id === openId) ??
+        null);
+  const openAccount =
+    fromList ?? (openId === null && picked !== null ? picked : null);
+  // The list has answered. A disabled search is pending too, so that does
+  // not count as still coming. A bad `open` leaves through `useAddressView`.
+  const listAnswered = !query.isPending && !query.isError && list != null;
+  const searchStillComing =
+    search !== null && !results.isError && results.data == null;
+  const missingOpen =
+    listAnswered && openId !== null && fromList === null && !searchStillComing
+      ? openId
+      : null;
+  const listPages = Math.max(1, Math.ceil(sorted.length / pageSize));
+  const pagePastEnd = listAnswered && search === null && page > listPages;
+
+  useEffect(() => {
+    const patch = contestedViewCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
+
+  useEffect(() => {
+    if (pagePastEnd) replace({ page: null });
+    else if (missingOpen !== null) dropRecord(missingOpen);
+  }, [pagePastEnd, missingOpen, replace, dropRecord]);
 
   function open(row: AdminV2StrandedAccount) {
     // The pop-up is modal: while it is open no other account can replace it.
-    if (opened !== null) return;
+    if (openAccount !== null) return;
     setDone(null);
-    setOpened(row);
+    setPicked(row);
+    openRecord(row.account_id);
   }
 
   function ask(q: string) {
@@ -207,15 +262,12 @@ export default function ContestedPage() {
         rows={sorted}
         line={listLine(list)}
         mayLink={mayLink}
-        openedId={opened?.account_id ?? null}
+        openedId={openId}
         onOpen={open}
         page={page}
         pageSize={pageSize}
-        onPage={setPage}
-        onPageSize={(size) => {
-          setPageSize(size);
-          setPage(1);
-        }}
+        onPage={(next) => replace(contestedPagePatch(next))}
+        onPageSize={(size) => replace(contestedSizePatch(size))}
       />
     );
     // What a screen reader hears once a search has its answer. A failed
@@ -278,7 +330,7 @@ export default function ContestedPage() {
           rows={found}
           line={searchLine(results.data)}
           mayLink={mayLink}
-          openedId={opened?.account_id ?? null}
+          openedId={openId}
           onOpen={open}
           page={resultsPage}
           pageSize={resultsPageSize}
@@ -338,7 +390,7 @@ export default function ContestedPage() {
   // be focused or pressed, so no other account can replace the pop-up.
   return (
     <div
-      inert={mayLink && opened !== null}
+      inert={mayLink && openAccount !== null}
       className="relative flex min-w-0 flex-col gap-6"
     >
       <PageHeader
@@ -350,14 +402,14 @@ export default function ContestedPage() {
       />
       {done ? <Notice tone="confirmation">{done}</Notice> : null}
       {body}
-      {mayLink && opened ? (
+      {mayLink && openAccount ? (
         <WhoOwnsItDialog
-          key={opened.account_id}
-          account={opened}
-          onClose={() => setOpened(null)}
+          key={openAccount.account_id}
+          account={openAccount}
+          onClose={closeRecord}
           onLinked={(message) => {
             setDone(message);
-            setOpened(null);
+            closeRecord();
             // A new logged search only when the admin asks for one.
             setSearch(null);
             void query.refetch();

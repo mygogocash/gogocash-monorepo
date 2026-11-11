@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   useFeatureStatus: vi.fn(),
   preview: vi.fn(),
   link: vi.fn(),
+  get: vi.fn(),
   apiRole: "superadmin" as string | undefined,
   isHq: true,
   perms: new Set<string>(),
@@ -44,6 +45,10 @@ vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
   previewMyCashbackAdjudication: h.preview,
   adjudicateMyCashback: h.link,
 }));
+vi.mock("@/lib/axios/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/axios/client")>()),
+  default: { get: h.get },
+}));
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     apiRole: h.apiRole,
@@ -51,6 +56,10 @@ vi.mock("@/hooks/usePermissions", () => ({
     can: (permission: string) => h.perms.has(permission),
   }),
 }));
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 
@@ -62,6 +71,7 @@ import {
   pagerNav,
   pagerRange,
 } from "@/redesign/testing/pagerControls";
+import { address, startAt } from "../testing/addressHistory";
 import ContestedPage from "./ContestedPage";
 import {
   A01,
@@ -180,11 +190,15 @@ function claimantReads(): unknown[] {
 }
 
 function renderPage() {
-  return render(
-    <QueryClientProvider client={makeQueryClient()}>
-      <ContestedPage />
-    </QueryClientProvider>,
-  );
+  const client = makeQueryClient();
+  return {
+    client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <ContestedPage />
+      </QueryClientProvider>,
+    ),
+  };
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -247,10 +261,16 @@ function expectLabelInName(button: HTMLElement) {
   expect(button.getAttribute("aria-label") ?? shown).toContain(shown);
 }
 
+const PATH = "/users/mycashback/contested";
+
 beforeEach(() => {
   h.apiRole = "superadmin";
   h.isHq = true;
   h.perms = new Set();
+  startAt(PATH);
+  h.get.mockResolvedValue({
+    data: { rows: [], total: 0, truncated: false, total_thb: "0" },
+  });
   linkSwitch("on");
   h.preview.mockImplementation(previewAnswer);
   h.link.mockImplementation(async (body: Record<string, unknown>) => ({
@@ -1306,5 +1326,135 @@ describe("MyCashback contested: the kit pager (#5812 review r3, L5)", () => {
     expect(pagerRange(pagerNav("MyCashback accounts pages"))).toBe(
       "Showing 1 to 10 of 30 results",
     );
+  });
+});
+
+/**
+ * The queue's page, Show size and open account live in the address (#5707
+ * S13). Search words stay in the page: a search is a logged personal-data
+ * read and is never written to the address.
+ */
+describe("MyCashback contested keeps its view in the address (#5707)", () => {
+  /** Thirty accounts, larger balance later, so page 2 is a real slice. */
+  function thirty() {
+    const rows = Array.from({ length: 30 }, (_, index) =>
+      strandedRow({
+        account_id: `66000000000000000000${String(index).padStart(4, "0")}`,
+        buyer_id: `55${String(index).padStart(8, "0")}`,
+        balance_thb: String(100 + index),
+      }),
+    );
+    return { rows, total: 30, truncated: false, total_thb: "3435" };
+  }
+
+  /** Largest balance first: index 29 is row 1, so index 19 is the first of page 2 at Show 10. */
+  const pageTwoId = "660000000000000000000019";
+
+  it("a deep link restores the page, the size and the open account", () => {
+    startAt(`${PATH}?page=2&size=10&open=${pageTwoId}&kept=1`);
+    answer({ data: thirty() });
+    renderPage();
+    const nav = pagerNav("MyCashback accounts pages");
+    expect(within(nav).getByLabelText("Show")).toHaveValue("10");
+    expect(pagerRange(nav)).toBe("Showing 11 to 20 of 30 results");
+    expect(
+      screen.getByRole("dialog", { name: "Who owns this account" }),
+    ).toBeInTheDocument();
+    expect(address()).toBe(
+      `${PATH}?page=2&size=10&open=${pageTwoId}&kept=1`,
+    );
+  });
+
+  it("See who claims it adds one entry, and Back closes it and keeps the page", () => {
+    answer({ data: thirty() });
+    renderPage();
+    const before = window.history.length;
+    fireEvent.click(
+      within(pagerNav("MyCashback accounts pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    expect(address()).toBe(`${PATH}?page=2`);
+    expect(window.history.length).toBe(before);
+    fireEvent.click(
+      screen.getAllByRole("button", {
+        name: /^See who claims it, account /,
+      })[0]!,
+    );
+    expect(address()).toBe(`${PATH}?page=2&open=660000000000000000000004`);
+    expect(window.history.length).toBe(before + 1);
+    expect(
+      screen.getByRole("dialog", { name: "Who owns this account" }),
+    ).toBeInTheDocument();
+    act(() => window.history.back());
+    expect(address()).toBe(`${PATH}?page=2`);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Next and Show rewrite this entry, Show 25 is omitted, and Show 50 survives a remount", () => {
+    answer({ data: thirty() });
+    renderPage();
+    const before = window.history.length;
+    fireEvent.click(
+      within(pagerNav("MyCashback accounts pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    expect(address()).toBe(`${PATH}?page=2`);
+    chooseShow(pagerNav("MyCashback accounts pages"), 50);
+    expect(address()).toBe(`${PATH}?size=50`);
+    chooseShow(pagerNav("MyCashback accounts pages"), 25);
+    expect(address()).toBe(PATH);
+    expect(window.history.length).toBe(before);
+    chooseShow(pagerNav("MyCashback accounts pages"), 50);
+    expect(address()).toBe(`${PATH}?size=50`);
+    cleanup();
+    renderPage();
+    expect(within(pagerNav("MyCashback accounts pages")).getByLabelText("Show")).toHaveValue(
+      "50",
+    );
+    expect(address()).toBe(`${PATH}?size=50`);
+  });
+
+  it("strips a bad open and keeps the page, the size and any other key", () => {
+    startAt(
+      `${PATH}?size=10&page=2&open=${encodeURIComponent("alice@example.com")}&search=4410023187&kept=1`,
+    );
+    answer({ data: thirty() });
+    renderPage();
+    expect(address()).toBe(`${PATH}?size=10&page=2&kept=1`);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(pagerRange(pagerNav("MyCashback accounts pages"))).toBe(
+      "Showing 11 to 20 of 30 results",
+    );
+  });
+
+  it("keeps a well-formed open until the list answers, then drops one the rows do not have", () => {
+    const missing = "665f0c0ffee0000000000999";
+    startAt(`${PATH}?size=10&open=${missing}&kept=1`);
+    answer({ isPending: true });
+    const view = renderPage();
+    expect(address()).toBe(`${PATH}?size=10&open=${missing}&kept=1`);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    answer({ data: BOARD_LIST });
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <ContestedPage />
+      </QueryClientProvider>,
+    );
+    expect(address()).toBe(`${PATH}?size=10&kept=1`);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a search stays out of the address", () => {
+    answer({ data: BOARD_LIST });
+    renderPage();
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search MyCashback accounts" }),
+      { target: { value: "alice@example.com" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(address()).toBe(PATH);
+    expect(address()).not.toContain("alice");
   });
 });
