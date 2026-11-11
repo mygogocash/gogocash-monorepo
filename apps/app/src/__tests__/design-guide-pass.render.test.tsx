@@ -24,6 +24,9 @@ vi.mock("expo-router", async () => {
   const actual = await vi.importActual<Record<string, unknown>>("expo-router");
   return { ...actual, router: { back: nav.back, canGoBack: () => nav.canGoBack, navigate: vi.fn(), push: vi.fn(), replace: nav.replace } };
 });
+// Only the engine is faked, so the real kit button, policy table and handlers run.
+const moment = vi.hoisted(() => vi.fn(async (_kind: string) => {}));
+vi.mock("@mobile/lib/haptics", () => ({ haptics: { moment } }));
 const purchase = vi.fn(async (_period: "annual" | "monthly") => true);
 const reconcile = vi.fn(async () => undefined);
 vi.mock("@mobile/billing/useGoGoPassPurchase", () => ({ useGoGoPassPurchase: vi.fn() }));
@@ -70,6 +73,7 @@ beforeEach(() => {
   nav.canGoBack = true;
   purchase.mockClear();
   reconcile.mockClear();
+  moment.mockClear();
   vi.mocked(useGoGoPassPurchase).mockReturnValue(hook());
 });
 
@@ -110,6 +114,16 @@ describe("GoGoPass in the design guide", () => {
     });
     expect(purchase).toHaveBeenCalledTimes(1);
     expect(purchase).toHaveBeenCalledWith("monthly");
+  });
+
+  it("purchase > haptics > the tap plays the harder commit knock alone, with no kit press on top, then success once it lands", async () => {
+    render(createElement(CustomerMembershipScreen));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start free for 3 months — then ฿490/year" }));
+    });
+
+    expect(moment.mock.calls).toEqual([["commit"], ["success"]]);
   });
 
   it("active > given a member with benefits paused > the active pill, the notice and Check membership status", async () => {

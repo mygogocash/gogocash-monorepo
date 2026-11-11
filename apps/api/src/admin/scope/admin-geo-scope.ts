@@ -649,13 +649,18 @@ export function countrySetInClause(
  * field — but by the storage contract (`toMarket(undefined) === DEFAULT_MARKET`)
  * those rows ARE home-market rows, so a home-market-scoped admin must see them.
  *
- * Without the fold, every pre-#1890 user, withdrawal and conversion is invisible
- * to every non-HQ admin, across all ~20 call sites of `mergeMarketScope` —
- * customer search, dashboard counts, payouts, missing-order claims. Nothing
- * errors; the rows are simply absent, which is the silent under-count an
- * operator would act on. Fold on read, never write: stamping DEFAULT_MARKET
- * onto legacy rows would turn "unknown, read as home market" into an asserted
+ * Without the fold, every pre-#1890 withdrawal and conversion is invisible
+ * to every non-HQ admin, across the call sites of `mergeMarketScope` —
+ * dashboard counts, payout documents, missing-order claims. Nothing errors;
+ * the rows are simply absent, which is the silent under-count an operator
+ * would act on. Fold on read, never write: stamping DEFAULT_MARKET onto
+ * legacy rows would turn "unknown, read as home market" into an asserted
  * fact on the money path (see `withdraw.schema.ts`).
+ *
+ * Member documents do not use this helper. The member hub refuses a row
+ * whose market is missing (`marketCodesOf` is empty), so a country admin
+ * must not be shown that member. `mergeMemberMarketScope` is the member
+ * list filter.
  */
 export function marketScopeFilter(
   countrySet: AdminCountrySet,
@@ -715,7 +720,7 @@ export function adminRosterScopeFilter(
 }
 
 /**
- * Applies the admin's market assignment to a Mongo filter.
+ * Applies a market clause to a Mongo filter.
  *
  * When the caller has already pinned `market` — the admin market dropdown does,
  * via `marketListFilterMatch` — the assignment must NARROW that selection, not
@@ -723,11 +728,10 @@ export function adminRosterScopeFilter(
  * operator's choice along with its null fold, so both clauses are combined
  * under `$and` instead. Filters with no `market` key keep the cheaper spread.
  */
-export function mergeMarketScope<T extends Record<string, unknown>>(
+function combineMarketClause<T extends Record<string, unknown>>(
   filter: T,
-  countrySet: AdminCountrySet,
+  scope: { market: { $in: readonly (string | null)[] } } | null,
 ): T {
-  const scope = marketScopeFilter(countrySet);
   if (!scope) return filter;
   if (!('market' in filter)) return { ...filter, ...scope } as T;
 
@@ -744,6 +748,35 @@ export function mergeMarketScope<T extends Record<string, unknown>>(
       scope,
     ],
   } as unknown as T;
+}
+
+/** Conversions and withdrawals. A missing market reads as the home market. */
+export function mergeMarketScope<T extends Record<string, unknown>>(
+  filter: T,
+  countrySet: AdminCountrySet,
+): T {
+  return combineMarketClause(filter, marketScopeFilter(countrySet));
+}
+
+/**
+ * Member documents only. Matches `marketCodesOf`: a missing or blank market
+ * is not the home market, so a country admin's member list does not include
+ * it. Head office still gets no extra clause. An empty assignment matches
+ * nothing.
+ */
+function memberMarketScopeFilter(
+  countrySet: AdminCountrySet,
+): { market: { $in: readonly string[] } } | null {
+  if (isHqCountrySet(countrySet)) return null;
+  return { market: { $in: [...countrySet] } };
+}
+
+/** Users list, member lookup, and the owner check behind a claim. */
+export function mergeMemberMarketScope<T extends Record<string, unknown>>(
+  filter: T,
+  countrySet: AdminCountrySet,
+): T {
+  return combineMarketClause(filter, memberMarketScopeFilter(countrySet));
 }
 
 export function formatAdminScopeLabel(

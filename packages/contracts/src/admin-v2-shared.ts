@@ -157,6 +157,19 @@ export interface AdminV2CustomerInboxSummary {
   asOf: string;
 }
 
+/**
+ * #4273 slice 1: the side-menu block plus whether in-app chat is switched on.
+ * The boolean sits beside `summary`. The shared block stays four keys.
+ */
+export interface AdminV2CustomerInboxSummaryResponse {
+  summary: AdminV2CustomerInboxSummary;
+  /**
+   * True only when `SUPPORT_CHAT_ENABLED` is the literal `"1"`.
+   * A boolean only: no other switch, label, or config.
+   */
+  in_app_enabled: boolean;
+}
+
 /** Page 13: the Paid and Not paid frames for the list's period. `viewer`. */
 export interface AdminV2ReferralPayoutsCounts {
   /**

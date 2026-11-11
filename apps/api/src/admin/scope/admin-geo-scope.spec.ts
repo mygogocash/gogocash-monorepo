@@ -26,6 +26,7 @@ import {
   countrySetInClause,
   marketScopeFilter,
   mergeMarketScope,
+  mergeMemberMarketScope,
   isEmptyCountryAssignment,
   marketCodesOf,
   defaultCountryLabelForAccess,
@@ -675,6 +676,50 @@ describe('admin geo scope helpers', () => {
       expect(marketCodesOf({ market: 'TH' })).toEqual(['TH']);
       expect(marketCodesOf({ market: '  ' })).toEqual([]);
       expect(marketCodesOf({})).toEqual([]);
+    });
+  });
+
+  describe('mergeMemberMarketScope', () => {
+    it('does not add a filter for HQ', () => {
+      expect(mergeMemberMarketScope({ status: 'active' }, 'all')).toEqual({
+        status: 'active',
+      });
+    });
+
+    /**
+     * The member hub refuses a row with no market (`marketCodesOf` is
+     * empty). A country admin's member list uses the same rule, so the
+     * home-market null fold in `marketScopeFilter` does not apply here.
+     */
+    it('does not fold a missing market into the home market', () => {
+      expect(mergeMemberMarketScope({ anonymized_at: null }, ['TH'])).toEqual({
+        anonymized_at: null,
+        market: { $in: ['TH'] },
+      });
+      expect(mergeMemberMarketScope({}, ['TH', 'VN'])).toEqual({
+        market: { $in: ['TH', 'VN'] },
+      });
+    });
+
+    it('matches nothing for an empty assignment', () => {
+      expect(mergeMemberMarketScope({ status: 'active' }, [])).toEqual({
+        status: 'active',
+        market: { $in: [] },
+      });
+    });
+
+    it('leaves a scope without the home market as an exact list', () => {
+      expect(mergeMemberMarketScope({}, ['VN'])).toEqual({
+        market: { $in: ['VN'] },
+      });
+    });
+
+    it('narrows a dropdown null fold so a missing market stays out', () => {
+      expect(
+        mergeMemberMarketScope({ market: { $in: ['TH', null] } }, ['TH']),
+      ).toEqual({
+        $and: [{ market: { $in: ['TH', null] } }, { market: { $in: ['TH'] } }],
+      });
     });
   });
 

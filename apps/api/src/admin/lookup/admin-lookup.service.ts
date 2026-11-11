@@ -39,6 +39,7 @@ import {
   isEmptyCountryAssignment,
   isHqCountrySet,
   mergeMarketScope,
+  mergeMemberMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
@@ -141,10 +142,15 @@ const NOTHING: AdminV2LookupResponse = {
  *   `orderNumbersUnavailable`.
  * - 24 hex characters: the payout and the claim with that ID (`_id`).
  *
- * Country scope: members, partner records and payouts carry a market and are
- * read through `mergeMarketScope`. A claim carries none, so a country admin
- * sees it only when its member is in their markets. An assignment with no
- * country reads nothing.
+ * Country scope: partner records and payouts carry a market and are read
+ * through `mergeMarketScope` (a missing market reads as the home market).
+ * A payout's market is the one stored on the withdraw
+ * (`withdraw.schema.ts`: copied from the member at request time, and left
+ * there if the account later moves). Members do not use that fold. The
+ * member hub refuses a member with no market, so member search uses
+ * `mergeMemberMarketScope` and never folds null. A claim carries none, so
+ * a country admin sees it only when that member is in their markets under
+ * the same member rule. An assignment with no country reads nothing.
  */
 @Injectable()
 export class AdminLookupService {
@@ -200,7 +206,7 @@ export class AdminLookupService {
     const search = memberSearch(q);
     const rows = (await this.userModel
       .find(
-        mergeMarketScope(
+        mergeMemberMarketScope(
           mongoFilter({ ...search.filter, anonymized_at: null }),
           access.countrySet,
         ),
@@ -249,10 +255,8 @@ export class AdminLookupService {
         .lean()
         .exec() as unknown as Promise<Row[]>,
     ]);
-    return [
-      ...payouts.map(toPayout),
-      ...(await this.claimsInScope(claims, access)),
-    ];
+    const scopedClaims = await this.claimsInScope(claims, access);
+    return [...payouts.map((row) => toPayout(row)), ...scopedClaims];
   }
 
   /**
@@ -265,35 +269,7 @@ export class AdminLookupService {
     access: AdminGeoAccess,
   ): Promise<FoundRecord[]> {
     if (claims.length === 0) return [];
-    const ownerIds = uniqueStrings(
-      claims.flatMap((row) => {
-        const id = hexId(row.user_id);
-        return id ? [id] : [];
-      }),
-    );
-    const owners =
-      ownerIds.length === 0
-        ? []
-        : ((await this.userModel
-            .find(
-              mergeMarketScope(
-                mongoFilter({
-                  _id: mongoIn(ownerIds.map((id) => new Types.ObjectId(id))),
-                }),
-                access.countrySet,
-              ),
-            )
-            .select({ _id: 1, market: 1 })
-            .limit(ownerIds.length)
-            .maxTimeMS(READ_MAX_TIME_MS)
-            .lean()
-            .exec()) as unknown as Row[]);
-    const marketOf = new Map<string, string | null>(
-      owners.flatMap((row) => {
-        const id = hexId(row._id);
-        return id ? [[id, text(row.market)] as [string, string | null]] : [];
-      }),
-    );
+    const marketOf = await this.ownersInMemberScope(ownerIdsOf(claims), access);
     const hq = isHqCountrySet(access.countrySet);
     return claims.flatMap((row) => {
       const ownerId = hexId(row.user_id);
@@ -301,6 +277,34 @@ export class AdminLookupService {
       if (!hq && !inScope) return [];
       return [toClaim(row, ownerId ? (marketOf.get(ownerId) ?? null) : null)];
     });
+  }
+
+  /** Claim owners a country admin may open. Head office loads them with no market clause. */
+  private async ownersInMemberScope(
+    ownerIds: string[],
+    access: AdminGeoAccess,
+  ): Promise<Map<string, string | null>> {
+    if (ownerIds.length === 0) return new Map();
+    const owners = (await this.userModel
+      .find(
+        mergeMemberMarketScope(
+          mongoFilter({
+            _id: mongoIn(ownerIds.map((id) => new Types.ObjectId(id))),
+          }),
+          access.countrySet,
+        ),
+      )
+      .select({ _id: 1, market: 1 })
+      .limit(ownerIds.length)
+      .maxTimeMS(READ_MAX_TIME_MS)
+      .lean()
+      .exec()) as unknown as Row[];
+    return new Map(
+      owners.flatMap((row) => {
+        const id = hexId(row._id);
+        return id ? [[id, text(row.market)] as [string, string | null]] : [];
+      }),
+    );
   }
 
   /**
@@ -487,6 +491,15 @@ function toClaim(row: Row, market: string | null): FoundRecord {
       matchedBy: 'record_id',
     },
   };
+}
+
+function ownerIdsOf(rows: Row[]): string[] {
+  return uniqueStrings(
+    rows.flatMap((row) => {
+      const id = hexId(row.user_id);
+      return id ? [id] : [];
+    }),
+  );
 }
 
 function uniqueStrings(values: string[]): string[] {

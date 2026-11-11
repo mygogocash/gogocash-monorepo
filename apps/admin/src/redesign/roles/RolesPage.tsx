@@ -24,11 +24,13 @@ import DetailPanelDock from "../ui/DetailPanelDock";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import { useAddressView } from "../ui/useAddressView";
 import RoleEditorPanel, {
   type RoleEditorHandle,
   type RoleEditorTarget,
 } from "./RoleEditorPanel";
 import RoleViewPanel from "./RoleViewPanel";
+import { rolesCorrection } from "./rolesAddress";
 import {
   actionCountLine,
   adminCountLine,
@@ -96,7 +98,8 @@ export default function RolesPage() {
   const writesLive = isRoleMutationEnabled();
   const canWrite = canManage && writesLive;
 
-  const [viewId, setViewId] = useState<string | null>(null);
+  const { params, openId, replace, openRecord, closeRecord, dropRecord } =
+    useAddressView();
   const [editor, setEditor] = useState<RoleEditorTarget | null>(null);
   const [editorKey, setEditorKey] = useState(0);
   const [editorError, setEditorError] = useState<string | null>(null);
@@ -143,7 +146,20 @@ export default function RolesPage() {
     refetchOnMount: "always",
   });
   const roles = rolesQuery.data?.data ?? [];
-  const viewed = roles.find((role) => role.id === viewId) ?? null;
+  const listed = rolesQuery.data?.data;
+  const viewed = roles.find((role) => role.id === openId) ?? null;
+
+  // A bad `open` leaves the address. A well-formed id stays until the list
+  // answers, then leaves when that role is not in the catalog.
+  useEffect(() => {
+    const patch = rolesCorrection(params);
+    if (Object.keys(patch).length > 0) {
+      replace(patch);
+      return;
+    }
+    if (!listed || openId === null) return;
+    if (!listed.some((role) => role.id === openId)) dropRecord(openId);
+  }, [params, replace, listed, openId, dropRecord]);
 
   const refreshRoles = async () => {
     await Promise.all([
@@ -171,9 +187,7 @@ export default function RolesPage() {
     const held = typeof live?.adminCount === "number" && live.adminCount > 0;
     if (!fresh || (live && !held)) return;
     closeQuestion();
-    if (!live) {
-      setViewId((current) => (current === role.id ? null : current));
-    }
+    if (!live) dropRecord(role.id);
     setDeleteRefusal(`Could not delete ${role.label}: ${refusal}`);
     focusMake();
   };
@@ -209,7 +223,7 @@ export default function RolesPage() {
               ? { ...current, data: withSavedRole(current.data, saved) }
               : current,
         );
-        setViewId(saved.id);
+        openRecord(saved.id);
       }
       void refreshRoles();
     },
@@ -223,7 +237,7 @@ export default function RolesPage() {
     onSuccess: () => {
       focusMake();
       closeQuestion();
-      setViewId(null);
+      closeRecord();
       void refreshRoles();
     },
     onError: (error, role) => {
@@ -240,7 +254,7 @@ export default function RolesPage() {
     setDeleteRefusal(null);
     if (next.to === "editor") {
       editorOpener.current = next.opener;
-      setViewId(null);
+      replace({ open: null });
       setEditorError(null);
       setEditorKey((key) => key + 1);
       setEditor(next.target);
@@ -249,7 +263,7 @@ export default function RolesPage() {
     if (next.to === "close") focusOnceClosed(editorOpener.current);
     editorOpener.current = null;
     setEditor(null);
-    if (next.to === "view") setViewId(next.roleId);
+    if (next.to === "view") openRecord(next.roleId);
   };
 
   /** Nothing moves while a save runs; a typed editor asks before it goes. */
@@ -400,7 +414,7 @@ export default function RolesPage() {
         columns={columns}
         rows={roles}
         rowKey={(role) => role.id}
-        selectedKey={viewId}
+        selectedKey={openId}
         density="list"
         minWidth={720}
         stacked={{
@@ -447,7 +461,7 @@ export default function RolesPage() {
           role={editor ? null : viewed}
           canManage={canManage}
           writesLive={writesLive}
-          onClose={() => setViewId(null)}
+          onClose={() => closeRecord()}
           onMakeFrom={(role) => openEditor({ mode: "make", from: role })}
           onEdit={(role) => openEditor({ mode: "edit", role })}
           onDelete={askDelete}

@@ -88,6 +88,8 @@ const ALLOWED_IMPORTS: readonly RegExp[] = [
   /^@mobile\/theme\/[\w/]+$/,
   /^@mobile\/components\/v2\/[\w/]+$/,
   /^@mobile\/components\/SpringPressable$/,
+  // Reads a button's `haptic` prop and names a moment. SpringPressable plays it; nothing here does.
+  /^@mobile\/lib\/buttonHaptic$/,
   /^@mobile\/components\/GradientFill$/,
   /^@mobile\/design\/webDesignParity$/,
   /^@mobile\/i18n\/useCopy$/,

@@ -47,6 +47,7 @@ type PostHogStub = {
     calls: StubCall[];
     sent: StubCall[];
   };
+  capture: (...args: unknown[]) => void;
   get_property: (name: string) => unknown;
   has_opted_in_capturing: () => boolean;
   opt_out_capturing: () => void;
@@ -269,20 +270,50 @@ describe("web PostHog after a reset (#5059)", () => {
       unmount();
     });
 
+    it("withdrawn while reset() throws: the opt-out still runs and stays applied (#6105)", async () => {
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
+      const { posthog, web } = await loadWorld();
+      const surface = web.createPostHogClient(CONFIG, GRANTED);
+      vi.spyOn(posthog, "reset").mockImplementationOnce(() => {
+        throw new Error("storage blocked");
+      });
+
+      web.createPostHogClient(CONFIG, WITHDRAWN);
+      expect(methodCount(posthog, "opt_out_capturing")).toBe(1);
+      expect(posthog.__getState().optedOut).toBe(true);
+
+      surface.reset();
+      web.posthogAnalytics.reset();
+      surface.capture("complete_registration", { auth_provider: "google" });
+      posthog.capture("complete_registration", { auth_provider: "google" });
+
+      expect(posthog.__getState().optedOut).toBe(true);
+      expect(sentSignUps(posthog)).toBe(0);
+      expect(warn).toHaveBeenCalledWith(
+        "[analytics] PostHog reset failed during teardown",
+        expect.any(Error),
+      );
+    });
+
     it("withdrawn with a teardown that threw: a later reset does not reopen capture", async () => {
       const warn = vi
         .spyOn(console, "warn")
         .mockImplementation(() => undefined);
       const { posthog, web } = await loadWorld();
       const surface = web.createPostHogClient(CONFIG, GRANTED);
-      // posthog-js reset() throws, so the opt-out after it in the teardown
-      // never runs: the app has withdrawn, the library still holds the grant.
+      // Both posthog-js calls throw, so the app has withdrawn while the
+      // library still holds the grant.
       vi.spyOn(posthog, "reset").mockImplementationOnce(() => {
+        throw new Error("storage blocked");
+      });
+      vi.spyOn(posthog, "opt_out_capturing").mockImplementationOnce(() => {
         throw new Error("storage blocked");
       });
       web.createPostHogClient(CONFIG, WITHDRAWN);
       expect(warn).toHaveBeenCalledWith(
-        "[analytics] PostHog teardown failed",
+        "[analytics] PostHog opt-out failed during teardown",
         expect.any(Error),
       );
       expect(posthog.has_opted_in_capturing()).toBe(true);

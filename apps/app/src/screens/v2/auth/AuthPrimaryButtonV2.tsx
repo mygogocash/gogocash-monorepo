@@ -1,6 +1,7 @@
 import { ActivityIndicator, StyleSheet } from "react-native";
 
 import { SpringPressable } from "@mobile/components/SpringPressable";
+import { buttonHaptic, type ButtonHapticProps } from "@mobile/lib/buttonHaptic";
 import { Text } from "@mobile/theme/AppText";
 import { lightColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -17,11 +18,15 @@ import { v2Shape } from "@mobile/theme/v2Tokens";
  * and `busy` come from the screen's existing rules. While busy a spinner
  * replaces the visible label, and the accessible name stays the label so a
  * screen reader keeps hearing "Sign in", not "busy".
+ *
+ * A primary button: a tap plays `primaryPress` unless the caller says
+ * otherwise (`lib/buttonHaptic`). A screen whose submit plays its own answer
+ * on the tap passes `haptic={undefined}`.
  */
 
 const HEIGHT = 52;
 
-export type AuthPrimaryButtonV2Props = {
+export type AuthPrimaryButtonV2Props = ButtonHapticProps & {
   label: string;
   onPress(): void;
   disabled: boolean;
@@ -35,6 +40,7 @@ export function AuthPrimaryButtonV2({
   disabled,
   busy = false,
   testID,
+  ...hapticProps
 }: AuthPrimaryButtonV2Props) {
   const { colors } = useTheme();
   // Owner call 2026-09-30: white label, Gojek-style. White on the bright
@@ -53,6 +59,7 @@ export function AuthPrimaryButtonV2({
       aria-busy={busy}
       contentStyle={[styles.surface, { backgroundColor: fill }]}
       disabled={disabled}
+      haptic={buttonHaptic(hapticProps, "primary")}
       onPress={() => onPress()}
       style={styles.outer}
       testID={testID}

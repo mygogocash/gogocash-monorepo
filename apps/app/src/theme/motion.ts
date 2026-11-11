@@ -172,6 +172,11 @@ export const motion = {
   haptic: {
     segmentChange: "valueChanged",
     sheetOpen: "none",
+    /**
+     * The tap on a primary action. A kit primary button plays it whenever its
+     * caller names no moment (`lib/buttonHaptic`, #6058); secondary and text
+     * buttons stay silent.
+     */
     primaryPress: "press",
     /**
      * Owner approved 2026-10-24: the tap that confirms an irreversible money

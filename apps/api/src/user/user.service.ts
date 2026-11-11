@@ -152,7 +152,7 @@ import {
   assertInScope,
   clampRequestedMarket,
   marketCodesOf,
-  mergeMarketScope,
+  mergeMemberMarketScope,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { StoredMediaService } from 'src/media/stored-media.service';
@@ -1421,7 +1421,8 @@ export class UserService {
     if (marketFilter) {
       query.market = marketListFilterMatch(marketFilter);
     }
-    const scopedQuery = mergeMarketScope(query, access.countrySet);
+    // Members follow the hub. A missing market stays out of a country list.
+    const scopedQuery = mergeMemberMarketScope(query, access.countrySet);
 
     const [data, total] = await Promise.all([
       this.userModel

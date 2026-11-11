@@ -1,3 +1,5 @@
+import { brandRadii, brandSpacing } from "@gogocash/brand-shell";
+
 import { lightColors } from "@mobile/theme/colorPalettes";
 import {
   getUiFontFamily,
@@ -9,27 +11,42 @@ import { designMixSectionTitle } from "@mobile/design/designMixType";
 /** @deprecated Prefer `useThemeColors()` for theme-aware UI. Static light palette for legacy imports. */
 export const colors = lightColors;
 
+/*
+ * The corner radii this theme shares with brand-shell are read from it and
+ * never typed here, so the app theme and brand-shell cannot drift apart
+ * (#3347). Every key is one of them. Change those radii in
+ * packages/brand-shell/src/tokens.ts. brand-spacing-radii-source.test.ts
+ * fails if a shared radius is typed here again.
+ */
 export const radii = {
-  sm: 8,
-  md: 16,
-  lg: 24,
-  xl: 24,
+  sm: brandRadii.sm,
+  md: brandRadii.md,
+  lg: brandRadii.lg,
+  xl: brandRadii.xl,
   /**
    * Fully rounded. Owner set the primary-button roundness as "360" on
    * 2026-08-05; any radius past half the control height renders identically,
    * so the pill reuses this token rather than adding a second one that would
    * split the mobile token set away from the shared web tokens.
    */
-  chip: 999,
+  chip: brandRadii.chip,
 } as const;
 
+/*
+ * The spacing keys this theme shares with brand-shell are read from it and
+ * never typed here (#3347). `homeStackGap` is app-only and stays here.
+ * brand-shell also has `section` and `shell`, which this object has never
+ * exported; do not spread brandSpacing or those keys join the theme and the
+ * order below changes. brand-spacing-radii-source.test.ts fails if a shared
+ * key is typed here again.
+ */
 export const spacing = {
-  xs: 6,
-  sm: 10,
+  xs: brandSpacing.xs,
+  sm: brandSpacing.sm,
   homeStackGap: 24,
-  md: 16,
-  lg: 24,
-  xl: 32,
+  md: brandSpacing.md,
+  lg: brandSpacing.lg,
+  xl: brandSpacing.xl,
 } as const;
 
 /**

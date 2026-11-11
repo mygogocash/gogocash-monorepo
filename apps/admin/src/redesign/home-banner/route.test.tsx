@@ -5,6 +5,7 @@ import BannerPage from "@/app/(admin)/(others-pages)/banner/page";
 import BannerSubNav from "@/components/banner/BannerSubNav";
 import BannerTable from "@/components/banner/BannerTable";
 
+import ErrorLine from "../ui/ErrorLine";
 import HomeBannerPage from "./HomeBannerPage";
 
 // Walks a server page's element tree through `children` (arrays too) and `legacy`.
@@ -42,6 +43,8 @@ describe("/banner: the design-mix switch", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,rewards");
     const page = await BannerPage(props);
     expect(isValidElement(page) && page.type).not.toBe(HomeBannerPage);
+    expect(findElement(page, HomeBannerPage)).toBeNull();
+    expect(findElement(page, ErrorLine)).toBeNull();
     expect(findElement(page, BannerSubNav)).not.toBeNull();
     expect(findElement(page, BannerTable)).not.toBeNull();
   });

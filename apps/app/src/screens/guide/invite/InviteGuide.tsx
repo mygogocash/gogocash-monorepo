@@ -261,7 +261,7 @@ export function InviteGuide(props: InviteGuideProps) {
                   </View>
                 </View>
               ) : null}
-              <GuideButton icon={ShareNetwork} label={tc(COPY.inviteButton)} onPress={() => setSheet("share")} />
+              <GuideButton haptic="sheetOpen" icon={ShareNetwork} label={tc(COPY.inviteButton)} onPress={() => setSheet("share")} />
             </View>
             <View style={{ borderColor: g.line, borderRadius: 16, borderWidth: 1, marginTop: 32, overflow: "hidden" }}>
               <ListRow icon={Info} onPress={() => setSheet("steps")} title={tc(COPY.stepsRow)} />

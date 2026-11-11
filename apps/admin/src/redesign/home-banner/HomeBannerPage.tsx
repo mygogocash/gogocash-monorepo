@@ -14,7 +14,6 @@ import { useCallback, useMemo, useState } from "react";
 import { usePermissions } from "@/hooks/usePermissions";
 import { homeBannerAdminSurface } from "@/lib/bannerAdminSurfaces";
 import { fetcher } from "@/lib/axios/client";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { parseMarketFilter } from "@/lib/marketFilter";
 import type { BannerData, BannerSlotId } from "@/types/banner";
 import { pathImage } from "@/utils/helper";
@@ -23,6 +22,7 @@ import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import CountryPicker, { type CountryOption } from "../ui/CountryPicker";
 import DetailPanelDock from "../ui/DetailPanelDock";
+import ErrorLine from "../ui/ErrorLine";
 import PhonePreview from "../ui/PhonePreview";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -76,8 +76,10 @@ export default function HomeBannerPage() {
     [market, pathname, router, searchParams],
   );
 
-  let body;
-  if (bannerQuery.isPending) {
+  const waiting = bannerQuery.isPending || bannerQuery.isLoading;
+  const failed = bannerQuery.isError;
+  let body = null;
+  if (waiting) {
     body = (
       <StateBlock
         variant="loading"
@@ -86,19 +88,7 @@ export default function HomeBannerPage() {
         label="Loading home page banners"
       />
     );
-  } else if (bannerQuery.isError) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="home page banners"
-        reason={getApiErrorMessage(
-          bannerQuery.error,
-          "the server did not answer.",
-        )}
-        onRetry={() => void bannerQuery.refetch()}
-      />
-    );
-  } else {
+  } else if (!failed) {
     body = (
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -180,6 +170,15 @@ export default function HomeBannerPage() {
       />
 
       {body}
+      {/* Stays mounted for the page's life, with null when the read succeeded.
+          Unmounting on success would draw a new status region on the next failure. */}
+      <ErrorLine
+        error={failed ? bannerQuery.error : null}
+        op="read"
+        about="Could not load home page banners."
+        onRetry={() => void bannerQuery.refetch()}
+        onReload={() => void bannerQuery.refetch()}
+      />
 
       <DetailPanelDock>
         <HomeBannerSlotEditor

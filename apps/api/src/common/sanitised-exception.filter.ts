@@ -291,6 +291,21 @@ function clientRefusalOf(exception: unknown): ClientRefusal | undefined {
   return { status, type };
 }
 
+/**
+ * Nest 12.3's Express adapter wraps an http-errors body-parser refusal as
+ * HttpException and keeps the original error on `cause` (mapException). The
+ * raw message must not reach the client. A refusal that still arrives
+ * unwrapped (unit tests, an older adapter) is recognised directly.
+ */
+function bodyParserRefusal(exception: unknown): ClientRefusal | undefined {
+  const direct = clientRefusalOf(exception);
+  if (direct) return direct;
+  if (exception instanceof HttpException) {
+    return clientRefusalOf(exception.cause);
+  }
+  return undefined;
+}
+
 /** Fixed client copy for a body-parser refusal, chosen by status only. */
 function clientRefusalMessage(status: number): string {
   if (status === 400) return 'Bad request';
@@ -315,10 +330,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
 
     // body-parser refusals are client errors: keep the status, drop the raw
     // message, and log at warn so they do not raise error-level alerts.
-    const refusal =
-      exception instanceof HttpException
-        ? undefined
-        : clientRefusalOf(exception);
+    const refusal = bodyParserRefusal(exception);
     if (refusal) {
       const typeSuffix = refusal.type ? ` ${refusal.type}` : '';
       this.logger.warn(

@@ -113,7 +113,9 @@ describe("a failed MyCashback link uses the error kit", () => {
       expect(screen.getByLabelText("MyCashback email")).toHaveValue(
         "ada@example.com",
       );
-      expect(document.activeElement).not.toBe(document.body);
+      await waitFor(() => {
+        expect(document.activeElement).not.toBe(document.body);
+      });
     },
   );
 
@@ -214,7 +216,9 @@ describe("a failed MyCashback link uses the error kit", () => {
       const block = await run(action);
       expect(await within(block).findByText("You are offline.")).toBeTruthy();
       expect(within(block).queryByRole("alert")).toBeNull();
-      expect(document.activeElement).not.toBe(document.body);
+      await waitFor(() => {
+        expect(document.activeElement).not.toBe(document.body);
+      });
     },
   );
 

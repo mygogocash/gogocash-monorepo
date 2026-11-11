@@ -719,6 +719,7 @@ describe("GET admin/customer-inbox/summary with a search", () => {
   it("takes 100 characters after trimming, and counts as without one", () => {
     const answer = call(SUMMARY, { search: ` ${"a".repeat(100)} ` });
     expect(answer?.status).toBe(200);
+    expect(answer?.body).toMatchObject({ in_app_enabled: true });
     expect(summaryOf(answer)?.counts).toEqual({
       all: 42,
       waiting: 7,

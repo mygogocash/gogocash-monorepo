@@ -1,10 +1,16 @@
 import 'reflect-metadata';
 import { BadRequestException, ValidationPipe, type Type } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 
 import { SaveLandingRailsDto } from 'src/admin/dto/update-admin.dto';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
-import { isPartnerTrackingUrl } from './partner-tracking-url';
+import {
+  IsNotPartnerTrackingUrl,
+  isPartnerTrackingUrl,
+  partnerTrackingUrlRefusal,
+} from './partner-tracking-url';
 
 /*
  * #5143 F1 and M1 (the fresh reviews of #5135 and #5143): what reading one
@@ -170,6 +176,49 @@ describe('what reading one value costs (#5143 F1)', () => {
       expect(linksAskedAbout(value)).toBeLessThanOrEqual(12);
     },
   );
+
+  /**
+   * 676 `scheme:` keys (`aa:` through `zz:`). None counts toward the 16 links,
+   * and each is a different host once `https://` is put in front. The host cap
+   * refuses the value before a 33rd new host is asked about.
+   */
+  const TWO_LETTER_KEYS = Array.from({ length: 26 }, (_, i) =>
+    Array.from(
+      { length: 26 },
+      (__, j) =>
+        `${String.fromCharCode(97 + i)}${String.fromCharCode(97 + j)}:`,
+    ).join('&'),
+  ).join('&');
+
+  it('refuses 676 uncounted scheme keys after at most 33 host checks', () => {
+    const value = `https://shop.example.com/?${TWO_LETTER_KEYS}`;
+    expect(value.split('&')).toHaveLength(676);
+    expect(isPartnerTrackingUrl(value)).toBe(true);
+    expect(partnerTrackingUrlRefusal(value)).toBe(
+      'names more than 32 hosts, too many to check for a partner tracking link.',
+    );
+    expect(linksAskedAbout(value)).toBeLessThanOrEqual(33);
+  });
+});
+
+class HostProbe {
+  @IsNotPartnerTrackingUrl()
+  link?: unknown;
+}
+
+describe('validate and defaultMessage share one reading (#6139)', () => {
+  it('asks the host predicates once for a value both of them read', async () => {
+    const value = 'https://invl.me/abc';
+    const once = linksAskedAbout(value);
+    const message = partnerTrackingUrlRefusal(value);
+    expect(once).toBeGreaterThan(0);
+    mockInvolveAsks.mockClear();
+    const errors = await validate(plainToInstance(HostProbe, { link: value }));
+    expect(errors.map((error) => error.constraints)).toEqual([
+      { isNotPartnerTrackingUrl: `link ${message}` },
+    ]);
+    expect(mockInvolveAsks).toHaveBeenCalledTimes(once);
+  });
 });
 
 const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);

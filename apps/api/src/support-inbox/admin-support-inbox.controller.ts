@@ -153,7 +153,8 @@ export class AdminSupportInboxController {
    * #4273: the list's search too, applied to every count.
    * Declared above `:threadId`, which would otherwise take `summary` as a
    * thread id. Counts without a search show no member and no message text,
-   * so they write no read row.
+   * so they write no read row. `in_app_enabled` is the process switch
+   * only (literal SUPPORT_CHAT_ENABLED=1), also not a member read.
    *
    * #4273 slice 3 (#5295 review round 2, L2): a searched count is an
    * existence check (a count filtered by a User ID or a LINE ID confirms a

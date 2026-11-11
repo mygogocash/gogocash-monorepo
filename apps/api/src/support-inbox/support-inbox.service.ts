@@ -12,8 +12,7 @@ import {
   type SupportDeliveryState,
   type SupportThreadStatus,
   type AdminV2CustomerInboxCounts,
-  type AdminV2CustomerInboxSummary,
-  type AdminV2SummaryResponse,
+  type AdminV2CustomerInboxSummaryResponse,
 } from '@gogocash/contracts';
 import {
   BadRequestException,
@@ -60,6 +59,7 @@ import {
   type SupportThreadDocument,
 } from './schemas/support-thread.schema';
 import { buildClosedLine } from './support-auto-reply';
+import { isSupportChatEnabled } from './support-chat-enabled';
 import {
   assertStaffReplyAllowed,
   deliverStaffReply,
@@ -340,6 +340,24 @@ function noInboxCounts(): AdminV2CustomerInboxCounts {
 }
 
 /**
+ * The four-key summary block plus the in-app switch, read on this call.
+ * The boolean stays outside the block: `adminV2SummaryBlock` drops anything
+ * else inside `summary`.
+ */
+function inboxSummaryAnswer(
+  counts: AdminV2CustomerInboxCounts,
+  now: Date,
+): AdminV2CustomerInboxSummaryResponse {
+  return {
+    ...adminV2SummaryBlock(
+      { counts, totals: noSummaryPart(), items: noSummaryPart() },
+      now,
+    ),
+    in_app_enabled: isSupportChatEnabled(),
+  };
+}
+
+/**
  * #4361: each side-menu item applies the list's filters except the one it
  * sets: `all` applies none, `waiting` sets `unanswered`, a channel item sets
  * `channel` (the search, when there is one, applies to every item).
@@ -455,7 +473,7 @@ export type ThreadListFilters = Pick<
 
 /** #4273 slice 3: the searched side-menu counts and the members they matched. */
 export type SupportThreadSearchSummary = {
-  response: AdminV2SummaryResponse<AdminV2CustomerInboxSummary>;
+  response: AdminV2CustomerInboxSummaryResponse;
   /**
    * The linked members of the chats the search matched: each once, newest
    * account first, at most `SUPPORT_CHAT_PAGE_MAX`. For the read row only;
@@ -1067,7 +1085,7 @@ export class SupportInboxService {
     query: Omit<ThreadListFilters, 'search'> = {},
     access: AdminGeoAccess = HQ_ACCESS,
     now: Date = new Date(),
-  ): Promise<AdminV2SummaryResponse<AdminV2CustomerInboxSummary>> {
+  ): Promise<AdminV2CustomerInboxSummaryResponse> {
     if ((query as ThreadListFilters).search !== undefined) {
       throw new Error(
         'summarizeThreads takes no search: a searched count goes through summarizeThreadSearch, whose members the caller must log.',
@@ -1095,10 +1113,7 @@ export class SupportInboxService {
         counts[key] = totals[index] ?? 0;
       });
     }
-    return adminV2SummaryBlock(
-      { counts, totals: noSummaryPart(), items: noSummaryPart() },
-      now,
-    );
+    return inboxSummaryAnswer(counts, now);
   }
 
   /**
@@ -1156,10 +1171,7 @@ export class SupportInboxService {
       );
     }
     return {
-      response: adminV2SummaryBlock(
-        { counts, totals: noSummaryPart(), items: noSummaryPart() },
-        now,
-      ),
+      response: inboxSummaryAnswer(counts, now),
       matchedMemberIds,
     };
   }

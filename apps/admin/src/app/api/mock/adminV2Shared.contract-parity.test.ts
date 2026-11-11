@@ -170,9 +170,19 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
       expect(r.status).toBe(200);
       expectShape(
         r.body,
-        fields(CONTRACT, "AdminV2SummaryResponse"),
+        fields(
+          CONTRACT,
+          route === "customerInbox"
+            ? "AdminV2CustomerInboxSummaryResponse"
+            : "AdminV2SummaryResponse",
+        ),
         `${route} body`,
       );
+      if (route === "customerInbox") {
+        expect((r.body as { in_app_enabled?: unknown }).in_app_enabled).toBe(
+          true,
+        );
+      }
       const summary = (r.body as { summary: Obj }).summary;
       expectShape(summary, fields(CONTRACT, summaryName), `${route} summary`);
       expect(Object.keys(summary).sort()).toEqual([

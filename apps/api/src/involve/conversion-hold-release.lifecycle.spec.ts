@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { projectFields } from 'src/test-support/project-fields';
 import { queryReturning } from 'src/test-support/query-returning';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 import { isConfirmedConversion } from 'src/common/confirmed-conversion';
@@ -132,7 +133,12 @@ function projectingQuery(found: Doc | null) {
   };
 }
 
-function memoryConversions(initial: Doc[]) {
+/**
+ * `upsert` lets the first write of an order insert it, as the lifecycle's first
+ * insert does. It is off unless a spec asks, so every other spec still fails on
+ * an upsert it did not expect.
+ */
+function memoryConversions(initial: Doc[], options: { upsert?: boolean } = {}) {
   const docs = initial.map((doc) => copy(doc));
   const find = (filter: Doc) => docs.find((doc) => matches(doc, filter));
   return {
@@ -146,10 +152,23 @@ function memoryConversions(initial: Doc[]) {
         queryReturning(docs.filter((doc) => matches(doc, filter)).length),
       ),
       findOneAndUpdate: jest.fn(
-        async (filter: Doc, update: { $set?: Doc }, options?: Doc) => {
+        async (
+          filter: Doc,
+          update: { $set?: Doc; $setOnInsert?: Doc },
+          writeOptions?: Doc,
+        ) => {
           const found = find(filter);
           if (!found) {
-            if (options?.upsert) throw new Error('unexpected upsert');
+            if (writeOptions?.upsert && options.upsert) {
+              const inserted: Doc = {
+                _id: new Types.ObjectId(),
+                ...(update.$setOnInsert ?? {}),
+                ...(update.$set ?? {}),
+              };
+              docs.push(inserted);
+              return copy(inserted);
+            }
+            if (writeOptions?.upsert) throw new Error('unexpected upsert');
             return null;
           }
           Object.assign(found, update.$set ?? {});
@@ -182,8 +201,19 @@ const HELD_ROW: Doc = {
   raw: { original_conversion_status: 'approved' },
 };
 
-function build(held: Doc = HELD_ROW) {
-  const store = memoryConversions([held]);
+/**
+ * `held` is the one stored order, or null for a store with none. `upsert` lets
+ * the first write of an order insert it. `members` replaces the two default
+ * members and answers the way Mongo does for a projection (only the asked-for
+ * fields), so a member field the decision reads must be in the projection.
+ */
+function build(
+  held: Doc | null = HELD_ROW,
+  options: { upsert?: boolean; members?: Record<string, Doc> } = {},
+) {
+  const store = memoryConversions(held ? [held] : [], {
+    upsert: options.upsert,
+  });
   const quarantineModel = { updateOne: jest.fn().mockResolvedValue({}) };
   const lifecycle = new QuestConversionLifecycleService(
     { collection: jest.fn() } as never,
@@ -197,10 +227,18 @@ function build(held: Doc = HELD_ROW) {
     } as never,
     { freezeMatchingInSession: jest.fn() } as never,
   );
-  const users = {
-    [USER_ID]: { _id: new Types.ObjectId(USER_ID), market: 'TH' },
-    [OTHER_USER_ID]: { _id: new Types.ObjectId(OTHER_USER_ID), market: 'TH' },
-  } as Record<string, Doc>;
+  const users =
+    options.members ??
+    ({
+      [USER_ID]: { _id: new Types.ObjectId(USER_ID), market: 'TH' },
+      [OTHER_USER_ID]: { _id: new Types.ObjectId(OTHER_USER_ID), market: 'TH' },
+    } as Record<string, Doc>);
+  const findMember = jest.fn((id: unknown, projection?: unknown) => {
+    const found = users[String(id)] ?? null;
+    return queryReturning(
+      options.members ? projectFields(found, projection) : found,
+    );
+  });
   const offerModel = {
     findOne: jest.fn((filter: Doc) =>
       queryReturning(
@@ -216,11 +254,7 @@ function build(held: Doc = HELD_ROW) {
     store.model as never,
     offerModel as never,
     deeplinks as never,
-    {
-      findById: jest.fn((id: unknown) =>
-        queryReturning(users[String(id)] ?? null),
-      ),
-    } as never,
+    { findById: findMember } as never,
     lifecycle,
   );
   const row = () => store.docs[0];
@@ -230,6 +264,7 @@ function build(held: Doc = HELD_ROW) {
     quarantineModel,
     row,
     deeplinks,
+    findMember,
     conversions: store.model,
   };
 }
@@ -918,5 +953,509 @@ describe('a reviewed release dates the approval it restores (#3107 D3)', () => {
       restored_status: 'pending',
     });
     expect(row().partner_approved_at).toBeUndefined();
+  });
+});
+
+/**
+ * #3095, the owner's rule "GGC gets paid = member gets paid" (4 Nov 2026): the
+ * partner's own daily report is proof enough for an order that names a live
+ * member, so a missing click record no longer holds it. Behind
+ * PULL_ACCEPTS_NO_CLICK_ORDERS_ENABLED, off by default, and only for the
+ * Involve pull. Everything else keeps its hold: a postback alone (SEC-9, D36),
+ * an order with no member tag, a member who is not live, a partner rejection
+ * and every other network.
+ *
+ * The pull leaves the same receipt a reviewed release does, on a top-level
+ * field a partner payload cannot set, so the decision outlives the switch.
+ * Against the real lifecycle, as the rest of this file.
+ */
+describe('the daily pull accepts an order with no click record for a live member (#3095)', () => {
+  const SWITCH = 'PULL_ACCEPTS_NO_CLICK_ORDERS_ENABLED';
+  let previousSwitch: string | undefined;
+
+  beforeEach(() => {
+    previousSwitch = process.env[SWITCH];
+    process.env[SWITCH] = '1';
+  });
+
+  afterEach(() => {
+    if (previousSwitch === undefined) delete process.env[SWITCH];
+    else process.env[SWITCH] = previousSwitch;
+  });
+
+  /** The member the partner names: no flag that closes or merges an account. */
+  const LIVE_MEMBER: Doc = { _id: new Types.ObjectId(USER_ID), market: 'TH' };
+  const OTHER_MEMBER: Doc = {
+    _id: new Types.ObjectId(OTHER_USER_ID),
+    market: 'TH',
+  };
+  const LIVE_MEMBERS = {
+    [USER_ID]: LIVE_MEMBER,
+    [OTHER_USER_ID]: OTHER_MEMBER,
+  };
+
+  /** What the pull writes when it accepts the order, held before or never. */
+  const ACCEPTED_RECEIPT = {
+    at: expect.any(Date),
+    by: 'authoritative_pull',
+    reason: 'unmatched_attribution',
+  };
+
+  /** An order the pull reads first: nothing stored, a live member, no mint. */
+  function firstRead(members: Record<string, Doc> = LIVE_MEMBERS) {
+    return build(null, { upsert: true, members });
+  }
+
+  /** The order held for a missing click, as an earlier write stored it. */
+  function held(originalStatus: 'approved' | 'pending' = 'approved'): Doc {
+    return { ...HELD_ROW, raw: { original_conversion_status: originalStatus } };
+  }
+
+  it('N1: a held order the partner reports approved is lifted, flag cleared, receipt written', async () => {
+    const { service, row } = build(held(), { members: LIVE_MEMBERS });
+
+    await pullWith(service, { conversion_status: 'approved' });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      flagged: false,
+      hold_release: ACCEPTED_RECEIPT,
+      raw: expect.objectContaining({
+        attribution_receipt_source: 'authoritative_pull_no_click',
+        released_by: 'authoritative_pull',
+        released_from_status: 'quarantined',
+      }),
+    });
+  });
+
+  it('N2: a held order the partner reports pending is lifted to pending, stays pending, then follows the partner', async () => {
+    const { service, row } = build(held('pending'), { members: LIVE_MEMBERS });
+
+    await pullWith(service, { conversion_status: 'pending' });
+    expect(row()).toMatchObject({
+      conversion_status: 'pending',
+      flagged: false,
+      hold_release: ACCEPTED_RECEIPT,
+    });
+    const receipt = row().hold_release;
+
+    await pullWith(service, { conversion_status: 'pending' });
+    expect(row().conversion_status).toBe('pending');
+
+    await pullWith(service, { conversion_status: 'approved' });
+    expect(row().conversion_status).toBe('approved');
+    expect(row().hold_release).toEqual(receipt);
+  });
+
+  it('N3: an order the pull reads first is stored with its receipt, not held', async () => {
+    const { service, row } = firstRead();
+
+    await pullWith(service, { conversion_status: 'approved' });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      hold_release: ACCEPTED_RECEIPT,
+      raw: expect.objectContaining({
+        attribution_receipt_source: 'authoritative_pull_no_click',
+      }),
+    });
+    expect(row().flagged).not.toBe(true);
+    expect(String(row().user_id)).toBe(USER_ID);
+  });
+
+  it.each(['pending', 'approved'] as const)(
+    'N4: switching it off does not hold or swallow an order it accepted as %s',
+    async (status) => {
+      const { service, row } = firstRead();
+      await pullWith(service, { conversion_status: status });
+      expect(row().conversion_status).toBe(status);
+
+      delete process.env[SWITCH];
+      await pullWith(service, { conversion_status: status });
+      expect(row().conversion_status).toBe(status);
+
+      // The partner takes the order back later: it lands, as on any order.
+      await pullWith(service, { conversion_status: 'rejected' });
+      expect(row().conversion_status).toBe('rejected');
+    },
+  );
+
+  it.each([undefined, '', '0', 'true', 'TRUE', ' 1', 'yes'])(
+    'N5: with the switch at %p the pull holds the order, as before',
+    async (value) => {
+      if (value === undefined) delete process.env[SWITCH];
+      else process.env[SWITCH] = value;
+
+      const stored = build(held(), { members: LIVE_MEMBERS });
+      await pullWith(stored.service, { conversion_status: 'approved' });
+      expect(stored.row()).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'unmatched_attribution',
+      });
+      expect(stored.row().hold_release).toBeUndefined();
+
+      const fresh = firstRead();
+      await pullWith(fresh.service, { conversion_status: 'approved' });
+      expect(fresh.row()).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'unmatched_attribution',
+      });
+      expect(fresh.row().hold_release).toBeUndefined();
+    },
+  );
+
+  it.each(['rejected', 'cancelled', 'reversed', 'declined'])(
+    'N6: an order the partner turned down (%s) stays held',
+    async (status) => {
+      const { service, row } = firstRead();
+
+      await pullWith(service, { conversion_status: status });
+
+      expect(row()).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'unmatched_attribution',
+      });
+      expect(row().hold_release).toBeUndefined();
+    },
+  );
+
+  it('N7: an order with no member tag stays held as an unattributed link', async () => {
+    const { service, row } = firstRead();
+
+    await pullWith(service, { aff_sub1: '' });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'unattributed_manual_link',
+    });
+    expect(row().hold_release).toBeUndefined();
+  });
+
+  it('N7: a guest click-out stays held as a guest click', async () => {
+    const { service, row } = firstRead();
+
+    await pullWith(service, { aff_sub1: 'user_id:guest' });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'unattributed_guest_click',
+    });
+  });
+
+  // Each case drops one field a member's liveness reads. The member double
+  // answers only the projected fields, so a field missing from the projection
+  // reads as a live member and the order is wrongly accepted.
+  const NOT_LIVE: Array<[string, Doc | null]> = [
+    ['has no account', null],
+    ['is disabled', { disabled: true }],
+    ['is anonymized', { anonymized_at: new Date('2026-10-01T00:00:00.000Z') }],
+    [
+      'has a deletion scheduled',
+      { deletion_scheduled_for: new Date('2026-12-01T00:00:00.000Z') },
+    ],
+    [
+      'has asked for deletion',
+      { deletion_requested_at: new Date('2026-11-01T00:00:00.000Z') },
+    ],
+    [
+      'was merged into another account',
+      { merged_into_user_id: new Types.ObjectId(OTHER_USER_ID) },
+    ],
+  ];
+
+  function membersWhere(extra: Doc | null): Record<string, Doc> {
+    return extra === null
+      ? { [OTHER_USER_ID]: OTHER_MEMBER }
+      : {
+          [USER_ID]: { ...LIVE_MEMBER, ...extra },
+          [OTHER_USER_ID]: OTHER_MEMBER,
+        };
+  }
+
+  it.each(NOT_LIVE)(
+    'N8: an order whose member %s stays held',
+    async (_name, extra) => {
+      const { service, row } = firstRead(membersWhere(extra));
+
+      await pullWith(service, { conversion_status: 'approved' });
+
+      expect(row()).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'unmatched_attribution',
+      });
+      expect(row().hold_release).toBeUndefined();
+    },
+  );
+
+  it('N8: a held order whose member is not live is not lifted', async () => {
+    const { service, row } = build(held(), {
+      members: membersWhere({ disabled: true }),
+    });
+
+    await pullWith(service, { conversion_status: 'approved' });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+      flagged: true,
+    });
+    expect(row().hold_release).toBeUndefined();
+  });
+
+  it.each(['accesstrade', 'optimise'] as const)(
+    'N9: a %s pull for a live member with no click record stays held',
+    async (source) => {
+      const { service, row } = build(
+        {
+          ...held(),
+          source,
+          provider_conversion_id: '900003524',
+        },
+        { members: LIVE_MEMBERS },
+      );
+
+      await service.upsertFromAuthoritativePull(
+        pull({ conversion_status: 'approved' }),
+        source,
+      );
+
+      expect(row()).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'unmatched_attribution',
+      });
+      expect(row().hold_release).toBeUndefined();
+    },
+  );
+
+  it('N10: a postback alone still holds a new order, whatever the switch says', async () => {
+    const { service, row } = firstRead();
+
+    await postback(service, 'pending');
+
+    expect(row()).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+    });
+    expect(row().hold_release).toBeUndefined();
+  });
+
+  it('N10: a postback does not lift a held order', async () => {
+    const { service, row } = build(held(), { members: LIVE_MEMBERS });
+
+    await postback(service, 'approved');
+
+    expect(row()).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+    });
+    expect(row().hold_release).toBeUndefined();
+  });
+
+  it('N10: the postback lane of the shared receipt path never accepts, even for an Involve tag', async () => {
+    // upsertFromNetworkPostback shares the pull's receipt path with another
+    // adapter. The adapter, not the network, must keep a notice out.
+    const { service, row } = firstRead();
+
+    await service.upsertFromNetworkPostback(
+      pull({ conversion_status: 'pending' }),
+      'involve',
+    );
+
+    expect(row()).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+    });
+    expect(row().hold_release).toBeUndefined();
+  });
+
+  it('N11: a click record still decides first, and writes no receipt', async () => {
+    const { service, row, deeplinks } = firstRead();
+    deeplinks.exists.mockResolvedValue({ _id: new Types.ObjectId() });
+
+    await pullWith(service, { conversion_status: 'approved' });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      raw: expect.objectContaining({ attribution_receipt_source: 'involve' }),
+    });
+    expect(row().hold_release).toBeUndefined();
+  });
+
+  it('N12: an amount out of range stays held, with no receipt', async () => {
+    const { service, row } = firstRead();
+
+    await pullWith(service, { payout: 20_000_000 });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'amount_out_of_range',
+    });
+    expect(row().hold_release).toBeUndefined();
+  });
+
+  it('N13: after the pull accepts it, a postback cannot change the order but a rejection lands', async () => {
+    const { service, row } = firstRead();
+    await pullWith(service, { conversion_status: 'pending' });
+
+    await expect(
+      postback(service, 'approved', { payout: '9000000' }),
+    ).resolves.toBe('skipped');
+    expect(row()).toMatchObject({ conversion_status: 'pending', payout: 30 });
+
+    await postback(service, 'rejected');
+    expect(row().conversion_status).toBe('rejected');
+  });
+
+  it('N14: a second pull of an accepted order keeps its receipt as it was and still marks the source', async () => {
+    const { service, row } = firstRead();
+    await pullWith(service, { conversion_status: 'approved' });
+    const receipt = row().hold_release;
+    expect(receipt).toMatchObject(ACCEPTED_RECEIPT);
+
+    await pullWith(service, { conversion_status: 'approved' });
+
+    expect(row().hold_release).toBe(receipt);
+    expect(row().conversion_status).toBe('approved');
+    // The pull's `raw` replaces the stored one on every write, so the marker
+    // is written again from the receipt, not carried from `raw`.
+    expect(row().raw).toMatchObject({
+      attribution_receipt_source: 'authoritative_pull_no_click',
+    });
+  });
+
+  it('N16: an order held for another reason is not given the pull receipt', async () => {
+    // The out-of-range hold is read fresh against each payload: with the
+    // amounts back in range the pull moves the order, as it does for an order
+    // with a click record (S9). Only the unmatched_attribution hold is the
+    // rule's to end, so the receipt is not written.
+    const { service, row } = build(
+      { ...held(), flag_reason: 'amount_out_of_range' },
+      { members: LIVE_MEMBERS },
+    );
+
+    await pullWith(service, { conversion_status: 'approved' });
+
+    expect(row()).toMatchObject({
+      flagged: true,
+      flag_reason: 'amount_out_of_range',
+    });
+    expect(row().hold_release).toBeUndefined();
+  });
+
+  it.each([
+    [
+      'with a Keep record',
+      {
+        hold_keep: {
+          at: RELEASE_AT,
+          by: 'ops@gogocash.co',
+          note: 'The member looks wrong: kept for a check',
+        },
+      },
+    ],
+    [
+      'with the stamp a Keep left before #5218',
+      {
+        raw: {
+          original_conversion_status: 'approved',
+          hold_kept_at: '2026-10-21T00:00:00.000Z',
+          hold_kept_by: 'ops@gogocash.co',
+          hold_kept_note: 'The member looks wrong: kept for a check',
+        },
+      },
+    ],
+  ])(
+    'N19: an order a person Kept is not lifted, %s',
+    async (_name, keptFields) => {
+      // A Keep is a person's decision to keep the order held. No automatic
+      // rule, this one included, may end it.
+      const { service, row } = build(
+        { ...held(), ...keptFields },
+        { members: LIVE_MEMBERS },
+      );
+
+      await pullWith(service, { conversion_status: 'approved' });
+
+      expect(row()).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'unmatched_attribution',
+        flagged: true,
+      });
+      expect(row().hold_release).toBeUndefined();
+    },
+  );
+
+  it('N18: a receipt a person wrote is never replaced by the pull', async () => {
+    // A receipt on a row that names no member is no receipt for the member the
+    // pull names (releaseReceiptFor), so the rule is asked. The receipt that
+    // stands must still stand.
+    const { service, row } = build(
+      {
+        ...HELD_ROW,
+        conversion_status: 'approved',
+        flagged: false,
+        user_id: undefined,
+        aff_sub1: undefined,
+        hold_release: RECEIPT,
+        raw: { original_conversion_status: 'approved' },
+      },
+      { members: LIVE_MEMBERS },
+    );
+
+    await pullWith(service, { conversion_status: 'approved' });
+
+    expect(row().hold_release).toEqual(RECEIPT);
+  });
+
+  it('N17: a pull naming another live member does not take over an accepted order', async () => {
+    const { service, row, quarantineModel } = firstRead();
+    await pullWith(service, { conversion_status: 'approved' });
+    const before = { ...row() };
+
+    await pullWith(service, {
+      conversion_status: 'approved',
+      aff_sub1: `user_id:${OTHER_USER_ID}`,
+    });
+
+    expect(String(row().user_id)).toBe(USER_ID);
+    expect(row().hold_release).toEqual(before.hold_release);
+    expect(quarantineModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      parkedAs('immutable_attribution_conflict'),
+      expect.anything(),
+    );
+  });
+
+  it('N15: the member is read only when the order would otherwise be held', async () => {
+    const asksIfLive = (calls: unknown[][]) =>
+      calls.some(
+        ([, projection]) =>
+          typeof projection === 'object' &&
+          projection !== null &&
+          'anonymized_at' in projection,
+      );
+
+    // Off: the pull reads exactly what it read before.
+    delete process.env[SWITCH];
+    const off = firstRead();
+    await pullWith(off.service, { conversion_status: 'approved' });
+    expect(asksIfLive(off.findMember.mock.calls)).toBe(false);
+
+    // On, but the partner turned the order down: nothing to accept.
+    process.env[SWITCH] = '1';
+    const turnedDown = firstRead();
+    await pullWith(turnedDown.service, { conversion_status: 'rejected' });
+    expect(asksIfLive(turnedDown.findMember.mock.calls)).toBe(false);
+
+    // On, and a click record attributes it: nothing to accept.
+    const minted = firstRead();
+    minted.deeplinks.exists.mockResolvedValue({ _id: new Types.ObjectId() });
+    await pullWith(minted.service, { conversion_status: 'approved' });
+    expect(asksIfLive(minted.findMember.mock.calls)).toBe(false);
+
+    // On, and it would be held: the member is read once to decide.
+    const needed = firstRead();
+    await pullWith(needed.service, { conversion_status: 'approved' });
+    expect(asksIfLive(needed.findMember.mock.calls)).toBe(true);
   });
 });

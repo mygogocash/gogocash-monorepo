@@ -98,6 +98,7 @@ export function SignInResetStep({
             {tc(authEmailNoticeMessages.resetEmailInboxHint)}
           </GText>
           <GuideButton
+            haptic="navigate"
             label={tc("Back to sign in")}
             onPress={reset.onBack}
             style={styles.button}

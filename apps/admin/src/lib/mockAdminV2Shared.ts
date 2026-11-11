@@ -77,7 +77,7 @@ import type {
   AdminV2ConversionListSummary,
   AdminV2CreditScoresSummary,
   AdminV2CustomerInboxCounts,
-  AdminV2CustomerInboxSummary,
+  AdminV2CustomerInboxSummaryResponse,
   AdminV2FeatureKey,
   AdminV2FeatureStatus,
   AdminV2FeatureStatusResponse,
@@ -208,13 +208,13 @@ function block<TCounts, TTotals, TItems>(
 
 /* ---------- Summaries (BE-02) ---------- */
 
-function inboxReply(
-  empty: boolean,
-): AdminV2SummaryResponse<AdminV2CustomerInboxSummary> {
+function inboxReply(empty: boolean): AdminV2CustomerInboxSummaryResponse {
   const counts: AdminV2CustomerInboxCounts = empty
     ? { all: 0, waiting: 0, in_app: 0, line_oa: 0, messenger: 0 }
     : { all: 42, waiting: 7, in_app: 12, line_oa: 21, messenger: 9 };
-  return { summary: block(counts, NONE, NONE) };
+  // Mock mode matches the feature-status mock (support_chat on). The API
+  // itself is fail-closed: unset SUPPORT_CHAT_ENABLED answers false.
+  return { summary: block(counts, NONE, NONE), in_app_enabled: true };
 }
 
 /**

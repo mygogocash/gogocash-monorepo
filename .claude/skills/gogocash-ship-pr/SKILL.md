@@ -65,17 +65,44 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   resolve to that worktree's source, so the gate tests code that is not yours.
 - **Stale base first:** run the section 4 check before the push that starts the
   gate. A branch that is behind spends a whole gate cycle for nothing.
-- **Push:** `git push -u origin <branch>` in the background. The pre-push gate
-  takes 7-13 minutes for `apps/app` and tests the *working tree*, so do not edit
-  while it runs. Do not wait for the load to drop: many agents share this
-  machine, so it rarely does, and agents that waited for it deadlocked.
-- **Gate fails on a timeout or a flaky test** (one that passes when run alone,
-  or a different workspace failing on each try): push at most 3 times in
-  total, 2 minutes apart. Then stop. A subagent hands the branch, the SHA, the
-  failing step and the failing test names to the main session; the main
-  session reports the same to the founder. A test that also fails when run
-  alone is a bug to fix, not a retry. No `--no-verify` unless the founder says
-  so.
+- **Push:** `git push -u origin <branch>` in the background. Do not wait for
+  the machine load to drop. `.githooks/pre-push` never reads the load average
+  and never retries (there is no `.husky` directory; `scripts/setup-git-hooks.mjs`
+  sets `core.hooksPath` to `.githooks`). Many agents share this machine, so a
+  load wait rarely ends, and agents that waited deadlocked (#5307).
+  The hook chooses areas from `git diff --name-only <merge-base with the
+  remote's main>..HEAD` through `scripts/ci/touched-areas.mjs`. An `apps/app`
+  change then runs `npm run typecheck` and `npm run test:coverage` for
+  `@gogocash/mobile`. An `apps/api` change runs typecheck and `lint:ci` only;
+  the full api suite stays on Depot CI. An `apps/admin` change runs typecheck,
+  `lint:ci` and `test:coverage`. Every push also runs hidden-code, agent-doctor,
+  dependency hygiene, the DoS acceptance check, knip and `check:links`. Those
+  commands read the checkout, so do not edit while the hook runs. The hook has
+  no timer of its own. Its `run` helper hides the command's output and exits 1
+  with `FAILED: <command>`; run that command to see why.
+- **Bounded retries.** The hook does not retry. If the push fails because the
+  agent's own command timed out, or because a test fails in the hook and passes
+  when run alone (or a different workspace fails on each try), retry the push
+  at most 3 times after the first attempt (4 attempts in all), waiting 2
+  minutes between attempts. Then stop. After a timeout, first run the
+  **Confirm it landed** check below: a push whose command timed out may still
+  have reached the remote, and that is done, not a retry. If the check fails,
+  the backgrounded push and its hook may still be running, so a failed check
+  alone does not mean the push failed. Before any retry, look for an
+  in-flight push or hook on this checkout:
+  `pgrep -fl 'git push|\.githooks/pre-push'`, then
+  `lsof -a -d cwd -p <pid> -Fn` to see which checkout each one is in. If one
+  is running here, wait for it to exit and run **Confirm it landed** again,
+  or kill it and its hook's children (`pkill -P <hook pid>`, then the hook
+  and the push) before retrying. Never start a second push on a checkout
+  whose earlier push is still running: two hooks on one checkout compete for
+  it and can fail each other. A
+  subagent hands the branch, the SHA, the failing step and the failing test
+  names to the main session; the main session reports the same to the founder.
+  A test that also fails when run alone is a bug to fix, not a retry. An
+  agent-doctor failure means run the printed `npm ci` and push once that
+  finishes; it is not one of the 3 flaky retries. No `--no-verify` unless the
+  founder says so.
 - **Confirm it landed.** Exit codes lie here:
   `git fetch origin <branch> && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/<branch>)"`
 
