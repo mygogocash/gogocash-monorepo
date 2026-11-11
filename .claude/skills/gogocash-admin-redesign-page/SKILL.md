@@ -115,19 +115,27 @@ the API already serves.
 (#3106). Print each amount with its own currency, never add across currencies
 (R102), and print an amount whose currency is missing with no code, never as
 THB, unless the server itself stores a blank as THB.
-- **Why:** the kit's `formatMoney` (`redesign/format.ts`) rounds half-up and
-  defaults to `"THB"`. #5186 showed 1234.567 as `1,234.57` (the cut is
-  `1,234.56`); #5276 (High) printed a USD receipt as "3.50 THB" and summed it
+- **Why:** `formatMoney` in `apps/admin/src/redesign/format.ts` cuts to 2
+  decimals toward zero. A missing currency argument still defaults to `"THB"`.
+  `formatMoney(1234.567)` is `1,234.56 THB`, `formatMoney(49.995)` is
+  `49.99 THB`, and `formatMoney(-1.239)` is `-1.23 THB`
+  (`apps/admin/src/redesign/format.test.ts`). The same cut holds above 68
+  million: `formatMoney(74835839.85)` is `74,835,839.85 THB`. The only half-up
+  is inside `minorOfDecimal`: the 9th decimal digit, a millionth of a satang,
+  rounds half-up before the cut to whole satang, so `0.7 + 0.1` prints
+  `0.80 THB` and float noise does not drop a satang. That guard does not turn
+  `1.239` into `1.24`. #5186's earlier formatter printed 1234.567 as
+  `1,234.57`. #5276 (High) printed a USD receipt as "3.50 THB" and summed it
   with THB.
-- **Pattern:** `formatMoney(cutMoney2(amount).toFixed(2), currency)` with
-  `cutMoney2` from `@gogocash/contracts`
-  (`money()` in `redesign/referral-payouts/referralPayoutsModel.ts`, which
-  prints no code when the currency is blank). Totals: group by currency, then
-  `sumMoneyLines(lines)` per group (`poolWords` in
-  `redesign/rank-prizes/rankPrizesModel.ts`; its `prizeCurrency` reads a blank
-  as THB only because the server stores a blank prize currency as THB). No
-  `toFixed` on an uncut value, prefills included. Test 1234.567 and a mixed THB
-  and USD list.
+- **Pattern:** `formatMoney(amount, currency)` from
+  `apps/admin/src/redesign/format.ts`. `formatMoney(cutMoney2(amount))` prints
+  the same text; `cutMoney2` is from `@gogocash/contracts`. `money()` in
+  `redesign/referral-payouts/referralPayoutsModel.ts` prints no code when the
+  currency is blank. Totals: group by currency, then `sumMoneyLines(lines)` per
+  group (`poolWords` in `redesign/rank-prizes/rankPrizesModel.ts`; its
+  `prizeCurrency` reads a blank as THB only because the server stores a blank
+  prize currency as THB). No `toFixed` on an uncut value, prefills included:
+  `toFixed` rounds. Test 1234.567 and a mixed THB and USD list.
 
 **6. Bangkok days, viewer timestamps, three zones.** The kit shows timestamps
 in the viewer's own zone by design (`redesign/format.ts`). Only days, months,
