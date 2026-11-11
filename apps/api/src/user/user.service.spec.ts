@@ -2144,25 +2144,34 @@ describe('UserService', () => {
       });
 
       /**
-       * `null` is load-bearing, not noise. Accounts created before #1883 carry
-       * no `market` key, and `$in` does not match an absent field — so without
-       * it a TH-scoped admin cannot see, count or search any customer who
-       * registered before 2026-08-16, and the search returns nothing rather
-       * than erroring. Same fold `marketListFilterMatch` performs for the
-       * market dropdown; see `marketScopeFilter`.
+       * A member with no market is not Thailand. The member hub refuses that
+       * row (`marketCodesOf` is empty). The users list uses the same rule, so
+       * a TH country admin does not receive a row the hub answers 403.
+       * `marketScopeFilter` still folds null for conversions and withdrawals.
        */
-      it('findAll > given a TH token and no market > then it scopes to TH', async () => {
+      it('findAll > given a TH token and no market param > then a member with no market is excluded', async () => {
         await service.findAll(1, 10, undefined, undefined, TH_ACCESS);
 
-        expect(find).toHaveBeenCalledWith({ market: { $in: ['TH', null] } });
+        expect(find).toHaveBeenCalledWith({ market: { $in: ['TH'] } });
       });
 
-      it('findAll > given a TH token > then legacy accounts with no market still match', async () => {
+      it('findAll > given a TH token and a search > then the market clause does not include null', async () => {
         await service.findAll(1, 10, 'prajuab', undefined, TH_ACCESS);
 
         const calls = find.mock.calls;
         const [filter] = calls[calls.length - 1] as [Record<string, unknown>];
-        expect((filter.market as { $in: unknown[] }).$in).toContain(null);
+        expect(filter.market).toEqual({ $in: ['TH'] });
+      });
+
+      it('findAll > given a TH token and market=TH > then the dropdown null fold is narrowed away', async () => {
+        await service.findAll(1, 10, undefined, 'TH', TH_ACCESS);
+
+        expect(find).toHaveBeenCalledWith({
+          $and: [
+            { market: { $in: ['TH', null] } },
+            { market: { $in: ['TH'] } },
+          ],
+        });
       });
 
       // An assignment that resolved to no countries (for example a region
