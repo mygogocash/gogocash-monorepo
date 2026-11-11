@@ -11,7 +11,6 @@ import FilterBar from "../ui/FilterBar";
 import { NumberedSteps, type NumberedStep } from "../ui/ProgressSteps";
 import StateBlock from "../ui/StateBlock";
 import { useAddressView } from "../ui/useAddressView";
-import { adminGuideCorrection } from "./adminGuideAddress";
 import {
   GUIDE_HOW_TOS,
   filterHowTos,
@@ -38,26 +37,20 @@ function stepsForHowTo(howTo: GuideHowTo): NumberedStep[] {
  */
 export default function AdminGuidePage() {
   const [search, setSearch] = useState("");
-  const { params, openId, replace, openRecord, closeRecord, dropRecord } =
-    useAddressView();
+  const { openId, openRecord, closeRecord, dropRecord } = useAddressView();
 
   const matched = useMemo(() => filterHowTos(GUIDE_HOW_TOS, search), [search]);
   const sections = useMemo(() => groupsWithHowTos(matched), [matched]);
   const openHowTo = findHowTo(openId);
   const searching = search.trim().length > 0;
 
-  // A bad `open` leaves the address. A well-formed id stays until this
-  // effect reads the catalog, then leaves when that how-to is not in it.
-  // Search words stay in component state.
+  // A bad `open` is stripped by `useAddressView`. A well-formed id stays
+  // until this effect reads the catalog, then leaves when that how-to is
+  // not in it. Search words stay in component state.
   useEffect(() => {
-    const patch = adminGuideCorrection(params);
-    if (Object.keys(patch).length > 0) {
-      replace(patch);
-      return;
-    }
     if (openId === null) return;
     if (!GUIDE_HOW_TOS.some((howTo) => howTo.id === openId)) dropRecord(openId);
-  }, [params, replace, openId, dropRecord]);
+  }, [openId, dropRecord]);
 
   let body;
   if (matched.length === 0) {
