@@ -2,13 +2,26 @@
 /**
  * Created conversions (tab 21, #4206): one render check per drawn board.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { ResponseConversion } from "@/types/api";
+
+vi.mock(
+  "next/navigation",
+  async () => (await import("../testing/addressHistory")).addressNavigationMock,
+);
 
 const api = vi.hoisted(() => ({
   getCreatedConversions: vi.fn(),
@@ -27,7 +40,9 @@ vi.mock("../viewerClock", () => ({
 }));
 
 import { BANGKOK_TIME_NOTE } from "../format";
+import { address, startAt } from "../testing/addressHistory";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
+import { chooseShow, findPagerNav, pagerNav } from "../testing/pagerControls";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
 import { MANILA_NOTE } from "../testing/viewerZone";
 import CreatedConversionsPage from "./CreatedConversionsPage";
@@ -109,7 +124,21 @@ function renderPage() {
   );
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+const MANY: ResponseConversion = {
+  ...SAMPLE,
+  pagination: { page: 1, limit: 25, total: 120, totalPages: 5 },
+};
+
 beforeEach(() => {
+  startAt("/conversion?tab=created");
   api.getCreatedConversions.mockReset().mockResolvedValue(SAMPLE);
 });
 
@@ -266,6 +295,93 @@ describe("CreatedConversionsPage: stacked cards below 768px (#5707 S12)", () => 
     expect(
       screen.queryByRole("list", { name: "Created conversions" }),
     ).toBeNull();
+  });
+});
+
+describe("Created conversions keeps its view in the address (#5707)", () => {
+  it("a deep link restores the page and the size, keeps tab, and keeps an open id the list has", async () => {
+    startAt("/conversion?tab=created&page=2&size=50&open=600100&kept=1");
+    api.getCreatedConversions.mockResolvedValue({
+      ...MANY,
+      pagination: { page: 2, limit: 50, total: 120, totalPages: 3 },
+    });
+    renderPage();
+    const nav = await findPagerNav("Created conversions pages");
+    expect(within(nav).getByLabelText("Show")).toHaveValue("50");
+    expect(api.getCreatedConversions).toHaveBeenLastCalledWith({
+      page: 2,
+      limit: 50,
+    });
+    expect(address()).toBe(
+      "/conversion?tab=created&page=2&size=50&open=600100&kept=1",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Next and Show rewrite this entry, Show 25 is never written, and Show 50 survives a remount", async () => {
+    api.getCreatedConversions.mockResolvedValue(MANY);
+    renderPage();
+    await findPagerNav("Created conversions pages");
+    const before = window.history.length;
+    fireEvent.click(
+      within(pagerNav("Created conversions pages")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() =>
+      expect(address()).toBe("/conversion?tab=created&page=2"),
+    );
+    expect(window.history.length).toBe(before);
+    chooseShow(pagerNav("Created conversions pages"), 50);
+    await waitFor(() =>
+      expect(address()).toBe("/conversion?tab=created&size=50"),
+    );
+    chooseShow(pagerNav("Created conversions pages"), 25);
+    await waitFor(() => expect(address()).toBe("/conversion?tab=created"));
+    expect(window.history.length).toBe(before);
+    chooseShow(pagerNav("Created conversions pages"), 50);
+    await waitFor(() =>
+      expect(address()).toBe("/conversion?tab=created&size=50"),
+    );
+    cleanup();
+    renderPage();
+    await waitFor(() =>
+      expect(api.getCreatedConversions).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 50,
+      }),
+    );
+    expect(address()).toBe("/conversion?tab=created&size=50");
+  });
+
+  it("drops a size this page would not write, and leaves a bad open and page to the kit", async () => {
+    startAt(
+      "/conversion?tab=created&size=15&page=0&open=alice%40example.com&kept=1",
+    );
+    renderPage();
+    await waitFor(() =>
+      expect(address()).toBe("/conversion?tab=created&kept=1"),
+    );
+    await waitFor(() =>
+      expect(api.getCreatedConversions).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 25,
+      }),
+    );
+  });
+
+  it("keeps a well-formed open until the list answers, then drops one the rows do not have", async () => {
+    const pending = deferred<ResponseConversion>();
+    api.getCreatedConversions.mockReturnValue(pending.promise);
+    startAt("/conversion?tab=created&open=999999&kept=1");
+    renderPage();
+    expect(address()).toBe("/conversion?tab=created&open=999999&kept=1");
+    await act(async () => {
+      pending.resolve(SAMPLE);
+    });
+    await waitFor(() =>
+      expect(address()).toBe("/conversion?tab=created&kept=1"),
+    );
   });
 });
 

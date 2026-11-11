@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect } from "react";
 
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -18,13 +18,19 @@ import DateTimeCell from "../ui/DateTimeCell";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import { useAddressView } from "../ui/useAddressView";
 import {
   createdMemberUserId,
   createdNote,
   createdShopName,
   createdStatusPill,
 } from "./createdModel";
-import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import {
+  createdPagePatch,
+  createdSizePatch,
+  createdViewCorrection,
+  parseCreatedPageSize,
+} from "./createdAddress";
 import PageContainer from "../ui/PageContainer";
 
 /**
@@ -49,8 +55,20 @@ const CREATED_STACKED: DataTableStacked<DataConversion> = {
 };
 
 export default function CreatedConversionsPage() {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  // Page, Show and an open id are in the address (#5707 S13). `tab=created`
+  // is the router's key: every write patches the current href, so the tab
+  // stays. This list has no filter and no record panel. Page and Show rewrite
+  // this entry. A well-formed open id stays until the list answers, then
+  // leaves when that conversion is not in the rows.
+  const address = useAddressView();
+  const { replace, dropRecord } = address;
+  const pageSize = parseCreatedPageSize(address.params);
+  const page = address.page;
+
+  useEffect(() => {
+    const patch = createdViewCorrection(address.params);
+    if (Object.keys(patch).length > 0) replace(patch);
+  }, [address.params, replace]);
 
   const query = useQuery<ResponseConversion>({
     queryKey: ["conversion", "created", { page, limit: pageSize }] as const,
@@ -61,6 +79,19 @@ export default function CreatedConversionsPage() {
 
   const rows = query.data?.data ?? [];
   const total = query.data?.pagination?.total ?? 0;
+  // The last answer is not this read's. A bad `open` is stripped by
+  // `useAddressView`. A well-formed id the settled list does not have is
+  // dropped here, and not while the previous page is still on screen.
+  const settled = query.isSuccess && !query.isPlaceholderData;
+  const openRow =
+    rows.find((row) => String(row.conversion_id) === address.openId) ?? null;
+  const missingOpen =
+    settled && address.openId !== null && openRow === null
+      ? address.openId
+      : null;
+  useEffect(() => {
+    if (missingOpen !== null) dropRecord(missingOpen);
+  }, [missingOpen, dropRecord]);
 
   const columns: readonly DataTableColumn<DataConversion>[] = [
     {
@@ -176,11 +207,8 @@ export default function CreatedConversionsPage() {
           page,
           pageSize: pageSize,
           total,
-          onPageChange: setPage,
-          onPageSizeChange: (size: number) => {
-            setPageSize(size);
-            setPage(1);
-          },
+          onPageChange: (next) => replace(createdPagePatch(next)),
+          onPageSizeChange: (size: number) => replace(createdSizePatch(size)),
         }}
       />
     );
