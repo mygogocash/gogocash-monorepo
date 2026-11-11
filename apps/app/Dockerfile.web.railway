@@ -245,6 +245,8 @@ ENV PORT=8080
 #   libx11             -> >=1.8.14-r0 (CVE-2026-88806). Floor, quoted, as above.
 #   brotli-libs        -> >=1.2.1-r0 (CVE-2026-111497). Floor, quoted, as above.
 #   curl/libcurl       -> >=8.23.0-r0 (CVE-2026-92392). Floor, quoted, as above.
+#   libxslt            -> >=1.1.43-r4 (CVE-2026-87636, CVE-2026-9947). Floor,
+#                          quoted, as above.
 #   libuuid            -> 2.42.3-r1 (CVE-2026-53612/53613/53614, CVE-2026-76642,
 #                          CVE-2026-78408/78409/78410)
 # Upgrades of the base image's own packages, not new dependencies.
@@ -254,7 +256,7 @@ ENV PORT=8080
 # aarch64 — so the edge/main repository override is no longer needed. Keep the
 # exact version pin: it is also what busts a stale apk layer in the BuildKit
 # cache when the package moves.
-RUN apk add --no-cache --upgrade libcrypto3 libssl3 "libexpat>=2.9.0-r0" "libx11>=1.8.14-r0" "brotli-libs>=1.2.1-r0" "curl>=8.23.0-r0" "libcurl>=8.23.0-r0" libuuid=2.42.3-r1 \
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 "libexpat>=2.9.0-r0" "libx11>=1.8.14-r0" "brotli-libs>=1.2.1-r0" "curl>=8.23.0-r0" "libcurl>=8.23.0-r0" "libxslt>=1.1.43-r4" libuuid=2.42.3-r1 \
  && rm -f /etc/nginx/conf.d/default.conf \
  && mkdir -p /etc/nginx/templates /var/cache/nginx /var/run \
  && chown -R nginx:nginx /etc/nginx/conf.d /etc/nginx/templates /var/cache/nginx /var/run
