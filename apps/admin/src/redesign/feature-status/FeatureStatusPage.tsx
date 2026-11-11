@@ -1,9 +1,9 @@
 "use client";
 
 import { useFeatureStatus } from "@/lib/api/featureStatusApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import PageHeader from "../PageHeader";
+import ErrorLine from "../ui/ErrorLine";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import PageContainer from "../ui/PageContainer";
@@ -20,25 +20,31 @@ export default function FeatureStatusPage() {
   const status = useFeatureStatus();
   const features = status.data ?? [];
   const onCount = features.filter((feature) => feature.enabled).length;
+  const waiting = status.isPending || status.isLoading;
 
   let body;
-  if (status.isLoading) {
+  if (waiting || status.isError) {
+    // One place for loading and failed, so the kit line stays mounted and a
+    // wait's status region is already on the page (#5710).
     body = (
-      <StateBlock
-        variant="loading"
-        shape="rows"
-        count={4}
-        label="Loading feature status"
-      />
-    );
-  } else if (status.isError) {
-    body = (
-      <StateBlock
-        variant="error"
-        what="feature status"
-        reason={getApiErrorMessage(status.error, "the server did not answer.")}
-        onRetry={() => void status.refetch()}
-      />
+      <>
+        {waiting ? (
+          <StateBlock
+            variant="loading"
+            shape="rows"
+            count={4}
+            label="Loading feature status"
+          />
+        ) : null}
+        <ErrorLine
+          error={status.isError ? status.error : null}
+          op="read"
+          about="Could not load feature status."
+          onRetry={() => void status.refetch()}
+          onReload={() => void status.refetch()}
+          listHref="/feature-status"
+        />
+      </>
     );
   } else {
     body = (
