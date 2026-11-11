@@ -358,7 +358,9 @@ jobs:
     name: gototrack · targeted suites
     needs: changes
     if: needs.changes.outputs.gototrack == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04-8
+    # Depot cost cut (2026-11-11): 8 -> 4 vCPU. Measured ~25s on -8 (preview tip
+    # 08fd5864, 11 Nov); mostly cached install, far inside the timeout.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -370,7 +372,9 @@ jobs:
     name: knowledge · drift guard
     needs: changes
     if: needs.changes.outputs.knowledge == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04-4
+    # Depot cost cut (2026-11-11): 2 vCPU. No monorepo install; this job is
+    # network/poll bound or a short tree scan, so more CPUs only cost more.
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -418,7 +422,9 @@ jobs:
   repo-wide:
     name: repo-wide · knip + hygiene + links
     needs: changes
-    runs-on: depot-ubuntu-24.04-8
+    # Depot cost cut (2026-11-11): 8 -> 4 vCPU. Measured ~25s on -8 (preview tip
+    # 08fd5864, 11 Nov); mostly cached install, far inside the timeout.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -433,7 +439,9 @@ jobs:
   secrets:
     name: secret scan · gitleaks (clean tree)
     needs: changes
-    runs-on: depot-ubuntu-24.04-4
+    # Depot cost cut (2026-11-11): 2 vCPU. No monorepo install; this job is
+    # network/poll bound or a short tree scan, so more CPUs only cost more.
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

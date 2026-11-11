@@ -18,7 +18,9 @@ jobs:
   drift:
     if: github.ref == 'refs/heads/main'
     name: ${{ matrix.environment }} config + availability
-    runs-on: depot-ubuntu-24.04-4
+    # Depot cost cut (2026-11-11): 2 vCPU. No monorepo install; this job is
+    # network/poll bound or a short tree scan, so more CPUs only cost more.
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
