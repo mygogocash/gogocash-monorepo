@@ -159,13 +159,15 @@ function holdFocus(): HTMLButtonElement {
   return hold;
 }
 
-/** The kit's status region, already on the page while the list loads. The toast portals its own status onto document.body, so the page's last status is the kit. */
+/** The kit's status region, already on the page while the list loads. The loading block is also a status, and the toast portals one onto document.body. */
 function loadStatusRegion(): HTMLElement {
   const page = document.querySelector("[data-page-width]");
   if (!(page instanceof HTMLElement)) {
     throw new Error("top brands is not on the page");
   }
-  const region = within(page).getAllByRole("status").at(-1);
+  const region = within(page)
+    .getAllByRole("status")
+    .find((node) => !node.textContent?.includes("Loading top brands"));
   if (!region) throw new Error("the load status region is missing");
   return region;
 }
@@ -367,7 +369,92 @@ describe("TopBrandsPage: a failed read uses the error kit", () => {
     );
 
     expect(screen.getAllByText("Shopee TH").length).toBeGreaterThan(0);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(alert).toHaveTextContent(
+      "Could not load. The server had a problem.",
+    );
+  });
+
+  it("a failed refetch after the list loaded keeps the list and shows the error", async () => {
+    let resolveRead: (value: unknown) => void = () => {};
+    api.getTopBrands.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRead = resolve;
+        }),
+    );
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <TopBrandsPage />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Loading top brands")).toBeTruthy();
+    const region = loadStatusRegion();
+    const hold = holdFocus();
+    await act(async () => {
+      resolveRead({ ...FIXTURE_TOP_BRANDS_1A });
+    });
+    expect((await screen.findAllByText("Shopee TH")).length).toBeGreaterThan(0);
+
+    api.getTopBrands.mockRejectedValue(
+      httpFailure(429, "Slow down.", { "retry-after": "3" }),
+    );
+    await act(async () => {
+      await client
+        .refetchQueries({ queryKey: [...TOP_BRANDS_QUERY_KEY, "TH"] })
+        .catch(() => undefined);
+    });
+
+    expect(region.isConnected).toBe(true);
+    await waitFor(() => {
+      expect(region).toHaveTextContent("Too many requests right now.");
+    });
+    expect(region).toHaveTextContent(ABOUT);
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).toBe(hold);
+    expect(screen.getAllByText("Shopee TH").length).toBeGreaterThan(0);
+  });
+
+  it("a save followed by a failed refetch does not present the stale order as saved", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    api.getTopBrands.mockImplementation(() => {
+      reads += 1;
+      if (reads === 1) return Promise.resolve({ ...FIXTURE_TOP_BRANDS_1A });
+      return Promise.reject(httpFailure(500, "Internal server error"));
+    });
+    renderPage();
+    await screen.findAllByText("Banana Store");
+    await user.click(
+      screen.getByRole("button", { name: "Remove Banana Store" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Save top brands for Thailand" }),
+    );
+    await waitFor(() => {
+      expect(api.saveTopBrands).toHaveBeenCalledTimes(1);
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent?.startsWith(ABOUT)).toBe(true);
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(screen.getAllByText("Shopee TH").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Banana Store")).toBeNull();
+
+    const removeStale = screen.queryByRole("button", {
+      name: "Remove Shopee TH",
+    });
+    if (removeStale) await user.click(removeStale);
+    const saveAgain = screen.queryByRole("button", {
+      name: "Save top brands for Thailand",
+    });
+    if (saveAgain && !saveAgain.hasAttribute("disabled")) {
+      await user.click(saveAgain);
+    }
+    expect(api.saveTopBrands).toHaveBeenCalledTimes(1);
   });
 
   it("a 403 shows the server's words, offers no Try again, and keeps focus off the page body", async () => {
