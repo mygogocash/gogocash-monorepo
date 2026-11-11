@@ -15,6 +15,8 @@ type Props = {
   errorCode: string | null;
   /** The failing answer's correlation id; null when it carried none. */
   requestId: string | null;
+  /** A masked screenshot is attached to this email (#5710 E4). */
+  hasScreenshot: boolean;
 };
 
 /**
@@ -27,6 +29,12 @@ type Props = {
  * facts the API checked by shape; the reporter is deliberately not named
  * here: Platform activity says who sent it, and the email stays as clean as
  * the copied report, so it can be pasted to an AI as it is.
+ *
+ * A masked screenshot (E4) is a file on the email, never part of its body: the
+ * email says it is attached and draws nothing, so no mail client loads a
+ * picture and no address in it can leak by being opened. The masking ran in the
+ * admin's browser and the API cannot check it, so the email says to handle the
+ * picture as personal data (review of #6098, IR-4).
  */
 export function ProblemReportEmail({
   logoUrl,
@@ -34,6 +42,7 @@ export function ProblemReportEmail({
   route,
   errorCode,
   requestId,
+  hasScreenshot,
 }: Props) {
   return (
     <BrandedLayout
@@ -49,6 +58,17 @@ export function ProblemReportEmail({
         data is removed from the report below. Use the reference to find the
         matching lines in the API log.
       </BodyText>
+      {hasScreenshot ? (
+        <BodyText>
+          A masked screenshot is attached to this email as
+          problem-report-screenshot.png. It is not shown here. The admin&apos;s
+          browser covered the personal data the page marks, and the emails,
+          phone numbers and ids it could recognise. Names a page does not mark
+          can still show, and the API cannot check the picture: treat it as
+          personal data, do not forward it, and delete it once the problem is
+          fixed.
+        </BodyText>
+      ) : null}
       <DetailRows
         rows={[
           { label: 'Reference', value: requestId ?? 'None' },

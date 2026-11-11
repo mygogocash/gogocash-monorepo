@@ -530,13 +530,21 @@ describe('Send to Super Admin (#5710 E7)', () => {
       const [record] = fakes.state.records;
       expect(record._id.toHexString()).toBe(response.body.report_id);
       expect(Object.keys(record).sort()).toEqual(
-        ['_id', 'admin_id', 'error_code', 'request_id', 'route'].sort(),
+        [
+          '_id',
+          'admin_id',
+          'error_code',
+          'has_screenshot',
+          'request_id',
+          'route',
+        ].sort(),
       );
       expect(record).toMatchObject({
         admin_id: 'th-admin',
         route: '/brands/:id',
         error_code: 'OFFER_CHANGED',
         request_id: REQUEST_ID,
+        has_screenshot: false,
       });
       expect(JSON.stringify(record)).not.toContain(MARKER);
       expect(JSON.stringify(record)).not.toContain(ADDRESS);
