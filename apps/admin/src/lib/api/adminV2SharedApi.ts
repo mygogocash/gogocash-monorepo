@@ -14,7 +14,7 @@ import type {
   AdminV2CategoriesSummary,
   AdminV2ConversionListSummary,
   AdminV2CreditScoresSummary,
-  AdminV2CustomerInboxSummary,
+  AdminV2CustomerInboxSummaryResponse,
   AdminV2FeatureStatusResponse,
   AdminV2FeeCouponsSummary,
   AdminV2LookupRequest,
@@ -39,10 +39,11 @@ import type {
 
 export async function getCustomerInboxSummary(
   query: AdminV2SummaryQuery = {},
-): Promise<AdminV2SummaryResponse<AdminV2CustomerInboxSummary>> {
-  const { data } = await client.get<
-    AdminV2SummaryResponse<AdminV2CustomerInboxSummary>
-  >(ADMIN_V2_SUMMARY_PATHS.customerInbox, { params: query });
+): Promise<AdminV2CustomerInboxSummaryResponse> {
+  const { data } = await client.get<AdminV2CustomerInboxSummaryResponse>(
+    ADMIN_V2_SUMMARY_PATHS.customerInbox,
+    { params: query },
+  );
   return data;
 }
 

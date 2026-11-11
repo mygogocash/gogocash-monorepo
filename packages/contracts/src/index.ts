@@ -864,6 +864,7 @@ export type {
   AdminV2CreditScoresSummary,
   AdminV2CustomerInboxCounts,
   AdminV2CustomerInboxSummary,
+  AdminV2CustomerInboxSummaryResponse,
   AdminV2FeatureKey,
   AdminV2FeatureStatus,
   AdminV2FeatureStatusResponse,
