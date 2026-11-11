@@ -189,8 +189,9 @@ export default function TopBrandsPage() {
   }
 
   const waiting = topQuery.isPending || topQuery.isLoading;
+  const readFailed = topQuery.isError && !topQuery.data;
   let body;
-  if (waiting || topQuery.isError) {
+  if (waiting || readFailed) {
     // One place for loading and failed, so the kit line stays mounted and a
     // wait's status region is already on the page (#5710).
     body = (
@@ -204,7 +205,7 @@ export default function TopBrandsPage() {
           />
         ) : null}
         <ErrorLine
-          error={topQuery.isError ? topQuery.error : null}
+          error={readFailed ? topQuery.error : null}
           op="read"
           about="Could not load top brands."
           onRetry={() => void topQuery.refetch()}

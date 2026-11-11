@@ -88,6 +88,7 @@ vi.mock("@/utils/helper", () => ({
 }));
 
 import TopBrandsPage from "./TopBrandsPage";
+import { TOP_BRANDS_QUERY_KEY } from "./topBrandsModel";
 
 import { httpFailure } from "@/redesign/testing/errorKit";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -343,6 +344,32 @@ describe("TopBrandsPage: permissions", () => {
 });
 
 describe("TopBrandsPage: a failed read uses the error kit", () => {
+  it("a failed refetch keeps the list that is already on the page", async () => {
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <TopBrandsPage />
+      </QueryClientProvider>,
+    );
+    expect((await screen.findAllByText("Shopee TH")).length).toBeGreaterThan(0);
+
+    api.getTopBrands.mockRejectedValue(
+      httpFailure(500, "Internal server error"),
+    );
+    await act(async () => {
+      await client.refetchQueries();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(client.getQueryState([...TOP_BRANDS_QUERY_KEY, "TH"])?.status).toBe(
+      "error",
+    );
+
+    expect(screen.getAllByText("Shopee TH").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("a 403 shows the server's words, offers no Try again, and keeps focus off the page body", async () => {
     api.getTopBrands.mockRejectedValue(
       httpFailure(403, "This record is outside your assigned markets."),
